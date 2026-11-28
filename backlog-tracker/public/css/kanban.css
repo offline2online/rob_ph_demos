@@ -884,6 +884,34 @@ html[data-page="staff-kanban"] .info-tip::after { display: none !important; }
 .kb-bell-preview { position: absolute; z-index: 31; width: 280px; max-width: calc(100vw - 32px); box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider), 0 14px 36px rgba(0, 0, 0, .18); font-size: 13px; line-height: 1.45; color: var(--text); text-align: left; pointer-events: none; }
 .kb-bell-preview.inline { position: static; width: auto; max-width: none; margin: 2px 8px 6px 42px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); box-shadow: none; }
 .kb-bell-preview-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; line-clamp: 12; overflow: hidden; }
+/* Staff summary card (KB-LANE-2): on hovering a staff filter chip or swimlane header, or reaching it with the keyboard.
+   Under the name (above it where the window has no room below); it never covers the chip or header it hangs from. */
+.kb-staff-card { position: fixed; z-index: 45; width: 340px; max-width: calc(100vw - 16px); max-height: min(560px, calc(100vh - 16px)); overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--ap-radius-sm); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider), 0 14px 36px rgba(0, 0, 0, .18); font-size: 13px; line-height: 1.4; color: var(--text); text-align: left; animation: ap-tip-in var(--ap-fast) ease-out; }
+.kb-staff-card[hidden] { display: none; }
+.kb-staff-head { display: flex; align-items: center; gap: 8px; }
+.kb-staff-head .kb-avatar { width: 28px; height: 28px; font-size: 13px; }
+.kb-staff-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-staff-empty { margin: 0; }
+.kb-staff-counts { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.kb-staff-counts th, .kb-staff-counts td { padding: 3px 0; border-bottom: .5px solid var(--ap-divider); font-weight: 400; }
+.kb-staff-counts thead th { color: var(--text-muted); font-size: 11.5px; }
+.kb-staff-counts th[scope="row"] { text-align: left; }
+.kb-staff-counts td, .kb-staff-counts thead th:not(:first-child) { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
+.kb-staff-counts .kb-staff-done th, .kb-staff-counts .kb-staff-done td { border-bottom: 0; color: var(--text-muted); }
+.kb-staff-sec h4 { display: flex; align-items: center; gap: 4px; margin: 0 0 4px; font-size: 11.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; color: var(--text-muted); }
+.kb-staff-sec h4 .material-symbols-outlined { font-size: 16px; }
+.kb-staff-stale.has h4 { color: var(--warning); }
+.kb-staff-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.kb-staff-ticket { display: flex; flex-direction: column; gap: 1px; width: 100%; min-height: 0; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 12.5px; color: var(--text); text-align: left; cursor: pointer; box-sizing: content-box; }
+.kb-staff-ticket:hover, .kb-staff-ticket:focus-visible { background: var(--primary-tint); }
+.kb-staff-ticket-top { display: flex; gap: 6px; min-width: 0; }
+.kb-staff-ticket-top b { flex: none; color: var(--primary); }
+.kb-staff-ticket-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-staff-ticket-line { color: var(--text); }
+.kb-staff-back { color: var(--warning); }
+.kb-staff-stale-item { border-left: 3px solid var(--warning); padding-left: 8px; margin-left: -6px; }
+.kb-staff-days { color: var(--warning); font-weight: 500; }
+.kb-staff-more { margin: 2px 0 0; }
 /* The console's confirm dialog opens over the task modal (Delete ticket). */
 html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
 .kb-team-name { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; font-size: 12px; }

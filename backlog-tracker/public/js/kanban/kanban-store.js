@@ -89,6 +89,7 @@ export function taskFromDoc(id, d) {
     created: isoOf(d.createdAt),
     createdBy: d.createdBy || "",
     updated: isoOf(d.updatedAt),
+    closedAt: isoOf(d.closedAt),
   };
 }
 
@@ -338,6 +339,13 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return onSnapshot(collection(db, "kanbanTasks", key, "comments"), (snap) => {
       cb(snap.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, author: x.author, html: x.html || "", text: x.text || "", at: isoOf(x.at), edited: !!x.editedAt, voice: x.via === "voice" }; }));
     }, onError);
+  }
+  // A ticket's activity log read once, newest first: the newest `max` lines, or all of them
+  // (max 0). The staff summary card (KB-LANE-2) reads a person's tickets this way.
+  async function readActivity(key, max = 0) {
+    const ref = collection(db, "kanbanTasks", key, "activity");
+    const snap = await getDocs(max ? query(ref, orderBy("at", "desc"), limit(max)) : ref);
+    return snap.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, who: x.who, text: x.text || "", at: isoOf(x.at) }; });
   }
   function watchActivity(key, cb) {
     return onSnapshot(collection(db, "kanbanTasks", key, "activity"), (snap) => {
@@ -647,7 +655,7 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
   }
 
   return {
-    state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity,
+    state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
     createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

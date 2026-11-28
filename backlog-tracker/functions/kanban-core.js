@@ -393,6 +393,79 @@ function ticketHistory(task, activity, { now = Date.now(), person = (e) => e || 
   };
 }
 
+// ── Staff summary (KB-LANE-2): the card shown on hovering a staff member ─────
+// A ticket with no status change for this many days is stale. One constant, easy to change.
+const STAFF_STALE_DAYS = 14;
+// "Recent" movement, and "completed recently", look back this many days.
+const STAFF_RECENT_DAYS = 7;
+// Movements listed in the card; the rest are counted ("+ 3 more").
+const STAFF_MOVES_SHOWN = 5;
+// The open columns the card counts, in board order.
+const STAFF_COLUMNS = STATUSES.filter((s) => s.key !== "done").map((s) => s.key);
+const DAY_MS = 86400000;
+// The moves in a ticket's activity log, oldest first, each with its time in ms.
+// A send-back writes "marked Needs more work…" in the same batch as its move
+// line; the two are read as one movement (sentBack, with the reason).
+function activityMoves(activity) {
+  const lines = (activity || []).map((a) => ({ text: a.text || "", ms: a.at ? new Date(a.at).getTime() : NaN }))
+    .filter((a) => !Number.isNaN(a.ms)).sort((a, b) => a.ms - b.ms);
+  const marks = lines.map((a) => ({ ms: a.ms, m: /^marked Needs more work(?:: (.*))?$/.exec(a.text) })).filter((x) => x.m);
+  const out = [];
+  for (const a of lines) {
+    const p = parseActivity(a.text);
+    if (p.kind !== "move") continue;
+    const mark = p.from === "ready-for-testing" ? marks.find((x) => Math.abs(x.ms - a.ms) < 5000) : null;
+    out.push({ ms: a.ms, from: p.from, to: p.to, fromLabel: p.fromLabel, toLabel: p.toLabel, sentBack: !!mark, reason: mark ? mark.m[1] || "" : "" });
+  }
+  return out;
+}
+// tasks: the board's cards ({ key, title, type, status, resolution, assignee, closedAt });
+// person: a member's email; activity: { key: [{ at, text }] } for the tickets read so far;
+// created: { key: ISO } for a ticket whose log has no move (it has sat where it was opened).
+// Returns { total, counts: { tasks: {column: n}, epics: {column: n} }, completed: { tasks, epics },
+//   moves (newest first, at most `shown`), moreMoves, stale (oldest first), pending (tickets not read yet) }.
+function staffSummary(tasks, person, { activity = {}, created = {}, now = Date.now(), staleDays = STAFF_STALE_DAYS, recentDays = STAFF_RECENT_DAYS, shown = STAFF_MOVES_SHOWN } = {}) {
+  const nowMs = typeof now === "number" ? now : new Date(now).getTime();
+  const since = nowMs - recentDays * DAY_MS;
+  const who = canonicalEmail(person);
+  const mine = (tasks || []).filter((t) => t && t.assignee && canonicalEmail(t.assignee) === who);
+  const zero = () => Object.fromEntries(STAFF_COLUMNS.map((k) => [k, 0]));
+  const counts = { tasks: zero(), epics: zero() };
+  const completed = { tasks: 0, epics: 0 };
+  const closedMs = (t) => (t.closedAt ? new Date(t.closedAt).getTime() : NaN);
+  const recentClosed = (t) => t.status === "done" && closedMs(t) >= since;
+  for (const t of mine) {
+    const side = t.type === "epic" ? "epics" : "tasks";
+    if (t.status in counts[side]) counts[side][t.status]++;
+    else if (recentClosed(t) && res(t) !== "withdrawn") completed[side]++;
+  }
+  // The tickets the card reads the log of: every open one, and those closed in the window.
+  const relevant = mine.filter((t) => t.status !== "done" || recentClosed(t));
+  const moves = [], stale = [];
+  let pending = 0;
+  for (const t of relevant) {
+    const log = activity[t.key];
+    if (!log) { pending++; continue; }
+    const list = activityMoves(log);
+    for (const m of list) if (m.ms >= since && m.ms <= nowMs + 60000) moves.push({ key: t.key, title: t.title || "", type: t.type || "task", ...m, at: new Date(m.ms).toISOString() });
+    if (t.status === "done" || t.type === "epic") continue;
+    const last = list.length ? list[list.length - 1].ms : created[t.key] ? new Date(created[t.key]).getTime() : NaN;
+    if (Number.isNaN(last)) { if (!list.length && !(t.key in created)) pending++; continue; }
+    const days = Math.floor(Math.max(0, nowMs - last) / DAY_MS);
+    if (days >= staleDays) stale.push({ key: t.key, title: t.title || "", type: t.type || "task", status: t.status, label: STATUS_LABEL[t.status] || t.status, days, since: new Date(last).toISOString() });
+  }
+  moves.sort((a, b) => b.ms - a.ms || keyNumber(b.key) - keyNumber(a.key));
+  stale.sort((a, b) => b.days - a.days || keyNumber(a.key) - keyNumber(b.key));
+  return { total: mine.length, counts, completed, moves: moves.slice(0, shown), moreMoves: Math.max(0, moves.length - shown), stale, pending };
+}
+// The keys a staff summary needs the activity log of (see staffSummary).
+function staffSummaryKeys(tasks, person, { now = Date.now(), recentDays = STAFF_RECENT_DAYS } = {}) {
+  const nowMs = typeof now === "number" ? now : new Date(now).getTime();
+  const since = nowMs - recentDays * DAY_MS, who = canonicalEmail(person);
+  return (tasks || []).filter((t) => t && t.assignee && canonicalEmail(t.assignee) === who
+    && (t.status !== "done" || (t.closedAt && new Date(t.closedAt).getTime() >= since))).map((t) => t.key);
+}
+
 // ── Spoken names → @mentions (KB-VOICE-1) ────────────────────────────────
 // A dictated comment names people the way they are said. This finds those
 // names in the transcript and says which are certain enough to tag.
@@ -1201,4 +1274,4 @@ function dataUriParts(uri) {
   return m ? { contentType: m[1], base64: m[2].replace(/\s+/g, "") } : null;
 }
 
-module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, fmtH, parseDur, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts };
+module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, fmtH, parseDur, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_STALE_DAYS, STAFF_RECENT_DAYS, STAFF_MOVES_SHOWN, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts };

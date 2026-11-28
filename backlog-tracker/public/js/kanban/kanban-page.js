@@ -18,6 +18,7 @@ import {
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
+  STAFF_COLUMNS, STAFF_RECENT_DAYS, STAFF_STALE_DAYS, staffSummary, staffSummaryKeys, activityMoves,
 } from "./kanban-core.js";
 
 export function mountStaffKanban(ctx) {
@@ -467,6 +468,7 @@ export function mountStaffKanban(ctx) {
     if (link) openTicketAddress(link);
   }
   function hide() {
+    hideStaffCard();
     if (root.dataset.page === "staff-kanban") delete root.dataset.page;
     // The address already names another page: leave it alone.
     if (!$("#task-backdrop").hidden) { returnTo = null; closeTask({ keepAddress: true }); }
@@ -1073,6 +1075,8 @@ export function mountStaffKanban(ctx) {
   let headSig = "";
   let pinnedObserver = null; // shows the pinned + New task while the header's is scrolled away
   function renderKanbanBoard() {
+    // (after this draw: the staff summary card follows the board, KB-LANE-2)
+    queueMicrotask(refreshStaffCard);
     const el = $("#kb-board");
     if (!el) return;
     const tasks = boardTasks();
@@ -3503,6 +3507,237 @@ export function mountStaffKanban(ctx) {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   }
 
+  // ── Staff summary card (KB-LANE-2) ──────────────────────────────────────
+  // Resting the mouse on a staff member's filter chip or swimlane header (or
+  // reaching it with the keyboard) shows where their work stands: counts per
+  // column (epics apart), recent moves from each ticket's activity log, and
+  // stale tickets. The counts come from the cards the board holds; the moves
+  // and the ages from the activity logs, read on the first hover and kept per
+  // ticket until its card changes. A touch screen has no hover: a tap filters
+  // as before.
+  const STAFF_CARD_DELAY_MS = 250, STAFF_CARD_GRACE_MS = 250, STAFF_LOG_LINES = 30, STAFF_READS_AT_ONCE = 6, STAFF_PRESS_ROOM = 40;
+  const staffLogs = new Map(); // ticket key → { stamp, p: Promise<{ log, created }> }
+  const staffCard = { el: null, anchor: null, title: null, person: "", kind: "", timer: 0, hideTimer: 0, seq: 0, loads: 0, pressed: null };
+  function staffLogOf(t) {
+    const stamp = t.updated || "";
+    const hit = staffLogs.get(t.key);
+    if (hit && hit.stamp === stamp) return hit.p;
+    const p = (async () => {
+      let log = await store.readActivity(t.key, STAFF_LOG_LINES);
+      // No move among the newest lines: read the rest, and failing that, age it from when it was opened.
+      if (!activityMoves(log).length && log.length >= STAFF_LOG_LINES) log = await store.readActivity(t.key, 0);
+      let created = "";
+      if (!activityMoves(log).length && t.status !== "done") {
+        const full = store.current(t.key) || (await store.fetchTask(t.key));
+        created = (full && full.created) || "";
+      }
+      return { log, created };
+    })();
+    const entry = { stamp, p, value: null };
+    staffLogs.set(t.key, entry);
+    p.then((v) => { entry.value = v; }, () => { if (staffLogs.get(t.key) === entry) staffLogs.delete(t.key); });
+    return p;
+  }
+  // The logs the card needs, a few reads at a time; onEach redraws as they arrive.
+  async function loadStaffLogs(keys, onEach) {
+    const queue = keys.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const key = queue.shift();
+        const t = state.tasks.find((x) => x.key === key);
+        if (!t) continue;
+        try { await staffLogOf(t); } catch (err) { console.warn("staff kanban: activity read failed", key, err); }
+        onEach();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAFF_READS_AT_ONCE, queue.length) }, worker));
+  }
+  // What has been read so far, as staffSummary takes it.
+  function staffLogsRead(keys) {
+    const activity = {}, created = {};
+    for (const key of keys) {
+      const v = (staffLogs.get(key) || {}).value;
+      if (!v) continue;
+      activity[key] = v.log;
+      if (v.created) created[key] = v.created;
+    }
+    return { activity, created };
+  }
+  const staffWhen = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? "" : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
+  function staffAnchorOf(target) {
+    const el = target && target.closest && target.closest('.kb-person-chip[data-person], .kb-lane-head, #kb-lane-pin');
+    if (!el || !pageEl.contains(el)) return null;
+    const person = el.matches(".kb-person-chip") ? el.dataset.person : el.id === "kb-lane-pin" ? el.dataset.lane : (el.closest(".kb-lane") || {}).dataset?.lane;
+    if (!person || person === "none") return null;
+    return { el, person, kind: el.matches(".kb-person-chip") ? "chip" : "lane" };
+  }
+  // The element the card hangs from, found again after a redraw replaced it.
+  function staffAnchorEl() {
+    const id = CSS.escape(staffCard.person);
+    if (staffCard.kind === "chip") return $(`.kb-person-chip[data-person="${id}"]`);
+    const pin = $("#kb-lane-pin");
+    return (pin && !pin.hidden && pin.dataset.lane === staffCard.person ? pin : null) || $(`.kb-lane[data-lane="${id}"] > .kb-lane-head`);
+  }
+  function hideStaffCard() {
+    clearTimeout(staffCard.timer); clearTimeout(staffCard.hideTimer);
+    staffCard.seq++; staffCard.loads = 0;
+    if (staffCard.anchor && staffCard.title != null) { staffCard.anchor.title = staffCard.title; }
+    if (staffCard.anchor) staffCard.anchor.removeAttribute("aria-describedby");
+    staffCard.anchor = null; staffCard.title = null; staffCard.person = ""; staffCard.kind = "";
+    if (staffCard.el) staffCard.el.hidden = true;
+  }
+  function placeStaffCard() {
+    const el = staffCard.el, a = staffCard.anchor;
+    if (!el || el.hidden || !a || !a.isConnected) return;
+    const r = a.getBoundingClientRect(), m = 8;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = Math.max(m, Math.min(r.left, innerWidth - w - m));
+    let top = r.bottom + 6;
+    if (top + h > innerHeight - m && r.top - 6 - h >= m) top = r.top - 6 - h;
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(Math.max(m, top))}px`;
+  }
+  function staffTicketHTML(key, title, line, cls = "") {
+    return `<li><button type="button" class="kb-staff-ticket${cls}" data-key="${esc(key)}"><span class="kb-staff-ticket-top"><b>${esc(key)}</b><span class="kb-staff-ticket-title">${esc(title)}</span></span><span class="kb-staff-ticket-line">${line}</span></button></li>`;
+  }
+  function drawStaffCard() {
+    const el = staffCard.el, person = staffCard.person;
+    if (!el || el.hidden || !person) return;
+    const read = staffLogsRead(staffSummaryKeys(state.tasks, person));
+    const s = staffSummary(state.tasks, person, read);
+    const loading = s.pending > 0 && staffCard.loads > 0;
+    const head = `<div class="kb-staff-head">${avatar(person)}<b class="kb-staff-name">${esc(fullName(person))}</b><span class="kb-none">${s.total === 1 ? "1 ticket" : `${s.total} tickets`}</span></div>`;
+    if (!s.total) {
+      el.innerHTML = `${head}<p class="kb-none kb-staff-empty">No tickets assigned</p>`;
+      placeStaffCard();
+      return;
+    }
+    const rows = STAFF_COLUMNS.map((k) => `<tr data-status="${k}"><th scope="row">${esc(STATUS_LABEL[k])}</th><td>${s.counts.tasks[k]}</td><td>${s.counts.epics[k]}</td></tr>`).join("")
+      + `<tr data-status="done" class="kb-staff-done"><th scope="row">Completed · last ${STAFF_RECENT_DAYS} days</th><td>${s.completed.tasks}</td><td>${s.completed.epics}</td></tr>`;
+    const counts = `<table class="kb-staff-counts"><thead><tr><th scope="col"><span class="visually-hidden">Column</span></th><th scope="col">Tasks &amp; bugs</th><th scope="col">Epics</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const moveLine = (m) => `${esc(m.fromLabel)} → ${esc(m.toLabel)}${m.sentBack ? ' · <span class="kb-staff-back">Needs more work</span>' : ""}<span class="kb-none"> · ${esc(staffWhen(m.at))}</span>`;
+    const moves = s.moves.length
+      ? `<ul class="kb-staff-list">${s.moves.map((m) => staffTicketHTML(m.key, m.title, moveLine(m))).join("")}</ul>${s.moreMoves ? `<p class="kb-none kb-staff-more">+ ${s.moreMoves} more</p>` : ""}`
+      : `<p class="kb-none kb-staff-empty">${loading ? "Loading…" : `No moves in the last ${STAFF_RECENT_DAYS} days`}</p>`;
+    const stale = s.stale.length
+      ? `<ul class="kb-staff-list">${s.stale.map((x) => staffTicketHTML(x.key, x.title, `${esc(x.label)} · <span class="kb-staff-days">${x.days} days in column</span>`, " kb-staff-stale-item")).join("")}</ul>`
+      : `<p class="kb-none kb-staff-empty">${loading ? "Loading…" : "None"}</p>`;
+    el.innerHTML = `${head}${counts}
+      <section class="kb-staff-sec" data-sec="moves"><h4>Recent movement · last ${STAFF_RECENT_DAYS} days</h4>${moves}</section>
+      <section class="kb-staff-sec kb-staff-stale${s.stale.length ? " has" : ""}" data-sec="stale"><h4><span class="material-symbols-outlined" aria-hidden="true">schedule</span>Stale · no status change in ${STAFF_STALE_DAYS}+ days</h4>${stale}</section>`;
+    placeStaffCard();
+  }
+  function showStaffCard(anchor) {
+    clearTimeout(staffCard.timer); clearTimeout(staffCard.hideTimer);
+    if (staffCard.person === anchor.person && staffCard.anchor === anchor.el && staffCard.el && !staffCard.el.hidden) return;
+    hideStaffCard();
+    if (!staffCard.el) {
+      const el = staffCard.el = document.createElement("div");
+      el.className = "kb-staff-card"; el.id = "kb-staff-card"; el.setAttribute("role", "dialog"); el.hidden = true;
+      el.addEventListener("pointerenter", () => clearTimeout(staffCard.hideTimer));
+      el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") armStaffHide(); });
+      el.addEventListener("click", (e) => {
+        const b = e.target.closest(".kb-staff-ticket");
+        if (!b) return;
+        hideStaffCard();
+        openCard(b.dataset.key, e);
+      });
+      el.addEventListener("focusout", (e) => { if (!el.contains(e.relatedTarget) && !(staffCard.anchor && staffCard.anchor.contains(e.relatedTarget))) hideStaffCard(); });
+      document.body.appendChild(el);
+    }
+    staffCard.person = anchor.person; staffCard.kind = anchor.kind; staffCard.anchor = anchor.el;
+    // The card says the name: the chip's own tooltip would cover it.
+    staffCard.title = anchor.el.hasAttribute("title") ? anchor.el.title : null;
+    if (staffCard.title != null) anchor.el.removeAttribute("title");
+    anchor.el.setAttribute("aria-describedby", "kb-staff-card");
+    staffCard.el.setAttribute("aria-label", `${fullName(anchor.person)}: summary`);
+    staffCard.el.innerHTML = "";
+    staffCard.el.hidden = false;
+    const seq = staffCard.seq;
+    loadStaffCard(anchor.person, seq);
+  }
+  // Draws the card now from what is held, and again as each log it still needs arrives.
+  function loadStaffCard(person, seq) {
+    staffCard.loads++;
+    drawStaffCard();
+    loadStaffLogs(staffSummaryKeys(state.tasks, person), () => { if (seq === staffCard.seq) drawStaffCard(); })
+      .finally(() => { if (seq === staffCard.seq) { staffCard.loads--; drawStaffCard(); } });
+  }
+  function armStaffHide() {
+    clearTimeout(staffCard.timer); clearTimeout(staffCard.hideTimer);
+    if (staffCard.el && !staffCard.el.hidden) staffCard.hideTimer = setTimeout(hideStaffCard, STAFF_CARD_GRACE_MS);
+  }
+  // The board changed while the card is open (a move, a new ticket): draw it again from the cards,
+  // reading the log of any ticket whose card has moved on.
+  function refreshStaffCard() {
+    if (!staffCard.el || staffCard.el.hidden || !staffCard.person) return;
+    if (pageEl.hidden || root.dataset.page !== "staff-kanban") { hideStaffCard(); return; }
+    if (!staffCard.anchor || !staffCard.anchor.isConnected) {
+      const a = staffAnchorEl();
+      if (!a) { hideStaffCard(); return; }
+      staffCard.anchor = a;
+      staffCard.title = a.hasAttribute("title") ? a.title : staffCard.title;
+      a.removeAttribute("title");
+      a.setAttribute("aria-describedby", "kb-staff-card");
+    }
+    const seq = staffCard.seq;
+    loadStaffCard(staffCard.person, seq);
+  }
+  function initStaffCard() {
+    document.addEventListener("pointerover", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (staffCard.el && staffCard.el.contains(e.target)) { clearTimeout(staffCard.hideTimer); return; }
+      // Never while a button is held: a card being dragged passes over names on its way to a lane.
+      if (e.buttons || (drag && drag.active)) { clearTimeout(staffCard.timer); return; }
+      // Just after a press (a click on a name to filter by it or collapse its lane, which redraws what is
+      // under the pointer) no card opens until the pointer has really moved away from where it pressed.
+      const pr = staffCard.pressed;
+      if (pr && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < STAFF_PRESS_ROOM) { clearTimeout(staffCard.timer); return; }
+      staffCard.pressed = null;
+      const a = staffAnchorOf(e.target);
+      if (!a) { clearTimeout(staffCard.timer); armStaffHide(); return; }
+      if (staffCard.el && !staffCard.el.hidden && staffCard.person === a.person && staffCard.anchor === a.el) { clearTimeout(staffCard.hideTimer); return; }
+      clearTimeout(staffCard.timer);
+      staffCard.timer = setTimeout(() => showStaffCard(a), STAFF_CARD_DELAY_MS);
+    });
+    // Keyboard focus shows it too; focus from a click or tap does not.
+    document.addEventListener("focusin", (e) => {
+      const a = staffAnchorOf(e.target);
+      if (!a || e.target !== a.el) return;
+      let keyboard = false;
+      try { keyboard = a.el.matches(":focus-visible"); } catch { /* no :focus-visible: hover only */ }
+      if (keyboard) showStaffCard(a);
+    });
+    document.addEventListener("focusout", (e) => {
+      if (!staffCard.anchor || e.target !== staffCard.anchor) return;
+      if (staffCard.el && staffCard.el.contains(e.relatedTarget)) return;
+      hideStaffCard();
+    });
+    // A press anywhere else (a click on the name itself, the start of a drag) closes it at once, and
+    // cancels one about to open, so it is never in the way of what the press is for.
+    document.addEventListener("pointerdown", (e) => {
+      clearTimeout(staffCard.timer);
+      staffCard.pressed = { x: e.clientX, y: e.clientY };
+      if (staffCard.el && !staffCard.el.hidden && !staffCard.el.contains(e.target)) hideStaffCard();
+    }, true);
+    // A click on the chip or the lane header does what it always did (filter, collapse); the card goes.
+    document.addEventListener("click", (e) => {
+      if (!staffCard.el || staffCard.el.hidden || staffCard.el.contains(e.target)) return;
+      hideStaffCard();
+    }, true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && staffCard.el && !staffCard.el.hidden) hideStaffCard(); });
+    // A scroll moves the card with its name; once the name has gone off screen, the card goes too.
+    addEventListener("scroll", (e) => {
+      if (!staffCard.el || staffCard.el.hidden || (e.target instanceof Node && staffCard.el.contains(e.target))) return;
+      const a = staffCard.anchor, r = a && a.isConnected ? a.getBoundingClientRect() : null;
+      if (!r || !r.width || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) hideStaffCard();
+      else placeStaffCard();
+    }, true);
+    // The pointer left the window.
+    document.addEventListener("pointerout", (e) => { if (e.pointerType === "mouse" && !e.relatedTarget) armStaffHide(); });
+    addEventListener("resize", () => placeStaffCard());
+  }
+
   // Filters panel: a click anywhere else closes it.
   document.addEventListener("click", (e) => {
     if (pageEl.hidden || !filtersOpen || e.target.closest("#kb-filter-panel, #kb-filter-toggle")) return;
@@ -3518,6 +3753,7 @@ export function mountStaffKanban(ctx) {
   initModal();
   initDrag();
   initTips();
+  initStaffCard();
   store.start();
   return {
     show, hide,
