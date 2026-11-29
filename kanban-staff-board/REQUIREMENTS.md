@@ -307,6 +307,40 @@ another person's lane reassigns it. On a phone every lane shows the current
 column and swiping changes it for all lanes; collapsing a lane (or Collapse
 all) hides its cards on a phone exactly as on a wider screen.
 
+**KB-LANE-2 Staff summary card (28 Nov 2026, 0seqhRRGXpiw2BmEHhor).** Resting
+the mouse on a staff member's filter chip or swimlane header (the pinned lane
+header too), or reaching it with the keyboard, shows a card under the name with
+where their work stands, so nobody has to open their tickets one by one:
+- **Counts**: their tickets in Backlog, Ready for Dev, In Progress, Ready for
+  Testing and Approved, with tasks and bugs in one column and epics in another
+  (epics never inflate the task counts), and the tickets they completed in the
+  last 7 days (withdrawn ones are not counted).
+- **Recent movement (last 7 days)**: the status changes on their tickets, read
+  from each ticket's activity log, newest first ("PH-103 Ready for Dev → In
+  Progress", with the time in the viewer's own zone); a ticket sent back from
+  testing reads "Needs more work"; completions are included. Five are listed
+  and the rest counted ("+ 3 more").
+- **Stale tickets**: their open tickets (any column, epics left out) with no
+  status change for 14 days or more (`STAFF_STALE_DAYS` in `kanban-core.js`, the
+  one place to change it), oldest first, with key, title, column and days in
+  that column, in the warning colour. A ticket that has never moved is aged from
+  when it was opened.
+Every ticket in the card opens that ticket. Someone with no tickets gets "No
+tickets assigned". The card closes when the pointer leaves the name and the
+card, on Escape, on any press or click elsewhere, and when a scroll takes the
+name off screen (otherwise it moves with the name). It hangs below the name and
+never covers it, so a click on the chip or the lane header filters or collapses
+as before, and after that click no card opens until the pointer has moved away;
+none opens while a card is being dragged. A touch screen has no hover, so a tap
+filters as before.
+No new data: the counts come from the cards the board already holds, and the
+moves and ages from the activity logs (the newest 30 lines of each of that
+person's open tickets and those closed in the last 7 days, read on the first
+hover and kept until that ticket's card changes; a ticket whose log has no move
+also has its ticket read, for when it was opened). Tested by KB-C41 in
+`backlog-tracker/test/ui/staff-kanban.test.mjs` and `staffSummary` in
+`backlog-tracker/test/kanban-core.test.mjs`.
+
 ## 6. Tasks
 
 **KB-TASK-1 Keys.** Every ticket has a key `PH-<n>`, sequential, never reused.

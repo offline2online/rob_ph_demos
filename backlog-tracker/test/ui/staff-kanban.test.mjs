@@ -2615,6 +2615,90 @@ T("KB-C36", "History: who opened it, every move and hand-off newest first with l
   await p.done();
 });
 
+T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart), moves in the last 7 days, stale tickets; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
+  const day = 86400000, now = Date.now();
+  const ago = (d) => ({ $ts: now - d * day });
+  const NEWBIE = "new.starter@ph.example";
+  const seed = kanbanSeed({ extra: {
+    memberDirectory: { [NEWBIE]: { email: NEWBIE, displayName: "Dương Văn Mới" } },
+    consoleUsers: { [NEWBIE]: { email: NEWBIE, role: "editor", displayName: "Dương Văn Mới" } },
+    "kanbanTasks/PH-22/activity": {
+      a1: { who: ROB, at: ago(9), text: "Backlog → Ready for Dev" },
+      a2: { who: LINH, at: ago(1), text: "Ready for Dev → In Progress" },
+    },
+    "kanbanTasks/PH-27/activity": { a1: { who: ROB, at: ago(20), text: "Backlog → Ready for Dev" } },
+    "kanbanTasks/PH-8/activity": { a1: { who: ROB, at: ago(2), text: "Approved for Deployment → Completed" } },
+  } });
+  // PH-8 was completed two days ago, PH-39 withdrawn yesterday (a withdrawal is not "completed").
+  for (const [k, d] of [["PH-8", 2], ["PH-39", 1]]) { seed.docs.kanbanTasks[k].closedAt = ago(d); seed.docs.kanbanCards[k].closedAt = ago(d); }
+  const p = await open(prof, "#staff-kanban", { seed });
+  const card = "#kb-staff-card";
+  const chip = (id) => `.kb-person-chip[data-person="${id}"]`;
+  const away = async () => { await p.mouse.move(5, (await p.evaluate(() => innerHeight)) - 5, { steps: 3 }); await eventually(async () => assert.equal(await shown(p, card), false, "the card closes when the pointer leaves")); };
+  const count = (status, col) => p.textContent(`${card} tr[data-status="${status}"] td:nth-of-type(${col})`);
+  const moves = () => p.$$eval(`${card} [data-sec="moves"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
+  const stale = () => p.$$eval(`${card} [data-sec="stale"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
+
+  // 1–2. Hover Linh's chip: her counts, the epic apart, completed this week.
+  await p.hover(chip(LINH));
+  await eventually(async () => assert.ok(await shown(p, card), "the card opens on hover"));
+  assert.match(await p.textContent(`${card} .kb-staff-name`), new RegExp(FULL.linh));
+  assert.equal(await p.getAttribute(chip(LINH), "title"), null, "the chip's own tooltip steps aside for the card");
+  assert.deepEqual([await count("ready-for-dev", 1), await count("in-progress", 1), await count("backlog", 1), await count("backlog", 2)], ["1", "1", "0", "1"], "tasks per column; the epic counted apart");
+  assert.deepEqual([await count("done", 1), await count("done", 2)], ["1", "0"], "completed in the last 7 days; the withdrawn ticket is not counted");
+  // Recent movement: newest first, the 9-day-old move left out, local times.
+  await eventually(async () => assert.deepEqual((await moves()).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed"]));
+  const local = await p.evaluate((ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), now - day);
+  assert.ok((await moves())[0].endsWith(local), "the move's time in the viewer's own zone");
+  // 5. Stale: the ticket sitting 20 days in Ready for Dev; the one moved yesterday and the epic are not.
+  assert.deepEqual(await stale(), ["PH-27 Ready for Dev · 20 days in column"]);
+  // 9. Moving away closes it and gives the chip its tooltip back.
+  await away();
+  assert.equal(await p.getAttribute(chip(LINH), "title"), FULL.linh);
+
+  // 3. Move PH-22 on, then hover again: the move is at the top, the counts follow.
+  await press(p, '.kb-card[data-key="PH-22"]');
+  await p.waitForSelector("#f-status");
+  await p.selectOption("#f-status", "approved");
+  await press(p, "#f-save");
+  await p.waitForFunction(() => document.getElementById("task-backdrop").hidden);
+  await p.hover(chip(LINH));
+  await eventually(async () => assert.ok(await shown(p, card)));
+  await eventually(async () => assert.equal((await moves())[0].split(" ·")[0], "PH-22 In Progress → Approved for Deployment"));
+  assert.deepEqual([await count("in-progress", 1), await count("approved", 1)], ["0", "1"]);
+
+  // 7. A ticket in the card opens it.
+  await press(p, `${card} .kb-staff-ticket[data-key="PH-27"]`);
+  await eventually(async () => assert.ok(!(await p.evaluate(() => document.getElementById("task-backdrop").hidden)), "the ticket opens"));
+  assert.match(await p.evaluate(() => location.hash), /ticket\/PH-27$/);
+  assert.equal(await shown(p, card), false, "the card closed for it");
+  await press(p, "#task-close");
+  await p.waitForFunction(() => document.getElementById("task-backdrop").hidden);
+
+  // The swimlane header shows it too, and a click on the header still collapses the lane.
+  await press(p, chip(LINH));
+  await until(() => p.$(`.kb-lane[data-lane="${LINH}"] > .kb-lane-head`), "Linh's swimlane");
+  await away();
+  const head = `.kb-lane[data-lane="${LINH}"] > .kb-lane-head`;
+  // (the lanes can still settle under the pointer at 1024 px: rest on the header where it is now)
+  await eventually(async () => { await p.hover(head); await p.waitForTimeout(400); assert.ok(await shown(p, card), "the card opens on the lane header"); }, 12000);
+  assert.equal(await count("approved", 1), "1");
+  const hb = await p.locator(head).boundingBox(), cb = await p.locator(card).boundingBox();
+  assert.ok(cb.y >= hb.y + hb.height || cb.y + cb.height <= hb.y, "the card does not cover the header it hangs from");
+  await p.click(head);
+  await eventually(async () => assert.equal(await p.getAttribute(head, "aria-expanded"), "false", "the click still collapses the lane"));
+  assert.equal(await shown(p, card), false);
+
+  // 8. Someone with no tickets: an empty state, not an error.
+  await away();
+  await p.hover(chip(NEWBIE));
+  await eventually(async () => assert.ok(await shown(p, card)));
+  assert.equal(await p.textContent(`${card} .kb-staff-empty`), "No tickets assigned");
+  await p.keyboard.press("Escape");
+  assert.equal(await shown(p, card), false, "Escape closes it");
+  await p.done();
+});
+
 // One dictation: the recogniser says `said`, as a final, and ends when stopped.
 const saidOnce = (said) => speechStub(said);
 T("KB-C37", "a voice comment: the name said with its pronunciation becomes an @mention of the right person, an uncertain name is offered not tagged, and the transcript waits in the box to be checked", { timeout: 120000 }, async (prof) => {

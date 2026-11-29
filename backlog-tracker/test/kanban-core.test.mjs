@@ -424,4 +424,60 @@ t("Ready for Testing order (KB-BOARD-3b): bugs, then tasks, then epics, each by 
   // a High bug dropped at the bottom lands after B2, the last High bug
   assert.deepEqual(k.dropNeighbours(list, list.length, { type: "bug", priority: "high", status: "ready-for-testing" }), { prev: list[1], next: null });
 });
+t("staff summary (KB-LANE-2): counts per column with epics apart, moves in the last 7 days newest first, stale tickets oldest first", () => {
+  const DAY = 86400000, now = Date.parse("2026-11-28T12:00:00Z");
+  const ago = (d) => new Date(now - d * DAY).toISOString();
+  const me = "duong@ph.example";
+  const cards = [
+    { key: "PH-1", type: "task", title: "Moved today", status: "in-progress", assignee: me },
+    { key: "PH-2", type: "bug", title: "Untouched in Backlog", status: "backlog", assignee: me },
+    { key: "PH-3", type: "task", title: "Sat in Ready for Dev", status: "ready-for-dev", assignee: me },
+    { key: "PH-4", type: "epic", title: "An epic", status: "backlog", assignee: me },
+    { key: "PH-5", type: "task", title: "Done this week", status: "done", resolution: "completed", closedAt: ago(2), assignee: me },
+    { key: "PH-6", type: "task", title: "Done long ago", status: "done", resolution: "completed", closedAt: ago(30), assignee: me },
+    { key: "PH-7", type: "task", title: "Withdrawn this week", status: "done", resolution: "withdrawn", closedAt: ago(1), assignee: me },
+    { key: "PH-8", type: "task", title: "Someone else's", status: "backlog", assignee: "other@ph.example" },
+    { key: "PH-9", type: "task", title: "Sent back", status: "in-progress", assignee: me },
+  ];
+  assert.deepEqual(k.staffSummaryKeys(cards, me, { now }), ["PH-1", "PH-2", "PH-3", "PH-4", "PH-5", "PH-7", "PH-9"]);
+  const activity = {
+    "PH-1": [{ at: ago(20), text: "Backlog → Ready for Dev" }, { at: ago(0.1), text: "Ready for Dev → In Progress" }, { at: ago(0.2), text: "flagged this ticket" }],
+    "PH-2": [{ at: ago(3), text: "edited the title" }],
+    "PH-3": [{ at: ago(9), text: "Backlog → Ready for Dev" }, { at: ago(16), text: "Ready for Dev → Backlog" }],
+    "PH-4": [],
+    "PH-5": [{ at: ago(2), text: "Approved for Deployment → Completed" }],
+    "PH-7": [{ at: ago(1), text: "Backlog → Withdrawn" }],
+    "PH-9": [{ at: ago(4), text: "Ready for Testing → In Progress · returned to Duong" }, { at: ago(4), text: "marked Needs more work: the save button does nothing" }, { at: ago(8), text: "In Progress → Ready for Testing" }],
+  };
+  const s = k.staffSummary(cards, me, { activity, created: { "PH-2": ago(40), "PH-4": ago(60) }, now });
+  assert.equal(s.total, 8);
+  assert.deepEqual(s.counts.tasks, { backlog: 1, "ready-for-dev": 1, "in-progress": 2, "ready-for-testing": 0, approved: 0 });
+  assert.deepEqual(s.counts.epics, { backlog: 1, "ready-for-dev": 0, "in-progress": 0, "ready-for-testing": 0, approved: 0 });
+  assert.deepEqual(s.completed, { tasks: 1, epics: 0 }, "completed in the last 7 days; withdrawn and older ones left out");
+  assert.deepEqual(s.moves.map((m) => [m.key, m.fromLabel, m.toLabel, m.sentBack]), [
+    ["PH-1", "Ready for Dev", "In Progress", false],
+    ["PH-7", "Backlog", "Withdrawn", false],
+    ["PH-5", "Approved for Deployment", "Completed", false],
+    ["PH-9", "Ready for Testing", "In Progress", true],
+  ], "newest first; the 20-day-old and 8-day-old moves are not recent; a send-back is one movement");
+  assert.equal(s.moves[3].reason, "the save button does nothing");
+  assert.equal(s.moreMoves, 0);
+  assert.deepEqual(s.stale.map((x) => [x.key, x.label, x.days]), [["PH-2", "Backlog", 40]], "never moved: aged from when it was opened; the epic and the tickets moved within 14 days are not stale");
+  assert.equal(s.pending, 0);
+  // At the threshold it is stale; a day under it is not. The constant is the default.
+  assert.equal(k.STAFF_STALE_DAYS, 14);
+  const at = (d) => k.staffSummary([cards[2]], me, { activity: { "PH-3": [{ at: ago(d), text: "Backlog → Ready for Dev" }] }, now }).stale.length;
+  assert.deepEqual([at(14), at(13.9)], [1, 0]);
+  assert.equal(k.staffSummary([cards[2]], me, { activity: { "PH-3": [{ at: ago(10), text: "Backlog → Ready for Dev" }] }, now, staleDays: 7 }).stale.length, 1, "the threshold is a parameter");
+  // Logs not read yet are pending; the counts are there at once.
+  const early = k.staffSummary(cards, me, { now });
+  assert.equal(early.pending, 7); assert.equal(early.counts.tasks["in-progress"], 2); assert.deepEqual(early.moves, []);
+  // Only `shown` moves are listed; the rest are counted.
+  const many = { "PH-1": Array.from({ length: 8 }, (_, i) => ({ at: ago(i * 0.5), text: i % 2 ? "In Progress → Ready for Dev" : "Ready for Dev → In Progress" })) };
+  const m = k.staffSummary([cards[0]], me, { activity: many, now });
+  assert.equal(m.moves.length, 5); assert.equal(m.moreMoves, 3);
+  // Nobody's tickets: an empty summary, not an error.
+  const none = k.staffSummary(cards, "nobody@ph.example", { now });
+  assert.deepEqual([none.total, none.moves.length, none.stale.length, none.completed.tasks], [0, 0, 0, 0]);
+});
 console.log(`\n${n} passed`);
