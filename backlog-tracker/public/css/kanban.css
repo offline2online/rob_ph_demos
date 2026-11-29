@@ -895,7 +895,10 @@ html[data-page="staff-kanban"] .info-tip::after { display: none !important; }
    :hover or :active style, so a browser's tap fuzzing never pulls a tap on the chip or header onto it. On a
    chip it sits after the avatar (after the name when that shows), the avatars stop overlapping to make room,
    and its hit area (the full height, a little either side) stops short of the chip's middle, so a tap on
-   the chip itself still filters. */
+   the chip itself still filters. On a swimlane header it is the last thing in the row, after the count and
+   the hours remaining: the header is sized to its content, so a (i) after the name could sit on the header's
+   middle (a short name with hours remaining) and a tap there opened the card instead of folding the lane;
+   at the end its hit area can never reach the middle. */
 .kb-staff-info { display: none; }
 html.kb-touch .kb-staff-info { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: rgba(120, 120, 128, .2); color: var(--text-muted); font: 600 11px/1 var(--ap-font); font-style: italic; cursor: help; }
 html.kb-touch .kb-staff-info::before { content: ""; position: absolute; inset: -12px; }

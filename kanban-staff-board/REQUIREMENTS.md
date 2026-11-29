@@ -334,9 +334,10 @@ as before, and after that click no card opens until the pointer has moved away;
 none opens while a card is being dragged.
 **On a touch screen (iPad, phones; 29 Nov 2026, StbGVbHCMfr3IpXUb4gS)**, where
 there is no hover, a small info icon (the board's (i) tooltip icon, with a
-finger-sized hit area) shows beside each staff member's name on the swimlane
-headers (the pinned lane header too) and on the staff filter chips; Unassigned
-has none. Tapping the icon is the only touch trigger: it opens that person's
+finger-sized hit area) shows on each staff member's swimlane header (the
+pinned lane header too), as the last item in the row after the count and the
+hours remaining, so it is never under the middle of the header, and beside
+each name on the staff filter chips; Unassigned has none. Tapping the icon is the only touch trigger: it opens that person's
 card without filtering or collapsing, and tapping it again closes it. Tapping
 the rest of the chip or header filters or collapses exactly as before and opens
 no card. A ticket in the card opens on a tap; a tap anywhere outside the card

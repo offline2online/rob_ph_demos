@@ -985,6 +985,14 @@ T("TC-25", "phone swimlanes: every lane shows the current column; swipe changes 
   const visible = (sel) => p.$$eval(sel, (e) => e.filter((c) => getComputedStyle(c).display !== "none").length);
   const huyCells = `.kb-lane-cell[data-lane="${HUY}"]`;
   const huyShown = await visible(huyCells);
+  // The (i) on a lane header is its last item, so its hit area never covers the header's middle, where the tap
+  // below lands (it sat after the name, and in WebKit a middle tap opened the staff card instead of folding the lane)
+  const offMiddle = await p.$$eval(".kb-lane > .kb-lane-head", (hs) => hs.filter((h) => h.querySelector(".kb-staff-info")).map((h) => {
+    const r = h.getBoundingClientRect(), i = h.querySelector(".kb-staff-info"), ir = i.getBoundingClientRect();
+    return { lane: h.closest(".kb-lane").dataset.lane, last: h.lastElementChild === i, clear: ir.left - 12 > r.left + r.width / 2 };
+  }));
+  assert.ok(offMiddle.length >= 1, "the lane headers carry their (i) on a phone");
+  for (const o of offMiddle) assert.ok(o.last && o.clear, `the (i) on ${o.lane}'s lane header is clear of the header's middle`);
   await p.tap(`.kb-lane[data-lane="${HUY}"] .kb-lane-head`); await p.waitForTimeout(150);
   assert.equal(await visible(huyCells), 0, "a collapsed lane shows no cards");
   await p.tap(`.kb-lane[data-lane="${HUY}"] .kb-lane-head`); await p.waitForTimeout(150);

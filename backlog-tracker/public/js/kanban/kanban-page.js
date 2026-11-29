@@ -1108,8 +1108,8 @@ export function mountStaffKanban(ctx) {
           return `<div class="kb-lane${collapsed ? " kb-lane-collapsed" : ""}" data-lane="${id}" style="--lane-c:${laneColor}">
             <button type="button" class="kb-lane-head" aria-expanded="${!collapsed}">
               <span class="material-symbols-outlined kb-lane-caret" aria-hidden="true">expand_more</span>${avatar(id === "none" ? "" : id)}
-              <span class="kb-lane-name">${esc(id === "none" ? "Unassigned" : fullName(id))}</span>${id === "none" ? "" : staffInfoHTML()}
-              <span class="col-count">${mine.length}</span>${rem ? `<span class="kb-col-effort">${fmtH(rem)} remaining</span>` : ""}
+              <span class="kb-lane-name">${esc(id === "none" ? "Unassigned" : fullName(id))}</span>
+              <span class="col-count">${mine.length}</span>${rem ? `<span class="kb-col-effort">${fmtH(rem)} remaining</span>` : ""}${id === "none" ? "" : staffInfoHTML()}
             </button>
           </div>` + STATUSES.map((s) => {
             const list = sorted(mine, s.key);
