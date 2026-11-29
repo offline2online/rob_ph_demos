@@ -2639,6 +2639,8 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   const moves = () => p.$$eval(`${card} [data-sec="moves"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
   const stale = () => p.$$eval(`${card} [data-sec="stale"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
 
+  // With a mouse there is no (i) on the names: hover and focus open the card (its touch trigger: KB-C41-touch).
+  assert.equal(await shown(p, `${chip(LINH)} .kb-staff-info`), false, "no (i) on a staff chip with a mouse");
   // 1–2. Hover Linh's chip: her counts, the epic apart, completed this week.
   await p.hover(chip(LINH));
   await eventually(async () => assert.ok(await shown(p, card), "the card opens on hover"));
@@ -2696,6 +2698,121 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   assert.equal(await p.textContent(`${card} .kb-staff-empty`), "No tickets assigned");
   await p.keyboard.press("Escape");
   assert.equal(await shown(p, card), false, "Escape closes it");
+  await p.done();
+});
+
+// KB-LANE-2 on a touch screen (iPad, StbGVbHCMfr3IpXUb4gS): no hover, so each staff chip and swimlane header carries an (i).
+T("KB-C41-touch", "staff summary card on touch (in full on the tablets): the (i) on a staff chip or swimlane header opens it without filtering or folding, the rest of the chip or header filters or folds as before, a ticket in it opens, a tap outside closes it, it stays on screen when turned, and a drag never opens it", { timeout: 120000, on: (p) => p.touch }, async (prof) => {
+  const p = await open(prof);
+  const card = "#kb-staff-card";
+  const chip = (id) => `.kb-person-chip[data-person="${id}"]`;
+  const info = (sel) => `${sel} .kb-staff-info`;
+  const head = `.kb-lane[data-lane="${LINH}"] > .kb-lane-head`;
+  // The card is wholly inside the window and never over the name it hangs from.
+  const onScreen = async (anchor) => {
+    const r = await p.$eval(card, (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, w: innerWidth, h: innerHeight }; });
+    assert.ok(r.top >= 0 && r.left >= 0 && r.bottom <= r.h + 0.5 && r.right <= r.w + 0.5, `the card stays in the window: ${JSON.stringify(r)}`);
+    if (anchor) {
+      const a = await p.locator(anchor).boundingBox();
+      assert.ok(r.top >= a.y + a.height - 0.5 || r.bottom <= a.y + 0.5, "the card does not cover the name it hangs from");
+    }
+  };
+  // A tap outside the card, on a spot that does nothing (not a ticket, button or field).
+  const tapOutside = async () => {
+    const pt = await p.evaluate(() => {
+      const k = document.getElementById("kb-staff-card").getBoundingClientRect();
+      // (clear of the screen edges, where a phone's swipe opens the menu)
+      for (let y = innerHeight - 40; y > 40; y -= 16) for (let x = 48; x < innerWidth - 48; x += 16) {
+        if (x >= k.left - 8 && x <= k.right + 8 && y >= k.top - 8 && y <= k.bottom + 8) continue;
+        const e = document.elementFromPoint(x, y);
+        // (on the board page, outside the columns, and not a control)
+        if (e && e.closest(".kb-page") && !e.closest('button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="link"], [data-touch-tap], .kb-col, .kb-lane-cell, .kb-close-zone, #kb-staff-card')) return { x, y };
+      }
+      return null;
+    });
+    assert.ok(pt, "a free spot outside the card");
+    await p.touchscreen.tap(pt.x, pt.y);
+  };
+  // A tap on the part of a chip or header away from its (i): its avatar, or the header's caret.
+  const tapAway = async (sel, ofSel) => { const b = await p.locator(ofSel).boundingBox(), o = await p.locator(sel).boundingBox(); await p.tap(sel, { position: { x: b.x - o.x + b.width / 2, y: b.y - o.y + b.height / 2 } }); };
+
+  // 1. An (i) beside every staff member's name; none on Unassigned, who has no card.
+  assert.ok(await p.evaluate(() => document.documentElement.classList.contains("kb-touch")), "the page knows it is on a touch screen");
+  assert.ok(await shown(p, info(chip(LINH))), "an (i) on the staff chip");
+  assert.equal(await p.$(info(chip("none"))), null, "no (i) on Unassigned");
+  const ib = await p.locator(info(chip(LINH))).boundingBox();
+  assert.ok(ib.width >= 16 && ib.height >= 16, "the (i) is the board's info icon size");
+
+  // 4. The (i) on a chip opens the card; the filter does not change.
+  await press(p, info(chip(LINH)));
+  await eventually(async () => assert.ok(await shown(p, card), "the (i) opens the card"));
+  assert.match(await p.textContent(`${card} .kb-staff-name`), new RegExp(FULL.linh));
+  assert.equal(await p.getAttribute(chip(LINH), "aria-pressed"), "false", "the (i) does not toggle the filter");
+  await eventually(async () => assert.ok((await p.$$(`${card} .kb-staff-ticket`)).length > 0, "the card lists her tickets"));
+  await onScreen(chip(LINH));
+  // (on a phone the open card covers most of the screen: the rest is checked on the tablets)
+  if (prof.kind === "phone") { await p.done(); return; }
+  // A second tap on the same (i) closes it.
+  await press(p, info(chip(LINH)));
+  await eventually(async () => assert.equal(await shown(p, card), false, "a second tap on the (i) closes it"));
+  // 7. A tap outside closes it.
+  await press(p, info(chip(LINH)));
+  await eventually(async () => assert.ok(await shown(p, card)));
+  await tapOutside();
+  await eventually(async () => assert.equal(await shown(p, card), false, "a tap outside closes the card"));
+  assert.equal(await p.getAttribute(chip(LINH), "aria-pressed"), "false");
+
+  // 6. A ticket in the card opens it.
+  await press(p, info(chip(LINH)));
+  await eventually(async () => assert.ok(await shown(p, card)));
+  await eventually(async () => assert.ok((await p.$$(`${card} .kb-staff-ticket`)).length > 0));
+  const key = await p.$eval(`${card} .kb-staff-ticket`, (b) => b.dataset.key);
+  await press(p, `${card} .kb-staff-ticket[data-key="${key}"]`);
+  await eventually(async () => assert.ok(!(await p.evaluate(() => document.getElementById("task-backdrop").hidden)), "the ticket opens"));
+  assert.match(await p.evaluate(() => location.hash), new RegExp(`ticket/${key}$`));
+  assert.equal(await shown(p, card), false, "the card closed for it");
+  await press(p, "#task-close");
+  await p.waitForFunction(() => document.getElementById("task-backdrop").hidden);
+
+  // 5. The chip away from its (i) filters as before, and no card opens.
+  await tapAway(chip(LINH), `${chip(LINH)} .kb-avatar`);
+  await eventually(async () => assert.equal(await p.getAttribute(chip(LINH), "aria-pressed"), "true", "a tap on the chip still filters"));
+  await p.waitForTimeout(300);
+  assert.equal(await shown(p, card), false, "a tap on the chip opens no card");
+
+  // 2. The (i) on her swimlane header opens the card; the lane does not fold.
+  await until(() => p.$(head), "Linh's swimlane");
+  await p.$eval(head, (e) => e.scrollIntoView({ block: "center" }));
+  await p.waitForTimeout(200);
+  assert.ok(await shown(p, info(head)), "an (i) on the swimlane header");
+  await press(p, info(head));
+  await eventually(async () => assert.ok(await shown(p, card), "the header's (i) opens the card"));
+  assert.equal(await p.getAttribute(head, "aria-expanded"), "true", "the (i) does not fold the lane");
+  await onScreen(head);
+  // 8. Turned between portrait and landscape, it stays wholly on screen (or goes with its name, if that scrolled away).
+  const vp = p.viewportSize();
+  await p.setViewportSize({ width: vp.height, height: vp.width });
+  await p.waitForTimeout(400);
+  if (await shown(p, card)) await onScreen();
+  await p.setViewportSize(vp);
+  await p.waitForTimeout(400);
+  if (await shown(p, card)) await onScreen();
+  await tapOutside();
+  await eventually(async () => assert.equal(await shown(p, card), false));
+  // 3. The header away from its (i) folds and unfolds the lane as before, and no card opens.
+  await p.$eval(head, (e) => e.scrollIntoView({ block: "center" }));
+  await tapAway(head, `${head} .kb-lane-caret`);
+  await eventually(async () => assert.equal(await p.getAttribute(head, "aria-expanded"), "false", "a tap on the header still folds the lane"));
+  await tapAway(head, `${head} .kb-lane-caret`);
+  await eventually(async () => assert.equal(await p.getAttribute(head, "aria-expanded"), "true", "and unfolds it"));
+  assert.equal(await shown(p, card), false, "a tap on the header opens no card");
+
+  // 9. A drag on touch moves the ticket and never opens the card.
+  await tapAway(chip(LINH), `${chip(LINH)} .kb-avatar`);
+  await eventually(async () => assert.equal(await p.getAttribute(chip(LINH), "aria-pressed"), "false"));
+  await dragCard(p, "PH-27", { status: "in-progress" }, { input: "touch" });
+  await eventually(async () => assert.equal((await where(p, "PH-27")).status, "in-progress", "the drag works"));
+  assert.equal(await shown(p, card), false, "a drag opens no card");
   await p.done();
 });
 

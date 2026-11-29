@@ -233,6 +233,12 @@ export function mountStaffKanban(ctx) {
     return [...out.values()];
   };
   const tip = (text, cls = "") => `<button type="button" class="info-tip ${cls}" data-tip="${esc(text)}" aria-label="More information">i</button>`;
+  // The staff summary card's (i) on a staff chip or swimlane header (KB-LANE-2): shown on a touch screen only,
+  // where there is no hover. It sits inside the chip or header button, so it is a tap target of its own
+  // (data-touch-tap) whose click never reaches the button: a tap on it opens the card, a tap elsewhere on the
+  // button filters or collapses as before. Hidden from screen readers, who reach the card by focus. Drawn as the
+  // board's (i) but not an .info-tip, which carries a tooltip of its own and draws a finger towards it.
+  const staffInfoHTML = () => '<span class="kb-staff-info" data-touch-tap aria-hidden="true">i</span>';
   const statusPill = (t) => `<span class="kb-status-pill kb-sp-${t.status}${res(t) === "withdrawn" ? " kb-sp-withdrawn" : ""}">${esc(statusShort(t))}</span>`;
   const today = () => new Date();
   // A person's avatar: their console photo (Profile → Upload photo), else
@@ -764,7 +770,7 @@ export function mountStaffKanban(ctx) {
         <div class="kb-sticky-row">
         <div class="kb-filters" role="search">
           <div class="kb-people" role="group" aria-label="Filter by assignee">
-            ${people().map((u) => `<button type="button" class="kb-person-chip${board.assignees.has(u.id) ? " on" : ""}" data-person="${esc(u.id)}" aria-pressed="${board.assignees.has(u.id)}" title="${esc(u.full)}">${avatar(u.id)}<span>${esc(u.full)}</span></button>`).join("")}
+            ${people().map((u) => `<button type="button" class="kb-person-chip${board.assignees.has(u.id) ? " on" : ""}" data-person="${esc(u.id)}" aria-pressed="${board.assignees.has(u.id)}" title="${esc(u.full)}">${avatar(u.id)}${staffInfoHTML()}<span>${esc(u.full)}</span></button>`).join("")}
             <button type="button" class="kb-person-chip${board.assignees.has("none") ? " on" : ""}" data-person="none" aria-pressed="${board.assignees.has("none")}" title="Unassigned">${avatar("")}<span>Unassigned</span></button>
           </div>
           <button type="button" class="kb-mine${board.mine ? " on" : ""}" id="kb-mine" aria-pressed="${board.mine}"><span class="material-symbols-outlined" aria-hidden="true">person</span>My tasks</button>
@@ -1102,7 +1108,7 @@ export function mountStaffKanban(ctx) {
           return `<div class="kb-lane${collapsed ? " kb-lane-collapsed" : ""}" data-lane="${id}" style="--lane-c:${laneColor}">
             <button type="button" class="kb-lane-head" aria-expanded="${!collapsed}">
               <span class="material-symbols-outlined kb-lane-caret" aria-hidden="true">expand_more</span>${avatar(id === "none" ? "" : id)}
-              <span class="kb-lane-name">${esc(id === "none" ? "Unassigned" : fullName(id))}</span>
+              <span class="kb-lane-name">${esc(id === "none" ? "Unassigned" : fullName(id))}</span>${id === "none" ? "" : staffInfoHTML()}
               <span class="col-count">${mine.length}</span>${rem ? `<span class="kb-col-effort">${fmtH(rem)} remaining</span>` : ""}
             </button>
           </div>` + STATUSES.map((s) => {
@@ -3513,8 +3519,9 @@ export function mountStaffKanban(ctx) {
   // column (epics apart), recent moves from each ticket's activity log, and
   // stale tickets. The counts come from the cards the board holds; the moves
   // and the ages from the activity logs, read on the first hover and kept per
-  // ticket until its card changes. A touch screen has no hover: a tap filters
-  // as before.
+  // ticket until its card changes. A touch screen has no hover: there each
+  // chip and header carries an (i), and a tap on it opens the card; a tap on
+  // the rest of the chip or header filters or collapses as before.
   const STAFF_CARD_DELAY_MS = 250, STAFF_CARD_GRACE_MS = 250, STAFF_LOG_LINES = 30, STAFF_READS_AT_ONCE = 6, STAFF_PRESS_ROOM = 40;
   const staffLogs = new Map(); // ticket key → { stamp, p: Promise<{ log, created }> }
   const staffCard = { el: null, anchor: null, title: null, person: "", kind: "", timer: 0, hideTimer: 0, seq: 0, loads: 0, pressed: null };
@@ -3589,13 +3596,27 @@ export function mountStaffKanban(ctx) {
   function placeStaffCard() {
     const el = staffCard.el, a = staffCard.anchor;
     if (!el || el.hidden || !a || !a.isConnected) return;
-    const r = a.getBoundingClientRect(), m = 8;
-    const w = el.offsetWidth, h = el.offsetHeight;
-    let left = Math.max(m, Math.min(r.left, innerWidth - w - m));
-    let top = r.bottom + 6;
-    if (top + h > innerHeight - m && r.top - 6 - h >= m) top = r.top - 6 - h;
+    const r = a.getBoundingClientRect(), m = 8, gap = 6;
+    el.style.maxHeight = "";
+    const w = el.offsetWidth;
+    let h = el.offsetHeight;
+    const left = Math.max(m, Math.min(r.left, innerWidth - w - m));
+    // Below the name, else above it; where neither has room (an iPad turned to landscape, a long card)
+    // it takes the roomier side and scrolls inside, so it stays in the window and off the name.
+    const below = innerHeight - m - (r.bottom + gap), above = r.top - gap - m;
+    let under = true;
+    if (h > below) {
+      if (h <= above) under = false;
+      else {
+        under = below >= above;
+        const room = Math.max(120, Math.floor(under ? below : above));
+        el.style.maxHeight = `${room}px`;
+        h = el.offsetHeight;
+      }
+    }
+    const top = under ? r.bottom + gap : r.top - gap - h;
     el.style.left = `${Math.round(left)}px`;
-    el.style.top = `${Math.round(Math.max(m, top))}px`;
+    el.style.top = `${Math.round(Math.max(m, Math.min(top, innerHeight - m - h)))}px`;
   }
   function staffTicketHTML(key, title, line, cls = "") {
     return `<li><button type="button" class="kb-staff-ticket${cls}" data-key="${esc(key)}"><span class="kb-staff-ticket-top"><b>${esc(key)}</b><span class="kb-staff-ticket-title">${esc(title)}</span></span><span class="kb-staff-ticket-line">${line}</span></button></li>`;
@@ -3683,7 +3704,26 @@ export function mountStaffKanban(ctx) {
     const seq = staffCard.seq;
     loadStaffCard(staffCard.person, seq);
   }
+  // A touch screen shows each staff name's (i): one with any touch input, or once a finger has touched it.
+  const staffTouch = () => document.documentElement.classList.add("kb-touch");
+  const staffInfoOf = (target) => {
+    const i = target && target.closest && target.closest(".kb-staff-info");
+    return i && pageEl.contains(i) ? i : null;
+  };
   function initStaffCard() {
+    try { if (navigator.maxTouchPoints > 0 || matchMedia("(any-pointer: coarse)").matches) staffTouch(); } catch { /* no matchMedia: wait for a touch */ }
+    // A tap on a name's (i) opens that person's card, or closes it when it is the one open. The click
+    // stops here, so the chip does not filter and the lane does not fold; never while a ticket is dragged.
+    document.addEventListener("click", (e) => {
+      const i = staffInfoOf(e.target);
+      if (!i) return;
+      // (immediate: the "a click elsewhere closes it" listener below is on document too)
+      e.preventDefault(); e.stopImmediatePropagation();
+      const a = staffAnchorOf(i);
+      if (!a || (drag && drag.active) || suppressClick) return;
+      if (staffCard.el && !staffCard.el.hidden && staffCard.person === a.person && staffCard.anchor === a.el) { hideStaffCard(); return; }
+      showStaffCard(a);
+    }, true);
     document.addEventListener("pointerover", (e) => {
       if (e.pointerType !== "mouse") return;
       if (staffCard.el && staffCard.el.contains(e.target)) { clearTimeout(staffCard.hideTimer); return; }
@@ -3715,10 +3755,13 @@ export function mountStaffKanban(ctx) {
     });
     // A press anywhere else (a click on the name itself, the start of a drag) closes it at once, and
     // cancels one about to open, so it is never in the way of what the press is for.
+    // (a press on the open card's own (i) leaves it to the tap, which closes it)
     document.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch" || e.pointerType === "pen") staffTouch();
       clearTimeout(staffCard.timer);
       staffCard.pressed = { x: e.clientX, y: e.clientY };
-      if (staffCard.el && !staffCard.el.hidden && !staffCard.el.contains(e.target)) hideStaffCard();
+      const i = staffInfoOf(e.target), mineI = i && staffCard.anchor && staffCard.anchor.contains(i);
+      if (staffCard.el && !staffCard.el.hidden && !staffCard.el.contains(e.target) && !mineI) hideStaffCard();
     }, true);
     // A click on the chip or the lane header does what it always did (filter, collapse); the card goes.
     document.addEventListener("click", (e) => {

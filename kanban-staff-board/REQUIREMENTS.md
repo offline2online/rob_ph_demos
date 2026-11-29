@@ -331,13 +331,27 @@ card, on Escape, on any press or click elsewhere, and when a scroll takes the
 name off screen (otherwise it moves with the name). It hangs below the name and
 never covers it, so a click on the chip or the lane header filters or collapses
 as before, and after that click no card opens until the pointer has moved away;
-none opens while a card is being dragged. A touch screen has no hover, so a tap
-filters as before.
+none opens while a card is being dragged.
+**On a touch screen (iPad, phones; 29 Nov 2026, StbGVbHCMfr3IpXUb4gS)**, where
+there is no hover, a small info icon (the board's (i) tooltip icon, with a
+finger-sized hit area) shows beside each staff member's name on the swimlane
+headers (the pinned lane header too) and on the staff filter chips; Unassigned
+has none. Tapping the icon is the only touch trigger: it opens that person's
+card without filtering or collapsing, and tapping it again closes it. Tapping
+the rest of the chip or header filters or collapses exactly as before and opens
+no card. A ticket in the card opens on a tap; a tap anywhere outside the card
+closes it, and so does a scroll that takes the name off screen. The card stays
+inside the window in portrait and landscape: below the name, else above it, and
+where neither side has room it takes the roomier one and scrolls inside. It
+never opens during a drag. The icon shows on any device with a touch input (or
+once a finger has touched the page); with a mouse alone it never shows, and
+hover and keyboard behave as above.
 No new data: the counts come from the cards the board already holds, and the
 moves and ages from the activity logs (the newest 30 lines of each of that
 person's open tickets and those closed in the last 7 days, read on the first
 hover and kept until that ticket's card changes; a ticket whose log has no move
-also has its ticket read, for when it was opened). Tested by KB-C41 in
+also has its ticket read, for when it was opened). Tested by KB-C41 (mouse)
+and KB-C41-touch (tablets in full, phones in part) in
 `backlog-tracker/test/ui/staff-kanban.test.mjs` and `staffSummary` in
 `backlog-tracker/test/kanban-core.test.mjs`.
 
