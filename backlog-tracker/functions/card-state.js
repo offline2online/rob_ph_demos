@@ -468,14 +468,17 @@ function needsAttention(items, projects, now = Date.now()) {
     const s = cardState(i, p, now, { itemsById, projectItems: byProject[i.projectId] || [] });
     if (!(PERSON.has(s.waitingOn) || s.warn)) continue;
     if (s.state === "live" || s.state === "backlog") continue;
-    out.push({ kind: "ticket", id: i.id, projectId: i.projectId || null, projectName: p.name || "", title: i.title || "", line: s.line, waitingOn: s.waitingOn, since: s.since, ageMs: s.ageMs, warn: s.warn, action: s.action, createdByEmail: i.createdByEmail || null, state: s.state });
+    out.push({ kind: "ticket", id: i.id, projectId: i.projectId || null, projectName: p.name || "", title: i.title || "", line: s.line, waitingOn: s.waitingOn, since: s.since, ageMs: s.ageMs, warn: s.warn, action: s.action, createdByEmail: i.createdByEmail || null, state: s.state,
+      // Approval routing (5IrenAlxufZqgRYWz2Dn): who it is routed to.
+      routedApproverEmail: i.routedApproverEmail || null, routedDeployOwnerEmail: i.routedDeployOwnerEmail || null });
   }
   for (const p of projects || []) {
     if (!p) continue;
     const t = trainState(p, byProject[p.id] || [], now, { itemsById });
     if (!t.stuckReason) continue;
     if (!(t.warn || t.escalated)) continue;
-    out.push({ kind: "train", id: p.id, projectId: p.id, projectName: p.name || "", title: `${p.name || "Project"} train`, line: `${TRAIN_STUCK_LABELS[t.stuckReason]} · ${t.line}`, waitingOn: t.waitingOn, since: t.since, ageMs: t.ageMs, warn: true, action: t.action, createdByEmail: null, state: t.state, escalated: t.escalated });
+    out.push({ kind: "train", id: p.id, projectId: p.id, projectName: p.name || "", title: `${p.name || "Project"} train`, line: `${TRAIN_STUCK_LABELS[t.stuckReason]} · ${t.line}`, waitingOn: t.waitingOn, since: t.since, ageMs: t.ageMs, warn: true, action: t.action, createdByEmail: null, state: t.state, escalated: t.escalated,
+      routedApproverEmail: null, routedDeployOwnerEmail: p.deploymentOwnerEmail ? String(p.deploymentOwnerEmail).toLowerCase() : null });
   }
   out.sort((a, b) => (b.ageMs - a.ageMs) || String(a.id).localeCompare(String(b.id)));
   return out;
@@ -483,12 +486,16 @@ function needsAttention(items, projects, now = Date.now()) {
 
 // "Waiting on me": the signed-in member created the card, was asked about it
 // (it waits on a decision and they filed it), or can approve (tester and
-// approver waits, for a member who may approve).
+// approver waits, for a member who may approve). Approval routing
+// (5IrenAlxufZqgRYWz2Dn): a ticket routed to them for sign-off, or a train
+// they are the deployment owner of, is theirs whatever their role.
 function waitingOnMe(entry, viewer) {
   if (!entry || !viewer) return false;
   const email = String(viewer.email || "").toLowerCase();
   const mine = !!email && String(entry.createdByEmail || "").toLowerCase() === email;
   if (mine && PERSON.has(entry.waitingOn)) return true;
+  if (email && entry.waitingOn === "tester" && String(entry.routedApproverEmail || "").toLowerCase() === email) return true;
+  if (email && entry.waitingOn === "approver" && String(entry.routedDeployOwnerEmail || "").toLowerCase() === email) return true;
   if (viewer.canApprove && (entry.waitingOn === "tester" || entry.waitingOn === "approver")) return true;
   if (viewer.canApprove && entry.kind === "train" && PERSON.has(entry.waitingOn)) return true;
   return false;

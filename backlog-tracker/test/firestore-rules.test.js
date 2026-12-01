@@ -107,7 +107,20 @@ async function reset() {
     await setDoc(doc(db, "backlogItems/iBacklog"), Object.assign({}, ITEM, { status: "backlog" }));
     await setDoc(doc(db, "backlogItems/iLive"), Object.assign({}, ITEM, { status: "published-live", mergeCommit: "abc1234", deployCommit: "abc1234" }));
     // Approval-record cases (19 Oct 2026): each approval is a one-time move.
-    for (const n of ["iApp1", "iApp2", "iApp3", "iApp4", "iApp5"]) await setDoc(doc(db, "backlogItems/" + n), ITEM);
+    // Routed to the editor for sign-off (approval routing, 5IrenAlxufZqgRYWz2Dn), as the trigger writes it.
+    for (const n of ["iApp1", "iApp2", "iApp3", "iApp4", "iApp5"]) await setDoc(doc(db, "backlogItems/" + n), Object.assign({}, ITEM, { routedApproverEmail: "sam@ph.example" }));
+    // Approval routing fixtures: a project with all three roles, a ticket
+    // routed to its technical approver (min, who does not own it), one
+    // flagged for the product owner (kit), and one with no role set.
+    await setDoc(doc(db, "projects/pRoles"), { name: "Roles", memberEmails: ["sam@ph.example", "min@ph.example", "kit@ph.example"],
+      deploymentOwnerEmail: "min@ph.example", technicalApproverEmail: "min@ph.example", productOwnerEmail: "kit@ph.example" });
+    await setDoc(doc(db, "backlogItems/iRouted"), Object.assign({}, ITEM, { projectId: "pRoles", routedApproverEmail: "min@ph.example", routedDeployOwnerEmail: "min@ph.example" }));
+    await setDoc(doc(db, "backlogItems/iFlagged"), Object.assign({}, ITEM, { projectId: "pRoles", needsProductOwnerTest: true, routedApproverEmail: "kit@ph.example" }));
+    await setDoc(doc(db, "backlogItems/iUnrouted"), Object.assign({}, ITEM, { projectId: "pRoles" }));
+    // A release group of two projects sharing one train, each with its own deployment owner.
+    await setDoc(doc(db, "releaseGroups/rgRoles"), { name: "Roles Group", deployBranch: "deploy/roles-group", projectIds: ["pGrpA", "pGrpB"] });
+    await setDoc(doc(db, "projects/pGrpA"), { name: "Group A", releaseGroupId: "rgRoles", memberEmails: ["sam@ph.example", "min@ph.example"], deploymentOwnerEmail: "min@ph.example" });
+    await setDoc(doc(db, "projects/pGrpB"), { name: "Group B", releaseGroupId: "rgRoles", memberEmails: ["sam@ph.example", "min@ph.example"], deploymentOwnerEmail: "sam@ph.example" });
     await setDoc(doc(db, "routineBindings/sam@ph.example"), { fireUrl: "https://api.anthropic.com/fire", token: "sk-ant-secret" });
     await setDoc(doc(db, "mediaProviderKeys/gemini"), { box: { v: 1, ct: "x" }, hint: "…abcd" });
     await setDoc(doc(db, "mediaKeyAudit/a1"), { action: "set", provider: "gemini" });
@@ -887,6 +900,45 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/iApp3"), { status: "ready-to-publish", approvedVia: "dsp-board" }, { merge: true }));
   await check("An approval without the fields (an old open tab) is allowed", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp4"), { status: "ready-to-publish" }, { merge: true }));
+  // ── Approval routing (5IrenAlxufZqgRYWz2Dn) ──
+  const { query: q2, where: w2 } = require("firebase/firestore");
+  await check("A ticket routed to someone is theirs to read, though they don't own it", "allow", () => getDoc(doc(as(SPARSE), "backlogItems/iRouted")));
+  await check("They can list the tickets routed to them", "allow", () =>
+    getDocs(q2(collection(as(SPARSE), "backlogItems"), w2("routedApproverEmail", "==", "min@ph.example"))));
+  await check("The deployment owner can list the tickets on their train", "allow", () =>
+    getDocs(q2(collection(as(SPARSE), "backlogItems"), w2("routedDeployOwnerEmail", "==", "min@ph.example"))));
+  await check("The routed approver approves a ticket they don't own", "allow", () =>
+    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "ready-to-publish", approvedByEmail: "min@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
+  await check("The ticket's owner cannot approve it when it is routed to someone else", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iFlagged"), { status: "ready-to-publish", approvedByEmail: "sam@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
+  await check("Nobody routed (no role set): an editor cannot approve, even their own ticket", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iUnrouted"), { status: "ready-to-publish" }, { merge: true }));
+  await check("Nobody routed: an admin approves", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iUnrouted"), { status: "ready-to-publish", approvedByEmail: "ada@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
+  await check("The routed approver cannot edit the ticket's description", "deny", () =>
+    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { desc: "changed" }, { merge: true }));
+  await check("The routed approver may send it back (Failed testing)", "allow", () =>
+    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "x" } }, { merge: true }));
+  await check("A browser cannot write routedApproverEmail", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iUnrouted"), { routedApproverEmail: "sam@ph.example" }, { merge: true }));
+  await check("The owner cannot un-flag Needs product owner test once it left Backlog", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iFlagged"), { needsProductOwnerTest: false }, { merge: true }));
+  await check("The owner sets Needs product owner test in Backlog", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iBacklog"), { needsProductOwnerTest: true }, { merge: true }));
+  await check("A non-admin member cannot assign the project's roles", "deny", () =>
+    updateDoc(doc(as(MEMBER), "projects/pRoles"), { technicalApproverEmail: "sam@ph.example" }));
+  await check("An admin assigns the project's roles", "allow", () =>
+    updateDoc(doc(as(TEAM_ADMIN), "projects/pRoles"), { technicalApproverEmail: "sam@ph.example", productOwnerEmail: null }));
+  await check("Only the deployment owner (or an admin) requests Deploy to Main: another member is denied", "deny", () =>
+    updateDoc(doc(as(MEMBER), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "sam@ph.example" }));
+  await check("The deployment owner requests Deploy to Main", "allow", () =>
+    updateDoc(doc(as(SPARSE), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "min@ph.example" }));
+  // Release group: each member's deployment owner deploys the shared train from their own project only
+  // (the button and approve_deploy_to_main make the same check).
+  await check("Release group: B's deployment owner cannot request Deploy to Main on A", "deny", () =>
+    updateDoc(doc(as(MEMBER), "projects/pGrpA"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "sam@ph.example" }));
+  await check("Release group: B's deployment owner requests Deploy to Main on B", "allow", () =>
+    updateDoc(doc(as(MEMBER), "projects/pGrpB"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "sam@ph.example" }));
   await check("A create carrying approvedByEmail is denied", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp9"), Object.assign({}, ITEM, { status: "backlog", approvedByEmail: "sam@ph.example" })));
   await check("The Routine can set approvedVia", "allow", () =>

@@ -241,6 +241,108 @@ const scenarios = [
     },
   },
   {
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): an admin names the project's
+    // deployment owner, technical approver and product owner on the Members
+    // block; each role holder is also made a member.
+    name: "approval routing: an admin sets the three roles in Project Settings, and the holders become members",
+    seed: () => {
+      const s = seed();
+      s.membershipAsIs = true;
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-docs-btn", "Project Settings");
+      await c.visible("#docs-role-deploy", "an admin sees the roles");
+      await c.page.fill("#docs-members-owner", "owner@ph.example");
+      await c.page.fill("#docs-role-deploy", "Dana@PH.example");
+      await c.page.fill("#docs-role-tech", "took@ph.example");
+      await c.page.fill("#docs-role-product", "pat@ph.example");
+      await c.click("#docs-members-save", "Save members");
+      const proj = () => c.page.evaluate((pid) => globalThis.__fbStub.col("projects").get(pid) || {}, PID);
+      await until(async () => (await proj()).deploymentOwnerEmail === "dana@ph.example", "the deployment owner is saved, lowercased", 5000);
+      const p = await proj();
+      assert.strictEqual(p.technicalApproverEmail, "took@ph.example");
+      assert.strictEqual(p.productOwnerEmail, "pat@ph.example");
+      assert.deepStrictEqual(p.memberEmails, ["owner@ph.example", "dana@ph.example", "took@ph.example", "pat@ph.example"], "every role holder is a member");
+      await c.page.fill("#docs-role-tech", "not an address");
+      await c.click("#docs-members-save", "Save members with a bad address");
+      await c.visible(".modal-backdrop:not([hidden]), [role=alertdialog]", "an invalid address is refused");
+    },
+  },
+  {
+    // The routed approver sees and ticks only the tickets routed to them; a
+    // flagged ticket waits for the product owner; Deploy to Main is the
+    // deployment owner's.
+    name: "approval routing: the technical approver ticks only their tickets, and Deploy to Main waits for the deployment owner",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "took@ph.example", role: "editor" };
+      const roles = { technicalApproverEmail: "took@ph.example", productOwnerEmail: "pat@ph.example", deploymentOwnerEmail: "dana@ph.example" };
+      Object.assign(s.docs.projects[PID], { memberEmails: ["took@ph.example"], ...roles });
+      s.docs.backlogItems.b1.boardOwnerEmail = null;
+      const rft = (title, over) => ({ projectId: PID, title, desc: title, type: "feature", category: "HQ Admin", status: "ready-for-testing", deployCommit: "c0ffee1", deployBranch: "deploy/test", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "someone@ph.example", ...over });
+      s.docs.backlogItems.mineToApprove = rft("Routed to the technical approver", { routedApproverEmail: "took@ph.example" });
+      s.docs.backlogItems.forProduct = rft("Needs the product owner", { needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example", boardOwnerEmail: "took@ph.example" });
+      s.docs.projects.pShip = { name: "Approved Project", createdAt: t(T0 + 2), memberEmails: ["took@ph.example"], deploymentOwnerEmail: "dana@ph.example", deployBranch: "deploy/ship" };
+      s.docs.backlogItems.approved = { projectId: "pShip", title: "Approved ticket", desc: "Approved", type: "feature", category: "HQ Admin", status: "ready-to-publish", deployCommit: "abc1234", deployBranch: "deploy/ship", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "took@ph.example" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="mineToApprove"]', "a ticket routed to them shows though they don't own it");
+      assert.strictEqual(await c.page.locator('.card[data-id="mineToApprove"] .card-deploy-select-cb').count(), 1, "they can tick it");
+      assert.strictEqual(await c.page.locator('.card[data-id="forProduct"] .card-deploy-select-cb').count(), 0, "a flagged ticket is the product owner's to tick");
+      assert.match(await c.page.locator('.card[data-id="forProduct"] .sign-off-line').textContent(), /pat@ph\.example \(product owner\)/);
+      assert.match(await c.page.locator('.card[data-id="mineToApprove"] .sign-off-line').textContent(), /took@ph\.example \(technical approver\)/);
+      const deploy = c.page.locator('.project[data-project-id="pShip"] .deploy-owner-only');
+      await until(async () => (await deploy.count()) === 1, "Deploy to Main is shown locked to them", 5000);
+      assert.strictEqual(await deploy.isDisabled(), true);
+      assert.match(await deploy.getAttribute("title"), /deployment owner \(dana@ph\.example\)/);
+    },
+  },
+  {
+    // Release group (review kick-back on 5IrenAlxufZqgRYWz2Dn): a shared train,
+    // two deployment owners. Each deploys from their own project only — the
+    // same check firestore.rules makes — and a refused click clears its spinner.
+    name: "approval routing: in a release group each deployment owner deploys from their own project, and a refused click clears",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "kim@ph.example", role: "editor" };
+      s.docs.backlogItems.b1.boardOwnerEmail = null;
+      s.docs.releaseGroups = { gShip: { name: "Ship Group", deployBranch: "deploy/ship-group", projectIds: ["gA", "gB"], createdAt: t(T0) } };
+      s.docs.projects.gA = { name: "Group A", createdAt: t(T0 + 2), releaseGroupId: "gShip", memberEmails: ["kim@ph.example"], deploymentOwnerEmail: "dana@ph.example", deployBranch: "deploy/ga" };
+      s.docs.projects.gB = { name: "Group B", createdAt: t(T0 + 3), releaseGroupId: "gShip", memberEmails: ["kim@ph.example"], deploymentOwnerEmail: "kim@ph.example", deployBranch: "deploy/gb" };
+      const done = (pid, title, sha) => ({ projectId: pid, title, desc: title, type: "feature", category: "HQ Admin", status: "ready-to-publish", deployCommit: sha, deployBranch: "deploy/ship-group", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "kim@ph.example" });
+      s.docs.backlogItems.ga1 = done("gA", "Approved in A", "aaa1111");
+      s.docs.backlogItems.gb1 = done("gB", "Approved in B", "bbb2222");
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const onA = c.page.locator('.project[data-project-id="gA"] .deploy-owner-only');
+      await until(async () => (await onA.count()) === 1, "Deploy to Main on A is locked for B's owner", 5000);
+      assert.strictEqual(await onA.isDisabled(), true);
+      const why = await onA.getAttribute("title");
+      assert.match(why, /deployment owner \(dana@ph\.example\)/);
+      assert.match(why, /Group B, where you are the deployment owner: deploy it from there/);
+      const onB = c.page.locator('.project[data-project-id="gB"] .deploy-notify-btn[data-project-id="gB"]');
+      await until(async () => (await onB.count()) === 1, "Deploy to Main on B is live for its owner", 5000);
+      assert.strictEqual(await onB.isDisabled(), false);
+      // The role changed under the open page: the rules refuse the write. The spinner must clear.
+      await c.page.evaluate(() => { const b = globalThis.__fbStub; b.__commit = b.commit; b.commit = () => { throw Object.assign(new Error("refused"), { code: "permission-denied" }); }; });
+      await c.click('.project[data-project-id="gB"] .deploy-notify-btn[data-project-id="gB"]', "Deploy to Main on B (refused)");
+      await c.visible(".modal-backdrop:not([hidden]), [role=alertdialog]", "the refusal is said");
+      await until(async () => (await c.page.locator('.project[data-project-id="gB"] .notify-claude-spinner').count()) === 0, "the spinner clears", 5000);
+      await c.page.evaluate(() => { const b = globalThis.__fbStub; b.commit = b.__commit; });
+    },
+  },
+  {
     // Concepts are private to admins; an admin grants a person on the concept page.
     name: "membership: concept access is an admin's to grant, and a staff member sees only what they were granted",
     seed: () => {
