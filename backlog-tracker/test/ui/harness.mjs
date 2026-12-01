@@ -65,6 +65,30 @@ export async function startHarness() {
   }
   const stubSource = fs.readFileSync(stubPath, "utf8");
 
+  // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin's console reads
+  // only their projects, their own tickets and the concepts they were
+  // granted. Seeds written before that stand for "the team's board", so a
+  // project or concept with no membership list, and a ticket with no owner,
+  // are given the signed-in user's. A scenario about membership itself sets
+  // seed.membershipAsIs to see its documents exactly as written.
+  function withTeamBoard(seed) {
+    if (!seed || seed.membershipAsIs || !seed.docs) return seed;
+    const me = String((seed.user && seed.user.email) || "editor@ph.example").toLowerCase();
+    const docs = { ...seed.docs };
+    const fill = (col, test, add) => {
+      if (!docs[col]) return;
+      docs[col] = Object.fromEntries(Object.entries(docs[col]).map(([id, d]) => [id, d && typeof d === "object" && test(d) ? { ...d, ...add } : d]));
+    };
+    fill("projects", (d) => !("memberEmails" in d), { memberEmails: [me] });
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): on the team's board the
+    // signed-in user also holds a project's three roles, so the existing
+    // Approve and Deploy to Main scenarios run as they always did.
+    fill("projects", (d) => !("deploymentOwnerEmail" in d) && !("technicalApproverEmail" in d) && !("productOwnerEmail" in d),
+      { deploymentOwnerEmail: me, technicalApproverEmail: me, productOwnerEmail: me });
+    fill("concepts", (d) => !("accessEmails" in d), { accessEmails: [me] });
+    fill("backlogItems", (d) => !("boardOwnerEmail" in d) && !("ownerEmail" in d), { boardOwnerEmail: me });
+    return { ...seed, docs };
+  }
   // seed: { docs: { collection: { id: fields } }, user: { email, role } }
   // init: { fn, arg } — an extra init script (e.g. a speech-recognition stub).
   // hash defaults to "#board", the Agent Board: a load with no hash lands on the
@@ -90,7 +114,17 @@ export async function startHarness() {
     const leadAce = JSON.parse(JSON.stringify(seed.leadAce || {}));
     let aceSync = (seed.aceSyncPending || []).map((x) => ({ ...x }));
     const addProblem = (p) => problems.push(p);
-    await context.addInitScript((s) => { window.__FB_SEED = s; }, seed);
+    await context.addInitScript((s) => { window.__FB_SEED = s; }, withTeamBoard(seed));
+    // Personal agent boards (CT40g7qRhbb76jUzhSCh): a non-admin's Agent Board
+    // starts grouped by Epic. Scenarios written before that are about the
+    // Project view, so they are pinned to it unless seed.groupBy names a view
+    // ("default" keeps the role's default) — and only while nothing is stored,
+    // so a reload keeps what the page chose.
+    const groupBy = seed.groupBy === undefined ? "project" : seed.groupBy;
+    if (groupBy !== "default") {
+      const who = String((seed.user && seed.user.email) || "editor@ph.example").toLowerCase();
+      await context.addInitScript(([k, v]) => { try { if (localStorage.getItem(k) == null) localStorage.setItem(k, v); } catch (_) { /* storage blocked */ } }, [`bt-board-group-by:${who}`, groupBy]);
+    }
     if (init) await context.addInitScript(init.fn, init.arg);
     await context.route("**/*", async (route) => {
       const url = new URL(route.request().url());

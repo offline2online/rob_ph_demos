@@ -2677,6 +2677,55 @@ skill does not resolve.
 
 `public/whiteboard.html` (with `js/whiteboard.js`, `js/whiteboard-core.js`, `css/whiteboard.css`) is a full-screen shared whiteboard. A **whiteboard icon in the top bar, just left of the notifications bell** (`#whiteboard-btn`; no longer a Build menu item, 8 Nov 2026) creates `whiteboards/{20-character id}` and opens `whiteboard.html?b={id}` in a new tab (the console stays put; a blocked popup falls back to the same tab) with a Share panel (Copy link, native share); anyone with the link can open and draw with no sign-in, and strokes sync live through `whiteboards/{id}/strokes`. Access is by knowing the id only (`firestore.rules` → "Whiteboard"; the rules ship with the normal deploy). The view auto-fits by default (every window frames and centres what has been drawn; bottom-right fit, zoom out and zoom in buttons, and manual pan/zoom turns auto-fit off until Reset view or the fit button). The PH Agent Console logo top left (`#wb-home`) links back to the console. The toolbar fits every screen width without scrolling, and touch taps act when the finger lifts (`js/touch-click.js`, shared with the console's sidebar) because iPad WebKit drops or delays some taps' clicks. Tablet tests: `test/ui/whiteboard-tablet.test.mjs`. Spec: `REQUIREMENTS.md` → "Live whiteboard".
 
+## Project membership — who sees what (1 Dec 2026)
+
+Admins see every project, ticket and concept. Everyone else sees only the
+projects they are a member of (`projects.memberEmails`, edited by an admin on
+Project Settings → Members; creating a project, or being assigned a Staff
+Kanban ticket in it, makes you a member), only their own tickets
+(`backlogItems.boardOwnerEmail`, stamped on every new ticket, or an agent
+ticket's `ownerEmail`) and only the concepts an admin granted them
+(`concepts.accessEmails`, the concept page's Access block). Doc revisions
+follow the document they replaced, so a project's or concept's history is
+hidden with it. The Concept Incubator system map's saved layout and History
+are the admins' too: a non-admin's map is drawn only from what they can see
+and is never saved. Enforced by
+`firestore.rules` and by every MCP tool (`functions/project-membership.js`);
+the console's listeners for a non-admin carry the same filters
+(`SCOPED_BOARD` in `public/js/app.js`, the Members/Access boxes' rules in
+`public/js/membership.js`). Spec: `REQUIREMENTS.md` → "Project membership and
+per-user visibility".
+
+## Personal agent boards — group by (1 Dec 2026)
+
+The Agent Board's **Group by** lays the board out by Project (as before), by
+Epic (a lane per Staff Kanban epic, each with its own four columns, its own
++ New backlog item and Ready for Dev; cards name their project; "No epic"
+last) or by Release (each project under its release; "No release" last).
+Admins start on Project, everyone else on Epic, and the choice is remembered
+per person in the browser (`public/js/board-grouping.js`). A ticket links to
+an epic by `backlogItems.epicKey` (the New Item form's Epic picker, or MCP
+`epicKey`). A ticket a non-admin raises — on the board or over MCP — is their
+own agent ticket (`ownerEmail`), so it fires only under their own Claude
+Routine. Spec: `REQUIREMENTS.md` → "Personal agent boards: group by,
+staff-raised tickets".
+
+## Agent console set-up over MCP (1 Dec 2026)
+
+A staff member with no agent board yet is asked by their own Claude "Want me
+to set up your agent console?" (`whoami`'s `agentConsoleSetup`, the
+initialize instructions and, at most every 4 hours, a trailing block on a tool
+result). `setup_my_agent_console` creates their personal board, adds them to
+every project where they hold Staff Kanban tickets and sets Group by to Epic;
+Claude then walks them through their own Routine
+(`get_routine_setup_instructions` / `set_my_routine_binding`) and a live
+check: they Send to Agent one real Kanban ticket and click Ready for Dev, and
+`check_my_agent_console` confirms it fired under their Routine and rolls up on
+the Kanban ticket. The nudge then stops. The script is the
+`agent-console-onboarding` skill (`skill-sources/agent-console-onboarding.md`,
+added to the library by the server). Code: `functions/agent-console.js`.
+Spec: `REQUIREMENTS.md` → "Guided agent console set-up over MCP".
+
 ## Concept Incubator
 
 A home for early-stage ideas ("spitballs") that need further shape before

@@ -46,6 +46,9 @@ import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABEL
 import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, legacyUserManagementHash, settingsPageFromHash, settingsHash, projectRows, releaseRows, skillRows, bindingRows, automationRows } from "./settings-section.js";
 import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, getAvatarMember, normEmail, checkAvatarFile, avatarBlobFromFile, splitName } from "./avatar.js";
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
+import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
+import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, isGroupBy, readGroupBy, writeGroupBy, epicKeyOf, kanbanKeysToResolve, epicLanes, releaseLanes, laneSelectionByProject } from "./board-grouping.js";
+import { ROLE_FIELDS, normRoleEmail, canApproveItem, canDeployProject, ownDeployProjectsInGroup, membersWithRoles, routedLine } from "./approval-routing.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
@@ -104,6 +107,36 @@ const storage = getStorage(app);
 const auth = getAuth(app);
 const itemsRef = collection(db, "backlogItems");
 const projectsRef = collection(db, "projects");
+// ── Scoped board: project membership (IQWYNe5Izp2woiYNZyT9) ──────────────
+// An admin sees every project, ticket and concept. Everyone else sees only
+// the projects they are a member of (projects.memberEmails), their own
+// tickets (boardOwnerEmail, or an agent ticket's ownerEmail) and the
+// concepts an admin granted them (concepts.accessEmails). firestore.rules
+// enforce it; rules are not filters, so a non-admin's listeners carry the
+// same constraint and the whole-collection REST reads are skipped for them.
+// The role is the one auth-gate.js applied before this module loaded.
+const SCOPED_BOARD = (document.documentElement.dataset.consoleRole || "editor") !== "admin";
+const myEmail = () => String((auth.currentUser && auth.currentUser.email) || "").trim().toLowerCase();
+// A new project lists whoever made it as its owner and only member, so it is
+// on their board; an admin adds the rest from the project's Docs page.
+const newProjectMembership = () => (myEmail() ? { memberEmails: [myEmail()], projectOwnerEmail: myEmail() } : {});
+// A concept is private to admins; one a non-admin files is granted to them.
+const newConceptAccess = () => (SCOPED_BOARD && myEmail() ? { accessEmails: [myEmail()] } : {});
+// ── Approval routing (5IrenAlxufZqgRYWz2Dn) ──────────────────────────────
+// Approve for Deployment is the ticket's routed approver's (the project's
+// product owner when it needs a product owner test, else its technical
+// approver) and admins'; Deploy to Main is the project's own deployment
+// owner's and admins' (in a release group, each member's owner deploys the
+// shared train from their own project). firestore.rules enforce both; these
+// decide what is offered.
+const approvalViewer = () => ({ email: myEmail(), isAdmin: !SCOPED_BOARD || isConsoleAdmin() });
+const projectDocFor = (pid) => projects.find((p) => p.id === pid) || { id: pid };
+function canApproveCard(item) {
+  return canApproveItem(approvalViewer(), item, projectDocFor(item.projectId || GENERAL_PROJECT_ID));
+}
+function canDeployHere(pid) {
+  return canDeployProject(approvalViewer(), projectDocFor(pid));
+}
 const interfacesRef = collection(db, "interfaces");
 const programsRef = collection(db, "programs");
 // Releases — a named, ordered product release that a project can be
@@ -913,7 +946,7 @@ function cardHTML(item) {
     ? `<input type="checkbox" class="card-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" disabled aria-disabled="true" title="${escapeHTML(ownerBlock.message)}">${ownerFireInfoHTML(ownerBlock)}`
     : (isBacklog && !isInDevelopment && !isSentToClaude)
     ? `<input type="checkbox" class="card-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select for Ready for Dev" ${getSelectedSet(pid).has(item.id) ? "checked" : ""}>`
-    : (isTesting && !noDeploy
+    : (isTesting && !noDeploy && canApproveCard(item)
         ? `<input type="checkbox" class="card-deploy-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select for Approved for Deployment" ${getDeploySelectedSet(pid).has(item.id) ? "checked" : ""}>`
         : (item.status === "published-live" && !isRevertingItem(item)
             ? `<input type="checkbox" class="card-archive-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select to archive" ${getArchiveSelectedSet(pid).has(item.id) ? "checked" : ""}>`
@@ -1080,6 +1113,10 @@ function cardHTML(item) {
   };
   const approvedBy = item.status === "ready-to-publish" ? approvedByLine(item) : null;
   const approvedByHTML = approvedBy ? `<span class="approved-by" title="${escapeHTML(approvedBy.title)}"><span class="material-symbols-outlined">how_to_reg</span>${escapeHTML(approvedBy.text)}</span>` : "";
+  // Who signs this ticket off (approval routing): on every Ready for Testing card.
+  const signOffHTML = isTesting && !noDeploy
+    ? `<span class="approved-by sign-off-line" title="${escapeHTML(`${routedLine(item, projectDocFor(pid))}. ${item.needsProductOwnerTest === true ? "Needs product owner test: the project's product owner (or an admin) approves it for deployment." : "The project's technical approver (or an admin) approves it for deployment."}`)}"><span class="material-symbols-outlined">${item.needsProductOwnerTest === true ? "badge" : "build"}</span><span class="sign-off-text">${escapeHTML(routedLine(item, projectDocFor(pid)))}</span></span>`
+    : "";
   // A review held because the ticket needs Claude Opus and the review session
   // had none (reviewReason "model-unavailable: …") is not a red run.
   // An Advanced ticket whose review ran on a lesser model (reviewedByModel
@@ -1236,7 +1273,7 @@ function cardHTML(item) {
       <h3 class="card-title">${escapeHTML(item.title)}</h3>
       ${cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -2370,6 +2407,20 @@ function deployNotifyButtonHTML(project) {
     // once the branch or main changes, and a click still retries now.
     // A train carrying agent tickets deploys only under their owner's own
     // Routine, on the owner's click (functions/owner-firing.js).
+    // Deploy to Main is the deployment owner's, and admins' (approval routing).
+    if (!canDeployHere(pid)) {
+      const owner = normRoleEmail(projectDocFor(pid).deploymentOwnerEmail);
+      const mine = ownDeployProjectsInGroup(approvalViewer(), trainProjectIdsFor(pid).filter((id) => id !== pid).map(projectDocFor));
+      let why = owner
+        ? `Deploy to Main is run by this project's deployment owner (${owner}) or an admin.`
+        : "This project has no deployment owner, so an admin runs Deploy to Main. An admin can name one on the project's Docs page → Members.";
+      if (mine.length) why += ` This release shares one train with ${mine.map((p) => p.name || p.id).join(", ")}, where you are the deployment owner: deploy it from there.`;
+      return `<button type="button" class="notify-claude-btn deploy-notify-btn deploy-owner-only" disabled aria-disabled="true" title="${escapeHTML(why)}">
+      <span class="material-symbols-outlined notify-claude-icon">lock</span>
+      <span class="notify-claude-label">Deploy to Main</span>
+      <span class="notify-claude-count-pill">${deployCount}</span>
+    </button>`;
+    }
     const deployPool = onTrain.length ? onTrain : legacyDeployItemsForProject(pid);
     const deployBlock = deployPool.some((i) => ticketOwner(i)) ? deployOwnerBlock(deployPool, viewerFireState()) : null;
     if (deployBlock) {
@@ -2787,7 +2838,7 @@ function projectSectionHTML(project) {
         <input type="checkbox" class="col-select-all-cb" data-project-id="${escapeHTML(project.id)}" ${allSelected ? "checked" : ""}>
       </label>`;
     } else if (col.key === "ready-for-testing") {
-      const selectable = listItems.filter((i) => !isNoDeployCard(i));
+      const selectable = listItems.filter((i) => !isNoDeployCard(i) && canApproveCard(i));
       if (selectable.length) {
         const sel = getDeploySelectedSet(project.id);
         const allSelected = selectable.every((i) => sel.has(i.id));
@@ -3126,6 +3177,176 @@ function programGroupHTML(group) {
 // call sites that fire render() synchronously off rapid UI interaction
 // (collapsing a project, selecting cards, etc.) — a one-frame (~16ms)
 // delay there is imperceptible.
+
+// ── Personal agent boards: Group by (CT40g7qRhbb76jUzhSCh) ───────────────
+// The Agent Board as swimlanes: by Project (the board as it always was), by
+// Epic (a lane per Staff Kanban epic over the same four columns, each card
+// naming its project) or by Release (each project's usual section under its
+// release). Admins start on Project, everyone else on Epic; the choice is
+// remembered per person in this browser (board-grouping.js). Deployment
+// actions (Approved for Deployment, Deploy to Main) act on a whole train, so
+// they stay in the Project and Release views; an Epic lane carries its own
+// Ready for Dev for the tickets ticked in it, and its own + New backlog item.
+let boardGroupBy = null;
+let boardGroupByEmail = "";
+// The Group by the person's agent console set-up chose (consoleUsers
+// .agentConsole.groupBy, MCP setup_my_agent_console): used when they have
+// not chosen one in this browser. Fed by the own-row listener below.
+let agentConsoleGroupBy = null;
+function setAgentConsoleGroupBy(value) {
+  const v = isGroupBy(value) ? value : null;
+  if (v === agentConsoleGroupBy) return;
+  agentConsoleGroupBy = v;
+  if (boardGroupBy) { boardGroupBy = null; render(); }
+}
+function boardStorage() { try { return window.localStorage; } catch (_) { return null; } }
+function currentGroupBy() {
+  const email = myEmail();
+  if (!boardGroupBy || boardGroupByEmail !== email) {
+    boardGroupBy = readGroupBy(boardStorage(), email, currentConsoleRole(), agentConsoleGroupBy);
+    boardGroupByEmail = email;
+  }
+  return boardGroupBy;
+}
+function setGroupBy(value) {
+  if (!isGroupBy(value)) return;
+  boardGroupBy = value;
+  boardGroupByEmail = myEmail();
+  writeGroupBy(boardStorage(), boardGroupByEmail, value);
+  render();
+}
+function syncGroupBySelect() {
+  const el = document.getElementById("board-group-by");
+  if (!el) return;
+  if (!el.options.length) el.innerHTML = GROUP_BY_OPTIONS.map((o) => `<option value="${o.key}">${escapeHTML(o.label)}</option>`).join("");
+  const v = currentGroupBy();
+  if (el.value !== v) el.value = v;
+}
+document.getElementById("board-group-by").addEventListener("change", (e) => setGroupBy(e.target.value));
+
+// Staff Kanban epics (kanbanCards of type "epic"), listened to only once the
+// Epic view or the New Item form's Epic picker needs them; and the Kanban
+// cards a ticket sent from Staff Kanban points at (kanbanKey), fetched one by
+// one to find the epic above it.
+const kanbanEpics = new Map(); // key -> epic card
+const kanbanCardCache = new Map(); // key -> card (null when missing)
+const kanbanCardLoading = new Set();
+let kanbanEpicsStarted = false;
+function ensureKanbanEpics() {
+  if (kanbanEpicsStarted) return;
+  kanbanEpicsStarted = true;
+  onSnapshot(query(collection(db, "kanbanCards"), where("type", "==", "epic")), (snap) => {
+    kanbanEpics.clear();
+    snap.docs.forEach((d) => { const c = d.data(); kanbanEpics.set(c.key || d.id, { ...c, key: c.key || d.id }); });
+    render();
+  }, (err) => { kanbanEpicsStarted = false; console.warn("backlog-tracker: epics listener", err && err.code); });
+}
+function resolveKanbanParents(list) {
+  const known = new Map([...kanbanCardCache].filter(([, c]) => c));
+  for (const key of kanbanKeysToResolve(list, kanbanEpics, known)) {
+    if (kanbanCardCache.has(key) || kanbanCardLoading.has(key)) continue;
+    kanbanCardLoading.add(key);
+    getDoc(doc(db, "kanbanCards", key)).then((snap) => {
+      kanbanCardCache.set(key, snap.exists() ? { ...snap.data(), key } : null);
+      render();
+    }).catch(() => kanbanCardCache.set(key, null)).finally(() => kanbanCardLoading.delete(key));
+  }
+}
+function kanbanCardsKnown() { return new Map([...kanbanCardCache].filter(([, c]) => c)); }
+function laneProjectName(pid) {
+  const p = projects.find((x) => x.id === pid);
+  return p ? p.name : (pid === GENERAL_PROJECT_ID ? "General" : pid);
+}
+
+function epicBoardHTML(renderedProjects) {
+  ensureKanbanEpics();
+  const pids = new Set(renderedProjects.map((p) => p.id));
+  const boardItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && COL_KEYS.includes(i.status));
+  resolveKanbanParents(boardItems);
+  const lanes = epicLanes(boardItems, kanbanEpics, { cards: kanbanCardsKnown(), visibleProjectIds: [...pids] });
+  return lanes.map(epicLaneHTML).join("");
+}
+function laneId(key) { return `lane-${key || "none"}`; }
+function laneSelectedIds(lane) {
+  return laneSelectionByProject(lane.items, (pid, id) => getSelectedSet(pid).has(id), (i) => i.projectId || GENERAL_PROJECT_ID);
+}
+function epicLaneHTML(lane) {
+  const lid = laneId(lane.key);
+  const selected = laneSelectedIds(lane);
+  const selCount = [...selected.values()].reduce((n, ids) => n + ids.length, 0);
+  const total = lane.items.length;
+  const keyChip = lane.key
+    ? `<a class="kanban-link-badge lane-epic-key" href="#staff-kanban/ticket/${escapeHTML(lane.key)}" title="Open epic ${escapeHTML(lane.key)} on Staff Kanban"><span class="material-symbols-outlined" aria-hidden="true">bolt</span>${escapeHTML(lane.key)}</a>`
+    : "";
+  const projectLine = lane.project && lane.project !== "" ? `<span class="lane-epic-project">${escapeHTML(laneProjectName(lane.project))}</span>` : "";
+  const readyBtn = selCount
+    ? `<button type="button" class="notify-claude-btn lane-notify-btn" data-epic-key="${escapeHTML(lane.key)}">
+        <span class="material-symbols-outlined notify-claude-icon">auto_awesome</span>
+        <span class="notify-claude-label">Ready for Dev — ${selCount} selected</span>
+      </button>`
+    : "";
+  const board = `<div class="board">` + COLUMNS.map((col) => {
+    const listItems = lane.items.filter((i) => i.status === col.key);
+    const colCollapsed = isColumnCollapsed(lid, col.key);
+    return `<section class="column${colCollapsed ? " column-collapsed" : ""}" data-col="${col.key}">
+      <div class="col-head col-head-${col.headClass}" data-project-id="${escapeHTML(lid)}" data-col="${col.key}"><span>${col.label}</span><span class="col-count">${listItems.length}</span></div>
+      <div class="col-list" id="${colListId(lid, col.key)}" data-col="${col.key}">
+        ${listItems.length ? listItems.map(laneCardHTML).join("") : '<div class="empty-hint">No items yet</div>'}
+      </div>
+    </section>`;
+  }).join("") + `</div>`;
+  return `
+    <section class="board-lane board-lane-epic" data-epic-key="${escapeHTML(lane.key)}">
+      <div class="board-lane-header">
+        <div class="board-lane-title-wrap">
+          <h2 class="board-lane-title">${keyChip}<span class="board-lane-name">${escapeHTML(lane.key ? lane.title : NO_EPIC_LABEL)}</span> <span class="project-item-count">(${total})</span></h2>
+          ${projectLine}
+        </div>
+        <div class="board-lane-actions">
+          ${readyBtn}
+          <button class="btn-primary lane-new-item-btn" data-epic-key="${escapeHTML(lane.key)}" type="button">+ New backlog item</button>
+        </div>
+      </div>
+      <div class="project-body">${board}</div>
+    </section>`;
+}
+// A card in an Epic lane names its project (lanes mix projects).
+function laneCardHTML(item) {
+  const pid = item.projectId || GENERAL_PROJECT_ID;
+  return `<div class="lane-card" data-project-id="${escapeHTML(pid)}"><span class="lane-card-project"><span class="material-symbols-outlined" aria-hidden="true">folder</span>${escapeHTML(laneProjectName(pid))}</span>${cardHTML(item)}</div>`;
+}
+function releaseBoardHTML(renderedProjects) {
+  return releaseLanes(renderedProjects, releases).map((lane) => `
+    <section class="program-group release-group" data-release-id="${escapeHTML(lane.id)}">
+      <h2 class="program-heading">${escapeHTML(lane.release ? releaseLabel(lane.release) : NO_RELEASE_LABEL)}</h2>
+      ${lane.projects.map(projectSectionHTML).join("")}
+    </section>`).join("");
+}
+// A lane's Ready for Dev: each project's selection is narrowed to what is
+// ticked in this lane, then started as that project's own Ready for Dev (so
+// agent tickets still fire only under their owner's Routine).
+async function requestLaneNotify(epicKey) {
+  const pids = new Set(items.map((i) => i.projectId || GENERAL_PROJECT_ID));
+  const laneItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && epicKeyOf(i, kanbanEpics, kanbanCardsKnown()) === (epicKey || NO_EPIC));
+  const byProject = laneSelectedIds({ items: laneItems });
+  for (const [pid, ids] of byProject) {
+    const sel = getSelectedSet(pid);
+    sel.clear();
+    ids.forEach((id) => sel.add(id));
+    await requestNotify(pid);
+  }
+}
+// "+ New backlog item" in a lane: the form asks for the project and has the
+// lane's epic chosen. The default project is the epic's own when it is on
+// this board, else the first project here.
+function openLaneForm(epicKey) {
+  const visible = getRenderedProjects().filter((p) => !isProjectFinalised(p));
+  if (!visible.length) { showAlert("You aren't a member of any project yet. An admin adds you from a project's Docs page → Members."); return; }
+  const epic = epicKey ? kanbanEpics.get(epicKey) : null;
+  const pid = epic && visible.some((p) => p.id === epic.project) ? epic.project : visible[0].id;
+  openForm(pid, { chooseProject: true, epicKey: epicKey || "" });
+}
+
 let renderScheduled = false;
 // ── Needs attention (RC6wVNJJcPjNTR5hov9W) ───────────────────────────────
 // One strip on the Dashboard (#dashboard) and nowhere else (kBJU2GCKW9S6XGWTwK8T),
@@ -3143,7 +3364,9 @@ const NEEDS_ATTENTION_ACTIONS = {
 };
 function needsAttentionViewer() {
   const role = currentConsoleRole();
-  return { email: (auth.currentUser && auth.currentUser.email) || "", canApprove: role === "admin" || role === "editor" };
+  // Approving is the routed approver's and admins' (approval routing), so a
+  // non-admin's "Waiting on me" holds what is routed to them (waitingOnMe).
+  return { email: (auth.currentUser && auth.currentUser.email) || "", canApprove: role === "admin" };
 }
 function needsAttentionEntries(now = Date.now()) {
   return needsAttention(items, projects, now);
@@ -3278,7 +3501,14 @@ function renderNow() {
   });
 
   renderNeedsAttention();
-  document.getElementById("projects-root").innerHTML = programs.length
+  syncGroupBySelect();
+  const groupBy = currentGroupBy();
+  document.getElementById("projects-root").dataset.groupBy = groupBy;
+  document.getElementById("projects-root").innerHTML = groupBy === "epic"
+    ? epicBoardHTML(renderedProjects)
+    : groupBy === "release"
+    ? releaseBoardHTML(renderedProjects)
+    : programs.length
     ? groupProjectsByProgram(renderedProjects).map(programGroupHTML).join("")
     : renderedProjects.map(projectSectionHTML).join("");
 
@@ -3726,7 +3956,20 @@ async function primeItemsFromRest() {
 // Per-project archived counts, last activity and the newest testVersion — all
 // the board needs of archived cards before an archive page is opened — from
 // one field-masked read instead of listening to every archived document.
+// Per-project archived counts, last activity and newest testVersion, from rows.
+function archivedStatsOf(rows) {
+  const stats = { count: {}, lastActivity: {}, newestVersion: "" };
+  for (const f of rows) {
+    const pid = f.projectId || GENERAL_PROJECT_ID;
+    stats.count[pid] = (stats.count[pid] || 0) + 1;
+    stats.lastActivity[pid] = Math.max(stats.lastActivity[pid] || 0, tsMillis(f.updatedAt), tsMillis(f.createdAt), tsMillis(f.archivedAt));
+    if (f.testVersion && compareVersions(f.testVersion, stats.newestVersion) > 0) stats.newestVersion = f.testVersion;
+  }
+  return stats;
+}
 async function refreshArchivedStats() {
+  // A non-admin's own listeners already carry their archived tickets.
+  if (SCOPED_BOARD) return;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
@@ -3773,6 +4016,7 @@ function scheduleArchivedRefresh() {
 // failed REST call (offline, or the test harness, which refuses REST).
 let archivedLoading = null;
 async function fetchArchivedItems() {
+  if (SCOPED_BOARD) return archivedItems;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
@@ -3827,8 +4071,10 @@ const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || "")
 // to connect — so the board has something on screen within a second or two
 // even when the realtime channel is slow to deliver. Each is a no-op if its
 // listener gets there first.
-primeFromRest("projects", (rows) => { projects = rows; render(); if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); }, byMillis("createdAt", "asc"));
-primeItemsFromRest();
+if (!SCOPED_BOARD) {
+  primeFromRest("projects", (rows) => { projects = rows; render(); if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); }, byMillis("createdAt", "asc"));
+  primeItemsFromRest();
+}
 primeFromRest("programs", (rows) => { programs = rows; render(); });
 primeFromRest("releases", (rows) => { releases = rows; onReleasesChanged(); }, byNumber("order"));
 primeFromRest("interfaces", (rows) => { interfaces = rows; render(); });
@@ -3896,13 +4142,13 @@ lazyStarters.skills = () => primeFromRest("skills", (rows) => {
   skills = rows;
   if (skillsPage && !skillsPage.hidden) renderSkillsPage();
 }, byName);
-lazyStarters.concepts = () => primeFromRest("concepts", (rows) => {
+lazyStarters.concepts = () => SCOPED_BOARD ? null : primeFromRest("concepts", (rows) => {
   concepts = rows;
   if (conceptIncubatorPage && !conceptIncubatorPage.hidden) renderConceptIncubatorPage();
   resolvePendingConceptRoute();
   if (conceptDetailId) renderConceptDetailPage();
 }, byMillis("updatedAt", "desc"));
-lazyStarters.conceptCritiques = () => primeFromRest("conceptCritiques", (rows) => {
+lazyStarters.conceptCritiques = () => SCOPED_BOARD ? null : primeFromRest("conceptCritiques", (rows) => {
   conceptCritiques = rows;
   if (conceptDetailId) renderConceptCritiques();
 }, byMillis("createdAt", "asc"));
@@ -3919,13 +4165,36 @@ lazyStarters.faqArticles = () => primeFromRest("faqArticles", (rows) => {
 // Live cards only (everything not archived): ~20 documents instead of ~450.
 // `!=` on a single field needs no composite index; ordering is done below.
 let itemsFirstSnapshot = true;
-onSnapshot(query(itemsRef, where("status", "!=", "archived")), (snap) => {
+// A non-admin's board is their own tickets: two small listeners (filed as
+// theirs, or an agent ticket they own), archived ones included, so nothing
+// else ever reads the archive for them (fetchArchivedItems, refreshArchivedStats).
+// Plus the tickets routed to them for sign-off or deployment (approval routing).
+const scopedItemSets = { board: new Map(), agent: new Map(), approve: new Map(), deploy: new Map() };
+function scopedItemsChanged() {
+  const all = new Map([...scopedItemSets.deploy, ...scopedItemSets.approve, ...scopedItemSets.agent, ...scopedItemSets.board]);
+  const rows = [...all.values()].sort(byMillis("createdAt", "desc"));
+  archivedItems = rows.filter((i) => i.status === "archived");
+  archivedLoaded = true;
+  archivedStats = archivedStatsOf(archivedItems);
+  return rows.filter((i) => i.status !== "archived");
+}
+function watchItems(onSnap, onError) {
+  if (!SCOPED_BOARD) return onSnapshot(query(itemsRef, where("status", "!=", "archived")), onSnap, onError);
+  for (const [key, field] of [["board", "boardOwnerEmail"], ["agent", "ownerEmail"], ["approve", "routedApproverEmail"], ["deploy", "routedDeployOwnerEmail"]]) {
+    onSnapshot(query(itemsRef, where(field, "==", myEmail())), (snap) => {
+      scopedItemSets[key] = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) }]));
+      onSnap(snap, scopedItemsChanged());
+    }, onError);
+  }
+  return null;
+}
+watchItems((snap, scopedRows) => {
   markLive("backlogItems", snap);
-  liveItems = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc"));
+  liveItems = scopedRows || snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc"));
   rebuildAllItems();
   // A card archived, restored or created moves the archived counts; the first
   // snapshot is just the initial load, which the stats read already covers.
-  if (!itemsFirstSnapshot && !snap.metadata.fromCache && snap.docChanges().some((c) => c.type !== "modified")) scheduleArchivedRefresh();
+  if (!SCOPED_BOARD && !itemsFirstSnapshot && !snap.metadata.fromCache && snap.docChanges().some((c) => c.type !== "modified")) scheduleArchivedRefresh();
   if (!snap.metadata.fromCache || !snap.empty) itemsFirstSnapshot = false;
   render();
   if (archiveProjectId) renderArchivePage();
@@ -3954,9 +4223,13 @@ onSnapshot(doc(db, "settings", "flakyTests"), (snap) => {
   renderHealthStrip();
 }, (err) => { console.warn("backlog-tracker: settings/flakyTests listener", err && err.code); });
 
-onSnapshot(query(projectsRef, orderBy("createdAt", "asc")), (snap) => {
+onSnapshot(SCOPED_BOARD
+  ? query(projectsRef, where("memberEmails", "array-contains", myEmail()))
+  : query(projectsRef, orderBy("createdAt", "asc")), (snap) => {
   markLive("projects", snap);
   projects = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  if (SCOPED_BOARD) projects.sort(byMillis("createdAt", "asc"));
+  syncScopedArtifactListeners();
   projectsLoaded = true;
   render();
   if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); // names on cards, the Project filter
@@ -3981,7 +4254,7 @@ onSnapshot(collection(db, "releaseGroups"), (snap) => {
 // Latest signed-off artifact snapshot per project (written by the MCP server,
 // read-only here). One collection-group listener; a failure only hides the
 // "v<n>" line, so it never goes through onListenerError's sign-in reload.
-onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
+if (!SCOPED_BOARD) onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
   const next = new Map();
   snap.docs.forEach((d) => {
     const v = d.data({ serverTimestamps: "estimate" });
@@ -3991,6 +4264,28 @@ onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
   latestArtifactVersions = next;
   if (projectsLoaded) render();
 }, (err) => console.warn("backlog-tracker: artifactVersions listener error", err));
+// A non-admin may not read the collection group (it spans every project), so
+// each of their projects with an Artifact link is listened to on its own.
+const scopedArtifactListeners = new Map(); // projectId -> unsubscribe
+function syncScopedArtifactListeners() {
+  if (!SCOPED_BOARD) return;
+  const want = new Set(projects.filter((p) => p.artifactUrl).map((p) => p.id));
+  for (const [pid, unsub] of scopedArtifactListeners) {
+    if (want.has(pid)) continue;
+    try { unsub(); } catch (_) { /* already gone */ }
+    scopedArtifactListeners.delete(pid);
+    latestArtifactVersions.delete(pid);
+  }
+  for (const pid of want) {
+    if (scopedArtifactListeners.has(pid)) continue;
+    scopedArtifactListeners.set(pid, onSnapshot(collection(db, "projects", pid, "artifactVersions"), (snap) => {
+      let best = null;
+      snap.docs.forEach((d) => { const v = d.data({ serverTimestamps: "estimate" }); if (!best || v.version > best.version) best = v; });
+      if (best) latestArtifactVersions.set(pid, best); else latestArtifactVersions.delete(pid);
+      if (projectsLoaded) render();
+    }, (err) => console.warn("backlog-tracker: artifactVersions listener error", err && err.code)));
+  }
+}
 
 onSnapshot(interfacesRef, (snap) => {
   markLive("interfaces", snap);
@@ -4004,8 +4299,12 @@ onSnapshot(interfacesRef, (snap) => {
 // The system map's saved layout: pinned node positions per width mode plus the
 // snapshot of what each node and line said when it was saved. `undefined` until
 // the first snapshot arrives, `null` when nothing is saved yet.
+// The saved layout and its revisions name every concept and project, so only
+// someone who sees everything reads them (IQWYNe5Izp2woiYNZyT9); a scoped
+// member's map is laid out afresh from the nodes they can see, never saved.
 let systemMapSaved;
-onSnapshot(systemMapLayoutRef, (snap) => {
+if (SCOPED_BOARD) systemMapSaved = null;
+else onSnapshot(systemMapLayoutRef, (snap) => {
   systemMapSaved = snap.exists() ? snap.data() : null;
   renderSystemMap();
 }, onListenerError("systemMap"));
@@ -4037,9 +4336,12 @@ const startSkillsListener = () => onSnapshot(query(skillsRef, orderBy("name", "a
   renderSettingsGrids();
 }, onListenerError("skills"));
 
-const startConceptsListener = () => onSnapshot(query(conceptsRef, orderBy("updatedAt", "desc")), (snap) => {
+const startConceptsListener = () => onSnapshot(SCOPED_BOARD
+  ? query(conceptsRef, where("accessEmails", "array-contains", myEmail()))
+  : query(conceptsRef, orderBy("updatedAt", "desc")), (snap) => {
   markLive("concepts", snap);
   concepts = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  if (SCOPED_BOARD) concepts.sort(byMillis("updatedAt", "desc"));
   if (conceptIncubatorPage && !conceptIncubatorPage.hidden) renderConceptIncubatorPage();
   resolvePendingConceptRoute();
   if (conceptDetailId) renderConceptDetailPage();
@@ -4050,7 +4352,9 @@ const startConceptCritiquesListener = () => onSnapshot(query(conceptCritiquesRef
   if (conceptDetailId) renderConceptCritiques();
 }, onListenerError("conceptCritiques"));
 const _primeConceptCritiques = lazyStarters.conceptCritiques;
-lazyStarters.conceptCritiques = () => { _primeConceptCritiques(); startConceptCritiquesListener(); };
+// Critiques are read in the console by admins only (firestore.rules); a
+// granted non-admin reads them over MCP.
+lazyStarters.conceptCritiques = () => { if (SCOPED_BOARD) return; _primeConceptCritiques(); startConceptCritiquesListener(); };
 const _primeProjectDocs = lazyStarters.projectDocs, _primeSkills = lazyStarters.skills, _primeConcepts = lazyStarters.concepts;
 lazyStarters.projectDocs = () => { _primeProjectDocs(); startProjectDocsListener(); };
 lazyStarters.skills = () => { _primeSkills(); startSkillsListener(); };
@@ -4072,6 +4376,14 @@ async function addItem(projectId, title, desc, type, category, extra = {}) {
     ...(extra.model === "advanced" || extra.model === "standard" ? { model: extra.model, modelAuto: false } : {}),
     ...(extra.effort ? { effort: extra.effort } : {}),
     ...(extra.priority ? { priority: extra.priority } : {}),
+    ...(extra.needsProductOwnerTest === true ? { needsProductOwnerTest: true } : {}),
+    // Whose board it is on (project membership): the person filing it.
+    ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
+    // Personal agent boards: a ticket a non-admin raises is their own agent
+    // ticket, so it fires only under their own Claude Routine (firestore.rules
+    // lets a person name only themselves). An admin's stays the project's.
+    ...(SCOPED_BOARD && myEmail() ? { ownerEmail: myEmail() } : {}),
+    ...(isEpicKey(extra.epicKey) ? { epicKey: extra.epicKey } : {}),
     status: "backlog",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -4228,6 +4540,7 @@ async function fileFollowUp(item, text) {
     const batch = writeBatch(db);
     batch.set(newRef, {
       ...plan.newItem,
+      ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
       notes: plan.newItem.notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -4371,6 +4684,7 @@ async function updateItemDetails(id, changed) {
     else { patch.model = changed.model === "advanced" ? "advanced" : "standard"; patch.modelAuto = false; }
   }
   if ("noDeploymentRequired" in changed) patch.noDeploymentRequired = !!changed.noDeploymentRequired;
+  if ("needsProductOwnerTest" in changed) patch.needsProductOwnerTest = !!changed.needsProductOwnerTest;
   // Build order: the "Builds after" picker. Who set the list is recorded by
   // the intake trigger (dependsOnSource), never by a browser.
   if ("dependsOnItemIds" in changed) patch.dependsOnItemIds = changed.dependsOnItemIds.slice(0, 20);
@@ -4532,7 +4846,7 @@ function deployBranchForFolder(folder) {
 // this existed — a project with no single folder has no folder-derived name
 // to prefer over that.
 async function addProject(name, programId, repoFolderInfo, type) {
-  const data = { name: name.trim(), createdAt: serverTimestamp(), type };
+  const data = { name: name.trim(), createdAt: serverTimestamp(), type, ...newProjectMembership() };
   if (programId) data.programId = programId;
   if (repoFolderInfo && repoFolderInfo.none) {
     data.repoFolderNotApplicable = true;
@@ -4682,7 +4996,7 @@ async function deployToFeatureNow(pid) {
   // button hides when nothing is ticked, so this is a guard, not a path
   // anyone reaches from the UI.
   const eligible = items.filter((i) =>
-    (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "ready-for-testing" && !isNoDeployCard(i)
+    (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "ready-for-testing" && !isNoDeployCard(i) && canApproveCard(i)
   );
   const eligibleIds = new Set(eligible.map((i) => i.id));
   const idsToMove = [...getDeploySelectedSet(pid)].filter((id) => eligibleIds.has(id));
@@ -4740,19 +5054,30 @@ async function requestDeployNotify(pid) {
   deployOptimisticClicks[pid] = Date.now();
   render();
 
-  await setDoc(doc(db, "projects", pid), {
-    deployNotifyRequestedAt: serverTimestamp(),
-    // deployNotifyRequestedByEmail already existed (written by the
-    // approve_deploy_to_main MCP tool, tagged deployNotifyRequestedVia:
-    // "mcp") — this now populates the same field for a plain console
-    // click too, so resolveRoutineCredentials (functions/index.js) can
-    // resolve either path's per-member routine binding the same way (see
-    // requestNotify's own comment above). Clearing deployNotifyRequestedVia
-    // keeps its documented "absent for a console click" meaning true even
-    // after an earlier MCP-triggered request left it set to "mcp".
-    deployNotifyRequestedByEmail: (auth.currentUser && auth.currentUser.email) || null,
-    deployNotifyRequestedVia: null,
-  }, { merge: true });
+  try {
+    await setDoc(doc(db, "projects", pid), {
+      deployNotifyRequestedAt: serverTimestamp(),
+      // deployNotifyRequestedByEmail already existed (written by the
+      // approve_deploy_to_main MCP tool, tagged deployNotifyRequestedVia:
+      // "mcp") — this now populates the same field for a plain console
+      // click too, so resolveRoutineCredentials (functions/index.js) can
+      // resolve either path's per-member routine binding the same way (see
+      // requestNotify's own comment above). Clearing deployNotifyRequestedVia
+      // keeps its documented "absent for a console click" meaning true even
+      // after an earlier MCP-triggered request left it set to "mcp".
+      deployNotifyRequestedByEmail: (auth.currentUser && auth.currentUser.email) || null,
+      deployNotifyRequestedVia: null,
+    }, { merge: true });
+  } catch (err) {
+    // Refused (e.g. not this project's deployment owner, or the role changed
+    // since the button was drawn): clear the spinner and say why.
+    delete deployOptimisticClicks[pid];
+    render();
+    const refused = err && err.code === "permission-denied";
+    await showAlert(refused
+      ? "Deploy to Main was refused: only this project's deployment owner or an admin can run it."
+      : `Deploy to Main could not be requested: ${(err && err.message) || err}`);
+  }
 }
 
 // Same idea as requestNotify()/requestDeployNotify() above, but for the
@@ -5297,6 +5622,10 @@ projectsRoot.addEventListener("click", async (e) => {
   if (finaliseBtn) { closeAllOptionMenus(); finaliseProject(finaliseBtn.dataset.projectId); return; }
   const newItemBtn = e.target.closest(".new-item-btn");
   if (newItemBtn) { openForm(newItemBtn.dataset.projectId); return; }
+  const laneNewItemBtn = e.target.closest(".lane-new-item-btn");
+  if (laneNewItemBtn) { openLaneForm(laneNewItemBtn.dataset.epicKey || ""); return; }
+  const laneNotifyBtn = e.target.closest(".lane-notify-btn");
+  if (laneNotifyBtn) { requestLaneNotify(laneNotifyBtn.dataset.epicKey || ""); return; }
   const notifyBtn = e.target.closest(".project-notify-btn");
   if (notifyBtn) { closeAllOptionMenus(); requestNotify(notifyBtn.dataset.projectId); return; }
   const deployToFeatureBtn = e.target.closest(".deploy-to-feature-btn");
@@ -5397,6 +5726,7 @@ const eiCategorySelect = document.getElementById("ei-category-select");
 const eiEffortSelect = document.getElementById("ei-effort-select");
 const eiPrioritySelect = document.getElementById("ei-priority-select");
 const eiModelSelect = document.getElementById("ei-model-select");
+const eiPoTestCheckbox = document.getElementById("ei-po-test-checkbox");
 const eiModelLog = document.getElementById("ei-model-log");
 const eiModelSuggest = document.getElementById("ei-model-suggest");
 let eiSuggestFor = null;
@@ -5630,6 +5960,7 @@ function openEditItemModal(id) {
     category: item.category || CATEGORIES[0], effort: item.effort || "", priority: item.priority || "",
     model: modelChoiceOf(item),
     noDeploymentRequired: !!item.noDeploymentRequired,
+    needsProductOwnerTest: item.needsProductOwnerTest === true,
   };
   eiTitleInput.value = item.title || "";
   eiDescInput.value = item.desc || "";
@@ -5647,6 +5978,9 @@ function openEditItemModal(id) {
   eiModelLog.textContent = eiModelLine ? `${eiModelLine}.` : "";
   eiModelLog.hidden = !eiModelLine;
   eiNoDeployCheckbox.checked = !!item.noDeploymentRequired;
+  // Approval routing: the flag is set in Backlog; afterwards an admin's.
+  eiPoTestCheckbox.checked = item.needsProductOwnerTest === true;
+  eiPoTestCheckbox.disabled = (item.status || "backlog") !== "backlog" && !isConsoleAdmin();
   eiDeps = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds.filter((x) => typeof x === "string") : [];
   eiLoadedSnapshot.dependsOnItemIds = eiDeps.join(",");
   eiDepsSearch.value = "";
@@ -5692,6 +6026,7 @@ document.getElementById("ei-save").addEventListener("click", async () => {
     effort: eiEffortSelect.value, priority: eiPrioritySelect.value,
     model: ["auto", "standard", "advanced"].includes(eiModelSelect.value) ? eiModelSelect.value : "auto",
     noDeploymentRequired: eiNoDeployCheckbox.checked,
+    needsProductOwnerTest: eiPoTestCheckbox.checked,
   };
   const changed = {};
   for (const [k, v] of Object.entries(current)) {
@@ -6560,6 +6895,8 @@ function resetFormFields() {
   niAgentToken++;
   stopNiTimer();
   if (niEls.model) niEls.model.value = "auto";
+  const niPoTest = document.getElementById("ni-po-test-checkbox");
+  if (niPoTest) niPoTest.checked = false;
   niEls.title.value = "";
   niEls.desc.value = "";
   updateNiModelSuggest();
@@ -6582,11 +6919,38 @@ function resetFormFields() {
   niPendingAttachments = [];
   renderNiPendingAttachments();
 }
-function openForm(projectId) {
+// opts (personal agent boards): { chooseProject, epicKey } — a ticket raised
+// from an Epic lane picks its project here and has that epic chosen.
+const niProjectField = document.getElementById("ni-project-field");
+const niProjectSelect = document.getElementById("ni-project-select");
+const niEpicField = document.getElementById("ni-epic-field");
+const niEpicSelect = document.getElementById("ni-epic-select");
+function fillNiEpicOptions(projectId, chosen) {
+  const list = [...kanbanEpics.values()]
+    .filter((e) => e.key === chosen || (e.status !== "done" && (!e.project || e.project === projectId)))
+    .sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
+  if (chosen && !list.some((e) => e.key === chosen)) list.unshift({ key: chosen, title: chosen });
+  niEpicSelect.innerHTML = `<option value="">No epic</option>` + list.map((e) => `<option value="${escapeHTML(e.key)}">${escapeHTML(`${e.key} · ${e.title || e.key}`)}</option>`).join("");
+  niEpicSelect.value = chosen || "";
+}
+niProjectSelect.addEventListener("change", () => {
+  activeNewItemProjectId = niProjectSelect.value;
+  fillNiEpicOptions(activeNewItemProjectId, niEpicSelect.value);
+});
+function openForm(projectId, opts = {}) {
   const frozenProject = projects.find((p) => p.id === projectId);
   if (isProjectFinalised(frozenProject)) { showAlert(finalisedMessage(frozenProject), { title: "Project is Finalised" }); return; }
   activeNewItemProjectId = projectId;
   resetFormFields();
+  niProjectField.hidden = !opts.chooseProject;
+  if (opts.chooseProject) {
+    niProjectSelect.innerHTML = getRenderedProjects().filter((p) => !isProjectFinalised(p))
+      .map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
+    niProjectSelect.value = projectId;
+  }
+  const withEpic = opts.epicKey !== undefined || currentGroupBy() === "epic";
+  niEpicField.hidden = !withEpic;
+  if (withEpic) { ensureKanbanEpics(); fillNiEpicOptions(projectId, isEpicKey(opts.epicKey) ? opts.epicKey : ""); }
   niBackdrop.hidden = false;
   niEls.title.focus();
 }
@@ -6596,6 +6960,8 @@ function closeForm() {
   // Cancel/close gets discarded instead of reappearing in an emptied list.
   niBackdrop.hidden = true;
   activeNewItemProjectId = null;
+  niProjectField.hidden = true;
+  niEpicField.hidden = true;
   niAttachments.stopRecording();
   // halt(), not stop(): a graceful stop left the session attached, so its
   // last final result could write back into the field just cleared below.
@@ -6683,7 +7049,8 @@ async function submitNewItem() {
   const pendingAttachments = niPendingAttachments.slice();
   let newItemId;
   try {
-    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value });
+    const epicKey = !niEpicField.hidden && isEpicKey(niEpicSelect.value) ? niEpicSelect.value : null;
+    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value, epicKey, needsProductOwnerTest: document.getElementById("ni-po-test-checkbox")?.checked === true });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Description", value: desc, max: 10000 }]));
     return;
@@ -7429,6 +7796,23 @@ function renderDocsPage() {
   if (docsConnectorsInput && document.activeElement !== docsConnectorsInput) {
     docsConnectorsInput.value = Array.isArray(project && project.requiredConnectors) ? project.requiredConnectors.join("\n") : "";
   }
+  // Members (project membership): who sees this project. Admins only.
+  const membersBlock = document.getElementById("docs-members-block");
+  if (membersBlock) {
+    membersBlock.hidden = !isConsoleAdmin();
+    const boxes = memberBoxes(project);
+    const ownerEl = document.getElementById("docs-members-owner");
+    const listEl = document.getElementById("docs-members-input");
+    const roleEls = { deploymentOwner: "docs-role-deploy", technicalApprover: "docs-role-tech", productOwner: "docs-role-product" };
+    const editing = [ownerEl, listEl, ...Object.values(roleEls).map((id) => document.getElementById(id))].includes(document.activeElement);
+    if (!editing) {
+      ownerEl.value = boxes.owner;
+      listEl.value = boxes.contributors;
+      // Approval roles (5IrenAlxufZqgRYWz2Dn).
+      for (const [role, id] of Object.entries(roleEls)) document.getElementById(id).value = normRoleEmail(project && project[ROLE_FIELDS[role]]) || "";
+    }
+    if (isConsoleAdmin()) fillMemberPeopleList();
+  }
   const routineBlock = document.getElementById("docs-routine-block");
   if (routineBlock) {
     routineBlock.hidden = !isConsoleAdmin();
@@ -7575,9 +7959,14 @@ async function loadDocsRevisions(pid) {
   if (!pid || docsRevisionsByProject.has(pid)) return;
   docsRevisionsByProject.set(pid, []);
   try {
+    const byProject = { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: pid } } };
+    // A non-admin reads only the revisions of documents they can see, and
+    // rules are not filters: the query names the targets firestore.rules'
+    // revisionVisible() lets a project member read (IQWYNe5Izp2woiYNZyT9).
+    const scopedTargets = { fieldFilter: { field: { fieldPath: "target" }, op: "IN", value: { arrayValue: { values: ["project.requirementsMd", "project.readmeMd", "projectDoc", "projectDoc.deleted"].map((t) => ({ stringValue: t })) } } } };
     const docs = await restRunQuery({
       from: [{ collectionId: "docRevisions" }],
-      where: { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: pid } } },
+      where: SCOPED_BOARD ? { compositeFilter: { op: "AND", filters: [byProject, scopedTargets] } } : byProject,
       select: { fields: ["target", "name", "projectId", "chars", "replacedAt", "replacedByEmail", "replacedVia"].map((f) => ({ fieldPath: f })) },
       limit: 300,
     });
@@ -7680,6 +8069,42 @@ document.getElementById("docs-connectors-save").addEventListener("click", async 
     }, { merge: true });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Required tools", value: parsed.list.join("\n"), max: 10 }]));
+  }
+});
+
+// Members (project membership, IQWYNe5Izp2woiYNZyT9): only an admin edits
+// the list (firestore.rules); the owner is always one of the members.
+let memberPeopleFilled = false;
+async function fillMemberPeopleList() {
+  if (memberPeopleFilled) return;
+  memberPeopleFilled = true;
+  try {
+    const snap = await getDocs(collection(db, "memberDirectory"));
+    const list = document.getElementById("docs-members-people");
+    if (list) list.innerHTML = snap.docs.map((d) => `<option value="${escapeHTML(d.id)}"></option>`).join("");
+  } catch (_) { memberPeopleFilled = false; /* the boxes still take any address */ }
+}
+document.getElementById("docs-members-save").addEventListener("click", async () => {
+  if (!docsProjectId || !isConsoleAdmin()) return;
+  const f = memberFields(document.getElementById("docs-members-owner").value, document.getElementById("docs-members-input").value);
+  // Approval roles (5IrenAlxufZqgRYWz2Dn): each holder is also made a
+  // member, since they must see the project to approve or deploy it.
+  const roleInputs = { deploymentOwner: "docs-role-deploy", technicalApprover: "docs-role-tech", productOwner: "docs-role-product" };
+  const roles = {};
+  for (const [role, id] of Object.entries(roleInputs)) {
+    const raw = document.getElementById(id).value.trim();
+    const parsed = raw ? parseEmailLines(raw) : { emails: [], invalid: [] };
+    if (parsed.invalid.length || parsed.emails.length > 1) f.invalid.push(raw);
+    roles[role] = parsed.emails[0] || null;
+  }
+  if (f.invalid.length) { await showAlert(`Not an email address: ${f.invalid.slice(0, 5).join(", ")}`); return; }
+  const memberEmails = membersWithRoles(f.memberEmails, roles);
+  if (f.tooMany || new Set([...f.memberEmails, ...Object.values(roles).filter(Boolean)]).size > 200) { await showAlert("A project can have up to 200 members."); return; }
+  const roleFields = Object.fromEntries(Object.entries(roles).map(([role, e]) => [ROLE_FIELDS[role], e]));
+  try {
+    await updateDoc(doc(db, "projects", docsProjectId), { memberEmails, projectOwnerEmail: f.projectOwnerEmail, ...roleFields, updatedAt: serverTimestamp() });
+  } catch (err) {
+    await showAlert(describeSaveError(err, []));
   }
 });
 
@@ -7993,6 +8418,7 @@ async function addConcept(name, type) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...(email ? { createdByEmail: email } : {}),
+    ...newConceptAccess(),
   });
   return ref.id;
 }
@@ -8067,6 +8493,7 @@ async function promoteConceptToProject(conceptId, name, programId, releaseId, on
     createdAt: serverTimestamp(),
     repoFolder: folder,
     deployBranch: deployBranchForFolder(folder),
+    ...newProjectMembership(),
   };
   if (programId) data.programId = programId;
   if (releaseId) data.releaseId = releaseId;
@@ -8119,6 +8546,7 @@ async function demoteProjectToConcept(projectId) {
     ...(typeOf(project) ? { type: typeOf(project) } : {}),
     comments: [{ author: "viewer", text: `Demoted from project "${project.name}" (${projectId}). Its interfaces now point here; the archived project keeps its tickets and revision history.`, at: new Date() }],
     demotedFromProjectId: projectId, createdByEmail: email,
+    ...newConceptAccess(),
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   });
   await repointInterfaces({ type: "project", id: projectId }, { type: "concept", id: ref.id }, "project demoted to concept");
@@ -8251,14 +8679,16 @@ function renderSystemMap() {
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  // Re-arrange and History act on the shared saved map: admins only.
+  const sharedOnly = { "system-map-rearrange": true, "system-map-history-btn": true };
   for (const id of ["system-map-release", "system-map-rearrange", "system-map-history-btn"]) {
     const el = document.getElementById(id);
-    el.hidden = internal;
+    el.hidden = internal || (SCOPED_BOARD && !!sharedOnly[id]);
     const lbl = document.querySelector(`label[for="${id}"]`);
     if (lbl) lbl.hidden = internal;
   }
+  if (internal || SCOPED_BOARD) document.getElementById("system-map-history").hidden = true;
   if (internal) {
-    document.getElementById("system-map-history").hidden = true;
     document.getElementById("system-map-legend").innerHTML = internalLegendHTML();
     systemMapModel = buildInternalMap({ projects, concepts });
     systemMapLayoutMode = "internal";
@@ -8292,7 +8722,9 @@ let systemMapRearranging = false;
 // the minimal diff. Only an editor writes, only once the saved state has
 // loaded, and only when something actually differs - so every open tab
 // converges on one layout instead of each laying the map out for itself.
-const systemMapEditor = () => { const r = document.documentElement.dataset.consoleRole; return !!r && r !== "viewer"; };
+// A scoped member (not an admin) never saves: their map holds only the nodes
+// they can see, so saving it would log every hidden node as removed.
+const systemMapEditor = () => { const r = document.documentElement.dataset.consoleRole; return !SCOPED_BOARD && !!r && r !== "viewer"; };
 let systemMapSaveTimer = null;
 let systemMapSaving = false;
 function scheduleSystemMapSave() {
@@ -8374,7 +8806,7 @@ async function rollbackSystemMap(revId) {
 
 async function renderSystemMapHistory() {
   const box = document.getElementById("system-map-history");
-  if (!box || box.hidden) return;
+  if (!box || box.hidden || SCOPED_BOARD) return;
   const snap = await getDocs(query(systemMapRevisionsRef, orderBy("at", "desc")));
   const rows = snap.docs.slice(0, 20).map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
   const when = (t) => (t && t.toDate ? t.toDate().toLocaleString("en-GB") : "");
@@ -8574,6 +9006,17 @@ function renderConceptIncubatorPage() {
 // A promoted concept is read-only from here on — its README/requirements
 // live on as the project's own copies, which is what a person or a Routine
 // session should actually be editing past this point.
+document.getElementById("concept-access-save").addEventListener("click", async () => {
+  if (!conceptDetailId || !isConsoleAdmin()) return;
+  const parsed = parseEmailLines(document.getElementById("concept-access-input").value);
+  if (parsed.invalid.length) { await showAlert(`Not an email address: ${parsed.invalid.slice(0, 5).join(", ")}`); return; }
+  if (parsed.emails.length > 200) { await showAlert("A concept can be shared with up to 200 people."); return; }
+  try {
+    await updateDoc(doc(db, "concepts", conceptDetailId), { accessEmails: parsed.emails, updatedAt: serverTimestamp() });
+  } catch (err) {
+    await showAlert(describeSaveError(err, []));
+  }
+});
 function renderConceptDetailPage() {
   if (!conceptDetailId) return;
   const c = concepts.find((x) => x.id === conceptDetailId);
@@ -8592,6 +9035,15 @@ function renderConceptDetailPage() {
   } else {
     promotedHint.hidden = true;
   }
+
+  // Access (project membership): concepts are private to admins; an admin
+  // grants people here. Critiques are read in the console by admins only.
+  const accessBlock = document.getElementById("concept-access-block");
+  accessBlock.hidden = !isConsoleAdmin();
+  const accessInput = document.getElementById("concept-access-input");
+  if (document.activeElement !== accessInput) accessInput.value = (Array.isArray(c.accessEmails) ? c.accessEmails : []).join("\n");
+  const critiquesBlock = document.getElementById("concept-critiques-block");
+  if (critiquesBlock) critiquesBlock.hidden = SCOPED_BOARD;
 
   const conceptTypeSel = document.getElementById("concept-type-select");
   if (document.activeElement !== conceptTypeSel) {
@@ -9691,7 +10143,11 @@ async function toggleSkillHistory(id) {
   if (skillHistoryCache.has(id)) { renderSkillHistoryPanel(id); return; }
   panel.innerHTML = '<p class="field-hint">Loading…</p>';
   try {
-    const snap = await getDocs(query(docRevisionsRef, where("skillId", "==", id)));
+    // A non-admin's query names the target so firestore.rules can prove it
+    // (revisionVisible: skill revisions are every member's).
+    const snap = await getDocs(SCOPED_BOARD
+      ? query(docRevisionsRef, where("skillId", "==", id), where("target", "==", "skill"))
+      : query(docRevisionsRef, where("skillId", "==", id)));
     const revisions = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((r) => r.target === "skill") // "skill.deleted" belongs to no live card
@@ -11676,6 +12132,7 @@ onAuthStateChanged(auth, (user) => {
   onSnapshot(doc(db, "consoleUsers", me), (snap) => {
     accessSelfRoleId = snap.exists() ? (snap.data().roleId || "") : "";
     accessRowLoaded = true;
+    setAgentConsoleGroupBy(snap.exists() ? ((snap.data().agentConsole || {}).groupBy || null) : null);
     recomputeAccess();
   }, (err) => { console.warn("backlog-tracker: couldn't read own role", err); });
   onSnapshot(collection(db, "roles"), (snap) => {
