@@ -341,7 +341,8 @@ rather than `get_project_docs`, say which side wins for a repo-mirrored
 document (the repo file; a board-only edit is lost, except for a project with
 no single folder, whose Requirements and README are not synced), and say that
 release actions stay on the board apart from `send_to_build`,
-`approve_for_deployment`, `fail_testing` and `approve_deploy_to_main` (all admin) and
+`approve_for_deployment`, `fail_testing` and `approve_deploy_to_main` (admins; the
+two approvals also the person a project routes them to — see "Approval roles") and
 `set_my_routine_binding`. `whoami`'s note and the notes returned by
 `set_project_requirements` / `set_project_readme` say the same from the
 project's own fields. `test/mcp-server.test.js` keeps them in step with the
@@ -557,7 +558,33 @@ refused for it, and an owner with no binding gets nothing fired. See
 `REQUIREMENTS.md` → "Agent tickets fire under their owner's own Claude
 account".
 
-**Owner scoping**: your agent reads every ticket in full, whoever owns it
+**Project membership (1 Dec 2026)**: unless you are an admin, your agent
+sees only the projects you are a member of, only your own tickets
+(`boardOwnerEmail` — every ticket you file is yours — or an agent ticket you
+own) and only the concepts an admin granted you. `list_projects`,
+`list_backlog_items`, `get_pipeline_health`, the two board views,
+`list_concepts`, `search_console`, `get_topic_context` and
+`list_doc_revisions` leave the rest out (a revision follows the document it
+replaced; `get_doc_revision` on a hidden one answers "No revision with id …");
+any tool given the id of a project, ticket or concept you can't see answers
+"No … with id …". `create_backlog_item` files only into your projects.
+Admins see everything. Membership is edited by an admin on the project's
+Project Settings page; being assigned a Staff Kanban ticket in a project adds
+you to it. See `REQUIREMENTS.md` → "Project membership and per-user
+visibility".
+
+**Personal agent boards (1 Dec 2026)**: a ticket you file with
+`create_backlog_item` is your own agent ticket unless you are an admin
+(`ownerEmail` in the reply is you, whatever `ownedByMe` says; an admin keeps
+`ownedByMe`, default false), so it fires only under your own Claude Routine.
+`create_backlog_item` and `update_backlog_item` take `epicKey`, a Staff Kanban
+epic's key (e.g. `PH-12`; `""` clears it on update): the ticket then sits in
+that epic's lane when the Agent Board is grouped by Epic. A key that is not an
+epic is refused. `get_backlog_item` and `list_backlog_items` return `epicKey`.
+See `REQUIREMENTS.md` → "Personal agent boards: group by, staff-raised
+tickets".
+
+**Owner scoping**: your agent reads every ticket it can see in full, whoever owns it
 (`get_backlog_item` / `list_backlog_items` return `ownerEmail` and
 `contractReview`), but `update_backlog_item`, `archive_backlog_items`,
 `delete_backlog_items` and `set_blocked` on another member's agent ticket are
@@ -596,6 +623,32 @@ so calling it directly can never fire a deploy the console's own button
 would currently be hiding. Gated to `board.write` like every other write
 tool here (never a viewer), and every call is logged to `mcpAuditLog`
 under the caller's email, same as any other write.
+
+**Approval roles (1 Dec 2026, ticket `5IrenAlxufZqgRYWz2Dn`).** Each project
+names a deployment owner, a technical approver and a product owner
+(`projects/{id}.deploymentOwnerEmail` / `technicalApproverEmail` /
+`productOwnerEmail`, set by an admin on the project's Docs page → Members),
+and a ticket can be flagged **Needs product owner test**
+(`needsProductOwnerTest`, set with `create_backlog_item` / `update_backlog_item`
+while the ticket is in Backlog; afterwards only an admin changes it). So:
+
+- `approve_for_deployment` is allowed for each named ticket's **routed
+  approver** — the product owner for a flagged ticket, otherwise the
+  technical approver — and for admins. An editor who is not the routed
+  approver of every named ticket is refused for the whole call, naming who
+  signs each one off. A role nobody holds leaves the ticket with the admins
+  (a flagged ticket never falls back to the technical approver).
+- `approve_deploy_to_main` is allowed for the project's own **deployment
+  owner** and for admins. In a release group each member's deployment owner
+  deploys the shared train with their own project's `projectId`; called on
+  another member, it is refused and the refusal names the projectId to use
+  (the same check `firestore.rules` makes on the console's button).
+- `send_to_build` and `fail_testing` stay admin-only.
+- A ticket routed to someone is visible to them over MCP (and on their
+  board) though they don't own it: the server keeps `routedApproverEmail`
+  (while in Ready for Testing) and `routedDeployOwnerEmail` (while on the
+  train) on each ticket. `get_backlog_item` / `list_backlog_items` return
+  `needsProductOwnerTest` and `routedApproverEmail`.
 
 **`send_to_build` and `approve_for_deployment` (20 Oct 2026, Rob's decision on
 ticket `Ysh0yuU9z643E0uisr51`) are the same kind of exception, for the two
@@ -780,7 +833,8 @@ express one, that a full pass of the documentation tools leaves the
 project's own `deployBranch` untouched, and — separately — that
 `approve_deploy_to_main`, `send_to_build` and `approve_for_deployment` are the
 only `board.write` tools whose names may mention deploying, merging,
-approving or building at all, and that all three are admin-only.
+approving or building at all, that `send_to_build` and `fail_testing` are
+admin-only, and that the two approvals check approval routing instead.
 
 Every write records the person's email on the document (`createdByEmail`,
 `updatedByEmail`, and the comment's own `author`) and appends a row to
@@ -1106,6 +1160,33 @@ you once in that conversation and carries on.
 A bound member, or a viewer (who can't call `set_my_routine_binding`), gets
 the normal instructions with no setup block. Instructions are read once per
 connection, so after you set it up, your next connection shows no prompt.
+
+## Guided agent console set-up
+
+(Iy12WbNxNIyVT1wsXfrg, 1 Dec 2026.) If you can write, aren't an admin and
+aren't using the Agent Board yet (even if you connected long ago), your agent
+asks "Want me to set up your agent console?" It finds out from `whoami`
+(`agentConsoleSetup`: `needed` is `setup`, `routine` or `live-check`, `null`
+when there is nothing to do), from the front of the server instructions, and
+from a separate trailing text block on a tool result, at most once every four
+hours (the server keeps no session, so that stands in for "the first call of
+a session"). If you already have your own Routine and agent tickets, you are
+already using it and are not asked.
+
+- `setup_my_agent_console` (write, safe to repeat): your personal Agent Board,
+  membership of every project where you hold Staff Kanban tickets, and Group
+  by Epic (used in the console until you pick another Group by in that
+  browser). It also adds the `agent-console-onboarding` skill to the skills
+  library, the script your agent follows.
+- Your own Routine: `get_routine_setup_instructions`, then
+  `set_my_routine_binding` (above).
+- The live check: you click **Send to Agent** on one of your Staff Kanban
+  tickets and **Ready for Dev** on the agent ticket (board clicks stay on the
+  board); `check_my_agent_console` (read) confirms it was sent, fired under
+  your own Routine and rolls up on the Kanban ticket, and records that on your
+  own set-up record. Set-up is then complete and the nudge stops.
+
+See `REQUIREMENTS.md` → "Guided agent console set-up over MCP".
 
 ## Code Mode: one call for an aggregated answer
 

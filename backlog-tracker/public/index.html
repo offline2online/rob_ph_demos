@@ -67,6 +67,9 @@
   <link rel="modulepreload" href="js/docs-markdown.js">
   <link rel="modulepreload" href="js/documentation-core.js">
   <link rel="modulepreload" href="js/entity-type.js">
+  <link rel="modulepreload" href="js/membership.js">
+  <link rel="modulepreload" href="js/board-grouping.js">
+  <link rel="modulepreload" href="js/approval-routing.js">
   <link rel="modulepreload" href="js/groom-packages.js">
   <link rel="modulepreload" href="js/internal-map.js">
   <link rel="modulepreload" href="js/item-attachments.js">
@@ -194,6 +197,8 @@
       <span class="page-header-count" id="total-summary">0 items</span>
       <label class="page-header-filter"><span class="page-header-filter-label">Type</span>
         <select id="board-type-filter" aria-label="Filter projects by type"></select></label>
+      <label class="page-header-filter"><span class="page-header-filter-label">Group by</span>
+        <select id="board-group-by" aria-label="Group the board by"></select></label>
       <button class="btn-primary page-header-action" id="new-project-btn" type="button">+ New project</button>
     </div>
 
@@ -314,6 +319,17 @@
           <p class="mic-error" id="ni-mic-error" role="alert"></p>
         </div>
 
+        <!-- Personal agent boards: a ticket raised from an epic's lane asks
+             which project it goes in, and names the epic (backlogItems.epicKey). -->
+        <div class="ni-field" data-ni-field="project" id="ni-project-field" hidden>
+          <label class="field-label" for="ni-project-select">Project</label>
+          <select id="ni-project-select" class="ni-input"></select>
+        </div>
+        <div class="ni-field" data-ni-field="epic" id="ni-epic-field" hidden>
+          <label class="field-label" for="ni-epic-select">Epic</label>
+          <select id="ni-epic-select" class="ni-input"></select>
+          <p class="field-hint">A Staff Kanban epic this ticket belongs to. Optional.</p>
+        </div>
         <div class="ni-field" data-ni-field="title">
           <label class="field-label" for="ni-title-input">Title</label>
           <input type="text" id="ni-title-input" class="ni-input" maxlength="200" required autocomplete="off">
@@ -343,6 +359,13 @@
             <option value="advanced">Advanced — Claude Opus only</option>
           </select>
           <p class="field-hint model-suggest" id="ni-model-suggest" aria-live="polite">Suggested: Standard</p>
+        </div>
+        <div class="ni-field" data-ni-field="po-test">
+          <label class="np-interface-toggle">
+            <input type="checkbox" id="ni-po-test-checkbox">
+            Needs product owner test
+          </label>
+          <p class="field-hint">In Ready for Testing, the project's product owner signs this off instead of its technical approver.</p>
         </div>
 
         <!-- Attachments — same screenshot/screen-recording flow as the Edit
@@ -729,6 +752,11 @@
         <p class="field-hint ei-deps-error" id="ei-deps-error" role="alert" hidden></p>
         <p class="field-hint">Tickets this one needs first. Ready for Dev holds it until they reach Ready for Testing, then starts it by itself.</p>
         <label class="np-interface-toggle">
+          <input type="checkbox" id="ei-po-test-checkbox">
+          Needs product owner test
+        </label>
+        <p class="field-hint" id="ei-po-test-hint">In Ready for Testing, the project's product owner signs this off instead of its technical approver. Set while the ticket is in Backlog; after that only an admin can change it.</p>
+        <label class="np-interface-toggle">
           <input type="checkbox" id="ei-no-deploy-checkbox">
           No deployment required
         </label>
@@ -939,6 +967,24 @@
         <textarea id="docs-connectors-input" rows="3" placeholder="e.g. wordpress-mcp"></textarea>
         <div class="form-row" style="justify-content:flex-end;">
           <button type="button" class="btn-primary" id="docs-connectors-save">Save required tools</button>
+        </div>
+      </div>
+
+      <div class="docs-block" data-docs-tab="general" id="docs-members-block" hidden>
+        <h3>Members <span class="info-tip" tabindex="0" role="note" aria-label="About project members" data-tip="Who sees this project on their Agent Board. Admins see every project. A member sees only their own tickets in it. Assigning someone a Staff Kanban ticket in this project adds them here."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></h3>
+        <label class="field-label" for="docs-members-owner">Owner</label>
+        <input type="email" id="docs-members-owner" maxlength="200" list="docs-members-people" placeholder="name@personalisationhub.com" autocomplete="off">
+        <label class="field-label" for="docs-members-input">Contributors</label>
+        <textarea id="docs-members-input" rows="4" placeholder="One email address per line"></textarea>
+        <label class="field-label" for="docs-role-deploy">Deployment owner <span class="info-tip" tabindex="0" role="note" aria-label="About the deployment owner" data-tip="Runs Deploy to Main for this project. Admins can always deploy. Left empty, only admins can."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></label>
+        <input type="email" id="docs-role-deploy" maxlength="200" list="docs-members-people" placeholder="name@personalisationhub.com" autocomplete="off">
+        <label class="field-label" for="docs-role-tech">Technical approver <span class="info-tip" tabindex="0" role="note" aria-label="About the technical approver" data-tip="Approves tickets in Ready for Testing for deployment. Admins can always approve. Left empty, only admins can."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></label>
+        <input type="email" id="docs-role-tech" maxlength="200" list="docs-members-people" placeholder="name@personalisationhub.com" autocomplete="off">
+        <label class="field-label" for="docs-role-product">Product owner <span class="info-tip" tabindex="0" role="note" aria-label="About the product owner" data-tip="Approves tickets marked Needs product owner test. Admins can always approve. Left empty, only admins can."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></label>
+        <input type="email" id="docs-role-product" maxlength="200" list="docs-members-people" placeholder="name@personalisationhub.com" autocomplete="off">
+        <datalist id="docs-members-people"></datalist>
+        <div class="form-row" style="justify-content:flex-end;">
+          <button type="button" class="btn-primary" id="docs-members-save">Save members</button>
         </div>
       </div>
 
@@ -2216,6 +2262,15 @@
         <h3>Type</h3>
         <p class="field-hint">Platform (the Personalisation Hub product) or Internal operations (how PH runs internally). Exactly one; it decides which map this concept is on, and carries over when it is promoted.</p>
         <select id="concept-type-select" aria-label="Concept type"></select>
+      </div>
+
+      <div class="docs-block" id="concept-access-block" hidden>
+        <h3>Access <span class="info-tip" tabindex="0" role="note" aria-label="About concept access" data-tip="Concepts are private to admins. People listed here can see and work on this concept in the console and through their agent."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></h3>
+        <label class="field-label" for="concept-access-input">People with access</label>
+        <textarea id="concept-access-input" rows="3" placeholder="One email address per line"></textarea>
+        <div class="form-row" style="justify-content:flex-end;">
+          <button type="button" class="btn-primary" id="concept-access-save">Save access</button>
+        </div>
       </div>
 
       <div class="docs-block">

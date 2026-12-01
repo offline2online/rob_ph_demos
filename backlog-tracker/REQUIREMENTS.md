@@ -3351,8 +3351,10 @@ node or line — and `prevPinned`). **History** lists them; **Roll back
 positions** restores `prevPinned` (nodes and lines follow the board's data, so
 only positions roll back). **Re-arrange** is the only action that lays the whole
 map out afresh. Agents change the data (the constants above or the board), never
-the drawing code. Rules: `systemMap/layout` and `systemMapRevisions` (editors
-write; revisions are never edited). Test: `test/system-map.test.mjs`
+the drawing code. Rules: `systemMap/layout` and `systemMapRevisions` are read and
+written by admins only (revisions are never edited); a non-admin's map is drawn
+from what they can see and never saved (see "Project membership and per-user
+visibility"). Test: `test/system-map.test.mjs`
 ("incremental, pinned").
 
 
@@ -5025,6 +5027,316 @@ never the shared project token, and never on someone else's click.
   `notifyAutomationAt` are not a browser's); the console-click scenario
   "agent tickets: owner-only Ready for Dev, set up My Claude Routine".
 
+## Project membership and per-user visibility
+
+(1 Dec 2026, ticket IQWYNe5Izp2woiYNZyT9.) Staff no longer see the account
+owner's agent board. Each console user sees only the agent-board projects
+they are a member of; admins (the `owner` claim or the `admin` console role)
+and the board automation user see everything.
+
+**Data.**
+- `projects/{id}.memberEmails` — lowercased addresses of the people who see
+  the project (owner included), at most 200. `projects/{id}.projectOwnerEmail`
+  names the owner; it is a label only (no extra rights) and is always in
+  `memberEmails`. Only an admin changes either (`humanProjectUpdateOk`).
+- `backlogItems/{id}.boardOwnerEmail` — whose board the ticket is on. Every
+  new ticket gets its filer's address (the New Item form, a follow-up, MCP
+  `create_backlog_item`, Kanban "Send to Agent"). It decides visibility only;
+  Routine firing still follows `ownerEmail` ("Agent tickets fire under their
+  owner's own Claude account"). A ticket is also its `ownerEmail`'s.
+  Tickets with neither — everything filed before this — are the admins'
+  alone, so existing staff boards start empty and no backfill is needed.
+- `concepts/{id}.accessEmails` — the people an admin granted the concept.
+  Concepts are private to admins by default; a non-admin who files or
+  demotes into a concept is granted it.
+
+**Who sees what (non-admin).**
+- Projects: `memberEmails` holds their address. Requirements, README and
+  artifact versions of a project follow it (`projects/{id}/docs`,
+  `artifactVersions`); the collection-group read is admins' only.
+- Tickets: their own (`boardOwnerEmail` or `ownerEmail`), never anyone
+  else's, even in a project they are a member of. They file only into a
+  project they are a member of, as their own ticket, and edit or delete only
+  their own; they cannot change a ticket's `boardOwnerEmail` or `projectId`.
+- Concepts: those whose `accessEmails` holds their address. Critiques are
+  read and written in the console by admins only; a granted person reads them
+  over MCP (`list_concept_critiques` checks the concept).
+- Doc revisions (`docRevisions`, the history behind `list_doc_revisions` /
+  `get_doc_revision` and the Docs page) follow the document they replaced:
+  a project's Requirements/README revisions (`project.requirementsMd`,
+  `project.readmeMd`) and a project document's (`projectDoc`,
+  `projectDoc.deleted`, when it names its project) only for that project's
+  members; a concept's (`concept.readmeMd`, `concept.requirementsMd`) only
+  for people granted the concept; interface and skill revisions for every
+  member, as those collections are. Any other or unknown `target` is the
+  admins'. A non-admin may append a board revision only of a concept they
+  were granted.
+- The Concept Incubator system map: its saved layout (`systemMap/layout`,
+  whose snapshot names every node) and its revision log
+  (`systemMapRevisions`, whose changes name them too) are read and written
+  only by admins (and the automation user). A non-admin's Concepts page
+  draws the Platform and Internal operations maps from the projects and
+  concepts they can see, laid out afresh (no saved positions), and never
+  saves: Re-arrange and History are hidden for them, so a member's partial
+  view can neither overwrite the shared layout nor log the nodes they cannot
+  see as "removed".
+- Not narrowed: Staff Kanban, the help centre, leads, prospects, project
+  documents (`projectDocs`) and interfaces keep their existing role rules.
+
+**How a person becomes a member.** An admin edits the list on the project's
+Project Settings page (Docs → Overview → **Members**: Owner, and Contributors
+one address per line). Creating a project makes the creator its owner and
+only member. Being assigned a Staff Kanban ticket whose Project is set adds
+the assignee(s) automatically (`projectMembershipFromKanban`, a Firestore
+trigger on `kanbanTasks`; `functions/project-membership.js`): only newly
+assigned people, lowercased, with `update()` so an unknown project id creates
+nothing. Unassigning removes nobody; membership is an admin's to take away.
+An admin grants concept access on the concept's page (**Access**).
+
+**Enforced server-side, twice.**
+- `firestore.rules` (`seesAll`, `inList`, `ownsTicket`,
+  `isProjectMemberOf`). Rules are not filters, so a non-admin's console
+  queries carry the same constraint: projects `where memberEmails
+  array-contains me`, tickets two listeners `where boardOwnerEmail == me` and
+  `where ownerEmail == me` (archived included, so the archive is never read
+  for them), concepts `where accessEmails array-contains me`; the
+  whole-collection REST primes are skipped (`SCOPED_BOARD` in
+  `public/js/app.js`). Doc revisions are checked by `target`
+  (`revisionVisible`), so a non-admin's revision queries name the targets:
+  the Docs page `where projectId == p and target in [project.requirementsMd,
+  project.readmeMd, projectDoc, projectDoc.deleted]`, a skill's history
+  `where skillId == s and target == skill`. `searchIndex` and `topicContext`
+  are admins' only in the browser (no tab reads them).
+- MCP (`functions/project-membership.js`): every tool runs behind one guard
+  (wrapped where `TOOLS` is assembled in `mcp-server.js`, so tools/call,
+  Aidan, Code Mode and the context index's checks all pass through it): a
+  `projectId`, `itemId`/`itemIds` or `conceptId` the caller may not see is
+  answered "No project / ticket / concept with id …", exactly as if it did
+  not exist. `list_projects`, `list_backlog_items`, `get_pipeline_health`,
+  the Ready for Testing / Approved for Deployment boards and `list_concepts`
+  filter their lists; `search_console` and `get_topic_context` filter every
+  hit (tickets, projects, project documents, concepts, critiques) by the
+  caller's scope, and the scope (their project, ticket and concept ids) is
+  part of every cache key, so a grant or a new membership is a new key.
+  `list_doc_revisions` lists only revisions the caller may see (with or
+  without arguments), and `get_doc_revision` answers a hidden one "No
+  revision with id …" (`revisionVisible` in `project-membership.js`, the
+  same test as the rules).
+
+Tests: `test/firestore-rules.test.js` (the membership cases, documents and
+queries), `test/mcp-server.test.js` ("membership: …"), `test/context.test.js`
+("project membership: …") and `test/ui/console-click.test.mjs`
+("membership: …"). Fixtures written before this stand for "the team's board"
+(`shareFixturesWithEveryone` in `test/mcp-stubs.js`, `withTeamBoard` in
+`test/ui/harness.mjs`).
+
+## Personal agent boards: group by, staff-raised tickets
+
+(1 Dec 2026, ticket CT40g7qRhbb76jUzhSCh.) Builds on "Project membership
+and per-user visibility" and "Agent tickets fire under their owner's own
+Claude account" above. Each staff member manages their own agent work on
+their own board, laid out the way they work.
+
+**Group by.** The Agent Board header has a **Group by** select: Project,
+Epic or Release, drawn as swimlanes (the Linear / Jira pattern;
+`public/js/board-grouping.js`, pure, and `epicBoardHTML` /
+`releaseBoardHTML` in `public/js/app.js`).
+- **Project** — the board as before: a section per project.
+- **Epic** — a lane per Staff Kanban epic (`kanbanCards` of type `epic`,
+  listened to only while needed), each with its own header (the epic's key,
+  linking to it on Staff Kanban, its title, its project and a count) over the
+  same four columns. Every card names its project. A ticket's epic is its
+  `epicKey`, else the epic above the Staff Kanban ticket it was sent from
+  (`kanbanKey`, walking up through parent tickets). Lanes are in the epics'
+  Staff Kanban rank order; an open epic in one of your projects gets a lane
+  even with no tickets yet. Tickets with no epic are in **No epic**, last
+  (shown when it has tickets, or when there is no other lane). Each lane has
+  its own **+ New backlog item** and, once tickets in it are ticked, its own
+  **Ready for Dev — N selected**: that narrows each project's selection to the
+  lane's ticks and starts each project's Ready for Dev as usual, so agent
+  tickets still fire only under their owner's Routine. Approving and Deploy to
+  Main act on a whole train, so they stay in the Project and Release views.
+- **Release** — the projects on your board under the release they are
+  assigned to (`projects.releaseId`), each with its usual section, header and
+  actions; releases in their own order, then **No release**, last.
+- **Default and memory.** Admins start on Project; everyone else on Epic. The
+  choice is remembered per person in this browser (`localStorage`
+  `bt-board-group-by:<signed-in address>`), so it survives a reload; it does
+  not follow them to another device.
+
+**Linking a ticket to an epic.** `backlogItems.epicKey` — a Staff Kanban
+epic's key (`^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$`, e.g. `PH-12`), or unset.
+`firestore.rules` checks the shape (`isValidItemCommon`); a person may set it
+on their own tickets. The New Item form shows an **Epic** picker in Epic view
+(and asks for the **Project** when it is opened from a lane, with the lane's
+epic chosen); over MCP, `create_backlog_item` and `update_backlog_item` take
+`epicKey` (`""` clears it on update) and refuse a key that is not an epic
+(`checkEpicKey` in `functions/mcp-server.js`: a `kanbanTasks` ticket of type
+`epic`). `get_backlog_item` / `list_backlog_items` return it.
+
+**Staff-raised tickets are agent tickets.** A ticket a non-admin raises is
+their own agent ticket (`ownerEmail` = them), in a project they are a member
+of, so it fires (build, deploy, groom) only under their own Claude Routine,
+never the shared project Routine, and only on their click.
+- From the board: the New Item form writes `ownerEmail` with
+  `boardOwnerEmail` for a non-admin (`addItem`). `firestore.rules` lets a
+  person filing a ticket name only themselves as its owner
+  (`itemPipelineFieldsAbsentButOwner`); setting or changing `ownerEmail`
+  afterwards stays the server's. An admin's ticket stays the project's.
+- Over MCP: `create_backlog_item` makes a non-admin's ticket theirs whatever
+  `ownedByMe` says (`ownsNewTicket`); an admin keeps `ownedByMe` (default
+  false). The reply's `ownerEmail` says whose it is.
+- Without a personal Claude Routine, the ticket's Ready for Dev box is
+  disabled with a link to Settings → My Claude Routine, as for any agent
+  ticket (`ownerFireBlock`).
+
+Tests: `test/board-grouping.test.mjs`, `test/mcp-server.test.js` ("personal
+agent boards: …"), `test/firestore-rules.test.js` (the `epicKey` and own
+`ownerEmail` cases) and `test/ui/console-click.test.mjs` ("personal agent
+boards: …"). Scenarios written before this are pinned to the Project view
+(`seed.groupBy` in `test/ui/harness.mjs`; `"default"` keeps the role's).
+
+## Approval roles and test routing
+
+(1 Dec 2026, ticket 5IrenAlxufZqgRYWz2Dn.) Builds on "Project membership and
+per-user visibility" above. Approvals and Deploy to Main sit with named people
+per project, not with the admins by default.
+
+**Data.**
+- `projects/{id}.deploymentOwnerEmail`, `.technicalApproverEmail`,
+  `.productOwnerEmail` — lowercased addresses, or null. Only an admin sets
+  them, on the project's Docs page → Members (Deployment owner, Technical
+  approver, Product owner). Saving a role also adds the person to
+  `memberEmails`, since they must see the project to act on it.
+- `backlogItems/{id}.needsProductOwnerTest` — boolean, "Needs product owner
+  test" on the New item and Edit item forms and in MCP `create_backlog_item` /
+  `update_backlog_item`. The ticket's owner sets it while it is in Backlog;
+  afterwards only an admin changes it (firestore.rules, MCP), so nobody
+  re-routes their own sign-off.
+- `backlogItems/{id}.routedApproverEmail` (while in Ready for Testing) and
+  `.routedDeployOwnerEmail` (while in Ready for Testing or Approved for
+  Deployment) — pipeline fields written only by the
+  `onBacklogItemApprovalRouting` trigger (on every ticket write) and
+  `onProjectApprovalRoles` (when a project's roles change), and only when a
+  value changes. The rules are in `public/js/approval-routing.js` (its
+  CommonJS copy `functions/approval-routing.js` is generated by
+  `scripts/gen-approval-routing-cjs.sh`).
+
+**Routing.** A flagged ticket in Ready for Testing is signed off by the
+project's product owner; an unflagged one by its technical approver. A role
+nobody holds leaves that step with the admins; a flagged ticket with no
+product owner goes to the admins, never to the technical approver.
+
+**Who may do what.**
+- Approve for Deployment (Ready for Testing → Approved): the ticket's routed
+  approver, and admins. The board offers the checkbox (and select-all) only on
+  tickets the viewer may approve, and every Ready for Testing card says who
+  signs it off ("Sign-off: … (technical approver)"). firestore.rules
+  (`approvalRoutingOk`) refuses anyone else; the routed approver may change
+  only the approval and Failed testing fields of a ticket they don't own
+  (`routedApproverUpdateOk`).
+- Deploy to Main: the project's own deployment owner, and admins. Anyone
+  else sees the button locked, saying who deploys. firestore.rules refuses
+  `deployNotifyRequestedAt` from anyone else. In a release group (one shared
+  train) each member project's deployment owner deploys the train from their
+  own project, never from another member's: on another member's header the
+  button is locked and points them at their own project, and a click the
+  rules refuse anyway (a role changed under an open page) clears its spinner
+  and says so. The button, MCP and the rules make the same check on the
+  clicked project's `deploymentOwnerEmail`.
+- MCP: `approve_for_deployment` and `approve_deploy_to_main` check the same
+  helper per call (`MCP.md` → "Approval roles"); `send_to_build` and
+  `fail_testing` stay admin-only.
+- Visibility: a non-admin's board and MCP scope include the tickets routed to
+  them (two more listeners: `routedApproverEmail == me`,
+  `routedDeployOwnerEmail == me`).
+- The account owner is an admin, so the account owner's own work, demo branches included,
+  is unchanged. One visible change: a non-admin editor no longer approves a
+  ticket nobody is routed to (before this, any editor could in the browser).
+
+**Notifications go to the routed person.** The Needs attention strip's
+"Waiting on me" holds a Ready for Testing ticket for its routed approver and an
+approved train for its deployment owner (`waitingOnMe` in
+`public/js/card-state.js`), whatever their console role; a non-admin editor no
+longer sees every approval as waiting on them. There is no separate bell.
+
+Tests: `test/approval-routing.test.mjs`, `test/card-state.test.mjs` ("Waiting
+on me follows approval routing"), `test/firestore-rules.test.js` ("Approval
+routing"), `test/mcp-server.test.js` ("Approval routing") and
+`test/ui/console-click.test.mjs` ("approval routing: …").
+
+## Guided agent console set-up over MCP
+
+(1 Dec 2026, ticket Iy12WbNxNIyVT1wsXfrg.) Builds on "Personal agent boards:
+group by, staff-raised tickets" and "Project membership and per-user
+visibility" above. Any staff member who isn't using the Agent Board yet —
+including people who connected their Claude long ago and only use the Staff
+Kanban — is walked through setting up their own console from their Claude
+connection (`functions/agent-console.js`).
+
+**Who is nudged.** A member whose agent can write (`board.write`, the same
+gate as `set_my_routine_binding`) and who is not an admin (an admin's board is
+the whole board), until set-up is complete. Someone who already has their own
+Routine and owns agent tickets is treated as already using the board and is
+not nudged. Viewers are never nudged.
+
+**Where the nudge appears.**
+- `whoami` returns `agentConsoleSetup`: `{needed: "setup", nudge: "Want me to
+  set up your agent console?", next, skill}` with no board yet; after set-up,
+  `needed` is `"routine"` or `"live-check"` with the next step; `null` once
+  complete.
+- The initialize instructions start with the same question (no board yet) or
+  "set-up unfinished" (live check); the Routine step uses the existing Routine
+  walkthrough block. Instructions stay within 3,700 characters.
+- The first tool call of a session: the server keeps no MCP session, so a
+  tool result carries the nudge as a separate, trailing text block at most
+  once every 4 hours (`agentConsole.lastNudgedAt`). The result's own blocks
+  are untouched. Never on `whoami`, the set-up, check, Routine or skill tools.
+
+**One set-up call: `setup_my_agent_console`** (`board.write`, idempotent):
+- creates their personal board: `consoleUsers/{email}.agentConsole`
+  `{setUpAt, setUpVia: "mcp", groupBy: "epic", projectIds}`;
+- adds them (`arrayUnion`) to `memberEmails` of every project where they hold
+  Staff Kanban tickets (`kanbanTasks.assignee` is them, a string or a list;
+  deleted tickets, archived and unknown projects, and full member lists are
+  skipped and reported);
+- sets Group by to Epic: the console uses `agentConsole.groupBy` when the
+  person has not chosen a Group by in that browser (`readGroupBy`'s
+  `preferred`); a choice made in the browser still wins;
+- adds the `agent-console-onboarding` skill to the skills library (below).
+It answers with the board link, the memberships added / already held /
+skipped, whether a Routine is registered and the next step.
+
+**Their own Claude Routine.** Unchanged: `get_routine_setup_instructions`
+one step at a time, then `set_my_routine_binding`.
+
+**Live check: `check_my_agent_console`** (`board.read`; its only write is the
+caller's own `agentConsole.liveCheck`). The two clicks are the person's, on
+the board: Send to Agent on one of their Staff Kanban tickets, then Ready for
+Dev on the agent ticket (board clicks stay on the board). The check reads
+their agent tickets with a `kanbanKey` and reports, for the one furthest
+along: `sent` (it exists), `fired` (`lastFire.status` "started" — an owned
+ticket fires only under its owner's own Routine), `rolledUp` (the Kanban
+ticket lists it in `agentTickets` / counts it in `agentTotal`) and `built`
+(`agentDone`). It passes at sent + fired + rolledUp, stamping
+`agentConsole.liveCheck.passedAt` and, with a board and a Routine,
+`agentConsole.completedAt`; `built` is recorded when a later check sees it.
+After `completedAt` the nudge stops everywhere.
+
+**The onboarding skill.** `agent-console-onboarding` in the skills library is
+the script every staff member's Claude follows (repo copy
+`skill-sources/agent-console-onboarding.md`, the same text as
+`ONBOARDING_SKILL_MD`). `setup_my_agent_console` adds it under the fixed id
+`agent-console-onboarding` when absent (`createdVia` / `lastWriteVia`
+`"agent-console"`), and upgrades it only while the stored copy is still the
+server's and older than the bundled version; an edit on the Skills page or
+with `update_skill` is never overwritten, and a skill with that slug made by
+hand under another id wins.
+
+Tests: `test/agent-console.test.js`, `test/mcp-server.test.js` (instruction
+lengths), `test/board-grouping.test.mjs` (`preferred`) and
+`test/ui/console-click.test.mjs` ("agent console set-up: …").
+
 ## Owner scoping and contract-change review
 
 (16 Nov 2026, ticket ZmEWDC40NYOiojehfPjk.) Builds on "Agent tickets fire
@@ -5032,7 +5344,9 @@ under their owner's own Claude account" above (the owner is
 `backlogItems.ownerEmail`) and on "Build order" (the blocks / blocked-by link
 is `dependsOnItemIds`; there is no second dependency field).
 
-**Read everything, change only your own.** Every member's agent reads the
+**Read everything, change only your own.** (Since 1 Dec 2026 a non-admin
+reads only their own tickets and their projects; see "Project membership and
+per-user visibility" above.) Every member's agent reads the
 whole project over MCP: every ticket in full (`get_backlog_item`,
 `list_backlog_items`, both now returning `ownerEmail` and `contractReview`),
 the project's docs and its interface contracts, so it can see cross-cutting

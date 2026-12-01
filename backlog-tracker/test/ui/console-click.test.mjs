@@ -104,6 +104,335 @@ function makeCtx(o, width) {
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
+    // Personal agent boards (CT40g7qRhbb76jUzhSCh): a staff member's board
+    // starts grouped by Epic (a lane per Staff Kanban epic, cards naming their
+    // project, "No epic" last), can be grouped by Release or Project and keeps
+    // the choice; a ticket raised in an epic's lane is theirs and in that
+    // epic; the lane's own Ready for Dev starts just its ticked tickets.
+    name: "personal agent boards: group by Epic, Release and Project, raise a ticket in a lane, start a lane",
+    seed: () => {
+      const s = only();
+      s.membershipAsIs = true;
+      s.groupBy = "default";
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.routineBinding = { hasRoutineBinding: true };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.projects[PID].releaseId = "r2";
+      s.docs.releases = { r2: { name: "Spring 2026", version: "1.0.0", order: 2, status: "live", createdAt: t(T0) } };
+      s.docs.kanbanCards = {
+        "PH-5": { key: "PH-5", type: "epic", title: "Checkout revamp", status: "in-progress", resolution: null, open: true, rank: 1, project: PID, labels: [], commentCount: 0, attachmentCount: 0 },
+        "PH-6": { key: "PH-6", type: "task", title: "Not an epic", status: "backlog", resolution: null, open: true, rank: 2, project: PID, labels: [], commentCount: 0, attachmentCount: 0 },
+      };
+      const mine = { boardOwnerEmail: "staff@ph.example", ownerEmail: "staff@ph.example" };
+      s.docs.backlogItems = {
+        e1: { projectId: PID, title: "Epic ticket", desc: "In the checkout epic", type: "feature", category: "HQ Admin", status: "backlog", epicKey: "PH-5", ...mine, createdAt: t(T0 + 1), updatedAt: t(T0 + 1) },
+        n1: { projectId: PID, title: "Loose ticket", desc: "In no epic", type: "feature", category: "HQ Admin", status: "backlog", ...mine, createdAt: t(T0 + 2), updatedAt: t(T0 + 2) },
+      };
+      return s;
+    },
+    async run(c) {
+      const { page } = c;
+      await c.boardReady();
+      await until(async () => (await page.inputValue("#board-group-by")) === "epic", "a staff member starts on Epic");
+      await c.visible('.board-lane[data-epic-key="PH-5"] .card[data-id="e1"]', "the epic's ticket is in its lane");
+      await c.visible('.board-lane[data-epic-key=""] .card[data-id="n1"]', "a ticket with no epic is under No epic");
+      const lanes = await page.evaluate(() => [...document.querySelectorAll(".board-lane")].map((l) => l.dataset.epicKey));
+      assert.deepStrictEqual(lanes, ["PH-5", ""], "No epic is last; a task is not an epic");
+      assert.match(await c.text('.board-lane[data-epic-key="PH-5"] .lane-card-project'), /Demo Project/, "the card names its project");
+      assert.match(await c.text('.board-lane[data-epic-key="PH-5"] .board-lane-title'), /Checkout revamp/);
+
+      // Release, remembered across a reload; then Project, the board as before.
+      c.at("group by Release");
+      await page.selectOption("#board-group-by", "release");
+      await c.visible('.release-group[data-release-id="r2"] .project[data-project-id="p1"]', "the project sits under its release");
+      await page.reload();
+      await c.boardReady();
+      // The choice is read once the signed-in address is known, so wait for it.
+      await until(async () => (await page.inputValue("#board-group-by")) === "release", "the choice survives a reload");
+      await c.visible('.release-group[data-release-id="r2"] .project[data-project-id="p1"]', "still grouped by release");
+      await page.selectOption("#board-group-by", "project");
+      await until(async () => (await page.locator(".board-lane, .release-group").count()) === 0, "no lanes or release headings in Project view");
+      await c.visible('.project[data-project-id="p1"] .card[data-id="e1"]', "Project view shows the project section");
+
+      // Raise a ticket in the epic's lane: it asks for the project, has the epic chosen, and is mine.
+      await page.selectOption("#board-group-by", "epic");
+      await c.click('.board-lane[data-epic-key="PH-5"] .lane-new-item-btn', "+ New backlog item in the lane");
+      await c.visible("#ni-project-field", "the form asks for the project");
+      assert.strictEqual(await page.inputValue("#ni-project-select"), PID);
+      assert.strictEqual(await page.inputValue("#ni-epic-select"), "PH-5", "the lane's epic is chosen");
+      await page.fill("#ni-desc-input", "Let shoppers save a basket for later from the checkout page");
+      await c.click("#ni-submit", "Create");
+      const made = await until(async () => (await c.writes()).find((w) => w.path && w.path.startsWith("backlogItems/") && w.data && w.data.epicKey === "PH-5"), "the new ticket's write");
+      assert.strictEqual(made.data.ownerEmail, "staff@ph.example", "a staff member's ticket is their own agent ticket");
+      assert.strictEqual(made.data.boardOwnerEmail, "staff@ph.example");
+      const newId = made.path.split("/")[1];
+      await c.visible(`.board-lane[data-epic-key="PH-5"] .card[data-id="${newId}"]`, "it appears in the epic's lane");
+
+      // The lane's own Ready for Dev starts only what is ticked in it, under the staff member's click.
+      await c.click('.board-lane[data-epic-key="PH-5"] .card-select-cb[data-id="e1"]', "tick the epic's ticket");
+      await c.waitText('.board-lane[data-epic-key="PH-5"] .lane-notify-btn', "Ready for Dev — 1 selected");
+      await c.click('.board-lane[data-epic-key="PH-5"] .lane-notify-btn', "the lane's Ready for Dev");
+      const req = await until(async () => (await c.writes()).find((w) => w.path === `projects/${PID}` && w.data && "notifyItemIds" in w.data), "the Ready for Dev request");
+      assert.deepStrictEqual(req.data.notifyItemIds, ["e1"]);
+      assert.strictEqual(req.data.notifyRequestedByEmail, "staff@ph.example");
+    },
+  },
+  {
+    // An admin starts on Project (personal agent boards).
+    name: "personal agent boards: an admin starts grouped by Project",
+    seed: () => {
+      const s = only("b1");
+      s.groupBy = "default";
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await until(async () => (await c.page.inputValue("#board-group-by")) === "project", "an admin starts on Project");
+      await c.visible('.project[data-project-id="p1"] .card[data-id="b1"]');
+    },
+  },
+  {
+    // Agent console set-up over MCP (Iy12WbNxNIyVT1wsXfrg): setup_my_agent_console
+    // writes consoleUsers.agentConsole.groupBy "epic"; the board starts there
+    // when this browser has no choice of its own, even for a role whose
+    // default is Project.
+    name: "agent console set-up: the Group by it chose is where the board starts",
+    seed: () => {
+      const s = only("b1");
+      s.groupBy = "default";
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin", agentConsole: { groupBy: "epic" } } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await until(async () => (await c.page.inputValue("#board-group-by")) === "epic", "the set-up's Group by (Epic) is used");
+    },
+  },
+  {
+    // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin's board holds
+    // only the projects they are a member of and their own tickets; an
+    // admin's tickets (no board owner, as every ticket filed before this)
+    // and a project they are not in never reach the page.
+    name: "membership: a staff member sees only their projects and their own tickets",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.projects.pAdmin = { name: "Admin Only Project", createdAt: t(T0 + 1), memberEmails: [] };
+      s.docs.backlogItems.b1.boardOwnerEmail = null; // the admin's ticket
+      s.docs.backlogItems.mine = { projectId: PID, title: "My own ticket", desc: "Mine", type: "feature", category: "HQ Admin", status: "backlog", boardOwnerEmail: "staff@ph.example", createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.backlogItems.adminProj = { projectId: "pAdmin", title: "Admin project ticket", desc: "Not theirs", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="mine"]', "their own ticket shows");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"]').count(), 0, "the admin's ticket is not on their board");
+      assert.strictEqual(await c.page.locator('.project[data-project-id="pAdmin"]').count(), 0, "a project they are not in is not on their board");
+      assert.strictEqual(await c.page.locator('.card[data-id="adminProj"]').count(), 0);
+    },
+  },
+  {
+    // An admin edits a project's members on its Docs page (Project Settings).
+    name: "membership: an admin edits a project's owner and contributors in Project Settings",
+    seed: () => {
+      const s = seed();
+      s.membershipAsIs = true;
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-docs-btn", "Project Settings");
+      await c.visible("#docs-members-block", "an admin sees Members");
+      await c.page.fill("#docs-members-owner", "Took@PH.example");
+      await c.page.fill("#docs-members-input", "staff@ph.example\ntook@ph.example");
+      await c.click("#docs-members-save", "Save members");
+      await until(async () => JSON.stringify(await c.page.evaluate((pid) => (globalThis.__fbStub.col("projects").get(pid) || {}).memberEmails, PID)) === '["took@ph.example","staff@ph.example"]', "owner first, then contributors, lowercased, once each", 5000);
+      assert.strictEqual(await c.page.evaluate((pid) => globalThis.__fbStub.col("projects").get(pid).projectOwnerEmail, PID), "took@ph.example");
+    },
+  },
+  {
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): an admin names the project's
+    // deployment owner, technical approver and product owner on the Members
+    // block; each role holder is also made a member.
+    name: "approval routing: an admin sets the three roles in Project Settings, and the holders become members",
+    seed: () => {
+      const s = seed();
+      s.membershipAsIs = true;
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-docs-btn", "Project Settings");
+      await c.visible("#docs-role-deploy", "an admin sees the roles");
+      await c.page.fill("#docs-members-owner", "owner@ph.example");
+      await c.page.fill("#docs-role-deploy", "Dana@PH.example");
+      await c.page.fill("#docs-role-tech", "took@ph.example");
+      await c.page.fill("#docs-role-product", "pat@ph.example");
+      await c.click("#docs-members-save", "Save members");
+      const proj = () => c.page.evaluate((pid) => globalThis.__fbStub.col("projects").get(pid) || {}, PID);
+      await until(async () => (await proj()).deploymentOwnerEmail === "dana@ph.example", "the deployment owner is saved, lowercased", 5000);
+      const p = await proj();
+      assert.strictEqual(p.technicalApproverEmail, "took@ph.example");
+      assert.strictEqual(p.productOwnerEmail, "pat@ph.example");
+      assert.deepStrictEqual(p.memberEmails, ["owner@ph.example", "dana@ph.example", "took@ph.example", "pat@ph.example"], "every role holder is a member");
+      await c.page.fill("#docs-role-tech", "not an address");
+      await c.click("#docs-members-save", "Save members with a bad address");
+      await c.visible(".modal-backdrop:not([hidden]), [role=alertdialog]", "an invalid address is refused");
+    },
+  },
+  {
+    // The routed approver sees and ticks only the tickets routed to them; a
+    // flagged ticket waits for the product owner; Deploy to Main is the
+    // deployment owner's.
+    name: "approval routing: the technical approver ticks only their tickets, and Deploy to Main waits for the deployment owner",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "took@ph.example", role: "editor" };
+      const roles = { technicalApproverEmail: "took@ph.example", productOwnerEmail: "pat@ph.example", deploymentOwnerEmail: "dana@ph.example" };
+      Object.assign(s.docs.projects[PID], { memberEmails: ["took@ph.example"], ...roles });
+      s.docs.backlogItems.b1.boardOwnerEmail = null;
+      const rft = (title, over) => ({ projectId: PID, title, desc: title, type: "feature", category: "HQ Admin", status: "ready-for-testing", deployCommit: "c0ffee1", deployBranch: "deploy/test", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "someone@ph.example", ...over });
+      s.docs.backlogItems.mineToApprove = rft("Routed to the technical approver", { routedApproverEmail: "took@ph.example" });
+      s.docs.backlogItems.forProduct = rft("Needs the product owner", { needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example", boardOwnerEmail: "took@ph.example" });
+      s.docs.projects.pShip = { name: "Approved Project", createdAt: t(T0 + 2), memberEmails: ["took@ph.example"], deploymentOwnerEmail: "dana@ph.example", deployBranch: "deploy/ship" };
+      s.docs.backlogItems.approved = { projectId: "pShip", title: "Approved ticket", desc: "Approved", type: "feature", category: "HQ Admin", status: "ready-to-publish", deployCommit: "abc1234", deployBranch: "deploy/ship", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "took@ph.example" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="mineToApprove"]', "a ticket routed to them shows though they don't own it");
+      assert.strictEqual(await c.page.locator('.card[data-id="mineToApprove"] .card-deploy-select-cb').count(), 1, "they can tick it");
+      assert.strictEqual(await c.page.locator('.card[data-id="forProduct"] .card-deploy-select-cb').count(), 0, "a flagged ticket is the product owner's to tick");
+      assert.match(await c.page.locator('.card[data-id="forProduct"] .sign-off-line').textContent(), /pat@ph\.example \(product owner\)/);
+      assert.match(await c.page.locator('.card[data-id="mineToApprove"] .sign-off-line').textContent(), /took@ph\.example \(technical approver\)/);
+      const deploy = c.page.locator('.project[data-project-id="pShip"] .deploy-owner-only');
+      await until(async () => (await deploy.count()) === 1, "Deploy to Main is shown locked to them", 5000);
+      assert.strictEqual(await deploy.isDisabled(), true);
+      assert.match(await deploy.getAttribute("title"), /deployment owner \(dana@ph\.example\)/);
+    },
+  },
+  {
+    // Release group (review kick-back on 5IrenAlxufZqgRYWz2Dn): a shared train,
+    // two deployment owners. Each deploys from their own project only — the
+    // same check firestore.rules makes — and a refused click clears its spinner.
+    name: "approval routing: in a release group each deployment owner deploys from their own project, and a refused click clears",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "kim@ph.example", role: "editor" };
+      s.docs.backlogItems.b1.boardOwnerEmail = null;
+      s.docs.releaseGroups = { gShip: { name: "Ship Group", deployBranch: "deploy/ship-group", projectIds: ["gA", "gB"], createdAt: t(T0) } };
+      s.docs.projects.gA = { name: "Group A", createdAt: t(T0 + 2), releaseGroupId: "gShip", memberEmails: ["kim@ph.example"], deploymentOwnerEmail: "dana@ph.example", deployBranch: "deploy/ga" };
+      s.docs.projects.gB = { name: "Group B", createdAt: t(T0 + 3), releaseGroupId: "gShip", memberEmails: ["kim@ph.example"], deploymentOwnerEmail: "kim@ph.example", deployBranch: "deploy/gb" };
+      const done = (pid, title, sha) => ({ projectId: pid, title, desc: title, type: "feature", category: "HQ Admin", status: "ready-to-publish", deployCommit: sha, deployBranch: "deploy/ship-group", createdAt: t(T0 + 9), updatedAt: t(T0 + 9), boardOwnerEmail: "kim@ph.example" });
+      s.docs.backlogItems.ga1 = done("gA", "Approved in A", "aaa1111");
+      s.docs.backlogItems.gb1 = done("gB", "Approved in B", "bbb2222");
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const onA = c.page.locator('.project[data-project-id="gA"] .deploy-owner-only');
+      await until(async () => (await onA.count()) === 1, "Deploy to Main on A is locked for B's owner", 5000);
+      assert.strictEqual(await onA.isDisabled(), true);
+      const why = await onA.getAttribute("title");
+      assert.match(why, /deployment owner \(dana@ph\.example\)/);
+      assert.match(why, /Group B, where you are the deployment owner: deploy it from there/);
+      const onB = c.page.locator('.project[data-project-id="gB"] .deploy-notify-btn[data-project-id="gB"]');
+      await until(async () => (await onB.count()) === 1, "Deploy to Main on B is live for its owner", 5000);
+      assert.strictEqual(await onB.isDisabled(), false);
+      // The role changed under the open page: the rules refuse the write. The spinner must clear.
+      await c.page.evaluate(() => { const b = globalThis.__fbStub; b.__commit = b.commit; b.commit = () => { throw Object.assign(new Error("refused"), { code: "permission-denied" }); }; });
+      await c.click('.project[data-project-id="gB"] .deploy-notify-btn[data-project-id="gB"]', "Deploy to Main on B (refused)");
+      await c.visible(".modal-backdrop:not([hidden]), [role=alertdialog]", "the refusal is said");
+      await until(async () => (await c.page.locator('.project[data-project-id="gB"] .notify-claude-spinner').count()) === 0, "the spinner clears", 5000);
+      await c.page.evaluate(() => { const b = globalThis.__fbStub; b.commit = b.__commit; });
+    },
+  },
+  {
+    // Concepts are private to admins; an admin grants a person on the concept page.
+    name: "membership: concept access is an admin's to grant, and a staff member sees only what they were granted",
+    seed: () => {
+      const s = relSeed();
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.concepts.c1.accessEmails = ["staff@ph.example"];
+      return s;
+    },
+    hash: "#concept-incubator",
+    async run(c) {
+      await c.visible("#concept-incubator-page", "Concepts shows");
+      await c.visible("#concept-incubator-list .concept-card", "the granted concept shows");
+      const names = await c.page.evaluate(() => [...document.querySelectorAll("#concept-incubator-list .concept-card")].map((e) => e.textContent));
+      assert.ok(names.some((n) => n.includes("Alpha")), "the granted concept is listed");
+      assert.ok(!names.some((n) => n.includes("Beta") || n.includes("Gamma")), "no ungranted concept is listed");
+    },
+  },
+  {
+    // The system map is the admins' (review kickback, IQWYNe5Izp2woiYNZyT9):
+    // a staff member's Concepts page draws it from what they can see, never
+    // reads the saved layout or its revisions, and never saves over them.
+    name: "membership: a staff member's system map shows only their nodes and is never saved",
+    seed: () => {
+      const s = relSeed();
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.concepts.c1.accessEmails = ["staff@ph.example"];
+      s.docs.systemMap = { layout: { pinned: {}, rev: 7, snapshot: { nodes: { c2: { name: "Beta", kind: "concept", status: "Concept" }, cX: { name: "Hidden Zeta Idea", kind: "concept", status: "Concept" } }, edges: {} } } };
+      s.docs.systemMapRevisions = { smr1: { at: t(T0), rev: 7, reason: "Added Hidden Zeta Idea", changes: [{ op: "add", type: "node", id: "cX", label: "Hidden Zeta Idea" }], changeCount: 1 } };
+      return s;
+    },
+    hash: "#concept-incubator",
+    async run(c) {
+      await c.visible("#system-map-canvas svg.sysmap-svg", "the Platform map renders");
+      const names = await c.page.evaluate(() => [...document.querySelectorAll("#system-map-canvas .sysmap-node-name")].map((e) => e.textContent));
+      assert.ok(names.some((n) => n.includes("Alpha")), "their granted concept is on the map");
+      assert.ok(!names.some((n) => n.includes("Beta")), "an ungranted concept is not on the map");
+      assert.ok(await c.page.locator("#system-map-history-btn").isHidden(), "History is hidden");
+      assert.ok(await c.page.locator("#system-map-rearrange").isHidden(), "Re-arrange is hidden");
+      await new Promise((r) => setTimeout(r, 2000)); // past the 1.2 s save debounce
+      const html = await c.page.evaluate(() => document.body.innerHTML);
+      assert.ok(!html.includes("Hidden Zeta Idea"), "no name from the saved snapshot or revisions reaches the page");
+      const mapWrites = (await c.writes()).filter((w) => /^systemMap/.test(String(w.path || (w.ref && w.ref.path) || "")));
+      assert.deepStrictEqual(mapWrites, [], "nothing is written to the shared map");
+      assert.strictEqual(await c.page.evaluate(() => globalThis.__fbStub.col("systemMap").get("layout").rev), 7, "the saved layout is untouched");
+    },
+  },
+  {
+    // Doc revisions follow the document they replaced (IQWYNe5Izp2woiYNZyT9):
+    // a staff member's skill-history query names the target, so the rules can
+    // prove it (rules are not filters), and the history still shows.
+    name: "membership: a staff member still sees a skill's change history",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.skills = { sk1: { name: "Rota skill", slug: "rota-skill", summary: "Shift rotas", version: 2, files: [{ path: "SKILL.md", content: "# Rota v2" }], updatedAt: t(T0 + 5) } };
+      s.docs.docRevisions = { rv1: { target: "skill", skillId: "sk1", name: "Rota skill", contentMd: JSON.stringify([{ path: "SKILL.md", content: "# Rota v1" }]), chars: 40, replacedAt: t(T0 + 4), replacedByEmail: "admin@ph.example", via: "mcp" } };
+      return s;
+    },
+    hash: "#skills",
+    async run(c) {
+      await c.visible('#skills-page .skill-card[data-id="sk1"]', "the skill shows");
+      await c.click('.skill-history-toggle-btn[data-id="sk1"]', "Change history");
+      await c.visible('.skill-history-panel[data-id="sk1"] .skill-history-row', "its revision is listed");
+    },
+  },
+  {
     // Agent tickets fire under their owner's own Claude account only
     // (xFzQgynkoMdV33iWJFZq): someone else's can't be ticked, your own needs
     // your personal Routine, and Settings → My Claude Routine connects one.
@@ -113,6 +442,8 @@ const scenarios = [
       s.docs.backlogItems.own = { projectId: PID, title: "My agent ticket", desc: "Built under my own account", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "editor@ph.example", createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
       s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "Someone else's", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
       s.routineBinding = { hasRoutineBinding: false };
+      // Someone else's ticket is only on an admin's board (project membership).
+      s.user = { email: "editor@ph.example", role: "admin" };
       return s;
     },
     async run(c) {
@@ -217,6 +548,8 @@ const scenarios = [
         v1: { projectId: PID, version: 1, signedOffAt: t(T0 + 10), pinnedUrl: "https://rawcdn.githack.com/x/y/z/demo/index.html" },
         v2: { projectId: PID, version: 2, signedOffAt: t(T0 + 20), pinnedUrl: "https://rawcdn.githack.com/x/y/w/demo/index.html" },
       };
+      // A non-admin reads their project's own versions (project membership).
+      s.docs[`projects/${PID}/artifactVersions`] = s.docs.artifactVersions;
       return s;
     },
     async run(c) {
