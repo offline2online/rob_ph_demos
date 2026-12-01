@@ -104,30 +104,6 @@ service cloud.firestore {
       return isOwnerAccount() || (isMember() && memberRole() == "admin");
     }
 
-    // ── Project membership and per-user visibility (IQWYNe5Izp2woiYNZyT9) ──
-    // Admins and the board automation user see everything. Everyone else
-    // sees only the projects whose memberEmails list holds their address,
-    // only their own agent tickets (boardOwnerEmail, or the agent-ticket
-    // ownerEmail), and only the concepts an admin granted them
-    // (accessEmails). Rules are not filters, so a non-admin's console
-    // queries carry the same constraint (array-contains / ==) — see
-    // public/js/app.js "Scoped board" and REQUIREMENTS.md → "Project
-    // membership and per-user visibility".
-    function seesAll() {
-      return isAdmin() || isAutomationAccount();
-    }
-    function inList(d, field) {
-      return callerEmail() != "" && callerEmail() in d.get(field, []);
-    }
-    function ownsTicket(d) {
-      return callerEmail() != ""
-        && (d.get("boardOwnerEmail", null) == callerEmail() || d.get("ownerEmail", null) == callerEmail());
-    }
-    function isProjectMemberOf(pid) {
-      return exists(/databases/$(database)/documents/projects/$(pid))
-        && inList(get(/databases/$(database)/documents/projects/$(pid)).data, "memberEmails");
-    }
-
     // ── Deployment train state on a project ────────────────────────────────
     // A project's tickets all build onto one integration branch
     // (deployBranch) and ship as one PR — see backlog-tracker/README.md →
@@ -213,8 +189,6 @@ service cloud.firestore {
         && (!changed.hasAny(["routinePromptMd"]) || isAdmin())
         && (!changed.hasAny(["finalised", "finalisedLog"]) || isAdmin())
         && (!changed.hasAny(["releaseGroupId"]) || isAdmin())
-        // Project membership: only an admin edits the member list.
-        && (!changed.hasAny(["memberEmails", "projectOwnerEmail"]) || isAdmin())
         && (!changed.hasAny(["notifyRequestedByEmail"]) || requesterIsCaller(incoming().notifyRequestedByEmail))
         // A person's click is stamped with the server's clock (app.js writes
         // serverTimestamp()). Without this, a member could write back the
@@ -263,13 +237,8 @@ service cloud.firestore {
       return !("type" in incoming()) || entityTypeOk(incoming().type);
     }
 
-    // A member list is a list of lowercased addresses (owner included).
-    function memberListOk(d) {
-      return (!("memberEmails" in d) || (d.memberEmails is list && d.memberEmails.size() <= 200))
-        && (!("projectOwnerEmail" in d) || d.projectOwnerEmail == null || isNonEmptyBoundedString(d.projectOwnerEmail, 200));
-    }
     match /projects/{projectId} {
-      allow read: if seesAll() || (isBoardReader() && inList(resource.data, "memberEmails"));
+      allow read: if isBoardReader();
       allow create: if isEditor() && isNonEmptyBoundedString(incoming().name, 80)
         && (isBoardAutomation() || projectId == "general" || entityTypeOk(incoming().get("type", null)))
         && (isBoardAutomation() || (
@@ -281,11 +250,6 @@ service cloud.firestore {
           && !("finalised" in incoming()) && !("finalisedLog" in incoming())))
         && (!("releaseId" in incoming()) || incoming().releaseId == null || isNonEmptyBoundedString(incoming().releaseId, 100))
         && projectDocsBounded()
-        && memberListOk(incoming())
-        // A non-admin who creates a project is its only member and owner, so
-        // it shows on their board; an admin may seed any member list.
-        && (seesAll() || (incoming().get("memberEmails", []) == [callerEmail()]
-          && incoming().get("projectOwnerEmail", callerEmail()) == callerEmail()))
         && (isBoardAutomation() || (
           (!("routinePromptMd" in incoming()) || isAdmin())
           && (!("releaseGroupId" in incoming()) || isAdmin())
@@ -301,8 +265,6 @@ service cloud.firestore {
         && entityTypeValidIfSet() && entityTypeKeptValid()
         && (!("releaseId" in incoming()) || incoming().releaseId == null || isNonEmptyBoundedString(incoming().releaseId, 100))
         && projectDocsBounded()
-        && memberListOk(incoming())
-        && (seesAll() || inList(resource.data, "memberEmails"))
         && (isBoardAutomation() || humanProjectUpdateOk());
       // Real deletion is a runner job (board-admin.yml) that refuses a
       // project with live tickets and keeps an export; the board only ever
@@ -318,13 +280,13 @@ service cloud.firestore {
       // Signed-off artifact snapshots (PH-20): append-only versions written
       // only by the MCP server's admin SDK. Members read; no browser writes.
       match /artifactVersions/{version} {
-        allow read: if seesAll() || (isBoardReader() && isProjectMemberOf(projectId));
+        allow read: if isBoardReader();
         allow write: if false;
       }
 
       match /docs/{docName} {
-        allow read: if seesAll() || (isBoardReader() && isProjectMemberOf(projectId));
-        allow create, update: if isEditor() && (seesAll() || isProjectMemberOf(projectId))
+        allow read: if isBoardReader();
+        allow create, update: if isEditor()
           && (docName == "requirements" || docName == "readme")
           && incoming().keys().hasAll(["contentMd"])
           && incoming().keys().hasOnly(["contentMd", "updatedAt", "updatedByEmail", "sourceCommit", "sourcePath", "chars", "sha256"])
@@ -341,7 +303,7 @@ service cloud.firestore {
     // The board reads every project's latest snapshot with one collection-group
     // listener (public/js/app.js). Read-only, like the nested rule above.
     match /{path=**}/artifactVersions/{version} {
-      allow read: if seesAll();
+      allow read: if isBoardReader();
     }
 
     // Programs/Products — a purely organizational grouping above Projects
@@ -556,36 +518,21 @@ service cloud.firestore {
               || (incoming().dependsOnItemIds[0] is string && incoming().dependsOnItemIds[incoming().dependsOnItemIds.size() - 1] is string))));
     }
 
-    // Who a ticket belongs to on the board (boardOwnerEmail): a person may
-    // only ever name themselves, and only an admin may change it later.
-    // Visibility only; Routine firing still follows ownerEmail.
-    function boardOwnerCreateOk() {
-      return incoming().get("boardOwnerEmail", null) == null || incoming().boardOwnerEmail == callerEmail();
-    }
-    function itemScopeUpdateOk() {
-      let changed = incoming().diff(resource.data).affectedKeys();
-      return seesAll()
-        || (ownsTicket(resource.data) && !changed.hasAny(["boardOwnerEmail", "projectId"]));
-    }
     match /backlogItems/{itemId} {
-      allow read: if seesAll() || (isBoardReader() && ownsTicket(resource.data));
+      allow read: if isBoardReader();
 
       // A Finalised project is frozen: nobody files new tickets against it
       // from a browser (the board automation is exempt, as everywhere).
-      // A non-admin files only into a project they are a member of, as
-      // their own ticket (boardOwnerEmail == them), so it shows on their board.
       allow create: if isEditor() && isValidItemCommon()
         && (isBoardAutomation() || (itemPipelineFieldsAbsent() && approvalFieldsAbsent()
-          && boardOwnerCreateOk()
-          && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
       allow update: if isEditor() && isValidItemCommon()
-        && (isBoardAutomation() || (itemPipelineFieldsUnchanged() && approvalFieldsOk() && itemScopeUpdateOk()));
+        && (isBoardAutomation() || (itemPipelineFieldsUnchanged() && approvalFieldsOk()));
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,
       // never deleted, from a browser.
-      allow delete: if isEditor() && (isBoardAutomation() || (resource.data.status == "backlog" && (isAdmin() || ownsTicket(resource.data))));
+      allow delete: if isEditor() && (isBoardAutomation() || resource.data.status == "backlog");
 
       // The overflow of a patch too big for one document (1 MiB): the
       // Routine session writes patchFiles beyond what fits on the card here,
@@ -944,22 +891,10 @@ service cloud.firestore {
       allow delete: if isEditor();
     }
 
-    // Concepts are private to admins by default: accessEmails lists the
-    // people an admin granted. Only an admin changes the list; a non-admin
-    // who files a concept is granted it (accessEmails == [them]).
-    function conceptAccessCreateOk() {
-      return seesAll() || incoming().get("accessEmails", []) == [callerEmail()];
-    }
-    function conceptAccessUpdateOk() {
-      return seesAll()
-        || (inList(resource.data, "accessEmails")
-          && !incoming().diff(resource.data).affectedKeys().hasAny(["accessEmails"]));
-    }
     match /concepts/{conceptId} {
-      allow read: if seesAll() || (isBoardReader() && inList(resource.data, "accessEmails"));
+      allow read: if isBoardReader();
 
-      allow create: if isEditor() && conceptAccessCreateOk() &&
-        (!("accessEmails" in incoming()) || (incoming().accessEmails is list && incoming().accessEmails.size() <= 200)) &&
+      allow create: if isEditor() &&
         isNonEmptyBoundedString(incoming().name, 120) &&
         incoming().status == "active" &&
         (entityTypeOk(incoming().get("type", null)) || ("demotedFromProjectId" in incoming() && entityTypeValidIfSet())) &&
@@ -970,8 +905,7 @@ service cloud.firestore {
         (!("description" in incoming()) || incoming().description == null || (incoming().description is string && incoming().description.size() <= 300)) &&
         conceptDemotionFieldsOk();
 
-      allow update: if isEditor() && conceptAccessUpdateOk() &&
-        (!("accessEmails" in incoming()) || (incoming().accessEmails is list && incoming().accessEmails.size() <= 200)) &&
+      allow update: if isEditor() &&
         isNonEmptyBoundedString(incoming().name, 120) &&
         incoming().status in ["active", "promoted"] &&
         conceptStatusOnlyPromotes() &&
@@ -989,8 +923,7 @@ service cloud.firestore {
       // must not disappear (same spirit as root CLAUDE.md's "Deletion
       // reserved for Backlog cards only": only the not-yet-real state is
       // disposable).
-      allow delete: if isEditor() && resource.data.status != "promoted"
-        && (seesAll() || inList(resource.data, "accessEmails"));
+      allow delete: if isEditor() && resource.data.status != "promoted";
     }
 
     // A critique of a Concept Incubator concept — one reviewer's structured
@@ -1013,15 +946,12 @@ service cloud.firestore {
         && critiqueList(incoming().recommendations)
         && incoming().status in ["open", "addressed", "dismissed"];
     }
-    // Critiques follow their concept: admins read and write them in the
-    // console; a granted person reads them over MCP (list_concept_critiques
-    // checks the concept's accessEmails), never through a list query here.
     match /conceptCritiques/{critiqueId} {
-      allow read: if seesAll();
-      allow create: if seesAll() && isEditor() && critiqueOk();
-      allow update: if seesAll() && isEditor() && critiqueOk()
+      allow read: if isBoardReader();
+      allow create: if isEditor() && critiqueOk();
+      allow update: if isEditor() && critiqueOk()
         && incoming().conceptId == resource.data.conceptId;
-      allow delete: if seesAll() && isEditor();
+      allow delete: if isEditor();
     }
 
     // ── People, and their agents ──────────────────────────────────────────
@@ -1317,10 +1247,8 @@ service cloud.firestore {
     //                     cache tier.
     // Written only by the server (Admin SDK: the index triggers and the MCP
     // server); every client is read-only.
-    // Only the server reads the index (search_console filters every hit by
-    // the caller's membership); no console tab needs it.
     match /searchIndex/{entryId} {
-      allow read: if seesAll();
+      allow read: if isBoardReader();
       allow write: if false;
     }
     match /searchIndexState/{docId} {
@@ -1328,7 +1256,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /topicContext/{packId} {
-      allow read: if seesAll();
+      allow read: if isBoardReader();
       allow write: if false;
     }
     match /searchRuns/{entryId} {

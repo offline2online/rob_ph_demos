@@ -513,30 +513,23 @@ async function test(name, fn) {
   const isErr = (r) => !!(r && r.isError);
   const textOf = (r) => (r && r.content && r.content[0] && r.content[0].text) || "";
 
-  // Project membership (IQWYNe5Izp2woiYNZyT9): only an admin sees someone
-  // else's ticket at all; a non-admin is told it does not exist.
-  await test("MCP: an admin's agent reads another member's ticket in full, ownerEmail included; a non-admin's is told it doesn't exist", async () => {
+  await test("MCP: another member's agent reads the owner's ticket in full, ownerEmail included", async () => {
     const db = makeFakeDb(seed());
     const { mcp } = loadIndex(db, SECRETS);
-    const hidden = await toolNamed(mcp, "get_backlog_item").run({ itemId: "mine" }, SESSION(OTHER));
-    assert.ok(isErr(hidden));
-    assert.strictEqual(textOf(hidden), "No ticket with id mine.");
-    const got = await toolNamed(mcp, "get_backlog_item").run({ itemId: "mine" }, SESSION(OTHER, "admin"));
+    const got = await toolNamed(mcp, "get_backlog_item").run({ itemId: "mine" }, SESSION(OTHER));
     assert.ok(!isErr(got), textOf(got));
     const d = JSON.parse(textOf(got));
     assert.strictEqual(d.desc, "Do it");
     assert.strictEqual(d.ownerEmail, OWNER);
     assert.strictEqual(d.contractReview, null);
-    const plain = JSON.parse(textOf(await toolNamed(mcp, "get_backlog_item").run({ itemId: "plain" }, SESSION(OTHER, "admin"))));
+    const plain = JSON.parse(textOf(await toolNamed(mcp, "get_backlog_item").run({ itemId: "plain" }, SESSION(OTHER))));
     assert.strictEqual(plain.ownerEmail, null);
   });
 
   await test("MCP: update_backlog_item on another member's agent ticket is refused naming the owner, and nothing changes", async () => {
     const db = makeFakeDb(seed());
     const { mcp } = loadIndex(db, SECRETS);
-    const hidden = await toolNamed(mcp, "update_backlog_item").run({ itemId: "mine", title: "Hijacked" }, SESSION(OTHER));
-    assert.strictEqual(textOf(hidden), "No ticket with id mine.", "a non-admin can't see it at all");
-    const r = await toolNamed(mcp, "update_backlog_item").run({ itemId: "mine", title: "Hijacked" }, SESSION(OTHER, "admin"));
+    const r = await toolNamed(mcp, "update_backlog_item").run({ itemId: "mine", title: "Hijacked" }, SESSION(OTHER));
     assert.ok(isErr(r));
     assert.match(textOf(r), /owner@example\.com's agent ticket/);
     assert.strictEqual(db.__state.backlogItems.mine.title, "Owner's agent ticket");
@@ -546,27 +539,27 @@ async function test(name, fn) {
     const own = await toolNamed(mcp, "update_backlog_item").run({ itemId: "mine", title: "Clearer title" }, SESSION(OWNER));
     assert.ok(!isErr(own), textOf(own));
     assert.strictEqual(db.__state.backlogItems.mine.title, "Clearer title");
-    const shared = await toolNamed(mcp, "update_backlog_item").run({ itemId: "plain", title: "Shared ticket" }, SESSION(OTHER, "admin"));
-    assert.ok(!isErr(shared), "an untagged ticket is still any admin's to correct");
+    const shared = await toolNamed(mcp, "update_backlog_item").run({ itemId: "plain", title: "Shared ticket" }, SESSION(OTHER));
+    assert.ok(!isErr(shared), "an untagged ticket is still anyone's to correct");
     const release = await toolNamed(mcp, "update_backlog_item").run({ itemId: "mine", ownedByMe: false }, SESSION(OTHER, "admin"));
     assert.ok(!isErr(release), "an admin may still release someone's agent ticket");
     assert.strictEqual(db.__state.backlogItems.mine.ownerEmail, null);
   });
 
-  await test("MCP: archive, delete and set_blocked refuse another member's agent ticket (even an admin's agent); commenting stays open", async () => {
+  await test("MCP: archive, delete and set_blocked refuse another member's agent ticket; commenting stays open", async () => {
     const db = makeFakeDb(seed());
     const { mcp } = loadIndex(db, SECRETS);
     for (const name of ["archive_backlog_items", "delete_backlog_items"]) {
-      const r = await toolNamed(mcp, name).run({ itemIds: ["plain", "mine"] }, SESSION(OTHER, "admin"));
+      const r = await toolNamed(mcp, name).run({ itemIds: ["plain", "mine"] }, SESSION(OTHER));
       assert.ok(isErr(r), name);
       assert.match(textOf(r), /mine: This is owner@example\.com's agent ticket/, name);
     }
     assert.strictEqual(db.__state.backlogItems.mine.status, "backlog", "the whole call was refused");
     assert.strictEqual(db.__state.backlogItems.plain.status, "backlog");
-    const b = await toolNamed(mcp, "set_blocked").run({ itemId: "mine", reason: "needs-decision", note: "Stop" }, SESSION(OTHER, "admin"));
+    const b = await toolNamed(mcp, "set_blocked").run({ itemId: "mine", reason: "needs-decision", note: "Stop" }, SESSION(OTHER));
     assert.ok(isErr(b));
     assert.strictEqual(db.__state.backlogItems.mine.blocked, undefined);
-    const c = await toolNamed(mcp, "add_item_comment").run({ itemId: "mine", text: "Heads up: my contract change affects this." }, SESSION(OTHER, "admin"));
+    const c = await toolNamed(mcp, "add_item_comment").run({ itemId: "mine", text: "Heads up: my contract change affects this." }, SESSION(OTHER));
     assert.ok(!isErr(c), "a comment is how one owner tells another");
     const own = await toolNamed(mcp, "archive_backlog_items").run({ itemIds: ["mine"] }, SESSION(OWNER));
     assert.ok(!isErr(own), textOf(own));

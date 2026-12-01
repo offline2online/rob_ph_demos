@@ -13,7 +13,7 @@ process.env.MCP_PUBLIC_ORIGIN = process.env.MCP_PUBLIC_ORIGIN || "http://localho
 
 const http = require("http");
 const path = require("path");
-const { install, shareFixturesWithEveryone } = require("./mcp-stubs.js");
+const { install } = require("./mcp-stubs.js");
 
 const env = install();
 require(path.join(__dirname, "..", "functions", "mcp-server.js"));
@@ -23,9 +23,6 @@ const handler = env.captured.requestHandler;
 // projects, a ticket in testing, one published help-centre article.
 const TEAMMATE = "sam@ph.example";
 const ID_TOKEN = "firebase-id-token-sam";
-// Project membership (IQWYNe5Izp2woiYNZyT9): the teammate's own board — every
-// project lists them and every ticket is theirs (mcp-stubs.js).
-shareFixturesWithEveryone(env, TEAMMATE);
 function seed() {
   env.authState.idTokens.set(ID_TOKEN, { uid: "uid-sam", email: TEAMMATE, email_verified: true });
   env.authState.users.set(TEAMMATE, { uid: "uid-sam", email: TEAMMATE, customClaims: {} });
