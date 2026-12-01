@@ -167,6 +167,31 @@ t("acceptance criteria: cleaned, stored as id/done/text lines, counted, diffed a
   assert.equal(k.agentBuilt({ status: "ready-for-testing" }), false, "status alone, no stamp");
   assert.equal(k.agentBuilt({ status: "ready-to-publish", testVersion: "1.5.414" }), true);
   assert.equal(k.agentBuilt({ status: "published-live", mergeCommit: "m" }), true);
+  // The agent status roll-up (YXmH8Ps10jL63duvdscx): one row per linked agent ticket.
+  {
+    const items = new Map([
+      ["a1", { title: "API", status: "ready-for-testing", deployCommit: "d", projectId: "p", ownerEmail: "sam@ph.example", boardOwnerEmail: "sam@ph.example" }],
+      ["a2", { title: "Widget", status: "backlog", ownerEmail: "sam@ph.example", blocked: { reason: "waiting-on-input", note: "  Needs the\nlogo file " }, lastFailureReason: { category: "functional", text: "Button  does nothing", at: "2026-12-01T10:00:00Z" } }],
+      ["a3", null],
+    ]);
+    const rows = k.agentRollupRows([{ id: "a1", projectId: "p" }, { id: "a2", projectId: "p" }, { id: "a3", projectId: "p" }, { id: "a4" }, null, { id: "" }], (id) => (items.has(id) ? items.get(id) : undefined));
+    assert.deepEqual(rows.map((r) => r.id), ["a1", "a2", "a3", "a4"]);
+    assert.deepEqual([rows[0].column, rows[0].built, rows[0].owner, rows[0].blocked, rows[0].lastFailure], ["Ready for Testing", true, "sam@ph.example", null, null]);
+    assert.deepEqual(rows[1].blocked, { reason: "waiting-on-input", label: "Waiting on an answer", note: "Needs the logo file" });
+    assert.deepEqual(rows[1].lastFailure, { category: "functional", text: "Button does nothing", at: "2026-12-01T10:00:00Z" });
+    assert.equal(rows[1].column, "Backlog"); assert.equal(rows[1].built, false);
+    assert.equal(rows[2].removed, true); assert.equal(rows[2].column, "Removed");
+    assert.equal(rows[3].loading, true, "not read yet");
+    assert.equal(k.agentBlocked({ blocked: { reason: "something-new" } }).label, "Blocked");
+    assert.equal(k.agentBlocked({ blocked: null }), null); assert.equal(k.agentLastFailure({ lastFailureReason: {} }), null);
+    // The summary the server stores for every member: plain values only, a missing ticket counted as removed.
+    const sum = k.agentRollupSummary([{ id: "a1", projectId: "p" }, { id: "a2", projectId: "p" }, { id: "a3", projectId: "p" }], (id) => items.get(id));
+    assert.deepEqual([sum.total, sum.done, sum.linked, sum.allBuilt], [2, 1, 3, false]);
+    assert.deepEqual(sum.tickets[1].lastFailure, { category: "functional", text: "Button does nothing", at: "2026-12-01T10:00:00Z" });
+    assert.equal(sum.tickets[2].removed, true);
+    assert.equal(k.agentRollupSummary([{ id: "a1" }], () => ({ status: "ready-for-testing", deployCommit: "d", lastFailureReason: { text: "x", at: new Date("2026-12-01T00:00:00Z") } })).tickets[0].lastFailure.at, "2026-12-01T00:00:00.000Z");
+    assert.equal(k.agentRollupSummary([{ id: "a1" }], () => ({ status: "ready-for-testing", deployCommit: "d" })).allBuilt, true);
+  }
   // What the server writes must stay editable on the board (10,000 characters).
   const long = { title: "t", description: "d".repeat(6000), acceptanceCriteria: Array.from({ length: 20 }, () => "c".repeat(400)) };
   assert.match(k.cleanAgentSplit([long]).error, /too long for the Agent Board/);

@@ -16,7 +16,7 @@ import {
   statusChange, currentReleaseId, rankBetween, byBoardOrder, dropNeighbours, fold, searchTickets, hasInlineImages, PICK_LIMIT, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, agentDraft, keyNumber, isoDay,
   canonicalEmail, isAliasEmail, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
-  AGENT_MAX_TICKETS, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit,
+  AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, STAFF_STALE_DAYS, staffSummary, staffSummaryKeys, activityMoves,
 } from "./kanban-core.js";
@@ -1935,42 +1935,71 @@ export function mountStaffKanban(ctx) {
     const name = f ? f.name : "";
     return `<div class="kb-field" data-field="interface"><p class="kb-interface" id="f-interface">Interface: ${pid && name ? `<a href="#docs/${encodeURIComponent(pid)}?interface=${encodeURIComponent(id)}" data-interface-link>${esc(name)}</a>` : esc(name || id)}</p></div>`;
   };
-  // ── Send to Agent (KB-AGENT-1) ──────────────────────────────────────────
+  // ── Send to my agents (KB-AGENT-1) ──────────────────────────────────────
   // The ticket's assignee splits it into agent tickets on the Agent Board:
   // Claude proposes the split (functions/kanban-agent.js), the owner edits it,
   // and Create files them in the chosen project's Backlog, tagged with the
   // owner. The list below shows each one's live Agent Board status; when all
   // are built the server moves this ticket to Ready for Testing.
-  let agentItems = new Map(), agentSplit = null, agentUnsub = null;
+  // The roll-up every member sees (YXmH8Ps10jL63duvdscx) is the server's
+  // summary (kanbanTasks/{key}/agentRollup/status): agent boards are personal,
+  // so only the agent tickets' owner (or an admin) could read them directly.
+  // Until the server has written it (a ticket sent before the roll-up), the
+  // panel falls back to watching the agent tickets themselves.
+  let agentItems = new Map(), agentSum = null, agentSplit = null, agentUnsub = null, agentSumUnsub = null;
   function watchAgents(key) {
     if (agentUnsub) { agentUnsub(); agentUnsub = null; }
+    if (agentSumUnsub) { agentSumUnsub(); agentSumUnsub = null; }
+    agentSum = null;
     const ids = ((draft && draft.key === key && draft.agentTickets) || []).map((x) => x.id);
-    if (!ids.length || !store.watchAgentTickets) return;
-    const off = store.watchAgentTickets(ids, (m) => { if (draft && draft.key === key) { agentItems = m; redrawAgents(); } });
-    agentUnsub = off;
-    threadUnsubs.push(() => { off(); if (agentUnsub === off) agentUnsub = null; });
+    if (!ids.length) return;
+    const watchItems = () => {
+      if (agentUnsub || !store.watchAgentTickets) return;
+      const off = store.watchAgentTickets(ids, (m) => { if (draft && draft.key === key) { agentItems = m; redrawAgents(); } });
+      agentUnsub = off;
+      threadUnsubs.push(() => { off(); if (agentUnsub === off) agentUnsub = null; });
+    };
+    if (!store.watchAgentRollup) { watchItems(); return; }
+    const offSum = store.watchAgentRollup(key, (s) => {
+      if (!draft || draft.key !== key) return;
+      agentSum = s && Array.isArray(s.tickets) ? s : null;
+      if (agentSum && agentUnsub) { agentUnsub(); agentUnsub = null; }
+      if (!agentSum) watchItems();
+      redrawAgents();
+    });
+    agentSumUnsub = offSum;
+    threadUnsubs.push(() => { offSum(); if (agentSumUnsub === offSum) agentSumUnsub = null; });
   }
-  const agentStatus = (it) => (it ? AGENT_STATUS_LABEL[it.status] || it.status || "Backlog" : "Removed");
   function agentsHTML() {
     const d = draft;
     if (!d || draftIsNew || !d.key) return "";
     const linked = d.agentTickets || [];
     const mine = canWrite() && canSendToAgent(d, me);
     if (!linked.length && !mine) return "";
+    const fromSum = agentSum && agentSum.tickets.length ? new Map(agentSum.tickets.filter((r) => r && r.id).map((r) => [r.id, r])) : null;
     const loaded = linked.length && linked.every((x) => agentItems.has(x.id));
-    const sum = loaded ? agentRollup(linked.map((x) => agentItems.get(x.id))) : { total: d.agentTotal || linked.length, done: d.agentDone || 0 };
-    const list = linked.map((x) => {
-      const it = agentItems.get(x.id);
-      const built = agentBuilt(it);
-      return `<li data-agent-ticket="${esc(x.id)}"><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-title" href="#item-${esc(x.id)}" data-agent-open>${esc(it ? it.title || x.id : agentItems.has(x.id) ? "Removed from the Agent Board" : "Loading…")}</a>${projectName(x.projectId) ? `<span class="kb-none kb-agent-proj">${esc(projectName(x.projectId))}</span>` : ""}<span class="kb-status-pill kb-agent-status${built ? " built" : ""}">${esc(agentItems.has(x.id) ? agentStatus(it) : "…")}</span></li>`;
+    const sum = fromSum ? { total: agentSum.total || 0, done: agentSum.done || 0 } : loaded ? agentRollup(linked.map((x) => agentItems.get(x.id))) : { total: d.agentTotal || linked.length, done: d.agentDone || 0 };
+    // The agent status roll-up (YXmH8Ps10jL63duvdscx): read-only, for everyone
+    // who can open the ticket — each agent ticket's column, owner, blocked
+    // state and last failure reason, live from the Agent Board.
+    const rows = fromSum
+      ? linked.filter((x) => x && x.id).map((x) => { const r = fromSum.get(x.id); return r ? Object.assign({ projectId: x.projectId || null }, r, { lastFailure: r.lastFailure || null, blocked: r.blocked || null }) : { id: x.id, projectId: x.projectId || null, loading: true }; })
+      : agentRollupRows(linked, (id) => (agentItems.has(id) ? agentItems.get(id) : undefined));
+    const list = rows.map((r) => {
+      const meta = r.loading || r.removed ? "" : [
+        r.owner ? `<span class="kb-agent-owner" data-agent-owner><span class="material-symbols-outlined" aria-hidden="true">person</span>${esc(fullName(r.owner))}</span>` : "",
+        r.blocked ? `<span class="kb-agent-blocked" data-agent-blocked="${esc(r.blocked.reason)}"${r.blocked.note ? ` title="${esc(r.blocked.note)}"` : ""}><span class="material-symbols-outlined" aria-hidden="true">block</span>${esc(r.blocked.label)}${r.blocked.note ? `: ${esc(r.blocked.note)}` : ""}</span>` : "",
+        r.lastFailure ? `<span class="kb-agent-failure" data-agent-failure${r.lastFailure.category ? ` title="${esc(r.lastFailure.category)}"` : ""}><span class="material-symbols-outlined" aria-hidden="true">error</span>Last failure: ${esc(r.lastFailure.text || r.lastFailure.category)}</span>` : "",
+      ].filter(Boolean).join("");
+      return `<li data-agent-ticket="${esc(r.id)}"><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-title" href="#item-${esc(r.id)}" data-agent-open>${esc(r.loading ? "Loading…" : r.removed ? "Removed from the Agent Board" : r.title)}</a>${projectName(r.projectId) ? `<span class="kb-none kb-agent-proj">${esc(projectName(r.projectId))}</span>` : ""}<span class="kb-status-pill kb-agent-status${r.built ? " built" : ""}${r.blocked ? " blocked" : ""}" data-agent-column>${esc(r.loading ? "…" : r.column)}</span>${meta ? `<span class="kb-agent-meta">${meta}</span>` : ""}</li>`;
     }).join("");
-    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to an agent.")}</label>
+    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board, shown here to everyone on the ticket, read-only: each agent ticket's column, owner, whether it is blocked and why, and its last failure reason. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to their own agents: the agent tickets are theirs, on their own agent board, linked to this ticket and its epic, with its description, attachments and model guidance.")}</label>
       ${linked.length ? `<div class="kb-logbar kb-epic-progress"><span style="width:${sum.total ? (sum.done / sum.total) * 100 : 0}%"></span></div><ul class="kb-sublist kb-agents" id="f-agents">${list}</ul>` : ""}
       ${mine ? agentSplitHTML() : ""}</div>`;
   }
   function agentSplitHTML() {
     const sp = agentSplit;
-    if (!sp) return `<div class="kb-child-actions"><button type="button" class="btn-outline kb-icon-label" id="f-agent-send"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>Send to Agent</button></div>`;
+    if (!sp) return `<div class="kb-child-actions"><button type="button" class="btn-outline kb-icon-label" id="f-agent-send"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>Send to my agents</button></div>`;
     if (sp.loading) return `<p class="kb-none kb-agent-wait" id="f-agent-wait">Claude is proposing agent tickets…</p>`;
     const projectList = projects(sp.projectId).filter((p) => !(ctx.projects() || []).some((x) => x.id === p.id && x.finalised));
     return `<div class="kb-agent-split" id="f-agent-split">
@@ -2013,7 +2042,7 @@ export function mountStaffKanban(ctx) {
     if (!user) throw new Error("Sign in again to send this ticket to an agent.");
     const res = await fetch("/mcp/kanban/send-to-agent", { method: "POST", headers: { "Content-Type": "application/json", "X-Firebase-ID-Token": await user.getIdToken() }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.error || `Send to Agent answered ${res.status}`);
+    if (!res.ok) throw new Error(out.error || `Send to my agents answered ${res.status}`);
     return out;
   }
   async function proposeAgentSplit() {
@@ -2029,7 +2058,7 @@ export function mountStaffKanban(ctx) {
     } catch (e) {
       if (!draft || draft.key !== key) return;
       agentSplit = null;
-      toast(esc(e.message || "Send to Agent failed"));
+      toast(esc(e.message || "Send to my agents failed"));
     }
     redrawAgents();
   }
@@ -2051,7 +2080,7 @@ export function mountStaffKanban(ctx) {
       redrawAgents();
       toast(`Created <b>${(out.created || []).length}</b> agent ticket${(out.created || []).length === 1 ? "" : "s"} on ${esc(projectName(sp.projectId) || "the Agent Board")}`);
     } catch (e) {
-      sp.saving = false; sp.error = e.message || "Send to Agent failed";
+      sp.saving = false; sp.error = e.message || "Send to my agents failed";
       redrawAgents();
     }
   }

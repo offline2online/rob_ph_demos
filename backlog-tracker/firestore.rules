@@ -1722,6 +1722,14 @@ service cloud.firestore {
           && incoming().editedAt == request.time;
         allow delete: if isEditor() && (kanbanAuthorIsCaller(resource.data.author) || isAdmin());
       }
+      // The agent status roll-up (YXmH8Ps10jL63duvdscx): each linked agent
+      // ticket's column, owner, blocked state and last failure reason, for
+      // every board reader (agent boards themselves stay personal). Written
+      // only by the server (functions/kanban-agent.js recountAgentTickets).
+      match /agentRollup/{docId} {
+        allow read: if isBoardReader();
+        allow write: if false;
+      }
       // Append-only: who moved, reassigned or flagged what, and when.
       match /activity/{entryId} {
         allow read: if isBoardReader();

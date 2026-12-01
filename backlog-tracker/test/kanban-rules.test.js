@@ -332,6 +332,13 @@ async function main() {
     setDoc(doc(as(MEMBER), "kanbanTasks/PH-7/comments/c9"), { author: SAM, html: "<p>hi</p>", text: "hi", mentions: [], via: "voice", at: serverTimestamp() }));
   await check("Signed in with his second address, the owner deletes a comment stored under his first", "allow", () => deleteDoc(doc(as(ALIAS), "kanbanTasks/PH-7/comments/c7")));
 
+  // ── Agent status roll-up (YXmH8Ps10jL63duvdscx): read by every member, written by the server only ──
+  const seedRollup = () => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 0, linked: 1, allBuilt: false, tickets: [{ id: "ag-1", column: "Backlog", owner: "owner@example.com" }] }));
+  await check("A member reads a ticket's agent status roll-up", "allow", async () => { await seedRollup(); return getDoc(doc(as(MEMBER), "kanbanTasks/PH-7/agentRollup/status")); });
+  await check("A viewer reads it too", "allow", async () => { await seedRollup(); return getDoc(doc(as(VIEWER), "kanbanTasks/PH-7/agentRollup/status")); });
+  await check("A member can't write the roll-up", "deny", () => setDoc(doc(as(MEMBER), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 1, allBuilt: true, tickets: [] }));
+  await check("…not even an admin, from a browser", "deny", () => setDoc(doc(as(ADMIN), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 1, allBuilt: true, tickets: [] }));
+
   // ── Member directory (written by functions only) ────────────────────────
   await check("A member reads the member directory", "allow", () => getDocs(collection(as(MEMBER), "memberDirectory")));
   await check("Nobody writes the member directory from a browser", "deny", () =>
