@@ -1935,7 +1935,7 @@ export function mountStaffKanban(ctx) {
     const name = f ? f.name : "";
     return `<div class="kb-field" data-field="interface"><p class="kb-interface" id="f-interface">Interface: ${pid && name ? `<a href="#docs/${encodeURIComponent(pid)}?interface=${encodeURIComponent(id)}" data-interface-link>${esc(name)}</a>` : esc(name || id)}</p></div>`;
   };
-  // ── Send to my agents (KB-AGENT-1) ──────────────────────────────────────
+  // ── Send to Agent (KB-AGENT-1) ──────────────────────────────────────────
   // The ticket's assignee splits it into agent tickets on the Agent Board:
   // Claude proposes the split (functions/kanban-agent.js), the owner edits it,
   // and Create files them in the chosen project's Backlog, tagged with the
@@ -1964,13 +1964,13 @@ export function mountStaffKanban(ctx) {
       const built = agentBuilt(it);
       return `<li data-agent-ticket="${esc(x.id)}"><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-title" href="#item-${esc(x.id)}" data-agent-open>${esc(it ? it.title || x.id : agentItems.has(x.id) ? "Removed from the Agent Board" : "Loading…")}</a>${projectName(x.projectId) ? `<span class="kb-none kb-agent-proj">${esc(projectName(x.projectId))}</span>` : ""}<span class="kb-status-pill kb-agent-status${built ? " built" : ""}">${esc(agentItems.has(x.id) ? agentStatus(it) : "…")}</span></li>`;
     }).join("");
-    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to their own agents: the agent tickets are theirs, on their own agent board, linked to this ticket and its epic, with its description, attachments and model guidance.")}</label>
+    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to an agent.")}</label>
       ${linked.length ? `<div class="kb-logbar kb-epic-progress"><span style="width:${sum.total ? (sum.done / sum.total) * 100 : 0}%"></span></div><ul class="kb-sublist kb-agents" id="f-agents">${list}</ul>` : ""}
       ${mine ? agentSplitHTML() : ""}</div>`;
   }
   function agentSplitHTML() {
     const sp = agentSplit;
-    if (!sp) return `<div class="kb-child-actions"><button type="button" class="btn-outline kb-icon-label" id="f-agent-send"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>Send to my agents</button></div>`;
+    if (!sp) return `<div class="kb-child-actions"><button type="button" class="btn-outline kb-icon-label" id="f-agent-send"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>Send to Agent</button></div>`;
     if (sp.loading) return `<p class="kb-none kb-agent-wait" id="f-agent-wait">Claude is proposing agent tickets…</p>`;
     const projectList = projects(sp.projectId).filter((p) => !(ctx.projects() || []).some((x) => x.id === p.id && x.finalised));
     return `<div class="kb-agent-split" id="f-agent-split">
@@ -2013,7 +2013,7 @@ export function mountStaffKanban(ctx) {
     if (!user) throw new Error("Sign in again to send this ticket to an agent.");
     const res = await fetch("/mcp/kanban/send-to-agent", { method: "POST", headers: { "Content-Type": "application/json", "X-Firebase-ID-Token": await user.getIdToken() }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.error || `Send to my agents answered ${res.status}`);
+    if (!res.ok) throw new Error(out.error || `Send to Agent answered ${res.status}`);
     return out;
   }
   async function proposeAgentSplit() {
@@ -2029,7 +2029,7 @@ export function mountStaffKanban(ctx) {
     } catch (e) {
       if (!draft || draft.key !== key) return;
       agentSplit = null;
-      toast(esc(e.message || "Send to my agents failed"));
+      toast(esc(e.message || "Send to Agent failed"));
     }
     redrawAgents();
   }
@@ -2051,7 +2051,7 @@ export function mountStaffKanban(ctx) {
       redrawAgents();
       toast(`Created <b>${(out.created || []).length}</b> agent ticket${(out.created || []).length === 1 ? "" : "s"} on ${esc(projectName(sp.projectId) || "the Agent Board")}`);
     } catch (e) {
-      sp.saving = false; sp.error = e.message || "Send to my agents failed";
+      sp.saving = false; sp.error = e.message || "Send to Agent failed";
       redrawAgents();
     }
   }

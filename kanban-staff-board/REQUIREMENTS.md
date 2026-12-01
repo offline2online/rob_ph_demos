@@ -503,32 +503,6 @@ more agent tickets on the Agent Board (ticket VlBatzRVbPt6heAEp5mu, 15 Nov 2026)
   only (`firestore.rules`: a page may not change them on a ticket or a card).
   `kanbanKey` on an agent ticket is informational; the roll-up reads only the Kanban
   ticket's own `agentTickets`.
-- **Send to my agents (ticket 4SbS1vrXg5hYJRdVUNCt, 1 Dec 2026).** The button reads
-  **Send to my agents**: the agent tickets are the assignee's own work on their own agent
-  board. On top of the fields above, each agent ticket the server files carries:
-  - `boardOwnerEmail` = the assignee (as well as `ownerEmail`), so it sits on their own
-    agent board and fires only under their own Claude Routine (Agent Board → "Personal
-    agent boards: group by, staff-raised tickets"). Their agents read the whole project
-    but build only their own tickets (owner scoping).
-  - `epicKey` = the epic above this ticket (its own key when it is an epic), walking up
-    through parent tickets; left out when there is none. The Agent Board's Epic view
-    groups the ticket in that epic's lane.
-  - The parent's context in its **Outcome**: "From Staff Kanban ticket PH-n …" with this
-    ticket's description (left out when the agent ticket's description already is it), and
-    "Attachments on PH-n" listing each attachment's name and link; also as
-    `kanbanAttachments [{name, url, path, contentType}]` (at most 20, https links only).
-    Cut to fit the board's description limit, keeping the links.
-  - **Model guidance**: the model classifier (`functions/model-suggest.js`) scores the
-    agent ticket with the parent's text in it and the server writes `model`,
-    `modelSuggested` and `modelAuto: true` when it files it, so security-sensitive work
-    (and anything else the classifier marks) is filed **Advanced** (Claude Opus) from
-    the start. A person can still change the model on the card.
-  - **MCP:** `kanban_send_to_my_agents` {`key`, `projectId`?, `tickets`?, `dryRun`?} is
-    the button's equivalent for a member's own agent. Only the ticket's assignee, while
-    it is open. A dry run by default: it returns the proposed split (Claude's, or the
-    ticket itself) and the project, and files nothing (`alreadySent` says how many agent
-    tickets it already has). `dryRun: false` files `tickets` (or the proposal as it
-    stands) exactly as the button does.
 AC: as the owner, Send to Agent, edit the proposed split into 3, confirm; the three
 are in the project's Backlog with the owner, each linking back, and this ticket lists
 them with "0 of 3 done"; a non-owner has no Send to Agent; build all 3 and this ticket

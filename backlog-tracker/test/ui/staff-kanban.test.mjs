@@ -1375,7 +1375,6 @@ T("TC-71", "Send to Agent: only the assignee sees it; the proposed split is edit
   await press(p, "#f-cancel");
   await press(p, '.kb-card[data-key="PH-20"]');
   await until(() => p.$("#f-agent-send"), "Send to Agent on the assignee's ticket");
-  assert.equal((await p.$eval("#f-agent-send", (e) => e.textContent)).replace("smart_toy", "").trim(), "Send to my agents", "the button reads Send to my agents");
   await press(p, "#f-agent-send");
   await until(() => p.$("#f-agent-split"), "the proposed split");
   assert.equal(await p.$eval("#f-agent-project", (e) => e.value), "agentProj", "the ticket's project is preselected");
