@@ -246,6 +246,7 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | `kanban_list_tasks` (the board's filters: assignee or `me`, release, status, type, priority, sprint, project, label, flagged, search) | `kanban_update_task` (any field but the column) |
 | `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
 | `kanban_search_tickets` (number or words, best 50, server-side) | `kanban_assign_task`, `kanban_flag_task` |
+| | `kanban_send_to_my_agents` (a ticket assigned to you → your own agent tickets; a dry run unless `dryRun: false`; see below) |
 | `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (`mention` notifies people on the board's bell) |
 | `kanban_list_notifications` (your notifications, unread first; only the unread ones, `limit`: "what's new for me on the board?") | `kanban_check_criteria` (tick or untick acceptance criteria by id; see below) |
 | | `kanban_edit_comment`, `kanban_delete_comment` (your own comment by `commentId` from `kanban_get_task`; an admin may delete any; an edit notifies only newly named people) |
@@ -255,6 +256,21 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | | `kanban_create_tasks` (up to 100 tickets in one call; see below) |
 | | `kanban_create_contract_ticket` (API contract first: interface, ticket and blocks in one step; see below) |
 | `kanban_get_staff_names` (every member's spelling, full name and pronunciation; `pronunciationNeeded` lists members with none; see below) | `kanban_set_staff_pronunciation` (admin only; see below) |
+
+### Staff Kanban: send to my agents
+
+`kanban_send_to_my_agents` {`key`, `projectId`?, `tickets`?, `dryRun`?} is the board's **Send to
+my agents** button. Only the ticket's assignee may, while it is open. By default it is a dry run:
+it returns the proposed split (`proposal`: Claude's, or the ticket itself), the project it would
+use (`projectId`, the ticket's own Project) and how many agent tickets it already has
+(`alreadySent`), and files nothing. Call it again with `dryRun: false`, a `projectId` and the
+`tickets` you want (title, description, acceptance criteria; at most 10) to file them. Each is
+your own agent ticket on your own agent board (`ownerEmail` and `boardOwnerEmail` = you, so only
+your own Claude Routine builds it), linked to the Kanban ticket (`kanbanKey`) and its epic
+(`epicKey`), with the ticket's description and attachments in its Outcome and the model the
+classifier chose from them (security-sensitive work is Advanced). When every one is built the
+Kanban ticket moves to Ready for Testing by itself. See `kanban-staff-board/REQUIREMENTS.md` →
+KB-AGENT-1.
 
 ### Staff Kanban: staff names and pronunciation
 
