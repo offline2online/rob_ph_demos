@@ -179,7 +179,7 @@ await test("tools/list returns the whole surface", async () => {
   // on 25 Sep 2026 and were caught on 28 Sep; set_blocked/clear_blocked and
   // set_phase_skill_bindings (PR #270, 30 Sep) likewise, caught the same day.
   assert.deepStrictEqual(names, [
-    "add_concept_comment", "add_concept_critique", "add_item_comment", "add_lead_contact", "add_lead_note", "approve_deploy_to_main", "approve_for_deployment", "archive_backlog_items", "archive_lead", "check_my_agent_console", "clear_blocked", "comment_on_faq_revision", "create_backlog_item", "create_concept",
+    "add_concept_comment", "add_concept_critique", "add_item_comment", "add_lead_contact", "add_lead_note", "approve_deploy_to_main", "approve_for_deployment", "archive_backlog_items", "archive_lead", "clear_blocked", "comment_on_faq_revision", "create_backlog_item", "create_concept",
     "create_faq_article", "create_interface", "create_lead", "create_leads", "create_project_document", "delete_backlog_items", "delete_interface", "delete_lead",
     "delete_project_document", "delete_skill", "demote_project", "describe_script_tools", "fail_testing", "finalise_project", "get_approved_for_deployment_board", "get_artifact_version", "get_backlog_item",
     "get_concept", "get_doc_revision", "get_documentation", "get_faq_article", "get_faq_revision", "get_insight", "get_lead", "get_pipeline_health", "get_project_docs", "get_project_document",
@@ -191,7 +191,7 @@ await test("tools/list returns the whole surface", async () => {
     "list_concept_critiques", "list_concepts", "list_doc_revisions", "list_documentation", "list_faq_categories", "list_insights", "list_leads", "list_pending_faq_revisions", "list_project_documents", "list_projects", "list_prospects", "list_script_runs", "list_search_runs", "list_skill_misses",
     "list_skills", "list_support_threads", "mark_skill_reviewed", "remove_lead_contact", "report_skill_miss", "restore_lead", "run_script", "search_console", "search_faq", "send_to_build", "set_advanced_routine_binding", "set_blocked", "set_concept_artifact", "set_concept_description", "set_concept_readme",
     "set_concept_requirements", "set_concept_type", "set_faq_visibility", "set_my_routine_binding", "set_phase_skill_bindings",
-    "set_project_artifact", "set_project_description", "set_project_readme", "set_project_requirements", "set_project_type", "setup_my_agent_console", "snapshot_project_artifact", "synthesise_concept_critiques", "unfreeze_project", "unlink_lead_customer_account", "unlink_lead_prospect", "update_backlog_item",
+    "set_project_artifact", "set_project_description", "set_project_readme", "set_project_requirements", "set_project_type", "snapshot_project_artifact", "synthesise_concept_critiques", "unfreeze_project", "unlink_lead_customer_account", "unlink_lead_prospect", "update_backlog_item",
     "update_faq_article", "update_interface", "update_lead", "update_lead_contact", "update_lead_stage", "update_project_document", "update_skill",
     "upload_skill", "upsert_prospects", "whoami",
   ]);

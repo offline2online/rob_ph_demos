@@ -297,9 +297,6 @@ async function resolveConsoleUser(email, claims) {
     // from the board entirely.
     mcpEnabled: !data || data.mcpEnabled !== false,
     bootstrapAdmin: isStaticAdmin && !data,
-    // Agent console set-up (Iy12WbNxNIyVT1wsXfrg): the row's own record, so
-    // the per-call nudge check needs no second read of it. null: no row.
-    agentConsole: data ? (data.agentConsole && typeof data.agentConsole === "object" ? data.agentConsole : {}) : null,
   };
 }
 
@@ -1014,7 +1011,7 @@ async function authenticateBearer(req) {
     snap.ref.update({ lastUsedAt: FieldValue.serverTimestamp() }).catch(() => {});
   }
   touchLastMcpAccess(user.email);
-  return { ok: true, session: { email: user.email, displayName: user.displayName, role: user.role, scopes, clientId: d.clientId, agentConsole: user.agentConsole } };
+  return { ok: true, session: { email: user.email, displayName: user.displayName, role: user.role, scopes, clientId: d.clientId } };
 }
 
 function unauthorized(res, detail) {
@@ -1030,8 +1027,6 @@ function unauthorized(res, detail) {
 const { applyIntake, isIntakeFlag, INTAKE_SETTER, DESC_MAX } = require("./intake");
 const { MODEL_REQUIREMENTS, normaliseModelRequirement } = require("./model-requirement");
 const skillBindings = require("./skill-bindings");
-// Guided agent console set-up over MCP (Iy12WbNxNIyVT1wsXfrg).
-const agentConsole = require("./agent-console");
 // "auto" (Flow 8/9): take the classifier's suggestion (model-suggest.js),
 // recomputed on every description save; standard/advanced are a choice that
 // is never overridden.
@@ -2410,20 +2405,6 @@ async function routineSetupInstructionsFor(session) {
   }
 }
 
-// The agent console set-up (Iy12WbNxNIyVT1wsXfrg) at initialize: for a staff
-// member who can write, isn't an admin and has no agent board yet (or hasn't
-// finished it). Never fails initialize.
-async function agentConsoleInstructionsFor(session) {
-  try {
-    const { stage } = await agentConsole.stageFor(db, session, hasRoutineBindingFor);
-    // The Routine step is the existing Routine walkthrough (routineSetupInstructionsFor).
-    return stage === "routine" ? "" : agentConsole.instructionsFor(stage);
-  } catch (err) {
-    logger.warn("could not read agent console set-up at initialize", { error: String(err && err.message ? err.message : err) });
-    return "";
-  }
-}
-
 const TOOLS = [
   {
     name: "whoami",
@@ -2437,15 +2418,6 @@ const TOOLS = [
       // once: someone who's deliberately chosen to keep using the shared
       // project token doesn't need to be reminded on every whoami call.
       const { has: hasRoutineBinding } = await hasRoutineBindingFor(session.email);
-      // Guided agent console set-up (Iy12WbNxNIyVT1wsXfrg): for a staff member
-      // with no agent board yet, "Want me to set up your agent console?";
-      // after setup_my_agent_console, the step they stopped at; then nothing.
-      let agentConsoleSetup = null;
-      try {
-        agentConsoleSetup = agentConsole.setupNudge((await agentConsole.stageFor(db, session, hasRoutineBindingFor)).stage);
-      } catch (err) {
-        logger.warn("whoami: agent console stage unavailable", { error: String(err && err.message ? err.message : err) });
-      }
       return textResult({
         email: session.email,
         displayName: session.displayName || null,
@@ -2457,7 +2429,6 @@ const TOOLS = [
         routineBindingNudge: hasRoutineBinding
           ? null
           : "You have no personal Notify Claude Routine binding yet — every board click you make still fires under the shared project token, and agent tickets you own can't be started at all. Set one up in the console (Settings → My Claude Routine) or call get_routine_setup_instructions.",
-        agentConsoleSetup,
         pipelineHealth: "Sweeping the board? Call get_pipeline_health first: each project's train in one line with its age, and everything waiting on a person or stuck past its threshold, oldest first, with ids.",
         note: "Moving cards, Notify Claude clicks and campaign triggering stay on the board's own buttons. Exceptions, each the same action as the board's own button: send_to_build (Ready for Dev for named Backlog tickets, admin only), approve_for_deployment (Ready for Testing to Approved for Deployment for named tickets; admins and each ticket's routed approver — the project's product owner when the ticket needs a product owner test, else its technical approver), fail_testing (Failed testing for named Ready for Testing tickets, admin only) and approve_deploy_to_main (fires Deploy to Main once the project's whole train is approved; admins and the project's deployment owner). set_my_routine_binding only chooses which Routine your own later board clicks fire; the click itself still happens on the board.",
       });
@@ -2538,33 +2509,6 @@ const TOOLS = [
       return textResult(clearing
         ? { cleared: true }
         : { registered: true, note: "Your fireUrl/token are stored but will never be returned by this or any other tool — call whoami to confirm hasRoutineBinding is now true." });
-    },
-  },
-  // ── Guided agent console set-up (Iy12WbNxNIyVT1wsXfrg) ───────────────────
-  // functions/agent-console.js; the script is the agent-console-onboarding
-  // skill. Both write only the caller's own consoleUsers.agentConsole (and,
-  // for set-up, their own address onto projects they hold Kanban tickets in).
-  {
-    name: "setup_my_agent_console",
-    description: "Set up your own agent console in one call: your personal Agent Board, membership of every project where you hold Staff Kanban tickets, and the board grouped by Epic. Safe to run again (adds only what is missing). Then follow the agent-console-onboarding skill: your own Claude Routine (get_routine_setup_instructions), then the live check (check_my_agent_console).",
-    scope: "board.write",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    async run(_args, session) {
-      const out = await agentConsole.setUp(db, FieldValue, session, { hasBindingFor: hasRoutineBindingFor, publicOrigin: PUBLIC_ORIGIN, logger });
-      if (out.error) return toolError(out.error);
-      await audit(session, "setup_my_agent_console", { added: out.memberships.added.map((p) => p.id), already: out.memberships.already.length });
-      return textResult(out);
-    },
-  },
-  {
-    name: "check_my_agent_console",
-    description: "Where your agent console set-up stands: board, project memberships, your Claude Routine, and the live check (one of your Staff Kanban tickets sent to your agents, fired under your own Routine, rolled up on the Kanban ticket). Records the live check on your own set-up record when it passes; set-up is then complete and the nudge stops. Changes nothing else.",
-    // Read-only for the board: like the nudge's own throttle stamp, the only
-    // write is the caller's own consoleUsers.agentConsole bookkeeping.
-    scope: "board.read",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    async run(_args, session) {
-      return textResult(await agentConsole.check(db, FieldValue, session, { hasBindingFor: hasRoutineBindingFor, publicOrigin: PUBLIC_ORIGIN }));
     },
   },
   {
@@ -6118,7 +6062,7 @@ const SERVER_INSTRUCTIONS = [
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_list_notifications, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
   "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead is admin only. Prospects: list_prospects, upsert_prospects.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills build/deploy runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
+  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; set_my_routine_binding picks whose Routine your clicks fire. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills build/deploy runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6143,7 +6087,6 @@ async function dispatchRpc(msg, session, ctx) {
       const version = SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : SUPPORTED_PROTOCOL_VERSIONS[0];
       ctx.protocolVersion = version;
       const routineSetup = await routineSetupInstructionsFor(session);
-      const consoleSetup = await agentConsoleInstructionsFor(session);
       return rpcResult(msg.id, {
         protocolVersion: version,
         // resources: the two MCP App views (ui://backlog-tracker/…) — a host
@@ -6158,9 +6101,7 @@ async function dispatchRpc(msg, session, ctx) {
           description: "The Personalisation Hub prototype backlog board and help centre.",
           icons: SERVER_ICONS,
         },
-        // The agent console set-up (Iy12WbNxNIyVT1wsXfrg) leads; its Routine
-        // step is the Routine walkthrough, so only one of the two is shown.
-        instructions: consoleSetup ? `${consoleSetup} ${SERVER_INSTRUCTIONS}` : routineSetup ? `${routineSetup} ${SERVER_INSTRUCTIONS}` : SERVER_INSTRUCTIONS,
+        instructions: routineSetup ? `${routineSetup} ${SERVER_INSTRUCTIONS}` : SERVER_INSTRUCTIONS,
       });
     }
     case "ping":
@@ -6213,13 +6154,6 @@ async function dispatchRpc(msg, session, ctx) {
       }
       try {
         const result = await tool.run(params.arguments || {}, session);
-        // The first tool call of a session (Iy12WbNxNIyVT1wsXfrg): a staff
-        // member with no agent board gets the set-up nudge as a separate,
-        // trailing text block, at most once every few hours.
-        if (result && !result.isError && Array.isArray(result.content)) {
-          const nudge = await agentConsole.nudgeForCall(db, session, tool.name, hasRoutineBindingFor, { logger });
-          if (nudge) result.content = result.content.concat([{ type: "text", text: nudge }]);
-        }
         return rpcResult(msg.id, result);
       } catch (err) {
         logger.error("mcp tool failed", { tool: tool.name, email: session.email, error: String(err && err.stack ? err.stack : err) });

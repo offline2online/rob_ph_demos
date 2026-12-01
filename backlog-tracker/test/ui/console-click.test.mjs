@@ -194,24 +194,6 @@ const scenarios = [
     },
   },
   {
-    // Agent console set-up over MCP (Iy12WbNxNIyVT1wsXfrg): setup_my_agent_console
-    // writes consoleUsers.agentConsole.groupBy "epic"; the board starts there
-    // when this browser has no choice of its own, even for a role whose
-    // default is Project.
-    name: "agent console set-up: the Group by it chose is where the board starts",
-    seed: () => {
-      const s = only("b1");
-      s.groupBy = "default";
-      s.user = { email: "admin@personalisationhub.com", role: "admin" };
-      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin", agentConsole: { groupBy: "epic" } } };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      await until(async () => (await c.page.inputValue("#board-group-by")) === "epic", "the set-up's Group by (Epic) is used");
-    },
-  },
-  {
     // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin's board holds
     // only the projects they are a member of and their own tickets; an
     // admin's tickets (no board owner, as every ticket filed before this)

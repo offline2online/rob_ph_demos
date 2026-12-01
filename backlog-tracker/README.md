@@ -2710,22 +2710,6 @@ own agent ticket (`ownerEmail`), so it fires only under their own Claude
 Routine. Spec: `REQUIREMENTS.md` → "Personal agent boards: group by,
 staff-raised tickets".
 
-## Agent console set-up over MCP (1 Dec 2026)
-
-A staff member with no agent board yet is asked by their own Claude "Want me
-to set up your agent console?" (`whoami`'s `agentConsoleSetup`, the
-initialize instructions and, at most every 4 hours, a trailing block on a tool
-result). `setup_my_agent_console` creates their personal board, adds them to
-every project where they hold Staff Kanban tickets and sets Group by to Epic;
-Claude then walks them through their own Routine
-(`get_routine_setup_instructions` / `set_my_routine_binding`) and a live
-check: they Send to Agent one real Kanban ticket and click Ready for Dev, and
-`check_my_agent_console` confirms it fired under their Routine and rolls up on
-the Kanban ticket. The nudge then stops. The script is the
-`agent-console-onboarding` skill (`skill-sources/agent-console-onboarding.md`,
-added to the library by the server). Code: `functions/agent-console.js`.
-Spec: `REQUIREMENTS.md` → "Guided agent console set-up over MCP".
-
 ## Concept Incubator
 
 A home for early-stage ideas ("spitballs") that need further shape before

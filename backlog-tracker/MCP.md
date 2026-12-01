@@ -1158,33 +1158,6 @@ A bound member, or a viewer (who can't call `set_my_routine_binding`), gets
 the normal instructions with no setup block. Instructions are read once per
 connection, so after you set it up, your next connection shows no prompt.
 
-## Guided agent console set-up
-
-(Iy12WbNxNIyVT1wsXfrg, 1 Dec 2026.) If you can write, aren't an admin and
-aren't using the Agent Board yet (even if you connected long ago), your agent
-asks "Want me to set up your agent console?" It finds out from `whoami`
-(`agentConsoleSetup`: `needed` is `setup`, `routine` or `live-check`, `null`
-when there is nothing to do), from the front of the server instructions, and
-from a separate trailing text block on a tool result, at most once every four
-hours (the server keeps no session, so that stands in for "the first call of
-a session"). If you already have your own Routine and agent tickets, you are
-already using it and are not asked.
-
-- `setup_my_agent_console` (write, safe to repeat): your personal Agent Board,
-  membership of every project where you hold Staff Kanban tickets, and Group
-  by Epic (used in the console until you pick another Group by in that
-  browser). It also adds the `agent-console-onboarding` skill to the skills
-  library, the script your agent follows.
-- Your own Routine: `get_routine_setup_instructions`, then
-  `set_my_routine_binding` (above).
-- The live check: you click **Send to Agent** on one of your Staff Kanban
-  tickets and **Ready for Dev** on the agent ticket (board clicks stay on the
-  board); `check_my_agent_console` (read) confirms it was sent, fired under
-  your own Routine and rolls up on the Kanban ticket, and records that on your
-  own set-up record. Set-up is then complete and the nudge stops.
-
-See `REQUIREMENTS.md` → "Guided agent console set-up over MCP".
-
 ## Code Mode: one call for an aggregated answer
 
 Four read-only tools (`functions/code-mode/`) let an agent get a roll-up in
