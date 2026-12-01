@@ -46,6 +46,7 @@ import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABEL
 import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, legacyUserManagementHash, settingsPageFromHash, settingsHash, projectRows, releaseRows, skillRows, bindingRows, automationRows } from "./settings-section.js";
 import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, getAvatarMember, normEmail, checkAvatarFile, avatarBlobFromFile, splitName } from "./avatar.js";
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
+import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
@@ -104,6 +105,21 @@ const storage = getStorage(app);
 const auth = getAuth(app);
 const itemsRef = collection(db, "backlogItems");
 const projectsRef = collection(db, "projects");
+// ── Scoped board: project membership (IQWYNe5Izp2woiYNZyT9) ──────────────
+// An admin sees every project, ticket and concept. Everyone else sees only
+// the projects they are a member of (projects.memberEmails), their own
+// tickets (boardOwnerEmail, or an agent ticket's ownerEmail) and the
+// concepts an admin granted them (concepts.accessEmails). firestore.rules
+// enforce it; rules are not filters, so a non-admin's listeners carry the
+// same constraint and the whole-collection REST reads are skipped for them.
+// The role is the one auth-gate.js applied before this module loaded.
+const SCOPED_BOARD = (document.documentElement.dataset.consoleRole || "editor") !== "admin";
+const myEmail = () => String((auth.currentUser && auth.currentUser.email) || "").trim().toLowerCase();
+// A new project lists whoever made it as its owner and only member, so it is
+// on their board; an admin adds the rest from the project's Docs page.
+const newProjectMembership = () => (myEmail() ? { memberEmails: [myEmail()], projectOwnerEmail: myEmail() } : {});
+// A concept is private to admins; one a non-admin files is granted to them.
+const newConceptAccess = () => (SCOPED_BOARD && myEmail() ? { accessEmails: [myEmail()] } : {});
 const interfacesRef = collection(db, "interfaces");
 const programsRef = collection(db, "programs");
 // Releases — a named, ordered product release that a project can be
@@ -3726,7 +3742,20 @@ async function primeItemsFromRest() {
 // Per-project archived counts, last activity and the newest testVersion — all
 // the board needs of archived cards before an archive page is opened — from
 // one field-masked read instead of listening to every archived document.
+// Per-project archived counts, last activity and newest testVersion, from rows.
+function archivedStatsOf(rows) {
+  const stats = { count: {}, lastActivity: {}, newestVersion: "" };
+  for (const f of rows) {
+    const pid = f.projectId || GENERAL_PROJECT_ID;
+    stats.count[pid] = (stats.count[pid] || 0) + 1;
+    stats.lastActivity[pid] = Math.max(stats.lastActivity[pid] || 0, tsMillis(f.updatedAt), tsMillis(f.createdAt), tsMillis(f.archivedAt));
+    if (f.testVersion && compareVersions(f.testVersion, stats.newestVersion) > 0) stats.newestVersion = f.testVersion;
+  }
+  return stats;
+}
 async function refreshArchivedStats() {
+  // A non-admin's own listeners already carry their archived tickets.
+  if (SCOPED_BOARD) return;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
@@ -3773,6 +3802,7 @@ function scheduleArchivedRefresh() {
 // failed REST call (offline, or the test harness, which refuses REST).
 let archivedLoading = null;
 async function fetchArchivedItems() {
+  if (SCOPED_BOARD) return archivedItems;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
@@ -3827,8 +3857,10 @@ const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || "")
 // to connect — so the board has something on screen within a second or two
 // even when the realtime channel is slow to deliver. Each is a no-op if its
 // listener gets there first.
-primeFromRest("projects", (rows) => { projects = rows; render(); if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); }, byMillis("createdAt", "asc"));
-primeItemsFromRest();
+if (!SCOPED_BOARD) {
+  primeFromRest("projects", (rows) => { projects = rows; render(); if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); }, byMillis("createdAt", "asc"));
+  primeItemsFromRest();
+}
 primeFromRest("programs", (rows) => { programs = rows; render(); });
 primeFromRest("releases", (rows) => { releases = rows; onReleasesChanged(); }, byNumber("order"));
 primeFromRest("interfaces", (rows) => { interfaces = rows; render(); });
@@ -3896,13 +3928,13 @@ lazyStarters.skills = () => primeFromRest("skills", (rows) => {
   skills = rows;
   if (skillsPage && !skillsPage.hidden) renderSkillsPage();
 }, byName);
-lazyStarters.concepts = () => primeFromRest("concepts", (rows) => {
+lazyStarters.concepts = () => SCOPED_BOARD ? null : primeFromRest("concepts", (rows) => {
   concepts = rows;
   if (conceptIncubatorPage && !conceptIncubatorPage.hidden) renderConceptIncubatorPage();
   resolvePendingConceptRoute();
   if (conceptDetailId) renderConceptDetailPage();
 }, byMillis("updatedAt", "desc"));
-lazyStarters.conceptCritiques = () => primeFromRest("conceptCritiques", (rows) => {
+lazyStarters.conceptCritiques = () => SCOPED_BOARD ? null : primeFromRest("conceptCritiques", (rows) => {
   conceptCritiques = rows;
   if (conceptDetailId) renderConceptCritiques();
 }, byMillis("createdAt", "asc"));
@@ -3919,13 +3951,35 @@ lazyStarters.faqArticles = () => primeFromRest("faqArticles", (rows) => {
 // Live cards only (everything not archived): ~20 documents instead of ~450.
 // `!=` on a single field needs no composite index; ordering is done below.
 let itemsFirstSnapshot = true;
-onSnapshot(query(itemsRef, where("status", "!=", "archived")), (snap) => {
+// A non-admin's board is their own tickets: two small listeners (filed as
+// theirs, or an agent ticket they own), archived ones included, so nothing
+// else ever reads the archive for them (fetchArchivedItems, refreshArchivedStats).
+const scopedItemSets = { board: new Map(), agent: new Map() };
+function scopedItemsChanged() {
+  const all = new Map([...scopedItemSets.agent, ...scopedItemSets.board]);
+  const rows = [...all.values()].sort(byMillis("createdAt", "desc"));
+  archivedItems = rows.filter((i) => i.status === "archived");
+  archivedLoaded = true;
+  archivedStats = archivedStatsOf(archivedItems);
+  return rows.filter((i) => i.status !== "archived");
+}
+function watchItems(onSnap, onError) {
+  if (!SCOPED_BOARD) return onSnapshot(query(itemsRef, where("status", "!=", "archived")), onSnap, onError);
+  for (const [key, field] of [["board", "boardOwnerEmail"], ["agent", "ownerEmail"]]) {
+    onSnapshot(query(itemsRef, where(field, "==", myEmail())), (snap) => {
+      scopedItemSets[key] = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) }]));
+      onSnap(snap, scopedItemsChanged());
+    }, onError);
+  }
+  return null;
+}
+watchItems((snap, scopedRows) => {
   markLive("backlogItems", snap);
-  liveItems = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc"));
+  liveItems = scopedRows || snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc"));
   rebuildAllItems();
   // A card archived, restored or created moves the archived counts; the first
   // snapshot is just the initial load, which the stats read already covers.
-  if (!itemsFirstSnapshot && !snap.metadata.fromCache && snap.docChanges().some((c) => c.type !== "modified")) scheduleArchivedRefresh();
+  if (!SCOPED_BOARD && !itemsFirstSnapshot && !snap.metadata.fromCache && snap.docChanges().some((c) => c.type !== "modified")) scheduleArchivedRefresh();
   if (!snap.metadata.fromCache || !snap.empty) itemsFirstSnapshot = false;
   render();
   if (archiveProjectId) renderArchivePage();
@@ -3954,9 +4008,13 @@ onSnapshot(doc(db, "settings", "flakyTests"), (snap) => {
   renderHealthStrip();
 }, (err) => { console.warn("backlog-tracker: settings/flakyTests listener", err && err.code); });
 
-onSnapshot(query(projectsRef, orderBy("createdAt", "asc")), (snap) => {
+onSnapshot(SCOPED_BOARD
+  ? query(projectsRef, where("memberEmails", "array-contains", myEmail()))
+  : query(projectsRef, orderBy("createdAt", "asc")), (snap) => {
   markLive("projects", snap);
   projects = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  if (SCOPED_BOARD) projects.sort(byMillis("createdAt", "asc"));
+  syncScopedArtifactListeners();
   projectsLoaded = true;
   render();
   if (staffKanban && !staffKanbanPage.hidden) staffKanban.refresh(); // names on cards, the Project filter
@@ -3981,7 +4039,7 @@ onSnapshot(collection(db, "releaseGroups"), (snap) => {
 // Latest signed-off artifact snapshot per project (written by the MCP server,
 // read-only here). One collection-group listener; a failure only hides the
 // "v<n>" line, so it never goes through onListenerError's sign-in reload.
-onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
+if (!SCOPED_BOARD) onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
   const next = new Map();
   snap.docs.forEach((d) => {
     const v = d.data({ serverTimestamps: "estimate" });
@@ -3991,6 +4049,28 @@ onSnapshot(collectionGroup(db, "artifactVersions"), (snap) => {
   latestArtifactVersions = next;
   if (projectsLoaded) render();
 }, (err) => console.warn("backlog-tracker: artifactVersions listener error", err));
+// A non-admin may not read the collection group (it spans every project), so
+// each of their projects with an Artifact link is listened to on its own.
+const scopedArtifactListeners = new Map(); // projectId -> unsubscribe
+function syncScopedArtifactListeners() {
+  if (!SCOPED_BOARD) return;
+  const want = new Set(projects.filter((p) => p.artifactUrl).map((p) => p.id));
+  for (const [pid, unsub] of scopedArtifactListeners) {
+    if (want.has(pid)) continue;
+    try { unsub(); } catch (_) { /* already gone */ }
+    scopedArtifactListeners.delete(pid);
+    latestArtifactVersions.delete(pid);
+  }
+  for (const pid of want) {
+    if (scopedArtifactListeners.has(pid)) continue;
+    scopedArtifactListeners.set(pid, onSnapshot(collection(db, "projects", pid, "artifactVersions"), (snap) => {
+      let best = null;
+      snap.docs.forEach((d) => { const v = d.data({ serverTimestamps: "estimate" }); if (!best || v.version > best.version) best = v; });
+      if (best) latestArtifactVersions.set(pid, best); else latestArtifactVersions.delete(pid);
+      if (projectsLoaded) render();
+    }, (err) => console.warn("backlog-tracker: artifactVersions listener error", err && err.code)));
+  }
+}
 
 onSnapshot(interfacesRef, (snap) => {
   markLive("interfaces", snap);
@@ -4004,8 +4084,12 @@ onSnapshot(interfacesRef, (snap) => {
 // The system map's saved layout: pinned node positions per width mode plus the
 // snapshot of what each node and line said when it was saved. `undefined` until
 // the first snapshot arrives, `null` when nothing is saved yet.
+// The saved layout and its revisions name every concept and project, so only
+// someone who sees everything reads them (IQWYNe5Izp2woiYNZyT9); a scoped
+// member's map is laid out afresh from the nodes they can see, never saved.
 let systemMapSaved;
-onSnapshot(systemMapLayoutRef, (snap) => {
+if (SCOPED_BOARD) systemMapSaved = null;
+else onSnapshot(systemMapLayoutRef, (snap) => {
   systemMapSaved = snap.exists() ? snap.data() : null;
   renderSystemMap();
 }, onListenerError("systemMap"));
@@ -4037,9 +4121,12 @@ const startSkillsListener = () => onSnapshot(query(skillsRef, orderBy("name", "a
   renderSettingsGrids();
 }, onListenerError("skills"));
 
-const startConceptsListener = () => onSnapshot(query(conceptsRef, orderBy("updatedAt", "desc")), (snap) => {
+const startConceptsListener = () => onSnapshot(SCOPED_BOARD
+  ? query(conceptsRef, where("accessEmails", "array-contains", myEmail()))
+  : query(conceptsRef, orderBy("updatedAt", "desc")), (snap) => {
   markLive("concepts", snap);
   concepts = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  if (SCOPED_BOARD) concepts.sort(byMillis("updatedAt", "desc"));
   if (conceptIncubatorPage && !conceptIncubatorPage.hidden) renderConceptIncubatorPage();
   resolvePendingConceptRoute();
   if (conceptDetailId) renderConceptDetailPage();
@@ -4050,7 +4137,9 @@ const startConceptCritiquesListener = () => onSnapshot(query(conceptCritiquesRef
   if (conceptDetailId) renderConceptCritiques();
 }, onListenerError("conceptCritiques"));
 const _primeConceptCritiques = lazyStarters.conceptCritiques;
-lazyStarters.conceptCritiques = () => { _primeConceptCritiques(); startConceptCritiquesListener(); };
+// Critiques are read in the console by admins only (firestore.rules); a
+// granted non-admin reads them over MCP.
+lazyStarters.conceptCritiques = () => { if (SCOPED_BOARD) return; _primeConceptCritiques(); startConceptCritiquesListener(); };
 const _primeProjectDocs = lazyStarters.projectDocs, _primeSkills = lazyStarters.skills, _primeConcepts = lazyStarters.concepts;
 lazyStarters.projectDocs = () => { _primeProjectDocs(); startProjectDocsListener(); };
 lazyStarters.skills = () => { _primeSkills(); startSkillsListener(); };
@@ -4072,6 +4161,8 @@ async function addItem(projectId, title, desc, type, category, extra = {}) {
     ...(extra.model === "advanced" || extra.model === "standard" ? { model: extra.model, modelAuto: false } : {}),
     ...(extra.effort ? { effort: extra.effort } : {}),
     ...(extra.priority ? { priority: extra.priority } : {}),
+    // Whose board it is on (project membership): the person filing it.
+    ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
     status: "backlog",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -4228,6 +4319,7 @@ async function fileFollowUp(item, text) {
     const batch = writeBatch(db);
     batch.set(newRef, {
       ...plan.newItem,
+      ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
       notes: plan.newItem.notes,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -4532,7 +4624,7 @@ function deployBranchForFolder(folder) {
 // this existed — a project with no single folder has no folder-derived name
 // to prefer over that.
 async function addProject(name, programId, repoFolderInfo, type) {
-  const data = { name: name.trim(), createdAt: serverTimestamp(), type };
+  const data = { name: name.trim(), createdAt: serverTimestamp(), type, ...newProjectMembership() };
   if (programId) data.programId = programId;
   if (repoFolderInfo && repoFolderInfo.none) {
     data.repoFolderNotApplicable = true;
@@ -7429,6 +7521,19 @@ function renderDocsPage() {
   if (docsConnectorsInput && document.activeElement !== docsConnectorsInput) {
     docsConnectorsInput.value = Array.isArray(project && project.requiredConnectors) ? project.requiredConnectors.join("\n") : "";
   }
+  // Members (project membership): who sees this project. Admins only.
+  const membersBlock = document.getElementById("docs-members-block");
+  if (membersBlock) {
+    membersBlock.hidden = !isConsoleAdmin();
+    const boxes = memberBoxes(project);
+    const ownerEl = document.getElementById("docs-members-owner");
+    const listEl = document.getElementById("docs-members-input");
+    if (document.activeElement !== ownerEl && document.activeElement !== listEl) {
+      ownerEl.value = boxes.owner;
+      listEl.value = boxes.contributors;
+    }
+    if (isConsoleAdmin()) fillMemberPeopleList();
+  }
   const routineBlock = document.getElementById("docs-routine-block");
   if (routineBlock) {
     routineBlock.hidden = !isConsoleAdmin();
@@ -7575,9 +7680,14 @@ async function loadDocsRevisions(pid) {
   if (!pid || docsRevisionsByProject.has(pid)) return;
   docsRevisionsByProject.set(pid, []);
   try {
+    const byProject = { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: pid } } };
+    // A non-admin reads only the revisions of documents they can see, and
+    // rules are not filters: the query names the targets firestore.rules'
+    // revisionVisible() lets a project member read (IQWYNe5Izp2woiYNZyT9).
+    const scopedTargets = { fieldFilter: { field: { fieldPath: "target" }, op: "IN", value: { arrayValue: { values: ["project.requirementsMd", "project.readmeMd", "projectDoc", "projectDoc.deleted"].map((t) => ({ stringValue: t })) } } } };
     const docs = await restRunQuery({
       from: [{ collectionId: "docRevisions" }],
-      where: { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: pid } } },
+      where: SCOPED_BOARD ? { compositeFilter: { op: "AND", filters: [byProject, scopedTargets] } } : byProject,
       select: { fields: ["target", "name", "projectId", "chars", "replacedAt", "replacedByEmail", "replacedVia"].map((f) => ({ fieldPath: f })) },
       limit: 300,
     });
@@ -7680,6 +7790,30 @@ document.getElementById("docs-connectors-save").addEventListener("click", async 
     }, { merge: true });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Required tools", value: parsed.list.join("\n"), max: 10 }]));
+  }
+});
+
+// Members (project membership, IQWYNe5Izp2woiYNZyT9): only an admin edits
+// the list (firestore.rules); the owner is always one of the members.
+let memberPeopleFilled = false;
+async function fillMemberPeopleList() {
+  if (memberPeopleFilled) return;
+  memberPeopleFilled = true;
+  try {
+    const snap = await getDocs(collection(db, "memberDirectory"));
+    const list = document.getElementById("docs-members-people");
+    if (list) list.innerHTML = snap.docs.map((d) => `<option value="${escapeHTML(d.id)}"></option>`).join("");
+  } catch (_) { memberPeopleFilled = false; /* the boxes still take any address */ }
+}
+document.getElementById("docs-members-save").addEventListener("click", async () => {
+  if (!docsProjectId || !isConsoleAdmin()) return;
+  const f = memberFields(document.getElementById("docs-members-owner").value, document.getElementById("docs-members-input").value);
+  if (f.invalid.length) { await showAlert(`Not an email address: ${f.invalid.slice(0, 5).join(", ")}`); return; }
+  if (f.tooMany) { await showAlert("A project can have up to 200 members."); return; }
+  try {
+    await updateDoc(doc(db, "projects", docsProjectId), { memberEmails: f.memberEmails, projectOwnerEmail: f.projectOwnerEmail, updatedAt: serverTimestamp() });
+  } catch (err) {
+    await showAlert(describeSaveError(err, []));
   }
 });
 
@@ -7993,6 +8127,7 @@ async function addConcept(name, type) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...(email ? { createdByEmail: email } : {}),
+    ...newConceptAccess(),
   });
   return ref.id;
 }
@@ -8067,6 +8202,7 @@ async function promoteConceptToProject(conceptId, name, programId, releaseId, on
     createdAt: serverTimestamp(),
     repoFolder: folder,
     deployBranch: deployBranchForFolder(folder),
+    ...newProjectMembership(),
   };
   if (programId) data.programId = programId;
   if (releaseId) data.releaseId = releaseId;
@@ -8119,6 +8255,7 @@ async function demoteProjectToConcept(projectId) {
     ...(typeOf(project) ? { type: typeOf(project) } : {}),
     comments: [{ author: "viewer", text: `Demoted from project "${project.name}" (${projectId}). Its interfaces now point here; the archived project keeps its tickets and revision history.`, at: new Date() }],
     demotedFromProjectId: projectId, createdByEmail: email,
+    ...newConceptAccess(),
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   });
   await repointInterfaces({ type: "project", id: projectId }, { type: "concept", id: ref.id }, "project demoted to concept");
@@ -8251,14 +8388,16 @@ function renderSystemMap() {
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));
   });
+  // Re-arrange and History act on the shared saved map: admins only.
+  const sharedOnly = { "system-map-rearrange": true, "system-map-history-btn": true };
   for (const id of ["system-map-release", "system-map-rearrange", "system-map-history-btn"]) {
     const el = document.getElementById(id);
-    el.hidden = internal;
+    el.hidden = internal || (SCOPED_BOARD && !!sharedOnly[id]);
     const lbl = document.querySelector(`label[for="${id}"]`);
     if (lbl) lbl.hidden = internal;
   }
+  if (internal || SCOPED_BOARD) document.getElementById("system-map-history").hidden = true;
   if (internal) {
-    document.getElementById("system-map-history").hidden = true;
     document.getElementById("system-map-legend").innerHTML = internalLegendHTML();
     systemMapModel = buildInternalMap({ projects, concepts });
     systemMapLayoutMode = "internal";
@@ -8292,7 +8431,9 @@ let systemMapRearranging = false;
 // the minimal diff. Only an editor writes, only once the saved state has
 // loaded, and only when something actually differs - so every open tab
 // converges on one layout instead of each laying the map out for itself.
-const systemMapEditor = () => { const r = document.documentElement.dataset.consoleRole; return !!r && r !== "viewer"; };
+// A scoped member (not an admin) never saves: their map holds only the nodes
+// they can see, so saving it would log every hidden node as removed.
+const systemMapEditor = () => { const r = document.documentElement.dataset.consoleRole; return !SCOPED_BOARD && !!r && r !== "viewer"; };
 let systemMapSaveTimer = null;
 let systemMapSaving = false;
 function scheduleSystemMapSave() {
@@ -8374,7 +8515,7 @@ async function rollbackSystemMap(revId) {
 
 async function renderSystemMapHistory() {
   const box = document.getElementById("system-map-history");
-  if (!box || box.hidden) return;
+  if (!box || box.hidden || SCOPED_BOARD) return;
   const snap = await getDocs(query(systemMapRevisionsRef, orderBy("at", "desc")));
   const rows = snap.docs.slice(0, 20).map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
   const when = (t) => (t && t.toDate ? t.toDate().toLocaleString("en-GB") : "");
@@ -8574,6 +8715,17 @@ function renderConceptIncubatorPage() {
 // A promoted concept is read-only from here on — its README/requirements
 // live on as the project's own copies, which is what a person or a Routine
 // session should actually be editing past this point.
+document.getElementById("concept-access-save").addEventListener("click", async () => {
+  if (!conceptDetailId || !isConsoleAdmin()) return;
+  const parsed = parseEmailLines(document.getElementById("concept-access-input").value);
+  if (parsed.invalid.length) { await showAlert(`Not an email address: ${parsed.invalid.slice(0, 5).join(", ")}`); return; }
+  if (parsed.emails.length > 200) { await showAlert("A concept can be shared with up to 200 people."); return; }
+  try {
+    await updateDoc(doc(db, "concepts", conceptDetailId), { accessEmails: parsed.emails, updatedAt: serverTimestamp() });
+  } catch (err) {
+    await showAlert(describeSaveError(err, []));
+  }
+});
 function renderConceptDetailPage() {
   if (!conceptDetailId) return;
   const c = concepts.find((x) => x.id === conceptDetailId);
@@ -8592,6 +8744,15 @@ function renderConceptDetailPage() {
   } else {
     promotedHint.hidden = true;
   }
+
+  // Access (project membership): concepts are private to admins; an admin
+  // grants people here. Critiques are read in the console by admins only.
+  const accessBlock = document.getElementById("concept-access-block");
+  accessBlock.hidden = !isConsoleAdmin();
+  const accessInput = document.getElementById("concept-access-input");
+  if (document.activeElement !== accessInput) accessInput.value = (Array.isArray(c.accessEmails) ? c.accessEmails : []).join("\n");
+  const critiquesBlock = document.getElementById("concept-critiques-block");
+  if (critiquesBlock) critiquesBlock.hidden = SCOPED_BOARD;
 
   const conceptTypeSel = document.getElementById("concept-type-select");
   if (document.activeElement !== conceptTypeSel) {
@@ -9691,7 +9852,11 @@ async function toggleSkillHistory(id) {
   if (skillHistoryCache.has(id)) { renderSkillHistoryPanel(id); return; }
   panel.innerHTML = '<p class="field-hint">Loading…</p>';
   try {
-    const snap = await getDocs(query(docRevisionsRef, where("skillId", "==", id)));
+    // A non-admin's query names the target so firestore.rules can prove it
+    // (revisionVisible: skill revisions are every member's).
+    const snap = await getDocs(SCOPED_BOARD
+      ? query(docRevisionsRef, where("skillId", "==", id), where("target", "==", "skill"))
+      : query(docRevisionsRef, where("skillId", "==", id)));
     const revisions = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((r) => r.target === "skill") // "skill.deleted" belongs to no live card

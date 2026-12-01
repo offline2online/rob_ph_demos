@@ -62,6 +62,8 @@ const { getAuth } = require("firebase-admin/auth");
 // The MCP Apps views behind the two "board" tools (see that file's header).
 const { inFlightItemIds } = require("./notify-routine");
 const ownerFiring = require("./owner-firing");
+// Project membership and per-user visibility (IQWYNe5Izp2woiYNZyT9).
+const membership = require("./project-membership");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
@@ -314,6 +316,9 @@ exports.syncMemberDirectory = onDocumentWritten("consoleUsers/{userEmail}", (eve
 // notifications read (kanban-notify.js pruneReadFor): no scheduled function.
 const kanbanNotify = require("./kanban-notify");
 exports.kanbanNotifyTask = onDocumentWritten("kanbanTasks/{key}", (event) => kanbanNotify.taskWritten(event));
+// Project membership (IQWYNe5Izp2woiYNZyT9): being assigned a Staff Kanban
+// ticket in a project makes that person a member of it.
+exports.projectMembershipFromKanban = onDocumentWritten("kanbanTasks/{key}", (event) => membership.kanbanMembershipWrite(db, FieldValue, event, logger));
 // A comment's creation notifies as ever; an edit notifies only the people it newly @mentions.
 exports.kanbanNotifyComment = onDocumentWritten("kanbanTasks/{key}/comments/{commentId}", (event) => {
   const before = event.data && event.data.before && event.data.before.exists;
@@ -2496,15 +2501,20 @@ const TOOLS = [
       properties: { includeArchived: { type: "boolean", description: "Include archived projects (default false)." } },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const projects = await loadProjectsById();
+      // A non-admin sees only the projects they are a member of, and counts
+      // of only their own tickets.
+      const seeAll = membership.seesAll(session);
+      if (!seeAll) for (const [id, p] of [...projects]) if (!membership.isProjectMember(p, session && session.email)) projects.delete(id);
       const programs = new Map();
       (await db().collection("programs").get()).forEach((d) => programs.set(d.id, (d.data() || {}).name || ""));
       const counts = new Map();
       // Two fields, not whole tickets: a full read here was ~100 MB (2 Nov 2026).
-      const itemsSnap = await db().collection("backlogItems").select("projectId", "status").limit(MAX_READ_DOCS).get();
+      const itemsSnap = await db().collection("backlogItems").select("projectId", "status", "boardOwnerEmail", "ownerEmail").limit(MAX_READ_DOCS).get();
       itemsSnap.forEach((doc) => {
         const d = doc.data() || {};
+        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
         const byStatus = counts.get(d.projectId) || {};
         byStatus[d.status || "backlog"] = (byStatus[d.status || "backlog"] || 0) + 1;
         counts.set(d.projectId, byStatus);
@@ -2572,7 +2582,7 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
       if (a.cursor !== undefined && typeof a.cursor !== "string") return toolError(CURSOR_INVALID);
       if (a.includeArchived !== undefined && typeof a.includeArchived !== "boolean") return toolError("includeArchived must be true or false.");
@@ -2599,9 +2609,12 @@ const TOOLS = [
       let archivedHidden = 0;
       const rows = [];
       const readById = new Map();
+      // A non-admin's list is their own tickets only (project membership).
+      const seeAll = membership.seesAll(session);
       snap.forEach((doc) => {
         read += 1;
         const d = doc.data() || {};
+        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
         readById.set(doc.id, d);
         const status = d.status || "backlog";
         if (a.status && status !== a.status) return;
@@ -2661,7 +2674,7 @@ const TOOLS = [
       properties: { projectId: { type: "string", description: "Restrict to one project (from list_projects)." } },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
       if (a.projectId !== undefined && typeof a.projectId !== "string") return toolError("projectId must be a string.");
       const now = Date.now();
@@ -2671,13 +2684,15 @@ const TOOLS = [
       const snap = await q.limit(MAX_READ_DOCS).get();
       const items = [];
       let read = 0;
+      const seeAll = membership.seesAll(session);
       snap.forEach((doc) => {
         read += 1;
         const d = doc.data() || {};
         if ((d.status || "backlog") === "archived") return;
+        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
         items.push({ id: doc.id, ...d });
       });
-      const projectList = [...projects.values()].filter((p) => !a.projectId || p.id === a.projectId);
+      const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
       const itemsById = Object.fromEntries(items.map((i) => [i.id, i]));
       const hours = (ms) => Math.round((ms / 3600000) * 10) / 10;
       const trains = projectList.map((p) => {
@@ -2786,6 +2801,9 @@ const TOOLS = [
         ...(blocked ? { blocked } : {}),
         // Agent ticket owner (functions/owner-firing.js): only ever the caller.
         ...(args.ownedByMe === true ? { ownerEmail: session.email } : {}),
+        // Whose board it is on (project membership, IQWYNe5Izp2woiYNZyT9):
+        // the caller's. Visibility only; firing still follows ownerEmail.
+        boardOwnerEmail: session.email,
         status: "backlog",
         // Provenance the board can show and an admin can audit: filed by a
         // person's agent, on their behalf, not by the board automation.
@@ -3086,7 +3104,7 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
       const projects = await loadProjectsById();
       if (a.projectId && !projects.has(String(a.projectId))) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
@@ -3097,6 +3115,7 @@ const TOOLS = [
       snap.forEach((doc) => {
         const d = doc.data() || {};
         if ((d.status || "backlog") !== "ready-for-testing") return;
+        if (!membership.canSeeTicket(d, session)) return;
         rows.push({ doc, d });
       });
       // Testing rounds: a ticket in its 3rd round or later is in a testing
@@ -3156,7 +3175,7 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
       const projects = await loadProjectsById();
       if (a.projectId && !projects.has(String(a.projectId))) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
@@ -3172,6 +3191,7 @@ const TOOLS = [
         snap.forEach((doc) => {
           const d = doc.data() || {};
           if ((d.status || "backlog") !== "ready-to-publish") return;
+          if (!membership.canSeeTicket(d, session)) return;
           rows.push({ doc, d });
         });
       }
@@ -4261,7 +4281,7 @@ const TOOLS = [
   },
   {
     name: "list_doc_revisions",
-    description: "Every previous version of a project's or concept's documentation that a write has replaced — newest first, metadata only. Use this to find what a change overwrote, then get_doc_revision to read it back.",
+    description: "Every previous version of a project's or concept's documentation that a write has replaced — newest first, metadata only. Use this to find what a change overwrote, then get_doc_revision to read it back. Lists only revisions of documents you can see (project membership, concept access).",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -4275,8 +4295,12 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
+      // Project membership (IQWYNe5Izp2woiYNZyT9): a revision follows the
+      // document it replaced, so a non-admin sees only those of projects
+      // they belong to and concepts they were granted (revisionVisible).
+      const scope = await membership.scopeFor(db, session);
       let q = db().collection("docRevisions");
       if (a.docId) q = q.where("docId", "==", String(a.docId));
       else if (a.interfaceId) q = q.where("interfaceId", "==", String(a.interfaceId));
@@ -4286,10 +4310,11 @@ const TOOLS = [
       // select(): contentMd (up to 200k chars a row) never leaves Firestore
       // for a listing — with a few hundred revisions the unmasked read was
       // enough to exhaust a 256 MiB instance. get_doc_revision fetches one.
-      const snap = await q.select("target", "name", "projectId", "docId", "interfaceId", "skillId", "chars", "replacedAt", "replacedByEmail", "replacedVia").limit(MAX_READ_DOCS).get();
+      const snap = await q.select("target", "name", "projectId", "docId", "interfaceId", "skillId", "conceptId", "chars", "replacedAt", "replacedByEmail", "replacedVia").limit(MAX_READ_DOCS).get();
       const rows = [];
       snap.forEach((d) => {
         const v = d.data() || {};
+        if (!membership.revisionVisible(v, scope)) return;
         rows.push({
           revisionId: d.id, target: v.target || null, name: v.name || null,
           projectId: v.projectId || null, docId: v.docId || null, interfaceId: v.interfaceId || null,
@@ -4311,10 +4336,17 @@ const TOOLS = [
       properties: { revisionId: { type: "string" } },
       required: ["revisionId"], additionalProperties: false,
     },
-    async run(args) {
-      const snap = await db().collection("docRevisions").doc(String(args.revisionId)).get();
+    async run(args, session) {
+      const id = String(args.revisionId);
+      if (!id || id.includes("/")) return toolError(`No revision with id ${args.revisionId}.`);
+      const snap = await db().collection("docRevisions").doc(id).get();
       if (!snap.exists) return toolError(`No revision with id ${args.revisionId}.`);
       const v = snap.data() || {};
+      // A revision of a document the caller cannot see is answered as one
+      // that does not exist (project membership, concept access).
+      if (!membership.seesAll(session) && !membership.revisionVisible(v, await membership.scopeFor(db, session))) {
+        return toolError(`No revision with id ${args.revisionId}.`);
+      }
       return textResult({
         revisionId: snap.id, target: v.target || null, name: v.name || null,
         projectId: v.projectId || null, docId: v.docId || null, interfaceId: v.interfaceId || null,
@@ -4383,6 +4415,8 @@ const TOOLS = [
         promotedProjectId: null,
         promotedAt: null,
         createdByEmail: session.email,
+        // Concepts are private to admins; a non-admin who files one is granted it.
+        ...(membership.seesAll(session) ? {} : { accessEmails: [session.email] }),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -4402,12 +4436,14 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, session) {
       const a = args || {};
       const snap = await db().collection("concepts").get();
       const out = [];
       snap.forEach((d) => {
         const v = d.data() || {};
+        // Private to admins unless an admin granted the caller (accessEmails).
+        if (!membership.canSeeConceptAs(v, session)) return;
         const status = v.status || "active";
         if (a.status && status !== a.status) return;
         if (a.type && v.type !== a.type) return;
@@ -4512,6 +4548,7 @@ const TOOLS = [
         status: "active", promotedProjectId: null, promotedAt: null,
         demotedFromProjectId: projectId,
         createdByEmail: session.email,
+        ...(membership.seesAll(session) ? {} : { accessEmails: [session.email] }),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -5800,12 +5837,26 @@ TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // PH Agent Context (functions/context): search_console / get_topic_context
 // over one index of everything above, the Support Inbox and run history as
 // read tools. Read-only; each caller gets the sources their role may read.
-const context = contextLib.create({ db, FieldValue, FieldPath, logger, origin: PUBLIC_ORIGIN, atLeast, getTool: (name) => TOOLS_BY_NAME.get(name) });
+const context = contextLib.create({ db, FieldValue, FieldPath, logger, origin: PUBLIC_ORIGIN, atLeast, getTool: (name) => TOOLS_BY_NAME.get(name), scopeFor: (session) => membership.scopeFor(db, session) });
 TOOLS.push(...contextTools({ ctx: context, db, textResult, toolError }));
 // Code Mode (functions/code-mode): run_script / describe_script_tools /
 // get_insight / list_insights. A script calls the read tools above through
 // getTool, each with the caller's own session; nothing above is changed.
 TOOLS.push(...codeMode.codeModeTools({ textResult, toolError, db, FieldValue, logger, atLeast, getTool: (name) => TOOLS_BY_NAME.get(name) }));
+// Project membership (IQWYNe5Izp2woiYNZyT9): every tool runs behind one
+// guard, whichever way it is called (tools/call, Aidan, Code Mode, the
+// context index's own tool checks): a ticket, project or concept named by id
+// that a non-admin caller may not see is answered as if it did not exist.
+for (const t of TOOLS) {
+  if (t.__membershipGuarded) continue;
+  const inner = t.run;
+  t.run = async function guardedRun(args, session) {
+    const refusal = await membership.guardArgs(db, session, args);
+    if (refusal) return toolError(refusal);
+    return inner.call(this, args, session);
+  };
+  Object.defineProperty(t, "__membershipGuarded", { value: true });
+}
 const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -6325,7 +6376,9 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
 // from an email whatever the list says. Arguments are cut to the tool's own
 // schema; the result is the tool's own text. The session is a read-only
 // stand-in (none of the read tools act on who is asking).
-const AIDAN_READ_SESSION = Object.freeze({ email: "aidan", role: "viewer", scopes: Object.freeze(["board.read"]), via: "aidan-email" });
+// seesAll: the support mailbox's stand-in has always read the whole board
+// (its senders are admins); project membership does not narrow it.
+const AIDAN_READ_SESSION = Object.freeze({ email: "aidan", role: "viewer", scopes: Object.freeze(["board.read"]), via: "aidan-email", seesAll: true });
 // `session` (yvnAPPAW9ROLrNwJceyn, the console's chat panel): read as the
 // signed-in member who asked (aidan-chat-core.js → chatSession: their email
 // and role, board.read only, via "aidan-chat"). A tool that names a role is

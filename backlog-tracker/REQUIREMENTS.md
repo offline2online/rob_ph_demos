@@ -3351,8 +3351,10 @@ node or line — and `prevPinned`). **History** lists them; **Roll back
 positions** restores `prevPinned` (nodes and lines follow the board's data, so
 only positions roll back). **Re-arrange** is the only action that lays the whole
 map out afresh. Agents change the data (the constants above or the board), never
-the drawing code. Rules: `systemMap/layout` and `systemMapRevisions` (editors
-write; revisions are never edited). Test: `test/system-map.test.mjs`
+the drawing code. Rules: `systemMap/layout` and `systemMapRevisions` are read and
+written by admins only (revisions are never edited); a non-admin's map is drawn
+from what they can see and never saved (see "Project membership and per-user
+visibility"). Test: `test/system-map.test.mjs`
 ("incremental, pinned").
 
 
@@ -5025,6 +5027,109 @@ never the shared project token, and never on someone else's click.
   `notifyAutomationAt` are not a browser's); the console-click scenario
   "agent tickets: owner-only Ready for Dev, set up My Claude Routine".
 
+## Project membership and per-user visibility
+
+(1 Dec 2026, ticket IQWYNe5Izp2woiYNZyT9.) Staff no longer see the account
+owner's agent board. Each console user sees only the agent-board projects
+they are a member of; admins (the `owner` claim or the `admin` console role)
+and the board automation user see everything.
+
+**Data.**
+- `projects/{id}.memberEmails` — lowercased addresses of the people who see
+  the project (owner included), at most 200. `projects/{id}.projectOwnerEmail`
+  names the owner; it is a label only (no extra rights) and is always in
+  `memberEmails`. Only an admin changes either (`humanProjectUpdateOk`).
+- `backlogItems/{id}.boardOwnerEmail` — whose board the ticket is on. Every
+  new ticket gets its filer's address (the New Item form, a follow-up, MCP
+  `create_backlog_item`, Kanban "Send to Agent"). It decides visibility only;
+  Routine firing still follows `ownerEmail` ("Agent tickets fire under their
+  owner's own Claude account"). A ticket is also its `ownerEmail`'s.
+  Tickets with neither — everything filed before this — are the admins'
+  alone, so existing staff boards start empty and no backfill is needed.
+- `concepts/{id}.accessEmails` — the people an admin granted the concept.
+  Concepts are private to admins by default; a non-admin who files or
+  demotes into a concept is granted it.
+
+**Who sees what (non-admin).**
+- Projects: `memberEmails` holds their address. Requirements, README and
+  artifact versions of a project follow it (`projects/{id}/docs`,
+  `artifactVersions`); the collection-group read is admins' only.
+- Tickets: their own (`boardOwnerEmail` or `ownerEmail`), never anyone
+  else's, even in a project they are a member of. They file only into a
+  project they are a member of, as their own ticket, and edit or delete only
+  their own; they cannot change a ticket's `boardOwnerEmail` or `projectId`.
+- Concepts: those whose `accessEmails` holds their address. Critiques are
+  read and written in the console by admins only; a granted person reads them
+  over MCP (`list_concept_critiques` checks the concept).
+- Doc revisions (`docRevisions`, the history behind `list_doc_revisions` /
+  `get_doc_revision` and the Docs page) follow the document they replaced:
+  a project's Requirements/README revisions (`project.requirementsMd`,
+  `project.readmeMd`) and a project document's (`projectDoc`,
+  `projectDoc.deleted`, when it names its project) only for that project's
+  members; a concept's (`concept.readmeMd`, `concept.requirementsMd`) only
+  for people granted the concept; interface and skill revisions for every
+  member, as those collections are. Any other or unknown `target` is the
+  admins'. A non-admin may append a board revision only of a concept they
+  were granted.
+- The Concept Incubator system map: its saved layout (`systemMap/layout`,
+  whose snapshot names every node) and its revision log
+  (`systemMapRevisions`, whose changes name them too) are read and written
+  only by admins (and the automation user). A non-admin's Concepts page
+  draws the Platform and Internal operations maps from the projects and
+  concepts they can see, laid out afresh (no saved positions), and never
+  saves: Re-arrange and History are hidden for them, so a member's partial
+  view can neither overwrite the shared layout nor log the nodes they cannot
+  see as "removed".
+- Not narrowed: Staff Kanban, the help centre, leads, prospects, project
+  documents (`projectDocs`) and interfaces keep their existing role rules.
+
+**How a person becomes a member.** An admin edits the list on the project's
+Project Settings page (Docs → Overview → **Members**: Owner, and Contributors
+one address per line). Creating a project makes the creator its owner and
+only member. Being assigned a Staff Kanban ticket whose Project is set adds
+the assignee(s) automatically (`projectMembershipFromKanban`, a Firestore
+trigger on `kanbanTasks`; `functions/project-membership.js`): only newly
+assigned people, lowercased, with `update()` so an unknown project id creates
+nothing. Unassigning removes nobody; membership is an admin's to take away.
+An admin grants concept access on the concept's page (**Access**).
+
+**Enforced server-side, twice.**
+- `firestore.rules` (`seesAll`, `inList`, `ownsTicket`,
+  `isProjectMemberOf`). Rules are not filters, so a non-admin's console
+  queries carry the same constraint: projects `where memberEmails
+  array-contains me`, tickets two listeners `where boardOwnerEmail == me` and
+  `where ownerEmail == me` (archived included, so the archive is never read
+  for them), concepts `where accessEmails array-contains me`; the
+  whole-collection REST primes are skipped (`SCOPED_BOARD` in
+  `public/js/app.js`). Doc revisions are checked by `target`
+  (`revisionVisible`), so a non-admin's revision queries name the targets:
+  the Docs page `where projectId == p and target in [project.requirementsMd,
+  project.readmeMd, projectDoc, projectDoc.deleted]`, a skill's history
+  `where skillId == s and target == skill`. `searchIndex` and `topicContext`
+  are admins' only in the browser (no tab reads them).
+- MCP (`functions/project-membership.js`): every tool runs behind one guard
+  (wrapped where `TOOLS` is assembled in `mcp-server.js`, so tools/call,
+  Aidan, Code Mode and the context index's checks all pass through it): a
+  `projectId`, `itemId`/`itemIds` or `conceptId` the caller may not see is
+  answered "No project / ticket / concept with id …", exactly as if it did
+  not exist. `list_projects`, `list_backlog_items`, `get_pipeline_health`,
+  the Ready for Testing / Approved for Deployment boards and `list_concepts`
+  filter their lists; `search_console` and `get_topic_context` filter every
+  hit (tickets, projects, project documents, concepts, critiques) by the
+  caller's scope, and the scope (their project, ticket and concept ids) is
+  part of every cache key, so a grant or a new membership is a new key.
+  `list_doc_revisions` lists only revisions the caller may see (with or
+  without arguments), and `get_doc_revision` answers a hidden one "No
+  revision with id …" (`revisionVisible` in `project-membership.js`, the
+  same test as the rules).
+
+Tests: `test/firestore-rules.test.js` (the membership cases, documents and
+queries), `test/mcp-server.test.js` ("membership: …"), `test/context.test.js`
+("project membership: …") and `test/ui/console-click.test.mjs`
+("membership: …"). Fixtures written before this stand for "the team's board"
+(`shareFixturesWithEveryone` in `test/mcp-stubs.js`, `withTeamBoard` in
+`test/ui/harness.mjs`).
+
 ## Owner scoping and contract-change review
 
 (16 Nov 2026, ticket ZmEWDC40NYOiojehfPjk.) Builds on "Agent tickets fire
@@ -5032,7 +5137,9 @@ under their owner's own Claude account" above (the owner is
 `backlogItems.ownerEmail`) and on "Build order" (the blocks / blocked-by link
 is `dependsOnItemIds`; there is no second dependency field).
 
-**Read everything, change only your own.** Every member's agent reads the
+**Read everything, change only your own.** (Since 1 Dec 2026 a non-admin
+reads only their own tickets and their projects; see "Project membership and
+per-user visibility" above.) Every member's agent reads the
 whole project over MCP: every ticket in full (`get_backlog_item`,
 `list_backlog_items`, both now returning `ownerEmail` and `contractReview`),
 the project's docs and its interface contracts, so it can see cross-cutting
