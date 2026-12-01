@@ -643,6 +643,13 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return () => unsubs.forEach((u) => { try { u(); } catch (e) { /* already gone */ } });
   }
 
+  // The agent status roll-up (YXmH8Ps10jL63duvdscx): the server's summary of
+  // a ticket's agent tickets, readable by every member (the agent tickets
+  // themselves are their owner's). cb(summary | null when not written yet).
+  function watchAgentRollup(key, cb) {
+    return onSnapshot(doc(db, "kanbanTasks", key, "agentRollup", "status"), (snap) => cb(snap.exists() ? snap.data() : null), () => cb(null));
+  }
+
   async function saveSettings(patch) {
     const b = writeBatch(db);
     b.set(doc(db, "kanbanSettings", "main"), { ...patch, updatedAt: serverTimestamp(), updatedBy: me }, { merge: true });
@@ -656,6 +663,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

@@ -290,6 +290,10 @@ function rollupChanged(before, after) {
   if (!key) return null;
   if (!before || !after) return key;
   if (before.status !== after.status || core.agentBuilt(before) !== core.agentBuilt(after)) return key;
+  // The status roll-up (YXmH8Ps10jL63duvdscx) also shows each agent ticket's
+  // title, owner, blocked state and last failure reason.
+  const shown = (d) => JSON.stringify(core.agentRollupSummary([{ id: "x" }], () => d).tickets[0]);
+  if (shown(before) !== shown(after)) return key;
   return null;
 }
 
@@ -304,6 +308,17 @@ async function recountAgentTickets(key, opts = {}) {
   if (!linked.length) return { key, skipped: "no-agent-tickets" };
   const docs = await Promise.all(linked.map((x) => db().collection(ITEMS).doc(x.id).get()));
   const { total, done } = core.agentRollup(docs.map((d) => (d.exists ? d.data() : null)));
+  // The status roll-up every member reads live (YXmH8Ps10jL63duvdscx): agent
+  // boards are personal, so a member who doesn't own an agent ticket can't
+  // read it; this server-written summary (kanbanTasks/{key}/agentRollup/status,
+  // read-only in firestore.rules) is what the ticket's Agent tickets panel
+  // shows them. Rebuilt whole each time, written only when it changed.
+  const byId = new Map(docs.map((d, i) => [linked[i].id, d.exists ? d.data() : null]));
+  const summary = core.agentRollupSummary(linked, (id) => byId.get(id));
+  const sumRef = ref.collection("agentRollup").doc(core.AGENT_ROLLUP_DOC);
+  const prevSum = await sumRef.get();
+  const strip = (x) => JSON.stringify({ total: x.total, done: x.done, linked: x.linked, allBuilt: x.allBuilt, tickets: x.tickets });
+  if (!prevSum.exists || strip(prevSum.data() || {}) !== strip(summary)) await sumRef.set(Object.assign({}, summary, { updatedAt: FieldValue.serverTimestamp() }));
   // Every linked agent ticket must still exist: deleting the unbuilt ones
   // would otherwise "complete" the split and move the ticket automatically.
   const allBuilt = total > 0 && done === total && total === linked.length;

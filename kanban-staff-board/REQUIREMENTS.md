@@ -529,10 +529,43 @@ more agent tickets on the Agent Board (ticket VlBatzRVbPt6heAEp5mu, 15 Nov 2026)
     ticket itself) and the project, and files nothing (`alreadySent` says how many agent
     tickets it already has). `dryRun: false` files `tickets` (or the proposal as it
     stands) exactly as the button does.
+- **Agent status roll-up (ticket YXmH8Ps10jL63duvdscx, 1 Dec 2026).** Everyone who can
+  open the Kanban ticket sees the progress of its agent work there, while the agent
+  boards themselves stay personal. The modal's **Agent tickets** panel shows, for each
+  linked agent ticket, live from the Agent Board: its title (a link to its card), its
+  project, its **pipeline column** (Backlog, Ready for Testing, Approved for
+  Deployment, Merged to Main (Live), Archived, or "Removed"), its **owner** (the agent
+  board it sits on), whether it is **blocked** ("Waiting on an answer", "Waiting on
+  another ticket", "Needs Claude Opus", "Tools missing", else "Blocked", with the
+  flag's note) and its **last failure reason** (`lastFailureReason.text`, the category
+  on hover). The panel is read-only for everyone (only the assignee also has **Send to
+  my agents**) and writes nothing. The rows come from `agentRollupRows` /
+  `agentRollupSummary` in `kanban-core.js`.
+  - **Where the panel reads them.** Agent boards are personal (`firestore.rules` let
+    only an agent ticket's owner, its routed approver or an admin read it), so the
+    server keeps a read-only summary at `kanbanTasks/{key}/agentRollup/status`
+    (`{total, done, linked, allBuilt, tickets[]}`, each ticket's id, project, title,
+    status, column, owner, built, removed, blocked and last failure only). The
+    `kanbanAgentRollup` trigger (`recountAgentTickets` in `functions/kanban-agent.js`)
+    rebuilds it whenever a linked agent ticket's status, title, owner, blocked flag or
+    last failure changes, or the ticket is deleted, and writes it only when it changed.
+    Every board reader may read it; no browser may write it. The panel listens to it,
+    so it updates without a reload; a ticket whose summary has not been written yet (sent
+    before the roll-up) falls back to reading the agent tickets directly, which works
+    for their owner and admins, until its next agent ticket change.
+  - The automatic move is unchanged: when every linked agent ticket is built, the
+    Kanban ticket moves to Ready for Testing as its owner (see "Built and the roll-up").
+  - **MCP:** `kanban_get_task` returns `agentRollup` `{total, done, linked, allBuilt,
+    tickets: [{id, projectId, projectName, title, status, column, built, removed, owner,
+    ownerName, blocked: {reason, label, note} | null, lastFailureReason: {category, text,
+    at} | null}]}` (at most 50), or `null` for a ticket with no agent tickets; any member
+    who can read the ticket gets it, viewers included.
 AC: as the owner, Send to Agent, edit the proposed split into 3, confirm; the three
 are in the project's Backlog with the owner, each linking back, and this ticket lists
 them with "0 of 3 done"; a non-owner has no Send to Agent; build all 3 and this ticket
-moves to Ready for Testing by itself. TC-71, `kanban-mcp.test.js` ("send to agent: …")
+moves to Ready for Testing by itself. Another member opens the ticket and sees each
+agent ticket's column, owner, blocked state and last failure reason, read-only, updating
+live. TC-71, TC-72, `kanban-mcp.test.js` ("send to agent: …", "agent status roll-up: …")
 and `kanban-core.test.mjs`.
 
 **KB-TASK-6 Ticket search picker.** Wherever a ticket is chosen (linked

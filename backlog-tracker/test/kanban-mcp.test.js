@@ -1893,10 +1893,36 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
       assert.deepStrictEqual(cardDrift(), []);
       assert.ok(activity(key).some((a) => /^sent to agent: 3 agent tickets on Agent Proj/.test(a)));
     });
+    await test("agent status roll-up: kanban_get_task lists each agent ticket's column, owner, blocked state and last failure, for any member, read-only", async () => {
+      const items = env.store.col("backlogItems");
+      const keep = ids.map((id) => Object.assign({}, items.get(id)));
+      items.set(ids[0], Object.assign({}, keep[0], { status: "ready-for-testing", deployCommit: "d0" }));
+      items.set(ids[1], Object.assign({}, keep[1], { blocked: { reason: "waiting-on-input", note: "Needs the brand logo" }, lastFailureReason: { category: "functional", text: "The widget shows NaN", action: "failTesting", at: new Date("2026-12-01T10:00:00Z") } }));
+      const g = await tool(kit, "kanban_get_task", { key });
+      assert.ok(!g.isError, g.text);
+      const r = g.json.agentRollup;
+      assert.ok(r, "a viewer sees the roll-up");
+      assert.deepStrictEqual([r.total, r.done, r.linked, r.allBuilt], [3, 1, 3, false]);
+      assert.deepStrictEqual(r.tickets.map((x) => x.id), ids);
+      assert.deepStrictEqual([r.tickets[0].column, r.tickets[0].built, r.tickets[0].owner, r.tickets[0].projectName], ["Ready for Testing", true, SAM, "Agent Proj"]);
+      assert.deepStrictEqual(r.tickets[1].blocked, { reason: "waiting-on-input", label: "Waiting on an answer", note: "Needs the brand logo" });
+      assert.deepStrictEqual(r.tickets[1].lastFailureReason, { category: "functional", text: "The widget shows NaN", at: "2026-12-01T10:00:00.000Z" });
+      assert.strictEqual(r.tickets[2].blocked, null); assert.strictEqual(r.tickets[2].lastFailureReason, null); assert.strictEqual(r.tickets[2].column, "Backlog");
+      // Reading it changes nothing.
+      assert.deepStrictEqual(items.get(ids[1]).blocked, { reason: "waiting-on-input", note: "Needs the brand logo" });
+      // A ticket with no agent tickets has none.
+      const plain = (await tool(sam, "kanban_create_task", { title: "No agents here" })).json.key;
+      assert.strictEqual((await tool(kit, "kanban_get_task", { key: plain })).json.agentRollup, null);
+      ids.forEach((id, i) => items.set(id, keep[i]));
+    });
     const written = (id, before, after) => kanbanAgent.agentTicketWritten({ data: { before: { exists: !!before, data: () => before }, after: { exists: !!after, data: () => after } }, params: { itemId: id } });
     await test("send to agent: built agent tickets are counted, and all built moves the Kanban ticket to Ready for Testing", async () => {
       assert.strictEqual(kanbanAgent.rollupChanged({ status: "backlog" }, { status: "ready-for-testing" }), null);
-      assert.strictEqual(kanbanAgent.rollupChanged({ kanbanKey: key, status: "backlog", title: "a" }, { kanbanKey: key, status: "backlog", title: "b" }), null);
+      assert.strictEqual(kanbanAgent.rollupChanged({ kanbanKey: key, status: "backlog", title: "a" }, { kanbanKey: key, status: "backlog", title: "a", desc: "edited" }), null, "a change the roll-up doesn't show");
+      // The status roll-up (YXmH8Ps10jL63duvdscx) shows the title, owner, blocked state and last failure, so those count.
+      assert.strictEqual(kanbanAgent.rollupChanged({ kanbanKey: key, status: "backlog", title: "a" }, { kanbanKey: key, status: "backlog", title: "b" }), key);
+      assert.strictEqual(kanbanAgent.rollupChanged({ kanbanKey: key, status: "backlog" }, { kanbanKey: key, status: "backlog", blocked: { reason: "waiting-on-input", note: "?" } }), key);
+      assert.strictEqual(kanbanAgent.rollupChanged({ kanbanKey: key, status: "backlog" }, { kanbanKey: key, status: "backlog", lastFailureReason: { category: "functional", text: "NaN" } }), key);
       const items = env.store.col("backlogItems");
       // The pipeline stamps what it moves (deployCommit / mergeCommit); a status alone is not "built".
       const STAMP = { "ready-for-testing": { deployCommit: "d" }, "ready-to-publish": { deployCommit: "d" }, "published-live": { mergeCommit: "m" } };
@@ -1910,6 +1936,17 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
       assert.strictEqual(r.done, 1); assert.strictEqual(r.moved, false);
       assert.strictEqual(task(key).agentDone, 1); assert.strictEqual(env.store.col("kanbanCards").get(key).agentDone, 1);
       assert.strictEqual(task(key).status, "backlog");
+      // The server-written status roll-up every member reads (agent boards are personal).
+      const rollupDoc = () => env.store.col(`kanbanTasks/${key}/agentRollup`).get("status");
+      assert.deepStrictEqual([rollupDoc().total, rollupDoc().done, rollupDoc().allBuilt], [3, 1, false]);
+      assert.deepStrictEqual(rollupDoc().tickets.map((x) => [x.id, x.column, x.built]), [[ids[0], "Ready for Testing", true], [ids[1], "Backlog", false], [ids[2], "Backlog", false]]);
+      assert.strictEqual(rollupDoc().tickets[0].owner, items.get(ids[0]).boardOwnerEmail || items.get(ids[0]).ownerEmail || null);
+      // Flagged and failed on the Agent Board: the roll-up says so, with nothing else changing.
+      { const before = Object.assign({}, items.get(ids[1])); items.set(ids[1], Object.assign({}, before, { blocked: { reason: "waiting-on-input", note: "Needs   the logo" }, lastFailureReason: { category: "functional", text: "Shows NaN", at: new Date("2026-12-01T10:00:00Z") } })); await written(ids[1], before, items.get(ids[1])); }
+      assert.deepStrictEqual(rollupDoc().tickets[1].blocked, { reason: "waiting-on-input", label: "Waiting on an answer", note: "Needs the logo" });
+      assert.deepStrictEqual(rollupDoc().tickets[1].lastFailure, { category: "functional", text: "Shows NaN", at: "2026-12-01T10:00:00.000Z" });
+      { const before = Object.assign({}, items.get(ids[1])); const after = Object.assign({}, before); delete after.blocked; delete after.lastFailureReason; items.set(ids[1], after); await written(ids[1], before, after); }
+      assert.strictEqual(rollupDoc().tickets[1].blocked, null, "the flag clears in the roll-up");
       r = await move(ids[1], "published-live");
       assert.strictEqual(r.done, 2);
       kanban.clearCaches();
@@ -1926,6 +1963,7 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
       const gone = Object.assign({}, items.get(ids[2])); items.delete(ids[2]);
       await written(ids[2], gone, null);
       assert.strictEqual(task(key).agentTotal, 2); assert.strictEqual(task(key).agentDone, 2);
+      assert.deepStrictEqual([rollupDoc().total, rollupDoc().linked, rollupDoc().allBuilt, rollupDoc().tickets[2].removed], [2, 3, false, true]);
     });
     // Send to my agents (4SbS1vrXg5hYJRdVUNCt): the assignee's own agent board, the epic, the parent's text, attachments and model guidance; and the MCP tool.
     await test("send to my agents: MCP dry run by default, then files the assignee's own agent tickets linked to the epic, with the parent's description, attachments and model", async () => {
