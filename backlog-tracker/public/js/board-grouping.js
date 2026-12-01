@@ -48,11 +48,15 @@ export function groupByStorageKey(email) {
 
 // storage: a Storage-like object (localStorage) or null. Never throws: a
 // private window or blocked storage falls back to the role's default.
-export function readGroupBy(storage, email, role) {
+// preferred: the Group by the person's agent console set-up chose
+// (consoleUsers.agentConsole.groupBy, written by MCP setup_my_agent_console,
+// Iy12WbNxNIyVT1wsXfrg). A choice made in this browser still wins over it.
+export function readGroupBy(storage, email, role, preferred = null) {
   try {
     const v = storage ? storage.getItem(groupByStorageKey(email)) : null;
     if (isGroupBy(v)) return v;
   } catch (_) { /* storage unavailable */ }
+  if (isGroupBy(preferred)) return preferred;
   return defaultGroupBy(role);
 }
 export function writeGroupBy(storage, email, value) {

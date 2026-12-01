@@ -20,6 +20,7 @@ const env = install();
 // membership cases near the end seed explicit lists and check the narrowing.
 shareFixturesWithEveryone(env, "sam@ph.example");
 const mcp = require("../functions/mcp-server.js");
+const agentConsoleMod = require("../functions/agent-console.js");
 const handler = env.captured.requestHandler;
 assert.ok(handler, "mcp-server should register an onRequest handler");
 
@@ -419,6 +420,10 @@ async function rpc(token, method, params, id = 1) {
   // ── guided Routine setup on connect (BXkUvoayo98j744RUCy8) ─────────────
   await test("initialize walks an unbound member through Routine setup, and stops once they are bound", async () => {
     env.store.col("routineBindings").delete(TEAMMATE);
+    // A member whose agent console set-up is done (Iy12WbNxNIyVT1wsXfrg), so
+    // only the Routine walkthrough is in play here.
+    const rowBefore = env.store.col("consoleUsers").get(TEAMMATE);
+    env.store.col("consoleUsers").set(TEAMMATE, Object.assign({}, rowBefore, { agentConsole: { setUpAt: new Date(), completedAt: new Date() } }));
     const init = async () => (await rpc(tokens.access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {} })).body.result.instructions;
     const unbound = await init();
     assert.ok(unbound.startsWith(mcp.__test.ROUTINE_SETUP_INSTRUCTIONS), "the setup walkthrough comes first, before other work");
@@ -449,11 +454,12 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(bound, mcp.__test.SERVER_INSTRUCTIONS, "a bound member's reconnect shows no setup prompt");
     assert.ok(!bound.includes("sk-ant-setup-walkthrough"));
     env.store.col("routineBindings").delete(TEAMMATE);
+    env.store.col("consoleUsers").set(TEAMMATE, rowBefore);
   });
 
   await test("a legacy consoleUsers binding also counts as bound at initialize", async () => {
     const row = env.store.col("consoleUsers").get(TEAMMATE);
-    env.store.col("consoleUsers").set(TEAMMATE, Object.assign({}, row, { routineFireUrl: "https://api.anthropic.com/v1/claude_code/routines/trig_old/fire", routineFireToken: "sk-ant-legacy-token" }));
+    env.store.col("consoleUsers").set(TEAMMATE, Object.assign({}, row, { routineFireUrl: "https://api.anthropic.com/v1/claude_code/routines/trig_old/fire", routineFireToken: "sk-ant-legacy-token", agentConsole: { setUpAt: new Date(), completedAt: new Date() } }));
     try {
       const res = await rpc(tokens.access_token, "initialize", { protocolVersion: "2025-06-18", capabilities: {} });
       assert.strictEqual(res.body.result.instructions, mcp.__test.SERVER_INSTRUCTIONS);
@@ -856,6 +862,9 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(base.length <= 3700, `instructions are ${base.length} characters`);
     const withSetup = base.length + 1 + mcp.__test.ROUTINE_SETUP_INSTRUCTIONS.length;
     assert.ok(withSetup <= 3700, `instructions with the Routine setup block are ${withSetup} characters`);
+    // …and with the agent console set-up block (Iy12WbNxNIyVT1wsXfrg), the longest of its stages.
+    const consoleBlock = Math.max(...["setup", "live-check"].map((st) => agentConsoleMod.instructionsFor(st).length));
+    assert.ok(base.length + 1 + consoleBlock <= 3700, `instructions with the agent console block are ${base.length + 1 + consoleBlock} characters`);
     assert.match(text, /get_ready_for_testing_board/);
     assert.match(text, /startHereDocId/);
     assert.match(text, /project_handover/);

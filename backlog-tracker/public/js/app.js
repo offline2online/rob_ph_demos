@@ -3189,11 +3189,21 @@ function programGroupHTML(group) {
 // Ready for Dev for the tickets ticked in it, and its own + New backlog item.
 let boardGroupBy = null;
 let boardGroupByEmail = "";
+// The Group by the person's agent console set-up chose (consoleUsers
+// .agentConsole.groupBy, MCP setup_my_agent_console): used when they have
+// not chosen one in this browser. Fed by the own-row listener below.
+let agentConsoleGroupBy = null;
+function setAgentConsoleGroupBy(value) {
+  const v = isGroupBy(value) ? value : null;
+  if (v === agentConsoleGroupBy) return;
+  agentConsoleGroupBy = v;
+  if (boardGroupBy) { boardGroupBy = null; render(); }
+}
 function boardStorage() { try { return window.localStorage; } catch (_) { return null; } }
 function currentGroupBy() {
   const email = myEmail();
   if (!boardGroupBy || boardGroupByEmail !== email) {
-    boardGroupBy = readGroupBy(boardStorage(), email, currentConsoleRole());
+    boardGroupBy = readGroupBy(boardStorage(), email, currentConsoleRole(), agentConsoleGroupBy);
     boardGroupByEmail = email;
   }
   return boardGroupBy;
@@ -12122,6 +12132,7 @@ onAuthStateChanged(auth, (user) => {
   onSnapshot(doc(db, "consoleUsers", me), (snap) => {
     accessSelfRoleId = snap.exists() ? (snap.data().roleId || "") : "";
     accessRowLoaded = true;
+    setAgentConsoleGroupBy(snap.exists() ? ((snap.data().agentConsole || {}).groupBy || null) : null);
     recomputeAccess();
   }, (err) => { console.warn("backlog-tracker: couldn't read own role", err); });
   onSnapshot(collection(db, "roles"), (snap) => {
