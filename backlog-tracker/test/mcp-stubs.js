@@ -274,4 +274,39 @@ function makeRes() {
   return res;
 }
 
-module.exports = { install, makeReq, makeRes };
+
+// Project membership (IQWYNe5Izp2woiYNZyT9). Fixtures written when every
+// member saw the whole board stand for "the team's board": a project or
+// concept seeded without a membership list is one every signed-in test
+// identity belongs to (re-attached by id after each write, since the stub
+// copies a document on every write), and a ticket seeded with no owner is
+// `ticketOwner`'s own. A suite's membership cases seed explicit lists.
+function shareFixturesWithEveryone(env, ticketOwner) {
+  const everyoneNow = () => [...env.authState.users.keys()].map((e) => String(e).toLowerCase());
+  const marked = new Set();
+  const everyone = (key, field) => (d, id) => {
+    if (!(field in d)) marked.add(key + id);
+    // A list a test writes on purpose (not the "everyone" one copied back) wins.
+    else if (JSON.stringify(d[field]) !== JSON.stringify(everyoneNow())) marked.delete(key + id);
+    if (marked.has(key + id)) Object.defineProperty(d, field, { get: everyoneNow, enumerable: true, configurable: true });
+  };
+  const fills = {
+    projects: everyone("projects/", "memberEmails"),
+    concepts: everyone("concepts/", "accessEmails"),
+    backlogItems: (d) => { if (ticketOwner && !("boardOwnerEmail" in d) && !("ownerEmail" in d)) d.boardOwnerEmail = ticketOwner; },
+  };
+  const origCol = env.store.col.bind(env.store);
+  const wrapped = new Map();
+  env.store.col = (name) => {
+    const m = origCol(name);
+    const fill = fills[name];
+    if (!fill || wrapped.get(name) === m) return m;
+    const set = m.set.bind(m);
+    m.set = (id, d) => { if (d && typeof d === "object") fill(d, id); return set(id, d); };
+    for (const [id, d] of m.entries()) if (d && typeof d === "object") fill(d, id);
+    wrapped.set(name, m);
+    return m;
+  };
+}
+
+module.exports = { install, makeReq, makeRes, shareFixturesWithEveryone };

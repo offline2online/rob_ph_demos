@@ -557,7 +557,20 @@ refused for it, and an owner with no binding gets nothing fired. See
 `REQUIREMENTS.md` → "Agent tickets fire under their owner's own Claude
 account".
 
-**Owner scoping**: your agent reads every ticket in full, whoever owns it
+**Project membership (1 Dec 2026)**: unless you are an admin, your agent
+sees only the projects you are a member of, only your own tickets
+(`boardOwnerEmail` — every ticket you file is yours — or an agent ticket you
+own) and only the concepts an admin granted you. `list_projects`,
+`list_backlog_items`, `get_pipeline_health`, the two board views,
+`list_concepts`, `search_console` and `get_topic_context` leave the rest out;
+any tool given the id of a project, ticket or concept you can't see answers
+"No … with id …". `create_backlog_item` files only into your projects.
+Admins see everything. Membership is edited by an admin on the project's
+Project Settings page; being assigned a Staff Kanban ticket in a project adds
+you to it. See `REQUIREMENTS.md` → "Project membership and per-user
+visibility".
+
+**Owner scoping**: your agent reads every ticket it can see in full, whoever owns it
 (`get_backlog_item` / `list_backlog_items` return `ownerEmail` and
 `contractReview`), but `update_backlog_item`, `archive_backlog_items`,
 `delete_backlog_items` and `set_blocked` on another member's agent ticket are

@@ -9,9 +9,11 @@ const assert = require("assert");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { install, makeReq, makeRes } = require("./mcp-stubs");
+const { install, makeReq, makeRes, shareFixturesWithEveryone } = require("./mcp-stubs");
 
 const env = install();
+// Project membership: the fixtures are the team's board (mcp-stubs.js).
+shareFixturesWithEveryone(env, "kit@ph.example"); // scripts here run as the viewer
 const mcp = require("../functions/mcp-server.js");
 const kanban = require("../functions/kanban.js");
 const codeMode = require("../functions/code-mode");

@@ -67,6 +67,7 @@
   <link rel="modulepreload" href="js/docs-markdown.js">
   <link rel="modulepreload" href="js/documentation-core.js">
   <link rel="modulepreload" href="js/entity-type.js">
+  <link rel="modulepreload" href="js/membership.js">
   <link rel="modulepreload" href="js/groom-packages.js">
   <link rel="modulepreload" href="js/internal-map.js">
   <link rel="modulepreload" href="js/item-attachments.js">
@@ -939,6 +940,18 @@
         <textarea id="docs-connectors-input" rows="3" placeholder="e.g. wordpress-mcp"></textarea>
         <div class="form-row" style="justify-content:flex-end;">
           <button type="button" class="btn-primary" id="docs-connectors-save">Save required tools</button>
+        </div>
+      </div>
+
+      <div class="docs-block" data-docs-tab="general" id="docs-members-block" hidden>
+        <h3>Members <span class="info-tip" tabindex="0" role="note" aria-label="About project members" data-tip="Who sees this project on their Agent Board. Admins see every project. A member sees only their own tickets in it. Assigning someone a Staff Kanban ticket in this project adds them here."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></h3>
+        <label class="field-label" for="docs-members-owner">Owner</label>
+        <input type="email" id="docs-members-owner" maxlength="200" list="docs-members-people" placeholder="name@personalisationhub.com" autocomplete="off">
+        <label class="field-label" for="docs-members-input">Contributors</label>
+        <textarea id="docs-members-input" rows="4" placeholder="One email address per line"></textarea>
+        <datalist id="docs-members-people"></datalist>
+        <div class="form-row" style="justify-content:flex-end;">
+          <button type="button" class="btn-primary" id="docs-members-save">Save members</button>
         </div>
       </div>
 
@@ -2216,6 +2229,15 @@
         <h3>Type</h3>
         <p class="field-hint">Platform (the Personalisation Hub product) or Internal operations (how PH runs internally). Exactly one; it decides which map this concept is on, and carries over when it is promoted.</p>
         <select id="concept-type-select" aria-label="Concept type"></select>
+      </div>
+
+      <div class="docs-block" id="concept-access-block" hidden>
+        <h3>Access <span class="info-tip" tabindex="0" role="note" aria-label="About concept access" data-tip="Concepts are private to admins. People listed here can see and work on this concept in the console and through their agent."><span class="material-symbols-outlined" aria-hidden="true">info</span></span></h3>
+        <label class="field-label" for="concept-access-input">People with access</label>
+        <textarea id="concept-access-input" rows="3" placeholder="One email address per line"></textarea>
+        <div class="form-row" style="justify-content:flex-end;">
+          <button type="button" class="btn-primary" id="concept-access-save">Save access</button>
+        </div>
       </div>
 
       <div class="docs-block">

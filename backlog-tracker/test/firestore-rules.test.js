@@ -47,10 +47,16 @@ const PROJECT = {
   name: "Backlog Tracker & FAQs",
   deployBranch: "deploy/backlog-tracker-faqs",
   trainLocked: true,
+  // Project membership (IQWYNe5Izp2woiYNZyT9): the people who see it on their board.
+  memberEmails: ["sam@ph.example", "kit@ph.example", "min@ph.example", "expat@ph.example"],
+  projectOwnerEmail: "sam@ph.example",
 };
 const ITEM = {
   projectId: "p1", title: "A ticket", desc: "Something to do",
   type: "feature", status: "ready-for-testing",
+  // Whose board it is on: the editor's own ticket, so the existing cases keep
+  // testing what they always did; the membership cases below use others.
+  boardOwnerEmail: "sam@ph.example",
 };
 
 let env;
@@ -68,6 +74,15 @@ async function reset() {
     const db = ctx.firestore();
     await setDoc(doc(db, "projects/p1"), PROJECT);
     await setDoc(doc(db, "backlogItems/i1"), ITEM);
+    // Membership cases (IQWYNe5Izp2woiYNZyT9): an admin's ticket (no board
+    // owner, like every ticket filed before this), the minimal row's own
+    // ticket, a project sam is not in, and a concept nobody was granted.
+    await setDoc(doc(db, "backlogItems/iAdmin"), Object.assign({}, ITEM, { boardOwnerEmail: null, status: "backlog" }));
+    await setDoc(doc(db, "backlogItems/iMin"), Object.assign({}, ITEM, { boardOwnerEmail: "min@ph.example", status: "backlog" }));
+    await setDoc(doc(db, "backlogItems/iAgent"), Object.assign({}, ITEM, { boardOwnerEmail: null, ownerEmail: "kit@ph.example" }));
+    await setDoc(doc(db, "projects/pPrivate"), { name: "Admin only", memberEmails: [] });
+    await setDoc(doc(db, "projects/pPrivate/docs/requirements"), { contentMd: "secret spec" });
+    await setDoc(doc(db, "concepts/cPrivate"), { name: "Admins only", status: "active", type: "Platform" });
     await setDoc(doc(db, "faqArticles/a1"), {
       categoryId: "c1", title: "T", slug: "t", bodyMd: "<p>x</p>", status: "published", order: 1,
     });
@@ -123,7 +138,7 @@ async function reset() {
     await setDoc(doc(db, "aidanChatLimits/sam@ph.example"), { windowStart: 1, count: 1 });
     await setDoc(doc(db, "releases/rDraft"), { name: "October", version: "2.4.0", status: "draft", order: 1 });
     await setDoc(doc(db, "releases/rLive"), { name: "September", status: "live", order: 0 });
-    await setDoc(doc(db, "concepts/cActive"), { name: "Store staff shift handover", status: "active", readmeMd: "", requirementsMd: "", comments: [] });
+    await setDoc(doc(db, "concepts/cActive"), { name: "Store staff shift handover", status: "active", readmeMd: "", requirementsMd: "", comments: [], accessEmails: ["sam@ph.example", "kit@ph.example"] });
     await setDoc(doc(db, "projectDocs/dMirror"), { projectId: "p1", name: "DSP README", contentMd: "from the repo", sourcePath: "dsp-integration/README.md", sourceSlices: [], sourcePrefix: "> Mirror" });
     await setDoc(doc(db, "projectDocs/dPlain"), { projectId: "p1", name: "Notes", contentMd: "hand written" });
     await setDoc(doc(db, "concepts/cPromoted"), { name: "Already shipped idea", status: "promoted", promotedProjectId: "p1" });
@@ -262,7 +277,7 @@ async function main() {
   // whose row had no `disabled` field.
   await check("A member row with no optional fields can read the board", "allow", () => getDoc(doc(as(SPARSE), "projects/p1")));
   await check("A member row with no role defaults to editor and can write", "allow", () =>
-    setDoc(doc(as(SPARSE), "backlogItems/i1"), { desc: "Edited by a minimal member row" }, { merge: true }));
+    setDoc(doc(as(SPARSE), "backlogItems/iMin"), { desc: "Edited by a minimal member row" }, { merge: true }));
   await check("A member row with no role is NOT an admin", "deny", () =>
     setDoc(doc(as(SPARSE), "consoleUsers/newbie3@ph.example"), { email: "newbie3@ph.example", role: "editor" }));
   await check("A member with an unverified email cannot read the board", "deny", () => getDoc(doc(as(UNVERIFIED), "projects/p1")));
@@ -335,8 +350,12 @@ async function main() {
 
   // Concept critiques + board-made revisions of a concept's documents.
   const critique = { conceptId: "c1", role: "CFO", reviewer: "sam@ph.example", verdict: "conditional", summary: "", argumentsFor: ["a"], argumentsAgainst: [], assumptions: [], recommendations: [{ id: "r1", text: "Cap spend", status: "pending" }], status: "open" };
-  await check("An editor may add a concept critique", "allow", () => setDoc(doc(as(MEMBER), "conceptCritiques/k1"), critique));
-  await check("A viewer may read a concept critique", "allow", () => getDoc(doc(as(VIEWER), "conceptCritiques/k1")));
+  // Critiques are read and written by admins in the console (IQWYNe5Izp2woiYNZyT9);
+  // a granted person reads them over MCP, which checks the concept's access list.
+  await check("An admin may add a concept critique", "allow", () => setDoc(doc(as(TEAM_ADMIN), "conceptCritiques/k1"), critique));
+  await check("An editor may NOT add a concept critique from the browser", "deny", () => setDoc(doc(as(MEMBER), "conceptCritiques/k1"), critique));
+  await check("An admin may read a concept critique", "allow", () => getDoc(doc(as(TEAM_ADMIN), "conceptCritiques/k1")));
+  await check("A viewer may NOT read a concept critique from the browser", "deny", () => getDoc(doc(as(VIEWER), "conceptCritiques/k1")));
   await check("A viewer cannot add a concept critique", "deny", () => setDoc(doc(as(VIEWER), "conceptCritiques/k2"), critique));
   await check("A critique needs a valid verdict", "deny", () => setDoc(doc(as(MEMBER), "conceptCritiques/k3"), { ...critique, verdict: "maybe" }));
   await check("A critique's role is free text up to 80 characters", "deny", () => setDoc(doc(as(MEMBER), "conceptCritiques/k4"), { ...critique, role: "x".repeat(81) }));
@@ -429,7 +448,7 @@ async function main() {
   await check("A legacy two-project interface (no endpoints) is still valid", "allow", () =>
     setDoc(doc(as(MEMBER), "interfaces/ifLegacy"), { name: "P <-> Q", projectIds: ["p1", "p2"], contentMd: "" }));
   await check("A concept may carry demoted documents", "allow", () =>
-    setDoc(doc(as(MEMBER), "concepts/cDemoted"), { name: "Demoted", status: "active", demotedFromProjectId: "p1", documents: [{ name: "Spec", contentMd: "x" }], comments: [] }));
+    setDoc(doc(as(MEMBER), "concepts/cDemoted"), { name: "Demoted", status: "active", demotedFromProjectId: "p1", documents: [{ name: "Spec", contentMd: "x" }], comments: [], accessEmails: ["sam@ph.example"] }));
   // ── Promote › Leads ──
   const LEAD = { company: { name: "Acme Retail", website: "https://acme.example", industry: "Grocery", countries: ["UK"], storeCount: 120 }, contacts: [{ id: "c1", name: "Jo Bloggs", buyingRole: "decision-maker", email: "jo@acme.example" }], stage: "lead", source: "Manual", assignee: "", customerAccount: null };
   await check("An editor can create a lead", "allow", () => setDoc(doc(as(MEMBER), "leads/l1"), LEAD));
@@ -553,9 +572,9 @@ async function main() {
   await check("A member may read a concept", "allow", () => getDoc(doc(as(MEMBER), "concepts/cActive")));
   await check("A stranger cannot read a concept", "deny", () => getDoc(doc(as(STRANGER), "concepts/cActive")));
   await check("An editor can create a concept", "allow", () =>
-    setDoc(doc(as(MEMBER), "concepts/cNew"), { name: "A new idea", type: "Platform", status: "active", readmeMd: "", requirementsMd: "", comments: [] }));
+    setDoc(doc(as(MEMBER), "concepts/cNew"), { name: "A new idea", type: "Platform", status: "active", readmeMd: "", requirementsMd: "", comments: [], accessEmails: ["sam@ph.example"] }));
   await check("A concept can be created as Internal operations", "allow", () =>
-    setDoc(doc(as(MEMBER), "concepts/cInternal"), { name: "Staff kanban", type: "Internal operations", status: "active" }));
+    setDoc(doc(as(MEMBER), "concepts/cInternal"), { name: "Staff kanban", type: "Internal operations", status: "active", accessEmails: ["sam@ph.example"] }));
   await check("A concept CANNOT be created without a type", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cNoType"), { name: "No type", status: "active" }));
   await check("A concept CANNOT be created with an unknown type", "deny", () =>
@@ -563,7 +582,7 @@ async function main() {
   await check("A concept CANNOT be both types", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cBothTypes"), { name: "Both", type: ["Platform", "Internal operations"], status: "active" }));
   await check("An editor can change a concept's type", "allow", () =>
-    setDoc(doc(as(MEMBER), "concepts/cInternal"), { type: "Platform" }, { merge: true }));
+    setDoc(doc(as(MEMBER), "concepts/cInternal"), { type: "Platform", accessEmails: ["sam@ph.example"] }, { merge: true }));
   await check("An editor CANNOT set a concept's type to an unknown value", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cInternal"), { type: "Product" }, { merge: true }));
   await check("An existing concept with no type can still be edited, and given one", "allow", () =>
@@ -943,7 +962,9 @@ async function main() {
   // Artifact snapshots (PH-20) are written by the MCP server's admin SDK only.
   await check("A member can read an artifact version", "allow", () =>
     getDoc(doc(as(VIEWER), "projects/pFull/artifactVersions/1")));
-  await check("A member can list every project's artifact versions (collection group)", "allow", () =>
+  await check("An admin can list every project's artifact versions (collection group)", "allow", () =>
+    getDocs(collectionGroup(as(TEAM_ADMIN), "artifactVersions")));
+  await check("A non-admin cannot list every project's artifact versions (collection group)", "deny", () =>
     getDocs(collectionGroup(as(VIEWER), "artifactVersions")));
   await check("An editor cannot create an artifact version from the browser", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/pFull/artifactVersions/2"), { version: 2, projectId: "pFull" }));
@@ -1001,6 +1022,74 @@ async function main() {
     setDoc(doc(as(VIEWER), "projectDocs/dMirror"), { contentMd: "x" }, { merge: true }));
   await check("A viewer cannot write a plain document", "deny", () =>
     setDoc(doc(as(VIEWER), "projectDocs/dPlain"), { contentMd: "x" }, { merge: true }));
+
+  // ── Project membership and per-user visibility (IQWYNe5Izp2woiYNZyT9) ──
+  // Rules are not filters: a non-admin's console queries carry the same
+  // constraint, and these cases check both the documents and the queries.
+  const { query, where } = require("firebase/firestore");
+  await check("A member sees a project they belong to", "allow", () => getDoc(doc(as(MEMBER), "projects/p1")));
+  await check("A non-admin cannot read a project they are not a member of", "deny", () => getDoc(doc(as(MEMBER), "projects/pPrivate")));
+  await check("A non-admin cannot read a non-member project's Requirements", "deny", () => getDoc(doc(as(MEMBER), "projects/pPrivate/docs/requirements")));
+  await check("An admin reads every project", "allow", () => getDoc(doc(as(TEAM_ADMIN), "projects/pPrivate")));
+  await check("The automation user reads every project", "allow", () => getDoc(doc(as(BOT), "projects/pPrivate")));
+  await check("A non-admin cannot list every project", "deny", () => getDocs(collection(as(MEMBER), "projects")));
+  await check("A non-admin can list the projects they are a member of", "allow", () =>
+    getDocs(query(collection(as(MEMBER), "projects"), where("memberEmails", "array-contains", "sam@ph.example"))));
+  await check("A non-admin cannot add themselves to a project's members", "deny", () =>
+    updateDoc(doc(as(MEMBER), "projects/p1"), { memberEmails: ["sam@ph.example", "kit@ph.example", "min@ph.example", "expat@ph.example", "new@ph.example"] }));
+  await check("A non-admin cannot rename a project they are not a member of", "deny", () =>
+    updateDoc(doc(as(MEMBER), "projects/pPrivate"), { name: "Taken" }));
+  await check("An admin edits a project's member list and owner", "allow", () =>
+    updateDoc(doc(as(TEAM_ADMIN), "projects/pPrivate"), { memberEmails: ["sam@ph.example"], projectOwnerEmail: "sam@ph.example" }));
+  await check("A non-admin's new project lists them as its only member", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/pMine"), { name: "Mine", type: "Platform", memberEmails: ["sam@ph.example"], projectOwnerEmail: "sam@ph.example" }));
+  await check("A non-admin's new project cannot leave them out of its members", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/pMine"), { name: "Mine", type: "Platform" }));
+
+  await check("A non-admin reads their own ticket", "allow", () => getDoc(doc(as(MEMBER), "backlogItems/i1")));
+  await check("A non-admin cannot read an admin's (unowned) ticket", "deny", () => getDoc(doc(as(MEMBER), "backlogItems/iAdmin")));
+  await check("A non-admin cannot read another member's ticket", "deny", () => getDoc(doc(as(MEMBER), "backlogItems/iMin")));
+  await check("An agent ticket's owner (ownerEmail) reads it", "allow", () => getDoc(doc(as(VIEWER), "backlogItems/iAgent")));
+  await check("An admin reads every ticket", "allow", () => getDoc(doc(as(TEAM_ADMIN), "backlogItems/iAdmin")));
+  await check("A non-admin cannot list every ticket", "deny", () => getDocs(collection(as(MEMBER), "backlogItems")));
+  await check("A non-admin can list their own tickets", "allow", () =>
+    getDocs(query(collection(as(MEMBER), "backlogItems"), where("boardOwnerEmail", "==", "sam@ph.example"))));
+  await check("A non-admin can list their own agent tickets", "allow", () =>
+    getDocs(query(collection(as(VIEWER), "backlogItems"), where("ownerEmail", "==", "kit@ph.example"))));
+  await check("A non-admin files a ticket into their project as their own", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewMine"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "sam@ph.example" })));
+  await check("A non-admin cannot file a ticket without owning it", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewMine"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: null })));
+  await check("A non-admin cannot file a ticket as someone else's", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewMine"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "min@ph.example" })));
+  await check("A non-admin cannot file a ticket into a project they are not in", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewMine"), Object.assign({}, ITEM, { projectId: "pPrivate", status: "backlog" })));
+  await check("A non-admin cannot edit an admin's ticket", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iAdmin"), { desc: "mine now" }, { merge: true }));
+  await check("A non-admin cannot claim an admin's ticket", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iAdmin"), { boardOwnerEmail: "sam@ph.example" }, { merge: true }));
+  await check("A non-admin cannot hand their ticket to someone else", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { boardOwnerEmail: "min@ph.example" }, { merge: true }));
+  await check("A non-admin cannot delete an admin's Backlog ticket", "deny", () => deleteDoc(doc(as(MEMBER), "backlogItems/iAdmin")));
+  await check("A non-admin can delete their own Backlog ticket", "allow", () => deleteDoc(doc(as(SPARSE), "backlogItems/iMin")));
+  await check("An admin can still file an unowned ticket", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iNewAdmin"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: null })));
+
+  await check("A granted person reads a concept", "allow", () => getDoc(doc(as(VIEWER), "concepts/cActive")));
+  await check("A concept is private to admins by default", "deny", () => getDoc(doc(as(MEMBER), "concepts/cPrivate")));
+  await check("An admin reads an ungranted concept", "allow", () => getDoc(doc(as(TEAM_ADMIN), "concepts/cPrivate")));
+  await check("A non-admin cannot list every concept", "deny", () => getDocs(collection(as(MEMBER), "concepts")));
+  await check("A non-admin can list the concepts they were granted", "allow", () =>
+    getDocs(query(collection(as(MEMBER), "concepts"), where("accessEmails", "array-contains", "sam@ph.example"))));
+  await check("Only an admin grants concept access", "deny", () =>
+    updateDoc(doc(as(MEMBER), "concepts/cActive"), { accessEmails: ["sam@ph.example", "kit@ph.example", "min@ph.example"] }));
+  await check("An admin grants concept access to one person", "allow", () =>
+    updateDoc(doc(as(TEAM_ADMIN), "concepts/cPrivate"), { accessEmails: ["min@ph.example"] }));
+  await check("A non-admin cannot edit a concept they were not granted", "deny", () =>
+    updateDoc(doc(as(MEMBER), "concepts/cPrivate"), { description: "x" }));
+  await check("A non-admin's new concept must grant only themselves", "deny", () =>
+    setDoc(doc(as(MEMBER), "concepts/cNew2"), { name: "Idea", type: "Platform", status: "active" }));
+  await check("Nobody but an admin reads the search index from a browser", "deny", () => getDocs(collection(as(MEMBER), "searchIndex")));
 
   await env.cleanup();
 

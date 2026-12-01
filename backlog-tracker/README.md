@@ -2677,6 +2677,21 @@ skill does not resolve.
 
 `public/whiteboard.html` (with `js/whiteboard.js`, `js/whiteboard-core.js`, `css/whiteboard.css`) is a full-screen shared whiteboard. A **whiteboard icon in the top bar, just left of the notifications bell** (`#whiteboard-btn`; no longer a Build menu item, 8 Nov 2026) creates `whiteboards/{20-character id}` and opens `whiteboard.html?b={id}` in a new tab (the console stays put; a blocked popup falls back to the same tab) with a Share panel (Copy link, native share); anyone with the link can open and draw with no sign-in, and strokes sync live through `whiteboards/{id}/strokes`. Access is by knowing the id only (`firestore.rules` → "Whiteboard"; the rules ship with the normal deploy). The view auto-fits by default (every window frames and centres what has been drawn; bottom-right fit, zoom out and zoom in buttons, and manual pan/zoom turns auto-fit off until Reset view or the fit button). The PH Agent Console logo top left (`#wb-home`) links back to the console. The toolbar fits every screen width without scrolling, and touch taps act when the finger lifts (`js/touch-click.js`, shared with the console's sidebar) because iPad WebKit drops or delays some taps' clicks. Tablet tests: `test/ui/whiteboard-tablet.test.mjs`. Spec: `REQUIREMENTS.md` → "Live whiteboard".
 
+## Project membership — who sees what (1 Dec 2026)
+
+Admins see every project, ticket and concept. Everyone else sees only the
+projects they are a member of (`projects.memberEmails`, edited by an admin on
+Project Settings → Members; creating a project, or being assigned a Staff
+Kanban ticket in it, makes you a member), only their own tickets
+(`backlogItems.boardOwnerEmail`, stamped on every new ticket, or an agent
+ticket's `ownerEmail`) and only the concepts an admin granted them
+(`concepts.accessEmails`, the concept page's Access block). Enforced by
+`firestore.rules` and by every MCP tool (`functions/project-membership.js`);
+the console's listeners for a non-admin carry the same filters
+(`SCOPED_BOARD` in `public/js/app.js`, the Members/Access boxes' rules in
+`public/js/membership.js`). Spec: `REQUIREMENTS.md` → "Project membership and
+per-user visibility".
+
 ## Concept Incubator
 
 A home for early-stage ideas ("spitballs") that need further shape before
