@@ -279,10 +279,19 @@ async function rpc(token, method, params, id = 1) {
     // action as the board's own button.
     const CARVE_OUTS = ["approve_deploy_to_main", "send_to_build", "approve_for_deployment", "fail_testing"];
     const writeTools = mcp.__test.TOOLS.filter((t) => t.scope === "board.write");
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): the two approvals are open to
+    // an editor only for what a project routes to them (checked in run());
+    // the other two stay admin-only.
+    const ROUTED = { approve_for_deployment: "approve", approve_deploy_to_main: "deploy" };
     for (const name of CARVE_OUTS) {
       const t = writeTools.find((x) => x.name === name);
       assert.ok(t, `carve-out tool ${name} must exist and require board.write`);
-      assert.strictEqual(t.role, "admin", `${name} must be admin-only`);
+      if (ROUTED[name]) {
+        assert.strictEqual(t.role, undefined, `${name} is the routed person's or an admin's, not a role's`);
+        assert.strictEqual(t.routedApproval, ROUTED[name], `${name} must check approval routing in run()`);
+      } else {
+        assert.strictEqual(t.role, "admin", `${name} must be admin-only`);
+      }
     }
     for (const t of writeTools) {
       if (CARVE_OUTS.includes(t.name)) continue;
@@ -301,11 +310,17 @@ async function rpc(token, method, params, id = 1) {
     try { return await fn(); } finally { env.store.col("consoleUsers").set(TEAMMATE, row); }
   }
 
-  await test("approve_deploy_to_main is refused to an editor, even with board.write", async () => {
-    const res = await rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "nope" } });
+  await test("approve_deploy_to_main is refused to an editor who is not the project's deployment owner", async () => {
+    env.store.col("projects").set("ownerlessproj", { name: "Ownerless", deployBranch: "deploy/ownerless" });
+    let res = await rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "ownerlessproj" } });
     assert.strictEqual(res.body.result.isError, true);
-    assert.match(res.body.result.content[0].text, /requires the admin role/);
-    assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "approve_deploy_to_main").role, "admin");
+    assert.match(res.body.result.content[0].text, /has no deployment owner, so Deploy to Main is run by an admin/);
+    env.store.col("projects").set("ownerlessproj", { name: "Ownerless", deployBranch: "deploy/ownerless", deploymentOwnerEmail: "dana@ph.example" });
+    res = await rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "ownerlessproj" } });
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /run by its deployment owner \(dana@ph\.example\) or an admin/);
+    assert.ok(!env.store.col("projects").get("ownerlessproj").deployNotifyRequestedAt, "nothing fired");
+    env.store.col("projects").delete("ownerlessproj");
   });
 
   await test("whoami reports the signed-in team member, not a shared key", async () => {
@@ -2682,12 +2697,80 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(detail.modelAuto, false);
   });
 
-  await test("send_to_build and approve_for_deployment are refused to an editor", async () => {
-    for (const name of ["send_to_build", "approve_for_deployment", "fail_testing"]) {
+  await test("send_to_build and fail_testing are refused to an editor", async () => {
+    for (const name of ["send_to_build", "fail_testing"]) {
       const res = await rpc(tokens.access_token, "tools/call", { name, arguments: { projectId: "voiceproj", itemIds: ["v1"] } });
       assert.strictEqual(res.body.result.isError, true);
       assert.match(res.body.result.content[0].text, /requires the admin role/);
     }
+  });
+
+  // ── Approval routing (5IrenAlxufZqgRYWz2Dn) ─────────────────────────────
+  await test("approve_for_deployment: an editor approves only tickets routed to them; unset roles leave it with admins", async () => {
+    const proj = { name: "Routed Project", deployBranch: "deploy/routed" };
+    env.store.col("projects").set("routedproj", Object.assign({}, proj));
+    const rft = (id, over) => env.store.col("backlogItems").set(id, Object.assign({
+      projectId: "routedproj", title: `Ticket ${id}`, desc: "x", type: "feature", category: "HQ Admin",
+      status: "ready-for-testing", deployCommit: "abc", boardOwnerEmail: "someone@ph.example",
+    }, over));
+    // No roles: an editor is refused (as an admin's, naming the missing role).
+    rft("ro1", { boardOwnerEmail: TEAMMATE });
+    let res = await rpc(tokens.access_token, "tools/call", { name: "approve_for_deployment", arguments: { projectId: "routedproj", itemIds: ["ro1"] } });
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /signed off by an admin \(the project has no technical approver\)/);
+    assert.strictEqual(env.store.col("backlogItems").get("ro1").status, "ready-for-testing");
+
+    // The teammate is the technical approver: an unflagged ticket routed to
+    // them (the trigger writes routedApproverEmail) is theirs to approve,
+    // though they don't own it; a flagged one goes to the product owner.
+    env.store.col("projects").set("routedproj", Object.assign({}, proj, { technicalApproverEmail: TEAMMATE, productOwnerEmail: "pat@ph.example" }));
+    rft("ro2", { routedApproverEmail: TEAMMATE });
+    rft("ro3", { needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example" });
+    res = await rpc(tokens.access_token, "tools/call", { name: "approve_for_deployment", arguments: { projectId: "routedproj", itemIds: ["ro3"] } });
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /No ticket with id ro3|its product owner, pat@ph\.example/);
+    res = await rpc(tokens.access_token, "tools/call", { name: "approve_for_deployment", arguments: { projectId: "routedproj", itemIds: ["ro2"] } });
+    assert.ok(!res.body.result.isError, JSON.stringify(res.body.result));
+    const approved = env.store.col("backlogItems").get("ro2");
+    assert.strictEqual(approved.status, "ready-to-publish");
+    assert.strictEqual(approved.approvedByEmail, TEAMMATE);
+
+    // An admin approves any of them.
+    res = await adminCall("approve_for_deployment", { projectId: "routedproj", itemIds: ["ro3"] });
+    assert.ok(!res.body.result.isError, JSON.stringify(res.body.result));
+    for (const id of ["ro1", "ro2", "ro3"]) env.store.col("backlogItems").delete(id);
+    env.store.col("projects").delete("routedproj");
+  });
+
+  await test("approve_deploy_to_main: the deployment owner fires it once the train is approved", async () => {
+    env.store.col("projects").set("ownedproj", { name: "Owned", deployBranch: "deploy/owned", deploymentOwnerEmail: TEAMMATE });
+    env.store.col("backlogItems").set("od1", { projectId: "ownedproj", title: "Done", desc: "x", type: "feature", category: "HQ Admin", status: "ready-to-publish", deployCommit: "abc", routedDeployOwnerEmail: TEAMMATE });
+    const res = await rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "ownedproj" } });
+    assert.ok(!res.body.result.isError, JSON.stringify(res.body.result));
+    const project = env.store.col("projects").get("ownedproj");
+    assert.ok(project.deployNotifyRequestedAt);
+    assert.strictEqual(project.deployNotifyRequestedByEmail, TEAMMATE);
+    env.store.col("backlogItems").delete("od1");
+    env.store.col("projects").delete("ownedproj");
+  });
+
+  await test("needsProductOwnerTest: set on create and in Backlog, reported back, locked for an editor after Backlog", async () => {
+    env.store.col("projects").set("flagproj", { name: "Flag Project", deployBranch: "deploy/flag" });
+    let res = await rpc(tokens.access_token, "tools/call", { name: "create_backlog_item", arguments: { projectId: "flagproj", desc: "## Outcome\nThe checkout shows a promo banner for the product owner to check.", needsProductOwnerTest: true } });
+    assert.ok(!res.body.result.isError, JSON.stringify(res.body.result));
+    const id = JSON.parse(res.body.result.content[0].text).itemId;
+    assert.strictEqual(env.store.col("backlogItems").get(id).needsProductOwnerTest, true);
+    res = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: id, needsProductOwnerTest: false } });
+    assert.ok(!res.body.result.isError, JSON.stringify(res.body.result));
+    assert.strictEqual(env.store.col("backlogItems").get(id).needsProductOwnerTest, false);
+    Object.assign(env.store.col("backlogItems").get(id), { status: "ready-for-testing" });
+    res = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: id, needsProductOwnerTest: true } });
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /only be changed while the ticket is in Backlog/);
+    const detail = JSON.parse((await rpc(tokens.access_token, "tools/call", { name: "get_backlog_item", arguments: { itemId: id } })).body.result.content[0].text);
+    assert.strictEqual(detail.needsProductOwnerTest, false);
+    env.store.col("backlogItems").delete(id);
+    env.store.col("projects").delete("flagproj");
   });
 
   await test("send_to_build writes what the Ready for Dev click writes, for the named tickets only", async () => {
@@ -2858,8 +2941,8 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(a1.approvedAt);
     assert.strictEqual(env.store.col("backlogItems").get("a2").status, "ready-for-testing", "unnamed tickets stay put");
     assert.strictEqual(env.store.col("projects").get("voiceproj").trainLocked, true);
-    const row = [...env.store.col("mcpAuditLog").values()].find((r) => r.tool === "approve_for_deployment");
-    assert.ok(row && row.email === TEAMMATE && row.itemIds.join() === "a1");
+    const row = [...env.store.col("mcpAuditLog").values()].find((r) => r.tool === "approve_for_deployment" && r.itemIds.join() === "a1");
+    assert.ok(row && row.email === TEAMMATE);
   });
 
   await test("approve_for_deployment refuses non-green tests unless acknowledged", async () => {

@@ -123,6 +123,14 @@ service cloud.firestore {
       return callerEmail() != ""
         && (d.get("boardOwnerEmail", null) == callerEmail() || d.get("ownerEmail", null) == callerEmail());
     }
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): the server-written fields
+    // naming who signs a ticket off in Ready for Testing and who deploys it
+    // while it is on the train (public/js/approval-routing.js). A ticket
+    // routed to someone is theirs to read, even when they don't own it.
+    function routedToMe(d) {
+      return callerEmail() != ""
+        && (d.get("routedApproverEmail", null) == callerEmail() || d.get("routedDeployOwnerEmail", null) == callerEmail());
+    }
     function isProjectMemberOf(pid) {
       return exists(/databases/$(database)/documents/projects/$(pid))
         && inList(get(/databases/$(database)/documents/projects/$(pid)).data, "memberEmails");
@@ -218,7 +226,11 @@ service cloud.firestore {
         && (!changed.hasAny(["finalised", "finalisedLog"]) || isAdmin())
         && (!changed.hasAny(["releaseGroupId"]) || isAdmin())
         // Project membership: only an admin edits the member list.
-        && (!changed.hasAny(["memberEmails", "projectOwnerEmail"]) || isAdmin())
+        // Approval roles (5IrenAlxufZqgRYWz2Dn): only an admin assigns them too.
+        && (!changed.hasAny(["memberEmails", "projectOwnerEmail", "deploymentOwnerEmail", "technicalApproverEmail", "productOwnerEmail"]) || isAdmin())
+        // Deploy to Main is the project's deployment owner's, and admins'.
+        && (!changed.hasAny(["deployNotifyRequestedAt"])
+          || resource.data.get("deploymentOwnerEmail", "") == callerEmail() || isAdmin())
         && (!changed.hasAny(["notifyRequestedByEmail"]) || requesterIsCaller(incoming().notifyRequestedByEmail))
         // A person's click is stamped with the server's clock (app.js writes
         // serverTimestamp()). Without this, a member could write back the
@@ -293,6 +305,7 @@ service cloud.firestore {
         && (isBoardAutomation() || (
           (!("routinePromptMd" in incoming()) || isAdmin())
           && (!("releaseGroupId" in incoming()) || isAdmin())
+          && (!incoming().keys().hasAny(["deploymentOwnerEmail", "technicalApproverEmail", "productOwnerEmail"]) || isAdmin())
           && (!("notifyRequestedByEmail" in incoming()) || requesterIsCaller(incoming().notifyRequestedByEmail))
           && (!("deployNotifyRequestedByEmail" in incoming()) || requesterIsCaller(incoming().deployNotifyRequestedByEmail))
           && (!("groomRequestedByEmail" in incoming()) || requesterIsCaller(incoming().groomRequestedByEmail))
@@ -506,10 +519,16 @@ service cloud.firestore {
         // the one automatic retry of a tools-unavailable ticket. The trigger
         // and the automation write them; a person's own choice is `model`
         // (with modelAuto false), which stays theirs.
-        "modelSuggested", "modelEscalatedAt", "autoReview", "toolsRetries"];
+        "modelSuggested", "modelEscalatedAt", "autoReview", "toolsRetries",
+        // Approval routing (5IrenAlxufZqgRYWz2Dn): who signs the ticket off
+        // and who deploys it, kept by the onBacklogItemApprovalRouting
+        // trigger. Never a browser's: they grant read and approval.
+        "routedApproverEmail", "routedDeployOwnerEmail"];
     }
-    function itemPipelineFieldsUnchanged() {
-      return !incoming().diff(resource.data).affectedKeys().hasAny(itemPipelineFields());
+    // Each item-update helper takes the changed keys, computed once in the
+    // update rule: the item rules sit close to the 1,000-expression limit.
+    function itemPipelineFieldsUnchanged(changed) {
+      return !changed.hasAny(itemPipelineFields());
     }
     function itemPipelineFieldsAbsent() {
       return !incoming().keys().hasAny(itemPipelineFields());
@@ -527,14 +546,37 @@ service cloud.firestore {
     // Testing to Approved for Deployment, as itself and at request.time;
     // approvedVia (how a non-browser route approved) is never a browser's.
     // An approval without them — an old open tab — is still allowed.
-    function approvalFieldsOk() {
-      let changed = incoming().diff(resource.data).affectedKeys();
+    function approvalFieldsOk(changed) {
       return !changed.hasAny(["approvedVia"])
         && (!changed.hasAny(["approvedByEmail", "approvedAt"])
           || (resource.data.status == "ready-for-testing"
             && incoming().status == "ready-to-publish"
             && incoming().approvedByEmail == callerEmail()
             && incoming().approvedAt == request.time));
+    }
+    // Approve for Deployment (Ready for Testing → Approved) is the ticket's
+    // routed approver's, and admins' (5IrenAlxufZqgRYWz2Dn). Nobody routed
+    // (the role is unset) leaves it with the admins.
+    // Cheapest test first: every other update stops at the first clause
+    // (the item rules sit close to the 1,000-expression limit).
+    function approvalRoutingOk() {
+      return incoming().status != "ready-to-publish" || resource.data.status != "ready-for-testing"
+        || resource.data.get("routedApproverEmail", "") == callerEmail();
+    }
+    // "Needs product owner test" is set while the ticket is in Backlog; after
+    // that only an admin changes it, so nobody re-routes their own sign-off.
+    function productOwnerFlagOk() {
+      return resource.data.get("status", "backlog") == "backlog"
+        || incoming().get("needsProductOwnerTest", false) == resource.data.get("needsProductOwnerTest", false);
+    }
+    // What the routed approver may change on a ticket they don't own: the
+    // Approve click and the Failed testing send-back, nothing else.
+    function routedApproverUpdateOk(changed) {
+      return resource.data.get("routedApproverEmail", "") == callerEmail()
+        && resource.data.status == "ready-for-testing"
+        && changed.hasOnly(["status", "approvedByEmail", "approvedAt", "updatedAt",
+          "revertRequested", "rebuildAfterRevert", "lastFailureReason", "notes"])
+        && incoming().status in ["ready-for-testing", "ready-to-publish", "backlog"];
     }
     function approvalFieldsAbsent() {
       return !incoming().keys().hasAny(["approvedByEmail", "approvedAt", "approvedVia"]);
@@ -578,13 +620,20 @@ service cloud.firestore {
     function boardOwnerCreateOk() {
       return incoming().get("boardOwnerEmail", null) == null || incoming().boardOwnerEmail == callerEmail();
     }
-    function itemScopeUpdateOk() {
-      let changed = incoming().diff(resource.data).affectedKeys();
-      return seesAll()
-        || (ownsTicket(resource.data) && !changed.hasAny(["boardOwnerEmail", "projectId"]));
+    function itemScopeUpdateOk(changed) {
+      // (seesAll() is checked once, by itemHumanUpdateOk.)
+      return (ownsTicket(resource.data) && !changed.hasAny(["boardOwnerEmail", "projectId"]))
+        || routedApproverUpdateOk(changed);
+    }
+    function itemHumanUpdateOk(changed) {
+      // An admin (or the automation user) passes the scope, routing and flag
+      // checks at once; seesAll() is read last and once, so an owner's or a
+      // routed approver's write never pays for it.
+      return itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed)
+        && ((approvalRoutingOk() && productOwnerFlagOk() && itemScopeUpdateOk(changed)) || seesAll());
     }
     match /backlogItems/{itemId} {
-      allow read: if seesAll() || (isBoardReader() && ownsTicket(resource.data));
+      allow read: if seesAll() || (isBoardReader() && (ownsTicket(resource.data) || routedToMe(resource.data)));
 
       // A Finalised project is frozen: nobody files new tickets against it
       // from a browser (the board automation is exempt, as everywhere).
@@ -596,7 +645,7 @@ service cloud.firestore {
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
       allow update: if isEditor() && isValidItemCommon()
-        && (isBoardAutomation() || (itemPipelineFieldsUnchanged() && approvalFieldsOk() && itemScopeUpdateOk()));
+        && (isBoardAutomation() || itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,

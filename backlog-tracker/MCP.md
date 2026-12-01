@@ -341,7 +341,8 @@ rather than `get_project_docs`, say which side wins for a repo-mirrored
 document (the repo file; a board-only edit is lost, except for a project with
 no single folder, whose Requirements and README are not synced), and say that
 release actions stay on the board apart from `send_to_build`,
-`approve_for_deployment`, `fail_testing` and `approve_deploy_to_main` (all admin) and
+`approve_for_deployment`, `fail_testing` and `approve_deploy_to_main` (admins; the
+two approvals also the person a project routes them to — see "Approval roles") and
 `set_my_routine_binding`. `whoami`'s note and the notes returned by
 `set_project_requirements` / `set_project_readme` say the same from the
 project's own fields. `test/mcp-server.test.js` keeps them in step with the
@@ -623,6 +624,29 @@ would currently be hiding. Gated to `board.write` like every other write
 tool here (never a viewer), and every call is logged to `mcpAuditLog`
 under the caller's email, same as any other write.
 
+**Approval roles (1 Dec 2026, ticket `5IrenAlxufZqgRYWz2Dn`).** Each project
+names a deployment owner, a technical approver and a product owner
+(`projects/{id}.deploymentOwnerEmail` / `technicalApproverEmail` /
+`productOwnerEmail`, set by an admin on the project's Docs page → Members),
+and a ticket can be flagged **Needs product owner test**
+(`needsProductOwnerTest`, set with `create_backlog_item` / `update_backlog_item`
+while the ticket is in Backlog; afterwards only an admin changes it). So:
+
+- `approve_for_deployment` is allowed for each named ticket's **routed
+  approver** — the product owner for a flagged ticket, otherwise the
+  technical approver — and for admins. An editor who is not the routed
+  approver of every named ticket is refused for the whole call, naming who
+  signs each one off. A role nobody holds leaves the ticket with the admins
+  (a flagged ticket never falls back to the technical approver).
+- `approve_deploy_to_main` is allowed for the project's **deployment owner**
+  (in a release group, any member project's) and for admins.
+- `send_to_build` and `fail_testing` stay admin-only.
+- A ticket routed to someone is visible to them over MCP (and on their
+  board) though they don't own it: the server keeps `routedApproverEmail`
+  (while in Ready for Testing) and `routedDeployOwnerEmail` (while on the
+  train) on each ticket. `get_backlog_item` / `list_backlog_items` return
+  `needsProductOwnerTest` and `routedApproverEmail`.
+
 **`send_to_build` and `approve_for_deployment` (20 Oct 2026, Rob's decision on
 ticket `Ysh0yuU9z643E0uisr51`) are the same kind of exception, for the two
 approvals that come before Deploy to Main, so all three can be given by voice.
@@ -806,7 +830,8 @@ express one, that a full pass of the documentation tools leaves the
 project's own `deployBranch` untouched, and — separately — that
 `approve_deploy_to_main`, `send_to_build` and `approve_for_deployment` are the
 only `board.write` tools whose names may mention deploying, merging,
-approving or building at all, and that all three are admin-only.
+approving or building at all, that `send_to_build` and `fail_testing` are
+admin-only, and that the two approvals check approval routing instead.
 
 Every write records the person's email on the document (`createdByEmail`,
 `updatedByEmail`, and the comment's own `author`) and appends a row to

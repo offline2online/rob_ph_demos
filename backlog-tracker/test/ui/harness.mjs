@@ -80,6 +80,11 @@ export async function startHarness() {
       docs[col] = Object.fromEntries(Object.entries(docs[col]).map(([id, d]) => [id, d && typeof d === "object" && test(d) ? { ...d, ...add } : d]));
     };
     fill("projects", (d) => !("memberEmails" in d), { memberEmails: [me] });
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): on the team's board the
+    // signed-in user also holds a project's three roles, so the existing
+    // Approve and Deploy to Main scenarios run as they always did.
+    fill("projects", (d) => !("deploymentOwnerEmail" in d) && !("technicalApproverEmail" in d) && !("productOwnerEmail" in d),
+      { deploymentOwnerEmail: me, technicalApproverEmail: me, productOwnerEmail: me });
     fill("concepts", (d) => !("accessEmails" in d), { accessEmails: [me] });
     fill("backlogItems", (d) => !("boardOwnerEmail" in d) && !("ownerEmail" in d), { boardOwnerEmail: me });
     return { ...seed, docs };

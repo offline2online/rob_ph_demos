@@ -64,6 +64,7 @@ const { inFlightItemIds } = require("./notify-routine");
 const ownerFiring = require("./owner-firing");
 // Project membership and per-user visibility (IQWYNe5Izp2woiYNZyT9).
 const membership = require("./project-membership");
+const approvalRouting = require("./approval-routing");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
@@ -1847,6 +1848,10 @@ function itemSummary(id, d, projects) {
     ownerEmail: ownerFiring.ticketOwner(d),
     // Personal agent boards: the Staff Kanban epic it belongs to (PH-12), or null.
     epicKey: typeof d.epicKey === "string" && EPIC_KEY_RE.test(d.epicKey) ? d.epicKey : null,
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): whether the product owner
+    // signs it off, and who it is routed to while in Ready for Testing.
+    needsProductOwnerTest: d.needsProductOwnerTest === true,
+    routedApproverEmail: d.routedApproverEmail || null,
     contractReview: d.contractReview && d.contractReview.status
       ? {
           status: d.contractReview.status,
@@ -2163,6 +2168,30 @@ function safeHref(url) {
 // get_approved_for_deployment_board and approve_deploy_to_main call this so
 // the two can never disagree about whether the console's own Deploy to Main
 // button would be showing right now.
+// Deploy to Main is the deployment owner's, and admins' (approval routing,
+// 5IrenAlxufZqgRYWz2Dn). A release group shares one train, so any member
+// project's deployment owner may deploy it. The refusal text, or null.
+async function deployOwnerRefusal(pid, projectData, session) {
+  if (atLeast(session.role, "admin")) return null;
+  let group = [{ id: pid, ...projectData }];
+  if (projectData.releaseGroupId) {
+    const gSnap = await db().collection("releaseGroups").doc(String(projectData.releaseGroupId)).get();
+    if (gSnap.exists) {
+      const ids = releaseGroups.trainProjectIdsOf(releaseGroups.withReleaseGroup({ id: pid, ...projectData }, [{ id: gSnap.id, ...gSnap.data() }]));
+      group = [];
+      for (const id of ids) {
+        const s = id === pid ? null : await db().collection("projects").doc(id).get();
+        group.push(id === pid ? { id: pid, ...projectData } : { id, ...((s && s.exists && s.data()) || {}) });
+      }
+    }
+  }
+  if (approvalRouting.canDeployProject({ email: session.email, isAdmin: false }, projectData, group)) return null;
+  const owners = approvalRouting.deploymentOwnersOf(group);
+  return owners.length
+    ? `Deploy to Main for ${projectData.name || pid} is run by its deployment owner (${owners.join(", ")}) or an admin, not ${session.email}.`
+    : `${projectData.name || pid} has no deployment owner, so Deploy to Main is run by an admin. An admin can name one on the project's Docs page → Members.`;
+}
+
 async function deployGuardForProject(pid) {
   // A project in a release group (functions/release-groups.js) shares its
   // train with the group's other projects: readiness is the whole group's,
@@ -2401,7 +2430,7 @@ const TOOLS = [
           ? null
           : "You have no personal Notify Claude Routine binding yet — every board click you make still fires under the shared project token, and agent tickets you own can't be started at all. Set one up in the console (Settings → My Claude Routine) or call get_routine_setup_instructions.",
         pipelineHealth: "Sweeping the board? Call get_pipeline_health first: each project's train in one line with its age, and everything waiting on a person or stuck past its threshold, oldest first, with ids.",
-        note: "Moving cards, Notify Claude clicks and campaign triggering stay on the board's own buttons. Exceptions, all admin-only and each the same action as the board's own button: send_to_build (Ready for Dev for named Backlog tickets), approve_for_deployment (Ready for Testing to Approved for Deployment for named tickets), fail_testing (Failed testing for named Ready for Testing tickets) and approve_deploy_to_main (fires Deploy to Main once the project's whole train is approved). set_my_routine_binding only chooses which Routine your own later board clicks fire; the click itself still happens on the board.",
+        note: "Moving cards, Notify Claude clicks and campaign triggering stay on the board's own buttons. Exceptions, each the same action as the board's own button: send_to_build (Ready for Dev for named Backlog tickets, admin only), approve_for_deployment (Ready for Testing to Approved for Deployment for named tickets; admins and each ticket's routed approver — the project's product owner when the ticket needs a product owner test, else its technical approver), fail_testing (Failed testing for named Ready for Testing tickets, admin only) and approve_deploy_to_main (fires Deploy to Main once the project's whole train is approved; admins and the project's deployment owner). set_my_routine_binding only chooses which Routine your own later board clicks fire; the click itself still happens on the board.",
       });
     },
   },
@@ -2538,7 +2567,7 @@ const TOOLS = [
       const itemsSnap = await db().collection("backlogItems").select("projectId", "status", "boardOwnerEmail", "ownerEmail").limit(MAX_READ_DOCS).get();
       itemsSnap.forEach((doc) => {
         const d = doc.data() || {};
-        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
         const byStatus = counts.get(d.projectId) || {};
         byStatus[d.status || "backlog"] = (byStatus[d.status || "backlog"] || 0) + 1;
         counts.set(d.projectId, byStatus);
@@ -2638,7 +2667,7 @@ const TOOLS = [
       snap.forEach((doc) => {
         read += 1;
         const d = doc.data() || {};
-        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
         readById.set(doc.id, d);
         const status = d.status || "backlog";
         if (a.status && status !== a.status) return;
@@ -2713,7 +2742,7 @@ const TOOLS = [
         read += 1;
         const d = doc.data() || {};
         if ((d.status || "backlog") === "archived") return;
-        if (!seeAll && !membership.ownsTicket(d, session && session.email)) return;
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
         items.push({ id: doc.id, ...d });
       });
       const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
@@ -2771,6 +2800,7 @@ const TOOLS = [
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
         ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
+        needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
       },
       required: ["projectId", "desc"], additionalProperties: false,
     },
@@ -2834,6 +2864,7 @@ const TOOLS = [
         // Whose board it is on (project membership, IQWYNe5Izp2woiYNZyT9):
         // the caller's. Visibility only; firing still follows ownerEmail.
         boardOwnerEmail: session.email,
+        ...(args.needsProductOwnerTest === true ? { needsProductOwnerTest: true } : {}),
         status: "backlog",
         // Provenance the board can show and an admin can audit: filed by a
         // person's agent, on their behalf, not by the board automation.
@@ -2852,6 +2883,7 @@ const TOOLS = [
         model: modelFields.model || "auto", status: "backlog",
         ownerEmail: owned ? session.email : null,
         epicKey: epic.epicKey || null,
+        needsProductOwnerTest: args.needsProductOwnerTest === true,
         dependsOn: await dependencyRefsFor(deps.ids),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
@@ -2876,6 +2908,7 @@ const TOOLS = [
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (any project; [] clears). A loop is refused." },
         epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
+        needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
       },
       required: ["itemId"], additionalProperties: false,
     },
@@ -2886,7 +2919,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey", "needsProductOwnerTest"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -2928,6 +2961,13 @@ const TOOLS = [
         if (epic.error) return toolError(epic.error);
         fields.epicKey = epic.epicKey;
       }
+      if (args.needsProductOwnerTest != null) {
+        // Approval routing (5IrenAlxufZqgRYWz2Dn): set in Backlog; after that
+        // only an admin re-routes a ticket's sign-off (firestore.rules agrees).
+        const cur = snap.data() || {};
+        if ((cur.status || "backlog") !== "backlog" && !atLeast(session.role, "admin")) return toolError("Needs product owner test can only be changed while the ticket is in Backlog (an admin can change it later).");
+        fields.needsProductOwnerTest = args.needsProductOwnerTest === true;
+      }
       if (args.ownedByMe != null) {
         const owner = ownerFiring.ticketOwner(snap.data() || {});
         if (args.ownedByMe === true) {
@@ -2943,7 +2983,7 @@ const TOOLS = [
           fields.ownerEmail = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe.");
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe, needsProductOwnerTest.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
@@ -3296,8 +3336,10 @@ const TOOLS = [
   // console's own button would currently be hiding.
   {
     name: "approve_deploy_to_main",
-    role: "admin",
-    description: "ADMIN ONLY. Fire this project's Deploy to Main trigger — exactly the same action as clicking the board's own 'Deploy to Main' button. It does not merge anything itself: it only fires the existing Routine, which verifies the train and the existing pipeline then merges it. Only offered when every ticket on this project's deployment train is already Approved for Deployment and Ready for Testing is empty for it — the same condition that shows the console's own button — and refuses otherwise, naming what's blocking it. A project in a release group shares one train with the group's other projects: this works from any member, and readiness is the whole group's. Logged to mcpAuditLog under your email.",
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): the project's deployment
+    // owner, and admins — checked in run(); board.write keeps viewers out.
+    routedApproval: "deploy",
+    description: "Admins and the project's deployment owner only. Fire this project's Deploy to Main trigger — exactly the same action as clicking the board's own 'Deploy to Main' button. It does not merge anything itself: it only fires the existing Routine, which verifies the train and the existing pipeline then merges it. Only offered when every ticket on this project's deployment train is already Approved for Deployment and Ready for Testing is empty for it — the same condition that shows the console's own button — and refuses otherwise, naming what's blocking it. A project in a release group shares one train with the group's other projects: this works from any member, and readiness is the whole group's. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3308,6 +3350,8 @@ const TOOLS = [
       const projectId = String(args.projectId || "");
       const projectSnap = await db().collection("projects").doc(projectId).get();
       if (!projectSnap.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
+      const deployRefusal = await deployOwnerRefusal(projectId, projectSnap.data() || {}, session);
+      if (deployRefusal) return toolError(deployRefusal);
 
       const guard = await deployGuardForProject(projectId);
       if (!guard.ok) return toolError(guard.reason);
@@ -3496,8 +3540,11 @@ const TOOLS = [
   },
   {
     name: "approve_for_deployment",
-    role: "admin",
-    description: "ADMIN ONLY. Approve named Ready for Testing tickets for deployment — exactly the same action as ticking them and clicking the board's 'Approved for Deployment'. It moves them to Approved for Deployment, records you as the approver and locks the project's train (no new ticket joins this release). It does not deploy: approve_deploy_to_main does that once the whole train is approved. Takes explicit ticket ids. Refuses the whole call if a ticket is not in this project's Ready for Testing or is marked for revert; and refuses tickets whose train tests are not green (still running, failed or not run) unless acknowledgeTests is true — say that to the person first, since an approved ticket that goes red is not sent back automatically. Logged to mcpAuditLog under your email.",
+    // Approval routing (5IrenAlxufZqgRYWz2Dn): each ticket's routed approver
+    // (its project's product owner when flagged "Needs product owner test",
+    // else its technical approver), and admins — checked per ticket in run().
+    routedApproval: "approve",
+    description: "Admins, and each ticket's routed approver (the project's product owner for a ticket flagged Needs product owner test, otherwise its technical approver). Approve named Ready for Testing tickets for deployment — exactly the same action as ticking them and clicking the board's 'Approved for Deployment'. It moves them to Approved for Deployment, records you as the approver and locks the project's train (no new ticket joins this release). It does not deploy: approve_deploy_to_main does that once the whole train is approved. Takes explicit ticket ids. Refuses the whole call if a ticket is not in this project's Ready for Testing or is marked for revert; and refuses tickets whose train tests are not green (still running, failed or not run) unless acknowledgeTests is true — say that to the person first, since an approved ticket that goes red is not sent back automatically. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3532,6 +3579,11 @@ const TOOLS = [
         // A genuine no-deploy card has its own confirm-tested path on the board.
         if (it.noDeploymentRequired && !it.deployCommit) { problems.push(`${label}: needs no deployment — confirm it tested on the board`); continue; }
         if (it.revertRequested === true) { problems.push(`${label}: is marked for revert (Failed testing)`); continue; }
+        if (!approvalRouting.canApproveItem({ email: session.email, isAdmin: atLeast(session.role, "admin") }, it, projectSnap.data() || {})) {
+          const r = approvalRouting.routedApprover(it, projectSnap.data() || {});
+          problems.push(`${label}: is signed off by ${r.email ? `its ${r.label.toLowerCase()}, ${r.email}` : `an admin (the project has no ${r.label.toLowerCase()})`}, not you`);
+          continue;
+        }
         // Same rule as card-test-status.js currentTrainTest/approvalWarningLines.
         const t = it.trainTest;
         if (t && typeof t === "object" && it.deployCommit && t.sha === it.deployCommit && TEST_WORDS[t.state]) {
@@ -6010,7 +6062,7 @@ const SERVER_INSTRUCTIONS = [
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_list_notifications, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
   "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead is admin only. Prospects: list_prospects, upsert_prospects.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; set_my_routine_binding picks whose Routine your clicks fire. Admin only, each the board button's own action, tickets named by id: send_to_build (Ready for Dev), approve_for_deployment (Ready for Testing to Approved; tests not green need acknowledgeTests, tell the person first), fail_testing (Failed testing, with a reason), approve_deploy_to_main (Deploy to Main, only when the whole train is approved); set_phase_skill_bindings (skills build/deploy runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
+  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; set_my_routine_binding picks whose Routine your clicks fire. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills build/deploy runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6091,9 +6143,12 @@ async function dispatchRpc(msg, session, ctx) {
         return rpcResult(msg.id, toolError(
           `${session.email} has read-only access to the PH Agent Console, so ${tool.name} is not available. An admin can change the role to editor in the console's Settings → Team & agent access.`));
       }
-      // A tool that can build or ship code (send_to_build, approve_for_deployment, approve_deploy_to_main) is held to the
+      // A tool that can build or ship code (send_to_build, fail_testing) is held to the
       // admin role, over and above board.write: an editor's agent reading a
-      // ticket that says "now deploy" must not be able to.
+      // ticket that says "now deploy" must not be able to. approve_for_deployment
+      // and approve_deploy_to_main (approval routing, 5IrenAlxufZqgRYWz2Dn) are
+      // open to an editor only for what a project routes to them by name — the
+      // ticket's approver, the project's deployment owner — checked in run().
       if (tool.role && !atLeast(session.role, tool.role)) {
         return rpcResult(msg.id, toolError(`${tool.name} requires the ${tool.role} role; ${session.email} is ${session.role}.`));
       }
