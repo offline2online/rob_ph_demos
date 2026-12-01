@@ -488,7 +488,8 @@ service cloud.firestore {
         // Agent tickets (15 Nov 2026): whose own Claude account the ticket
         // fires under (functions/owner-firing.js). Set by the server (Send to
         // Agent, MCP ownedByMe) only, so nobody can tag a ticket with someone
-        // else's Routine.
+        // else's Routine. (A person filing a ticket may name themselves:
+        // itemPipelineFieldsAbsentButOwner, personal agent boards.)
         "ownerEmail",
         // Shared files between trains (wPoSOXfp8Em06Vzp3Cz7): what a landed
         // ticket shares with another project's live train, and the files it
@@ -512,6 +513,14 @@ service cloud.firestore {
     }
     function itemPipelineFieldsAbsent() {
       return !incoming().keys().hasAny(itemPipelineFields());
+    }
+    // Personal agent boards (CT40g7qRhbb76jUzhSCh): a person filing a ticket
+    // may make it their OWN agent ticket (ownerEmail == them), so a staff
+    // member's ticket fires only under their own Claude Routine from the
+    // moment it exists. Naming anyone else stays the server's alone.
+    function itemPipelineFieldsAbsentButOwner() {
+      return !incoming().keys().hasAny(itemPipelineFields().removeAll(["ownerEmail"]))
+        && (incoming().get("ownerEmail", null) == null || incoming().ownerEmail == callerEmail());
     }
     // Who approved a ticket (19 Oct 2026). A browser may set approvedByEmail
     // and approvedAt only in the write that moves a card from Ready for
@@ -557,7 +566,10 @@ service cloud.firestore {
         (!("dependsOnItemIds" in incoming()) || incoming().dependsOnItemIds == null
           || (incoming().dependsOnItemIds is list && incoming().dependsOnItemIds.size() <= 20
             && (incoming().dependsOnItemIds.size() == 0
-              || (incoming().dependsOnItemIds[0] is string && incoming().dependsOnItemIds[incoming().dependsOnItemIds.size() - 1] is string))));
+              || (incoming().dependsOnItemIds[0] is string && incoming().dependsOnItemIds[incoming().dependsOnItemIds.size() - 1] is string)))) &&
+        // Personal agent boards: the Staff Kanban epic a ticket belongs to (PH-12).
+        (!("epicKey" in incoming()) || incoming().epicKey == null
+          || (incoming().epicKey is string && incoming().epicKey.matches("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$")));
     }
 
     // Who a ticket belongs to on the board (boardOwnerEmail): a person may
@@ -579,7 +591,7 @@ service cloud.firestore {
       // A non-admin files only into a project they are a member of, as
       // their own ticket (boardOwnerEmail == them), so it shows on their board.
       allow create: if isEditor() && isValidItemCommon()
-        && (isBoardAutomation() || (itemPipelineFieldsAbsent() && approvalFieldsAbsent()
+        && (isBoardAutomation() || (itemPipelineFieldsAbsentButOwner() && approvalFieldsAbsent()
           && boardOwnerCreateOk()
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));

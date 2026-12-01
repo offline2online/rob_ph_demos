@@ -47,6 +47,7 @@ import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, l
 import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, getAvatarMember, normEmail, checkAvatarFile, avatarBlobFromFile, splitName } from "./avatar.js";
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
 import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
+import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, isGroupBy, readGroupBy, writeGroupBy, epicKeyOf, kanbanKeysToResolve, epicLanes, releaseLanes, laneSelectionByProject } from "./board-grouping.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
@@ -3142,6 +3143,166 @@ function programGroupHTML(group) {
 // call sites that fire render() synchronously off rapid UI interaction
 // (collapsing a project, selecting cards, etc.) — a one-frame (~16ms)
 // delay there is imperceptible.
+
+// ── Personal agent boards: Group by (CT40g7qRhbb76jUzhSCh) ───────────────
+// The Agent Board as swimlanes: by Project (the board as it always was), by
+// Epic (a lane per Staff Kanban epic over the same four columns, each card
+// naming its project) or by Release (each project's usual section under its
+// release). Admins start on Project, everyone else on Epic; the choice is
+// remembered per person in this browser (board-grouping.js). Deployment
+// actions (Approved for Deployment, Deploy to Main) act on a whole train, so
+// they stay in the Project and Release views; an Epic lane carries its own
+// Ready for Dev for the tickets ticked in it, and its own + New backlog item.
+let boardGroupBy = null;
+let boardGroupByEmail = "";
+function boardStorage() { try { return window.localStorage; } catch (_) { return null; } }
+function currentGroupBy() {
+  const email = myEmail();
+  if (!boardGroupBy || boardGroupByEmail !== email) {
+    boardGroupBy = readGroupBy(boardStorage(), email, currentConsoleRole());
+    boardGroupByEmail = email;
+  }
+  return boardGroupBy;
+}
+function setGroupBy(value) {
+  if (!isGroupBy(value)) return;
+  boardGroupBy = value;
+  boardGroupByEmail = myEmail();
+  writeGroupBy(boardStorage(), boardGroupByEmail, value);
+  render();
+}
+function syncGroupBySelect() {
+  const el = document.getElementById("board-group-by");
+  if (!el) return;
+  if (!el.options.length) el.innerHTML = GROUP_BY_OPTIONS.map((o) => `<option value="${o.key}">${escapeHTML(o.label)}</option>`).join("");
+  const v = currentGroupBy();
+  if (el.value !== v) el.value = v;
+}
+document.getElementById("board-group-by").addEventListener("change", (e) => setGroupBy(e.target.value));
+
+// Staff Kanban epics (kanbanCards of type "epic"), listened to only once the
+// Epic view or the New Item form's Epic picker needs them; and the Kanban
+// cards a ticket sent from Staff Kanban points at (kanbanKey), fetched one by
+// one to find the epic above it.
+const kanbanEpics = new Map(); // key -> epic card
+const kanbanCardCache = new Map(); // key -> card (null when missing)
+const kanbanCardLoading = new Set();
+let kanbanEpicsStarted = false;
+function ensureKanbanEpics() {
+  if (kanbanEpicsStarted) return;
+  kanbanEpicsStarted = true;
+  onSnapshot(query(collection(db, "kanbanCards"), where("type", "==", "epic")), (snap) => {
+    kanbanEpics.clear();
+    snap.docs.forEach((d) => { const c = d.data(); kanbanEpics.set(c.key || d.id, { ...c, key: c.key || d.id }); });
+    render();
+  }, (err) => { kanbanEpicsStarted = false; console.warn("backlog-tracker: epics listener", err && err.code); });
+}
+function resolveKanbanParents(list) {
+  const known = new Map([...kanbanCardCache].filter(([, c]) => c));
+  for (const key of kanbanKeysToResolve(list, kanbanEpics, known)) {
+    if (kanbanCardCache.has(key) || kanbanCardLoading.has(key)) continue;
+    kanbanCardLoading.add(key);
+    getDoc(doc(db, "kanbanCards", key)).then((snap) => {
+      kanbanCardCache.set(key, snap.exists() ? { ...snap.data(), key } : null);
+      render();
+    }).catch(() => kanbanCardCache.set(key, null)).finally(() => kanbanCardLoading.delete(key));
+  }
+}
+function kanbanCardsKnown() { return new Map([...kanbanCardCache].filter(([, c]) => c)); }
+function laneProjectName(pid) {
+  const p = projects.find((x) => x.id === pid);
+  return p ? p.name : (pid === GENERAL_PROJECT_ID ? "General" : pid);
+}
+
+function epicBoardHTML(renderedProjects) {
+  ensureKanbanEpics();
+  const pids = new Set(renderedProjects.map((p) => p.id));
+  const boardItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && COL_KEYS.includes(i.status));
+  resolveKanbanParents(boardItems);
+  const lanes = epicLanes(boardItems, kanbanEpics, { cards: kanbanCardsKnown(), visibleProjectIds: [...pids] });
+  return lanes.map(epicLaneHTML).join("");
+}
+function laneId(key) { return `lane-${key || "none"}`; }
+function laneSelectedIds(lane) {
+  return laneSelectionByProject(lane.items, (pid, id) => getSelectedSet(pid).has(id), (i) => i.projectId || GENERAL_PROJECT_ID);
+}
+function epicLaneHTML(lane) {
+  const lid = laneId(lane.key);
+  const selected = laneSelectedIds(lane);
+  const selCount = [...selected.values()].reduce((n, ids) => n + ids.length, 0);
+  const total = lane.items.length;
+  const keyChip = lane.key
+    ? `<a class="kanban-link-badge lane-epic-key" href="#staff-kanban/ticket/${escapeHTML(lane.key)}" title="Open epic ${escapeHTML(lane.key)} on Staff Kanban"><span class="material-symbols-outlined" aria-hidden="true">bolt</span>${escapeHTML(lane.key)}</a>`
+    : "";
+  const projectLine = lane.project && lane.project !== "" ? `<span class="lane-epic-project">${escapeHTML(laneProjectName(lane.project))}</span>` : "";
+  const readyBtn = selCount
+    ? `<button type="button" class="notify-claude-btn lane-notify-btn" data-epic-key="${escapeHTML(lane.key)}">
+        <span class="material-symbols-outlined notify-claude-icon">auto_awesome</span>
+        <span class="notify-claude-label">Ready for Dev — ${selCount} selected</span>
+      </button>`
+    : "";
+  const board = `<div class="board">` + COLUMNS.map((col) => {
+    const listItems = lane.items.filter((i) => i.status === col.key);
+    const colCollapsed = isColumnCollapsed(lid, col.key);
+    return `<section class="column${colCollapsed ? " column-collapsed" : ""}" data-col="${col.key}">
+      <div class="col-head col-head-${col.headClass}" data-project-id="${escapeHTML(lid)}" data-col="${col.key}"><span>${col.label}</span><span class="col-count">${listItems.length}</span></div>
+      <div class="col-list" id="${colListId(lid, col.key)}" data-col="${col.key}">
+        ${listItems.length ? listItems.map(laneCardHTML).join("") : '<div class="empty-hint">No items yet</div>'}
+      </div>
+    </section>`;
+  }).join("") + `</div>`;
+  return `
+    <section class="board-lane board-lane-epic" data-epic-key="${escapeHTML(lane.key)}">
+      <div class="board-lane-header">
+        <div class="board-lane-title-wrap">
+          <h2 class="board-lane-title">${keyChip}<span class="board-lane-name">${escapeHTML(lane.key ? lane.title : NO_EPIC_LABEL)}</span> <span class="project-item-count">(${total})</span></h2>
+          ${projectLine}
+        </div>
+        <div class="board-lane-actions">
+          ${readyBtn}
+          <button class="btn-primary lane-new-item-btn" data-epic-key="${escapeHTML(lane.key)}" type="button">+ New backlog item</button>
+        </div>
+      </div>
+      <div class="project-body">${board}</div>
+    </section>`;
+}
+// A card in an Epic lane names its project (lanes mix projects).
+function laneCardHTML(item) {
+  const pid = item.projectId || GENERAL_PROJECT_ID;
+  return `<div class="lane-card" data-project-id="${escapeHTML(pid)}"><span class="lane-card-project"><span class="material-symbols-outlined" aria-hidden="true">folder</span>${escapeHTML(laneProjectName(pid))}</span>${cardHTML(item)}</div>`;
+}
+function releaseBoardHTML(renderedProjects) {
+  return releaseLanes(renderedProjects, releases).map((lane) => `
+    <section class="program-group release-group" data-release-id="${escapeHTML(lane.id)}">
+      <h2 class="program-heading">${escapeHTML(lane.release ? releaseLabel(lane.release) : NO_RELEASE_LABEL)}</h2>
+      ${lane.projects.map(projectSectionHTML).join("")}
+    </section>`).join("");
+}
+// A lane's Ready for Dev: each project's selection is narrowed to what is
+// ticked in this lane, then started as that project's own Ready for Dev (so
+// agent tickets still fire only under their owner's Routine).
+async function requestLaneNotify(epicKey) {
+  const pids = new Set(items.map((i) => i.projectId || GENERAL_PROJECT_ID));
+  const laneItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && epicKeyOf(i, kanbanEpics, kanbanCardsKnown()) === (epicKey || NO_EPIC));
+  const byProject = laneSelectedIds({ items: laneItems });
+  for (const [pid, ids] of byProject) {
+    const sel = getSelectedSet(pid);
+    sel.clear();
+    ids.forEach((id) => sel.add(id));
+    await requestNotify(pid);
+  }
+}
+// "+ New backlog item" in a lane: the form asks for the project and has the
+// lane's epic chosen. The default project is the epic's own when it is on
+// this board, else the first project here.
+function openLaneForm(epicKey) {
+  const visible = getRenderedProjects().filter((p) => !isProjectFinalised(p));
+  if (!visible.length) { showAlert("You aren't a member of any project yet. An admin adds you from a project's Docs page → Members."); return; }
+  const epic = epicKey ? kanbanEpics.get(epicKey) : null;
+  const pid = epic && visible.some((p) => p.id === epic.project) ? epic.project : visible[0].id;
+  openForm(pid, { chooseProject: true, epicKey: epicKey || "" });
+}
+
 let renderScheduled = false;
 // ── Needs attention (RC6wVNJJcPjNTR5hov9W) ───────────────────────────────
 // One strip on the Dashboard (#dashboard) and nowhere else (kBJU2GCKW9S6XGWTwK8T),
@@ -3294,7 +3455,14 @@ function renderNow() {
   });
 
   renderNeedsAttention();
-  document.getElementById("projects-root").innerHTML = programs.length
+  syncGroupBySelect();
+  const groupBy = currentGroupBy();
+  document.getElementById("projects-root").dataset.groupBy = groupBy;
+  document.getElementById("projects-root").innerHTML = groupBy === "epic"
+    ? epicBoardHTML(renderedProjects)
+    : groupBy === "release"
+    ? releaseBoardHTML(renderedProjects)
+    : programs.length
     ? groupProjectsByProgram(renderedProjects).map(programGroupHTML).join("")
     : renderedProjects.map(projectSectionHTML).join("");
 
@@ -4163,6 +4331,11 @@ async function addItem(projectId, title, desc, type, category, extra = {}) {
     ...(extra.priority ? { priority: extra.priority } : {}),
     // Whose board it is on (project membership): the person filing it.
     ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
+    // Personal agent boards: a ticket a non-admin raises is their own agent
+    // ticket, so it fires only under their own Claude Routine (firestore.rules
+    // lets a person name only themselves). An admin's stays the project's.
+    ...(SCOPED_BOARD && myEmail() ? { ownerEmail: myEmail() } : {}),
+    ...(isEpicKey(extra.epicKey) ? { epicKey: extra.epicKey } : {}),
     status: "backlog",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -5389,6 +5562,10 @@ projectsRoot.addEventListener("click", async (e) => {
   if (finaliseBtn) { closeAllOptionMenus(); finaliseProject(finaliseBtn.dataset.projectId); return; }
   const newItemBtn = e.target.closest(".new-item-btn");
   if (newItemBtn) { openForm(newItemBtn.dataset.projectId); return; }
+  const laneNewItemBtn = e.target.closest(".lane-new-item-btn");
+  if (laneNewItemBtn) { openLaneForm(laneNewItemBtn.dataset.epicKey || ""); return; }
+  const laneNotifyBtn = e.target.closest(".lane-notify-btn");
+  if (laneNotifyBtn) { requestLaneNotify(laneNotifyBtn.dataset.epicKey || ""); return; }
   const notifyBtn = e.target.closest(".project-notify-btn");
   if (notifyBtn) { closeAllOptionMenus(); requestNotify(notifyBtn.dataset.projectId); return; }
   const deployToFeatureBtn = e.target.closest(".deploy-to-feature-btn");
@@ -6674,11 +6851,38 @@ function resetFormFields() {
   niPendingAttachments = [];
   renderNiPendingAttachments();
 }
-function openForm(projectId) {
+// opts (personal agent boards): { chooseProject, epicKey } — a ticket raised
+// from an Epic lane picks its project here and has that epic chosen.
+const niProjectField = document.getElementById("ni-project-field");
+const niProjectSelect = document.getElementById("ni-project-select");
+const niEpicField = document.getElementById("ni-epic-field");
+const niEpicSelect = document.getElementById("ni-epic-select");
+function fillNiEpicOptions(projectId, chosen) {
+  const list = [...kanbanEpics.values()]
+    .filter((e) => e.key === chosen || (e.status !== "done" && (!e.project || e.project === projectId)))
+    .sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
+  if (chosen && !list.some((e) => e.key === chosen)) list.unshift({ key: chosen, title: chosen });
+  niEpicSelect.innerHTML = `<option value="">No epic</option>` + list.map((e) => `<option value="${escapeHTML(e.key)}">${escapeHTML(`${e.key} · ${e.title || e.key}`)}</option>`).join("");
+  niEpicSelect.value = chosen || "";
+}
+niProjectSelect.addEventListener("change", () => {
+  activeNewItemProjectId = niProjectSelect.value;
+  fillNiEpicOptions(activeNewItemProjectId, niEpicSelect.value);
+});
+function openForm(projectId, opts = {}) {
   const frozenProject = projects.find((p) => p.id === projectId);
   if (isProjectFinalised(frozenProject)) { showAlert(finalisedMessage(frozenProject), { title: "Project is Finalised" }); return; }
   activeNewItemProjectId = projectId;
   resetFormFields();
+  niProjectField.hidden = !opts.chooseProject;
+  if (opts.chooseProject) {
+    niProjectSelect.innerHTML = getRenderedProjects().filter((p) => !isProjectFinalised(p))
+      .map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
+    niProjectSelect.value = projectId;
+  }
+  const withEpic = opts.epicKey !== undefined || currentGroupBy() === "epic";
+  niEpicField.hidden = !withEpic;
+  if (withEpic) { ensureKanbanEpics(); fillNiEpicOptions(projectId, isEpicKey(opts.epicKey) ? opts.epicKey : ""); }
   niBackdrop.hidden = false;
   niEls.title.focus();
 }
@@ -6688,6 +6892,8 @@ function closeForm() {
   // Cancel/close gets discarded instead of reappearing in an emptied list.
   niBackdrop.hidden = true;
   activeNewItemProjectId = null;
+  niProjectField.hidden = true;
+  niEpicField.hidden = true;
   niAttachments.stopRecording();
   // halt(), not stop(): a graceful stop left the session attached, so its
   // last final result could write back into the field just cleared below.
@@ -6775,7 +6981,8 @@ async function submitNewItem() {
   const pendingAttachments = niPendingAttachments.slice();
   let newItemId;
   try {
-    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value });
+    const epicKey = !niEpicField.hidden && isEpicKey(niEpicSelect.value) ? niEpicSelect.value : null;
+    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value, epicKey });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Description", value: desc, max: 10000 }]));
     return;

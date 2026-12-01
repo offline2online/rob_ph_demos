@@ -572,6 +572,17 @@ Project Settings page; being assigned a Staff Kanban ticket in a project adds
 you to it. See `REQUIREMENTS.md` → "Project membership and per-user
 visibility".
 
+**Personal agent boards (1 Dec 2026)**: a ticket you file with
+`create_backlog_item` is your own agent ticket unless you are an admin
+(`ownerEmail` in the reply is you, whatever `ownedByMe` says; an admin keeps
+`ownedByMe`, default false), so it fires only under your own Claude Routine.
+`create_backlog_item` and `update_backlog_item` take `epicKey`, a Staff Kanban
+epic's key (e.g. `PH-12`; `""` clears it on update): the ticket then sits in
+that epic's lane when the Agent Board is grouped by Epic. A key that is not an
+epic is refused. `get_backlog_item` and `list_backlog_items` return `epicKey`.
+See `REQUIREMENTS.md` → "Personal agent boards: group by, staff-raised
+tickets".
+
 **Owner scoping**: your agent reads every ticket it can see in full, whoever owns it
 (`get_backlog_item` / `list_backlog_items` return `ownerEmail` and
 `contractReview`), but `update_backlog_item`, `archive_backlog_items`,

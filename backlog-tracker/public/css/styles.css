@@ -678,6 +678,25 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
    mobile — this is what used to be 2-3 separate ghost buttons competing
    with the primary Add button for space, especially on a phone screen. */
 .project-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+
+/* ── Personal agent boards: Epic lanes (board-grouping.js) ──────────────
+   Group by Epic draws one lane per Staff Kanban epic over the same four
+   columns, framed like a project section. Cards name their project, since a
+   lane mixes projects. */
+.board-lane { border: 1px solid var(--border); border-radius: 10px; padding: 16px 16px 18px; background: var(--bg); }
+.board-lane-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.board-lane-title-wrap { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.board-lane-title { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.board-lane-title .lane-epic-key { margin: 0; }
+.lane-epic-project { font-size: 13px; color: var(--text-muted); }
+.board-lane-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.lane-card { display: flex; flex-direction: column; gap: 4px; }
+.lane-card-project { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-card-project .material-symbols-outlined { font-size: 16px; }
+@media (max-width: 640px) {
+  .board-lane-actions { width: 100%; justify-content: stretch; }
+  .board-lane-actions > * { flex: 1 1 auto; }
+}
 .new-item-btn { white-space: nowrap; }
 /* AI-driven action — same teal→violet gradient family as the platform's
    own "Launch a New Campaign" (see the ph-designer skill's "AI action
@@ -1955,6 +1974,7 @@ textarea.mirror-readonly, textarea[readonly] { background: var(--surface-2); col
 .type-error { color: #b71c1c; }
 .page-header-filter { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--text-muted); }
 .page-header-filter + .page-header-action { margin-left: 8px; }
+.page-header-filter + .page-header-filter { margin-left: 12px; }
 .sysmap-node-unassigned { fill: #8a5300; font-weight: 700; }
 .sysmap-key.s-bridge::before { background: #fff; border-color: var(--primary); border-style: dashed; }
 .sysmap-key.s-step::before { border-radius: 50%; width: 10px; background: var(--primary); border-color: var(--primary); }

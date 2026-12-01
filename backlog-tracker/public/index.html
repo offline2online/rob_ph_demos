@@ -68,6 +68,7 @@
   <link rel="modulepreload" href="js/documentation-core.js">
   <link rel="modulepreload" href="js/entity-type.js">
   <link rel="modulepreload" href="js/membership.js">
+  <link rel="modulepreload" href="js/board-grouping.js">
   <link rel="modulepreload" href="js/groom-packages.js">
   <link rel="modulepreload" href="js/internal-map.js">
   <link rel="modulepreload" href="js/item-attachments.js">
@@ -195,6 +196,8 @@
       <span class="page-header-count" id="total-summary">0 items</span>
       <label class="page-header-filter"><span class="page-header-filter-label">Type</span>
         <select id="board-type-filter" aria-label="Filter projects by type"></select></label>
+      <label class="page-header-filter"><span class="page-header-filter-label">Group by</span>
+        <select id="board-group-by" aria-label="Group the board by"></select></label>
       <button class="btn-primary page-header-action" id="new-project-btn" type="button">+ New project</button>
     </div>
 
@@ -315,6 +318,17 @@
           <p class="mic-error" id="ni-mic-error" role="alert"></p>
         </div>
 
+        <!-- Personal agent boards: a ticket raised from an epic's lane asks
+             which project it goes in, and names the epic (backlogItems.epicKey). -->
+        <div class="ni-field" data-ni-field="project" id="ni-project-field" hidden>
+          <label class="field-label" for="ni-project-select">Project</label>
+          <select id="ni-project-select" class="ni-input"></select>
+        </div>
+        <div class="ni-field" data-ni-field="epic" id="ni-epic-field" hidden>
+          <label class="field-label" for="ni-epic-select">Epic</label>
+          <select id="ni-epic-select" class="ni-input"></select>
+          <p class="field-hint">A Staff Kanban epic this ticket belongs to. Optional.</p>
+        </div>
         <div class="ni-field" data-ni-field="title">
           <label class="field-label" for="ni-title-input">Title</label>
           <input type="text" id="ni-title-input" class="ni-input" maxlength="200" required autocomplete="off">

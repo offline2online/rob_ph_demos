@@ -104,6 +104,96 @@ function makeCtx(o, width) {
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
+    // Personal agent boards (CT40g7qRhbb76jUzhSCh): a staff member's board
+    // starts grouped by Epic (a lane per Staff Kanban epic, cards naming their
+    // project, "No epic" last), can be grouped by Release or Project and keeps
+    // the choice; a ticket raised in an epic's lane is theirs and in that
+    // epic; the lane's own Ready for Dev starts just its ticked tickets.
+    name: "personal agent boards: group by Epic, Release and Project, raise a ticket in a lane, start a lane",
+    seed: () => {
+      const s = only();
+      s.membershipAsIs = true;
+      s.groupBy = "default";
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.routineBinding = { hasRoutineBinding: true };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.projects[PID].releaseId = "r2";
+      s.docs.releases = { r2: { name: "Spring 2026", version: "1.0.0", order: 2, status: "live", createdAt: t(T0) } };
+      s.docs.kanbanCards = {
+        "PH-5": { key: "PH-5", type: "epic", title: "Checkout revamp", status: "in-progress", resolution: null, open: true, rank: 1, project: PID, labels: [], commentCount: 0, attachmentCount: 0 },
+        "PH-6": { key: "PH-6", type: "task", title: "Not an epic", status: "backlog", resolution: null, open: true, rank: 2, project: PID, labels: [], commentCount: 0, attachmentCount: 0 },
+      };
+      const mine = { boardOwnerEmail: "staff@ph.example", ownerEmail: "staff@ph.example" };
+      s.docs.backlogItems = {
+        e1: { projectId: PID, title: "Epic ticket", desc: "In the checkout epic", type: "feature", category: "HQ Admin", status: "backlog", epicKey: "PH-5", ...mine, createdAt: t(T0 + 1), updatedAt: t(T0 + 1) },
+        n1: { projectId: PID, title: "Loose ticket", desc: "In no epic", type: "feature", category: "HQ Admin", status: "backlog", ...mine, createdAt: t(T0 + 2), updatedAt: t(T0 + 2) },
+      };
+      return s;
+    },
+    async run(c) {
+      const { page } = c;
+      await c.boardReady();
+      await until(async () => (await page.inputValue("#board-group-by")) === "epic", "a staff member starts on Epic");
+      await c.visible('.board-lane[data-epic-key="PH-5"] .card[data-id="e1"]', "the epic's ticket is in its lane");
+      await c.visible('.board-lane[data-epic-key=""] .card[data-id="n1"]', "a ticket with no epic is under No epic");
+      const lanes = await page.evaluate(() => [...document.querySelectorAll(".board-lane")].map((l) => l.dataset.epicKey));
+      assert.deepStrictEqual(lanes, ["PH-5", ""], "No epic is last; a task is not an epic");
+      assert.match(await c.text('.board-lane[data-epic-key="PH-5"] .lane-card-project'), /Demo Project/, "the card names its project");
+      assert.match(await c.text('.board-lane[data-epic-key="PH-5"] .board-lane-title'), /Checkout revamp/);
+
+      // Release, remembered across a reload; then Project, the board as before.
+      c.at("group by Release");
+      await page.selectOption("#board-group-by", "release");
+      await c.visible('.release-group[data-release-id="r2"] .project[data-project-id="p1"]', "the project sits under its release");
+      await page.reload();
+      await c.boardReady();
+      // The choice is read once the signed-in address is known, so wait for it.
+      await until(async () => (await page.inputValue("#board-group-by")) === "release", "the choice survives a reload");
+      await c.visible('.release-group[data-release-id="r2"] .project[data-project-id="p1"]', "still grouped by release");
+      await page.selectOption("#board-group-by", "project");
+      await until(async () => (await page.locator(".board-lane, .release-group").count()) === 0, "no lanes or release headings in Project view");
+      await c.visible('.project[data-project-id="p1"] .card[data-id="e1"]', "Project view shows the project section");
+
+      // Raise a ticket in the epic's lane: it asks for the project, has the epic chosen, and is mine.
+      await page.selectOption("#board-group-by", "epic");
+      await c.click('.board-lane[data-epic-key="PH-5"] .lane-new-item-btn', "+ New backlog item in the lane");
+      await c.visible("#ni-project-field", "the form asks for the project");
+      assert.strictEqual(await page.inputValue("#ni-project-select"), PID);
+      assert.strictEqual(await page.inputValue("#ni-epic-select"), "PH-5", "the lane's epic is chosen");
+      await page.fill("#ni-desc-input", "Let shoppers save a basket for later from the checkout page");
+      await c.click("#ni-submit", "Create");
+      const made = await until(async () => (await c.writes()).find((w) => w.path && w.path.startsWith("backlogItems/") && w.data && w.data.epicKey === "PH-5"), "the new ticket's write");
+      assert.strictEqual(made.data.ownerEmail, "staff@ph.example", "a staff member's ticket is their own agent ticket");
+      assert.strictEqual(made.data.boardOwnerEmail, "staff@ph.example");
+      const newId = made.path.split("/")[1];
+      await c.visible(`.board-lane[data-epic-key="PH-5"] .card[data-id="${newId}"]`, "it appears in the epic's lane");
+
+      // The lane's own Ready for Dev starts only what is ticked in it, under the staff member's click.
+      await c.click('.board-lane[data-epic-key="PH-5"] .card-select-cb[data-id="e1"]', "tick the epic's ticket");
+      await c.waitText('.board-lane[data-epic-key="PH-5"] .lane-notify-btn', "Ready for Dev — 1 selected");
+      await c.click('.board-lane[data-epic-key="PH-5"] .lane-notify-btn', "the lane's Ready for Dev");
+      const req = await until(async () => (await c.writes()).find((w) => w.path === `projects/${PID}` && w.data && "notifyItemIds" in w.data), "the Ready for Dev request");
+      assert.deepStrictEqual(req.data.notifyItemIds, ["e1"]);
+      assert.strictEqual(req.data.notifyRequestedByEmail, "staff@ph.example");
+    },
+  },
+  {
+    // An admin starts on Project (personal agent boards).
+    name: "personal agent boards: an admin starts grouped by Project",
+    seed: () => {
+      const s = only("b1");
+      s.groupBy = "default";
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await until(async () => (await c.page.inputValue("#board-group-by")) === "project", "an admin starts on Project");
+      await c.visible('.project[data-project-id="p1"] .card[data-id="b1"]');
+    },
+  },
+  {
     // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin's board holds
     // only the projects they are a member of and their own tickets; an
     // admin's tickets (no board owner, as every ticket filed before this)

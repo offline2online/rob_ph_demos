@@ -5130,6 +5130,72 @@ queries), `test/mcp-server.test.js` ("membership: …"), `test/context.test.js`
 (`shareFixturesWithEveryone` in `test/mcp-stubs.js`, `withTeamBoard` in
 `test/ui/harness.mjs`).
 
+## Personal agent boards: group by, staff-raised tickets
+
+(1 Dec 2026, ticket CT40g7qRhbb76jUzhSCh.) Builds on "Project membership
+and per-user visibility" and "Agent tickets fire under their owner's own
+Claude account" above. Each staff member manages their own agent work on
+their own board, laid out the way they work.
+
+**Group by.** The Agent Board header has a **Group by** select: Project,
+Epic or Release, drawn as swimlanes (the Linear / Jira pattern;
+`public/js/board-grouping.js`, pure, and `epicBoardHTML` /
+`releaseBoardHTML` in `public/js/app.js`).
+- **Project** — the board as before: a section per project.
+- **Epic** — a lane per Staff Kanban epic (`kanbanCards` of type `epic`,
+  listened to only while needed), each with its own header (the epic's key,
+  linking to it on Staff Kanban, its title, its project and a count) over the
+  same four columns. Every card names its project. A ticket's epic is its
+  `epicKey`, else the epic above the Staff Kanban ticket it was sent from
+  (`kanbanKey`, walking up through parent tickets). Lanes are in the epics'
+  Staff Kanban rank order; an open epic in one of your projects gets a lane
+  even with no tickets yet. Tickets with no epic are in **No epic**, last
+  (shown when it has tickets, or when there is no other lane). Each lane has
+  its own **+ New backlog item** and, once tickets in it are ticked, its own
+  **Ready for Dev — N selected**: that narrows each project's selection to the
+  lane's ticks and starts each project's Ready for Dev as usual, so agent
+  tickets still fire only under their owner's Routine. Approving and Deploy to
+  Main act on a whole train, so they stay in the Project and Release views.
+- **Release** — the projects on your board under the release they are
+  assigned to (`projects.releaseId`), each with its usual section, header and
+  actions; releases in their own order, then **No release**, last.
+- **Default and memory.** Admins start on Project; everyone else on Epic. The
+  choice is remembered per person in this browser (`localStorage`
+  `bt-board-group-by:<signed-in address>`), so it survives a reload; it does
+  not follow them to another device.
+
+**Linking a ticket to an epic.** `backlogItems.epicKey` — a Staff Kanban
+epic's key (`^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$`, e.g. `PH-12`), or unset.
+`firestore.rules` checks the shape (`isValidItemCommon`); a person may set it
+on their own tickets. The New Item form shows an **Epic** picker in Epic view
+(and asks for the **Project** when it is opened from a lane, with the lane's
+epic chosen); over MCP, `create_backlog_item` and `update_backlog_item` take
+`epicKey` (`""` clears it on update) and refuse a key that is not an epic
+(`checkEpicKey` in `functions/mcp-server.js`: a `kanbanTasks` ticket of type
+`epic`). `get_backlog_item` / `list_backlog_items` return it.
+
+**Staff-raised tickets are agent tickets.** A ticket a non-admin raises is
+their own agent ticket (`ownerEmail` = them), in a project they are a member
+of, so it fires (build, deploy, groom) only under their own Claude Routine,
+never the shared project Routine, and only on their click.
+- From the board: the New Item form writes `ownerEmail` with
+  `boardOwnerEmail` for a non-admin (`addItem`). `firestore.rules` lets a
+  person filing a ticket name only themselves as its owner
+  (`itemPipelineFieldsAbsentButOwner`); setting or changing `ownerEmail`
+  afterwards stays the server's. An admin's ticket stays the project's.
+- Over MCP: `create_backlog_item` makes a non-admin's ticket theirs whatever
+  `ownedByMe` says (`ownsNewTicket`); an admin keeps `ownedByMe` (default
+  false). The reply's `ownerEmail` says whose it is.
+- Without a personal Claude Routine, the ticket's Ready for Dev box is
+  disabled with a link to Settings → My Claude Routine, as for any agent
+  ticket (`ownerFireBlock`).
+
+Tests: `test/board-grouping.test.mjs`, `test/mcp-server.test.js` ("personal
+agent boards: …"), `test/firestore-rules.test.js` (the `epicKey` and own
+`ownerEmail` cases) and `test/ui/console-click.test.mjs` ("personal agent
+boards: …"). Scenarios written before this are pinned to the Project view
+(`seed.groupBy` in `test/ui/harness.mjs`; `"default"` keeps the role's).
+
 ## Owner scoping and contract-change review
 
 (16 Nov 2026, ticket ZmEWDC40NYOiojehfPjk.) Builds on "Agent tickets fire

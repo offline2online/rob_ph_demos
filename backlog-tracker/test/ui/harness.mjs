@@ -110,6 +110,16 @@ export async function startHarness() {
     let aceSync = (seed.aceSyncPending || []).map((x) => ({ ...x }));
     const addProblem = (p) => problems.push(p);
     await context.addInitScript((s) => { window.__FB_SEED = s; }, withTeamBoard(seed));
+    // Personal agent boards (CT40g7qRhbb76jUzhSCh): a non-admin's Agent Board
+    // starts grouped by Epic. Scenarios written before that are about the
+    // Project view, so they are pinned to it unless seed.groupBy names a view
+    // ("default" keeps the role's default) — and only while nothing is stored,
+    // so a reload keeps what the page chose.
+    const groupBy = seed.groupBy === undefined ? "project" : seed.groupBy;
+    if (groupBy !== "default") {
+      const who = String((seed.user && seed.user.email) || "editor@ph.example").toLowerCase();
+      await context.addInitScript(([k, v]) => { try { if (localStorage.getItem(k) == null) localStorage.setItem(k, v); } catch (_) { /* storage blocked */ } }, [`bt-board-group-by:${who}`, groupBy]);
+    }
     if (init) await context.addInitScript(init.fn, init.arg);
     await context.route("**/*", async (route) => {
       const url = new URL(route.request().url());

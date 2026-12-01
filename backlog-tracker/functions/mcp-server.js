@@ -1845,6 +1845,8 @@ function itemSummary(id, d, projects) {
     // a shared ticket any editor's agent may change) and, when an upstream
     // ticket's build changed an interface contract, the review flag.
     ownerEmail: ownerFiring.ticketOwner(d),
+    // Personal agent boards: the Staff Kanban epic it belongs to (PH-12), or null.
+    epicKey: typeof d.epicKey === "string" && EPIC_KEY_RE.test(d.epicKey) ? d.epicKey : null,
     contractReview: d.contractReview && d.contractReview.status
       ? {
           status: d.contractReview.status,
@@ -2273,6 +2275,28 @@ async function mirrorManifestFor(projectIds) {
 const mirrorDeleteRefusal = (name, sourcePath, manifestPath) =>
   `"${name}" mirrors ${sourcePath}; it is written by the docs sync from ${manifestPath || "the project's board-docs.json"}. Remove its entry there (and the file, if it is going) and the next sync marks it superseded. It can't be deleted over MCP.`;
 
+
+// ── Personal agent boards (CT40g7qRhbb76jUzhSCh) ─────────────────────────
+// backlogItems.epicKey links a ticket to a Staff Kanban epic (a kanbanTasks
+// ticket of type "epic"); the Agent Board's Group by Epic draws a lane per
+// epic. firestore.rules and public/js/board-grouping.js accept the same shape.
+const EPIC_KEY_RE = /^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$/;
+// "" or null clears (update only). -> { epicKey } or { error }.
+async function checkEpicKey(v, { allowClear = false } = {}) {
+  if (v == null || v === "") return allowClear ? { epicKey: null } : { epicKey: undefined };
+  const key = String(v).trim().toUpperCase();
+  if (!EPIC_KEY_RE.test(key)) return { error: `epicKey must be a Staff Kanban ticket key such as PH-12 (got ${String(v).slice(0, 40)}).` };
+  const snap = await db().collection("kanbanTasks").doc(key).get();
+  if (!snap.exists) return { error: `No Staff Kanban ticket ${key}. Pass an epic's key (kanban_list_tasks with type epic).` };
+  if ((snap.data() || {}).type !== "epic") return { error: `${key} is not an epic. epicKey takes an epic's key (kanban_list_tasks with type epic).` };
+  return { epicKey: key };
+}
+// A non-admin's agent tickets are always their own: what they file over MCP
+// fires only under their own Claude Routine, whatever ownedByMe says. An
+// admin keeps the choice (ownedByMe, default false: a shared project ticket).
+function ownsNewTicket(args, session) {
+  return args.ownedByMe === true || !membership.seesAll(session);
+}
 // Which board is for what; create_backlog_item's description and the server
 // instructions say it in these words (functions/kanban.js has KANBAN_SCOPE).
 const BACKLOG_SCOPE = "The backlog is for agent work: agent-built product, docs, prototype and tooling changes. A task a human staff member does belongs on the Staff Kanban (kanban_create_task, which can assign it).";
@@ -2745,7 +2769,8 @@ const TOOLS = [
         category: { type: "string", enum: CATEGORIES, description: "Area impacted; best-guessed from desc when omitted." },
         model: { type: "string", enum: MODEL_CHOICES, description: "Which Claude model must build and review it: auto (the default: the board's classifier suggests one from the description and records why), standard, or advanced (Claude Opus only — it is skipped and flagged rather than built on a lesser model). standard/advanced are your choice and are never overridden." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
-        ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false." },
+        ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
+        epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
       },
       required: ["projectId", "desc"], additionalProperties: false,
     },
@@ -2767,6 +2792,9 @@ const TOOLS = [
       // No model, or "auto": the onBacklogItemModelSuggest trigger fills it.
       const modelFields = args.model != null && args.model !== "auto" ? modelChoiceFields(args.model) : {};
       const blocked = intake.blocked ? { ...intake.blocked, setBy: INTAKE_SETTER, setAt: new Date() } : null;
+      const epic = await checkEpicKey(args.epicKey);
+      if (epic.error) return toolError(epic.error);
+      const owned = ownsNewTicket(args, session);
       // Build order: hand-set dependencies, plus whatever the Dependencies
       // section names (ticket ids, exact titles of open tickets here).
       let given = [];
@@ -2800,7 +2828,9 @@ const TOOLS = [
         ...(deps.ids.length ? { dependsOnItemIds: deps.ids, dependsOnSource: deps.source } : {}),
         ...(blocked ? { blocked } : {}),
         // Agent ticket owner (functions/owner-firing.js): only ever the caller.
-        ...(args.ownedByMe === true ? { ownerEmail: session.email } : {}),
+        // A non-admin's ticket is always theirs (personal agent boards).
+        ...(owned ? { ownerEmail: session.email } : {}),
+        ...(epic.epicKey ? { epicKey: epic.epicKey } : {}),
         // Whose board it is on (project membership, IQWYNe5Izp2woiYNZyT9):
         // the caller's. Visibility only; firing still follows ownerEmail.
         boardOwnerEmail: session.email,
@@ -2820,7 +2850,8 @@ const TOOLS = [
         // "auto" until the intake trigger has scored it (get_backlog_item then
         // shows the model and modelSuggested with its reasons).
         model: modelFields.model || "auto", status: "backlog",
-        ownerEmail: args.ownedByMe === true ? session.email : null,
+        ownerEmail: owned ? session.email : null,
+        epicKey: epic.epicKey || null,
         dependsOn: await dependencyRefsFor(deps.ids),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
@@ -2843,6 +2874,7 @@ const TOOLS = [
         category: { type: "string", enum: CATEGORIES },
         model: { type: "string", enum: MODEL_CHOICES, description: "auto (follow the board's suggestion), standard, or advanced (Claude Opus only). standard/advanced are kept over any suggestion." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (any project; [] clears). A loop is refused." },
+        epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
       },
       required: ["itemId"], additionalProperties: false,
@@ -2854,7 +2886,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -2891,6 +2923,11 @@ const TOOLS = [
         fields.dependsOnItemIds = v.ids;
         fields.dependsOnSource = v.ids.length ? "manual" : null;
       }
+      if (args.epicKey != null) {
+        const epic = await checkEpicKey(args.epicKey, { allowClear: true });
+        if (epic.error) return toolError(epic.error);
+        fields.epicKey = epic.epicKey;
+      }
       if (args.ownedByMe != null) {
         const owner = ownerFiring.ticketOwner(snap.data() || {});
         if (args.ownedByMe === true) {
@@ -2906,7 +2943,7 @@ const TOOLS = [
           fields.ownerEmail = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, ownedByMe.");
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);

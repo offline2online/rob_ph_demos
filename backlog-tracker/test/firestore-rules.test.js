@@ -1105,6 +1105,16 @@ async function main() {
   await check("A non-admin can delete their own Backlog ticket", "allow", () => deleteDoc(doc(as(SPARSE), "backlogItems/iMin")));
   await check("An admin can still file an unowned ticket", "allow", () =>
     setDoc(doc(as(TEAM_ADMIN), "backlogItems/iNewAdmin"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: null })));
+  // Personal agent boards (CT40g7qRhbb76jUzhSCh): a ticket a staff member
+  // raises is their own agent ticket, optionally in a Staff Kanban epic.
+  await check("A non-admin files their own agent ticket in an epic", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewAgent"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "sam@ph.example", ownerEmail: "sam@ph.example", epicKey: "PH-12" })));
+  await check("A non-admin cannot file an agent ticket under someone else's Routine", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewAgent2"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "sam@ph.example", ownerEmail: "min@ph.example" })));
+  await check("A ticket's epicKey must be a Staff Kanban key", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iNewAgent3"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "sam@ph.example", epicKey: "checkout" })));
+  await check("A non-admin moves their own ticket to another epic", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { epicKey: "PH-7" }, { merge: true }));
 
   await check("A granted person reads a concept", "allow", () => getDoc(doc(as(VIEWER), "concepts/cActive")));
   await check("A concept is private to admins by default", "deny", () => getDoc(doc(as(MEMBER), "concepts/cPrivate")));

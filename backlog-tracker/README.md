@@ -2696,6 +2696,20 @@ the console's listeners for a non-admin carry the same filters
 `public/js/membership.js`). Spec: `REQUIREMENTS.md` → "Project membership and
 per-user visibility".
 
+## Personal agent boards — group by (1 Dec 2026)
+
+The Agent Board's **Group by** lays the board out by Project (as before), by
+Epic (a lane per Staff Kanban epic, each with its own four columns, its own
++ New backlog item and Ready for Dev; cards name their project; "No epic"
+last) or by Release (each project under its release; "No release" last).
+Admins start on Project, everyone else on Epic, and the choice is remembered
+per person in the browser (`public/js/board-grouping.js`). A ticket links to
+an epic by `backlogItems.epicKey` (the New Item form's Epic picker, or MCP
+`epicKey`). A ticket a non-admin raises — on the board or over MCP — is their
+own agent ticket (`ownerEmail`), so it fires only under their own Claude
+Routine. Spec: `REQUIREMENTS.md` → "Personal agent boards: group by,
+staff-raised tickets".
+
 ## Concept Incubator
 
 A home for early-stage ideas ("spitballs") that need further shape before

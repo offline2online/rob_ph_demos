@@ -3473,6 +3473,53 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(adminItems.includes("mRob") && adminItems.includes("mMine"), "an admin sees every ticket");
   });
 
+  // ── Personal agent boards (CT40g7qRhbb76jUzhSCh) ────────────────────────
+  await test("personal agent boards: a staff member's MCP ticket is theirs, and epicKey links an epic", async () => {
+    const STAFF = "laneowner@ph.example";
+    env.store.col("projects").set("pabTeam", { name: "Lanes project", memberEmails: [STAFF], createdAt: stubTs(1) });
+    env.store.col("kanbanTasks").set("PH-901", { key: "PH-901", number: 901, type: "epic", title: "Checkout revamp", status: "in-progress", project: "pabTeam" });
+    env.store.col("kanbanTasks").set("PH-902", { key: "PH-902", number: 902, type: "task", title: "A plain task", status: "backlog", project: "pabTeam" });
+    const token = await accessTokenFor(STAFF, "editor");
+    const call = async (name, args) => (await rpc(token, "tools/call", { name, arguments: args || {} })).body.result;
+    const json = (r) => JSON.parse(r.content[0].text);
+
+    const made = json(await call("create_backlog_item", { projectId: "pabTeam", desc: "Outcome: print the week's rota from the staff screen.", epicKey: "PH-901" }));
+    assert.strictEqual(made.ownerEmail, STAFF, "a non-admin's ticket is their agent ticket");
+    assert.strictEqual(made.epicKey, "PH-901");
+    const stored = env.store.col("backlogItems").get(made.itemId);
+    assert.strictEqual(stored.ownerEmail, STAFF);
+    assert.strictEqual(stored.boardOwnerEmail, STAFF);
+    assert.strictEqual(stored.epicKey, "PH-901");
+    // ownedByMe false doesn't hand a staff member's ticket to the shared project Routine.
+    const notMine = json(await call("create_backlog_item", { projectId: "pabTeam", desc: "Outcome: a second ticket for the rota screen.", ownedByMe: false }));
+    assert.strictEqual(notMine.ownerEmail, STAFF);
+    assert.strictEqual(notMine.epicKey, null);
+    assert.strictEqual(json(await call("get_backlog_item", { itemId: made.itemId })).epicKey, "PH-901", "get_backlog_item returns the epic");
+
+    // A key that is not an epic, or names nothing, is refused and files nothing.
+    for (const [key, re] of [["PH-902", /PH-902 is not an epic/], ["PH-999", /No Staff Kanban ticket PH-999/], ["rota", /epicKey must be a Staff Kanban ticket key/]]) {
+      const r = await call("create_backlog_item", { projectId: "pabTeam", desc: "Outcome: should not be filed at all.", epicKey: key });
+      assert.strictEqual(r.isError, true, `${key} refused`);
+      assert.match(r.content[0].text, re);
+    }
+
+    // update_backlog_item moves a ticket between epics and "" clears it.
+    assert.strictEqual((await call("update_backlog_item", { itemId: notMine.itemId, epicKey: "PH-901" })).isError, undefined);
+    assert.strictEqual(env.store.col("backlogItems").get(notMine.itemId).epicKey, "PH-901");
+    assert.match((await call("update_backlog_item", { itemId: notMine.itemId, epicKey: "PH-902" })).content[0].text, /not an epic/);
+    await call("update_backlog_item", { itemId: notMine.itemId, epicKey: "" });
+    assert.strictEqual(env.store.col("backlogItems").get(notMine.itemId).epicKey, null);
+  });
+
+  await test("personal agent boards: an admin's MCP ticket stays the project's unless ownedByMe", async () => {
+    const ADMIN = "laneboss@ph.example";
+    env.store.col("projects").set("pabAdmin", { name: "Admin lanes project", memberEmails: [], createdAt: stubTs(1) });
+    const token = await accessTokenFor(ADMIN, "admin");
+    const call = async (name, args) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args || {} })).body.result.content[0].text);
+    assert.strictEqual((await call("create_backlog_item", { projectId: "pabAdmin", desc: "Outcome: a shared project ticket." })).ownerEmail, null);
+    assert.strictEqual((await call("create_backlog_item", { projectId: "pabAdmin", desc: "Outcome: an admin's own agent ticket.", ownedByMe: true })).ownerEmail, ADMIN);
+  });
+
   await test("membership: doc revisions follow the document they replaced", async () => {
     const STAFF = "revstaff@ph.example";
     env.store.col("projects").set("rvAdmin", { name: "Admin revisions project", memberEmails: [], createdAt: stubTs(1) });
