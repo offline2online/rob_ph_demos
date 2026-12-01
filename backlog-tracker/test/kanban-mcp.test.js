@@ -1893,28 +1893,6 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
       assert.deepStrictEqual(cardDrift(), []);
       assert.ok(activity(key).some((a) => /^sent to agent: 3 agent tickets on Agent Proj/.test(a)));
     });
-    await test("agent status roll-up: kanban_get_task lists each agent ticket's column, owner, blocked state and last failure, for any member, read-only", async () => {
-      const items = env.store.col("backlogItems");
-      const keep = ids.map((id) => Object.assign({}, items.get(id)));
-      items.set(ids[0], Object.assign({}, keep[0], { status: "ready-for-testing", deployCommit: "d0" }));
-      items.set(ids[1], Object.assign({}, keep[1], { blocked: { reason: "waiting-on-input", note: "Needs the brand logo" }, lastFailureReason: { category: "functional", text: "The widget shows NaN", action: "failTesting", at: new Date("2026-12-01T10:00:00Z") } }));
-      const g = await tool(kit, "kanban_get_task", { key });
-      assert.ok(!g.isError, g.text);
-      const r = g.json.agentRollup;
-      assert.ok(r, "a viewer sees the roll-up");
-      assert.deepStrictEqual([r.total, r.done, r.linked, r.allBuilt], [3, 1, 3, false]);
-      assert.deepStrictEqual(r.tickets.map((x) => x.id), ids);
-      assert.deepStrictEqual([r.tickets[0].column, r.tickets[0].built, r.tickets[0].owner, r.tickets[0].projectName], ["Ready for Testing", true, SAM, "Agent Proj"]);
-      assert.deepStrictEqual(r.tickets[1].blocked, { reason: "waiting-on-input", label: "Waiting on an answer", note: "Needs the brand logo" });
-      assert.deepStrictEqual(r.tickets[1].lastFailureReason, { category: "functional", text: "The widget shows NaN", at: "2026-12-01T10:00:00.000Z" });
-      assert.strictEqual(r.tickets[2].blocked, null); assert.strictEqual(r.tickets[2].lastFailureReason, null); assert.strictEqual(r.tickets[2].column, "Backlog");
-      // Reading it changes nothing.
-      assert.deepStrictEqual(items.get(ids[1]).blocked, { reason: "waiting-on-input", note: "Needs the brand logo" });
-      // A ticket with no agent tickets has none.
-      const plain = (await tool(sam, "kanban_create_task", { title: "No agents here" })).json.key;
-      assert.strictEqual((await tool(kit, "kanban_get_task", { key: plain })).json.agentRollup, null);
-      ids.forEach((id, i) => items.set(id, keep[i]));
-    });
     const written = (id, before, after) => kanbanAgent.agentTicketWritten({ data: { before: { exists: !!before, data: () => before }, after: { exists: !!after, data: () => after } }, params: { itemId: id } });
     await test("send to agent: built agent tickets are counted, and all built moves the Kanban ticket to Ready for Testing", async () => {
       assert.strictEqual(kanbanAgent.rollupChanged({ status: "backlog" }, { status: "ready-for-testing" }), null);

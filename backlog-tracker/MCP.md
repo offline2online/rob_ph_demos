@@ -244,7 +244,7 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | --- | --- |
 | `kanban_list_people` (members by short name and the full name the board shows, releases, sprints, projects, current release) | `kanban_create_task` (always into Backlog, next PH-n key) |
 | `kanban_list_tasks` (the board's filters: assignee or `me`, release, status, type, priority, sprint, project, label, flagged, search) | `kanban_update_task` (any field but the column) |
-| `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
+| `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
 | `kanban_search_tickets` (number or words, best 50, server-side) | `kanban_assign_task`, `kanban_flag_task` |
 | | `kanban_send_to_my_agents` (a ticket assigned to you → your own agent tickets; a dry run unless `dryRun: false`; see below) |
 | `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (`mention` notifies people on the board's bell) |
@@ -269,9 +269,7 @@ your own agent ticket on your own agent board (`ownerEmail` and `boardOwnerEmail
 your own Claude Routine builds it), linked to the Kanban ticket (`kanbanKey`) and its epic
 (`epicKey`), with the ticket's description and attachments in its Outcome and the model the
 classifier chose from them (security-sensitive work is Advanced). When every one is built the
-Kanban ticket moves to Ready for Testing by itself. Anyone who can read the ticket sees how its
-agent work is going: `kanban_get_task` returns `agentRollup` (x of y built, and each agent ticket's
-column, owner, blocked state and last failure reason). See `kanban-staff-board/REQUIREMENTS.md` →
+Kanban ticket moves to Ready for Testing by itself. See `kanban-staff-board/REQUIREMENTS.md` →
 KB-AGENT-1.
 
 ### Staff Kanban: staff names and pronunciation

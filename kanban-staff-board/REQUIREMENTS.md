@@ -529,31 +529,10 @@ more agent tickets on the Agent Board (ticket VlBatzRVbPt6heAEp5mu, 15 Nov 2026)
     ticket itself) and the project, and files nothing (`alreadySent` says how many agent
     tickets it already has). `dryRun: false` files `tickets` (or the proposal as it
     stands) exactly as the button does.
-- **Agent status roll-up (ticket YXmH8Ps10jL63duvdscx, 1 Dec 2026).** Everyone who can
-  open the Kanban ticket sees the progress of its agent work there, while the agent
-  boards themselves stay personal. The modal's **Agent tickets** panel shows, for each
-  linked agent ticket, live from the Agent Board: its title (a link to its card), its
-  project, its **pipeline column** (Backlog, Ready for Testing, Approved for
-  Deployment, Merged to Main (Live), Archived, or "Removed"), its **owner** (the agent
-  board it sits on), whether it is **blocked** ("Waiting on an answer", "Waiting on
-  another ticket", "Needs Claude Opus", "Tools missing", else "Blocked", with the
-  flag's note) and its **last failure reason** (`lastFailureReason.text`, the category
-  on hover). The panel is read-only for everyone (only the assignee also has **Send to
-  my agents**); it reads the agent tickets the member's board access already allows and
-  writes nothing. The rows come from `agentRollupRows` in `kanban-core.js`.
-  - The automatic move is unchanged: when every linked agent ticket is built, the
-    Kanban ticket moves to Ready for Testing as its owner (see "Built and the roll-up").
-  - **MCP:** `kanban_get_task` returns `agentRollup` `{total, done, linked, allBuilt,
-    tickets: [{id, projectId, projectName, title, status, column, built, removed, owner,
-    ownerName, blocked: {reason, label, note} | null, lastFailureReason: {category, text,
-    at} | null}]}` (at most 50), or `null` for a ticket with no agent tickets; any member
-    who can read the ticket gets it, viewers included.
 AC: as the owner, Send to Agent, edit the proposed split into 3, confirm; the three
 are in the project's Backlog with the owner, each linking back, and this ticket lists
 them with "0 of 3 done"; a non-owner has no Send to Agent; build all 3 and this ticket
-moves to Ready for Testing by itself. Another member opens the ticket and sees each
-agent ticket's column, owner, blocked state and last failure reason, read-only, updating
-live. TC-71, TC-72, `kanban-mcp.test.js` ("send to agent: …", "agent status roll-up: …")
+moves to Ready for Testing by itself. TC-71, `kanban-mcp.test.js` ("send to agent: …")
 and `kanban-core.test.mjs`.
 
 **KB-TASK-6 Ticket search picker.** Wherever a ticket is chosen (linked

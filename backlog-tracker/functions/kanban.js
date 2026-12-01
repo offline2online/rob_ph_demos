@@ -1188,7 +1188,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_get_task",
-      description: "Staff Kanban: one ticket in full — description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none).",
+      description: "Staff Kanban: one ticket in full — description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { key: KEY }, required: ["key"], additionalProperties: false },
       async run(args) {
@@ -1209,35 +1209,12 @@ function kanbanTools(h) {
           const snap = await db().collection("interfaces").doc(String(t.interfaceId)).get();
           if (snap.exists) linked = { id: snap.id, name: snap.data().name || "", docsUrl: interfaceDocsUrl(t.project || (snap.data().projectIds || [])[0] || "", snap.id) };
         }
-        // The agent status roll-up (YXmH8Ps10jL63duvdscx): each linked agent
-        // ticket's column, owner, blocked state and last failure reason, for
-        // any member who can read the ticket. Null when it has none.
-        const agentLinked = (Array.isArray(t.agentTickets) ? t.agentTickets : []).filter((x) => x && typeof x.id === "string" && x.id).slice(0, 50);
-        let agentRollup = null;
-        if (agentLinked.length) {
-          const snaps = await Promise.all(agentLinked.map((x) => db().collection("backlogItems").doc(x.id).get()));
-          const found = new Map(snaps.map((d, i) => [agentLinked[i].id, d.exists ? d.data() : null]));
-          const counts = core.agentRollup([...found.values()]);
-          const projNames = new Map((await projects()).map((d) => [d.id, d.data().name || d.id]));
-          agentRollup = {
-            total: counts.total, done: counts.done, linked: agentLinked.length,
-            allBuilt: counts.total > 0 && counts.done === counts.total && counts.total === agentLinked.length,
-            tickets: core.agentRollupRows(agentLinked, (id) => found.get(id)).map((r) => ({
-              id: r.id, projectId: r.projectId, projectName: r.projectId ? projNames.get(r.projectId) || null : null,
-              title: r.title, status: r.status, column: r.column, built: r.built, removed: !!r.removed,
-              owner: r.owner, ownerName: r.owner ? first(r.owner) : null,
-              blocked: r.blocked ? { reason: r.blocked.reason, label: r.blocked.label, note: r.blocked.note || null } : null,
-              lastFailureReason: r.lastFailure ? { category: r.lastFailure.category || null, text: r.lastFailure.text || null, at: iso(r.lastFailure.at) } : null,
-            })),
-          };
-        }
         return textResult(Object.assign(summary(t, first), {
           projectName: project ? project.name : null, interface: linked,
           description: t.descriptionText || core.htmlToText(t.description || ""), descriptionHtml: t.description || "", reporter: t.reporter || null, previousAssignee: t.previousAssignee || null,
           acceptanceCriteria: core.decodeCriteria(t.acceptanceCriteria),
           links: (t.links || []).map((l) => ({ type: l.type, key: l.key })), attachments: (t.attachments || []).map((a) => ({ name: a.name, path: a.path || null, url: a.url || null, contentType: a.contentType || null, size: a.size || null, caption: a.caption || null })),
           level, levelName: core.levelName(level, t.type), children: kids, childrenOmitted: kidDocs && kidDocs.length > EPIC_CHILDREN ? "more than " + EPIC_CHILDREN : undefined, created: iso(t.createdAt), createdBy: t.createdBy || null, updated: iso(t.updatedAt),
-          agentRollup,
           commentsOmitted: Math.max(0, nCs - cs.docs.length), activityOmitted: Math.max(0, nAct - act.docs.length),
           comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text })),
           activity: act.docs.map((d) => d.data()).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((a) => ({ who: a.who, at: iso(a.at), text: a.text })),

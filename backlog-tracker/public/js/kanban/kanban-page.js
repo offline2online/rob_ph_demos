@@ -16,7 +16,7 @@ import {
   statusChange, currentReleaseId, rankBetween, byBoardOrder, dropNeighbours, fold, searchTickets, hasInlineImages, PICK_LIMIT, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, agentDraft, keyNumber, isoDay,
   canonicalEmail, isAliasEmail, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
-  AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
+  AGENT_MAX_TICKETS, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, STAFF_STALE_DAYS, staffSummary, staffSummaryKeys, activityMoves,
 } from "./kanban-core.js";
@@ -1950,6 +1950,7 @@ export function mountStaffKanban(ctx) {
     agentUnsub = off;
     threadUnsubs.push(() => { off(); if (agentUnsub === off) agentUnsub = null; });
   }
+  const agentStatus = (it) => (it ? AGENT_STATUS_LABEL[it.status] || it.status || "Backlog" : "Removed");
   function agentsHTML() {
     const d = draft;
     if (!d || draftIsNew || !d.key) return "";
@@ -1958,19 +1959,12 @@ export function mountStaffKanban(ctx) {
     if (!linked.length && !mine) return "";
     const loaded = linked.length && linked.every((x) => agentItems.has(x.id));
     const sum = loaded ? agentRollup(linked.map((x) => agentItems.get(x.id))) : { total: d.agentTotal || linked.length, done: d.agentDone || 0 };
-    // The agent status roll-up (YXmH8Ps10jL63duvdscx): read-only, for everyone
-    // who can open the ticket — each agent ticket's column, owner, blocked
-    // state and last failure reason, live from the Agent Board.
-    const rows = agentRollupRows(linked, (id) => (agentItems.has(id) ? agentItems.get(id) : undefined));
-    const list = rows.map((r) => {
-      const meta = r.loading || r.removed ? "" : [
-        r.owner ? `<span class="kb-agent-owner" data-agent-owner><span class="material-symbols-outlined" aria-hidden="true">person</span>${esc(fullName(r.owner))}</span>` : "",
-        r.blocked ? `<span class="kb-agent-blocked" data-agent-blocked="${esc(r.blocked.reason)}"${r.blocked.note ? ` title="${esc(r.blocked.note)}"` : ""}><span class="material-symbols-outlined" aria-hidden="true">block</span>${esc(r.blocked.label)}${r.blocked.note ? `: ${esc(r.blocked.note)}` : ""}</span>` : "",
-        r.lastFailure ? `<span class="kb-agent-failure" data-agent-failure${r.lastFailure.category ? ` title="${esc(r.lastFailure.category)}"` : ""}><span class="material-symbols-outlined" aria-hidden="true">error</span>Last failure: ${esc(r.lastFailure.text || r.lastFailure.category)}</span>` : "",
-      ].filter(Boolean).join("");
-      return `<li data-agent-ticket="${esc(r.id)}"><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-title" href="#item-${esc(r.id)}" data-agent-open>${esc(r.loading ? "Loading…" : r.removed ? "Removed from the Agent Board" : r.title)}</a>${projectName(r.projectId) ? `<span class="kb-none kb-agent-proj">${esc(projectName(r.projectId))}</span>` : ""}<span class="kb-status-pill kb-agent-status${r.built ? " built" : ""}${r.blocked ? " blocked" : ""}" data-agent-column>${esc(r.loading ? "…" : r.column)}</span>${meta ? `<span class="kb-agent-meta">${meta}</span>` : ""}</li>`;
+    const list = linked.map((x) => {
+      const it = agentItems.get(x.id);
+      const built = agentBuilt(it);
+      return `<li data-agent-ticket="${esc(x.id)}"><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-title" href="#item-${esc(x.id)}" data-agent-open>${esc(it ? it.title || x.id : agentItems.has(x.id) ? "Removed from the Agent Board" : "Loading…")}</a>${projectName(x.projectId) ? `<span class="kb-none kb-agent-proj">${esc(projectName(x.projectId))}</span>` : ""}<span class="kb-status-pill kb-agent-status${built ? " built" : ""}">${esc(agentItems.has(x.id) ? agentStatus(it) : "…")}</span></li>`;
     }).join("");
-    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board, shown here to everyone on the ticket, read-only: each agent ticket's column, owner, whether it is blocked and why, and its last failure reason. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to their own agents: the agent tickets are theirs, on their own agent board, linked to this ticket and its epic, with its description, attachments and model guidance.")}</label>
+    return `<div class="kb-field" data-field="agents"><label class="field-label">Agent tickets ${linked.length ? `<span class="kb-none" id="f-agent-count">${sum.done} of ${sum.total} done</span>` : ""}${tip("Work an AI agent builds on the Agent Board. When every agent ticket is built (Ready for Testing or later there), this ticket moves to Ready for Testing by itself. Only the ticket's assignee can send it to their own agents: the agent tickets are theirs, on their own agent board, linked to this ticket and its epic, with its description, attachments and model guidance.")}</label>
       ${linked.length ? `<div class="kb-logbar kb-epic-progress"><span style="width:${sum.total ? (sum.done / sum.total) * 100 : 0}%"></span></div><ul class="kb-sublist kb-agents" id="f-agents">${list}</ul>` : ""}
       ${mine ? agentSplitHTML() : ""}</div>`;
   }

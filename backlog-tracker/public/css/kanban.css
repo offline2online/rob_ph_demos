@@ -365,15 +365,6 @@ textarea.kb-input { resize: vertical; line-height: 1.5; }
 .kb-agents .kb-agent-ic { font-size: 18px; color: var(--text-muted); }
 .kb-agents .kb-agent-proj { white-space: nowrap; }
 .kb-status-pill.kb-agent-status.built { background: rgba(82, 196, 26, .12); color: var(--success, #1a7f37); }
-/* Agent status roll-up (YXmH8Ps10jL63duvdscx): owner, blocked and last failure under each agent ticket. */
-.kb-agents li { flex-wrap: wrap; row-gap: 2px; padding-top: 6px; padding-bottom: 6px; }
-.kb-agents .kb-agent-status { margin-left: auto; }
-.kb-status-pill.kb-agent-status.blocked { background: rgba(250, 173, 20, .18); color: #8a5a05; }
-.kb-agent-meta { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 26px; font-size: 12px; color: var(--text-muted); min-width: 0; }
-.kb-agent-meta > span { display: inline-flex; align-items: flex-start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.kb-agents .kb-agent-meta .material-symbols-outlined { font-size: 16px; line-height: 18px; }
-.kb-agent-meta .kb-agent-blocked, .kb-agents .kb-agent-meta .kb-agent-blocked .material-symbols-outlined { color: #8a5a05; }
-.kb-agent-meta .kb-agent-failure, .kb-agents .kb-agent-meta .kb-agent-failure .material-symbols-outlined { color: var(--danger); }
 .kb-agent-wait { margin: 8px 0 0; }
 .kb-agent-split { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--surface-2); }
 .kb-agent-drafts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
