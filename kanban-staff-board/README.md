@@ -145,6 +145,9 @@ heading (KB-MCP-1; `backlog-tracker/MCP.md` → Staff Kanban).
   board (`boardOwnerEmail`), in the ticket's epic (`epicKey`), carry its description, attachments and
   model guidance (security-sensitive work is filed Advanced), and an agent can do the same with the
   MCP tool `kanban_send_to_my_agents` (a dry run unless `dryRun: false`).
+  The **agent status roll-up** (1 Dec 2026): anyone who opens the ticket sees each agent ticket's
+  column, owner, blocked state and last failure reason there, read-only and live, while the agent
+  boards stay personal; `kanban_get_task` returns the same as `agentRollup`. REQUIREMENTS.md → KB-AGENT-1.
 - **Rich descriptions and comments**. The description uses the same editor as Help Centre articles. The
   comment box uses a compact version. Type `@` to mention someone, and they get a notification when you save or comment (the bell in the console topbar; Watch a ticket to follow its comments; rest the mouse on a mention in the bell to read the comment that tagged you without opening the ticket). Paste,
   drop or upload screenshots; they're downscaled and stored with the ticket. The record button captures your screen as a

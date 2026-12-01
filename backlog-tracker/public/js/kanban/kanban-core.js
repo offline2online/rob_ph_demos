@@ -1195,6 +1195,41 @@ export function agentRollup(items) {
   const live = (items || []).filter(Boolean);
   return { total: live.length, done: live.filter(agentBuilt).length };
 }
+// Agent status roll-up (ticket YXmH8Ps10jL63duvdscx): one read-only row per
+// linked agent ticket, for everyone on the project — the Kanban modal's
+// Agent tickets panel and kanban_get_task over MCP. The agent boards stay
+// personal; this only reports where each child is.
+// linked: the ticket's agentTickets; get(id) → the Agent Board ticket's
+// stored fields, null when it is gone, undefined while still loading.
+export const AGENT_BLOCKED_LABEL = {
+  "waiting-on-input": "Waiting on an answer", "waiting-on-dependency": "Waiting on another ticket",
+  "model-unavailable": "Needs Claude Opus", "tools-unavailable": "Tools missing",
+};
+export function agentBlocked(item) {
+  const b = item && item.blocked;
+  if (!b || typeof b !== "object" || !b.reason) return null;
+  const reason = String(b.reason).slice(0, 60);
+  return { reason, label: AGENT_BLOCKED_LABEL[reason] || "Blocked", note: String(b.note || "").replace(/\s+/g, " ").trim().slice(0, 300) };
+}
+export function agentLastFailure(item) {
+  const f = item && item.lastFailureReason;
+  if (!f || typeof f !== "object" || !(f.text || f.category)) return null;
+  return { category: String(f.category || "").slice(0, 60), text: String(f.text || "").replace(/\s+/g, " ").trim().slice(0, 300), at: f.at || null };
+}
+export function agentRollupRows(linked, get) {
+  return (Array.isArray(linked) ? linked : []).filter((x) => x && typeof x.id === "string" && x.id).map((x) => {
+    const it = get(x.id);
+    const row = { id: x.id, projectId: x.projectId || (it && it.projectId) || null };
+    if (it === undefined) return Object.assign(row, { loading: true });
+    if (!it) return Object.assign(row, { removed: true, column: "Removed", built: false, blocked: null, lastFailure: null, owner: null, title: null, status: null });
+    return Object.assign(row, {
+      title: it.title || x.id, status: it.status || "backlog",
+      column: AGENT_STATUS_LABEL[it.status || "backlog"] || it.status,
+      owner: it.boardOwnerEmail || it.ownerEmail || null,
+      built: agentBuilt(it), blocked: agentBlocked(it), lastFailure: agentLastFailure(it),
+    });
+  });
+}
 // Only the ticket's assignee may send it to an agent, and only while it is open.
 export function canSendToAgent(t, me) {
   if (!t || !t.key || !me || !t.assignee) return false;

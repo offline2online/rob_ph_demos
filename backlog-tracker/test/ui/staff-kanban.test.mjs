@@ -1404,6 +1404,42 @@ T("TC-71", "Send to Agent: only the assignee sees it; the proposed split is edit
   await p.done();
 });
 
+T("TC-72", "agent status roll-up: another member sees a ticket's agent tickets read-only, with column, owner, blocked state and last failure reason, updated live", async (prof) => {
+  const seed = kanbanSeed();
+  // PH-21 is someone else's ticket, already sent to their agents (the server's links and counts).
+  const owner = seed.docs.kanbanTasks["PH-21"].assignee;
+  assert.ok(owner && owner !== ROB, "PH-21 is not the viewer's");
+  const agentTickets = [{ id: "ag-1", projectId: "agentProj" }, { id: "ag-2", projectId: "agentProj" }];
+  Object.assign(seed.docs.kanbanTasks["PH-21"], { agentTickets, agentTotal: 2, agentDone: 1 });
+  Object.assign(seed.docs.kanbanCards["PH-21"], { agentTotal: 2, agentDone: 1 });
+  seed.docs.projects.agentProj = { name: "Agent Proj", createdAt: { $ts: 1_760_000_000_000 } };
+  seed.docs.backlogItems = {
+    "ag-1": { projectId: "agentProj", title: "Points API", status: "ready-for-testing", deployCommit: "d1a2b3c", kanbanKey: "PH-21", ownerEmail: owner, boardOwnerEmail: owner },
+    "ag-2": { projectId: "agentProj", title: "Loyalty widget", status: "backlog", kanbanKey: "PH-21", ownerEmail: owner, boardOwnerEmail: owner,
+      blocked: { reason: "waiting-on-input", note: "Needs the brand logo" },
+      lastFailureReason: { category: "functional", text: "The widget shows NaN", action: "failTesting" } },
+  };
+  const p = await open(prof, "#staff-kanban", { seed });
+  await press(p, '.kb-card[data-key="PH-21"]');
+  await until(() => p.$("#f-agents"), "the agent roll-up on someone else's ticket");
+  assert.equal(await p.$("#f-agent-send"), null, "read-only: no Send to my agents");
+  await eventually(async () => assert.match(await p.textContent("#f-agent-count"), /1 of 2 done/));
+  const row = (id) => `#f-agents [data-agent-ticket="${id}"]`;
+  await eventually(async () => assert.equal((await p.textContent(`${row("ag-1")} [data-agent-column]`)).trim(), "Ready for Testing"));
+  assert.equal((await p.textContent(`${row("ag-2")} [data-agent-column]`)).trim(), "Backlog");
+  assert.ok((await p.textContent(`${row("ag-1")} [data-agent-owner]`)).trim().length > 0, "the owner is named");
+  assert.equal(await p.$(`${row("ag-1")} [data-agent-blocked]`), null, "not blocked");
+  assert.match(await p.textContent(`${row("ag-2")} [data-agent-blocked="waiting-on-input"]`), /Waiting on an answer: Needs the brand logo/);
+  assert.match(await p.textContent(`${row("ag-2")} [data-agent-failure]`), /Last failure: The widget shows NaN/);
+  assert.equal(await p.$$eval("#f-agents input, #f-agents textarea, #f-agents select", (e) => e.length), 0, "nothing to edit in the roll-up");
+  // Live: the agent ticket is unblocked and built on the Agent Board.
+  await p.evaluate(() => { const b = globalThis.__fbStub; const it = { ...b.col("backlogItems").get("ag-2"), status: "ready-for-testing", deployCommit: "e4f5a6b" }; delete it.blocked; b.col("backlogItems").set("ag-2", it); b.notify(); });
+  await eventually(async () => assert.match(await p.textContent("#f-agent-count"), /2 of 2 done/));
+  assert.equal(await p.$(`${row("ag-2")} [data-agent-blocked]`), null, "the blocked state clears live");
+  assert.equal((await p.textContent(`${row("ag-2")} [data-agent-column]`)).trim(), "Ready for Testing");
+  await p.done();
+});
+
 T("TC-68", "acceptance criteria: shown, ticked and edited in the modal with an activity line each, counted on the card, updated live, and saved with a new ticket (PH-22)", async (prof) => {
   const line = (i, done, text) => `crit000${i}\t${done}\t${text}`;
   const texts = ["Field A is required", "Saves on Enter", "Shows an error on 500", "Clears on cancel", "Keyboard reachable"];

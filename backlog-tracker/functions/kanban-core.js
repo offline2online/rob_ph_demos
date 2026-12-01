@@ -1198,6 +1198,41 @@ function agentRollup(items) {
   const live = (items || []).filter(Boolean);
   return { total: live.length, done: live.filter(agentBuilt).length };
 }
+// Agent status roll-up (ticket YXmH8Ps10jL63duvdscx): one read-only row per
+// linked agent ticket, for everyone on the project — the Kanban modal's
+// Agent tickets panel and kanban_get_task over MCP. The agent boards stay
+// personal; this only reports where each child is.
+// linked: the ticket's agentTickets; get(id) → the Agent Board ticket's
+// stored fields, null when it is gone, undefined while still loading.
+const AGENT_BLOCKED_LABEL = {
+  "waiting-on-input": "Waiting on an answer", "waiting-on-dependency": "Waiting on another ticket",
+  "model-unavailable": "Needs Claude Opus", "tools-unavailable": "Tools missing",
+};
+function agentBlocked(item) {
+  const b = item && item.blocked;
+  if (!b || typeof b !== "object" || !b.reason) return null;
+  const reason = String(b.reason).slice(0, 60);
+  return { reason, label: AGENT_BLOCKED_LABEL[reason] || "Blocked", note: String(b.note || "").replace(/\s+/g, " ").trim().slice(0, 300) };
+}
+function agentLastFailure(item) {
+  const f = item && item.lastFailureReason;
+  if (!f || typeof f !== "object" || !(f.text || f.category)) return null;
+  return { category: String(f.category || "").slice(0, 60), text: String(f.text || "").replace(/\s+/g, " ").trim().slice(0, 300), at: f.at || null };
+}
+function agentRollupRows(linked, get) {
+  return (Array.isArray(linked) ? linked : []).filter((x) => x && typeof x.id === "string" && x.id).map((x) => {
+    const it = get(x.id);
+    const row = { id: x.id, projectId: x.projectId || (it && it.projectId) || null };
+    if (it === undefined) return Object.assign(row, { loading: true });
+    if (!it) return Object.assign(row, { removed: true, column: "Removed", built: false, blocked: null, lastFailure: null, owner: null, title: null, status: null });
+    return Object.assign(row, {
+      title: it.title || x.id, status: it.status || "backlog",
+      column: AGENT_STATUS_LABEL[it.status || "backlog"] || it.status,
+      owner: it.boardOwnerEmail || it.ownerEmail || null,
+      built: agentBuilt(it), blocked: agentBlocked(it), lastFailure: agentLastFailure(it),
+    });
+  });
+}
 // Only the ticket's assignee may send it to an agent, and only while it is open.
 function canSendToAgent(t, me) {
   if (!t || !t.key || !me || !t.assignee) return false;
@@ -1274,4 +1309,4 @@ function dataUriParts(uri) {
   return m ? { contentType: m[1], base64: m[2].replace(/\s+/g, "") } : null;
 }
 
-module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, fmtH, parseDur, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_STALE_DAYS, STAFF_RECENT_DAYS, STAFF_MOVES_SHOWN, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, agentRollup, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts };
+module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, fmtH, parseDur, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_STALE_DAYS, STAFF_RECENT_DAYS, STAFF_MOVES_SHOWN, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts };
