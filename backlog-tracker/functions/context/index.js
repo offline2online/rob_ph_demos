@@ -89,24 +89,6 @@ function create(deps) {
   }
   const visibleSources = (session) => core.SOURCE_NAMES.filter((s) => mayRead(session, s));
   const visibilityOf = (session) => core.visibilityKey(session && session.role, visibleSources(session));
-  // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin also sees only
-  // their own tickets, their projects (and those projects' documents) and
-  // the concepts they were granted. deps.scopeFor(session) answers null for
-  // a caller who sees everything, else { key, allow(entry) }. The scope's key
-  // joins the cache keys, so a pack or search built for one person's reach
-  // is never read back by anyone else, and a grant or a new membership is a
-  // new key (the old pack is simply not used again).
-  async function reach(session) {
-    const sources = visibleSources(session);
-    const scope = deps.scopeFor ? await deps.scopeFor(session) : null;
-    const visible = new Set(sources);
-    if (scope) visible.allow = scope.allow;
-    const visibility = core.visibilityKey(session && session.role, sources) + (scope ? `|scope:${core.sha(scope.key).slice(0, 24)}` : "");
-    return { sources, visible, visibility, scoped: Boolean(scope) };
-  }
-  // A source set, narrowed like `visible` (gather builds its own subset).
-  const narrowed = (set, visible) => { if (visible && visible.allow) set.allow = visible.allow; return set; };
-  const sees = (visible, e) => Boolean(e) && visible.has(e.source) && (!visible.allow || visible.allow(e));
 
   // ── The index, in memory ───────────────────────────────────────────────
   const mem = {
@@ -427,7 +409,7 @@ function create(deps) {
     const at = now();
     const out = [];
     for (const e of mem.entries.values()) {
-      if (!sees(visible, e) || !core.matchFilters(e, filters)) continue;
+      if (!visible.has(e.source) || !core.matchFilters(e, filters)) continue;
       if (!hasQuery) { out.push({ e, score: core.recency(e.updatedAt, at) - 1, chunk: e.chunks[0] }); continue; }
       let best = 0, bestChunk = null;
       for (const c of e.chunks) {
@@ -460,14 +442,15 @@ function create(deps) {
     if (!query && !filtered) throw new core.Refusal("Give a query, or at least one filter (sources, projectId, status, type, owner, since, until).");
     if (query && !core.tokenize(query).length && !filtered) throw new core.Refusal("The query has no words to search for (only filler words). Add a word, or a filter.");
     const limit = Math.max(1, Math.min(core.SEARCH_LIMIT_MAX, Number.isFinite(Number(a.limit)) && Number(a.limit) > 0 ? Math.floor(Number(a.limit)) : core.SEARCH_LIMIT_DEFAULT));
-    const { sources, visible, visibility, scoped } = await reach(session);
+    const sources = visibleSources(session);
+    const visibility = core.visibilityKey(session.role, sources);
     await ensureFresh();
     const key = core.queryKey(query, filters, limit, visibility);
     const cached = hotQueries.get(key);
     let result, tier;
     if (cached && cached.gen === mem.gen) { result = cached.result; tier = "hot"; } else {
       const searched = sources.filter((s) => !filters.sources || filters.sources.includes(s));
-      const { ranked, qTerms } = rank(visible, query, filters, query ? await semanticQuery(query, searched) : null);
+      const { ranked, qTerms } = rank(new Set(sources), query, filters, query ? await semanticQuery(query, searched) : null);
       const sourcesHit = {};
       for (const r of ranked) sourcesHit[r.e.source] = (sourcesHit[r.e.source] || 0) + 1;
       result = {
@@ -483,7 +466,7 @@ function create(deps) {
     await audit(session, { kind: "search", queryText: query, queryLength: query.length, filters: filterAudit(filters), sourcesHit: result.sourcesHit, results: result.returned, durationMs, cacheTier: tier, cacheHit: tier === "hot" });
     // A plain search is a topic someone is working on: remember it, so the
     // pack for it is built before it is asked for (prewarm).
-    if (query && !filtered && result.matched && !scoped) await touchTopic(session, query);
+    if (query && !filtered && result.matched) await touchTopic(session, query);
     return Object.assign({}, result, { cache: tier === "hot" ? "hot" : "none", durationMs }, mem.entries.size ? {} : { indexEmpty: true });
   }
   const filterAudit = (f) => {
@@ -531,7 +514,7 @@ function create(deps) {
   // A topic is a project, a concept or a lead (by id or by name, matched the
   // way Aidan's resolveProjectRef matches names), or else free text.
   function resolveTopic(visible, a) {
-    const rows = (source) => (visible.has(source) ? [...mem.entries.values()].filter((e) => e.source === source && sees(visible, e)).map((e) => ({ id: e.id, name: e.title, e })) : []);
+    const rows = (source) => (visible.has(source) ? [...mem.entries.values()].filter((e) => e.source === source).map((e) => ({ id: e.id, name: e.title, e })) : []);
     const entity = (kind, row) => ({ kind, ref: `${kind}:${row.id}`, id: row.id, name: row.e.title, e: row.e, text: row.e.title });
     const explicit = [["project", a.projectId], ["concept", a.conceptId], ["lead", a.leadId]].find(([, v]) => typeof v === "string" && v.trim());
     if (explicit) {
@@ -560,7 +543,7 @@ function create(deps) {
     const id = at > 0 ? ref.slice(at + 1) : "";
     if (kind === "text" && id) return { kind, ref, id: null, name: name || core.clip(id, 120), e: null, text: id };
     const e = ["project", "concept", "lead"].includes(kind) && visible.has(kind) ? mem.entries.get(`${kind}:${id}`) : null;
-    if (!e || !sees(visible, e)) throw new core.Refusal(`No ${kind || "topic"} for ${core.clip(ref, 80)}.`);
+    if (!e) throw new core.Refusal(`No ${kind || "topic"} for ${core.clip(ref, 80)}.`);
     return { kind, ref, id, name: e.title, e, text: e.title };
   }
   // Does a record belong to the topic (linked to its entity, or matching its words)?
@@ -579,12 +562,12 @@ function create(deps) {
   // The records a pack is made from: Map key -> { e, score, chunk }.
   // only: the sources to gather afresh (null: all the caller may see).
   async function gather(visible, topic, only) {
-    const want = narrowed(new Set([...visible].filter((s) => !only || only.has(s))), visible);
+    const want = new Set([...visible].filter((s) => !only || only.has(s)));
     const out = new Map();
     const at = now();
     if (topic.kind !== "text") {
       for (const e of mem.entries.values()) {
-        if (!sees(want, e) || e.archived || !linked(e, topic)) continue;
+        if (!want.has(e.source) || e.archived || !linked(e, topic)) continue;
         out.set(e.key, { e, score: 0.4 * core.recency(e.updatedAt, at), chunk: e.chunks[0] });
       }
     }
@@ -619,7 +602,7 @@ function create(deps) {
     const related = [...rel.entries()].map(([k, n]) => {
       const [kind, id] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
       const e = visible.has(kind) ? mem.entries.get(`${kind}:${id}`) : null;
-      return e && sees(visible, e) ? { kind, id, name: e.title, records: n } : null;
+      return e ? { kind, id, name: e.title, records: n } : null;
     }).filter(Boolean).sort((a, b) => b.records - a.records);
     // What changed since the pack this one replaces.
     let changes;
@@ -698,7 +681,7 @@ function create(deps) {
       const terms = [...new Set(core.tokenize(topic.text))];
       const citedKeys = new Set(stored.cited.map((c) => c.k));
       for (const e of mem.entries.values()) {
-        if (e.indexedAt <= stored.indexSeen || citedKeys.has(e.key) || !sees(visible, e) || e.archived) continue;
+        if (e.indexedAt <= stored.indexSeen || citedKeys.has(e.key) || !visible.has(e.source) || e.archived) continue;
         if (linked(e, topic) || mentions(e, terms)) out.add(e.source);
       }
     }
@@ -720,7 +703,9 @@ function create(deps) {
   async function topicContext(session, args, opts = {}) {
     const t0 = now();
     const a = args || {};
-    const { visible, visibility } = await reach(session);
+    const sources = visibleSources(session);
+    const visible = new Set(sources);
+    const visibility = core.visibilityKey(session.role, sources);
     await ensureFresh();
     // The prewarm runs moments after the write that made the pack stale: it
     // must see that write, not this instance's ten-second-old view.
@@ -781,7 +766,7 @@ function create(deps) {
       for (const c of stored.cited) {
         const src = c.k.slice(0, c.k.indexOf(":"));
         const e = mem.entries.get(c.k);
-        if (stale.has(src) || !e || !sees(visible, e) || found.has(c.k)) continue;
+        if (stale.has(src) || !e || !visible.has(src) || found.has(c.k)) continue;
         found.set(c.k, { e, score: c.s || 0, chunk: e.chunks[0] });
       }
     }
@@ -831,11 +816,7 @@ function create(deps) {
   async function prewarm(before, after) {
     if (!after || after.stale !== true || (before && before.stale === true)) return { skipped: "not newly stale" };
     if (!(Number(after.lastUsedAt) > now() - PREWARM_DAYS * 86400000)) return { skipped: "not used recently" };
-    // seesAll: a stored pack's key is role-only exactly when it was built for
-    // a caller who sees the whole board (an admin, the support mailbox's
-    // stand-in); a member's own packs carry their scope in the key and are
-    // never prewarmed (the visibility check below skips them).
-    const session = { email: "context-prewarm", role: after.role || "viewer", scopes: ["board.read"], via: "prewarm", seesAll: true };
+    const session = { email: "context-prewarm", role: after.role || "viewer", scopes: ["board.read"], via: "prewarm" };
     if (visibilityOf(session) !== after.visibility) return { skipped: "the role's reach changed" };
     try {
       const pack = await topicContext(session, {}, { count: false, refreshNow: true, ref: String(after.ref || ""), name: after.topic || "" });

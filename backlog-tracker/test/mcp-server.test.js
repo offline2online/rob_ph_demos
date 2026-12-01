@@ -8,17 +8,12 @@
 "use strict";
 const assert = require("assert");
 const crypto = require("crypto");
-const { install, makeReq, makeRes, shareFixturesWithEveryone } = require("./mcp-stubs");
+const { install, makeReq, makeRes } = require("./mcp-stubs");
 
 process.env.GCLOUD_PROJECT = "backlog-tracker-e4ed2";
 process.env.MCP_PUBLIC_ORIGIN = "https://backlog-tracker-e4ed2.web.app";
 
 const env = install();
-
-// Project membership (IQWYNe5Izp2woiYNZyT9): the shared fixtures below stand
-// for "the team's board" (see mcp-stubs.js shareFixturesWithEveryone); the
-// membership cases near the end seed explicit lists and check the narrowing.
-shareFixturesWithEveryone(env, "sam@ph.example");
 const mcp = require("../functions/mcp-server.js");
 const handler = env.captured.requestHandler;
 assert.ok(handler, "mcp-server should register an onRequest handler");
@@ -1134,8 +1129,6 @@ async function rpc(token, method, params, id = 1) {
     const auth = await call({ method: "POST", path: "/mcp/authorize/complete", body: { idToken, clientId, redirectUri: REDIRECT, codeChallenge: ch, codeChallengeMethod: "S256", scope: "board.read" } });
     const tok = await call({ method: "POST", path: "/mcp/token", body: { grant_type: "authorization_code", code: new URL(auth.body.redirect).searchParams.get("code"), code_verifier: v, client_id: clientId, redirect_uri: REDIRECT } });
     const snapshot = () => JSON.stringify([[...items.keys()].sort().map((k) => [k, items.get(k)]), [...env.store.col("projects").keys()].sort().map((k) => [k, env.store.col("projects").get(k)])]);
-    // The viewer's own tickets (project membership): a non-admin's health view is their own board.
-    for (const [id, d] of [...items.entries()]) if (String(id).startsWith("ph-")) d.boardOwnerEmail = VIEWER4;
     const before = snapshot();
     const res = await rpc(tok.body.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "proj1" } });
     assert.ok(!res.body.error && !res.body.result.isError, JSON.stringify(res.body));
@@ -3126,7 +3119,7 @@ async function rpc(token, method, params, id = 1) {
   }
 
   await test("list_backlog_items pages through every ticket once, in a fixed order, with ISO and missing timestamps", async () => {
-    const token = await accessTokenFor("pager@ph.example", "admin") /* the whole board: an admin since project membership */;
+    const token = await accessTokenFor("pager@ph.example", "editor");
     const base = Date.parse("2026-01-01T00:00:00Z");
     for (let i = 0; i < 250; i += 1) {
       const id = `pg${String(i).padStart(3, "0")}`;
@@ -3172,7 +3165,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("search reaches archived tickets; includeArchived and status behave as documented", async () => {
-    const token = await accessTokenFor("pager3@ph.example", "admin") /* the whole board: an admin since project membership */;
+    const token = await accessTokenFor("pager3@ph.example", "editor");
     env.store.col("backlogItems").set("arch1", { projectId: "arproj", title: "A stale thing", desc: "", type: "bug", category: "HQ Admin", status: "archived", updatedAt: stubTs(1000) });
     env.store.col("backlogItems").set("live1", { projectId: "arproj", title: "Fresh", desc: "", type: "bug", category: "HQ Admin", status: "backlog", updatedAt: stubTs(2000) });
     let r = await listItems(token, { projectId: "arproj", search: "stale" });
@@ -3191,7 +3184,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("searchIn notes finds a comment, with matchedIn and a snippet; bad values are errors", async () => {
-    const token = await accessTokenFor("pager4@ph.example", "admin") /* the whole board: an admin since project membership */;
+    const token = await accessTokenFor("pager4@ph.example", "editor");
     const long = `${"x".repeat(300)} Failed testing [Visual or layout issue]: header overlaps ${"y".repeat(300)}`;
     env.store.col("backlogItems").set("note1", {
       projectId: "nproj", title: "Header", desc: "d", type: "bug", category: "HQ Admin", status: "ready-for-testing", updatedAt: stubTs(5),
@@ -3216,7 +3209,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("get_backlog_item returns lastFailureReason with an ISO at, or null", async () => {
-    const token = await accessTokenFor("pager5@ph.example", "admin") /* the whole board: an admin since project membership */;
+    const token = await accessTokenFor("pager5@ph.example", "editor");
     env.store.col("backlogItems").set("lf1", {
       projectId: "lfproj", title: "T", desc: "d", type: "bug", category: "HQ Admin", status: "backlog", updatedAt: stubTs(1),
       lastFailureReason: { category: "Visual or layout issue", text: "header overlaps", action: "failed-testing", at: stubTs(Date.parse("2026-10-01T10:00:00Z")) },
@@ -3229,9 +3222,6 @@ async function rpc(token, method, params, id = 1) {
 
   await test("a viewer can page with a cursor", async () => {
     const token = await accessTokenFor("pagerview@ph.example", "viewer");
-    // A viewer pages through their own tickets (project membership).
-    for (const [id, d] of [...env.store.col("backlogItems").entries()]) if (d.projectId === "pgproj") d.boardOwnerEmail = "pagerview@ph.example";
-    if (!env.store.col("projects").has("pgproj")) env.store.col("projects").set("pgproj", { name: "Paging", memberEmails: ["pagerview@ph.example"] });
     const first = await listItems(token, { projectId: "pgproj", limit: 100 });
     assert.ok(first.nextCursor);
     const second = await listItems(token, { projectId: "pgproj", limit: 100, cursor: first.nextCursor });
@@ -3416,149 +3406,6 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(mcp.__test.routineFireHostAllowed("https://api.anthropic.com/v1/claude_code/routines/trig_1/fire"), true);
     assert.strictEqual(mcp.__test.routineFireHostAllowed("https://api.anthropic.com.evil.example/fire"), false);
     assert.strictEqual(mcp.__test.routineFireHostAllowed("http://api.anthropic.com/fire"), false);
-  });
-
-  // ── Project membership and per-user visibility (IQWYNe5Izp2woiYNZyT9) ──
-  await test("membership: a non-admin sees only their projects, their own tickets and granted concepts", async () => {
-    const STAFF = "staffer@ph.example";
-    const OTHER = "took@ph.example";
-    env.store.col("projects").set("mAdmin", { name: "Admin board", memberEmails: [], createdAt: stubTs(1) });
-    env.store.col("projects").set("mTeam", { name: "Team project", memberEmails: [STAFF], projectOwnerEmail: STAFF, createdAt: stubTs(1) });
-    env.store.col("backlogItems").set("mRob", { projectId: "mTeam", title: "Admin's ticket", desc: "d", type: "feature", category: "HQ Admin", status: "backlog", boardOwnerEmail: null, updatedAt: stubTs(1) });
-    env.store.col("backlogItems").set("mMine", { projectId: "mTeam", title: "My ticket", desc: "d", type: "feature", category: "HQ Admin", status: "backlog", boardOwnerEmail: STAFF, updatedAt: stubTs(2) });
-    env.store.col("backlogItems").set("mAdminProj", { projectId: "mAdmin", title: "Admin project ticket", desc: "d", type: "feature", category: "HQ Admin", status: "backlog", boardOwnerEmail: null, updatedAt: stubTs(1) });
-    env.store.col("concepts").set("mPrivate", { name: "Private idea", status: "active", type: "Platform", accessEmails: [] });
-    env.store.col("concepts").set("mGranted", { name: "Granted idea", status: "active", type: "Platform", accessEmails: [OTHER] });
-    const token = await accessTokenFor(STAFF, "editor");
-    const call = async (name, args) => (await rpc(token, "tools/call", { name, arguments: args || {} })).body.result;
-    const json = (r) => JSON.parse(r.content[0].text);
-
-    const projectIds = json(await call("list_projects")).projects.map((p) => p.id);
-    assert.ok(projectIds.includes("mTeam"), "their project is listed");
-    assert.ok(!projectIds.includes("mAdmin"), "a project they are not in is not");
-    const team = json(await call("list_projects")).projects.find((p) => p.id === "mTeam");
-    assert.deepStrictEqual(team.counts, { backlog: 1 }, "counts are of their own tickets only");
-
-    const items = json(await call("list_backlog_items", { projectId: "mTeam" })).items.map((i) => i.id);
-    assert.deepStrictEqual(items, ["mMine"], "only their own ticket, never the admin's");
-    const all = json(await call("list_backlog_items", { search: "ticket" })).items.map((i) => i.id);
-    assert.ok(!all.includes("mRob") && !all.includes("mAdminProj"), "a search reaches none of the admin's tickets");
-
-    for (const [name, args, re] of [
-      ["get_backlog_item", { itemId: "mRob" }, /No ticket with id mRob/],
-      ["add_item_comment", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
-      ["list_backlog_items", { projectId: "mAdmin" }, /No project with id mAdmin/],
-      ["get_project_docs", { projectId: "mAdmin" }, /No project with id mAdmin/],
-      ["create_backlog_item", { projectId: "mAdmin", desc: "Sneak a ticket in" }, /No project with id mAdmin/],
-      ["get_concept", { conceptId: "mPrivate" }, /No concept with id mPrivate/],
-      ["get_concept", { conceptId: "mGranted" }, /No concept with id mGranted/],
-    ]) {
-      const r = await call(name, args);
-      assert.strictEqual(r.isError, true, `${name} refuses`);
-      assert.match(r.content[0].text, re);
-    }
-    const concepts = json(await call("list_concepts")).concepts.map((c) => c.id);
-    assert.ok(!concepts.includes("mPrivate") && !concepts.includes("mGranted"), "no ungranted concept is listed");
-
-    // Filing into their own project makes the ticket theirs, so it shows on their board.
-    const made = json(await call("create_backlog_item", { projectId: "mTeam", desc: "Add a staff rota export so managers can print the week" }));
-    assert.strictEqual(env.store.col("backlogItems").get(made.itemId).boardOwnerEmail, STAFF);
-
-    // The granted person sees the granted concept; an admin sees everything.
-    const tookToken = await accessTokenFor(OTHER, "editor");
-    const tookConcepts = JSON.parse((await rpc(tookToken, "tools/call", { name: "list_concepts", arguments: {} })).body.result.content[0].text).concepts.map((c) => c.id);
-    assert.ok(tookConcepts.includes("mGranted") && !tookConcepts.includes("mPrivate"));
-    const adminToken = await accessTokenFor("boss@ph.example", "admin");
-    const adminItems = JSON.parse((await rpc(adminToken, "tools/call", { name: "list_backlog_items", arguments: { projectId: "mTeam" } })).body.result.content[0].text).items.map((i) => i.id);
-    assert.ok(adminItems.includes("mRob") && adminItems.includes("mMine"), "an admin sees every ticket");
-  });
-
-  await test("membership: doc revisions follow the document they replaced", async () => {
-    const STAFF = "revstaff@ph.example";
-    env.store.col("projects").set("rvAdmin", { name: "Admin revisions project", memberEmails: [], createdAt: stubTs(1) });
-    env.store.col("projects").set("rvTeam", { name: "Team revisions project", memberEmails: [STAFF], createdAt: stubTs(1) });
-    env.store.col("concepts").set("rvPrivate", { name: "Private revisions idea", status: "active", type: "Platform", accessEmails: [] });
-    env.store.col("concepts").set("rvGranted", { name: "Granted revisions idea", status: "active", type: "Platform", accessEmails: [STAFF] });
-    const rev = (id, fields) => env.store.col("docRevisions").set(id, Object.assign({ contentMd: `text of ${id}`, chars: 10, replacedAt: stubTs(5), replacedByEmail: "boss@ph.example" }, fields));
-    rev("rvAdminReq", { target: "project.requirementsMd", projectId: "rvAdmin", name: "Admin revisions project" });
-    rev("rvAdminDoc", { target: "projectDoc", projectId: "rvAdmin", docId: "dx", name: "Plan" });
-    rev("rvTeamReq", { target: "project.requirementsMd", projectId: "rvTeam", name: "Team revisions project" });
-    rev("rvPrivateReadme", { target: "concept.readmeMd", conceptId: "rvPrivate", name: "Private revisions idea" });
-    rev("rvGrantedReadme", { target: "concept.readmeMd", conceptId: "rvGranted", name: "Granted revisions idea" });
-    rev("rvIface", { target: "interface", interfaceId: "ifx", projectIds: ["rvAdmin", "rvTeam"], name: "Contract" });
-    rev("rvOdd", { target: "something.else", projectId: "rvTeam" });
-    const token = await accessTokenFor(STAFF, "editor");
-    const call = async (name, args) => (await rpc(token, "tools/call", { name, arguments: args || {} })).body.result;
-    const json = (r) => JSON.parse(r.content[0].text);
-
-    // With no arguments, the listing holds only what they may see.
-    const listed = json(await call("list_doc_revisions", { limit: 50 })).revisions.map((r) => r.revisionId);
-    for (const id of ["rvTeamReq", "rvGrantedReadme", "rvIface"]) assert.ok(listed.includes(id), `${id} is listed`);
-    for (const id of ["rvAdminReq", "rvAdminDoc", "rvPrivateReadme", "rvOdd"]) assert.ok(!listed.includes(id), `${id} is not listed`);
-    const granted = json(await call("list_doc_revisions", { conceptId: "rvGranted" })).revisions;
-    assert.strictEqual(granted[0].conceptId, "rvGranted", "a listed row carries its conceptId");
-    // Asking by the hidden project or concept is a not-found, as everywhere else.
-    assert.match((await call("list_doc_revisions", { projectId: "rvAdmin" })).content[0].text, /No project with id rvAdmin/);
-    assert.match((await call("list_doc_revisions", { conceptId: "rvPrivate" })).content[0].text, /No concept with id rvPrivate/);
-
-    // get_doc_revision answers a hidden revision as one that does not exist.
-    for (const id of ["rvAdminReq", "rvAdminDoc", "rvPrivateReadme", "rvOdd"]) {
-      const r = await call("get_doc_revision", { revisionId: id });
-      assert.strictEqual(r.isError, true, `${id} is refused`);
-      assert.match(r.content[0].text, new RegExp(`No revision with id ${id}`));
-      assert.ok(!r.content[0].text.includes(`text of ${id}`), "and none of its text comes back");
-    }
-    assert.strictEqual(json(await call("get_doc_revision", { revisionId: "rvGrantedReadme" })).contentMd, "text of rvGrantedReadme");
-    assert.strictEqual(json(await call("get_doc_revision", { revisionId: "rvTeamReq" })).contentMd, "text of rvTeamReq");
-
-    // An admin reads every revision.
-    const adminToken = await accessTokenFor("boss@ph.example", "admin");
-    const adminGet = JSON.parse((await rpc(adminToken, "tools/call", { name: "get_doc_revision", arguments: { revisionId: "rvPrivateReadme" } })).body.result.content[0].text);
-    assert.strictEqual(adminGet.contentMd, "text of rvPrivateReadme");
-  });
-
-  await test("membership: assigning a Staff Kanban ticket in a project makes the assignee a member", async () => {
-    env.store.col("projects").set("mKanban", { name: "Kanban project", memberEmails: ["lead@ph.example"] });
-    const ev = (before, after) => ({
-      data: {
-        before: { exists: !!before, data: () => before },
-        after: { exists: !!after, data: () => after },
-      },
-    });
-    await mcp.projectMembershipFromKanban(ev(null, { key: "PH-1", project: "mKanban", assignee: "New.Person@PH.example" }));
-    assert.deepStrictEqual(env.store.col("projects").get("mKanban").memberEmails, ["lead@ph.example", "new.person@ph.example"]);
-    // A list of assignees, only the newly assigned are added; unassigning removes nobody.
-    await mcp.projectMembershipFromKanban(ev({ project: "mKanban", assignee: "new.person@ph.example" }, { project: "mKanban", assignee: ["new.person@ph.example", "second@ph.example"] }));
-    await mcp.projectMembershipFromKanban(ev({ project: "mKanban", assignee: "second@ph.example" }, { project: "mKanban", assignee: "" }));
-    assert.deepStrictEqual(env.store.col("projects").get("mKanban").memberEmails, ["lead@ph.example", "new.person@ph.example", "second@ph.example"]);
-    // A project id that names no project creates nothing.
-    await mcp.projectMembershipFromKanban(ev(null, { project: "noSuchProject", assignee: "x@ph.example" }));
-    assert.strictEqual(env.store.col("projects").has("noSuchProject"), false);
-  });
-
-  await test("membership: the pure helpers agree with the rules", async () => {
-    const m = require("../functions/project-membership");
-    assert.strictEqual(m.seesAll({ role: "admin", email: "a@ph.example" }), true);
-    assert.strictEqual(m.seesAll({ role: "editor", email: "board-automation@backlog-tracker-e4ed2.firebaseapp.com" }), true);
-    assert.strictEqual(m.seesAll({ role: "editor", email: "e@ph.example" }), false);
-    assert.strictEqual(m.ownsTicket({ boardOwnerEmail: "E@ph.example" }, "e@ph.example"), true);
-    assert.strictEqual(m.ownsTicket({ ownerEmail: "e@ph.example" }, "e@ph.example"), true);
-    assert.strictEqual(m.ownsTicket({}, "e@ph.example"), false);
-    assert.deepStrictEqual(m.memberList(["b@ph.example", "A@ph.example", "nope"], "a@ph.example"), ["a@ph.example", "b@ph.example"]);
-    assert.strictEqual(m.kanbanMembershipChange(null, { project: "p", assignee: "" }), null);
-    assert.strictEqual(m.kanbanMembershipChange(null, { project: "a/b", assignee: "x@ph.example" }), null);
-    const scope = { projects: new Set(["p1"]), tickets: new Set(["t1"]), concepts: new Set(["c1"]) };
-    assert.strictEqual(m.entryVisible({ source: "ticket", id: "t2" }, scope), false);
-    assert.strictEqual(m.entryVisible({ source: "document", id: "d", projectId: "p2" }, scope), false);
-    assert.strictEqual(m.entryVisible({ source: "critique", id: "k", conceptId: "c1" }, scope), true);
-    assert.strictEqual(m.entryVisible({ source: "kanban", id: "PH-1" }, scope), true);
-    assert.strictEqual(m.revisionVisible({ target: "project.readmeMd", projectId: "p2" }, scope), false);
-    assert.strictEqual(m.revisionVisible({ target: "project.readmeMd", projectId: "p1" }, scope), true);
-    assert.strictEqual(m.revisionVisible({ target: "projectDoc", projectId: null }, scope), true);
-    assert.strictEqual(m.revisionVisible({ target: "concept.requirementsMd", conceptId: "c2" }, scope), false);
-    assert.strictEqual(m.revisionVisible({ target: "skill", skillId: "s" }, scope), true);
-    assert.strictEqual(m.revisionVisible({ target: "unknown" }, scope), false);
-    assert.strictEqual(m.revisionVisible({ target: "unknown" }, null), true, "a caller who sees everything");
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed\n`);

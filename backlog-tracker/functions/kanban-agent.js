@@ -160,8 +160,6 @@ async function handleSendToAgent(req, res, h) {
         category: h.suggestCategory ? h.suggestCategory(`${x.title} ${x.description}`) : "Uncategorised",
         status: "backlog",
         ownerEmail: me,
-        // Whose board it is on (project membership): the person who sent it.
-        boardOwnerEmail: me,
         kanbanKey: key,
         createdVia: "send-to-agent",
         createdByEmail: me,
