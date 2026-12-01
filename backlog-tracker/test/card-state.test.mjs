@@ -278,25 +278,6 @@ test("needsAttention lists a stale Ready for Testing card, a blocked card and a 
   assert.deepStrictEqual(list.filter((e) => esm.waitingOnMe(e, { email: "someone@ph.example" })).map((e) => e.id), ["blocked"]);
 });
 
-test("Waiting on me follows approval routing: the routed approver and the deployment owner (5IrenAlxufZqgRYWz2Dn)", () => {
-  const projects = [{ id: "p1", name: "One", deploymentOwnerEmail: "dana@ph.example" }];
-  const items = [
-    { id: "t1", projectId: "p1", title: "To test", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: iso(30 * H), routedApproverEmail: "tom@ph.example", routedDeployOwnerEmail: "dana@ph.example" },
-    { id: "t2", projectId: "p1", title: "Approved", status: "ready-to-publish", deployCommit: "c2", statusEnteredAt: iso(30 * H), routedDeployOwnerEmail: "dana@ph.example" },
-  ];
-  const list = esm.needsAttention(items, projects, NOW);
-  const ids = (viewer) => list.filter((e) => esm.waitingOnMe(e, viewer)).map((e) => e.id).sort();
-  assert.ok(list.find((e) => e.id === "t1").routedApproverEmail === "tom@ph.example");
-  assert.deepStrictEqual(ids({ email: "Tom@ph.example", canApprove: false }), ["t1"], "the routed approver: the ticket to sign off, not the deploy");
-  assert.deepStrictEqual(ids({ email: "dana@ph.example", canApprove: false }), [], "the deployment owner waits for the train to be approved");
-  // Once the whole train is approved, it waits on the deployment owner.
-  const approved = esm.needsAttention([items[1]], projects, NOW);
-  assert.deepStrictEqual(approved.filter((e) => esm.waitingOnMe(e, { email: "dana@ph.example" })).map((e) => e.id), ["t2"], "the approved ticket waiting for Deploy to Main");
-  assert.deepStrictEqual(approved.filter((e) => esm.waitingOnMe(e, { email: "tom@ph.example" })).map((e) => e.id), [], "not the approver's any more");
-  assert.deepStrictEqual(ids({ email: "else@ph.example", canApprove: false }), [], "nobody else");
-  assert.deepStrictEqual(cjs.needsAttention(items, projects, NOW), list, "same output from the CommonJS copy");
-});
-
 test("a stuck train under its threshold is not listed; an escalated one is", () => {
   const p = { id: "p1", name: "One", trainStatus: "conflict", trainStuckReason: "conflict", trainStuckSince: iso(30 * 60000) };
   assert.strictEqual(esm.needsAttention([], [p], NOW).length, 0);

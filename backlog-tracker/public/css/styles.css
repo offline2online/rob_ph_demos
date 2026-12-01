@@ -1834,10 +1834,6 @@ a.review-flag { text-decoration: none; cursor: pointer; }
 .train-test-flag-none { color: var(--text-muted); background: transparent; border-color: var(--border, #d9d9d9); }
 .approved-by { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: var(--text-muted); cursor: help; }
 .approved-by .material-symbols-outlined { font-size: 14px; }
-/* Who signs a Ready for Testing card off (approval routing): one line, cut
-   with an ellipsis on a narrow card; the full line is in the title. */
-.sign-off-line { max-width: 100%; min-width: 0; }
-.sign-off-line .sign-off-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .blocked-flag { display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; max-width: 100%; font-size: 11px; font-weight: 500; padding: 1px 4px 1px 5px; border-radius: 9999px; border: 1px solid transparent; cursor: help; }
 .blocked-flag .material-symbols-outlined { font-size: 14px; }

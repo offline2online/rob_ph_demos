@@ -61,15 +61,6 @@ function ownsTicket(item, email) {
   return normEmail(item.boardOwnerEmail) === e || normEmail(item.ownerEmail) === e;
 }
 
-// A ticket routed to this person for sign-off or deployment (approval
-// routing, 5IrenAlxufZqgRYWz2Dn: the server-written routedApproverEmail /
-// routedDeployOwnerEmail) is theirs to read and act on, though not to own.
-function routedTo(item, email) {
-  const e = normEmail(email);
-  if (!e || !item) return false;
-  return normEmail(item.routedApproverEmail) === e || normEmail(item.routedDeployOwnerEmail) === e;
-}
-
 function canSeeConcept(concept, email) {
   const e = normEmail(email);
   return Boolean(e && concept && normEmails(concept.accessEmails).includes(e));
@@ -79,7 +70,7 @@ function canSeeProject(project, session) {
   return seesAll(session) || isProjectMember(project, session && session.email);
 }
 function canSeeTicket(item, session) {
-  return seesAll(session) || ownsTicket(item, session && session.email) || routedTo(item, session && session.email);
+  return seesAll(session) || ownsTicket(item, session && session.email);
 }
 function canSeeConceptAs(concept, session) {
   return seesAll(session) || canSeeConcept(concept, session && session.email);
@@ -142,20 +133,15 @@ async function scopeFor(db, session) {
   const tickets = new Set();
   const concepts = new Set();
   if (email) {
-    const [p, t1, t2, c, t3, t4] = await Promise.all([
+    const [p, t1, t2, c] = await Promise.all([
       db().collection("projects").where("memberEmails", "array-contains", email).select().get(),
       db().collection("backlogItems").where("boardOwnerEmail", "==", email).select().get(),
       db().collection("backlogItems").where("ownerEmail", "==", email).select().get(),
       db().collection("concepts").where("accessEmails", "array-contains", email).select().get(),
-      // Tickets routed to them for sign-off or deployment (approval routing).
-      db().collection("backlogItems").where("routedApproverEmail", "==", email).select().get(),
-      db().collection("backlogItems").where("routedDeployOwnerEmail", "==", email).select().get(),
     ]);
     p.forEach((d) => projects.add(d.id));
     t1.forEach((d) => tickets.add(d.id));
     t2.forEach((d) => tickets.add(d.id));
-    t3.forEach((d) => tickets.add(d.id));
-    t4.forEach((d) => tickets.add(d.id));
     c.forEach((d) => concepts.add(d.id));
   }
   const key = `${email || "-"}:${[...projects].sort().join(",")}:${[...tickets].sort().join(",")}:${[...concepts].sort().join(",")}`;
@@ -221,7 +207,7 @@ async function guardArgs(db, session, args) {
   for (const id of [...ids(args.itemId), ...ids(args.itemIds)]) {
     if (id.includes("/")) return `No ticket with id ${id}.`;
     const snap = await db().collection("backlogItems").doc(id).get();
-    if (snap.exists && !ownsTicket(snap.data() || {}, email) && !routedTo(snap.data() || {}, email)) return `No ticket with id ${id}.`;
+    if (snap.exists && !ownsTicket(snap.data() || {}, email)) return `No ticket with id ${id}.`;
   }
   for (const id of ids(args.conceptId)) {
     if (id.includes("/")) return `No concept with id ${id}.`;
@@ -233,7 +219,7 @@ async function guardArgs(db, session, args) {
 
 module.exports = {
   AUTOMATION_EMAIL, MEMBER_LIST_MAX,
-  normEmail, normEmails, seesAll, isProjectMember, ownsTicket, routedTo, canSeeConcept,
+  normEmail, normEmails, seesAll, isProjectMember, ownsTicket, canSeeConcept,
   canSeeProject, canSeeTicket, canSeeConceptAs, memberList,
   kanbanAssignees, kanbanMembershipChange, kanbanMembershipWrite,
   scopeFor, entryVisible, guardArgs,

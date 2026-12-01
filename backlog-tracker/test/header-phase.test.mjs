@@ -65,11 +65,6 @@ function board(project, cards) {
     deployOwnerBlock: () => null,
     viewerFireState: () => ({ email: "", hasBinding: null }),
     ownerFireInfoHTML: () => "",
-    // Approval routing (5IrenAlxufZqgRYWz2Dn): the viewer here may deploy
-    // (an admin) unless a case says otherwise.
-    canDeployHere: () => true,
-    deploymentOwnersOf: (ps) => ps.map((p) => p && p.deploymentOwnerEmail).filter(Boolean),
-    projectDocFor: (pid) => ({ id: pid }),
     Date,
   };
   vm.createContext(ctx);
@@ -169,18 +164,6 @@ test("a whole approved train offers Deploy to Main", () => {
   const html = board({ id: P, trainLocked: true }, cards).deploy();
   assert.match(html, /Deploy to Main/);
   assert.doesNotMatch(html, /blocked/);
-});
-
-test("Deploy to Main is locked for anyone but the deployment owner or an admin (5IrenAlxufZqgRYWz2Dn)", () => {
-  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }];
-  const b = board({ id: P, trainLocked: true }, cards);
-  b.ctx.canDeployHere = () => false;
-  b.ctx.projectDocFor = (pid) => ({ id: pid, deploymentOwnerEmail: "dana@ph.example" });
-  const html = b.deploy();
-  assert.match(html, /deploy-owner-only/);
-  assert.match(html, /disabled/);
-  assert.match(html, /deployment owner \(dana@ph\.example\)/);
-  assert.doesNotMatch(html, /data-project-id=/, "nothing to click");
 });
 
 test("a deploy parked on a merge conflict says so, with the reason, and can still be retried", () => {

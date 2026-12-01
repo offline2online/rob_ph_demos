@@ -48,7 +48,6 @@ import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, ge
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
 import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
 import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, isGroupBy, readGroupBy, writeGroupBy, epicKeyOf, kanbanKeysToResolve, epicLanes, releaseLanes, laneSelectionByProject } from "./board-grouping.js";
-import { ROLE_FIELDS, normRoleEmail, canApproveItem, canDeployProject, deploymentOwnersOf, membersWithRoles, routedLine } from "./approval-routing.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
@@ -122,20 +121,6 @@ const myEmail = () => String((auth.currentUser && auth.currentUser.email) || "")
 const newProjectMembership = () => (myEmail() ? { memberEmails: [myEmail()], projectOwnerEmail: myEmail() } : {});
 // A concept is private to admins; one a non-admin files is granted to them.
 const newConceptAccess = () => (SCOPED_BOARD && myEmail() ? { accessEmails: [myEmail()] } : {});
-// ── Approval routing (5IrenAlxufZqgRYWz2Dn) ──────────────────────────────
-// Approve for Deployment is the ticket's routed approver's (the project's
-// product owner when it needs a product owner test, else its technical
-// approver) and admins'; Deploy to Main is the project's deployment owner's
-// and admins'. firestore.rules enforce both; these decide what is offered.
-const approvalViewer = () => ({ email: myEmail(), isAdmin: !SCOPED_BOARD || isConsoleAdmin() });
-const projectDocFor = (pid) => projects.find((p) => p.id === pid) || { id: pid };
-function canApproveCard(item) {
-  return canApproveItem(approvalViewer(), item, projectDocFor(item.projectId || GENERAL_PROJECT_ID));
-}
-function canDeployHere(pid) {
-  const group = trainProjectIdsFor(pid).map(projectDocFor);
-  return canDeployProject(approvalViewer(), projectDocFor(pid), group);
-}
 const interfacesRef = collection(db, "interfaces");
 const programsRef = collection(db, "programs");
 // Releases — a named, ordered product release that a project can be
@@ -945,7 +930,7 @@ function cardHTML(item) {
     ? `<input type="checkbox" class="card-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" disabled aria-disabled="true" title="${escapeHTML(ownerBlock.message)}">${ownerFireInfoHTML(ownerBlock)}`
     : (isBacklog && !isInDevelopment && !isSentToClaude)
     ? `<input type="checkbox" class="card-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select for Ready for Dev" ${getSelectedSet(pid).has(item.id) ? "checked" : ""}>`
-    : (isTesting && !noDeploy && canApproveCard(item)
+    : (isTesting && !noDeploy
         ? `<input type="checkbox" class="card-deploy-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select for Approved for Deployment" ${getDeploySelectedSet(pid).has(item.id) ? "checked" : ""}>`
         : (item.status === "published-live" && !isRevertingItem(item)
             ? `<input type="checkbox" class="card-archive-select-cb" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Select to archive" ${getArchiveSelectedSet(pid).has(item.id) ? "checked" : ""}>`
@@ -1112,10 +1097,6 @@ function cardHTML(item) {
   };
   const approvedBy = item.status === "ready-to-publish" ? approvedByLine(item) : null;
   const approvedByHTML = approvedBy ? `<span class="approved-by" title="${escapeHTML(approvedBy.title)}"><span class="material-symbols-outlined">how_to_reg</span>${escapeHTML(approvedBy.text)}</span>` : "";
-  // Who signs this ticket off (approval routing): on every Ready for Testing card.
-  const signOffHTML = isTesting && !noDeploy
-    ? `<span class="approved-by sign-off-line" title="${escapeHTML(`${routedLine(item, projectDocFor(pid))}. ${item.needsProductOwnerTest === true ? "Needs product owner test: the project's product owner (or an admin) approves it for deployment." : "The project's technical approver (or an admin) approves it for deployment."}`)}"><span class="material-symbols-outlined">${item.needsProductOwnerTest === true ? "badge" : "build"}</span><span class="sign-off-text">${escapeHTML(routedLine(item, projectDocFor(pid)))}</span></span>`
-    : "";
   // A review held because the ticket needs Claude Opus and the review session
   // had none (reviewReason "model-unavailable: …") is not a red run.
   // An Advanced ticket whose review ran on a lesser model (reviewedByModel
@@ -1272,7 +1253,7 @@ function cardHTML(item) {
       <h3 class="card-title">${escapeHTML(item.title)}</h3>
       ${cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -2406,18 +2387,6 @@ function deployNotifyButtonHTML(project) {
     // once the branch or main changes, and a click still retries now.
     // A train carrying agent tickets deploys only under their owner's own
     // Routine, on the owner's click (functions/owner-firing.js).
-    // Deploy to Main is the deployment owner's, and admins' (approval routing).
-    if (!canDeployHere(pid)) {
-      const owners = deploymentOwnersOf(trainProjectIdsFor(pid).map(projectDocFor));
-      const why = owners.length
-        ? `Deploy to Main is run by this project's deployment owner (${owners.join(", ")}) or an admin.`
-        : "This project has no deployment owner, so an admin runs Deploy to Main. An admin can name one on the project's Docs page → Members.";
-      return `<button type="button" class="notify-claude-btn deploy-notify-btn deploy-owner-only" disabled aria-disabled="true" title="${escapeHTML(why)}">
-      <span class="material-symbols-outlined notify-claude-icon">lock</span>
-      <span class="notify-claude-label">Deploy to Main</span>
-      <span class="notify-claude-count-pill">${deployCount}</span>
-    </button>`;
-    }
     const deployPool = onTrain.length ? onTrain : legacyDeployItemsForProject(pid);
     const deployBlock = deployPool.some((i) => ticketOwner(i)) ? deployOwnerBlock(deployPool, viewerFireState()) : null;
     if (deployBlock) {
@@ -2835,7 +2804,7 @@ function projectSectionHTML(project) {
         <input type="checkbox" class="col-select-all-cb" data-project-id="${escapeHTML(project.id)}" ${allSelected ? "checked" : ""}>
       </label>`;
     } else if (col.key === "ready-for-testing") {
-      const selectable = listItems.filter((i) => !isNoDeployCard(i) && canApproveCard(i));
+      const selectable = listItems.filter((i) => !isNoDeployCard(i));
       if (selectable.length) {
         const sel = getDeploySelectedSet(project.id);
         const allSelected = selectable.every((i) => sel.has(i.id));
@@ -3351,9 +3320,7 @@ const NEEDS_ATTENTION_ACTIONS = {
 };
 function needsAttentionViewer() {
   const role = currentConsoleRole();
-  // Approving is the routed approver's and admins' (approval routing), so a
-  // non-admin's "Waiting on me" holds what is routed to them (waitingOnMe).
-  return { email: (auth.currentUser && auth.currentUser.email) || "", canApprove: role === "admin" };
+  return { email: (auth.currentUser && auth.currentUser.email) || "", canApprove: role === "admin" || role === "editor" };
 }
 function needsAttentionEntries(now = Date.now()) {
   return needsAttention(items, projects, now);
@@ -4155,10 +4122,9 @@ let itemsFirstSnapshot = true;
 // A non-admin's board is their own tickets: two small listeners (filed as
 // theirs, or an agent ticket they own), archived ones included, so nothing
 // else ever reads the archive for them (fetchArchivedItems, refreshArchivedStats).
-// Plus the tickets routed to them for sign-off or deployment (approval routing).
-const scopedItemSets = { board: new Map(), agent: new Map(), approve: new Map(), deploy: new Map() };
+const scopedItemSets = { board: new Map(), agent: new Map() };
 function scopedItemsChanged() {
-  const all = new Map([...scopedItemSets.deploy, ...scopedItemSets.approve, ...scopedItemSets.agent, ...scopedItemSets.board]);
+  const all = new Map([...scopedItemSets.agent, ...scopedItemSets.board]);
   const rows = [...all.values()].sort(byMillis("createdAt", "desc"));
   archivedItems = rows.filter((i) => i.status === "archived");
   archivedLoaded = true;
@@ -4167,7 +4133,7 @@ function scopedItemsChanged() {
 }
 function watchItems(onSnap, onError) {
   if (!SCOPED_BOARD) return onSnapshot(query(itemsRef, where("status", "!=", "archived")), onSnap, onError);
-  for (const [key, field] of [["board", "boardOwnerEmail"], ["agent", "ownerEmail"], ["approve", "routedApproverEmail"], ["deploy", "routedDeployOwnerEmail"]]) {
+  for (const [key, field] of [["board", "boardOwnerEmail"], ["agent", "ownerEmail"]]) {
     onSnapshot(query(itemsRef, where(field, "==", myEmail())), (snap) => {
       scopedItemSets[key] = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) }]));
       onSnap(snap, scopedItemsChanged());
@@ -4363,7 +4329,6 @@ async function addItem(projectId, title, desc, type, category, extra = {}) {
     ...(extra.model === "advanced" || extra.model === "standard" ? { model: extra.model, modelAuto: false } : {}),
     ...(extra.effort ? { effort: extra.effort } : {}),
     ...(extra.priority ? { priority: extra.priority } : {}),
-    ...(extra.needsProductOwnerTest === true ? { needsProductOwnerTest: true } : {}),
     // Whose board it is on (project membership): the person filing it.
     ...(myEmail() ? { boardOwnerEmail: myEmail() } : {}),
     // Personal agent boards: a ticket a non-admin raises is their own agent
@@ -4671,7 +4636,6 @@ async function updateItemDetails(id, changed) {
     else { patch.model = changed.model === "advanced" ? "advanced" : "standard"; patch.modelAuto = false; }
   }
   if ("noDeploymentRequired" in changed) patch.noDeploymentRequired = !!changed.noDeploymentRequired;
-  if ("needsProductOwnerTest" in changed) patch.needsProductOwnerTest = !!changed.needsProductOwnerTest;
   // Build order: the "Builds after" picker. Who set the list is recorded by
   // the intake trigger (dependsOnSource), never by a browser.
   if ("dependsOnItemIds" in changed) patch.dependsOnItemIds = changed.dependsOnItemIds.slice(0, 20);
@@ -4983,7 +4947,7 @@ async function deployToFeatureNow(pid) {
   // button hides when nothing is ticked, so this is a guard, not a path
   // anyone reaches from the UI.
   const eligible = items.filter((i) =>
-    (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "ready-for-testing" && !isNoDeployCard(i) && canApproveCard(i)
+    (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "ready-for-testing" && !isNoDeployCard(i)
   );
   const eligibleIds = new Set(eligible.map((i) => i.id));
   const idsToMove = [...getDeploySelectedSet(pid)].filter((id) => eligibleIds.has(id));
@@ -5702,7 +5666,6 @@ const eiCategorySelect = document.getElementById("ei-category-select");
 const eiEffortSelect = document.getElementById("ei-effort-select");
 const eiPrioritySelect = document.getElementById("ei-priority-select");
 const eiModelSelect = document.getElementById("ei-model-select");
-const eiPoTestCheckbox = document.getElementById("ei-po-test-checkbox");
 const eiModelLog = document.getElementById("ei-model-log");
 const eiModelSuggest = document.getElementById("ei-model-suggest");
 let eiSuggestFor = null;
@@ -5936,7 +5899,6 @@ function openEditItemModal(id) {
     category: item.category || CATEGORIES[0], effort: item.effort || "", priority: item.priority || "",
     model: modelChoiceOf(item),
     noDeploymentRequired: !!item.noDeploymentRequired,
-    needsProductOwnerTest: item.needsProductOwnerTest === true,
   };
   eiTitleInput.value = item.title || "";
   eiDescInput.value = item.desc || "";
@@ -5954,9 +5916,6 @@ function openEditItemModal(id) {
   eiModelLog.textContent = eiModelLine ? `${eiModelLine}.` : "";
   eiModelLog.hidden = !eiModelLine;
   eiNoDeployCheckbox.checked = !!item.noDeploymentRequired;
-  // Approval routing: the flag is set in Backlog; afterwards an admin's.
-  eiPoTestCheckbox.checked = item.needsProductOwnerTest === true;
-  eiPoTestCheckbox.disabled = (item.status || "backlog") !== "backlog" && !isConsoleAdmin();
   eiDeps = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds.filter((x) => typeof x === "string") : [];
   eiLoadedSnapshot.dependsOnItemIds = eiDeps.join(",");
   eiDepsSearch.value = "";
@@ -6002,7 +5961,6 @@ document.getElementById("ei-save").addEventListener("click", async () => {
     effort: eiEffortSelect.value, priority: eiPrioritySelect.value,
     model: ["auto", "standard", "advanced"].includes(eiModelSelect.value) ? eiModelSelect.value : "auto",
     noDeploymentRequired: eiNoDeployCheckbox.checked,
-    needsProductOwnerTest: eiPoTestCheckbox.checked,
   };
   const changed = {};
   for (const [k, v] of Object.entries(current)) {
@@ -6871,8 +6829,6 @@ function resetFormFields() {
   niAgentToken++;
   stopNiTimer();
   if (niEls.model) niEls.model.value = "auto";
-  const niPoTest = document.getElementById("ni-po-test-checkbox");
-  if (niPoTest) niPoTest.checked = false;
   niEls.title.value = "";
   niEls.desc.value = "";
   updateNiModelSuggest();
@@ -7026,7 +6982,7 @@ async function submitNewItem() {
   let newItemId;
   try {
     const epicKey = !niEpicField.hidden && isEpicKey(niEpicSelect.value) ? niEpicSelect.value : null;
-    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value, epicKey, needsProductOwnerTest: document.getElementById("ni-po-test-checkbox")?.checked === true });
+    newItemId = await addItem(activeNewItemProjectId, title, desc, type, category, { model: niEls.model && niEls.model.value, epicKey });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Description", value: desc, max: 10000 }]));
     return;
@@ -7779,13 +7735,9 @@ function renderDocsPage() {
     const boxes = memberBoxes(project);
     const ownerEl = document.getElementById("docs-members-owner");
     const listEl = document.getElementById("docs-members-input");
-    const roleEls = { deploymentOwner: "docs-role-deploy", technicalApprover: "docs-role-tech", productOwner: "docs-role-product" };
-    const editing = [ownerEl, listEl, ...Object.values(roleEls).map((id) => document.getElementById(id))].includes(document.activeElement);
-    if (!editing) {
+    if (document.activeElement !== ownerEl && document.activeElement !== listEl) {
       ownerEl.value = boxes.owner;
       listEl.value = boxes.contributors;
-      // Approval roles (5IrenAlxufZqgRYWz2Dn).
-      for (const [role, id] of Object.entries(roleEls)) document.getElementById(id).value = normRoleEmail(project && project[ROLE_FIELDS[role]]) || "";
     }
     if (isConsoleAdmin()) fillMemberPeopleList();
   }
@@ -8063,22 +8015,10 @@ async function fillMemberPeopleList() {
 document.getElementById("docs-members-save").addEventListener("click", async () => {
   if (!docsProjectId || !isConsoleAdmin()) return;
   const f = memberFields(document.getElementById("docs-members-owner").value, document.getElementById("docs-members-input").value);
-  // Approval roles (5IrenAlxufZqgRYWz2Dn): each holder is also made a
-  // member, since they must see the project to approve or deploy it.
-  const roleInputs = { deploymentOwner: "docs-role-deploy", technicalApprover: "docs-role-tech", productOwner: "docs-role-product" };
-  const roles = {};
-  for (const [role, id] of Object.entries(roleInputs)) {
-    const raw = document.getElementById(id).value.trim();
-    const parsed = raw ? parseEmailLines(raw) : { emails: [], invalid: [] };
-    if (parsed.invalid.length || parsed.emails.length > 1) f.invalid.push(raw);
-    roles[role] = parsed.emails[0] || null;
-  }
   if (f.invalid.length) { await showAlert(`Not an email address: ${f.invalid.slice(0, 5).join(", ")}`); return; }
-  const memberEmails = membersWithRoles(f.memberEmails, roles);
-  if (f.tooMany || new Set([...f.memberEmails, ...Object.values(roles).filter(Boolean)]).size > 200) { await showAlert("A project can have up to 200 members."); return; }
-  const roleFields = Object.fromEntries(Object.entries(roles).map(([role, e]) => [ROLE_FIELDS[role], e]));
+  if (f.tooMany) { await showAlert("A project can have up to 200 members."); return; }
   try {
-    await updateDoc(doc(db, "projects", docsProjectId), { memberEmails, projectOwnerEmail: f.projectOwnerEmail, ...roleFields, updatedAt: serverTimestamp() });
+    await updateDoc(doc(db, "projects", docsProjectId), { memberEmails: f.memberEmails, projectOwnerEmail: f.projectOwnerEmail, updatedAt: serverTimestamp() });
   } catch (err) {
     await showAlert(describeSaveError(err, []));
   }

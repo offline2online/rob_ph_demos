@@ -31,7 +31,6 @@ const { contractReviewBlock } = require("./contract-review");
 const buildOrder = require("./build-order");
 const ownerFiring = require("./owner-firing");
 const cardState = require("./card-state");
-const approvalRouting = require("./approval-routing");
 
 initializeApp();
 
@@ -2263,36 +2262,6 @@ async function stampStatusEnteredAt(event) {
   await event.data.after.ref.update({ statusEnteredAt: FieldValue.serverTimestamp() });
 }
 exports.onBacklogItemStatusEntered = onDocumentWritten("backlogItems/{itemId}", stampStatusEnteredAt);
-
-// Approval routing (5IrenAlxufZqgRYWz2Dn): every ticket carries who signs it
-// off in Ready for Testing (routedApproverEmail: the project's product owner
-// when it is flagged "Needs product owner test", else its technical approver)
-// and who deploys it while it is on the train (routedDeployOwnerEmail).
-// firestore.rules reads both, so a non-admin approver sees and approves the
-// tickets routed to them and nobody else's. Server-written only (pipeline
-// fields); a write happens only when a value changes, so this never loops.
-async function applyApprovalRouting(event) {
-  const after = event.data?.after?.exists ? event.data.after.data() : null;
-  if (!after || !after.projectId) return;
-  const projSnap = await getFirestore().collection("projects").doc(String(after.projectId)).get();
-  const patch = approvalRouting.routingPatch(after, projSnap.exists ? projSnap.data() : {});
-  if (patch) await event.data.after.ref.update(patch);
-}
-exports.onBacklogItemApprovalRouting = onDocumentWritten("backlogItems/{itemId}", applyApprovalRouting);
-
-// A project's roles changed: re-route its tickets on the train.
-async function reRouteProjectTickets(event) {
-  const before = event.data?.before?.data() || {};
-  const after = event.data?.after?.data() || {};
-  if (!approvalRouting.rolesChanged(before, after)) return;
-  const snap = await getFirestore().collection("backlogItems").where("projectId", "==", event.params.projectId)
-    .where("status", "in", ["ready-for-testing", "ready-to-publish"]).get();
-  for (const d of snap.docs) {
-    const patch = approvalRouting.routingPatch(d.data(), after);
-    if (patch) await d.ref.update(patch);
-  }
-}
-exports.onProjectApprovalRoles = onDocumentUpdated("projects/{projectId}", reRouteProjectTickets);
 
 // A stuck train is escalated once (RC6wVNJJcPjNTR5hov9W): the automation
 // stamps projects/{id}.trainStuckSince when a train enters a stuck state and
