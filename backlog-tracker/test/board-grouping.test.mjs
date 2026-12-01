@@ -33,6 +33,11 @@ const throwing = { getItem() { throw new Error("blocked"); }, setItem() { throw 
 assert.strictEqual(readGroupBy(throwing, "x@ph.example", "admin"), "project");
 assert.strictEqual(writeGroupBy(throwing, "x@ph.example", "epic"), false);
 assert.strictEqual(readGroupBy(null, "x@ph.example", "editor"), "epic");
+// Agent console set-up (Iy12WbNxNIyVT1wsXfrg): the Group by it chose
+// (consoleUsers.agentConsole.groupBy) is used until the person picks one here.
+assert.strictEqual(readGroupBy(null, "x@ph.example", "admin", "epic"), "epic", "set-up's choice over the role default");
+assert.strictEqual(readGroupBy(st, "staff@ph.example", "editor", "epic"), "release", "a choice in this browser still wins");
+assert.strictEqual(readGroupBy(st, "new@ph.example", "admin", "nonsense"), "project", "a bad preference falls back");
 
 assert.ok(isEpicKey("PH-12") && !isEpicKey("ph-12") && !isEpicKey("PH12") && !isEpicKey(null));
 
