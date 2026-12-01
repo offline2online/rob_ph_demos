@@ -3084,6 +3084,7 @@ exports.pingSupportCentreOnCategoryChange = onDocumentWritten({ document: "faqCa
 exports.syncConsoleUserClaims = mcp.syncConsoleUserClaims;
 exports.syncMemberDirectory = mcp.syncMemberDirectory;
 exports.kanbanNotifyTask = mcp.kanbanNotifyTask;
+exports.projectMembershipFromKanban = mcp.projectMembershipFromKanban;
 exports.kanbanNotifyComment = mcp.kanbanNotifyComment;
 exports.kanbanAgentRollup = mcp.kanbanAgentRollup;
 

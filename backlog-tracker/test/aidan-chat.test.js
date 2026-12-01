@@ -12,7 +12,7 @@
 // Run: node test/aidan-chat.test.js
 "use strict";
 const assert = require("assert");
-const { install, makeReq, makeRes } = require("./mcp-stubs");
+const { install, makeReq, makeRes, shareFixturesWithEveryone } = require("./mcp-stubs");
 
 process.env.GCLOUD_PROJECT = "backlog-tracker-e4ed2";
 process.env.MCP_PUBLIC_ORIGIN = "https://backlog-tracker-e4ed2.web.app";
@@ -32,6 +32,8 @@ const check = (name, fn) => checks.push([name, fn]);
 async function call(opts) { const req = makeReq(opts); const res = makeRes(); await handler(req, res); return res; }
 
 const VIEWER = "vic@ph.example", EDITOR = "eda@ph.example", ADMIN = "ada@ph.example";
+// Project membership: the fixtures are the team's board, the editor's tickets (mcp-stubs.js).
+shareFixturesWithEveryone(env, EDITOR);
 for (const [email, role] of [[VIEWER, "viewer"], [EDITOR, "editor"], [ADMIN, "admin"]]) env.store.col("consoleUsers").set(email, { email, role, displayName: email.split("@")[0] });
 function signIn(email) {
   const token = `idtoken-${email}`;

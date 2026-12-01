@@ -9,10 +9,12 @@
 "use strict";
 const assert = require("assert");
 const crypto = require("crypto");
-const { install, makeReq, makeRes } = require("./mcp-stubs");
+const { install, makeReq, makeRes, shareFixturesWithEveryone } = require("./mcp-stubs");
 
 process.env.MCP_PUBLIC_ORIGIN = "https://console.example";
 const env = install();
+// Project membership: the fixtures are the team's board (mcp-stubs.js).
+shareFixturesWithEveryone(env, "kit@ph.example");
 const mcp = require("../functions/mcp-server.js");
 const kanban = require("../functions/kanban.js");
 const codeMode = require("../functions/code-mode");
@@ -73,6 +75,8 @@ const P_DSP = "p-dsp", P_BT = "p-bt", P_OLD = "p-old";
 const SOURCE_COLLECTIONS = ["backlogItems", "kanbanTasks", "projects", "concepts", "conceptCritiques", "faqArticles", "leads", "prospects", "supportTickets", "projectDocs", "interfaces", "skills", "docArticles", "docCategories"];
 const item = (id, projectId, title, status, updatedDays, extra) => col("backlogItems").set(id, Object.assign({
   projectId, title, desc: `${title}. Described here.`, type: "feature", category: "HQ Admin", status, createdAt: ago(updatedDays + 20), updatedAt: ago(updatedDays), notes: [],
+  // Project membership: the team's board is the viewer's own (searches here run as the viewer).
+  boardOwnerEmail: KIT,
 }, extra || {}));
 function seed() {
   member(ADA, "admin", "Ada Admin"); member(SAM, "editor", "Sam Sample"); member(KIT, "viewer", "Kit Viewer");
@@ -224,10 +228,11 @@ function seed() {
   });
 
   await test("a search never reads a source collection: only the index, and only what was indexed since", async () => {
-    await search(kit, { query: "warm the index" }).catch(() => {});
+    // As an admin: project membership narrows a non-admin's reach, which this engine test is not about.
+    await search(ada, { query: "warm the index" }).catch(() => {});
     env.store.reads.clear();
-    await search(kit, { query: "exchange settings" });
-    await topic(kit, { topic: "exchange settings" });
+    await search(ada, { query: "exchange settings" });
+    await topic(ada, { topic: "exchange settings" });
     for (const c of SOURCE_COLLECTIONS) assert.ok(!env.store.reads.get(c), `${c} was not read (${env.store.reads.get(c)})`);
     assert.ok(!env.store.reads.get("searchIndex"), "inside the refresh window the index collection is not read either");
     // A minute later (everything indexed so far is a minute old) the refresh
@@ -236,14 +241,14 @@ function seed() {
     age(60000);
     ctx._expireRefresh();
     env.store.reads.clear();
-    await search(kit, { query: "exchange settings again" });
+    await search(ada, { query: "exchange settings again" });
     assert.strictEqual(env.store.reads.get("searchIndex") || 0, 0, "nothing was indexed since: no index document is read");
     const other = contextLib.create({ db: () => env.db, FieldValue: require("firebase-admin/firestore").FieldValue, logger: { warn() {}, error() {} }, origin: "https://console.example", embedder: null });
     const one = { projectId: P_BT, title: "Tapir toggle", desc: "A toggle.", status: "backlog", type: "feature", createdAt: ago(0), updatedAt: ago(0), notes: [] };
     await other.syncRecord("ticket", "i-tapir", one);
     ctx._expireRefresh();
     env.store.reads.clear();
-    assert.deepStrictEqual((await search(kit, { query: "tapir" })).hits.map((h) => h.id), ["i-tapir"]);
+    assert.deepStrictEqual((await search(ada, { query: "tapir" })).hits.map((h) => h.id), ["i-tapir"]);
     assert.strictEqual(env.store.reads.get("searchIndex"), 1, "one record was indexed since: one index document is read");
     for (const c of SOURCE_COLLECTIONS) assert.ok(!env.store.reads.get(c), `${c} was not read`);
     await other.remove("ticket", "i-tapir");
@@ -410,36 +415,38 @@ function seed() {
 
   // ── Caches ─────────────────────────────────────────────────────────────
   await test("cache: cold, then hot in this instance, then warm from Firestore for another; hits and misses are counted", async () => {
+    // As an admin: project membership narrows a non-admin's reach, which this engine test is not about.
     ctx._hot.clear();
     const T = { topic: "slot booking window" };
-    const cold = await topic(sam, T);
+    const cold = await topic(ada, T);
     assert.deepStrictEqual([cold.cache.tier, cold.cache.hit], ["cold", false]);
     env.store.reads.clear();
-    const hot = await topic(sam, T);
+    const hot = await topic(ada, T);
     assert.deepStrictEqual([hot.cache.tier, hot.cache.hit], ["hot", true]);
     assert.ok(!env.store.reads.get("topicContext") && !env.store.reads.get("searchIndex"), "a hot hit reads nothing from Firestore");
     assert.deepStrictEqual(hot.records, cold.records);
     ctx._hot.clear();   // as another server instance would be
-    const warm = await topic(sam, T);
+    const warm = await topic(ada, T);
     assert.deepStrictEqual([warm.cache.tier, warm.cache.hit], ["warm", true]);
     assert.deepStrictEqual(warm.records, cold.records);
-    const doc = [...env.store.col("topicContext").values()].find((d) => d.ref === "text:slot booking window" && d.role === "editor");
+    const doc = [...env.store.col("topicContext").values()].find((d) => d.ref === "text:slot booking window" && d.role === "admin");
     assert.ok(doc && doc.misses === 1 && doc.hits >= 1 && doc.builds === 1 && doc.lastUsedAt > 0 && doc.cited.includes("ticket:i3") && doc.stale === false, JSON.stringify({ hits: doc && doc.hits, misses: doc && doc.misses }));
     assert.ok(JSON.parse(doc.citedJson).every((c) => c.k && c.v), "each cited record with its version");
-    assert.strictEqual((await topic(sam, Object.assign({ refresh: true }, T))).cache.tier, "cold", "refresh builds it from scratch");
+    assert.strictEqual((await topic(ada, Object.assign({ refresh: true }, T))).cache.tier, "cold", "refresh builds it from scratch");
     // The same words in another order of case and punctuation are the same topic.
-    assert.strictEqual((await topic(sam, { topic: "Slot  booking, WINDOW" })).cache.hit, true);
+    assert.strictEqual((await topic(ada, { topic: "Slot  booking, WINDOW" })).cache.hit, true);
     // A repeated search is served from the hot tier too, until the index changes.
-    await search(sam, { query: "campaign status table" });
-    assert.strictEqual((await search(sam, { query: "campaign status table" })).cache, "hot");
+    await search(ada, { query: "campaign status table" });
+    assert.strictEqual((await search(ada, { query: "campaign status table" })).cache, "hot");
   });
 
   await test("invalidation: a write marks every pack that cites the record stale; the next read rebuilds only the changed source and says what changed", async () => {
+    // As an admin: project membership narrows a non-admin's reach, which this engine test is not about.
     ctx._hot.clear();
     const T = { topic: "dsp integration" };
-    const before = await topic(sam, Object.assign({ refresh: true }, T));
+    const before = await topic(ada, Object.assign({ refresh: true }, T));
     assert.strictEqual(before.cache.tier, "cold");
-    const packDoc = () => [...env.store.col("topicContext").values()].find((d) => d.ref === `project:${P_DSP}` && d.role === "editor");
+    const packDoc = () => [...env.store.col("topicContext").values()].find((d) => d.ref === `project:${P_DSP}` && d.role === "admin");
     assert.deepStrictEqual([packDoc().stale, packDoc().entityKeys], [false, [`project:${P_DSP}`]]);
     // A ticket the pack cites gets a comment.
     const old = col("backlogItems").get("i4");
@@ -447,20 +454,20 @@ function seed() {
     col("backlogItems").set("i4", changed);
     await trigger("contextIndexTicket").run({ id: "i4" }, old, changed);
     assert.deepStrictEqual([packDoc().stale, packDoc().staleSources], [true, ["ticket"]], "marked stale by the write trigger, with the source that changed");
-    const after = await topic(sam, T);
+    const after = await topic(ada, T);
     assert.deepStrictEqual([after.cache.tier, after.cache.hit, after.cache.rebuilt], ["rebuilt", false, ["ticket"]], "only tickets were gathered again");
     assert.deepStrictEqual(after.records.document, before.records.document, "the other sources are the ones already in the pack");
     assert.deepStrictEqual(after.changes.shown.map((c) => [c.id, c.change]), [["i4", "updated"]]);
     assert.strictEqual(after.changes.since, before.builtAt);
     assert.ok(after.decisions.shown.some((d) => /defaults to off/.test(d.text)), "the new decision is in the pack");
     assert.deepStrictEqual([packDoc().stale, packDoc().staleSources], [false, []]);
-    assert.strictEqual((await topic(sam, T)).cache.tier, "hot");
+    assert.strictEqual((await topic(ada, T)).cache.tier, "hot");
     // A NEW record of the project (cited by nothing) marks the project's pack stale too.
     const fresh = { projectId: P_DSP, title: "Ibis colour picker", desc: "Pick a colour.", status: "backlog", type: "feature", createdAt: ago(0), updatedAt: ago(0), notes: [] };
     col("backlogItems").set("i-ibis", fresh);
     await trigger("contextIndexTicket").run({ id: "i-ibis" }, null, fresh);
     assert.strictEqual(packDoc().stale, true);
-    const withNew = await topic(sam, T);
+    const withNew = await topic(ada, T);
     assert.deepStrictEqual([withNew.cache.tier, withNew.changes.shown.some((c) => c.id === "i-ibis" && c.change === "new")], ["rebuilt", true]);
     // Even with the stale mark lost (the trigger failed), the read notices the version moved.
     const old3 = col("backlogItems").get("i3");
@@ -469,17 +476,18 @@ function seed() {
     await trigger("contextIndexTicket").run({ id: "i3" }, old3, changed3);
     const d = packDoc();
     env.store.col("topicContext").set(d.key, Object.assign({}, d, { stale: false, staleSources: [] }));
-    const noticed = await topic(sam, T);
+    const noticed = await topic(ada, T);
     assert.deepStrictEqual([noticed.cache.tier, noticed.changes.shown.some((c) => c.id === "i3")], ["rebuilt", true]);
     col("backlogItems").delete("i-ibis");
     await trigger("contextIndexTicket").run({ id: "i-ibis" }, fresh, null);
-    assert.strictEqual((await topic(sam, T)).changes.removed, 1, "a record that went is counted as removed");
+    assert.strictEqual((await topic(ada, T)).changes.removed, 1, "a record that went is counted as removed");
   });
 
   await test("prewarm: a searched topic is remembered, built by the trigger, and warm when it is asked for; a stale pack used recently is rebuilt at once", async () => {
+    // As an admin: project membership narrows a non-admin's reach, which this engine test is not about.
     ctx._hot.clear();
-    await search(sam, { query: "campaign status" });
-    const stub = [...env.store.col("topicContext").values()].find((d) => d.ref === "text:campaign status" && d.role === "editor");
+    await search(ada, { query: "campaign status" });
+    const stub = [...env.store.col("topicContext").values()].find((d) => d.ref === "text:campaign status" && d.role === "admin");
     assert.ok(stub && stub.stale === true && stub.pack === null && stub.usedBy.includes("mcp"), "a stub, waiting for the prewarm");
     const pre = trigger("contextPrewarmTopic");
     assert.deepStrictEqual(await pre.run({ id: stub.key }, null, stub), { built: true, tier: "cold" });
@@ -487,7 +495,7 @@ function seed() {
     assert.ok(built.stale === false && built.pack && !built.misses, "built, and not counted as anyone's miss");
     assert.deepStrictEqual(await pre.run({ id: stub.key }, stub, built), { skipped: "not newly stale" }, "its own write does not start another build");
     ctx._hot.clear();
-    assert.deepStrictEqual([(await topic(sam, { topic: "campaign status" })).cache.tier, (await topic(sam, { topic: "campaign status" })).cache.tier], ["warm", "hot"], "already built when it is first asked for");
+    assert.deepStrictEqual([(await topic(ada, { topic: "campaign status" })).cache.tier, (await topic(ada, { topic: "campaign status" })).cache.tier], ["warm", "hot"], "already built when it is first asked for");
     // Gone stale after a write, used recently: rebuilt by the trigger, for the role it was built for.
     const old = col("backlogItems").get("i5");
     const changed = Object.assign({}, old, { desc: "Campaign status table. Now with a quetzal column." });
@@ -497,18 +505,18 @@ function seed() {
     assert.strictEqual(stale.stale, true);
     assert.deepStrictEqual(await pre.run({ id: stub.key }, built, stale), { built: true, tier: "rebuilt" });
     ctx._hot.clear();
-    const served = await topic(sam, { topic: "campaign status" });
+    const served = await topic(ada, { topic: "campaign status" });
     assert.deepStrictEqual([served.cache.tier, /quetzal/.test(JSON.stringify(served.records))], ["warm", true]);
     // A long topic is rebuilt under the key it was stored under (its ref, not its shortened name).
     const long = `campaign status ${"and the booking window ".repeat(8)}report`;
     assert.ok(long.length > 120 && long.length <= 300);
-    await search(sam, { query: long });
+    await search(ada, { query: long });
     const longStub = [...env.store.col("topicContext").values()].find((d) => d.ref.startsWith("text:campaign status and the booking window") && d.pack === null);
     assert.ok(longStub && longStub.topic.length <= 120 && longStub.ref.length > 125);
     assert.deepStrictEqual(await pre.run({ id: longStub.key }, null, longStub), { built: true, tier: "cold" });
     assert.ok(env.store.col("topicContext").get(longStub.key).pack, "the stub itself was filled, not a second document");
     ctx._hot.clear();
-    assert.strictEqual((await topic(sam, { topic: long })).cache.tier, "warm");
+    assert.strictEqual((await topic(ada, { topic: long })).cache.tier, "warm");
     // Not used for longer than the window: left for its next read.
     assert.deepStrictEqual(await pre.run({ id: stub.key }, built, Object.assign({}, stale, { lastUsedAt: Date.now() - 30 * DAY })), { skipped: "not used recently" });
     assert.deepStrictEqual(await pre.run({ id: stub.key }, built, Object.assign({}, stale, { visibility: "editor|ticket" })), { skipped: "the role's reach changed" });
@@ -742,6 +750,27 @@ function seed() {
     const log = await tool(kit, "list_search_runs", { since: "1h", limit: 1 });
     assert.ok(log.json.summary.topic.cachedP95Ms < 300 && log.json.summary.search.p95Ms < 800 && log.json.summary.topic.coldP95Ms < 5000, JSON.stringify(log.json.summary));
     console.log(`        cold pack ${coldMs.toFixed(0)} ms · cached pack p95 ${p95(cached).toFixed(1)} ms · search p95 ${p95(searches).toFixed(1)} ms · ${ctx._mem.entries.size} records`);
+  });
+
+  await test("project membership: a non-admin's search and topic packs hold only their own tickets, their projects and granted concepts", async () => {
+    const STAFF = "staff@ph.example";
+    member(STAFF, "editor", "Staff Member");
+    const staff = await connect(STAFF);
+    // Only P_BT is theirs; no ticket is; no concept was granted.
+    col("projects").set(P_BT, Object.assign({}, col("projects").get(P_BT), { memberEmails: [STAFF] }));
+    col("projects").set(P_DSP, Object.assign({}, col("projects").get(P_DSP), { memberEmails: [KIT] }));
+    for (const [id, d] of [...col("concepts").entries()]) col("concepts").set(id, Object.assign({}, d, { accessEmails: [] }));
+    const r = await search(staff, { query: "rate limits" });
+    assert.ok(!r.hits.some((h) => h.source === "ticket"), "no one else's ticket");
+    const p = await search(staff, { sources: ["project"] });
+    assert.ok(p.hits.some((h) => h.id === P_BT) && !p.hits.some((h) => h.id === P_DSP), "their project, not one they are not in");
+    const c = await search(staff, { sources: ["concept"] });
+    assert.strictEqual(c.hits.length, 0, "no ungranted concept");
+    const refused = await tool(staff, "get_topic_context", { projectId: P_DSP });
+    assert.strictEqual(refused.isError, true, "a project they are not in is not a topic they can open");
+    // The viewer, who owns the fixtures, still finds them.
+    const k = await search(kit, { query: "rate limits", sources: ["ticket"] });
+    assert.ok(k.hits.some((h) => h.id === "i2"));
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

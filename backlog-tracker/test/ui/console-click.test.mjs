@@ -104,6 +104,94 @@ function makeCtx(o, width) {
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
+    // Project membership (IQWYNe5Izp2woiYNZyT9): a non-admin's board holds
+    // only the projects they are a member of and their own tickets; an
+    // admin's tickets (no board owner, as every ticket filed before this)
+    // and a project they are not in never reach the page.
+    name: "membership: a staff member sees only their projects and their own tickets",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.projects.pAdmin = { name: "Admin Only Project", createdAt: t(T0 + 1), memberEmails: [] };
+      s.docs.backlogItems.b1.boardOwnerEmail = null; // the admin's ticket
+      s.docs.backlogItems.mine = { projectId: PID, title: "My own ticket", desc: "Mine", type: "feature", category: "HQ Admin", status: "backlog", boardOwnerEmail: "staff@ph.example", createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.backlogItems.adminProj = { projectId: "pAdmin", title: "Admin project ticket", desc: "Not theirs", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="mine"]', "their own ticket shows");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"]').count(), 0, "the admin's ticket is not on their board");
+      assert.strictEqual(await c.page.locator('.project[data-project-id="pAdmin"]').count(), 0, "a project they are not in is not on their board");
+      assert.strictEqual(await c.page.locator('.card[data-id="adminProj"]').count(), 0);
+    },
+  },
+  {
+    // An admin edits a project's members on its Docs page (Project Settings).
+    name: "membership: an admin edits a project's owner and contributors in Project Settings",
+    seed: () => {
+      const s = seed();
+      s.membershipAsIs = true;
+      s.user = { email: "admin@personalisationhub.com", role: "admin" };
+      s.docs.consoleUsers = { "admin@personalisationhub.com": { email: "admin@personalisationhub.com", role: "admin" } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-docs-btn", "Project Settings");
+      await c.visible("#docs-members-block", "an admin sees Members");
+      await c.page.fill("#docs-members-owner", "Took@PH.example");
+      await c.page.fill("#docs-members-input", "staff@ph.example\ntook@ph.example");
+      await c.click("#docs-members-save", "Save members");
+      await until(async () => JSON.stringify(await c.page.evaluate((pid) => (globalThis.__fbStub.col("projects").get(pid) || {}).memberEmails, PID)) === '["took@ph.example","staff@ph.example"]', "owner first, then contributors, lowercased, once each", 5000);
+      assert.strictEqual(await c.page.evaluate((pid) => globalThis.__fbStub.col("projects").get(pid).projectOwnerEmail, PID), "took@ph.example");
+    },
+  },
+  {
+    // Concepts are private to admins; an admin grants a person on the concept page.
+    name: "membership: concept access is an admin's to grant, and a staff member sees only what they were granted",
+    seed: () => {
+      const s = relSeed();
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.concepts.c1.accessEmails = ["staff@ph.example"];
+      return s;
+    },
+    hash: "#concept-incubator",
+    async run(c) {
+      await c.visible("#concept-incubator-page", "Concepts shows");
+      await c.visible("#concept-incubator-list .concept-card", "the granted concept shows");
+      const names = await c.page.evaluate(() => [...document.querySelectorAll("#concept-incubator-list .concept-card")].map((e) => e.textContent));
+      assert.ok(names.some((n) => n.includes("Alpha")), "the granted concept is listed");
+      assert.ok(!names.some((n) => n.includes("Beta") || n.includes("Gamma")), "no ungranted concept is listed");
+    },
+  },
+  {
+    // Doc revisions follow the document they replaced (IQWYNe5Izp2woiYNZyT9):
+    // a staff member's skill-history query names the target, so the rules can
+    // prove it (rules are not filters), and the history still shows.
+    name: "membership: a staff member still sees a skill's change history",
+    seed: () => {
+      const s = only("b1");
+      s.membershipAsIs = true;
+      s.user = { email: "staff@ph.example", role: "editor" };
+      s.docs.projects[PID].memberEmails = ["staff@ph.example"];
+      s.docs.skills = { sk1: { name: "Rota skill", slug: "rota-skill", summary: "Shift rotas", version: 2, files: [{ path: "SKILL.md", content: "# Rota v2" }], updatedAt: t(T0 + 5) } };
+      s.docs.docRevisions = { rv1: { target: "skill", skillId: "sk1", name: "Rota skill", contentMd: JSON.stringify([{ path: "SKILL.md", content: "# Rota v1" }]), chars: 40, replacedAt: t(T0 + 4), replacedByEmail: "admin@ph.example", via: "mcp" } };
+      return s;
+    },
+    hash: "#skills",
+    async run(c) {
+      await c.visible('#skills-page .skill-card[data-id="sk1"]', "the skill shows");
+      await c.click('.skill-history-toggle-btn[data-id="sk1"]', "Change history");
+      await c.visible('.skill-history-panel[data-id="sk1"] .skill-history-row', "its revision is listed");
+    },
+  },
+  {
     // Agent tickets fire under their owner's own Claude account only
     // (xFzQgynkoMdV33iWJFZq): someone else's can't be ticked, your own needs
     // your personal Routine, and Settings → My Claude Routine connects one.
@@ -113,6 +201,8 @@ const scenarios = [
       s.docs.backlogItems.own = { projectId: PID, title: "My agent ticket", desc: "Built under my own account", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "editor@ph.example", createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
       s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "Someone else's", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
       s.routineBinding = { hasRoutineBinding: false };
+      // Someone else's ticket is only on an admin's board (project membership).
+      s.user = { email: "editor@ph.example", role: "admin" };
       return s;
     },
     async run(c) {
@@ -217,6 +307,8 @@ const scenarios = [
         v1: { projectId: PID, version: 1, signedOffAt: t(T0 + 10), pinnedUrl: "https://rawcdn.githack.com/x/y/z/demo/index.html" },
         v2: { projectId: PID, version: 2, signedOffAt: t(T0 + 20), pinnedUrl: "https://rawcdn.githack.com/x/y/w/demo/index.html" },
       };
+      // A non-admin reads their project's own versions (project membership).
+      s.docs[`projects/${PID}/artifactVersions`] = s.docs.artifactVersions;
       return s;
     },
     async run(c) {
