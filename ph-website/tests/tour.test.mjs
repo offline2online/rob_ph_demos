@@ -291,6 +291,7 @@ try {
     }
     await et.evaluate(() => { __t.setFlow(2); __t.showEnd(); });
     await et.click("#nextflow");
+    await et.waitForFunction(() => __t.S.flow === 0 && __t.S.step >= 0, null, { timeout: 6000 }).catch(() => {}); // telco: after the 3 s "Enable sound" hint
     assert.ok(await et.evaluate(() => __t.S.flow === 0 && __t.S.step >= 0), "last flow's Next starts flow 1");
     const ne = await et.evaluate(() => window.dataLayer.filter((e) => e.event === "ph_tour" && (e.action === "next" || e.action === "cta")).map((e) => e.action + ":" + e.flow + ":" + e.next_flow + ":" + e.step));
     assert.deepStrictEqual(ne, ["next:Seamless personalisation:Automated campaign creative:" + ne[0].split(":").pop()], "next event carries flow and next flow: " + JSON.stringify(ne));
@@ -816,8 +817,8 @@ try {
         const s = await st(h);
         assert.ok(s.hint && s.pulse && s.flow === 1 && !s.go.length, "the end card's Next flow shows the hint: " + JSON.stringify(s));
         await h.close(); }
-      // Telco, pharmacy and convenience have no voiceover: no hint, Start starts at once.
-      for (const ind of ["telco", "pharmacy", "convenience"]) {
+      // Pharmacy and convenience have no voiceover yet: no hint, Start starts at once.
+      for (const ind of ["pharmacy", "convenience"]) {
         const h = await browser.newPage({ viewport: { width: 1160, height: 900 }, reducedMotion: "reduce" });
         await h.route("**/*", (r) => r.request().url().startsWith("http://x.test/") ? r.fulfill({ contentType: "text/html", body: hk }) : r.abort());
         await h.addInitScript(() => localStorage.setItem("ph_lead", JSON.stringify({ name: "Sam", company: "Kestrel", email: "s@k.example" })));
@@ -827,6 +828,19 @@ try {
         assert.ok(!s.hint && s.go[0] === 0 && !s.vo, `${ind}: no hint and no speaker; Start starts at once: ` + JSON.stringify(s));
         await h.close();
       }
+      // Telco has the standard walkthroughs' voiceover (2 Dec 2026): the same speaker, off by default, and the same "Enable sound" hint before step 1.
+      { const h = await browser.newPage({ viewport: { width: 1160, height: 900 }, reducedMotion: "reduce" });
+        const reqs = []; h.on("request", (q) => reqs.push(q.url()));
+        await h.route("**/*", (r) => r.request().url().startsWith("http://x.test/") ? r.fulfill({ contentType: "text/html", body: hk }) : r.abort());
+        await h.addInitScript(() => localStorage.setItem("ph_lead", JSON.stringify({ name: "Sam", company: "Kestrel", email: "s@k.example" })));
+        await h.goto("http://x.test/industries/telco/tour/?embed=1"); await h.waitForSelector("#start", { state: "visible" });
+        assert.ok(await h.evaluate(() => !document.getElementById("vogrp").hidden && document.getElementById("vo").getAttribute("aria-pressed") === "false"), "telco: the speaker is shown, off by default");
+        await h.click("#start");
+        let s = await h.evaluate(() => ({ hint: document.querySelectorAll("#vohint").length, go: (window.__go || []).slice() }));
+        assert.ok(s.hint === 1 && !s.go.length, "telco: Start with the sound off shows the hint and waits: " + JSON.stringify(s));
+        await h.waitForFunction(() => (window.__go || []).length > 0, null, { timeout: 6000 });
+        assert.ok(!reqs.some((u) => /\/assets\/v\d+\/vo\//.test(u)), "telco: no clip is requested while the sound is off");
+        await h.close(); }
     }
     // The voiceover timing tests (tools/retail-media-tour/votest.js) need the audio: they run when TOUR_ASSETS_DIR is set.
     if (assetsDir && fs.existsSync(path.join(assetsDir, "vo", "manifest.json"))) {

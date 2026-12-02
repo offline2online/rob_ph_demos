@@ -475,6 +475,71 @@ $ghot = json_decode( $hm[1] ?? '{}', true );
 $gimg = array_unique( array_merge( array_map( function ( $k ) { return explode( '#', $k )[0]; }, array_keys( $ghot ) ), array( 'login-bg' ) ) );
 ok( count( $gimg ) === count( preg_grep( '#^img/#', array_keys( $gmap ) ) ) && ! array_filter( $gimg, function ( $f ) use ( $gmap ) { return ! isset( $gmap[ 'img/' . $f . '.jpg' ] ); } ), 'every golf screenshot named in HOT_GOLF (' . count( $gimg ) . ') is allow-listed, and nothing else' );
 ok( ! array_filter( $ghot, function ( $b ) { return ! is_array( $b ) || 4 !== count( $b ) || $b[0] < 0 || $b[1] < 0 || $b[2] < 1 || $b[3] < 1 || $b[0] + $b[2] > 1600 || $b[1] + $b[3] > 950; } ), 'every golf click and highlight box lies inside its 1600x950 screenshot' );
+/* Standard walkthrough voiceover (2 Dec 2026, telco first): base64 text in the repo (tour-assets/std-tour/<industry>/<v>/vo), served same-origin at
+   /industries/<industry>/tour/assets/<v>/vo/<file> from the sha-pinned allow-list TOUR_ASSETS_STD, with the same headers, ranges, cache and back-off as the other sets. */
+$smap = \AngieSnippets\PhIndustryEnhancements_10063\TOUR_ASSETS_STD;
+ok( isset( $smap['telco'] ) && 1 === preg_match( '/^v\d+$/', $smap['telco']['v'] ?? '' ), 'std voiceover: telco has an allow-list with a version' );
+foreach ( $smap as $sind => $sset ) {
+	$sdir  = dirname( __DIR__ ) . '/tour-assets/std-tour/' . $sind . '/' . $sset['v'];
+	$ssums = array();
+	foreach ( file( $sdir . '/SHA256SUMS', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES ) as $l ) { list( $h, $n ) = preg_split( '/\s+/', trim( $l ) ); $ssums[ $n ] = $h; }
+	ok( count( $ssums ) === count( $sset['assets'] ) && ! array_diff_key( $ssums, $sset['assets'] ) && ! array_diff_key( $sset['assets'], $ssums ), "std voiceover $sind: the allow-list has exactly the files in its SHA256SUMS (" . count( $ssums ) . ')' );
+	$sbad = array();
+	foreach ( $sset['assets'] as $n => $v ) {
+		$raw = base64_decode( (string) file_get_contents( $sdir . '/' . $n . '.b64' ), false );
+		if ( 1 !== preg_match( '#^vo/[A-Za-z0-9._-]+\.mp3$#', $n ) || hash( 'sha256', $raw ) !== $v[0] || strlen( $raw ) !== $v[1] || ( $ssums[ $n ] ?? '' ) !== $v[0] ) { $sbad[] = $n; }
+	}
+	ok( ! $sbad, "std voiceover $sind: every .b64 decodes to its allow-listed sha256 and size, and is a clip: " . implode( ' ', $sbad ) );
+	preg_match( '/^CLIPS_STD\["' . preg_quote( $sind, '/' ) . '"\] = (\{.*\});$/m', $src, $scm );
+	$sline  = json_decode( $scm[1] ?? '{}', true );
+	$sclips = array();
+	foreach ( ( $sline['clips'] ?? array() ) as $lines ) { foreach ( $lines as $l ) { $sclips[] = 'vo/' . $l['file']; } }
+	ok( ( $sline['v'] ?? '' ) === $sset['v'] && count( $sclips ) > 0 && ! array_diff( $sclips, array_keys( $sset['assets'] ) ) && count( $sclips ) === count( $sset['assets'] ), "std voiceover $sind: tour.html plays exactly the allow-listed clips, same version (" . count( $sclips ) . ')' );
+}
+ok( ! array_diff( array_keys( $smap ), array( 'telco', 'pharmacy', 'convenience', 'hospitality', 'grocery', 'fashion', 'qsr', 'banking' ) ), 'std voiceover: only standard walkthrough industries (retail media and Run Your Own RMN keep their own sets)' );
+$sasset = function ( $uri, $mode, $range = '', $method = 'GET' ) {
+	$env = 'ASSET_SET=std ASSET_MODE=' . $mode . ( '' !== $range ? ' HTTP_RANGE=' . escapeshellarg( $range ) : '' );
+	return json_decode( (string) shell_exec( $env . ' php ' . escapeshellarg( __DIR__ . '/tour-asset-serve.php' ) . ' ' . escapeshellarg( $uri ) . ' ' . $method . ' 2>/dev/null' ), true ) ?: array( 'status' => -1, 'hdr' => array() );
+};
+$skey = array_keys( $smap['telco']['assets'] )[0];
+$SV   = '/industries/telco/tour/assets/' . $smap['telco']['v'] . '/' . $skey;
+$r    = $sasset( $SV, 'miss' );
+ok( $skey === $r['key'] && 200 === $r['status'] && $r['body_ok'] && 1 === $r['http'] && $r['cached_ok'], 'std asset: a cache miss fetches the base64 once, decodes it, checks the sha, stores the decoded clip and serves it' );
+ok( 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/tour-assets/std-tour/telco/' . $smap['telco']['v'] . '/' . $skey . '.b64' === $r['url'], 'std asset: fetched as <file>.b64 from the repo on main: ' . $r['url'] );
+ok( 'audio/mpeg' === $hdr( $r, 'Content-Type' ) && 'public, max-age=31536000, immutable' === $hdr( $r, 'Cache-Control' ) && 'noindex' === $hdr( $r, 'X-Robots-Tag' ) && 'nosniff' === $hdr( $r, 'X-Content-Type-Options' ) && 'bytes' === $hdr( $r, 'Accept-Ranges' ) && '1000' === $hdr( $r, 'Content-Length' ), 'std asset: audio/mpeg, immutable cache, noindex, nosniff, byte ranges, length' );
+ok( array( 'Pragma', 'Expires' ) === $r['removed'], 'std asset: a 200 removes Pragma and Expires, like the other sets' );
+$r = $sasset( $SV, 'cached' );
+ok( 200 === $r['status'] && $r['body_ok'] && 0 === $r['http'], 'std asset: an intact cached clip is served with no fetch' );
+$r = $sasset( $SV, 'stale' );
+ok( 200 === $r['status'] && $r['body_ok'] && 1 === $r['http'] && $r['cached_ok'], 'std asset: a cached clip with the wrong sha is refetched and replaced' );
+$r = $sasset( $SV, 'cached', 'bytes=100-199' );
+ok( 206 === $r['status'] && 100 === $r['len'] && 'bytes 100-199/1000' === $hdr( $r, 'Content-Range' ) && '100' === $hdr( $r, 'Content-Length' ), 'std asset: a byte range answers 206 with Content-Range' );
+$r = $sasset( $SV, 'cached', 'bytes=0-' );
+ok( 206 === $r['status'] && 1000 === $r['len'] && 'bytes 0-999/1000' === $hdr( $r, 'Content-Range' ), 'std asset: an open-ended range (Safari audio probe) answers 206' );
+$r = $sasset( $SV, 'cached', 'bytes=1000-1100' );
+ok( 416 === $r['status'] && 'bytes */1000' === $hdr( $r, 'Content-Range' ) && 0 === $r['len'], 'std asset: an unsatisfiable range answers 416' );
+$r = $sasset( $SV, 'cached', '', 'HEAD' );
+ok( 200 === $r['status'] && 0 === $r['len'] && '1000' === $hdr( $r, 'Content-Length' ), 'std asset: HEAD sends headers and no body' );
+$r = $sasset( $SV, 'mirror' );
+ok( 200 === $r['status'] && $r['body_ok'] && 2 === $r['http'] && false !== strpos( (string) $r['url'], 'https://cdn.jsdelivr.net/gh/offline2online/rob_ph_demos@main/ph-website/tour-assets/std-tour/telco/' ), 'std asset: the jsDelivr mirror of main is the fallback source' );
+$r = $sasset( $SV, 'bad' );
+ok( 503 === $r['status'] && 'sha-mismatch' === $hdr( $r, 'X-PH-Tour-Reason' ) && '60' === $hdr( $r, 'Retry-After' ) && 'no-store' === $hdr( $r, 'Cache-Control' ) && ! $r['cached'] && 60 === $r['backoff_ttl'], 'std asset: decoded bytes that fail the sha are never stored or served (503, 60 s back-off)' );
+$r = $sasset( $SV, 'badb64' );
+ok( 503 === $r['status'] && 'sha-mismatch' === $hdr( $r, 'X-PH-Tour-Reason' ) && ! $r['cached'], 'std asset: text that is not base64 is refused' );
+$r = $sasset( $SV, 'both404' );
+ok( 503 === $r['status'] && 'fetch-failed' === $hdr( $r, 'X-PH-Tour-Reason' ) && 2 === $r['http'] && 60 === $r['backoff_ttl'], 'std asset: both sources failing answers 503 and backs off' );
+$r = $sasset( $SV, 'backoff' );
+ok( 503 === $r['status'] && 0 === $r['http'] && 'backoff' === $hdr( $r, 'X-PH-Tour-Reason' ), 'std asset: its own back-off, no fetch' );
+foreach ( array( 'vo/nope.mp3', 'vo/manifest.json', 'img/01-advertiser.jpg', 'vo/../SHA256SUMS', $skey . '.b64', strtoupper( $skey ) ) as $bad ) {
+	$r = $sasset( '/industries/telco/tour/assets/' . $smap['telco']['v'] . '/' . $bad, 'cached' );
+	ok( 404 === $r['status'] && 0 === $r['http'], "std asset: $bad is not in the telco allow-list and answers 404" );
+}
+$r = $sasset( '/industries/telco/tour/assets/v99/' . $skey, 'cached' );
+ok( 200 !== $r['status'] && 206 !== $r['status'] && 0 === $r['http'], 'std asset: another version folder is not served' );
+$r = $sasset( '/industries/retail-media/tour/assets/v1/' . $skey, 'cached' );
+ok( 404 === $r['status'] && 0 === $r['http'], 'std asset: a telco clip is not served on the retail media route' );
+ok( ! \AngieSnippets\PhIndustryEnhancements_10063\tour_asset_is_request( '/industries/pharmacy/tour/assets/v1/' . $skey ) && \AngieSnippets\PhIndustryEnhancements_10063\tour_asset_is_request( $SV ) && \AngieSnippets\PhIndustryEnhancements_10063\tour_is_request( '/industries/telco/tour/' ), 'std asset: only industries with clips have an asset route; the telco tour page route is unchanged' );
+ok( 'std-telco' === \AngieSnippets\PhIndustryEnhancements_10063\tour_asset_set( $SV ) && 'retail-media' === \AngieSnippets\PhIndustryEnhancements_10063\tour_asset_set( '/industries/retail-media/tour/assets/v1/img/x.jpg' ) && 'rmn-golf-v4' === \AngieSnippets\PhIndustryEnhancements_10063\tour_asset_set( '/run-your-own-rmn/tour/assets/v4/img/x.jpg' ), 'std asset: each path maps to its own set' );
 /* the retail media tour is unchanged: its allow-list, voiceover lines, hot boxes and flow 1 are byte for byte what tag tour-assets-retail-media-v1 shipped with */
 preg_match( '/const TOUR_ASSETS = array\(\n.*?\n\);/s', $php_src = (string) file_get_contents( $dir . '/tour.php' ), $rm_block );
 ok( 'e0e8a1550e59e189f4e0d187fc2b1d68004d38625893bc47dea4d01a6aa9b5a0' === hash( 'sha256', $rm_block[0] ?? '' ), 'retail media allow-list (TOUR_ASSETS) unchanged' );

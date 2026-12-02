@@ -1,0 +1,127 @@
+// node ph-website/tests/tour-vo-std.test.mjs : the standard walkthroughs' voiceover (FLOWDEF_STD, keyed by industry; telco first, 2 Dec 2026).
+// Static checks (always): each industry's narration script, its packed clips and tour.html's CLIPS_STD line agree; every line is under 10 seconds;
+// no line names the demo brand or any company; "personalisation" spelling; every cue is a tip title the tour shows; the sound default is one constant, off.
+// Browser checks (Chromium; skipped when Playwright is missing, and in a build session's fast run, BUILD_SESSION_FAST=1, like tour.test.mjs):
+// tools/std-tour-voiceover/votest.js off, reload and nav for every industry with clips (TOUR_VO_FULL=1 adds the three full flows at real speed),
+// the preview path (no tour.php: the .b64 text from the commit the page came from), and the silent industries (no speaker, no hint).
+import { createRequire } from "module";
+import fs from "fs";
+import path from "path";
+import assert from "assert";
+import { spawnSync } from "child_process";
+import { fileURLToPath } from "url";
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tools = path.join(here, "..", "tools", "std-tour-voiceover");
+const tourPath = path.join(here, "..", "snippets", "ph-industry-enhancements", "tour", "tour.html");
+const src = fs.readFileSync(tourPath, "utf8");
+const STD = ["telco", "pharmacy", "convenience", "hospitality", "grocery", "fashion", "qsr", "banking"];
+const lines = [...src.matchAll(/^CLIPS_STD\["([a-z-]+)"\] = (\{.*\});$/gm)].map((m) => [m[1], JSON.parse(m[2])]);
+const CLIPS_STD = Object.fromEntries(lines);
+let checks = 0;
+const ok = (c, m) => { assert.ok(c, m); checks++; };
+
+// The machinery: one sound-default constant, off; the module runs for retail media, golf and any industry in CLIPS_STD.
+ok((src.match(/^const VO_DEFAULT_ON = (true|false);$/gm) || []).length === 1 && /^const VO_DEFAULT_ON = false;$/m.test(src), "the sound default is held in one constant, VO_DEFAULT_ON, and it is off");
+ok(/let on = VO_DEFAULT_ON;/.test(src), "the voiceover starts from VO_DEFAULT_ON unless the visitor chose");
+ok(/const VO = \(IS_RM \|\| STD_VO\) \?/.test(src) && /const STD_VO = !IS_RM && CLIPS_STD\[S\.ind\]/.test(src), "the voiceover runs for retail media, Run Your Own RMN and every standard industry with clips, keyed by S.ind");
+ok(lines.length >= 1 && CLIPS_STD.telco, "telco has standard walkthrough clips");
+ok(lines.every(([ind]) => STD.includes(ind)) && new Set(lines.map(([i]) => i)).size === lines.length, "CLIPS_STD holds standard industries only, once each: " + lines.map(([i]) => i).join(" "));
+
+// Demo brands (the visitor's own company replaces them on screen) and other company names the narration must never say.
+const brands = [...new Set([...src.matchAll(/brand: "([^"]+)"/g)].map((m) => m[1]))];
+ok(brands.includes("Nimbus Mobile") && brands.length >= 8, "demo brands read from tour.html: " + brands.join(", "));
+const companies = new RegExp(`\\b(${brands.concat(["Google", "Apple", "iPhone", "Samsung", "Android", "Amazon", "Microsoft", "Meta", "Facebook", "Instagram", "Vodafone", "Verizon", "Telstra", "Optus", "Personalisation Hub", "Northgate"]).map((b) => b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i");
+
+for (const [ind, set] of lines) {
+  const scriptFile = path.join(tools, `voiceover-script.${ind}.json`);
+  ok(fs.existsSync(scriptFile), `${ind}: tools/std-tour-voiceover/voiceover-script.${ind}.json exists`);
+  const script = JSON.parse(fs.readFileSync(scriptFile, "utf8"));
+  ok(script.voice === "af_heart" && script.lang === "en-us", `${ind}: Kokoro voice af_heart, en-us (the retail media voice)`);
+  const dir = path.join(here, "..", "tour-assets", "std-tour", ind, set.v);
+  const man = JSON.parse(fs.readFileSync(path.join(dir, "vo", "manifest.json"), "utf8"));
+  const want = Object.fromEntries(Object.entries(man).map(([k, ls]) => [k, ls.map((l) => ({ file: l.file, text: l.text, duration: l.duration, cue: l.cue ?? null }))]));
+  ok(JSON.stringify(set.clips) === JSON.stringify(want), `${ind}: tour.html's CLIPS_STD line is the packed manifest (run sync_tour_vo.py --ind ${ind})`);
+  ok(JSON.stringify(script.steps.map((s) => s.id)) === JSON.stringify(Object.keys(man)), `${ind}: the manifest has every step of the script, in order`);
+  for (const s of script.steps) {
+    ok(/^f[123]-\d\d$/.test(s.id) && s.lines.length >= 1, `${ind} ${s.id}: a step of one of the three standard flows, with at least one line`);
+    s.lines.forEach((l, j) => {
+      const m = man[s.id][j];
+      ok(m && m.text === l.text.split(/\s+/).join(" ") && (m.cue ?? null) === (l.cue ?? null), `${ind} ${s.id}.${j + 1}: the built clip is this line (rebuild with build_voiceover.py)`);
+      ok(m.duration > 0 && m.duration < 10, `${ind} ${s.id}.${j + 1}: under 10 seconds (${m.duration} s)`);
+      ok(!companies.test(l.text), `${ind} ${s.id}.${j + 1}: names no demo brand or company: ${l.text}`);
+      ok(!/personaliz|localiz|optimiz|organiz|\bcolor\b|\bcenter\b/i.test(l.text), `${ind} ${s.id}.${j + 1}: UK spelling: ${l.text}`);
+      if (l.cue) ok(src.includes(`"${l.cue}"`) || src.includes("`" + l.cue + "`"), `${ind} ${s.id}.${j + 1}: its cue is a tip title the tour shows: ${l.cue}`);
+    });
+  }
+  const sums = Object.fromEntries(fs.readFileSync(path.join(dir, "SHA256SUMS"), "utf8").trim().split("\n").map((r) => r.split(/\s+/).reverse()));
+  const files = Object.values(man).flat().map((l) => "vo/" + l.file);
+  ok(files.length === Object.keys(sums).length && files.every((f) => sums[f] && fs.existsSync(path.join(dir, f + ".b64"))), `${ind}: every clip is packed as base64 with its sha256 (${files.length})`);
+  ok(!fs.readdirSync(path.join(dir, "vo")).some((f) => /\.mp3$/.test(f)), `${ind}: no binary clip in the repo, base64 text only`);
+}
+const telco = Object.values(CLIPS_STD.telco.clips);
+ok(telco.flat().some((l) => /personalisation/.test(l.text)), "telco: the narration says personalisation, with an S");
+ok(["f1", "f2", "f3"].every((f) => Object.keys(CLIPS_STD.telco.clips).some((k) => k.startsWith(f + "-"))), "telco: all three demos are narrated");
+console.log(`tour-vo-std: ${checks} static checks passed`);
+
+// Browser checks.
+if (process.env.BUILD_SESSION_FAST === "1") { console.log("tour-vo-std: browser checks NOT RUN here (train-only for a build session: BUILD_SESSION_FAST=1); the train runs them"); process.exit(0); }
+let chromium;
+try { ({ chromium } = require("playwright")); } catch { console.log("tour-vo-std: playwright not installed here; browser checks skipped"); process.exit(0); }
+for (const [ind] of lines) {
+  for (const mode of [["off"], ["reload"], ["nav"]].concat(process.env.TOUR_VO_FULL ? [["full", "0"], ["full", "1"], ["full", "2"]] : [])) {
+    const r = spawnSync("node", [path.join(tools, "votest.js"), ...mode], { env: { ...process.env, IND: ind, MOTION: mode[0] === "full" ? "normal" : process.env.MOTION, PORT: String(8900 + Math.floor(Math.random() * 90)) }, encoding: "utf8", timeout: 20 * 60 * 1000 });
+    assert.strictEqual(r.status, 0, `votest.js ${ind} ${mode.join(" ")}:\n${r.stdout}${r.stderr}`);
+    console.log(`tour-vo-std: votest ${ind} ${mode.join(" ")} passed`);
+  }
+}
+const browser = await chromium.launch();
+try {
+  const lead = () => localStorage.setItem("ph_lead", JSON.stringify({ name: "Sam", company: "Kestrel Test Co", email: "s@kestrel.example" }));
+  // A preview (githack, no tour.php): with the sound on, the clips come from the .b64 text on the commit the page came from and play as blob URLs.
+  for (const [ind, set] of lines) {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    const reqs = [], played = [];
+    p.on("request", (q) => reqs.push(q.url()));
+    const sha = "0123456789abcdef0123456789abcdef01234567", base = `https://rawcdn.githack.com/offline2online/rob_ph_demos/${sha}/`;
+    await p.route("**/*", (r) => {
+      const u = r.request().url();
+      if (u.startsWith(base + "ph-website/snippets/ph-industry-enhancements/tour/tour.html")) return r.fulfill({ contentType: "text/html", body: src });
+      const m = u.match(new RegExp(`^${base.replace(/[.?]/g, "\\$&")}ph-website/tour-assets/std-tour/${ind}/${set.v}/(vo/[\\w.-]+\\.mp3)\\.b64$`));
+      if (m) { const f = path.join(here, "..", "tour-assets", "std-tour", ind, set.v, m[1] + ".b64"); return fs.existsSync(f) ? r.fulfill({ contentType: "text/plain", body: fs.readFileSync(f, "utf8") }) : r.fulfill({ status: 404, body: "" }); }
+      return r.abort();
+    });
+    await p.addInitScript(lead);
+    await p.addInitScript(() => { const op = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { (window.__played = window.__played || []).push(this.src); return op.call(this); }; });
+    await p.goto(base + `ph-website/snippets/ph-industry-enhancements/tour/tour.html?ind=${ind}&embed=1`);
+    await p.waitForSelector("#start", { state: "visible" });
+    ok(await p.evaluate(() => !document.getElementById("vogrp").hidden && document.getElementById("vo").getAttribute("aria-pressed") === "false"), `${ind} preview: the speaker is shown, off by default`);
+    await p.click("#start"); await p.waitForTimeout(3600);
+    ok(!reqs.some((u) => /\/tour-assets\/std-tour\//.test(u) || /\/assets\/v\d+\/vo\//.test(u)), `${ind} preview: with the sound off no clip is requested`);
+    await p.click("#vo");
+    await p.waitForFunction(() => (window.__played || []).some((u) => u.startsWith("blob:")), null, { timeout: 8000 });
+    // A returning visitor with the sound on: the very first line plays (the page waits for its .b64 instead of skipping it).
+    await p.evaluate(() => { window.PH_TOUR_VO_DEBUG = true; });
+    await p.reload(); await p.waitForSelector("#start", { state: "visible" });
+    await p.evaluate(() => { window.PH_TOUR_VO_DEBUG = true; window.__voLog = []; });
+    await p.click("#start");
+    await p.waitForFunction(() => (window.__voLog || []).some((l) => l.ev === "playing" && l.k === "f1-01" && l.j === 0), null, { timeout: 8000 });
+    ok(!(await p.evaluate(() => (window.__voLog || []).some((l) => l.ev === "ended" && l.k === "f1-01" && l.j === 0 && !(window.__voLog || []).some((x) => x.ev === "playing" && x.k === "f1-01" && x.j === 0 && x.t <= l.t)))), `${ind} preview: the first line is played, not skipped`);
+    const b64 = reqs.filter((u) => /\.mp3\.b64$/.test(u));
+    ok(b64.length > 0 && b64.every((u) => u.startsWith(base + `ph-website/tour-assets/std-tour/${ind}/${set.v}/vo/`)), `${ind} preview: clips are fetched as .b64 from the commit the page came from: ${b64[0]}`);
+    ok(!reqs.some((u) => /raw\.githubusercontent\.com/.test(u)), `${ind} preview: nothing is fetched from main when the commit is known`);
+    await p.close();
+  }
+  // Industries without clips stay silent: no speaker, no hint, Start starts at once.
+  for (const ind of STD.filter((i) => !CLIPS_STD[i])) {
+    const p = await browser.newPage({ viewport: { width: 1160, height: 900 } });
+    await p.route("**/*", (r) => r.request().url().startsWith("http://x.test/") ? r.fulfill({ contentType: "text/html", body: src }) : r.abort());
+    await p.addInitScript(lead);
+    await p.goto(`http://x.test/industries/${ind}/tour/?embed=1`); await p.waitForSelector("#start", { state: "visible" });
+    await p.click("#start");
+    const s = await p.evaluate(() => ({ vo: !document.getElementById("vogrp").hidden, hint: document.querySelectorAll("#vohint").length, step: [...document.querySelectorAll("#dots .dot")].findIndex((d) => d.getAttribute("aria-current") === "true") }));
+    ok(!s.vo && !s.hint && s.step === 0, `${ind}: no clips yet, so no speaker and no hint: ` + JSON.stringify(s));
+    await p.close();
+  }
+} finally { await browser.close(); }
+console.log(`tour-vo-std: all ${checks} checks passed`);

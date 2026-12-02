@@ -1,0 +1,385 @@
+{
+ "about": "Voiceover for the Telco Retail walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation). Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'the retailer', 'head office' and 'the store'. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.telco.json; only changed lines are regenerated. See README.md here.",
+ "industry": "telco",
+ "voice": "af_heart",
+ "lang": "en-us",
+ "speed": 1.0,
+ "steps": [
+  {
+   "id": "f1-01",
+   "title": "Start a new campaign",
+   "lines": [
+    {
+     "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign."
+    }
+   ]
+  },
+  {
+   "id": "f1-02",
+   "title": "Just talk",
+   "lines": [
+    {
+     "text": "There's no form to fill in. Head office taps the mic and describes the campaign out loud."
+    },
+    {
+     "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience."
+    }
+   ]
+  },
+  {
+   "id": "f1-03",
+   "title": "The agent writes the brief",
+   "lines": [
+    {
+     "text": "Add New Campaign hands the conversation to the agent, and it writes the brief."
+    },
+    {
+     "text": "It works from what was said, and from how past campaigns performed.",
+     "cue": "Campaign brief"
+    },
+    {
+     "text": "Digital signage, the website and the store sites are switched on from the brief.",
+     "cue": "Touchpoints"
+    }
+   ]
+  },
+  {
+   "id": "f1-04",
+   "title": "Generate storyboard and copy",
+   "lines": [
+    {
+     "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines."
+    },
+    {
+     "text": "Every word can be edited before any creative is made.",
+     "cue": "Storyboard and copy"
+    }
+   ]
+  },
+  {
+   "id": "f1-05",
+   "title": "Generate creative preview",
+   "lines": [
+    {
+     "text": "With the copy agreed, the agent generates a preview of the first and last frames."
+    },
+    {
+     "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+     "cue": "Generating the preview"
+    },
+    {
+     "text": "Not quite right? Just ask for a change in plain English.",
+     "cue": "Refine in plain English"
+    },
+    {
+     "text": "And the frame is regenerated with the change.",
+     "cue": "Updated"
+    }
+   ]
+  },
+  {
+   "id": "f1-06",
+   "title": "Generate creative assets",
+   "lines": [
+    {
+     "text": "Generate Creative Assets builds the final scene for every touchpoint."
+    },
+    {
+     "text": "Landscape and portrait screens, the website and the store sites, all from one brief.",
+     "cue": "Assets for every touchpoint"
+    }
+   ]
+  },
+  {
+   "id": "f1-07",
+   "title": "Activate the campaign",
+   "lines": [
+    {
+     "text": "One switch at the top right, and the campaign starts playing in every store."
+    }
+   ]
+  },
+  {
+   "id": "f1-08",
+   "title": "Insights once it's live",
+   "lines": [
+    {
+     "text": "Once the campaign is live, Campaign Insights show its plays and playback time."
+    },
+    {
+     "text": "Computer vision at each screen adds views and view duration."
+    },
+    {
+     "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+     "cue": "Closed-loop optimisation"
+    }
+   ]
+  },
+  {
+   "id": "f2-01",
+   "title": "Bring in your stores",
+   "lines": [
+    {
+     "text": "Stores and Branches holds every store in the retailer's network. Add New Stores brings them all in at once."
+    }
+   ]
+  },
+  {
+   "id": "f2-02",
+   "title": "Import stores from the map",
+   "lines": [
+    {
+     "text": "Search for the brand, and every matching store appears on the map, with its address, opening hours and rating."
+    },
+    {
+     "text": "Stores can also come from the retailer's own systems, or be added by hand.",
+     "cue": "Not just Google"
+    },
+    {
+     "text": "Select them all, and add them in one go.",
+     "cue": "Add them all"
+    },
+    {
+     "text": "Every store is imported in seconds, each with its own store code.",
+     "cue": "Your store network"
+    }
+   ]
+  },
+  {
+   "id": "f2-03",
+   "title": "Every store becomes a digital twin",
+   "lines": [
+    {
+     "text": "Each store becomes a digital twin, with its address, phone number, website and opening hours."
+    },
+    {
+     "text": "Targeting rules are checked against every twin, so one campaign plays differently in each store.",
+     "cue": "Every store becomes a digital twin"
+    }
+   ]
+  },
+  {
+   "id": "f2-04",
+   "title": "Create your store segments",
+   "lines": [
+    {
+     "text": "In Company Settings, head office defines store segments once, for the whole company."
+    },
+    {
+     "text": "Variable segments are things the store knows first, like a phone out of stock.",
+     "cue": "Variable Store Segments"
+    },
+    {
+     "text": "Store managers switch them on and off."
+    },
+    {
+     "text": "Fixed segments, like Metro, Regional and Airport, are set only by head office. Store staff never see them.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "The segments are ready to assign to stores, and to use in targeting.",
+     "cue": "Ready to assign"
+    }
+   ]
+  },
+  {
+   "id": "f2-05",
+   "title": "Assign segments to each store",
+   "lines": [
+    {
+     "text": "Next, head office opens a store to assign its segments."
+    },
+    {
+     "text": "This one is a Metro store, a fixed segment only head office can set.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "Variable segments stay empty until they apply. If the store runs out of stock, its manager switches one on.",
+     "cue": "Store Segments"
+    },
+    {
+     "text": "Each store carries its own segments, so the same campaign plays out differently in every store.",
+     "cue": "Every store, its own segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-06",
+   "title": "Target by store segment",
+   "lines": [
+    {
+     "text": "On the campaign's Targeting tab, a rule from Store and Location Data uses the fixed segments as values."
+    },
+    {
+     "text": "Now the campaign plays only in Metro and Airport stores.",
+     "cue": "Fixed Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-07",
+   "title": "Suppress when stock runs out",
+   "lines": [
+    {
+     "text": "A Variable Store Segments rule puts store staff in control."
+    },
+    {
+     "text": "Its value is the out of stock segment, and it excludes any store where that segment is on."
+    },
+    {
+     "text": "If staff switch on out of stock, the campaign stops playing in that store until they switch it off.",
+     "cue": "Variable Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-08",
+   "title": "Respond to who's in store",
+   "lines": [
+    {
+     "text": "A rule on aggregate visitor data describes everyone in the store or queue right now, not one person."
+    },
+    {
+     "text": "So the campaign plays when the mix of people in store suits it.",
+     "cue": "Visitor Device Type (Aggregate)"
+    }
+   ]
+  },
+  {
+   "id": "f2-09",
+   "title": "Schedule it",
+   "lines": [
+    {
+     "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays."
+    },
+    {
+     "text": "When Store Open follows each store's own opening hours, in its local time zone.",
+     "cue": "When Store OPEN"
+    },
+    {
+     "text": "It runs from the first to the thirty-first of December.",
+     "cue": "From and to"
+    },
+    {
+     "text": "With the targeting rules, every store's digital twin decides what plays, and when.",
+     "cue": "Scheduled"
+    }
+   ]
+  },
+  {
+   "id": "f3-01",
+   "title": "Target the reason for visit",
+   "lines": [
+    {
+     "text": "The Gold members campaign is a separate campaign, only for the retailer's Loyalty Gold members."
+    },
+    {
+     "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+     "cue": "Target the reason for visit"
+    },
+    {
+     "text": "So it reaches visitors who check in for a trade-in.",
+     "cue": "Linked to the check-in"
+    }
+   ]
+  },
+  {
+   "id": "f3-02",
+   "title": "Add first-party and loyalty data",
+   "lines": [
+    {
+     "text": "More rules add the retailer's own data: the device captured at check-in, and the Loyalty Gold segment."
+    },
+    {
+     "text": "Each rule sets a data source, an attribute, an operator and a value."
+    },
+    {
+     "text": "Every rule is checked the moment a visitor checks in."
+    },
+    {
+     "text": "Groups are joined with AND, so a visitor matches only when all three are true.",
+     "cue": "Visitor-level targeting"
+    },
+    {
+     "text": "Next, follow Sarah as she checks in."
+    }
+   ]
+  },
+  {
+   "id": "f3-03",
+   "title": "The customer checks in",
+   "lines": [
+    {
+     "text": "As Sarah walks into the store, the retailer's app detects her phone and invites her to join the queue."
+    },
+    {
+     "text": "The store site shows how many people are waiting, and for how long.",
+     "cue": "Join the Queue"
+    },
+    {
+     "text": "Sarah picks Trade-in, the reason the campaign targets.",
+     "cue": "Reason for visit"
+    },
+    {
+     "text": "She adds the colour of her top, so staff can find her while she browses.",
+     "cue": "Colour of your top"
+    },
+    {
+     "text": "The moment she joins, the Gold members offer is first in her carousel.",
+     "cue": "Her offer, straight away"
+    }
+   ]
+  },
+  {
+   "id": "f3-04",
+   "title": "Her profile meets the rules",
+   "lines": [
+    {
+     "text": "Her check-in links her reason for visit and her device to what the retailer's loyalty program already holds."
+    },
+    {
+     "text": "She matches all three rules of the Gold members campaign, the moment she joins the queue.",
+     "cue": "Straight from the queue check-in"
+    }
+   ]
+  },
+  {
+   "id": "f3-05",
+   "title": "The targeted promotion appears",
+   "lines": [
+    {
+     "text": "The targeted offer is first in Sarah's store site carousel, picked by the visitor rules."
+    },
+    {
+     "text": "And the smart shelf where she's browsing plays the same campaign, just for her.",
+     "cue": "Smart shelf"
+    }
+   ]
+  },
+  {
+   "id": "f3-06",
+   "title": "Staff pick them up",
+   "lines": [
+    {
+     "text": "When it's her turn, Sarah's store site shows who is coming to help her."
+    },
+    {
+     "text": "In Retail Admin, staff see her reason for visit, and the colour of her top, to find her.",
+     "cue": "Today's visit"
+    },
+    {
+     "text": "Her insights come from the retailer's own systems, through the Visitor API.",
+     "cue": "Visitor insights"
+    },
+    {
+     "text": "The offer she was shown is the top recommendation, so staff can open with it.",
+     "cue": "Her offer, surfaced to staff"
+    },
+    {
+     "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+     "cue": "Play Promo on Video Wall"
+    }
+   ]
+  }
+ ]
+}

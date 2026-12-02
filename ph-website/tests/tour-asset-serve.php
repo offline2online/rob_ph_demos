@@ -6,6 +6,8 @@
  * ASSET_SET=golf2 runs the v2 set the same way (/run-your-own-rmn/tour/assets/v2/, the first TOUR_ASSETS_RMN_V2 entry swapped; 15 Nov 2026).
  * ASSET_SET=golf3 runs the v3 set the same way (/run-your-own-rmn/tour/assets/v3/, the first TOUR_ASSETS_RMN_V3 entry swapped; 15 Nov 2026).
  * ASSET_SET=golf4 runs the v4 set the same way (/run-your-own-rmn/tour/assets/v4/, the first TOUR_ASSETS_RMN_V4 entry swapped; 15 Nov 2026).
+ * ASSET_SET=std runs the standard walkthroughs' telco voiceover set (/industries/telco/tour/assets/<v>/, the first TOUR_ASSETS_STD telco clip swapped; 2 Dec 2026), base64 like golf.
+ *   STD_KEY (printed in the result as `key`) is that clip's allow-list key, so the caller can build the URI.
  * ASSET_SET=golf runs the Run Your Own RMN set instead (/run-your-own-rmn/tour/assets/v1/, the first TOUR_ASSETS_RMN entry swapped): its sources answer the fixture as base64 text
  * (76-character lines), ASSET_MODE=badb64 answers text that is not base64.
  * ASSET_MODE: mirror (tag answers 404, the jsDelivr mirror has the fixture) | both404 (tag and mirror answer 404) | badboth (both answer other bytes) | miss (empty cache, tag answers with the fixture) | cached (intact file already in uploads) | stale (cached file has the wrong bytes) | bad (tag answers with other bytes) | 404 (tag answers 404) | backoff (back-off transient set, empty cache)
@@ -33,7 +35,8 @@ $golf4 = 'golf4' === getenv( 'ASSET_SET' );
 $golf3 = 'golf3' === getenv( 'ASSET_SET' );
 $golf2 = 'golf2' === getenv( 'ASSET_SET' );
 $gv    = $golf4 ? 'v4' : ( $golf3 ? 'v3' : ( $golf2 ? 'v2' : '' ) );
-$golf = $golf2 || $golf3 || $golf4 || 'golf' === getenv( 'ASSET_SET' );
+$std  = 'std' === getenv( 'ASSET_SET' );
+$golf = $golf2 || $golf3 || $golf4 || $std || 'golf' === getenv( 'ASSET_SET' ); // $golf: the sources hold base64 text
 $tmp  = sys_get_temp_dir() . '/tour-asset-' . getmypid();
 mkdir( $tmp, 0777, true );
 function wp_upload_dir() { global $tmp; return array( 'basedir' => $tmp . '/uploads' ); }
@@ -48,22 +51,28 @@ function wp_remote_get( $u, $a = array() ) {
 function wp_remote_retrieve_response_code( $r ) { return $r['code']; }
 function wp_remote_retrieve_body( $r ) { return $r['body']; }
 $src = (string) file_get_contents( dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/tour.php' );
-$at  = $golf ? strpos( $src, $gv ? 'const TOUR_ASSETS_RMN_' . strtoupper( $gv ) . ' = array(' : 'const TOUR_ASSETS_RMN = array(' ) : 0;
-$new = substr( $src, 0, (int) $at ) . preg_replace( "/'img\/01-advertiser\.jpg' => array\( '[0-9a-f]{64}', \d+ \)/", "'img/01-advertiser.jpg' => array( '" . hash( 'sha256', $fixture ) . "', 1000 )", substr( $src, (int) $at ), 1, $n );
+$at  = $std ? strpos( $src, 'const TOUR_ASSETS_STD = array(' ) : ( $golf ? strpos( $src, $gv ? 'const TOUR_ASSETS_RMN_' . strtoupper( $gv ) . ' = array(' : 'const TOUR_ASSETS_RMN = array(' ) : 0 );
+$akey = 'img/01-advertiser.jpg';
+$sver = '';
+if ( $std ) { // the first telco clip, and the telco version
+	preg_match( "/'telco' => array\(\s*'v'\s*=> '(v\d+)',\s*'assets' => array\(\s*'(vo\/[A-Za-z0-9._-]+)'/", substr( $src, (int) $at ), $sm );
+	$sver = $sm[1] ?? 'v1'; $akey = $sm[2] ?? 'vo/none.mp3';
+}
+$new = substr( $src, 0, (int) $at ) . preg_replace( '/' . preg_quote( "'" . $akey . "'", '/' ) . " => array\( '[0-9a-f]{64}', \d+ \)/", "'" . $akey . "' => array( '" . hash( 'sha256', $fixture ) . "', 1000 )", substr( $src, (int) $at ), 1, $n );
 if ( 1 !== $n ) { fwrite( STDERR, "fixture swap failed\n" ); exit( 2 ); }
 file_put_contents( $tmp . '/tour.php', $new );
-$cache = $tmp . '/uploads/ph-tour/' . ( $golf ? 'rmn-golf' : 'retail-media' ) . ( $gv ? '/' . $gv : '/v1' ) . '/img/01-advertiser.jpg';
-$bkey  = 'ph_tour_asset_backoff_' . md5( ( $gv ? 'rmn-golf-' . $gv . '/' : ( $golf ? 'rmn-golf/' : '' ) ) . 'img/01-advertiser.jpg' );
+$cache = $std ? $tmp . '/uploads/ph-tour/std-tour/telco/' . $sver . '/' . $akey : $tmp . '/uploads/ph-tour/' . ( $golf ? 'rmn-golf' : 'retail-media' ) . ( $gv ? '/' . $gv : '/v1' ) . '/img/01-advertiser.jpg';
+$bkey  = 'ph_tour_asset_backoff_' . md5( $std ? 'std-telco/' . $akey : ( ( $gv ? 'rmn-golf-' . $gv . '/' : ( $golf ? 'rmn-golf/' : '' ) ) . 'img/01-advertiser.jpg' ) );
 if ( 'cached' === $mode || 'stale' === $mode ) { mkdir( dirname( $cache ), 0777, true ); file_put_contents( $cache, 'cached' === $mode ? $fixture : 'old bytes' ); }
 if ( 'backoff' === $mode ) { $GLOBALS['tr'][ $bkey ] = 1; }
 require $tmp . '/tour.php';
 $_SERVER['REQUEST_METHOD'] = $argv[2] ?? 'GET'; $_SERVER['REQUEST_URI'] = $argv[1];
 if ( getenv( 'HTTP_RANGE' ) ) { $_SERVER['HTTP_RANGE'] = getenv( 'HTTP_RANGE' ); }
 ob_start();
-register_shutdown_function( function () use ( $tmp, $cache, $fixture, $bkey ) {
+register_shutdown_function( function () use ( $tmp, $cache, $fixture, $bkey, $akey, $sver ) {
 	$body = ob_get_clean();
 	$on_disk = is_file( $cache ) ? file_get_contents( $cache ) : null;
-	echo json_encode( array( 'status' => $GLOBALS['status'], 'hdr' => $GLOBALS['hdr'], 'removed' => $GLOBALS['removed'], 'len' => strlen( $body ), 'body_ok' => $body === $fixture, 'body_sha' => hash( 'sha256', $body ), 'http' => $GLOBALS['http'], 'url' => $GLOBALS['url'] ?? null, 'logs' => $GLOBALS['logs'], 'backoff_ttl' => $GLOBALS['trttl'][ $bkey ] ?? null, 'cached_ok' => $on_disk === $fixture, 'cached_sha' => null === $on_disk ? null : hash( 'sha256', $on_disk ), 'cached' => null !== $on_disk ) );
+	echo json_encode( array( 'key' => $akey, 'ver' => $sver, 'status' => $GLOBALS['status'], 'hdr' => $GLOBALS['hdr'], 'removed' => $GLOBALS['removed'], 'len' => strlen( $body ), 'body_ok' => $body === $fixture, 'body_sha' => hash( 'sha256', $body ), 'http' => $GLOBALS['http'], 'url' => $GLOBALS['url'] ?? null, 'logs' => $GLOBALS['logs'], 'backoff_ttl' => $GLOBALS['trttl'][ $bkey ] ?? null, 'cached_ok' => $on_disk === $fixture, 'cached_sha' => null === $on_disk ? null : hash( 'sha256', $on_disk ), 'cached' => null !== $on_disk ) );
 	@unlink( $cache ); exec( 'rm -rf ' . escapeshellarg( $tmp ) );
 } );
 list( $prio, $cb ) = $GLOBALS['cbs']['template_redirect'][0];
