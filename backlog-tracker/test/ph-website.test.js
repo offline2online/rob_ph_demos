@@ -74,6 +74,14 @@ if (FAST) console.log("tour.test.mjs: NOT RUN here (train-only for a build sessi
 const tj2 = FAST ? { status: 0, stdout: "", stderr: "" } : spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.mjs")], { encoding: "utf8" });
 process.stdout.write(tj2.stdout || "");
 process.stderr.write(tj2.stderr || "");
+// Dec 2026: the simple business models, the per-industry release switch and the five newer walkthroughs.
+const more = [["php", "simple-model.test.php"], ["php", "releases.test.php"], ["node", "industry-release.test.mjs"], ["node", "review-page.test.mjs"]].concat(FAST ? [] : [["node", "tour-industries.test.mjs"]]).map(([bin, f]) => {
+  const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
+  process.stdout.write(x.stdout || "");
+  process.stderr.write(x.stderr || "");
+  return x.status === 0;
+});
+if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a build session: BUILD_SESSION_FAST=1); the train runs it");
 const fp = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "operator.test.php")], { encoding: "utf8" });
 process.stdout.write(fp.stdout || "");
 process.stderr.write(fp.stderr || "");
@@ -89,4 +97,4 @@ process.stdout.write((e.stdout || "").split("\n")[0] + "\n");
 process.stderr.write(e.stderr || "");
 const eOk = e.status === 0 && /e2e-live: \d+ checks/.test(e.stdout || "");
 if (!eOk) console.error("FAIL: ph-website/tests/e2e-live.mjs --dry-run");
-process.exit(r.status === 0 && l.status === 0 && mt.status === 0 && g4.status === 0 && tp.status === 0 && lc.status === 0 && lc2.status === 0 && lc3.status === 0 && lc4.status === 0 && ll.status === 0 && tj.status === 0 && pj.status === 0 && ct.status === 0 && hi.status === 0 && cj.status === 0 && w.status === 0 && cp.status === 0 && cc.status === 0 && tt.status === 0 && tj2.status === 0 && fp.status === 0 && fj.status === 0 && tb.status === 0 && eOk ? 0 : 1);
+process.exit(r.status === 0 && l.status === 0 && mt.status === 0 && g4.status === 0 && tp.status === 0 && lc.status === 0 && lc2.status === 0 && lc3.status === 0 && lc4.status === 0 && ll.status === 0 && tj.status === 0 && pj.status === 0 && ct.status === 0 && hi.status === 0 && cj.status === 0 && w.status === 0 && cp.status === 0 && cc.status === 0 && tt.status === 0 && tj2.status === 0 && fp.status === 0 && fj.status === 0 && tb.status === 0 && eOk && more.every(Boolean) ? 0 : 1);

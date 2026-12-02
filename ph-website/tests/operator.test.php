@@ -648,7 +648,7 @@ foreach ( array( 'cards' => $cardsText, 'FAQ' => implode( ' ', array_merge( ...o
 }
 ok( 2 === substr_count( implode( ' ', array_merge( ...operator_faq() ) ) . ' ' . $cardsText, 'Amazon Signage' ) && 1 === substr_count( operator_faq()[5][1], 'Amazon Signage' ) && 1 === substr_count( $cardsText, 'Amazon Signage' ), 'Amazon Signage only in Q6 and the "Seamless integrations" card' );
 ok( 2 === substr_count( $tw, 'Amazon Signage' ) && 1 === substr_count( $ldText, 'Amazon Signage' ), 'twin: Amazon Signage twice (Q6 and the card); FAQ JSON-LD: once (Q6)' );
-ok( 1 === preg_match( "/const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1\.9\.29';/", (string) file_get_contents( $dir . '/main.php' ) ), 'main.php: assets version 1.9.29, so returning browsers fetch the new operator.js and operator.css' );
+ok( 1 === preg_match( "/const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1\.9\.30';/", (string) file_get_contents( $dir . '/main.php' ) ), 'main.php: assets version 1.9.30, so returning browsers fetch the new operator.js and operator.css' );
 $src = (string) file_get_contents( $dir . '/operator.php' );
 ok( false !== strpos( $src, "add_filter( 'ph_llms_txt'" ) && false !== strpos( $src, "add_filter( 'ph_agent_extra_pages'" ) && false !== strpos( $src, "add_filter( 'ph_ai_robots_allow'" ) && false !== strpos( $src, "|| ! operator_is_page() || ! operator_is_live() ) {" ), 'hooks: llms.txt, agent endpoint, robots.txt, and the twin served only on the page when live' );
 

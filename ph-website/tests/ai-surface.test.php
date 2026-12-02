@@ -73,7 +73,9 @@ ok( false === strpos( ai_tours_llms_md(), 'run-your-own-rmn' ) && false === strp
 foreach ( $md as $k => $text ) {
 	$twin = industry_twin( $k );
 	$tn   = substr_count( $twin, '## Interactive product tour' );
-	if ( isset( $TOURS[ $k ] ) ) {
+	if ( isset( $TOURS[ $k ] ) && ! \AngieSnippets\PhIndustryEnhancements_10063\release_live( $k, 'tour' ) ) {
+		ok( 0 === $tn, "$k twin has no tour section while its walkthrough is under review" ); // releases.php: listed once the industry is published (tests/releases.test.php)
+	} elseif ( isset( $TOURS[ $k ] ) ) {
 		ok( 1 === $tn, "$k twin has one Interactive product tour section" );
 		foreach ( $TOURS[ $k ]['demos'] as $demo ) {
 			ok( false !== strpos( $twin, '**' . $demo[0] . ':** ' . $demo[1] ), "$k twin lists the demo " . $demo[0] );
@@ -108,6 +110,10 @@ ok( false !== strpos( $llms, '[White Label Retail Media Platform](https://person
 foreach ( $TOURS as $k => $t ) {
 	if ( ! empty( $t['operator'] ) ) {
 		ok( false === strpos( $llms, $t['page'] ), "llms.txt does not list the hidden $k tour" );
+		continue;
+	}
+	if ( ! \AngieSnippets\PhIndustryEnhancements_10063\release_live( $k, 'tour' ) ) {
+		ok( false === strpos( $llms, '](https://personalisationhub.com' . $t['page'] . '?format=md): an interactive product tour' ) && false === strpos( ai_tours_llms_md(), $t['page'] ), "llms.txt does not list the $k tour while it is under review" );
 		continue;
 	}
 	preg_match( '/## Interactive product tours\n\n(.*?)\n\n## /s', $llms, $tm );

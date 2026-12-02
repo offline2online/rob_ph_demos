@@ -844,7 +844,7 @@ html.ph-rm #capS{min-height:3em;min-height:2lh}
 <script>
 (() => {
 /* ================= data ================= */
-const IS_CONV = /^\/industries\/convenience\/tour(\/|$)/.test(location.pathname);
+const IS_CONV = /^\/industries\/convenience\/tour(\/|$)/.test(location.pathname) || (!/^\/industries\/[a-z-]+\/tour(\/|$)/.test(location.pathname) && /[?&]ind=convenience(&|$)/.test(location.search));
 /* Run Your Own RMN (/run-your-own-rmn/tour/, ?ind=rmn for previews): the retail media walkthrough told from a network operator's view (v2,
    15 Nov 2026): the Fairlinks Golf Network sells the screens of its 100 golf clubs to Corvane Golf (v4: clubs have 2 to 16 screens each, each with its own mix of
    display types, and slot 1 is sold by display type and the audience in front of it, on every matching screen; figures in GNET); flow 3 goes into one club on the network,
@@ -951,6 +951,98 @@ const IND = {
     thumbs: ["coffee", "car", "snow", "bolt"],
     p3: { name: "Gold Members | Your usual coffee + pastry", headline: "WELCOME BACK", sub: "Your usual flat white and pastry, $6*", big: "YOUR USUAL", bigSub: "GOLD MEMBER OFFER*",
       legal: "*Loyalty Gold members only, weekday mornings. One pastry per coffee. While stocks last. Participating stores only.", audience: ["Loyalty Gold"] }
+  },
+  /* Pubs & Hospitality, Grocery, Fashion, Quick Service Restaurants and Banking (Dec 2026): the three standard flows, built like pharmacy.
+     Every company is fictional; onAccent is the text colour on the accent (these accents are light). */
+  hospitality: {
+    brand: "Thistledown Taverns", color: "#7A2E1D", accent: "#F2B544", onAccent: "#0d1114", stores: 42,
+    rows: [
+      ["LOCALISED", "Quiz Night | Every Wednesday from 7pm", "Regulars", ["tv","language"]],
+      ["TARGETED", "Sunday Roast | Book a table for the family", "Families", ["tv","storefront"]],
+      ["TRIGGERED", "Table Ready | Scan to join the waitlist", "Venue visitors", ["tv"]],
+      ["SCHEDULED", "Live Sport | Every match on the big screen", "Sports fans", ["tv","language"]],
+    ],
+    brief: "Midweek lunch offer: two mains for $30, Monday to Thursday, in every venue through December. Show it on in-venue screens, the website and venue sites, aimed at local workers and regulars.",
+    name: "Midweek Lunch | 2 mains for $30",
+    details: "Midweek campaign offering two mains for $30, Monday to Thursday. Creative leads with the price, invites local workers and regulars in for lunch and points them to the dining room.",
+    products: ["Lunch mains", "Midweek menu"], audience: ["Local workers", "Regulars"], objective: "Drive Store Visits",
+    headline: "MIDWEEK LUNCH", sub: "Two mains for $30, Monday to Thursday*", legal: "*Monday to Thursday. Selected mains. Participating venues only.",
+    big: "2 FOR $30", bigSub: "MIDWEEK MAINS*", change: "Make the background brighter for daytime venues",
+    thumbs: ["quiz", "roast", "queue", "sport"],
+    p3: { name: "Gold Members | Free dessert with lunch", headline: "Gold members get more", sub: "A free dessert with your midweek lunch*", big: "FREE DESSERT", bigSub: "GOLD MEMBER BONUS*",
+      legal: "*Loyalty Gold members only, Monday to Thursday. Selected desserts. Participating venues only.", audience: ["Loyalty Gold"] }
+  },
+  grocery: {
+    brand: "Farrowdale Markets", color: "#2F6B1F", accent: "#FFC83D", onAccent: "#0d1114", stores: 64,
+    rows: [
+      ["LOCALISED", "Fresh Bakery | Baked in store every morning", "Morning shoppers", ["tv","language"]],
+      ["TARGETED", "Meal Deal | Dinner for four under $20", "Families", ["tv","storefront"]],
+      ["TRIGGERED", "Deli Counter | Scan to order ahead", "Store visitors", ["tv"]],
+      ["SCHEDULED", "Seasonal Fruit | Mangoes are in", "Fresh food shoppers", ["tv","language"]],
+    ],
+    brief: "Summer barbecue campaign: any 3 for $25 across barbecue meats, salads and bread rolls, from December to February in every store. Show it on in-store screens, the website and store sites, aimed at families and weekend entertainers.",
+    name: "Summer BBQ | Any 3 for $25",
+    details: "Seasonal campaign offering any 3 for $25 across barbecue meats, salads and bread rolls. Creative leads with the saving, gets families and weekend entertainers ready for the barbecue and points them to the fresh food aisles.",
+    products: ["Barbecue meats", "Salads", "Bread rolls"], audience: ["Families", "Weekend entertainers"], objective: "Drive Sales",
+    headline: "SUMMER BBQ", sub: "Any 3 for $25 on barbecue favourites*", legal: "*Selected barbecue range. While stocks last. Participating stores only.",
+    big: "3 FOR $25", bigSub: "BBQ FAVOURITES*", change: "Make the background brighter for daytime stores",
+    thumbs: ["bakery", "meal", "queue", "fruit"],
+    p3: { name: "Gold Members | Extra 10% off your BBQ shop", headline: "Gold members save more", sub: "Extra 10% off barbecue favourites*", big: "+10%", bigSub: "GOLD BBQ BONUS*",
+      legal: "*Loyalty Gold members only, on the selected barbecue range. While stocks last. Participating stores only.", audience: ["Loyalty Gold"] }
+  },
+  fashion: {
+    brand: "Lindenvale", color: "#3B2A4A", accent: "#F2A7C0", onAccent: "#0d1114", stores: 28,
+    rows: [
+      ["LOCALISED", "Denim Edit | New fits in store now", "Denim shoppers", ["tv","language"]],
+      ["TARGETED", "Occasionwear | Dressed for every invitation", "Event shoppers", ["tv","storefront"]],
+      ["TRIGGERED", "Fitting Rooms | Scan to hold your place", "Store visitors", ["tv"]],
+      ["SCHEDULED", "Accessories | Finish the look", "Gift shoppers", ["tv","language"]],
+    ],
+    brief: "Summer collection campaign: 20% off when you buy two or more pieces from the summer collection, in every store through December. Show it on in-store screens, the website and store sites, aimed at loyalty members and holiday shoppers.",
+    name: "Summer Edit | 20% off 2+ pieces",
+    details: "Seasonal campaign offering 20% off two or more pieces from the summer collection. Creative leads with the saving, shows the new linen range and points shoppers to the fitting rooms.",
+    products: ["Summer collection", "Linen range"], audience: ["Loyalty members", "Holiday shoppers"], objective: "Drive Sales",
+    headline: "THE SUMMER EDIT", sub: "20% off two or more summer pieces*", legal: "*Selected summer styles. Excludes sale items. Participating stores only.",
+    big: "20% OFF", bigSub: "2+ SUMMER PIECES*", change: "Make the background brighter for daytime stores",
+    thumbs: ["denim", "dress", "queue", "bag"],
+    p3: { name: "Gold Members | Free styling session", headline: "Gold members get more", sub: "A free personal styling session in store*", big: "FREE STYLING", bigSub: "GOLD MEMBER BONUS*",
+      legal: "*Loyalty Gold members only. Subject to stylist availability. Participating stores only.", audience: ["Loyalty Gold"] }
+  },
+  qsr: {
+    brand: "Pepperlane Burgers", color: "#B3261E", accent: "#FFD23F", onAccent: "#0d1114", stores: 86,
+    rows: [
+      ["LOCALISED", "Breakfast | Bacon and egg roll $5", "Morning commuters", ["tv","language"]],
+      ["TARGETED", "Family Box | Feeds four for $30", "Families", ["tv","storefront"]],
+      ["TRIGGERED", "Order Ahead | Scan to skip the queue", "Restaurant visitors", ["tv"]],
+      ["SCHEDULED", "Shakes | New summer flavours", "Afternoon visitors", ["tv","language"]],
+    ],
+    brief: "Lunch combo campaign: a burger, fries and a drink for $9, in every restaurant through December. Show it on the menu boards, in-restaurant screens, the website and restaurant sites, aimed at lunchtime workers and students.",
+    name: "Lunch Combo | Burger, fries and drink $9",
+    details: "Value campaign offering a burger, fries and a drink for $9. Creative leads with the price, catches lunchtime workers and students at the menu boards and points them to the counter.",
+    products: ["Classic burger", "Fries", "Soft drink"], audience: ["Lunchtime workers", "Students"], objective: "Drive Sales",
+    headline: "LUNCH COMBO", sub: "Burger, fries and a drink for $9*", legal: "*Selected burgers. Participating restaurants only. While stocks last.",
+    big: "$9", bigSub: "LUNCH COMBO*", change: "Make the background brighter for daytime restaurants",
+    thumbs: ["breakfast", "family", "queue", "shake"],
+    p3: { name: "Gold Members | Free upsize on your combo", headline: "Gold members get more", sub: "A free upsize on your lunch combo*", big: "FREE UPSIZE", bigSub: "GOLD MEMBER BONUS*",
+      legal: "*Loyalty Gold members only. Selected burgers. Participating restaurants only.", audience: ["Loyalty Gold"] }
+  },
+  banking: {
+    brand: "Wrenfield Bank", color: "#12355B", accent: "#3DDC97", onAccent: "#0d1114", stores: 45,
+    rows: [
+      ["LOCALISED", "Everyday Account | Open one in branch today", "New customers", ["tv","language"]],
+      ["TARGETED", "Business Banking | Meet your local banker", "Small business owners", ["tv","storefront"]],
+      ["TRIGGERED", "Skip the Queue | Scan to book a banker", "Branch visitors", ["tv"]],
+      ["SCHEDULED", "Scam Awareness | Stop, check, protect", "All customers", ["tv","language"]],
+    ],
+    brief: "Home loan check-up campaign: invite customers to book a free 20-minute home loan review with a lending specialist, in every branch through December. Show it on branch screens, the website and branch sites, aimed at home loan customers and first home buyers.",
+    name: "Home Loan Check-up | Book a free review",
+    details: "Branch campaign inviting customers to book a free 20-minute home loan review with a lending specialist. Creative leads with the free review and points home loan customers and first home buyers to the service desk.",
+    products: ["Home loans", "Home loan review"], audience: ["Home loan customers", "First home buyers"], objective: "Drive Store Visits",
+    headline: "HOME LOAN CHECK-UP", sub: "Book a free 20-minute review in branch*", legal: "*General information only. Lending criteria, terms and conditions apply.",
+    big: "FREE", bigSub: "HOME LOAN CHECK-UP*", change: "Make the background brighter for daytime branches",
+    thumbs: ["card", "biz", "queue", "shield"],
+    p3: { name: "Gold Members | Priority home loan review", headline: "Gold members come first", sub: "Priority time with a senior lending specialist*", big: "PRIORITY", bigSub: "GOLD HOME LOAN REVIEW*",
+      legal: "*Loyalty Gold members only. General information only. Lending criteria, terms and conditions apply.", audience: ["Loyalty Gold"] }
   }
 };
 /* Run Your Own RMN: a fictional golf retail media network (100 connected golf clubs) sells its screens to a fictional golf manufacturer.
@@ -978,10 +1070,35 @@ if (IS_GOLF) IND["retail-media"] = {
     legal: "*Low-handicap members only, with a Corvane driver fitting in the pro shop. While stocks last.", audience: ["Low-handicap members"] }
 };
 /* One tour source for every industry page: the page path picks the industry (/industries/pharmacy/tour/ is pharmacy, anything else telco). */
-const IND_FROM_PATH = IS_RM ? "retail-media" : IS_CONV ? "convenience" : /^\/industries\/pharmacy\/tour(\/|$)/.test(location.pathname) ? "pharmacy" : "telco";
+/* The newer standard industries are picked the same way, by path, or by ?ind=<industry> (or window.PH_TOUR_IND) on a preview that is not served from an industry path. */
+const STD_NAMES = { telco: ["Telco Retail", "telco"], pharmacy: ["Pharmacy", "pharmacy"], convenience: ["Fuel & Convenience", "fuel and convenience"], hospitality: ["Pubs & Hospitality", "pubs and hospitality"],
+  grocery: ["Grocery & Supermarkets", "grocery"], fashion: ["Fashion & Department Stores", "fashion"], qsr: ["Quick Service Restaurants", "quick service restaurant"], banking: ["Banking", "banking"] };
+const IND_PATH = (location.pathname.match(/^\/industries\/([a-z-]+)\/tour(\/|$)/) || [])[1] || "";
+const IND_PICK = IND_PATH || (typeof window.PH_TOUR_IND === "string" ? window.PH_TOUR_IND : "") || (location.search.match(/[?&]ind=([a-z-]+)(&|$)/) || [])[1] || "";
+const IND_FROM_PATH = IS_RM ? "retail-media" : IS_CONV ? "convenience" : (STD_NAMES[IND_PICK] && IND_PICK !== "convenience") ? IND_PICK : "telco";
 const S = { flow: 0, ind: IND_FROM_PATH, brand: null, color: null, custom: false, step: -1, paused: false, scale: 1, bright: false };
-try { document.title = "Interactive product tour · " + (IS_GOLF ? "Run Your Own RMN" : IS_RM ? "Retail Media" : S.ind === "pharmacy" ? "Pharmacy" : S.ind === "convenience" ? "Fuel & Convenience" : "Telco Retail") + " | Personalisation Hub"; } catch (e) {}
-const INDLABEL = IS_RM ? "retail media" : S.ind === "pharmacy" ? "pharmacy" : S.ind === "convenience" ? "fuel and convenience" : "telco";
+try { document.title = "Interactive product tour · " + (IS_GOLF ? "Run Your Own RMN" : IS_RM ? "Retail Media" : STD_NAMES[S.ind][0]) + " | Personalisation Hub"; } catch (e) {}
+const INDLABEL = IS_RM ? "retail media" : STD_NAMES[S.ind][1];
+/* Text colour on the accent: dark on telco's lime and on any industry that says so (onAccent), white otherwise. */
+const ONA = () => (IND[S.ind] && IND[S.ind].onAccent) || (S.ind === "telco" ? "#0d1114" : "#fff");
+/* Industry wording for the narration (tips, captions, cards, teaser): a pub is a venue with guests, a restaurant is a restaurant, a bank has branches.
+   Product labels the screens really show (Stores / Branches, Store Details, Fixed Store Segments, When Store OPEN, ...) and the company's own name are kept as they are.
+   Industries without an entry (telco, pharmacy, fuel & convenience, grocery, fashion) read exactly as before. */
+const VOCAB = {
+  hospitality: { store: "venue", stores: "venues", inStore: "in the venue", customer: "guest", customers: "guests" },
+  qsr: { store: "restaurant", stores: "restaurants", inStore: "in the restaurant" },
+  banking: { store: "branch", stores: "branches", inStore: "in branch" }
+};
+const VKEEP = /Stores \/ Branches|Store \/ Location Data|Visitor \/ Customer Data|Fixed Store Segments|Variable Store Segments|Store Segment \(Consolidated\)|Store Details|Store Hours|When Store OPEN|Store Name|Store Code|Add New Stores|store segments?/g;
+function V(t) {
+  const v = VOCAB[S.ind]; if (!v || t == null) return t;
+  const keep = [], hold = x => { keep.push(x); return "\u0001" + (keep.length - 1) + "\u0001"; }, cap = (m, w) => /^[A-Z]/.test(m) ? w[0].toUpperCase() + w.slice(1) : w;
+  let s = String(t); const b = B();
+  for (const name of [b, esc(b)]) if (name) s = s.split(name).join(hold(name));
+  s = s.replace(VKEEP, hold).replace(/\bin store\b/g, v.inStore).replace(/\bstores\b/gi, m => cap(m, v.stores)).replace(/\bstore\b/gi, m => cap(m, v.store));
+  if (v.customer) s = s.replace(/\bcustomers\b/gi, m => cap(m, v.customers)).replace(/\bcustomer\b/gi, m => cap(m, v.customer));
+  return s.replace(/\u0001(\d+)\u0001/g, (m, i) => keep[+i]);
+}
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const RMI = () => IND["retail-media"];
 const D = () => IS_RM ? (S.flow === 0 ? RMI() : (S.flow === 2 || S.p3) ? { ...RMI(), ...RMI().adv, ...RMI().p3 } : { ...RMI(), ...RMI().adv }) : S.flow === 2 ? { ...IND[S.ind], ...IND[S.ind].p3 } : IND[S.ind];
@@ -1044,6 +1161,40 @@ function illo(x, y, s, a, dark) {
     <rect x="62" y="104" width="110" height="46" fill="${a}"/><text x="117" y="137" text-anchor="middle" font-family="Roboto,Arial" font-weight="900" font-size="24" fill="${dark}">$6</text>
     <path d="M86 62c-4-14 14-14 10-30M118 62c-4-14 14-14 10-30M150 62c-4-14 14-14 10-30" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity=".85"/>
     <path d="M150 214c14-34 58-34 74 0-18 18-58 18-74 0z" fill="#f2b45a"/><path d="M170 202l9 20M188 198l5 24M206 202l-2 22" stroke="#c9822a" stroke-width="5" stroke-linecap="round"/></g>`;
+  if (S.ind === "hospitality") return `<g transform="translate(${x} ${y + 12 * s}) scale(${s})">
+    <circle cx="150" cy="70" r="72" fill="${a}" opacity=".24"/><ellipse cx="120" cy="226" rx="96" ry="9" fill="#000" opacity=".18"/>
+    <ellipse cx="120" cy="170" rx="92" ry="40" fill="#ffffff"/><ellipse cx="120" cy="166" rx="66" ry="26" fill="${dark}" opacity=".1"/>
+    <path d="M70 160c0-40 100-40 100 0z" fill="${a}"/><path d="M84 150c8-22 64-22 72 0" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+    <path d="M100 98c-4-14 14-14 10-30M124 92c-4-14 14-14 10-30M148 98c-4-14 14-14 10-30" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity=".85"/>
+    <path d="M14 96v44M4 96v22c0 8 20 8 20 0V96M14 140v80" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M232 96c-16 10-16 52 0 58v66" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  if (S.ind === "grocery") return `<g transform="translate(${x} ${y + 12 * s}) scale(${s})">
+    <circle cx="150" cy="66" r="72" fill="${a}" opacity=".24"/><ellipse cx="120" cy="228" rx="96" ry="9" fill="#000" opacity=".18"/>
+    <circle cx="86" cy="104" r="30" fill="#e5533d"/><path d="M86 76c2-10 10-14 16-14" fill="none" stroke="${dark}" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="150" cy="96" r="34" fill="${a}"/><path d="M120 60c14-22 44-22 60 0-18 10-42 10-60 0z" fill="#58b368"/>
+    <path d="M40 122h160l-16 92c-2 8-8 12-16 12H72c-8 0-14-4-16-12z" fill="#ffffff"/><path d="M40 122h160l-16 92c-2 8-8 12-16 12H72c-8 0-14-4-16-12z" fill="${dark}" opacity=".08"/>
+    <path d="M74 144v62M106 144v62M138 144v62M170 144v62" stroke="${dark}" stroke-width="6" stroke-linecap="round" opacity=".25"/>
+    <path d="M62 122c6-52 110-52 116 0" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/></g>`;
+  if (S.ind === "fashion") return `<g transform="translate(${x} ${y + 12 * s}) scale(${s})">
+    <circle cx="150" cy="70" r="72" fill="${a}" opacity=".24"/><ellipse cx="120" cy="230" rx="88" ry="9" fill="#000" opacity=".18"/>
+    <path d="M120 44c-10 0-16-6-16-14s8-14 16-14 16 6 16 14" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M120 44v14L34 96M120 58l86 38" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M84 84c14 14 58 14 72 0l40 22-16 30-22-10 12 96H70l12-96-22 10-16-30z" fill="#ffffff"/>
+    <path d="M84 84c14 14 58 14 72 0l40 22-16 30-22-10 12 96H70l12-96-22 10-16-30z" fill="${dark}" opacity=".08"/>
+    <path d="M82 164h76" stroke="${a}" stroke-width="12"/><circle cx="120" cy="164" r="9" fill="${dark}"/></g>`;
+  if (S.ind === "qsr") return `<g transform="translate(${x} ${y + 12 * s}) scale(${s})">
+    <circle cx="150" cy="66" r="72" fill="${a}" opacity=".24"/><ellipse cx="120" cy="228" rx="100" ry="9" fill="#000" opacity=".18"/>
+    <path d="M22 132c0-56 132-56 132 0z" fill="#f2b45a"/><g fill="#ffffff" opacity=".85"><circle cx="60" cy="104" r="3.5"/><circle cx="88" cy="96" r="3.5"/><circle cx="116" cy="104" r="3.5"/><circle cx="74" cy="118" r="3.5"/><circle cx="104" cy="118" r="3.5"/></g>
+    <path d="M16 140q12 12 24 0t24 0 24 0 24 0 24 0 24 0v10H16z" fill="#58b368"/><rect x="18" y="150" width="140" height="22" rx="10" fill="#6b3b1f"/><rect x="14" y="170" width="148" height="9" rx="4" fill="${a}"/>
+    <path d="M22 182h132c0 26-12 40-28 40H50c-16 0-28-14-28-40z" fill="#f2b45a"/>
+    <path d="M176 108h54l-8 114h-38z" fill="#ffffff"/><path d="M176 108h54l-8 114h-38z" fill="${dark}" opacity=".08"/><rect x="172" y="98" width="62" height="12" rx="5" fill="${a}"/>
+    <path d="M206 98l10-44h16" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  if (S.ind === "banking") return `<g transform="translate(${x} ${y + 12 * s}) scale(${s})">
+    <circle cx="150" cy="66" r="72" fill="${a}" opacity=".24"/><ellipse cx="120" cy="230" rx="96" ry="9" fill="#000" opacity=".18"/>
+    <path d="M120 36l96 76H24z" fill="#ffffff"/><path d="M120 36l96 76H24z" fill="${dark}" opacity=".1"/>
+    <rect x="44" y="112" width="152" height="112" fill="#ffffff"/><rect x="100" y="154" width="40" height="70" rx="4" fill="${dark}" opacity=".3"/>
+    <rect x="60" y="130" width="28" height="28" rx="4" fill="${a}"/><rect x="152" y="130" width="28" height="28" rx="4" fill="${a}"/>
+    <circle cx="200" cy="70" r="34" fill="${a}"/><path d="M184 70l11 12 22-24" fill="none" stroke="${dark}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   if (S.ind === "telco") return `<g transform="translate(${x} ${y}) scale(${s})">
     <g transform="rotate(-12 40 120)" opacity=".55"><rect x="0" y="20" width="90" height="180" rx="16" fill="${dark}"/><rect x="6" y="28" width="78" height="164" rx="11" fill="#ffffff22"/></g>
     <rect x="70" y="0" width="120" height="240" rx="22" fill="#0d1114"/><rect x="77" y="8" width="106" height="224" rx="16" fill="url(#scr${gid})"/>
@@ -1076,18 +1227,18 @@ function art(kind, variant, bright = S.bright, opts = {}) {
   if (variant === "queue") {
     const lq = L().q, inkQ = bright ? mix(c,"#000000",.25) : "#ffffff";
     if (kind === "port") body = logo(26,30,.85) + qrSVG(84,110,8.4,mix(c,"#000000",.4)) + T(26,400,36,lq.head.split(" ").slice(0,2).join(" "),inkQ) + T(26,440,36,lq.head.split(" ").slice(2).join(" "),inkQ) + T(26,476,15,lq.sub,inkQ,500);
-    else body = logo(32,28,.9) + T(32,160,44,lq.head,inkQ) + T(32,200,17,lq.sub,inkQ,500) + `<rect x="32" y="226" width="200" height="34" rx="17" fill="${a}"/>` + T(132,248,13,"SCAN THE CODE",S.ind==="telco"?"#0d1114":"#fff",700,"middle") + qrSVG(452,96,7.4,mix(c,"#000000",.4));
+    else body = logo(32,28,.9) + T(32,160,44,lq.head,inkQ) + T(32,200,17,lq.sub,inkQ,500) + `<rect x="32" y="226" width="200" height="34" rx="17" fill="${a}"/>` + T(132,248,13,"SCAN THE CODE",ONA(),700,"middle") + qrSVG(452,96,7.4,mix(c,"#000000",.4));
     return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(lq.head)}">${defs}<rect width="${W}" height="${H}" fill="url(#g${gid})"/>${body}</svg>`;
   }
   if (kind === "land") {
-    if (variant === "first") body = logo(32,28,.9) + T(32,150,50,h1,ink) + T(32,204,50,h2,ink) + T(32,244,20,d.sub,ink2,500) + `<rect x="32" y="266" width="180" height="34" rx="17" fill="${a}"/>` + T(122,288,13,"FIND OUT IN STORE",S.ind==="telco"?"#0d1114":"#fff",700,"middle") + illo(380,60,1.05,a,dark) + lineBand(32,306,560,10) + T(32,348,9,d.legal,ink2,400);
+    if (variant === "first") body = logo(32,28,.9) + T(32,150,50,h1,ink) + T(32,204,50,h2,ink) + T(32,244,20,d.sub,ink2,500) + `<rect x="32" y="266" width="180" height="34" rx="17" fill="${a}"/>` + T(122,288,13,"FIND OUT IN STORE",ONA(),700,"middle") + illo(380,60,1.05,a,dark) + lineBand(32,306,560,10) + T(32,348,9,d.legal,ink2,400);
     else body = `<circle cx="520" cy="60" r="140" fill="${a}" opacity=".18"/><circle cx="560" cy="330" r="90" fill="${a}" opacity=".22"/>` + logo(32,28,.9) + T(32,170,d.big.length > 6 ? 64 : 96,d.big,ink) + T(36,206,22,d.bigSub,bright?c:a,800) + T(36,244,18,d.sub,ink2,500) + illo(410,100,.82,a,dark) + T(32,342,9,d.legal,ink2,400);
   } else if (kind === "port") {
-    body = logo(26,30,.85) + illo(60,90,1.05,a,dark) + T(26,410,40,h1,ink) + T(26,452,40,h2,ink) + T(26,488,16,d.sub,ink2,500) + `<rect x="26" y="514" width="170" height="34" rx="17" fill="${a}"/>` + T(111,536,12,"FIND OUT IN STORE",S.ind==="telco"?"#0d1114":"#fff",700,"middle") + lineBand(26,566,310,9) + T(26,615,7.5,d.legal,ink2,400);
+    body = logo(26,30,.85) + illo(60,90,1.05,a,dark) + T(26,410,40,h1,ink) + T(26,452,40,h2,ink) + T(26,488,16,d.sub,ink2,500) + `<rect x="26" y="514" width="170" height="34" rx="17" fill="${a}"/>` + T(111,536,12,"FIND OUT IN STORE",ONA(),700,"middle") + lineBand(26,566,310,9) + T(26,615,7.5,d.legal,ink2,400);
   } else if (kind === "pos") {
     body = `<circle cx="400" cy="70" r="120" fill="${a}" opacity=".2"/>` + logo(24,22,.8) + T(24,112,d.big.length > 6 ? 40 : 62,d.big,ink) + T(26,142,15,d.bigSub,bright?c:a,800) + T(26,176,15,d.sub,ink2,500) + `<rect x="24" y="200" width="170" height="32" rx="16" fill="${a}"/>` + T(109,221,12,"ASK AT THE COUNTER","#fff",700,"middle") + illo(290,70,.7,a,dark) + T(24,340,8,d.legal,ink2,400);
   } else if (kind === "web") {
-    body = logo(28,22,.8) + T(28,118,38,d.headline,ink) + T(28,152,17,d.sub,ink2,500) + `<rect x="28" y="172" width="150" height="32" rx="16" fill="${a}"/>` + T(103,193,12,"LEARN MORE",S.ind==="telco"?"#0d1114":"#fff",700,"middle") + illo(560,14,.82,a,dark) + T(28,236,8,d.legal,ink2,400);
+    body = logo(28,22,.8) + T(28,118,38,d.headline,ink) + T(28,152,17,d.sub,ink2,500) + `<rect x="28" y="172" width="150" height="32" rx="16" fill="${a}"/>` + T(103,193,12,"LEARN MORE",ONA(),700,"middle") + illo(560,14,.82,a,dark) + T(28,236,8,d.legal,ink2,400);
   } else {
     body = `<rect width="360" height="56" fill="#fff"/>` + `<g transform="translate(16 10) scale(.9)"><rect width="40" height="40" rx="10" fill="${c}"/><text x="20" y="26.5" text-anchor="middle" font-family="Roboto,Arial" font-weight="900" font-size="15" fill="#fff">${esc(initials(AB()))}</text><text x="50" y="26" font-family="Roboto,Arial" font-weight="700" font-size="16" fill="#222">${esc(AB())}</text></g>`
       + `<rect y="56" width="360" height="330" fill="url(#g${gid})"/>` + illo(70,80,.95,a,dark) + T(22,420,26,d.headline,"#222") + T(22,448,14,d.sub,"#555",500)
@@ -1098,7 +1249,7 @@ function art(kind, variant, bright = S.bright, opts = {}) {
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(d.headline)}">${defs}<rect width="${W}" height="${H}" fill="url(#g${gid})"/>${body}</svg>`;
 }
 function thumbSVG(kind) {
-  const c = IS_RM ? ADV().color : C(), a = IS_RM ? ADV().accent : D().accent, ic = {home:"router",data:"signal_cellular_alt",family:"group",watch:"watch",leaf:"eco",skin:"face",queue:"hourglass_top",plane:"flight",snow:"ac_unit",bolt:"bolt",coffee:"local_cafe",car:"local_gas_station",golf:"sports_golf",tee:"golf_course"}[kind];
+  const c = IS_RM ? ADV().color : C(), a = IS_RM ? ADV().accent : D().accent, ic = {home:"router",data:"signal_cellular_alt",family:"group",watch:"watch",leaf:"eco",skin:"face",queue:"hourglass_top",plane:"flight",snow:"ac_unit",bolt:"bolt",coffee:"local_cafe",car:"local_gas_station",golf:"sports_golf",tee:"golf_course",quiz:"quiz",roast:"restaurant",sport:"sports_soccer",bakery:"bakery_dining",meal:"dinner_dining",fruit:"nutrition",denim:"apparel",dress:"checkroom",bag:"shopping_bag",breakfast:"breakfast_dining",shake:"local_drink",card:"credit_card",biz:"storefront",shield:"shield"}[kind];
   return `<div style="width:100%;height:100%;background:linear-gradient(135deg,${mix(c,"#fff",.15)},${mix(c,"#000",.3)});display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:#fff"><span style="font:900 9px Roboto;letter-spacing:.3px;line-height:1.1">${esc(initials(AB()))}</span><span class="ms" style="font-size:22px;color:${a}">${ic}</span></div>`;
 }
 
@@ -1249,7 +1400,7 @@ async function scrollTo(target, id) {
 }
 function tip(el, title, text, n) { if (S.voCue) S.voCue(title);
   const r = rel(el); ring.style.left = (r.x-6)+"px"; ring.style.top = (r.y-6)+"px"; ring.style.width = (r.w+12)+"px"; ring.style.height = (r.h+12)+"px"; ring.classList.add("on");
-  tipEl.innerHTML = `<small>Step ${S.step+1} of ${ST().length}</small><b>${esc(title)}</b>${esc(text)}`;
+  tipEl.innerHTML = `<small>Step ${S.step+1} of ${ST().length}</small><b>${esc(V(title))}</b>${esc(V(text))}`;
   const tw = 300, th = tipEl.offsetHeight || 110; let x = Math.min(Math.max(16, r.x + r.w/2 - 40), 1280 - tw - 16), below = r.y + r.h + th + 24 < 750;
   let y = below ? r.y + r.h + 16 : r.y - th - 16; if (!below && y < 70) { y = Math.min(r.y + 20, 640); }
   tipEl.className = below ? "below on" : "above on"; tipEl.style.left = x+"px"; tipEl.style.top = y+"px";
@@ -1401,6 +1552,86 @@ const LOC = {
       zones: [["Forecourt",20,20,250,130],["Coffee bar",290,20,250,130],["Coolers",20,170,250,124],["Checkout",290,170,250,124]], qd: [312,272],
       displays: [["Forecourt display","land",27,74],["Shop front display","port",89,60]] },
     previews: [["Highway 9 Services","Fresh coffee and pastries, open 24 hours","play"],["Market Street","Coffee bar by the door","play"],["Eastbrook","Pastries warm from 5:30am","play"]]
+  },
+  hospitality: {
+    prefix: "TT", total: 42, category: "Pub",
+    existing: [["TT-001","Harbour Street","Central",3,"City centre"],["TT-002","Hillcrest Green","North",2,"Suburban"]],
+    results: [["Market Square","1 Market Square","Open · Closes 11 pm","4.6","Central","City centre"],["Riverside","18 River Road","Open · Closes 11 pm","4.5","West","Suburban"],["Seaview Parade","40 Seaview Parade","Open · Closes 10 pm","4.4","East","Coastal"],["Old Town","71 Main Street","Open · Closes 11 pm","4.3","Central","City centre"],["Lakeside","5 Lake Drive","Open · Closes 10 pm","4.5","South","Suburban"],["Station Square","Station Square, Concourse Level","Open · Closes midnight","4.2","Central","City centre"]],
+    focus: { name: "Market Square", code: "TT-011", addr: "1 Market Square", suburb: "Market Square", post: "4000", local: "Lunch in the dining room, right on the square", phone: "(07) 3211 4400", web: "thistledowntaverns.com/market-square", fixed: ["City centre"], variable: [] },
+    segs: { fixed: ["City centre","Suburban","Coastal"], variable: ["Kitchen closed","Fully booked"] },
+    rule1: ["Store / Location Data","Fixed Store Segments","includes selected",["City centre","Suburban"]],
+    rule3: ["Store / Location Data","Variable Store Segments","excludes selected [OR]",["Kitchen closed","Fully booked"]],
+    rule2: ["Queueing / Aggregate Visitor Data","Reason for Visit (Aggregate)","greater than","30","Lunch"], subMode: "select", subOpts: ["Lunch","Drinks","Function enquiry","Other"], subLabel: "here for lunch",
+    sched: { name: "December midweek lunch", start: "01 Dec 2026", end: "31 Dec 2026", range: "1 to 31 December" },
+    q: { head: "TABLE READY SOON", sub: "Scan to join the waitlist and relax while you wait", name: "Table Ready | Scan to join the waitlist" },
+    twin: { weather: "26°C · Sunny", wIcon: "sunny", inStore: 46, wait: [4,12], max: 8, close: "11:00 pm", active: ["City centre","Weekday"],
+      zones: [["Dining room",20,20,250,130],["Garden",290,20,250,130],["Entrance",20,170,250,124],["Host stand",290,170,250,124]], qd: [312,272],
+      displays: [["Entrance display","land",27,74],["Dining room display","port",89,60]] },
+    previews: [["Market Square","Lunch in the dining room, right on the square","play"],["Hillcrest Green","Garden tables open for lunch","play"],["Station Square","Quick lunch before your train","busy"]]
+  },
+  grocery: {
+    prefix: "FM", total: 62, category: "Supermarket",
+    existing: [["FM-001","Harbour Street","Central",4,"Metro"],["FM-002","Hillcrest","North",3,"Suburban"]],
+    results: [["Riverbend","12 Riverbend Road","Open · Closes 10 pm","4.6","West","Suburban"],["Parkside Plaza","Parkside Plaza, Ground Level","Open · Closes 9 pm","4.4","West","Suburban"],["Old Town","71 Main Street","Open · Closes 9 pm","4.5","Central","Metro"],["Lakeside","5 Lake Drive","Open · Closes 9 pm","4.3","South","Suburban"],["Station Square","Station Square, Concourse Level","Open · Closes 11 pm","4.2","Central","Metro"],["Valley Junction","2 Valley Highway","Open · Closes 8 pm","4.4","North","Regional"]],
+    focus: { name: "Riverbend", code: "FM-011", addr: "12 Riverbend Road", suburb: "Riverbend", post: "4068", local: "Barbecue favourites by the deli counter · Open until 10pm tonight", phone: "(07) 3371 5500", web: "farrowdalemarkets.com/riverbend", fixed: ["Suburban"], variable: [] },
+    segs: { fixed: ["Metro","Suburban","Regional"], variable: ["Barbecue range out of stock","Bread rolls out of stock"] },
+    rule1: ["Store / Location Data","Fixed Store Segments","includes selected",["Metro","Suburban"]],
+    rule3: ["Store / Location Data","Variable Store Segments","excludes selected [OR]",["Barbecue range out of stock","Bread rolls out of stock"]],
+    rule2: ["Queueing / Aggregate Visitor Data","Reason for Visit (Aggregate)","greater than","30","Deli counter"], subMode: "select", subOpts: ["Deli counter","Click & Collect","Customer service","Other"], subLabel: "waiting at the deli counter",
+    sched: { name: "Summer barbecue", start: "01 Dec 2026", end: "28 Feb 2027", range: "1 December to 28 February" },
+    q: { head: "SKIP THE QUEUE", sub: "Scan to order from the deli and shop while you wait", name: "Deli Counter | Scan to order ahead" },
+    twin: { weather: "30°C · Sunny", wIcon: "sunny", inStore: 74, wait: [2,6], max: 6, close: "10:00 pm", active: ["Suburban","Hot Day"],
+      zones: [["Fresh produce",20,20,250,130],["Bakery",290,20,250,130],["Entrance",20,170,250,124],["Deli counter",290,170,250,124]], qd: [312,272],
+      displays: [["Entrance display","land",27,74],["Deli counter display","port",89,60]] },
+    previews: [["Riverbend","Barbecue favourites by the deli counter · Open until 10pm","play"],["Hillcrest","Fresh bread rolls baked in store","play"],["Station Square","Grab barbecue favourites on your way home","busy"]]
+  },
+  fashion: {
+    prefix: "LV", total: 28, category: "Clothing store",
+    existing: [["LV-001","City Centre","Central",4,"Flagship"],["LV-002","Hillcrest Mall","North",2,"Shopping centre"]],
+    results: [["Parkside Plaza","Shop 24, Parkside Plaza","Open · Closes 9 pm","4.6","West","Shopping centre"],["Harbour Point","Level 1, Harbour Point Shopping Centre","Open · Closes 9 pm","4.5","East","Shopping centre"],["Old Town","71 Main Street","Open · Closes 6 pm","4.4","Central","Flagship"],["Eastgate Plaza","Eastgate Plaza, 200 East Street","Open · Closes 7 pm","4.3","East","Shopping centre"],["Lakeside Outlet","Lakeside Outlet Village, 5 Lake Drive","Open · Closes 6 pm","4.2","South","Outlet"],["Northgate Mall","Shop 88, Northgate Mall","Open · Closes 9 pm","4.5","North","Shopping centre"]],
+    focus: { name: "Parkside Plaza", code: "LV-011", addr: "Shop 24, Parkside Plaza", suburb: "Parkside", post: "4064", local: "The summer edit, Level 1 by the escalators · Open until 9pm tonight", phone: "(07) 3369 7700", web: "lindenvale.com/parkside-plaza", fixed: ["Shopping centre"], variable: [] },
+    segs: { fixed: ["Flagship","Shopping centre","Outlet"], variable: ["Linen range sold out","Fitting rooms full"] },
+    rule1: ["Store / Location Data","Fixed Store Segments","includes selected",["Flagship","Shopping centre"]],
+    rule3: ["Store / Location Data","Variable Store Segments","excludes selected [OR]",["Linen range sold out","Fitting rooms full"]],
+    rule2: ["Queueing / Aggregate Visitor Data","Reason for Visit (Aggregate)","greater than","30","Fitting room"], subMode: "select", subOpts: ["Fitting room","Personal styling","Click & Collect","Returns"], subLabel: "waiting for a fitting room",
+    sched: { name: "December summer edit", start: "01 Dec 2026", end: "31 Dec 2026", range: "1 to 31 December" },
+    q: { head: "HOLD YOUR PLACE", sub: "Scan to hold a fitting room while you browse", name: "Fitting Rooms | Scan to hold your place" },
+    twin: { weather: "27°C · Sunny", wIcon: "sunny", inStore: 31, wait: [2,8], max: 6, close: "9:00 pm", active: ["Shopping centre","Hot Day"],
+      zones: [["Summer collection",20,20,250,130],["Accessories",290,20,250,130],["Entrance",20,170,250,124],["Fitting rooms",290,170,250,124]], qd: [312,272],
+      displays: [["Window display","land",27,74],["Fitting room display","port",89,60]] },
+    previews: [["Parkside Plaza","The summer edit, Level 1 by the escalators","play"],["City Centre","New linen range on the ground floor","play"],["Lakeside Outlet","Summer pieces at outlet prices","busy"]]
+  },
+  qsr: {
+    prefix: "PB", total: 84, category: "Fast food restaurant",
+    existing: [["PB-001","City Centre","Central",5,"High street"],["PB-002","Ridge Road","North",6,"Drive-thru"]],
+    results: [["Station Square","Station Square, Concourse Level","Open · Closes 11 pm","4.3","Central","Food court"],["Northgate Mall","Food Court, Northgate Mall","Open · Closes 9 pm","4.2","North","Food court"],["Highway 9","Highway 9, Exit 14 northbound","Open 24 hours","4.1","North","Drive-thru"],["Riverside","18 River Road","Open · Closes 10 pm","4.4","West","High street"],["Eastbrook","Eastbrook Road","Open · Closes 11 pm","4.2","East","Drive-thru"],["University Quarter","3 College Lane","Open · Closes midnight","4.3","South","High street"]],
+    focus: { name: "Station Square", code: "PB-011", addr: "Station Square, Concourse Level", suburb: "Central", post: "4000", local: "Lunch combo ready in minutes, by the main concourse", phone: "(07) 3220 8800", web: "pepperlaneburgers.com/station-square", fixed: ["Food court"], variable: [] },
+    segs: { fixed: ["Drive-thru","Food court","High street"], variable: ["Fries unavailable","Kitchen at capacity"] },
+    rule1: ["Store / Location Data","Fixed Store Segments","includes selected",["Food court","High street"]],
+    rule3: ["Store / Location Data","Variable Store Segments","excludes selected [OR]",["Fries unavailable","Kitchen at capacity"]],
+    rule2: ["Queueing / Aggregate Visitor Data","Reason for Visit (Aggregate)","greater than","30","Order pick-up"], subMode: "select", subOpts: ["Order pick-up","Dine in","Delivery driver","Other"], subLabel: "waiting for an order pick-up",
+    sched: { name: "December lunch combo", start: "01 Dec 2026", end: "31 Dec 2026", range: "1 to 31 December" },
+    q: { head: "ORDER AHEAD", sub: "Scan to order and skip the queue", name: "Order Ahead | Scan to skip the queue" },
+    twin: { weather: "25°C · Sunny", wIcon: "sunny", inStore: 38, wait: [2,5], max: 8, close: "11:00 pm", active: ["Food court","Lunchtime"],
+      zones: [["Menu boards",20,20,250,130],["Dining area",290,20,250,130],["Entrance",20,170,250,124],["Pick-up counter",290,170,250,124]], qd: [312,272],
+      displays: [["Menu board","land",27,74],["Pick-up display","port",89,60]] },
+    previews: [["Station Square","Lunch combo ready in minutes, by the main concourse","play"],["Ridge Road","Drive-thru open now","play"],["University Quarter","Open late for students","busy"]]
+  },
+  banking: {
+    prefix: "WB", total: 45, category: "Bank",
+    existing: [["WB-001","City Centre","Central",3,"Metro"],["WB-002","Hillcrest","North",2,"Suburban"]],
+    results: [["Riverside","18 River Road","Open · Closes 5 pm","4.5","West","Suburban"],["Northgate Mall","Shop 40, Northgate Mall","Open · Closes 5 pm","4.3","North","Suburban"],["Old Town","71 Main Street","Open · Closes 4 pm","4.4","Central","Metro"],["Harbour Point","Unit 2, Harbour Point Shopping Centre","Open · Closes 5 pm","4.2","East","Suburban"],["Valley Junction","2 Valley Highway","Open · Closes 4 pm","4.5","North","Regional"],["Lakeside","5 Lake Drive","Open · Closes 5 pm","4.3","South","Suburban"]],
+    focus: { name: "Riverside", code: "WB-011", addr: "18 River Road", suburb: "Riverside", post: "4066", local: "Lending specialists in branch every weekday · Open until 5pm today", phone: "(07) 3870 3300", web: "wrenfieldbank.com/riverside", fixed: ["Suburban"], variable: [] },
+    segs: { fixed: ["Metro","Suburban","Regional"], variable: ["No lending specialist today","Closing early"] },
+    rule1: ["Store / Location Data","Fixed Store Segments","includes selected",["Metro","Suburban"]],
+    rule3: ["Store / Location Data","Variable Store Segments","excludes selected [OR]",["No lending specialist today","Closing early"]],
+    rule2: ["Queueing / Aggregate Visitor Data","Reason for Visit (Aggregate)","greater than","30","Home loan enquiry"], subMode: "select", subOpts: ["Home loan enquiry","Everyday banking","Business banking","Other"], subLabel: "waiting for a home loan enquiry",
+    sched: { name: "December home loan reviews", start: "01 Dec 2026", end: "31 Dec 2026", range: "1 to 31 December" },
+    q: { head: "SKIP THE QUEUE", sub: "Scan to book a time with a banker", name: "Skip the Queue | Scan to book a banker" },
+    twin: { weather: "24°C · Sunny", wIcon: "sunny", inStore: 12, wait: [3,9], max: 4, close: "5:00 pm", active: ["Suburban","Weekday"],
+      zones: [["Self-service",20,20,250,130],["Meeting rooms",290,20,250,130],["Entrance",20,170,250,124],["Service desk",290,170,250,124]], qd: [312,272],
+      displays: [["Window display","land",27,74],["Service desk display","port",89,60]] },
+    previews: [["Riverside","Lending specialists in branch every weekday","play"],["City Centre","Book a review at the service desk","play"],["Valley Junction","Home loan reviews by appointment","busy"]]
   }
 };
 const L = () => LOC[S.ind];
@@ -1664,7 +1895,42 @@ const PERS = {
     attrs: [["Location","Pump 4, Highway 9 Services","Pump check-in",0],["Check-in method","Loyalty app","Pump check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Purchase History","Coffee","Your POS",1]],
     r1: ["Visitor / Customer Data","Audience / Segments","includes selected",["Loyalty Gold"]],
     r2: ["Visitor / Customer Data","Purchase History","includes selected","Coffee"], r2mode: "text",
-    r3: null, match: "Loyalty Gold and a coffee purchase history" }
+    r3: null, match: "Loyalty Gold and a coffee purchase history" },
+  hospitality: { person: "Olivia", store: "Market Square", time: "11:52", display: "Entrance display", reasons: ["Lunch","Drinks","Function enquiry","Other"], reason: "Lunch",
+    first: "home0", conn: true, top: ["#2E7D32","green"], staffP: ["he","his"], findAt: "near the entrance", email: "olivia@example.com", mid: ["Ben Carter","BC"], ins: [["edit_note","Lunch"],["workspace_premium","Loyalty Gold"],["restaurant","Midweek dining"],["sell","Offer shown: free dessert with lunch"]], look: ["#e2b59a","#6b3b1f","f"], others: [["T0212","Marcus","Drinks",3],["T0213","Aisha","Lunch",1]], mobile: "0445 678 901", line: 2, waitMin: 8, pos: 3, staff: "Tom", ticket: "T0210",
+    methods: [["qr_code_scanner","Scans the QR code on a screen",true],["groups","Joins the queue",true],["near_me","Detected by proximity in your app",false],["event_available","Arrives for a Click & Collect appointment",false]],
+    attrs: [["Reason for Visit (Individual)","Lunch","Queue check-in",1],["Device Type (Individual)","Android","Queue check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Purchase History","Midweek dining","Your POS",1]],
+    r1: ["Visitor / Customer Data","Reason for Visit (Individual)","includes selected",["Lunch"]],
+    r2: ["Visitor / Customer Data","Audience / Segments","includes selected","Loyalty Gold"], r2mode: "text",
+    r3: ["Visitor / Customer Data","Purchase History","includes selected","Midweek dining"], match: "Lunch, Loyalty Gold and a midweek dining purchase history" },
+  grocery: { person: "Chloe", store: "Riverbend", time: "10:47", display: "Deli counter display", reasons: ["Deli counter","Click & Collect","Customer service","Other"], reason: "Deli counter",
+    first: "home0", conn: true, top: ["#F9A825","yellow"], staffP: ["he","his"], findAt: "near the deli counter", email: "chloe@example.com", mid: ["Maria Lopez","ML"], ins: [["edit_note","Deli counter"],["workspace_premium","Loyalty Gold"],["shopping_bag","Fresh meat"],["sell","Offer shown: extra 10% off your BBQ shop"]], look: ["#c68c6b","#1f1a17","f"], others: [["F0331","Daniel","Click & Collect",2],["F0332","Wei","Deli counter",1]], mobile: "0456 789 012", line: 1, waitMin: 4, pos: 2, staff: "Dan", ticket: "F0329",
+    methods: [["qr_code_scanner","Scans the QR code on a screen",true],["groups","Joins the queue",true],["near_me","Detected by proximity in your app",false],["event_available","Arrives for a Click & Collect appointment",false]],
+    attrs: [["Reason for Visit (Individual)","Deli counter","Queue check-in",1],["Device Type (Individual)","Android","Queue check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Purchase History","Fresh meat","Your POS",1]],
+    r1: ["Visitor / Customer Data","Reason for Visit (Individual)","includes selected",["Deli counter"]],
+    r2: ["Visitor / Customer Data","Audience / Segments","includes selected","Loyalty Gold"], r2mode: "text",
+    r3: ["Visitor / Customer Data","Purchase History","includes selected","Fresh meat"], match: "Deli counter, Loyalty Gold and a fresh meat purchase history" },
+  fashion: { person: "Zoe", store: "Parkside Plaza", time: "11:15", display: "Fitting room display", reasons: ["Fitting room","Personal styling","Click & Collect","Returns"], reason: "Fitting room",
+    first: "home0", conn: true, top: ["#D32F2F","red"], staffP: ["she","her"], findAt: "near the fitting rooms", email: "zoe@example.com", mid: ["Amira Khan","AK"], ins: [["edit_note","Fitting room"],["workspace_premium","Loyalty Gold"],["shopping_bag","Linen range"],["sell","Offer shown: free styling session"]], look: ["#e8b896","#3b2a20","f"], others: [["L0077","Ruby","Returns",2],["L0078","Ivy","Fitting room",1]], mobile: "0467 890 123", line: 2, waitMin: 6, pos: 3, staff: "Sofia", ticket: "L0075",
+    methods: [["qr_code_scanner","Scans the QR code on a screen",true],["groups","Joins the queue",true],["near_me","Detected by proximity in your app",false],["event_available","Arrives for a Click & Collect appointment",false]],
+    attrs: [["Reason for Visit (Individual)","Fitting room","Queue check-in",1],["Device Type (Individual)","Android","Queue check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Purchase History","Linen range","Your POS",1]],
+    r1: ["Visitor / Customer Data","Reason for Visit (Individual)","includes selected",["Fitting room"]],
+    r2: ["Visitor / Customer Data","Audience / Segments","includes selected","Loyalty Gold"], r2mode: "text",
+    r3: ["Visitor / Customer Data","Purchase History","includes selected","Linen range"], match: "Fitting room, Loyalty Gold and a linen range purchase history" },
+  qsr: { person: "Mia", store: "Station Square", time: "11:48", display: "Pick-up display", reasons: ["Order pick-up","Dine in","Delivery driver","Other"], reason: "Order pick-up",
+    first: "home0", conn: true, top: ["#2E6FD8","blue"], staffP: ["he","his"], findAt: "at the pick-up counter", email: "mia@example.com", mid: ["Jess Nolan","JN"], ins: [["edit_note","Order pick-up"],["workspace_premium","Loyalty Gold"],["lunch_dining","Burger combos"],["sell","Offer shown: free upsize on your combo"]], look: ["#c68c6b","#3b2a20","f"], others: [["P0455","Noah","Dine in",2],["P0456","Ethan","Order pick-up",1]], mobile: "0478 901 234", line: 3, waitMin: 4, pos: 4, staff: "Leo", ticket: "P0452",
+    methods: [["qr_code_scanner","Scans the QR code on a screen",true],["groups","Joins the queue",true],["near_me","Detected by proximity in your app",false],["event_available","Arrives for a Click & Collect appointment",false]],
+    attrs: [["Reason for Visit (Individual)","Order pick-up","Queue check-in",1],["Device Type (Individual)","Android","Queue check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Purchase History","Burger combos","Your POS",1]],
+    r1: ["Visitor / Customer Data","Reason for Visit (Individual)","includes selected",["Order pick-up"]],
+    r2: ["Visitor / Customer Data","Audience / Segments","includes selected","Loyalty Gold"], r2mode: "text",
+    r3: ["Visitor / Customer Data","Purchase History","includes selected","Burger combos"], match: "Order pick-up, Loyalty Gold and a burger combos purchase history" },
+  banking: { person: "Grace", store: "Riverside", time: "10:52", display: "Service desk display", reasons: ["Home loan enquiry","Everyday banking","Business banking","Other"], reason: "Home loan enquiry",
+    first: "home0", conn: true, top: ["#7B4FA0","purple"], staffP: ["she","her"], findAt: "near the service desk", email: "grace@example.com", mid: ["Helen Park","HP"], ins: [["edit_note","Home loan enquiry"],["workspace_premium","Loyalty Gold"],["home","Product holding: home loan"],["sell","Offer shown: priority home loan review"]], look: ["#e2b59a","#1f1a17","f"], others: [["W0109","Peter","Everyday banking",2],["W0110","Anita","Business banking",1]], mobile: "0489 012 345", line: 1, waitMin: 5, pos: 2, staff: "Nina", ticket: "W0107",
+    methods: [["qr_code_scanner","Scans the QR code on a screen",true],["groups","Joins the queue",true],["near_me","Detected by proximity in your app",false],["event_available","Arrives for a Click & Collect appointment",false]],
+    attrs: [["Reason for Visit (Individual)","Home loan enquiry","Queue check-in",1],["Device Type (Individual)","Android","Queue check-in",0],["Audience / Segments","Loyalty Gold","Your loyalty program",1],["Product Holdings","Home loan","Your CRM",1]],
+    r1: ["Visitor / Customer Data","Reason for Visit (Individual)","includes selected",["Home loan enquiry"]],
+    r2: ["Visitor / Customer Data","Audience / Segments","includes selected","Loyalty Gold"], r2mode: "text",
+    r3: ["Visitor / Customer Data","Product Holdings","includes selected","Home loan"], match: "Home loan enquiry, Loyalty Gold and a home loan product holding" }
 };
 PERS["retail-media"] = { ...PERS.convenience, person: "Emma", reason: "Fuel and a cold drink", findAt: "at the coolers", email: "emma@example.com", look: ["#e0b49a","#6b3b1f","f"],
   ins: [["local_gas_station","Fuelling at pump 4"],["workspace_premium","Loyalty Gold"],["local_drink","Usually buys: cold drinks"],["sell","Offer shown: a free Frostline upsize"]],
@@ -1682,16 +1948,16 @@ if (IS_GOLF) PERS["retail-media"] = { ...PERS.convenience, person: "Hannah", sto
 LOC["retail-media"] = LOC.convenience;
 const P3 = () => PERS[S.ind];
 const baseRules = ors => { const l = L(); return [l.rule1, l.rule3, Object.assign([...l.rule2], { pct: true, sub: l.subMode, ors: ors || [] })]; };
-ATTR["Visitor / Customer Data"] = ["First Name","Company Name","Purchase Intent","Visitor Type (Individual)","Reason for Visit (Individual)","Device Type (Individual)","Age","Gender","Audience / Segments","Product Type(s)","Plan Type(s)","Plan Value(s)","Page Views","Events","Product Holdings","Purchase History","SKU(s)"].filter(x => (S.ind !== "pharmacy" && S.ind !== "convenience" && S.ind !== "retail-media") || !/^(Plan |Age$)/.test(x));
+ATTR["Visitor / Customer Data"] = ["First Name","Company Name","Purchase Intent","Visitor Type (Individual)","Reason for Visit (Individual)","Device Type (Individual)","Age","Gender","Audience / Segments","Product Type(s)","Plan Type(s)","Plan Value(s)","Page Views","Events","Product Holdings","Purchase History","SKU(s)"].filter(x => S.ind === "telco" || !/^(Plan |Age$)/.test(x));
 const BARS = [38,48,45,40,40,36,45,58,66,58,53,72,33,16];
 function promoHTML(which) {
-  const d = D(), c = IS_RM ? ADV().color : C(), a = IS_RM ? ADV().accent : d.accent, ini = esc(initials(AB())), on = S.ind === "telco" ? "#0d1114" : "#fff";
+  const d = D(), c = IS_RM ? ADV().color : C(), a = IS_RM ? ADV().accent : d.accent, ini = esc(initials(AB())), on = ONA();
   const logo = `<div class="pc-logo"><span style="color:${c}">${ini}</span>${esc(AB())}</div>`;
   if (which === "camp") { gid++;
     return `<div class="ss-card" id="pcard" style="background:linear-gradient(160deg,${c},${mix(c,"#000000",.4)})">${logo}
       <svg class="pc-illo" viewBox="0 0 240 250" aria-hidden="true"><defs><linearGradient id="scr${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(c,"#ffffff",.35)}"/><stop offset="1" stop-color="${a}"/></linearGradient></defs>${illo(0,0,1,a,mix(c,"#000000",.55))}</svg>
       <div class="pc-big"${d.big.length > 6 ? ' style="font-size:30px"' : ""}>${esc(d.big)}</div><div class="pc-bs" style="color:${a}">${esc(d.bigSub)}</div><div class="pc-h">${esc(d.headline)}</div><div class="pc-tag">Picked for you</div></div>`; }
-  const [t1, t2] = d.rows[0][1].split(" | "), ic = { home:"router", leaf:"eco" }[d.thumbs[0]] || "sell";
+  const [t1, t2] = d.rows[0][1].split(" | "), ic = { home:"router", leaf:"eco", quiz:"quiz", bakery:"bakery_dining", denim:"apparel", breakfast:"breakfast_dining", card:"credit_card" }[d.thumbs[0]] || "sell";
   return `<div class="ss-card" id="pcard" style="background:linear-gradient(160deg,${mix(c,"#000000",.15)},${mix(c,"#000000",.5)})">${logo}<span class="ms pc-ic" style="color:${a}">${ic}</span>
     <div class="pc-h2">${esc(t1)}</div><div class="pc-bs" style="color:${a}">${esc(t2)}</div><div class="pc-cta" style="background:${a};color:${on}">Find out more</div></div>`;
 }
@@ -1702,7 +1968,7 @@ function shelfSVG(on) {
   const [t1, t2] = d.rows[0][1].split(" | ");
   const scr = on
     ? `<g class="scr"><rect x="16" y="222" width="528" height="84" rx="4" fill="url(#sb${gid})"/><rect x="32" y="248" width="30" height="30" rx="7" fill="#fff"/>${T(47,268,11,initials(B()),c,900,"middle")}${T(70,268,12,B(),"#fff",700)}
-       ${T(178,276,40,d.big,"#fff")}${T(180,294,9.5,d.bigSub,a,800)}${T(318,258,16,d.headline,"#fff",800)}${T(318,278,10.5,d.sub,mix("#ffffff",c,.15),500)}<rect x="318" y="285" width="96" height="14" rx="7" fill="${a}"/>${T(366,295,7.5,"PICKED FOR YOU",S.ind==="telco"?"#0d1114":"#fff",800,"middle")}</g>`
+       ${T(178,276,40,d.big,"#fff")}${T(180,294,9.5,d.bigSub,a,800)}${T(318,258,16,d.headline,"#fff",800)}${T(318,278,10.5,d.sub,mix("#ffffff",c,.15),500)}<rect x="318" y="285" width="96" height="14" rx="7" fill="${a}"/>${T(366,295,7.5,"PICKED FOR YOU",ONA(),800,"middle")}</g>`
     : `<g class="scr"><rect x="16" y="222" width="528" height="84" rx="4" fill="url(#sd${gid})"/><rect x="32" y="248" width="30" height="30" rx="7" fill="#fff"/>${T(47,268,11,initials(B()),c,900,"middle")}${T(178,264,22,t1,"#fff",800)}${T(178,286,12,t2,a,700)}</g>`;
   return `<svg viewBox="0 0 560 320" role="img" aria-label="Smart shelf with phones on display"><defs>
     <linearGradient id="ss${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(c,"#ffffff",.35)}"/><stop offset="1" stop-color="${a}"/></linearGradient>
@@ -1787,17 +2053,17 @@ function sceneHTML(st, panel) {
     ? `<div class="tp-eyebrow">Arrives with the check-in</div><h3>What the screens now know about ${p.person}</h3>
        <div class="tp-tbl" id="ptbl"><div class="tp-h"><span>Targeting attribute</span><span>Value</span><span>From</span><span>Campaign rule</span></div>${(() => { const row = (a,i) => `<div class="tp-r ${a[3]?"hit":""}" style="animation-delay:${i*260}ms"><span><b>${esc(a[0])}</b></span><span>${esc(a[1])}</span><span class="mut">${esc(a[2])}</span><span>${a[3]?`<span class="tp-ok"><span class="ms">check_circle</span>Matches</span>`:`<span class="mut">—</span>`}</span></div>`;
          const k = p.attrs.filter(a => a[2] === (p.ci || "Queue check-in")).length; return `<div id="pchk">${p.attrs.slice(0,k).map(row).join("")}</div>` + p.attrs.slice(k).map((a,i) => row(a,i+k)).join(""); })()}</div>
-       <p class="tp-note">Personalisation Hub doesn't hold the customer record. It runs inside your own virtual private cloud, such as your AWS VPC, and activates the data and attributes you already hold at the moment of check-in. Customer data never leaves your environment.</p>`
+       <p class="tp-note">${V("Personalisation Hub doesn't hold the customer record. It runs inside your own virtual private cloud, such as your AWS VPC, and activates the data and attributes you already hold at the moment of check-in. Customer data never leaves your environment.")}</p>`
     : panel === "promo"
     ? `<div class="tp-eyebrow">Personalised in the moment</div><h3>The targeted campaign reaches ${p.person}</h3>
        ${p.shelf ? `<div class="tp-shelf" id="pdisp">${shelfSVG(false)}</div>` : ""}<div class="tp-tv" id="${p.shelf ? "ptv" : "pdisp"}" ${p.shelf ? "hidden" : ""}><div class="tv-in">${(([t1,t2]) => `<div class="tv-idle" style="background:linear-gradient(135deg,${mix(C(),"#000000",.15)},${mix(C(),"#000000",.5)})">${esc(t1)}<small style="color:${D().accent}">${esc(t2)}</small></div>`)(D().rows[0][1].split(" | "))}</div></div>
        <div class="tp-cap"><span class="ms">${p.shelf ? "shelves" : "tv"}</span>${esc(p.display)} · ${p.shelf ? `${esc(p.shelf)} · where she's browsing` : `${esc(p.store)} · the screen she scanned`}</div>`
     : panel === "served"
     ? `<div class="tp-eyebrow">When it's their turn</div><h3>${esc(p.staff)} is helping ${p.person}</h3>
-       <p class="tp-note" style="margin-top:0">The store site shows ${p.person}'s ticket number and who is serving her. Staff find her by the colour of her top, which she added when she joined the queue.</p>`
+       <p class="tp-note" style="margin-top:0">${V("The store site shows")} ${p.person}'s ticket number and who is serving her. Staff find her by the colour of her top, which she added when she joined the queue.</p>`
     : `<div class="tp-eyebrow">Check-in</div><h3>${p.person} arrives at ${esc(p.store)}</h3>
        <div class="tp-methods" id="pmeth">${p.methods.map(m => `<div class="tp-m ${m[2]?"on":""}"><span class="ms">${m[0]}</span>${esc(m[1])}</div>`).join("")}</div>
-       <p class="tp-note">Every check-in identifies the ${p.atCi ? "member" : "customer"} ${p.atCi || (p.conv ? "at the pump" : "in store")}, so screens can respond to them.</p>`;
+       <p class="tp-note">Every check-in identifies the ${p.atCi ? "member" : V("customer")} ${p.atCi || (p.conv ? "at the pump" : V("in store"))}, so screens can respond to them.</p>`;
   return `<div class="scene3"><div class="sc-left">${phoneHTML(st)}</div><div class="sc-right" id="sright">${right}</div></div>`;
 }
 function playbackScreen(withNew) {
@@ -1827,7 +2093,7 @@ const STEPS3 = [
      await pick(q("#s0c"), OPS.seg, r[2], id); setSel("#s0c", r[2]);
      await pick(q("#s0d"), p.reasons, r[3][0], id); addTag("#s0d", r[3][0]);
      tip(q("#rg0"),"Linked to the check-in",`The values are the reasons on your queue form, so the campaign targets visitors who check in for ${r[3][0]}.`,1); await wait(3200,id); hideTip(); } },
- { t:"Add first-party and loyalty data", s:`Add more Visitor / Customer Data rules, ${S.ind === "pharmacy" ? "such as the Loyalty Gold segment from your own data or a front-of-house purchase category from your POS" : "such as the device type captured at check-in, age, or the Loyalty Gold segment from your own data"}, so the campaign plays only for the right customer.`,
+ { t:"Add first-party and loyalty data", s:`Add more Visitor / Customer Data rules, ${S.ind === "pharmacy" ? "such as the Loyalty Gold segment from your own data or a front-of-house purchase category from your POS" : S.ind === "banking" ? "such as the Loyalty Gold segment or a product holding from your own data" : S.ind !== "telco" ? "such as the Loyalty Gold segment from your own data or a purchase category from your POS" : "such as the device type captured at check-in, age, or the Loyalty Gold segment from your own data"}, so the campaign plays only for the right customer.`,
    enter(){ paintRules(targetScreen([P3().r1])); },
    async play(id){ const p=P3();
      for (const [g, r, mode] of [[1, p.r2, p.r2mode], [2, p.r3, "text"]]) {
@@ -2584,12 +2850,12 @@ const FLOWDEF_STD = [
 const FLOWDEF = IS_RM ? RM.FLOWDEF : FLOWDEF_STD;
 const FD = () => FLOWDEF[S.flow], ST = () => FD().steps;
 const dots = document.getElementById("dots"), flows = document.getElementById("flows");
-flows.innerHTML = FLOWS.map((f,i)=>`<button type="button" class="chip" data-k="${i}" ${f[1]?"":'aria-disabled="true"'}><span class="n">${i+1}</span>${f[0]}${f[2]?`<small>${f[2]}</small>`:""}${f[1]?"":"<small>coming next</small>"}</button>`).join("");
+flows.innerHTML = FLOWS.map((f,i)=>`<button type="button" class="chip" data-k="${i}" ${f[1]?"":'aria-disabled="true"'}><span class="n">${i+1}</span>${f[0]}${f[2]?`<small>${V(f[2])}</small>`:""}${f[1]?"":"<small>coming next</small>"}</button>`).join("");
 flows.addEventListener("click", e => { const b = e.target.closest(".chip"); if (b && FLOWS[+b.dataset.k][1] && +b.dataset.k !== S.flow) setFlow(+b.dataset.k); });
 dots.addEventListener("click", e => { const b = e.target.closest(".dot"); if (b) go(+b.dataset.i); });
 function marks() {
   [...dots.children].forEach((d,i)=>{ d.setAttribute("aria-current", i===S.step ? "true" : "false"); d.classList.toggle("done", i < S.step); });
-  const st = ST()[S.step]; if (st) { document.getElementById("capT").textContent = `${S.step+1}. ${st.t}`; document.getElementById("capS").textContent = (VO && VO.text(S.flow, S.step)) || st.s; }
+  const st = ST()[S.step]; if (st) { document.getElementById("capT").textContent = `${S.step+1}. ${V(st.t)}`; document.getElementById("capS").textContent = (VO && VO.text(S.flow, S.step)) || V(st.s); }
   else { document.getElementById("capT").textContent = "Ready when you are"; document.getElementById("capS").textContent = "Press Start the tour, or pick a step."; }
   const pz = S.paused || S.step < 0, p = document.getElementById("play"); p.innerHTML = `<span class="ms">${pz?"play_arrow":"pause"}</span>`; p.setAttribute("aria-label", pz ? "Play" : "Pause");
 }
@@ -2602,8 +2868,8 @@ async function go(i) {
 }
 function showEnd() {
   const [eb, h, p, stats, next] = FD().end(), nf = FLOWS[next];
-  card.innerHTML = `<div class="in2"><div class="eyebrow">${eb}</div><h2>${h}</h2><p>${esc(p)}</p>
-    <div class="stats">${stats.map(x=>`<div><b>${x[0]}</b>${x[1]}</div>`).join("")}</div>
+  card.innerHTML = `<div class="in2"><div class="eyebrow">${eb}</div><h2>${V(h)}</h2><p>${esc(V(p))}</p>
+    <div class="stats">${stats.map(x=>`<div><b>${x[0]}</b>${V(x[1])}</div>`).join("")}</div>
     <div class="acts end">${FD().cta ? `<a class="go" id="cta" href="${FD().cta.href}" target="_top">${FD().cta.label}</a>` : FOCUS ? "" : `<button type="button" class="go" id="nextflow">Next: ${nf[0]}</button>`}<span class="sec"><button type="button" class="quiet" id="again"><span class="ms">replay</span>Replay</button><button type="button" class="quiet fsonly" id="fsexit"><span class="ms">fullscreen_exit</span>Exit full screen</button></span></div></div>`;
   card.hidden = false; marks(); tourEvent("complete");
   card.querySelector("#again").onclick = () => { tourEvent("replay"); go(0); };
@@ -2618,16 +2884,16 @@ function showEnd() {
 function startFlow() { S.paused = false; card.hidden = true; if (VO) VO.hint(() => go(0)); else go(0); }
 function startCard() {
   const [h, p] = FD().start();
-  card.innerHTML = `<div class="in2"><div class="eyebrow">${S.welcome ? `Welcome, ${esc(S.welcome)} · ` : ""}Flow ${S.flow+1} · ${ST().length} steps · about 2 minutes</div><h2>${h}</h2><p>${esc(p)}</p>
+  card.innerHTML = `<div class="in2"><div class="eyebrow">${S.welcome ? `Welcome, ${esc(S.welcome)} · ` : ""}Flow ${S.flow+1} · ${ST().length} steps · about 2 minutes</div><h2>${V(h)}</h2><p>${esc(V(p))}</p>
     <div class="acts split"><button type="button" class="go" id="start"><span class="ms">play_arrow</span>Start the tour</button><button type="button" class="fsbig" id="fsstart"><span class="ms">fullscreen</span>Watch full screen</button></div></div>`;
   card.hidden = false; card.querySelector("#start").onclick = () => startFlow();
   card.querySelector("#fsstart").onclick = () => { fsEnter(); startFlow(); };
 }
 function setFlow(k) {
   if (VO) VO.stop(); S.flow = k; S.p3 = false; if (VO) VO.warm(); RUN++; S.step = -1; resetScroll = true; hideTip(); S.bright = k >= 1;
-  document.getElementById("h1").textContent = FD().h1; document.getElementById("sub").textContent = FD().sub;
+  document.getElementById("h1").textContent = V(FD().h1); document.getElementById("sub").textContent = V(FD().sub);
   [...flows.children].forEach((c,i) => c.setAttribute("aria-current", i === k ? "true" : "false"));
-  dots.innerHTML = ST().map((s,i)=>`<button type="button" class="dot" role="tab" aria-label="Step ${i+1}: ${esc(s.t)}" data-i="${i}"></button>`).join("");
+  dots.innerHTML = ST().map((s,i)=>`<button type="button" class="dot" role="tab" aria-label="Step ${i+1}: ${esc(V(s.t))}" data-i="${i}"></button>`).join("");
   FD().intro(); startCard(); marks();
 }
 document.getElementById("prev").onclick = () => go(S.step - 1);
@@ -2719,17 +2985,17 @@ function gateHTML() {
   const head = `<div class="g-eb"><span class="ms">play_circle</span>Interactive product tour</div>`;
   if (GMODE === "pick") return `<div class="g-cap" id="gcap"><span class="ms">visibility</span><span id="gcapt"></span></div><div class="g-panel">${head}
       <h3>${IS_GOLF ? "See Fairlinks Golf Network sell screens across 100 golf clubs to one brand" : IS_RM ? "Watch a convenience retailer sell its screens to a brand" : `Watch a ${INDLABEL} campaign go from a spoken brief to the right customer`}</h3><p>${IS_GOLF ? "Three short guided demos on real Personalisation Hub screens. Pick one to start." : `Three short guided demos on real Personalisation Hub screens, run in your brand. Pick one to start.`}</p>
-      <div class="g-flows">${GFLOWS.map((f, i) => `<button type="button" class="g-flow" data-f="${i}"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${f[2]}</small></span><span class="g-go">Watch<span class="ms">chevron_right</span></span><i></i></button>`).join("")}</div></div>`;
+      <div class="g-flows">${GFLOWS.map((f, i) => `<button type="button" class="g-flow" data-f="${i}"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${V(f[2])}</small></span><span class="g-go">Watch<span class="ms">chevron_right</span></span><i></i></button>`).join("")}</div></div>`;
   const f = GFLOWS[TSEL];
   return `<div class="g-cap" id="gcap"><span class="ms">visibility</span><span id="gcapt"></span></div><div class="g-panel">${head}
       <button type="button" class="g-back" id="gback"><span class="ms">chevron_left</span>Choose another demo</button>
-      <div class="g-sel"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${f[2]}</small></span></div>
+      <div class="g-sel"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${V(f[2])}</small></span></div>
       <form class="g-form" id="gform" novalidate><label>Full name<input type="text" name="name" autocomplete="name" required></label><label>Company<input type="text" name="company" autocomplete="organization" required></label>
         <label>Work email<input type="email" name="email" autocomplete="email" required></label><span class="g-err" id="gerr"></span>
         <label class="g-cons"><input type="checkbox" name="consent"><span>I agree to Personalisation Hub contacting me about this tour. <a href="/privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a></span></label>
         <button type="submit" class="g-sub" id="gsub">Start the tour</button></form></div>`;
 }
-function setLive(i) { gate.querySelectorAll(".g-flow").forEach((b, k) => { b.classList.remove("gl-on"); if (k === i) { void b.offsetWidth; b.classList.add("gl-on"); } }); const c = document.getElementById("gcapt"); if (c) c.textContent = TEASE[i].cap; }
+function setLive(i) { gate.querySelectorAll(".g-flow").forEach((b, k) => { b.classList.remove("gl-on"); if (k === i) { void b.offsetWidth; b.classList.add("gl-on"); } }); const c = document.getElementById("gcapt"); if (c) c.textContent = V(TEASE[i].cap); }
 async function teaseLoop() {
   const id = ++RUN; if (VO) VO.stop(); S.paused = false; S.step = -1; hideTip(); card.hidden = true; stage.classList.add("teasing"); let i = TSEL;
   try { for (;;) { setLive(i); await TEASE[i].run(id); if (GMODE === "pick") i = (i + 1) % TEASE.length; } } catch (e) { if (!(e instanceof Cancel)) console.error(e); }

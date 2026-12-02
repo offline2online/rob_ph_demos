@@ -39,12 +39,22 @@ const TOUR_DEMOS_RMN = array(
 	array( 'Advertiser creates by talking', 'A whole campaign from a spoken brief, run across the network.' ),
 	array( 'Member journey & outcome', 'One member at one club on the network, then the network\'s results.' ),
 );
+if ( file_exists( __DIR__ . '/releases.php' ) ) { // the per-industry release switch; without it nothing is held back.
+	require_once __DIR__ . '/releases.php';
+}
+
 /** Industries the tour serves: key = the `industry` the tour sends; path = where the page is served; page = the industry page the lead came from; demos = the three demos. */
 const TOUR_INDUSTRIES = array(
 	'telco'    => array( 'name' => 'Telco', 'path' => '/industries/telco/tour', 'page' => '/industries/telco/', 'label' => 'Interactive product tour – Telco', 'demos' => TOUR_DEMOS_STD ),
 	'pharmacy' => array( 'name' => 'Pharmacy', 'path' => '/industries/pharmacy/tour', 'page' => '/industries/pharmacy/', 'label' => 'Interactive product tour – Pharmacy', 'demos' => TOUR_DEMOS_STD ),
 	'retail-media' => array( 'name' => 'Retail Media', 'path' => '/industries/retail-media/tour', 'page' => '/industries/retail-media/', 'label' => 'Interactive product tour – Retail Media', 'demos' => TOUR_DEMOS_RM ),
 	'convenience' => array( 'name' => 'Fuel & Convenience', 'path' => '/industries/convenience/tour', 'page' => '/industries/convenience/', 'label' => 'Interactive product tour – Fuel & Convenience', 'demos' => TOUR_DEMOS_STD ),
+	/* Dec 2026: the same three demos for five more industries. Each is hidden on its page, and left out of the agent surfaces and the floating CTA, until the industry is published (releases.php, release_live()). */
+	'hospitality' => array( 'name' => 'Pubs & Hospitality', 'path' => '/industries/hospitality/tour', 'page' => '/industries/hospitality/', 'label' => 'Interactive product tour – Pubs & Hospitality', 'demos' => TOUR_DEMOS_STD ),
+	'grocery' => array( 'name' => 'Grocery & Supermarkets', 'path' => '/industries/grocery/tour', 'page' => '/industries/grocery/', 'label' => 'Interactive product tour – Grocery & Supermarkets', 'demos' => TOUR_DEMOS_STD ),
+	'fashion' => array( 'name' => 'Fashion & Department Stores', 'path' => '/industries/fashion/tour', 'page' => '/industries/fashion/', 'label' => 'Interactive product tour – Fashion & Department Stores', 'demos' => TOUR_DEMOS_STD ),
+	'qsr' => array( 'name' => 'Quick Service Restaurants', 'path' => '/industries/qsr/tour', 'page' => '/industries/qsr/', 'label' => 'Interactive product tour – Quick Service Restaurants', 'demos' => TOUR_DEMOS_STD ),
+	'banking' => array( 'name' => 'Banking', 'path' => '/industries/banking/tour', 'page' => '/industries/banking/', 'label' => 'Interactive product tour – Banking', 'demos' => TOUR_DEMOS_STD ),
 	/* The Run Your Own RMN page's own tour (operator.php OPERATOR_TOUR_PATH). 'operator' => true: listed for agents only once that page is live (ai_tours()). */
 	'rmn' => array( 'name' => 'Run Your Own RMN', 'path' => '/run-your-own-rmn/tour', 'page' => '/run-your-own-rmn/', 'label' => 'Interactive product tour – Run Your Own RMN', 'demos' => TOUR_DEMOS_RMN, 'operator' => true ),
 );
@@ -57,7 +67,7 @@ const TOUR_INDUSTRIES = array(
  */
 const TOUR_PAGE_OPTION  = 'ph_tour_page_html';
 const TOUR_PAGE_BACKOFF = 'ph_tour_page_backoff';
-const TOUR_PAGE_SHA256  = 'cb084b81c954a3728ef45d8638ddb793a8fae83d7253dc450e6fefd1c568fea0';
+const TOUR_PAGE_SHA256  = 'd6fb48621d0a4de3dddeb7d23b9283b971482203183b62afce33f0e50b9858b1';
 const TOUR_PAGE_URL     = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
 
 /**

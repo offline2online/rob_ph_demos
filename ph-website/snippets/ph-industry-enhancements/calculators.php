@@ -26,6 +26,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_TELCO_MODEL_TEST' ) ) {
 require_once __DIR__ . '/telco-model.php';
 require_once __DIR__ . '/pharmacy-model.php';
 require_once __DIR__ . '/pubs-model.php';
+require_once __DIR__ . '/simple-model.php';
+require_once __DIR__ . '/releases.php';
 
 const PH_CALC_SITE = 'https://personalisationhub.com';
 
@@ -90,10 +92,48 @@ function calculators() {
 			),
 		),
 	);
+	/* Dec 2026: the six industries with a simple model (simple-model.php). An industry joins the list only once it is published (releases.php). */
+	foreach ( simple_specs() as $key => $sp ) {
+		if ( release_live( $key, 'model' ) ) {
+			$list[ $key ] = simple_calculator( $key, $sp );
+		}
+	}
 	if ( function_exists( 'apply_filters' ) ) {
 		$list = apply_filters( 'ph_calculators', $list );
 	}
 	return is_array( $list ) ? $list : array();
+}
+
+/** The calculators() entry for an industry with a simple model. */
+function simple_calculator( $key, array $sp ) {
+	$rm     = 'rm' === $sp['type'];
+	$labels = array();
+	foreach ( $sp['fields'] as $f ) {
+		$labels[] = lcfirst( $f['label'] );
+	}
+	return array(
+		'name'     => $sp['name'],
+		'path'     => '/industries/' . $key . '/',
+		'title'    => $sp['name'] . ' business model calculator',
+		'summary'  => 'Enter a few figures about your estate (' . implode( ', ', $labels ) . ') and get an estimated incremental revenue a year from ' . ( $rm ? 'retail media on your own screens and personalised offers' : 'personalised offers' ) . ', with a simple 3-year business model workbook (.xlsx) pre-filled with those figures.',
+		'label'    => 'Estimated incremental revenue a year (USD)',
+		'outcome'  => 'Estimated incremental revenue a year (USD): ' . ( $rm ? 'retail media revenue from screen time sold, plus ' : '' ) . 'extra ' . $sp['buy'] . ' from a higher conversion rate with personalised offers, multiplied by their value. The workbook repeats the annual figure over three years.',
+		'audience' => $sp['audience'],
+		'fields'   => function () use ( $sp ) {
+			return $sp['fields'];
+		},
+		'clean'    => function ( $in ) use ( $key ) {
+			return simple_clean( $key, $in );
+		},
+		'calc'     => function ( $v ) use ( $key ) {
+			return simple_calc( $key, $v );
+		},
+		'download' => array(
+			'format'  => 'xlsx',
+			'gated'   => true,
+			'summary' => 'The .xlsx business model (annual model, 3-year summary and sensitivity, live formulas, pre-filled with the figures above) downloads from the calculator page once the person enters their full name, company and work email and agrees to be contacted. Those details and that agreement must come from the person themselves.',
+		),
+	);
 }
 
 /** Field list of an entry: [id, label, def, min, max, step]. */

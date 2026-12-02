@@ -30,7 +30,7 @@ ok(/36-month business model workbook \(\.xlsx\)/.test(tw) && /full name, company
 ok(!/default 10%/.test(tw), "twin no longer says 10%");
 ok(!/personaliz|\bpersonalize/i.test(tw + JSON.stringify(p)), "personalisation is spelled with an s");
 ok(/pubs-model/.test(js) && /Pubs & Hospitality business model download/.test(js), "enhance.js posts pubs downloads to the pubs endpoint");
-ok(CALC.pharmacy.gate === true && CALC.telco.gate === true && CALC.pharmacy.model === "pharm" && CALC.telco.model === "tel3" && CALC.convenience.model === "conv" && !CALC.convenience.gate, "telco, pharmacy and fuel & convenience unchanged");
+ok(CALC.pharmacy.gate === true && CALC.telco.gate === true && CALC.pharmacy.model === "pharm" && CALC.telco.model === "tel3" && CALC.convenience.model === "conv" && CALC.convenience.simple === true, "telco, pharmacy and fuel & convenience models unchanged (fuel & convenience gained the simple download in Dec 2026)");
 // PHP and JS parity on fixtures (pubs_calc in pubs-model.php, pubsCalc here)
 const fx = [base, { venues: 1, guests: 1, revenue: 1, reach: 0, uplift: 0 }, { venues: 5000, guests: 5000, revenue: 500, reach: 100, uplift: 50 }, { venues: 37, guests: 410, revenue: 31.5, reach: 45, uplift: 7.5 }];
 const php = JSON.parse(execFileSync("php", ["-r", `define("PH_TELCO_MODEL_TEST",1);require ${JSON.stringify(dir.pathname + "pubs-model.php")};echo json_encode(array_map(function($v){$c=AngieSnippets\\PhIndustryEnhancements_10063\\pubs_calc(AngieSnippets\\PhIndustryEnhancements_10063\\pubs_clean($v));return [$c["annual"],$c["total"],$c["runRate"]];}, json_decode(${JSON.stringify(JSON.stringify(fx))},true)));`]).toString());
