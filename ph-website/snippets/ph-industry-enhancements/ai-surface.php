@@ -25,9 +25,12 @@ const PH_AI_AGENTS = array( 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBo
 function ai_tours() {
 	$all = defined( __NAMESPACE__ . '\TOUR_INDUSTRIES' ) ? constant( __NAMESPACE__ . '\TOUR_INDUSTRIES' ) : array();
 	$live = function_exists( __NAMESPACE__ . '\operator_is_live' ) && operator_is_live();
-	return array_filter( $all, function ( $t ) use ( $live ) {
+	return array_filter( $all, function ( $t, $key ) use ( $live ) {
+		if ( function_exists( __NAMESPACE__ . '\release_live' ) && ! release_live( $key, 'tour' ) ) {
+			return false; // a walkthrough still under review (releases.php) is not listed for agents.
+		}
 		return empty( $t['operator'] ) || $live;
-	} );
+	}, ARRAY_FILTER_USE_BOTH );
 }
 
 /* ------------------------------------------------------------------ robots.txt */

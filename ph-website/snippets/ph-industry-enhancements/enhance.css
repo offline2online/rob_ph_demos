@@ -98,3 +98,4 @@
 @media (max-width:767px){.ph-ind-tour-in{padding:40px 16px 16px}.ph-ind-tour-h{font-size:26px}.ph-ind-tour-p{font-size:16px}}
 @media (max-width:699px){.ph-ind-tour-frame{min-height:900px}}
 @media (prefers-color-scheme:dark){.ph-ind-tour{--ph-ind-tour-ink:#F5F7FB;--ph-ind-tour-muted:#A3ACC0;--ph-ind-tour-eyebrow:#5CC8E6;--ph-ind-tour-bg:#0F1424}}
+.ph-ind-review{margin:0 0 14px;padding:8px 12px;border-radius:8px;border:1px dashed #B26A00;background:#FFF6E5;color:#5C3A00;font-size:14px;line-height:1.4;font-weight:600}

@@ -81,7 +81,7 @@ ok( 200 === $j['status'] && $older === $html && 0 === $aux['http'] && 1 === coun
 list( $html, $j, $aux ) = $serve( 'backoff' );
 ok( 503 === $j['status'] && 0 === $aux['http'] && null === $aux['stored'], 'back-off with nothing cached: 503, no HTTP call' );
 
-foreach ( array( array( '/industries/telco/', 'GET' ), array( '/industries/telco/tour/x', 'GET' ), array( '/industries/telco/tour/', 'POST' ), array( '/industries/pharmacy/', 'GET' ), array( '/industries/pharmacy/tour/x', 'GET' ), array( '/industries/pharmacy/tour/', 'POST' ), array( '/industries/convenience/', 'GET' ), array( '/industries/convenience/tour/x', 'GET' ), array( '/industries/convenience/tour/', 'POST' ), array( '/industries/grocery/tour/', 'GET' ) ) as $c ) {
+foreach ( array( array( '/industries/telco/', 'GET' ), array( '/industries/telco/tour/x', 'GET' ), array( '/industries/telco/tour/', 'POST' ), array( '/industries/pharmacy/', 'GET' ), array( '/industries/pharmacy/tour/x', 'GET' ), array( '/industries/pharmacy/tour/', 'POST' ), array( '/industries/convenience/', 'GET' ), array( '/industries/convenience/tour/x', 'GET' ), array( '/industries/convenience/tour/', 'POST' ), array( '/industries/automotive/tour/', 'GET' ) ) as $c ) {
 	$out = shell_exec( 'php ' . escapeshellarg( __DIR__ . '/tour-serve.php' ) . ' ' . escapeshellarg( $c[0] ) . ' ' . $c[1] );
 	ok( false !== strpos( (string) $out, '"fellThrough":true' ), $c[1] . ' ' . $c[0] . ' is left to WordPress' );
 }
@@ -203,7 +203,7 @@ ok( 'pharmacy' === $pp['industry'] && 'Interactive product tour – Pharmacy' ==
 $pb = \AngieSnippets\PhIndustryEnhancements_10063\lead_ingest_body( $pp );
 ok( 'Interactive product tour – Pharmacy' === $pb['sourceLabel'] && '/industries/pharmacy/' === $pb['page'] && 'pharmacy' === $pb['pageIndustry'], 'pharmacy lead: ingest body sourceLabel, page and industry' );
 $GLOBALS['posts'] = array(); $GLOBALS['fired'] = array();
-foreach ( array( 'grocery', 'TELCO', '', null, array( 'pharmacy' ), 'telco ' ) as $bad ) {
+foreach ( array( 'automotive', 'TELCO', '', null, array( 'pharmacy' ), 'telco ' ) as $bad ) {
 	$r = $call( array_merge( $good, array( 'industry' => $bad ) ) );
 	ok( 400 === $r->status && 'industry' === ( $r->data['field'] ?? '' ), 'unknown industry refused with 400: ' . json_encode( $bad ) );
 }
