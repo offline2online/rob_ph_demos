@@ -20,6 +20,8 @@ and it takes effect on the very next fire, with no manual step anywhere.
 Routine's own stored prompt** (which should only ever need to change if
 the bootstrap mechanism itself changes, e.g. this file's URL moves).
 
+All work for a console project goes through the PH Agent Console (root CLAUDE.md, section of that name). A request made in chat is raised and run on the board, never built around it.
+
 ---
 
 This routine fires when someone clicks "Notify Claude" on a project in the
