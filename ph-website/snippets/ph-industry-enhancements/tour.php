@@ -67,7 +67,7 @@ const TOUR_INDUSTRIES = array(
  */
 const TOUR_PAGE_OPTION  = 'ph_tour_page_html';
 const TOUR_PAGE_BACKOFF = 'ph_tour_page_backoff';
-const TOUR_PAGE_SHA256  = '03669baf27d2cf77558c57dd6024a7df53ecf5a9a3e1c6342f4dc562c55f393c';
+const TOUR_PAGE_SHA256  = 'd6fb48621d0a4de3dddeb7d23b9283b971482203183b62afce33f0e50b9858b1';
 const TOUR_PAGE_URL     = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
 
 /**

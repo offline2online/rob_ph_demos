@@ -51,7 +51,7 @@ try {
     }
     // Every step of all three flows.
     const { t, errs } = await open(`http://x.test/industries/${ind}/tour/?embed=1`, hook(fast));
-    const seen = new Set(); let shot = 0;
+    const seen = new Set(), said = new Set(); let shot = 0;
     for (let f = 0; f < 3; f++) {
       await t.click(`.chip[data-k="${f}"]`);
       await t.click("#play");
@@ -59,6 +59,7 @@ try {
       for (;;) {
         const s = await t.evaluate(() => [document.getElementById("stage").innerText, document.getElementById("capT").textContent, document.getElementById("capS").textContent, document.getElementById("card").innerText, [...document.querySelectorAll("#stage svg text")].map((x) => x.textContent).join(" ")].join("\n"));
         seen.add(s);
+        said.add(await t.evaluate(() => [document.getElementById("capT").textContent, document.getElementById("capS").textContent, document.getElementById("h1").textContent, document.getElementById("sub").textContent, (document.querySelector(".tip.on, #tip.on") || document.getElementById("tip") || {}).innerText || "", document.getElementById("card").hidden ? "" : document.getElementById("card").innerText, [...document.querySelectorAll(".tp-note")].map((x) => x.innerText).join(" ")].join("\n")));
         const done = await t.evaluate(() => !document.getElementById("card").hidden && /complete/i.test(document.getElementById("card").innerText));
         if (SHOTS) { const cap = await t.evaluate(() => document.getElementById("capT").textContent + (document.getElementById("card").hidden ? "" : "|end"));
           if (cap !== lastCap) { lastCap = cap; await t.waitForTimeout(250); fs.mkdirSync(SHOTS, { recursive: true }); await t.screenshot({ path: path.join(SHOTS, `${ind}-f${f + 1}-${String(++shot).padStart(2, "0")}.png`) }); } }
@@ -74,6 +75,12 @@ try {
     const bad = text.match(BANNED) || text.match(OTHERS(ind));
     assert.strictEqual(bad, null, `${ind}: no other industry's or ruled-out words: ${bad && bad[0]}`);
     assert.ok(!/undefined|\bNaN\b|\[object /.test(text), `${ind}: nothing unrendered on screen`);
+    // Industry wording in the narration: a pub is a venue with guests, a restaurant a restaurant, a bank has branches. Product labels stay.
+    const talk = [...said].join("\n").replace(/Stores \/ Branches|Store \/ Location Data|Visitor \/ Customer Data|Fixed Store Segments|Variable Store Segments|Store Details|Store Hours|When Store OPEN|Store Name|Store Code|Add New Stores|store segments?/g, "");
+    const word = { hospitality: ["venue", /\bstores?\b|\bcustomers?\b/i], qsr: ["restaurant", /\bstores?\b/i], banking: ["branch", /\bstores?\b/i] }[ind];
+    assert.ok(talk.length > 2000, `${ind}: narration captured (${talk.length} characters)`);
+    if (word) { assert.ok(talk.includes(word[0]), `${ind}: the narration says "${word[0]}"`); const m = talk.match(word[1]); assert.strictEqual(m, null, `${ind}: the narration never says "${m && m[0]}": ${m ? talk.slice(Math.max(0, m.index - 80), m.index + 60) : ""}`); }
+    else assert.ok(/\bstores?\b/.test(talk), `${ind}: a store stays a store`);
     // The lead the gate posts carries this industry.
     assert.strictEqual(await t.evaluate(() => window.__t.S.ind), ind);
     await t.close();

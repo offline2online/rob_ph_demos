@@ -1015,7 +1015,7 @@ const IND = {
       ["TRIGGERED", "Order Ahead | Scan to skip the queue", "Restaurant visitors", ["tv"]],
       ["SCHEDULED", "Shakes | New summer flavours", "Afternoon visitors", ["tv","language"]],
     ],
-    brief: "Lunch combo campaign: a burger, fries and a drink for $9, in every restaurant through December. Show it on the menu boards, in-store screens, the website and store sites, aimed at lunchtime workers and students.",
+    brief: "Lunch combo campaign: a burger, fries and a drink for $9, in every restaurant through December. Show it on the menu boards, in-restaurant screens, the website and restaurant sites, aimed at lunchtime workers and students.",
     name: "Lunch Combo | Burger, fries and drink $9",
     details: "Value campaign offering a burger, fries and a drink for $9. Creative leads with the price, catches lunchtime workers and students at the menu boards and points them to the counter.",
     products: ["Classic burger", "Fries", "Soft drink"], audience: ["Lunchtime workers", "Students"], objective: "Drive Sales",
@@ -1080,6 +1080,24 @@ try { document.title = "Interactive product tour · " + (IS_GOLF ? "Run Your Own
 const INDLABEL = IS_RM ? "retail media" : STD_NAMES[S.ind][1];
 /* Text colour on the accent: dark on telco's lime and on any industry that says so (onAccent), white otherwise. */
 const ONA = () => (IND[S.ind] && IND[S.ind].onAccent) || (S.ind === "telco" ? "#0d1114" : "#fff");
+/* Industry wording for the narration (tips, captions, cards, teaser): a pub is a venue with guests, a restaurant is a restaurant, a bank has branches.
+   Product labels the screens really show (Stores / Branches, Store Details, Fixed Store Segments, When Store OPEN, ...) and the company's own name are kept as they are.
+   Industries without an entry (telco, pharmacy, fuel & convenience, grocery, fashion) read exactly as before. */
+const VOCAB = {
+  hospitality: { store: "venue", stores: "venues", inStore: "in the venue", customer: "guest", customers: "guests" },
+  qsr: { store: "restaurant", stores: "restaurants", inStore: "in the restaurant" },
+  banking: { store: "branch", stores: "branches", inStore: "in branch" }
+};
+const VKEEP = /Stores \/ Branches|Store \/ Location Data|Visitor \/ Customer Data|Fixed Store Segments|Variable Store Segments|Store Segment \(Consolidated\)|Store Details|Store Hours|When Store OPEN|Store Name|Store Code|Add New Stores|store segments?/g;
+function V(t) {
+  const v = VOCAB[S.ind]; if (!v || t == null) return t;
+  const keep = [], hold = x => { keep.push(x); return "\u0001" + (keep.length - 1) + "\u0001"; }, cap = (m, w) => /^[A-Z]/.test(m) ? w[0].toUpperCase() + w.slice(1) : w;
+  let s = String(t); const b = B();
+  for (const name of [b, esc(b)]) if (name) s = s.split(name).join(hold(name));
+  s = s.replace(VKEEP, hold).replace(/\bin store\b/g, v.inStore).replace(/\bstores\b/gi, m => cap(m, v.stores)).replace(/\bstore\b/gi, m => cap(m, v.store));
+  if (v.customer) s = s.replace(/\bcustomers\b/gi, m => cap(m, v.customers)).replace(/\bcustomer\b/gi, m => cap(m, v.customer));
+  return s.replace(/\u0001(\d+)\u0001/g, (m, i) => keep[+i]);
+}
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const RMI = () => IND["retail-media"];
 const D = () => IS_RM ? (S.flow === 0 ? RMI() : (S.flow === 2 || S.p3) ? { ...RMI(), ...RMI().adv, ...RMI().p3 } : { ...RMI(), ...RMI().adv }) : S.flow === 2 ? { ...IND[S.ind], ...IND[S.ind].p3 } : IND[S.ind];
@@ -1381,7 +1399,7 @@ async function scrollTo(target, id) {
 }
 function tip(el, title, text, n) { if (S.voCue) S.voCue(title);
   const r = rel(el); ring.style.left = (r.x-6)+"px"; ring.style.top = (r.y-6)+"px"; ring.style.width = (r.w+12)+"px"; ring.style.height = (r.h+12)+"px"; ring.classList.add("on");
-  tipEl.innerHTML = `<small>Step ${S.step+1} of ${ST().length}</small><b>${esc(title)}</b>${esc(text)}`;
+  tipEl.innerHTML = `<small>Step ${S.step+1} of ${ST().length}</small><b>${esc(V(title))}</b>${esc(V(text))}`;
   const tw = 300, th = tipEl.offsetHeight || 110; let x = Math.min(Math.max(16, r.x + r.w/2 - 40), 1280 - tw - 16), below = r.y + r.h + th + 24 < 750;
   let y = below ? r.y + r.h + 16 : r.y - th - 16; if (!below && y < 70) { y = Math.min(r.y + 20, 640); }
   tipEl.className = below ? "below on" : "above on"; tipEl.style.left = x+"px"; tipEl.style.top = y+"px";
@@ -2034,17 +2052,17 @@ function sceneHTML(st, panel) {
     ? `<div class="tp-eyebrow">Arrives with the check-in</div><h3>What the screens now know about ${p.person}</h3>
        <div class="tp-tbl" id="ptbl"><div class="tp-h"><span>Targeting attribute</span><span>Value</span><span>From</span><span>Campaign rule</span></div>${(() => { const row = (a,i) => `<div class="tp-r ${a[3]?"hit":""}" style="animation-delay:${i*260}ms"><span><b>${esc(a[0])}</b></span><span>${esc(a[1])}</span><span class="mut">${esc(a[2])}</span><span>${a[3]?`<span class="tp-ok"><span class="ms">check_circle</span>Matches</span>`:`<span class="mut">—</span>`}</span></div>`;
          const k = p.attrs.filter(a => a[2] === (p.ci || "Queue check-in")).length; return `<div id="pchk">${p.attrs.slice(0,k).map(row).join("")}</div>` + p.attrs.slice(k).map((a,i) => row(a,i+k)).join(""); })()}</div>
-       <p class="tp-note">Personalisation Hub doesn't hold the customer record. It runs inside your own virtual private cloud, such as your AWS VPC, and activates the data and attributes you already hold at the moment of check-in. Customer data never leaves your environment.</p>`
+       <p class="tp-note">${V("Personalisation Hub doesn't hold the customer record. It runs inside your own virtual private cloud, such as your AWS VPC, and activates the data and attributes you already hold at the moment of check-in. Customer data never leaves your environment.")}</p>`
     : panel === "promo"
     ? `<div class="tp-eyebrow">Personalised in the moment</div><h3>The targeted campaign reaches ${p.person}</h3>
        ${p.shelf ? `<div class="tp-shelf" id="pdisp">${shelfSVG(false)}</div>` : ""}<div class="tp-tv" id="${p.shelf ? "ptv" : "pdisp"}" ${p.shelf ? "hidden" : ""}><div class="tv-in">${(([t1,t2]) => `<div class="tv-idle" style="background:linear-gradient(135deg,${mix(C(),"#000000",.15)},${mix(C(),"#000000",.5)})">${esc(t1)}<small style="color:${D().accent}">${esc(t2)}</small></div>`)(D().rows[0][1].split(" | "))}</div></div>
        <div class="tp-cap"><span class="ms">${p.shelf ? "shelves" : "tv"}</span>${esc(p.display)} · ${p.shelf ? `${esc(p.shelf)} · where she's browsing` : `${esc(p.store)} · the screen she scanned`}</div>`
     : panel === "served"
     ? `<div class="tp-eyebrow">When it's their turn</div><h3>${esc(p.staff)} is helping ${p.person}</h3>
-       <p class="tp-note" style="margin-top:0">The store site shows ${p.person}'s ticket number and who is serving her. Staff find her by the colour of her top, which she added when she joined the queue.</p>`
+       <p class="tp-note" style="margin-top:0">${V("The store site shows")} ${p.person}'s ticket number and who is serving her. Staff find her by the colour of her top, which she added when she joined the queue.</p>`
     : `<div class="tp-eyebrow">Check-in</div><h3>${p.person} arrives at ${esc(p.store)}</h3>
        <div class="tp-methods" id="pmeth">${p.methods.map(m => `<div class="tp-m ${m[2]?"on":""}"><span class="ms">${m[0]}</span>${esc(m[1])}</div>`).join("")}</div>
-       <p class="tp-note">Every check-in identifies the ${p.atCi ? "member" : "customer"} ${p.atCi || (p.conv ? "at the pump" : "in store")}, so screens can respond to them.</p>`;
+       <p class="tp-note">Every check-in identifies the ${p.atCi ? "member" : V("customer")} ${p.atCi || (p.conv ? "at the pump" : V("in store"))}, so screens can respond to them.</p>`;
   return `<div class="scene3"><div class="sc-left">${phoneHTML(st)}</div><div class="sc-right" id="sright">${right}</div></div>`;
 }
 function playbackScreen(withNew) {
@@ -2831,12 +2849,12 @@ const FLOWDEF_STD = [
 const FLOWDEF = IS_RM ? RM.FLOWDEF : FLOWDEF_STD;
 const FD = () => FLOWDEF[S.flow], ST = () => FD().steps;
 const dots = document.getElementById("dots"), flows = document.getElementById("flows");
-flows.innerHTML = FLOWS.map((f,i)=>`<button type="button" class="chip" data-k="${i}" ${f[1]?"":'aria-disabled="true"'}><span class="n">${i+1}</span>${f[0]}${f[2]?`<small>${f[2]}</small>`:""}${f[1]?"":"<small>coming next</small>"}</button>`).join("");
+flows.innerHTML = FLOWS.map((f,i)=>`<button type="button" class="chip" data-k="${i}" ${f[1]?"":'aria-disabled="true"'}><span class="n">${i+1}</span>${f[0]}${f[2]?`<small>${V(f[2])}</small>`:""}${f[1]?"":"<small>coming next</small>"}</button>`).join("");
 flows.addEventListener("click", e => { const b = e.target.closest(".chip"); if (b && FLOWS[+b.dataset.k][1] && +b.dataset.k !== S.flow) setFlow(+b.dataset.k); });
 dots.addEventListener("click", e => { const b = e.target.closest(".dot"); if (b) go(+b.dataset.i); });
 function marks() {
   [...dots.children].forEach((d,i)=>{ d.setAttribute("aria-current", i===S.step ? "true" : "false"); d.classList.toggle("done", i < S.step); });
-  const st = ST()[S.step]; if (st) { document.getElementById("capT").textContent = `${S.step+1}. ${st.t}`; document.getElementById("capS").textContent = (VO && VO.text(S.flow, S.step)) || st.s; }
+  const st = ST()[S.step]; if (st) { document.getElementById("capT").textContent = `${S.step+1}. ${V(st.t)}`; document.getElementById("capS").textContent = (VO && VO.text(S.flow, S.step)) || V(st.s); }
   else { document.getElementById("capT").textContent = "Ready when you are"; document.getElementById("capS").textContent = "Press Start the tour, or pick a step."; }
   const pz = S.paused || S.step < 0, p = document.getElementById("play"); p.innerHTML = `<span class="ms">${pz?"play_arrow":"pause"}</span>`; p.setAttribute("aria-label", pz ? "Play" : "Pause");
 }
@@ -2849,8 +2867,8 @@ async function go(i) {
 }
 function showEnd() {
   const [eb, h, p, stats, next] = FD().end(), nf = FLOWS[next];
-  card.innerHTML = `<div class="in2"><div class="eyebrow">${eb}</div><h2>${h}</h2><p>${esc(p)}</p>
-    <div class="stats">${stats.map(x=>`<div><b>${x[0]}</b>${x[1]}</div>`).join("")}</div>
+  card.innerHTML = `<div class="in2"><div class="eyebrow">${eb}</div><h2>${V(h)}</h2><p>${esc(V(p))}</p>
+    <div class="stats">${stats.map(x=>`<div><b>${x[0]}</b>${V(x[1])}</div>`).join("")}</div>
     <div class="acts end">${FD().cta ? `<a class="go" id="cta" href="${FD().cta.href}" target="_top">${FD().cta.label}</a>` : FOCUS ? "" : `<button type="button" class="go" id="nextflow">Next: ${nf[0]}</button>`}<span class="sec"><button type="button" class="quiet" id="again"><span class="ms">replay</span>Replay</button><button type="button" class="quiet fsonly" id="fsexit"><span class="ms">fullscreen_exit</span>Exit full screen</button></span></div></div>`;
   card.hidden = false; marks(); tourEvent("complete");
   card.querySelector("#again").onclick = () => { tourEvent("replay"); go(0); };
@@ -2865,16 +2883,16 @@ function showEnd() {
 function startFlow() { S.paused = false; card.hidden = true; if (VO) VO.hint(() => go(0)); else go(0); }
 function startCard() {
   const [h, p] = FD().start();
-  card.innerHTML = `<div class="in2"><div class="eyebrow">${S.welcome ? `Welcome, ${esc(S.welcome)} · ` : ""}Flow ${S.flow+1} · ${ST().length} steps · about 2 minutes</div><h2>${h}</h2><p>${esc(p)}</p>
+  card.innerHTML = `<div class="in2"><div class="eyebrow">${S.welcome ? `Welcome, ${esc(S.welcome)} · ` : ""}Flow ${S.flow+1} · ${ST().length} steps · about 2 minutes</div><h2>${V(h)}</h2><p>${esc(V(p))}</p>
     <div class="acts split"><button type="button" class="go" id="start"><span class="ms">play_arrow</span>Start the tour</button><button type="button" class="fsbig" id="fsstart"><span class="ms">fullscreen</span>Watch full screen</button></div></div>`;
   card.hidden = false; card.querySelector("#start").onclick = () => startFlow();
   card.querySelector("#fsstart").onclick = () => { fsEnter(); startFlow(); };
 }
 function setFlow(k) {
   if (VO) VO.stop(); S.flow = k; S.p3 = false; if (VO) VO.warm(); RUN++; S.step = -1; resetScroll = true; hideTip(); S.bright = k >= 1;
-  document.getElementById("h1").textContent = FD().h1; document.getElementById("sub").textContent = FD().sub;
+  document.getElementById("h1").textContent = V(FD().h1); document.getElementById("sub").textContent = V(FD().sub);
   [...flows.children].forEach((c,i) => c.setAttribute("aria-current", i === k ? "true" : "false"));
-  dots.innerHTML = ST().map((s,i)=>`<button type="button" class="dot" role="tab" aria-label="Step ${i+1}: ${esc(s.t)}" data-i="${i}"></button>`).join("");
+  dots.innerHTML = ST().map((s,i)=>`<button type="button" class="dot" role="tab" aria-label="Step ${i+1}: ${esc(V(s.t))}" data-i="${i}"></button>`).join("");
   FD().intro(); startCard(); marks();
 }
 document.getElementById("prev").onclick = () => go(S.step - 1);
@@ -2966,17 +2984,17 @@ function gateHTML() {
   const head = `<div class="g-eb"><span class="ms">play_circle</span>Interactive product tour</div>`;
   if (GMODE === "pick") return `<div class="g-cap" id="gcap"><span class="ms">visibility</span><span id="gcapt"></span></div><div class="g-panel">${head}
       <h3>${IS_GOLF ? "See Fairlinks Golf Network sell screens across 100 golf clubs to one brand" : IS_RM ? "Watch a convenience retailer sell its screens to a brand" : `Watch a ${INDLABEL} campaign go from a spoken brief to the right customer`}</h3><p>${IS_GOLF ? "Three short guided demos on real Personalisation Hub screens. Pick one to start." : `Three short guided demos on real Personalisation Hub screens, run in your brand. Pick one to start.`}</p>
-      <div class="g-flows">${GFLOWS.map((f, i) => `<button type="button" class="g-flow" data-f="${i}"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${f[2]}</small></span><span class="g-go">Watch<span class="ms">chevron_right</span></span><i></i></button>`).join("")}</div></div>`;
+      <div class="g-flows">${GFLOWS.map((f, i) => `<button type="button" class="g-flow" data-f="${i}"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${V(f[2])}</small></span><span class="g-go">Watch<span class="ms">chevron_right</span></span><i></i></button>`).join("")}</div></div>`;
   const f = GFLOWS[TSEL];
   return `<div class="g-cap" id="gcap"><span class="ms">visibility</span><span id="gcapt"></span></div><div class="g-panel">${head}
       <button type="button" class="g-back" id="gback"><span class="ms">chevron_left</span>Choose another demo</button>
-      <div class="g-sel"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${f[2]}</small></span></div>
+      <div class="g-sel"><span class="ms">${f[0]}</span><span><b>${f[1]}</b><small>${V(f[2])}</small></span></div>
       <form class="g-form" id="gform" novalidate><label>Full name<input type="text" name="name" autocomplete="name" required></label><label>Company<input type="text" name="company" autocomplete="organization" required></label>
         <label>Work email<input type="email" name="email" autocomplete="email" required></label><span class="g-err" id="gerr"></span>
         <label class="g-cons"><input type="checkbox" name="consent"><span>I agree to Personalisation Hub contacting me about this tour. <a href="/privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a></span></label>
         <button type="submit" class="g-sub" id="gsub">Start the tour</button></form></div>`;
 }
-function setLive(i) { gate.querySelectorAll(".g-flow").forEach((b, k) => { b.classList.remove("gl-on"); if (k === i) { void b.offsetWidth; b.classList.add("gl-on"); } }); const c = document.getElementById("gcapt"); if (c) c.textContent = TEASE[i].cap; }
+function setLive(i) { gate.querySelectorAll(".g-flow").forEach((b, k) => { b.classList.remove("gl-on"); if (k === i) { void b.offsetWidth; b.classList.add("gl-on"); } }); const c = document.getElementById("gcapt"); if (c) c.textContent = V(TEASE[i].cap); }
 async function teaseLoop() {
   const id = ++RUN; if (VO) VO.stop(); S.paused = false; S.step = -1; hideTip(); card.hidden = true; stage.classList.add("teasing"); let i = TSEL;
   try { for (;;) { setLive(i); await TEASE[i].run(id); if (GMODE === "pick") i = (i + 1) % TEASE.length; } } catch (e) { if (!(e instanceof Cancel)) console.error(e); }
