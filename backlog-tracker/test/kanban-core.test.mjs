@@ -449,7 +449,7 @@ t("Ready for Testing order (KB-BOARD-3b): bugs, then tasks, then epics, each by 
   // a High bug dropped at the bottom lands after B2, the last High bug
   assert.deepEqual(k.dropNeighbours(list, list.length, { type: "bug", priority: "high", status: "ready-for-testing" }), { prev: list[1], next: null });
 });
-t("staff summary (KB-LANE-2): counts per column with epics apart, moves in the last 7 days newest first, stale tickets oldest first", () => {
+t("staff summary (KB-LANE-2): counts per column with epics apart, every move in the last 7 days newest first, no stale list", () => {
   const DAY = 86400000, now = Date.parse("2026-11-28T12:00:00Z");
   const ago = (d) => new Date(now - d * DAY).toISOString();
   const me = "duong@ph.example";
@@ -474,7 +474,7 @@ t("staff summary (KB-LANE-2): counts per column with epics apart, moves in the l
     "PH-7": [{ at: ago(1), text: "Backlog → Withdrawn" }],
     "PH-9": [{ at: ago(4), text: "Ready for Testing → In Progress · returned to Duong" }, { at: ago(4), text: "marked Needs more work: the save button does nothing" }, { at: ago(8), text: "In Progress → Ready for Testing" }],
   };
-  const s = k.staffSummary(cards, me, { activity, created: { "PH-2": ago(40), "PH-4": ago(60) }, now });
+  const s = k.staffSummary(cards, me, { activity, now });
   assert.equal(s.total, 8);
   assert.deepEqual(s.counts.tasks, { backlog: 1, "ready-for-dev": 1, "in-progress": 2, "ready-for-testing": 0, approved: 0 });
   assert.deepEqual(s.counts.epics, { backlog: 1, "ready-for-dev": 0, "in-progress": 0, "ready-for-testing": 0, approved: 0 });
@@ -486,23 +486,23 @@ t("staff summary (KB-LANE-2): counts per column with epics apart, moves in the l
     ["PH-9", "Ready for Testing", "In Progress", true],
   ], "newest first; the 20-day-old and 8-day-old moves are not recent; a send-back is one movement");
   assert.equal(s.moves[3].reason, "the save button does nothing");
-  assert.equal(s.moreMoves, 0);
-  assert.deepEqual(s.stale.map((x) => [x.key, x.label, x.days]), [["PH-2", "Backlog", 40]], "never moved: aged from when it was opened; the epic and the tickets moved within 14 days are not stale");
+  // The card lists moves only: no stale list, and nothing held back behind a count.
+  assert.equal("stale" in s, false); assert.equal("moreMoves" in s, false);
+  assert.equal(k.STAFF_STALE_DAYS, undefined); assert.equal(k.STAFF_MOVES_SHOWN, undefined);
   assert.equal(s.pending, 0);
-  // At the threshold it is stale; a day under it is not. The constant is the default.
-  assert.equal(k.STAFF_STALE_DAYS, 14);
-  const at = (d) => k.staffSummary([cards[2]], me, { activity: { "PH-3": [{ at: ago(d), text: "Backlog → Ready for Dev" }] }, now }).stale.length;
-  assert.deepEqual([at(14), at(13.9)], [1, 0]);
-  assert.equal(k.staffSummary([cards[2]], me, { activity: { "PH-3": [{ at: ago(10), text: "Backlog → Ready for Dev" }] }, now, staleDays: 7 }).stale.length, 1, "the threshold is a parameter");
   // Logs not read yet are pending; the counts are there at once.
   const early = k.staffSummary(cards, me, { now });
   assert.equal(early.pending, 7); assert.equal(early.counts.tasks["in-progress"], 2); assert.deepEqual(early.moves, []);
-  // Only `shown` moves are listed; the rest are counted.
+  // Every move in the window is listed, however many there are; one outside it is not.
   const many = { "PH-1": Array.from({ length: 8 }, (_, i) => ({ at: ago(i * 0.5), text: i % 2 ? "In Progress → Ready for Dev" : "Ready for Dev → In Progress" })) };
   const m = k.staffSummary([cards[0]], me, { activity: many, now });
-  assert.equal(m.moves.length, 5); assert.equal(m.moreMoves, 3);
+  assert.equal(m.moves.length, 8, "all eight, not five and a count");
+  const busy = { "PH-1": Array.from({ length: 40 }, (_, i) => ({ at: ago(i * 0.21), text: i % 2 ? "In Progress → Ready for Dev" : "Ready for Dev → In Progress" })) };
+  const all = k.staffSummary([cards[0]], me, { activity: busy, now }).moves;
+  assert.equal(all.length, 34, "every move of the last 7 days (0 to 6.93 days ago), the six older ones left out");
+  assert.ok(all.every((x, i) => !i || all[i - 1].ms >= x.ms), "newest first");
   // Nobody's tickets: an empty summary, not an error.
   const none = k.staffSummary(cards, "nobody@ph.example", { now });
-  assert.deepEqual([none.total, none.moves.length, none.stale.length, none.completed.tasks], [0, 0, 0, 0]);
+  assert.deepEqual([none.total, none.moves.length, none.pending, none.completed.tasks], [0, 0, 0, 0]);
 });
 console.log(`\n${n} passed`);
