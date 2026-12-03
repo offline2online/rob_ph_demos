@@ -2906,7 +2906,9 @@ every destination already existed.
   piece, migrated from the PH Brand concept (README and Requirements as of
   5 Nov 2026). The text is two repo files, `promote/brand-guidelines.md` and
   `promote/brand-requirements.md`, declared in `board-docs.json` and copied to
-  `projectDocs` (mirror keys `brand-guidelines`, `brand-requirements`) after
+  `projectDocs` (mirror keys `brand-guidelines` and `brand-guidelines-2`, the
+  guidelines file in two slices under the 20,000-character cap, and
+  `brand-requirements`) after
   each merge to main; the page reads them and is read-only, so edit the files.
   Includes the founder tone of voice; industry content is not held here and
   links to personalisationhub.com/industries. Logos and templates are linked
@@ -2914,6 +2916,13 @@ every destination already existed.
   documents with `list_project_documents` / `get_project_document` on this
   project. Gated by the `promote` permission section. More pages go in
   `PROMOTE_PAGES` beneath Brand Guidelines.
+  **Promotion kit** (4 Dec 2026): `public/js/brand-kit.js` draws the page as
+  sections under a sticky nav, opening with the five-step quick start and
+  the touchpoint matrix; fenced `copy`, `dodont`, `checklist`, `asset` and
+  `templates retail-media` blocks in the file become copy buttons, do / don't
+  examples, tick boxes, reference asset cards and the retail media slide
+  templates (deck, hero 16:9 / 9:16, LinkedIn 4:5, light and dark). The
+  `ph-brand` skill's repo copy is `skill-sources/ph-brand.md`.
   **Partners** (19 Nov 2026): one co-branding page per partner under Brand
   Guidelines (`#promote/brand-guidelines/partners/<slug>`), each a file in
   `promote/partners/` declared in `board-docs.json` as mirror

@@ -5825,6 +5825,49 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
   scenario in `test/ui/console-click.test.mjs` and a page in
   `test/ui/mobile-shell.test.mjs`.
 
+## Brand Guidelines as a promotion kit, with retail media (4 Dec 2026)
+
+- **The page is a kit** (bqnq0hn5knZGk9HJVg4R): `public/js/brand-kit.js` draws the
+  team-facing part of `promote/brand-guidelines.md` as one section per `## `
+  heading under a **sticky section nav** (buttons; a click scrolls to the
+  section). It opens with **Build a promotion in five steps** and the
+  **Touchpoint matrix**. Fenced blocks in the file draw the kit's parts:
+  `copy` (a message block with a one-click **Copy** button: headline,
+  benefit, three proof points, CTA as plain lines), `dodont` (a Do beside a
+  Don't, drawn for logo, colour, aws, screens, wording; the AWS logo is a
+  labelled slot, never drawn), `checklist` (tick boxes, nothing saved),
+  `asset` (a Reference assets card with tags; https links only) and
+  `templates retail-media`. Over MCP the same blocks are plain text.
+- **Two mirrors.** The file outgrew the 20,000-character board document
+  cap, so `board-docs.json` mirrors it in two slices: `brand-guidelines`
+  (to "## Messaging rules") and `brand-guidelines-2` (from there to the
+  end). `promoteDocsFor` joins the parts in order; the page shows nothing
+  until part 1 has arrived.
+- **Team view widened.** Messaging rules, audiences, front doors, funnel
+  stages, reusable templates and AWS co-branding are now shown; the content
+  model, messaging architecture, distribution, LinkedIn pipeline, build
+  method, asset IDs, partners note, self-optimising loop and work in
+  progress stay between the agent-only markers.
+- **Retail media** in every section: a fifth pillar (retail media network,
+  advertiser self-service, insights with transaction-level attribution),
+  "Outcomes, not data" on the foundation, the "Two ways your screens pay
+  back" business case, a Retail media front door, a retail media line per
+  funnel stage, new messaging rules, the AWS closing CTA set and logo size,
+  and the Thailand retail media deck as the first reference asset.
+- **Retail media templates**: five slides drawn on the page in deck 16:9,
+  hero slide 16:9 and 9:16 and LinkedIn carousel 4:5, light and dark (Format
+  and Surface switches), every text slot a named `data-field`. They scale
+  with their frame (container query units), so they stay legible at any
+  width. The Brand templates page itself is a separate Claude artifact, not a
+  repo file; adding them there is listed in the guidelines' work in progress.
+- **`ph-brand`**: the rules and message blocks are mirrored in the repo copy
+  `skill-sources/ph-brand.md`; the live skill is applied from it with the
+  Skills page or `update_skill`.
+- Tests: `test/brand-kit.test.mjs` (including the guidelines' own rules: no
+  DSP or client names, no percentages, no pilot wording),
+  `test/promote-section.test.mjs` and a scenario in
+  `test/ui/console-click.test.mjs`.
+
 ## Brand Guidelines › Partners: one co-branding page per partner (19 Nov 2026)
 
 - Brand Guidelines has a **Partners** subsection: one page per retail network

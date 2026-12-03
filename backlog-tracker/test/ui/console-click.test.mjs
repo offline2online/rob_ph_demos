@@ -2377,6 +2377,52 @@ const scenarios = [
     },
   },
   {
+    // bqnq0hn5knZGk9HJVg4R: the guidelines read as a promotion kit: sticky section nav, copy-ready message
+    // blocks that copy with one click, do / don't examples, the pre-publish checklist, the retail media
+    // templates (format and surface switches, named slots) and the reference assets gallery.
+    name: "Promote: Brand Guidelines kit copies a message block, switches the retail media templates and lists reference assets",
+    seed: () => seed({ projectDocs: {
+      bg: { projectId: PID, name: "6 — Brand Guidelines (Promote)", mirrorKey: "brand-guidelines", sourcePath: "backlog-tracker/promote/brand-guidelines.md",
+        sourcePrefix: "", contentMd: [
+          "# Brand Guidelines", "", "The kit.", "",
+          "## Build a promotion in five steps", "", "1. Pick the touchpoint.", "",
+          "## Message library", "", "```copy Run your own retail media network", "Headline: Sell every screen slot, your way", "Benefit: A new revenue line.", "Proof: Deals.", "Proof: Self-service.", "Proof: Transaction-level results.", "CTA: Try free on AWS Marketplace →", "```", "",
+          "## Retail media templates", "", "```templates retail-media", "```", "",
+          "## Do and don't", "", "```dodont logo", "title: Logo", "do: White logo on dark.", "dont: A white chip.", "```", "",
+          "## Pre-publish checklist", "", "```checklist", "No DSP names.", "CTA present.", "```", "",
+          "## Reference assets", "", "```asset", "title: PH and AWS Thailand Retail Media", "url: https://claude.ai/artifact/RwMWs176Y4VNbPcVHm8hXg", "kind: Deck", "tags: deck · retail media · AWS co-brand · Thailand", "summary: The finalised deck.", "```",
+        ].join("\n"), createdAt: t(T0), updatedAt: t(T0) },
+    } }),
+    async run(c) {
+      await c.boardReady();
+      await c.page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+      await openFromNav(c, "promote", "promote-brand-btn", "promote-page");
+      await c.visible("#promote-guidelines .bk-nav", "the sticky section nav shows");
+      assert.deepStrictEqual(await c.page.locator("#promote-guidelines .bk-nav-btn").allTextContents(), ["Build a promotion in five steps", "Message library", "Retail media templates", "Do and don't", "Pre-publish checklist", "Reference assets"], "one nav button per section, quick start first");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-nav").evaluate((n) => getComputedStyle(n).position), "sticky", "the nav sticks");
+      await c.click('#promote-guidelines .bk-nav-btn[data-bk-target="bk-reference-assets"]', "jump to Reference assets");
+      await c.page.waitForFunction(() => document.getElementById("bk-reference-assets").getBoundingClientRect().top < window.innerHeight, null, { timeout: 5000 });
+      await c.click("#promote-guidelines .bk-copy-btn", "copy the retail media message block");
+      await c.waitText("#promote-guidelines .bk-copy-btn", "Copied", "the button says Copied");
+      const clip = await c.page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+      if (clip !== null) assert.strictEqual(clip, "Sell every screen slot, your way\nA new revenue line.\n· Deals.\n· Self-service.\n· Transaction-level results.\nTry free on AWS Marketplace →", "the block is on the clipboard as plain lines");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .rmt-slide").count(), 5, "five retail media slides");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide[data-format="deck"].rmt-dark').count(), 5, "deck format, dark, by default");
+      await c.click('#promote-guidelines [data-rm-format="linkedin"]', "switch to the LinkedIn carousel format");
+      await c.click('#promote-guidelines [data-rm-surface="light"]', "switch to the light surface");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide[data-format="linkedin"].rmt-light').count(), 5, "LinkedIn 4:5, light");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide [data-field="headline"]').count(), 5, "every slide has a named headline slot");
+      assert.ok((await c.text("#promote-guidelines .bk-rm")).includes("Transaction-level") || (await c.text("#promote-guidelines .bk-rm")).includes("transaction level"), "the insights slide carries transaction-level attribution");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-dd .bk-do").count(), 1, "a Do example");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-dd .bk-dont").count(), 1, "beside a Don't example");
+      const box = c.page.locator("#promote-guidelines .bk-checklist input[type=checkbox]").first();
+      await box.check();
+      assert.ok(await box.isChecked(), "a checklist item ticks");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .bk-asset a[href="https://claude.ai/artifact/RwMWs176Y4VNbPcVHm8hXg"]').count(), 1, "the Thailand deck is in the gallery");
+      assert.ok((await c.text("#promote-guidelines .bk-asset")).includes("AWS co-brand"), "with its tags");
+    },
+  },
+  {
     // ZvkZpVZBXCDHb34MQegP: Brand Guidelines › Partners, one page per partner, listed from the brand-partner-* mirrors.
     // ssPtNYI8TSv2vzVSAFPk: picked from the Partners dropdown at the top of the page; no list at the bottom.
     name: "Promote: Brand Guidelines Partners dropdown opens the miPharmacy co-branding page and returns to PH",
