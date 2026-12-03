@@ -18,7 +18,7 @@ import {
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
-  STAFF_COLUMNS, STAFF_RECENT_DAYS, STAFF_STALE_DAYS, staffSummary, staffSummaryKeys, activityMoves,
+  STAFF_COLUMNS, STAFF_RECENT_DAYS, staffSummary, staffSummaryKeys, activityMoves,
 } from "./kanban-core.js";
 
 export function mountStaffKanban(ctx) {
@@ -3545,14 +3545,14 @@ export function mountStaffKanban(ctx) {
   // ── Staff summary card (KB-LANE-2) ──────────────────────────────────────
   // Resting the mouse on a staff member's filter chip or swimlane header (or
   // reaching it with the keyboard) shows where their work stands: counts per
-  // column (epics apart), recent moves from each ticket's activity log, and
-  // stale tickets. The counts come from the cards the board holds; the moves
-  // and the ages from the activity logs, read on the first hover and kept per
+  // column (epics apart) and every move of the last 7 days, from each
+  // ticket's activity log. The counts come from the cards the board holds; the
+  // moves from the activity logs, read on the first hover and kept per
   // ticket until its card changes. A touch screen has no hover: there each
   // chip and header carries an (i), and a tap on it opens the card; a tap on
   // the rest of the chip or header filters or collapses as before.
   const STAFF_CARD_DELAY_MS = 250, STAFF_CARD_GRACE_MS = 250, STAFF_LOG_LINES = 30, STAFF_READS_AT_ONCE = 6, STAFF_PRESS_ROOM = 40;
-  const staffLogs = new Map(); // ticket key → { stamp, p: Promise<{ log, created }> }
+  const staffLogs = new Map(); // ticket key → { stamp, p: Promise<{ log }> }
   const staffCard = { el: null, anchor: null, title: null, person: "", kind: "", timer: 0, hideTimer: 0, seq: 0, loads: 0, pressed: null };
   function staffLogOf(t) {
     const stamp = t.updated || "";
@@ -3560,14 +3560,10 @@ export function mountStaffKanban(ctx) {
     if (hit && hit.stamp === stamp) return hit.p;
     const p = (async () => {
       let log = await store.readActivity(t.key, STAFF_LOG_LINES);
-      // No move among the newest lines: read the rest, and failing that, age it from when it was opened.
-      if (!activityMoves(log).length && log.length >= STAFF_LOG_LINES) log = await store.readActivity(t.key, 0);
-      let created = "";
-      if (!activityMoves(log).length && t.status !== "done") {
-        const full = store.current(t.key) || (await store.fetchTask(t.key));
-        created = (full && full.created) || "";
-      }
-      return { log, created };
+      // A busy ticket: the newest lines do not reach back the whole window, so read the rest. No move is left out.
+      const since = Date.now() - STAFF_RECENT_DAYS * 86400000;
+      if (log.length >= STAFF_LOG_LINES && log.every((a) => !a.at || new Date(a.at).getTime() >= since)) log = await store.readActivity(t.key, 0);
+      return { log };
     })();
     const entry = { stamp, p, value: null };
     staffLogs.set(t.key, entry);
@@ -3590,14 +3586,12 @@ export function mountStaffKanban(ctx) {
   }
   // What has been read so far, as staffSummary takes it.
   function staffLogsRead(keys) {
-    const activity = {}, created = {};
+    const activity = {};
     for (const key of keys) {
       const v = (staffLogs.get(key) || {}).value;
-      if (!v) continue;
-      activity[key] = v.log;
-      if (v.created) created[key] = v.created;
+      if (v) activity[key] = v.log;
     }
-    return { activity, created };
+    return { activity };
   }
   const staffWhen = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? "" : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
   function staffAnchorOf(target) {
@@ -3647,8 +3641,8 @@ export function mountStaffKanban(ctx) {
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(Math.max(m, Math.min(top, innerHeight - m - h)))}px`;
   }
-  function staffTicketHTML(key, title, line, cls = "") {
-    return `<li><button type="button" class="kb-staff-ticket${cls}" data-key="${esc(key)}"><span class="kb-staff-ticket-top"><b>${esc(key)}</b><span class="kb-staff-ticket-title">${esc(title)}</span></span><span class="kb-staff-ticket-line">${line}</span></button></li>`;
+  function staffTicketHTML(key, title, line) {
+    return `<li><button type="button" class="kb-staff-ticket" data-key="${esc(key)}"><span class="kb-staff-ticket-top"><b>${esc(key)}</b><span class="kb-staff-ticket-title">${esc(title)}</span></span><span class="kb-staff-ticket-line">${line}</span></button></li>`;
   }
   function drawStaffCard() {
     const el = staffCard.el, person = staffCard.person;
@@ -3667,14 +3661,10 @@ export function mountStaffKanban(ctx) {
     const counts = `<table class="kb-staff-counts"><thead><tr><th scope="col"><span class="visually-hidden">Column</span></th><th scope="col">Tasks &amp; bugs</th><th scope="col">Epics</th></tr></thead><tbody>${rows}</tbody></table>`;
     const moveLine = (m) => `${esc(m.fromLabel)} → ${esc(m.toLabel)}${m.sentBack ? ' · <span class="kb-staff-back">Needs more work</span>' : ""}<span class="kb-none"> · ${esc(staffWhen(m.at))}</span>`;
     const moves = s.moves.length
-      ? `<ul class="kb-staff-list">${s.moves.map((m) => staffTicketHTML(m.key, m.title, moveLine(m))).join("")}</ul>${s.moreMoves ? `<p class="kb-none kb-staff-more">+ ${s.moreMoves} more</p>` : ""}`
+      ? `<ul class="kb-staff-list">${s.moves.map((m) => staffTicketHTML(m.key, m.title, moveLine(m))).join("")}</ul>${loading ? '<p class="kb-none kb-staff-loading">Loading…</p>' : ""}`
       : `<p class="kb-none kb-staff-empty">${loading ? "Loading…" : `No moves in the last ${STAFF_RECENT_DAYS} days`}</p>`;
-    const stale = s.stale.length
-      ? `<ul class="kb-staff-list">${s.stale.map((x) => staffTicketHTML(x.key, x.title, `${esc(x.label)} · <span class="kb-staff-days">${x.days} days in column</span>`, " kb-staff-stale-item")).join("")}</ul>`
-      : `<p class="kb-none kb-staff-empty">${loading ? "Loading…" : "None"}</p>`;
     el.innerHTML = `${head}${counts}
-      <section class="kb-staff-sec" data-sec="moves"><h4>Recent movement · last ${STAFF_RECENT_DAYS} days</h4>${moves}</section>
-      <section class="kb-staff-sec kb-staff-stale${s.stale.length ? " has" : ""}" data-sec="stale"><h4><span class="material-symbols-outlined" aria-hidden="true">schedule</span>Stale · no status change in ${STAFF_STALE_DAYS}+ days</h4>${stale}</section>`;
+      <section class="kb-staff-sec" data-sec="moves"><h4>Recent movement · last ${STAFF_RECENT_DAYS} days</h4>${moves}</section>`;
     placeStaffCard();
   }
   function showStaffCard(anchor) {
