@@ -129,6 +129,18 @@ if (CLIPS_STD.grocery) {
   ok(!gl.some((l) => /\bPOS\b|\bBBQ\b|\$|%|\d/.test(l.text)), "grocery: prices, percentages and numbers are written as they are spoken");
   ok(CLIPS_STD.grocery.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.grocery.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.grocery.clips["f3-05"].some((l) => l.cue === "Deli counter display"), "grocery: the deli counter rule, the queue position and the deli counter display are cued to this tour's own tips");
 }
+// Banking (3 Dec 2026): every step of the three demos is narrated, in the industry's own word (VOCAB in tour.html: branch, never store), following
+// Grace and the home loan check-up campaign; no interest rate, no promise of approval, nothing that reads as financial advice.
+if (CLIPS_STD.banking) {
+  const bk = Object.keys(CLIPS_STD.banking.clips), bl = Object.values(CLIPS_STD.banking.clips).flat(), bt = bl.map((l) => l.text).join("\n");
+  ok(JSON.stringify(bk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "banking: every step of all three demos is narrated (" + bk.length + " steps)");
+  ok(/\bbranch(es)?\b/.test(bt) && !/\bstores?\b/i.test(bt), "banking: the narration says branch, never store: " + (bt.match(/.*\bstores?\b.*/i) || [""])[0]);
+  ok(!/wrenfield|\bbank\b/i.test(bt), "banking: no line says the demo brand, or names the bank");
+  ok(/\bGrace\b/.test(bt) && /home loan check-up/i.test(bt) && /personalisation/.test(bt), "banking: it follows Grace and the home loan check-up campaign; personalisation with an S");
+  ok(!/\binterest\b|\brates?\b|\bAPR\b|%|per ?cent\s+(a|per)\s+year|approv|guarantee|eligib|pre-?qualif|borrow up to|you (should|could save)|save (money|thousands)|best (deal|loan|rate)|advice|advis/i.test(bt), "banking: no rate, no promise of approval, nothing that reads as advice: " + (bt.match(/.*(\binterest\b|\brates?\b|approv|guarantee|eligib|advice|advis).*/i) || [""])[0]);
+  ok(!bl.some((l) => /\d/.test(l.text)), "banking: numbers are written as they are spoken");
+  ok(CLIPS_STD.banking.clips["f3-05"].some((l) => l.cue === "Service desk display") && CLIPS_STD.banking.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "banking: the service desk display and the home loan enquiry rule are cued to this tour's own tips");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.
