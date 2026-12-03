@@ -107,6 +107,17 @@ if (CLIPS_STD.fashion) {
   ok(!/\d\s*%|\$\d/.test(ft), "fashion: percentages and prices are written as they are spoken");
   ok(CLIPS_STD.fashion.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.fashion.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.fashion.clips["f3-05"].some((l) => l.cue === "Fitting room display"), "fashion: the fitting room rule, the queue position and the fitting room display are cued to this tour's own tips");
 }
+// Pharmacy (3 Dec 2026): every step of the three demos is narrated for the summer sun care campaign. The pharmacy copy rules hold in the narration:
+// front-of-house products only, aggregate or de-identified data, and no prescription, vaccine, age or medical detail. No demo brand, store or staff name.
+if (CLIPS_STD.pharmacy) {
+  const pc = CLIPS_STD.pharmacy.clips, pk = Object.keys(pc), pt = Object.values(pc).flat().map((l) => l.text).join("\n");
+  ok(JSON.stringify(pk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "pharmacy: every step of all three demos is narrated (" + pk.length + " steps)");
+  ok(!/harbourside|bayview|hillcrest|priya|\bkate\b/i.test(pt), "pharmacy: no line says the demo brand, a store name or a staff name");
+  ok(!/\b(prescri\w*|scripts?|dispens\w*|vaccin\w*|immunis\w*|flu|medic\w*|doctors?|patients?|symptoms?|diagnos\w*|treatments?|illness\w*|ages?|aged|years? old|seniors?|child\w*|kids?|bab(y|ies))\b/i.test(pt), "pharmacy: no prescription, vaccine, age or medical detail: " + (pt.match(/.*\b(prescri\w*|scripts?|dispens\w*|vaccin\w*|immunis\w*|flu|medic\w*|doctors?|patients?|symptoms?|diagnos\w*|treatments?|illness\w*|ages?|aged|years? old|seniors?|child\w*|kids?|bab(y|ies))\b.*/i) || [""])[0]);
+  ok(/\bEmma\b/.test(pt) && /sun care campaign/.test(pt) && /head office/i.test(pt) && /the pharmacy's/.test(pt) && /personalisation/.test(pt), "pharmacy: it follows Emma and the sun care campaign, says head office and the pharmacy; personalisation with an S");
+  ok(!/\bSPF\b|\$\d|\d\s?%/.test(pt), "pharmacy: prices and percentages are written as they are spoken");
+  ok(pc["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && pc["f3-03"].some((l) => l.cue === "In the queue") && pc["f3-05"].some((l) => l.cue === "Sun care bay display"), "pharmacy: the aggregate rule, the queue position and the sun care bay display are cued to pharmacy's own tips");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.
