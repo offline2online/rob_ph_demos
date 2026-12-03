@@ -118,6 +118,17 @@ if (CLIPS_STD.pharmacy) {
   ok(!/\bSPF\b|\$\d|\d\s?%/.test(pt), "pharmacy: prices and percentages are written as they are spoken");
   ok(pc["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && pc["f3-03"].some((l) => l.cue === "In the queue") && pc["f3-05"].some((l) => l.cue === "Sun care bay display"), "pharmacy: the aggregate rule, the queue position and the sun care bay display are cued to pharmacy's own tips");
 }
+// Grocery & Supermarkets (3 Dec 2026): every step of the three demos is narrated for the summer barbecue campaign. It follows Chloe, who checks in at
+// the deli counter by scanning the deli counter display; no line says the demo brand, and prices and percentages are written as they are spoken.
+if (CLIPS_STD.grocery) {
+  const gk = Object.keys(CLIPS_STD.grocery.clips), gl = Object.values(CLIPS_STD.grocery.clips).flat(), gt = gl.map((l) => l.text).join("\n");
+  ok(JSON.stringify(gk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "grocery: every step of all three demos is narrated (" + gk.length + " steps)");
+  ok(!/farrowdale/i.test(gt), "grocery: the narration never says the demo brand");
+  ok(/\bChloe\b/.test(gt) && /summer barbecue/i.test(gt) && /personalisation/.test(gt), "grocery: it follows Chloe and the summer barbecue campaign; personalisation with an S");
+  ok(/\bthe retailer\b/.test(gt) && /\bhead office\b/i.test(gt) && /\bthe store\b/.test(gt), "grocery: it says the retailer, head office and the store");
+  ok(!gl.some((l) => /\bPOS\b|\bBBQ\b|\$|%|\d/.test(l.text)), "grocery: prices, percentages and numbers are written as they are spoken");
+  ok(CLIPS_STD.grocery.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.grocery.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.grocery.clips["f3-05"].some((l) => l.cue === "Deli counter display"), "grocery: the deli counter rule, the queue position and the deli counter display are cued to this tour's own tips");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.

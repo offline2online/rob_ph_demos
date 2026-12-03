@@ -1,0 +1,524 @@
+{
+ "f1-01": [
+  {
+   "file": "f1-01-1-d009283725.mp3",
+   "hash": "d009283725",
+   "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign.",
+   "duration": 6.85,
+   "cue": null
+  }
+ ],
+ "f1-02": [
+  {
+   "file": "f1-02-1-2b423afb83.mp3",
+   "hash": "2b423afb83",
+   "text": "There's no form to fill in. Head office taps the mic and describes the summer barbecue campaign out loud.",
+   "duration": 6.34,
+   "cue": null
+  },
+  {
+   "file": "f1-02-2-b785e4fb1a.mp3",
+   "hash": "b785e4fb1a",
+   "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience.",
+   "duration": 5.27,
+   "cue": null
+  }
+ ],
+ "f1-03": [
+  {
+   "file": "f1-03-1-3198a6c42c.mp3",
+   "hash": "3198a6c42c",
+   "text": "Add New Campaign hands the conversation to the agent, and it writes the brief.",
+   "duration": 4.33,
+   "cue": null
+  },
+  {
+   "file": "f1-03-2-89c5b116b0.mp3",
+   "hash": "89c5b116b0",
+   "text": "It works from what was said, and from how past campaigns performed.",
+   "duration": 3.5,
+   "cue": "Campaign brief"
+  },
+  {
+   "file": "f1-03-3-791ba12d79.mp3",
+   "hash": "791ba12d79",
+   "text": "Digital signage, the website and the store sites are switched on from the brief.",
+   "duration": 4.2,
+   "cue": "Touchpoints"
+  }
+ ],
+ "f1-04": [
+  {
+   "file": "f1-04-1-22d31af722.mp3",
+   "hash": "22d31af722",
+   "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f1-04-2-b3b22407d6.mp3",
+   "hash": "b3b22407d6",
+   "text": "Summer barbecue, any three for twenty-five dollars. Every word can be edited before any creative is made.",
+   "duration": 6.36,
+   "cue": "Storyboard and copy"
+  }
+ ],
+ "f1-05": [
+  {
+   "file": "f1-05-1-5587ac4b94.mp3",
+   "hash": "5587ac4b94",
+   "text": "With the copy agreed, the agent generates a preview of the first and last frames.",
+   "duration": 4.61,
+   "cue": null
+  },
+  {
+   "file": "f1-05-2-987c991ff1.mp3",
+   "hash": "987c991ff1",
+   "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+   "duration": 4.76,
+   "cue": "Generating the preview"
+  },
+  {
+   "file": "f1-05-3-5ee38d2e7c.mp3",
+   "hash": "5ee38d2e7c",
+   "text": "Not quite right? Just ask in plain English, like a brighter background for daytime stores.",
+   "duration": 5.29,
+   "cue": "Refine in plain English"
+  },
+  {
+   "file": "f1-05-4-a4c96f7f72.mp3",
+   "hash": "a4c96f7f72",
+   "text": "And the frame is regenerated with the change.",
+   "duration": 2.5,
+   "cue": "Updated"
+  }
+ ],
+ "f1-06": [
+  {
+   "file": "f1-06-1-6a74164679.mp3",
+   "hash": "6a74164679",
+   "text": "Generate Creative Assets builds the final scene for every touchpoint.",
+   "duration": 4.25,
+   "cue": null
+  },
+  {
+   "file": "f1-06-2-a39aa825fe.mp3",
+   "hash": "a39aa825fe",
+   "text": "Landscape and portrait screens, the website and the store sites, all from one brief.",
+   "duration": 4.84,
+   "cue": "Assets for every touchpoint"
+  }
+ ],
+ "f1-07": [
+  {
+   "file": "f1-07-1-6d536a5eba.mp3",
+   "hash": "6d536a5eba",
+   "text": "One switch at the top right, and the summer barbecue campaign starts playing in every store.",
+   "duration": 4.97,
+   "cue": null
+  }
+ ],
+ "f1-08": [
+  {
+   "file": "f1-08-1-22615b8bf7.mp3",
+   "hash": "22615b8bf7",
+   "text": "Once the campaign is live, Campaign Insights show its plays and playback time.",
+   "duration": 4.37,
+   "cue": null
+  },
+  {
+   "file": "f1-08-2-a844c49969.mp3",
+   "hash": "a844c49969",
+   "text": "Computer vision at each screen adds views and view duration.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f1-08-3-d1c7a17231.mp3",
+   "hash": "d1c7a17231",
+   "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+   "duration": 4.48,
+   "cue": "Closed-loop optimisation"
+  }
+ ],
+ "f2-01": [
+  {
+   "file": "f2-01-1-97186b8f82.mp3",
+   "hash": "97186b8f82",
+   "text": "Stores and Branches holds every store in the retailer's network. Add New Stores brings them all in at once.",
+   "duration": 6.27,
+   "cue": null
+  }
+ ],
+ "f2-02": [
+  {
+   "file": "f2-02-1-c2c682455f.mp3",
+   "hash": "c2c682455f",
+   "text": "Search for the brand, and every matching store appears on the map, with its address, opening hours and rating.",
+   "duration": 6.08,
+   "cue": null
+  },
+  {
+   "file": "f2-02-2-9ed527e2e0.mp3",
+   "hash": "9ed527e2e0",
+   "text": "Stores can also come from the retailer's own systems, or be added by hand.",
+   "duration": 4.48,
+   "cue": "Not just Google"
+  },
+  {
+   "file": "f2-02-3-a2fab718ef.mp3",
+   "hash": "a2fab718ef",
+   "text": "Select all sixty-two, and add them in one go.",
+   "duration": 2.9,
+   "cue": "Add them all"
+  },
+  {
+   "file": "f2-02-4-1c7e3979bf.mp3",
+   "hash": "1c7e3979bf",
+   "text": "Every store is imported in seconds, each with its own store code.",
+   "duration": 3.75,
+   "cue": "Your store network"
+  }
+ ],
+ "f2-03": [
+  {
+   "file": "f2-03-1-7ecd3f455b.mp3",
+   "hash": "7ecd3f455b",
+   "text": "Each store becomes a digital twin, with its address, phone number, website and opening hours.",
+   "duration": 5.48,
+   "cue": null
+  },
+  {
+   "file": "f2-03-2-0f2cf2b455.mp3",
+   "hash": "0f2cf2b455",
+   "text": "Targeting rules are checked against every twin, so one campaign plays differently in each store.",
+   "duration": 5.33,
+   "cue": "Every store becomes a digital twin"
+  }
+ ],
+ "f2-04": [
+  {
+   "file": "f2-04-1-aef1f2da10.mp3",
+   "hash": "aef1f2da10",
+   "text": "In Company Settings, head office defines store segments once, for the whole company.",
+   "duration": 4.69,
+   "cue": null
+  },
+  {
+   "file": "f2-04-2-22562be51e.mp3",
+   "hash": "22562be51e",
+   "text": "Variable segments are things the store knows first, like the barbecue range running out of stock.",
+   "duration": 5.38,
+   "cue": "Variable Store Segments"
+  },
+  {
+   "file": "f2-04-3-6eb1df8987.mp3",
+   "hash": "6eb1df8987",
+   "text": "Store managers switch them on and off.",
+   "duration": 2.13,
+   "cue": null
+  },
+  {
+   "file": "f2-04-4-00cf253baa.mp3",
+   "hash": "00cf253baa",
+   "text": "Fixed segments, like Metro, Suburban and Regional, are set only by head office. Store staff never see them.",
+   "duration": 6.87,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-04-5-5963b2273f.mp3",
+   "hash": "5963b2273f",
+   "text": "The segments are ready to assign to stores, and to use in targeting.",
+   "duration": 3.73,
+   "cue": "Ready to assign"
+  }
+ ],
+ "f2-05": [
+  {
+   "file": "f2-05-1-63e0d8e360.mp3",
+   "hash": "63e0d8e360",
+   "text": "Next, head office opens the Riverbend store to assign its segments.",
+   "duration": 4.01,
+   "cue": null
+  },
+  {
+   "file": "f2-05-2-942cac8ad5.mp3",
+   "hash": "942cac8ad5",
+   "text": "Riverbend is a Suburban store, a fixed segment only head office can set.",
+   "duration": 4.61,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-05-3-4876757866.mp3",
+   "hash": "4876757866",
+   "text": "Variable segments stay empty until they apply. If the barbecue range runs out, the store manager switches one on.",
+   "duration": 7.13,
+   "cue": "Store Segments"
+  },
+  {
+   "file": "f2-05-4-2087b61577.mp3",
+   "hash": "2087b61577",
+   "text": "Each store carries its own segments, so the same campaign plays out differently in every store.",
+   "duration": 5.14,
+   "cue": "Every store, its own segments"
+  }
+ ],
+ "f2-06": [
+  {
+   "file": "f2-06-1-f1a8f1527f.mp3",
+   "hash": "f1a8f1527f",
+   "text": "On the campaign's Targeting tab, a rule from Store and Location Data uses the fixed segments as values.",
+   "duration": 6.74,
+   "cue": null
+  },
+  {
+   "file": "f2-06-2-63a0c12f72.mp3",
+   "hash": "63a0c12f72",
+   "text": "Now the campaign plays only in Metro and Suburban stores.",
+   "duration": 3.39,
+   "cue": "Fixed Store Segments"
+  }
+ ],
+ "f2-07": [
+  {
+   "file": "f2-07-1-c3970cfc2d.mp3",
+   "hash": "c3970cfc2d",
+   "text": "A Variable Store Segments rule puts store staff in control.",
+   "duration": 3.61,
+   "cue": null
+  },
+  {
+   "file": "f2-07-2-863bfed291.mp3",
+   "hash": "863bfed291",
+   "text": "It excludes any store where Barbecue range out of stock or Bread rolls out of stock is switched on.",
+   "duration": 5.53,
+   "cue": null
+  },
+  {
+   "file": "f2-07-3-42b00c64b7.mp3",
+   "hash": "42b00c64b7",
+   "text": "If staff switch one on, the campaign stops playing in that store until they switch it off.",
+   "duration": 4.67,
+   "cue": "Variable Store Segments"
+  }
+ ],
+ "f2-08": [
+  {
+   "file": "f2-08-1-8b9d6ca3f3.mp3",
+   "hash": "8b9d6ca3f3",
+   "text": "A rule on aggregate visitor data describes everyone in the store or queue right now, not one person.",
+   "duration": 6.53,
+   "cue": null
+  },
+  {
+   "file": "f2-08-2-7ad678f2ea.mp3",
+   "hash": "7ad678f2ea",
+   "text": "So the campaign plays when more than thirty percent of people in the store are waiting at the deli counter.",
+   "duration": 5.53,
+   "cue": "Reason for Visit (Aggregate)"
+  }
+ ],
+ "f2-09": [
+  {
+   "file": "f2-09-1-b9c76f2269.mp3",
+   "hash": "b9c76f2269",
+   "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f2-09-2-a72bd4c563.mp3",
+   "hash": "a72bd4c563",
+   "text": "When Store Open follows each store's own opening hours, in its local time zone.",
+   "duration": 4.89,
+   "cue": "When Store OPEN"
+  },
+  {
+   "file": "f2-09-3-efd75ed961.mp3",
+   "hash": "efd75ed961",
+   "text": "It runs all summer, from the first of December to the twenty-eighth of February.",
+   "duration": 4.12,
+   "cue": "From and to"
+  },
+  {
+   "file": "f2-09-4-1bd7c19fcc.mp3",
+   "hash": "1bd7c19fcc",
+   "text": "With the targeting rules, every store's digital twin decides what plays, and when.",
+   "duration": 4.74,
+   "cue": "Scheduled"
+  }
+ ],
+ "f3-01": [
+  {
+   "file": "f3-01-1-f53ebc8b3b.mp3",
+   "hash": "f53ebc8b3b",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: an extra ten percent off their barbecue shop.",
+   "duration": 7.83,
+   "cue": null
+  },
+  {
+   "file": "f3-01-2-7ef0d70d88.mp3",
+   "hash": "7ef0d70d88",
+   "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+   "duration": 5.93,
+   "cue": "Target the reason for visit"
+  },
+  {
+   "file": "f3-01-3-874cce1f6b.mp3",
+   "hash": "874cce1f6b",
+   "text": "So it reaches visitors who check in for the deli counter.",
+   "duration": 3.03,
+   "cue": "Linked to the check-in"
+  }
+ ],
+ "f3-02": [
+  {
+   "file": "f3-02-1-de257aec5a.mp3",
+   "hash": "de257aec5a",
+   "text": "More rules add the retailer's own data: the Loyalty Gold segment, and a fresh meat purchase history.",
+   "duration": 6.1,
+   "cue": null
+  },
+  {
+   "file": "f3-02-2-8687682239.mp3",
+   "hash": "8687682239",
+   "text": "Each rule sets a data source, an attribute, an operator and a value.",
+   "duration": 4.16,
+   "cue": null
+  },
+  {
+   "file": "f3-02-3-e8f1c74f60.mp3",
+   "hash": "e8f1c74f60",
+   "text": "Every rule is checked the moment a visitor checks in.",
+   "duration": 2.77,
+   "cue": null
+  },
+  {
+   "file": "f3-02-4-66164e9763.mp3",
+   "hash": "66164e9763",
+   "text": "Groups are joined with AND, so a visitor matches only when all three are true.",
+   "duration": 4.42,
+   "cue": "Visitor-level targeting"
+  },
+  {
+   "file": "f3-02-5-c5c4f36d72.mp3",
+   "hash": "c5c4f36d72",
+   "text": "Next, follow Chloe as she checks in.",
+   "duration": 2.13,
+   "cue": null
+  }
+ ],
+ "f3-03": [
+  {
+   "file": "f3-03-1-832507173d.mp3",
+   "hash": "832507173d",
+   "text": "Chloe scans the QR code on the deli counter display, and the store site opens, connected to that screen.",
+   "duration": 6.36,
+   "cue": null
+  },
+  {
+   "file": "f3-03-2-3ec535d9ee.mp3",
+   "hash": "3ec535d9ee",
+   "text": "The store site shows how many people are waiting, and for how long.",
+   "duration": 3.5,
+   "cue": "Join the Queue"
+  },
+  {
+   "file": "f3-03-3-fb2d18e027.mp3",
+   "hash": "fb2d18e027",
+   "text": "Chloe picks Deli counter, the reason the campaign targets.",
+   "duration": 3.43,
+   "cue": "Reason for visit"
+  },
+  {
+   "file": "f3-03-4-91f6e1e8fd.mp3",
+   "hash": "91f6e1e8fd",
+   "text": "She adds the colour of her top, so staff can find her while she shops.",
+   "duration": 3.75,
+   "cue": "Colour of your top"
+  },
+  {
+   "file": "f3-03-5-733c7f43bb.mp3",
+   "hash": "733c7f43bb",
+   "text": "She's checked in at Riverbend, second in the queue.",
+   "duration": 2.62,
+   "cue": "In the queue"
+  },
+  {
+   "file": "f3-03-6-cbaad0eb8f.mp3",
+   "hash": "cbaad0eb8f",
+   "text": "The moment she joins, the Gold members offer is first in her carousel.",
+   "duration": 3.97,
+   "cue": "Her offer, straight away"
+  }
+ ],
+ "f3-04": [
+  {
+   "file": "f3-04-1-8e06b33508.mp3",
+   "hash": "8e06b33508",
+   "text": "Her check-in links her reason for visit and her device to what the retailer's loyalty program already holds.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f3-04-2-b4f17b3235.mp3",
+   "hash": "b4f17b3235",
+   "text": "She matches all three rules of the Gold members campaign: deli counter, Loyalty Gold and a fresh meat purchase.",
+   "duration": 6.68,
+   "cue": "Straight from the queue check-in"
+  }
+ ],
+ "f3-05": [
+  {
+   "file": "f3-05-1-5a8a722939.mp3",
+   "hash": "5a8a722939",
+   "text": "The extra ten percent offer is first in Chloe's store site carousel, picked by the visitor rules.",
+   "duration": 5.67,
+   "cue": null
+  },
+  {
+   "file": "f3-05-2-bad43470e7.mp3",
+   "hash": "bad43470e7",
+   "text": "And the deli counter display she scanned plays the same campaign, just for her.",
+   "duration": 4.54,
+   "cue": "Deli counter display"
+  }
+ ],
+ "f3-06": [
+  {
+   "file": "f3-06-1-2a3c8257ef.mp3",
+   "hash": "2a3c8257ef",
+   "text": "When it's her turn, Chloe's store site shows that Dan is coming to help her.",
+   "duration": 3.82,
+   "cue": null
+  },
+  {
+   "file": "f3-06-2-50525b739f.mp3",
+   "hash": "50525b739f",
+   "text": "In Retail Admin, Dan sees her reason for visit, and the colour of her top, to find her.",
+   "duration": 5.18,
+   "cue": "Today's visit"
+  },
+  {
+   "file": "f3-06-3-2b5eef27e4.mp3",
+   "hash": "2b5eef27e4",
+   "text": "Her insights come from the retailer's own systems, through the Visitor API.",
+   "duration": 4.37,
+   "cue": "Visitor insights"
+  },
+  {
+   "file": "f3-06-4-22c238d053.mp3",
+   "hash": "22c238d053",
+   "text": "The offer she was shown is the top recommendation, so Dan can open with it.",
+   "duration": 4.22,
+   "cue": "Her offer, surfaced to staff"
+  },
+  {
+   "file": "f3-06-5-47b31c507d.mp3",
+   "hash": "47b31c507d",
+   "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+   "duration": 5.67,
+   "cue": "Play Promo on Video Wall"
+  }
+ ]
+}
