@@ -85,6 +85,17 @@ if (CLIPS_STD.hospitality) {
   ok(!/\b(beer|wine|pints?|cocktails?|spirits|alcohol|happy hour|drinks?)\b/i.test(ht), "hospitality: the narration offers no alcohol");
   ok(/Olivia/.test(ht) && /midweek lunch/i.test(ht), "hospitality: it follows Olivia and the midweek lunch campaign");
 }
+// Quick service restaurants (3 Dec 2026): every step of the three demos is narrated, in the industry's own word (VOCAB in tour.html: restaurant,
+// never store), following Mia and the lunch combo campaign; prices are written as they are spoken.
+if (CLIPS_STD.qsr) {
+  const qk = Object.keys(CLIPS_STD.qsr.clips), ql = Object.values(CLIPS_STD.qsr.clips).flat(), qt = ql.map((l) => l.text).join("\n");
+  ok(JSON.stringify(qk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "qsr: every step of all three demos is narrated (" + qk.length + " steps)");
+  ok(/\brestaurants?\b/.test(qt) && !/\bstores?\b/i.test(qt), "qsr: the narration says restaurant, never store: " + (qt.match(/.*\bstores?\b.*/i) || [""])[0]);
+  ok(!/pepperlane|station square, concourse|ridge road/i.test(qt), "qsr: no line says the demo brand");
+  ok(/\bMia\b/.test(qt) && /lunch combo/i.test(qt) && /personalisation/.test(qt), "qsr: it follows Mia and the lunch combo campaign; personalisation with an S");
+  ok(!ql.some((l) => /\bPOS\b|\$\d|\d/.test(l.text)), "qsr: prices and numbers are written as they are spoken");
+  ok(CLIPS_STD.qsr.clips["f3-05"].some((l) => l.cue === "Pick-up display") && CLIPS_STD.qsr.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "qsr: the pick-up display and the order pick-up rule are cued to this tour's own tips");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.
