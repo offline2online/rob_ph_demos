@@ -96,6 +96,17 @@ if (CLIPS_STD.qsr) {
   ok(!ql.some((l) => /\bPOS\b|\$\d|\d/.test(l.text)), "qsr: prices and numbers are written as they are spoken");
   ok(CLIPS_STD.qsr.clips["f3-05"].some((l) => l.cue === "Pick-up display") && CLIPS_STD.qsr.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "qsr: the pick-up display and the order pick-up rule are cued to this tour's own tips");
 }
+// Fashion & Department Stores (3 Dec 2026): every step of the three demos is narrated for the summer edit campaign. It follows Zoe, who checks in for a
+// fitting room by scanning the fitting room display; no line says the demo brand, and percentages are written as they are spoken.
+if (CLIPS_STD.fashion) {
+  const fk = Object.keys(CLIPS_STD.fashion.clips), fl = Object.values(CLIPS_STD.fashion.clips).flat(), ft = fl.map((l) => l.text).join("\n");
+  ok(JSON.stringify(fk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "fashion: every step of all three demos is narrated (" + fk.length + " steps)");
+  ok(!/lindenvale/i.test(ft), "fashion: the narration never says the demo brand");
+  ok(/\bZoe\b/.test(ft) && /summer edit/i.test(ft) && /personalisation/.test(ft), "fashion: it follows Zoe and the summer edit campaign; personalisation with an S");
+  ok(/\bthe retailer\b/.test(ft) && /\bhead office\b/i.test(ft) && /\bthe store\b/.test(ft), "fashion: it says the retailer, head office and the store");
+  ok(!/\d\s*%|\$\d/.test(ft), "fashion: percentages and prices are written as they are spoken");
+  ok(CLIPS_STD.fashion.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.fashion.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.fashion.clips["f3-05"].some((l) => l.cue === "Fitting room display"), "fashion: the fitting room rule, the queue position and the fitting room display are cued to this tour's own tips");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.
