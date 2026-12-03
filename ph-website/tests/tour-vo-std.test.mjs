@@ -75,6 +75,16 @@ ok(["f1", "f2", "f3"].every((f) => Object.keys(CLIPS_STD.telco.clips).some((k) =
   ok(["Before: one loop on every screen", "Recognised at the pump", "Waiting at the shop front", "At the coolers", "At the POS"].every((c, i, a) => scene.includes(c) && (!i || scene.indexOf(a[i - 1]) < scene.indexOf(c))), "convenience: the four-location shopper scene has a line for every stop, in order: " + scene.join(" | "));
   ok(cv.clips["f3-03"].some((l) => l.cue === "Checked in") && cv.clips["f3-04"].some((l) => l.cue === "A match on both rules"), "convenience: the pump check-in and the rule match are cued to their tips");
   ok(!said.some((l) => /\bPOS\b|\$\d/.test(l.text)), "convenience: prices and 'point of sale' are written as they are spoken"); }
+// Pubs & hospitality (2 Dec 2026): every step of the three demos is narrated, in the industry's own words (VOCAB in tour.html: venue and guest,
+// never store or customer), and the midweek lunch campaign offers no alcohol.
+if (CLIPS_STD.hospitality) {
+  const hk = Object.keys(CLIPS_STD.hospitality.clips), ht = Object.values(CLIPS_STD.hospitality.clips).flat().map((l) => l.text).join("\n");
+  ok(JSON.stringify(hk) === JSON.stringify(Object.keys(CLIPS_STD.telco.clips)), "hospitality: every step of all three demos is narrated (" + hk.length + " steps)");
+  ok(/\bvenues?\b/.test(ht) && /\bguests?\b/.test(ht), "hospitality: the narration says venue and guest");
+  ok(!/\bstores?\b|\bcustomers?\b/i.test(ht), "hospitality: the narration never says store or customer: " + (ht.match(/.*\b(stores?|customers?)\b.*/i) || [""])[0]);
+  ok(!/\b(beer|wine|pints?|cocktails?|spirits|alcohol|happy hour|drinks?)\b/i.test(ht), "hospitality: the narration offers no alcohol");
+  ok(/Olivia/.test(ht) && /midweek lunch/i.test(ht), "hospitality: it follows Olivia and the midweek lunch campaign");
+}
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.
