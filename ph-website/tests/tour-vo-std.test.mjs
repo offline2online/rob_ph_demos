@@ -62,6 +62,19 @@ for (const [ind, set] of lines) {
 const telco = Object.values(CLIPS_STD.telco.clips);
 ok(telco.flat().some((l) => /personalisation/.test(l.text)), "telco: the narration says personalisation, with an S");
 ok(["f1", "f2", "f3"].every((f) => Object.keys(CLIPS_STD.telco.clips).some((k) => k.startsWith(f + "-"))), "telco: all three demos are narrated");
+// Fuel & Convenience (2 Dec 2026): the coffee and pastry campaign. Its third demo has its own steps (STEPS3C: loyalty check-in at the pump, then the four-location shopper scene).
+{ const cv = CLIPS_STD.convenience;
+  ok(cv, "fuel & convenience has standard walkthrough clips");
+  const n = (f) => Object.keys(cv.clips).filter((k) => k.startsWith(f + "-")).length;
+  ok(n("f1") === 8 && n("f2") === 9 && n("f3") === 6, `convenience: every step of all three demos is narrated (8, 9 and 6 steps): ${n("f1")}, ${n("f2")}, ${n("f3")}`);
+  const said = Object.values(cv.clips).flat();
+  ok(!said.some((l) => /larkspur|frostline|highway 9/i.test(l.text)), "convenience: no line says the demo brand, a store name or the retail media advertiser");
+  ok(said.some((l) => /\bSam\b/.test(l.text)) && said.some((l) => /coffee and pastry/.test(l.text)) && said.some((l) => /personalisation/.test(l.text)), "convenience: names Sam and the coffee and pastry campaign; personalisation with an S");
+  ok(/^const STEPS3C = \[$/m.test(src) && /steps: IS_CONV \? STEPS3C : STEPS3/.test(src), "convenience: its third demo plays STEPS3C");
+  const scene = cv.clips["f3-05"].map((l) => l.cue);
+  ok(["Before: one loop on every screen", "Recognised at the pump", "Waiting at the shop front", "At the coolers", "At the POS"].every((c, i, a) => scene.includes(c) && (!i || scene.indexOf(a[i - 1]) < scene.indexOf(c))), "convenience: the four-location shopper scene has a line for every stop, in order: " + scene.join(" | "));
+  ok(cv.clips["f3-03"].some((l) => l.cue === "Checked in") && cv.clips["f3-04"].some((l) => l.cue === "A match on both rules"), "convenience: the pump check-in and the rule match are cued to their tips");
+  ok(!said.some((l) => /\bPOS\b|\$\d/.test(l.text)), "convenience: prices and 'point of sale' are written as they are spoken"); }
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.

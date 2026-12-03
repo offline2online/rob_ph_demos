@@ -55,8 +55,9 @@ $at  = $std ? strpos( $src, 'const TOUR_ASSETS_STD = array(' ) : ( $golf ? strpo
 $akey = 'img/01-advertiser.jpg';
 $sver = '';
 if ( $std ) { // the first telco clip, and the telco version
-	preg_match( "/'telco' => array\(\s*'v'\s*=> '(v\d+)',\s*'assets' => array\(\s*'(vo\/[A-Za-z0-9._-]+)'/", substr( $src, (int) $at ), $sm );
-	$sver = $sm[1] ?? 'v1'; $akey = $sm[2] ?? 'vo/none.mp3';
+	preg_match( "/'telco' => array\(\s*'v'\s*=> '(v\d+)',\s*'assets' => array\(\s*'(vo\/[A-Za-z0-9._-]+)'/", substr( $src, (int) $at ), $sm, PREG_OFFSET_CAPTURE );
+	$sver = $sm[1][0] ?? 'v1'; $akey = $sm[2][0] ?? 'vo/none.mp3';
+	$at   = (int) $at + (int) ( $sm[0][1] ?? 0 ); // swap inside the telco block: another industry's list (convenience sorts first) can hold a clip with the same file name
 }
 $new = substr( $src, 0, (int) $at ) . preg_replace( '/' . preg_quote( "'" . $akey . "'", '/' ) . " => array\( '[0-9a-f]{64}', \d+ \)/", "'" . $akey . "' => array( '" . hash( 'sha256', $fixture ) . "', 1000 )", substr( $src, (int) $at ), 1, $n );
 if ( 1 !== $n ) { fwrite( STDERR, "fixture swap failed\n" ); exit( 2 ); }

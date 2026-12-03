@@ -1,6 +1,6 @@
 # Standard walkthrough voiceover: scripts, clips and tests
 
-The standard walkthroughs (the three demos in `FLOWDEF_STD` of `snippets/ph-industry-enhancements/tour/tour.html`: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation) share the retail media voiceover: the same Kokoro voice (`af_heart`), speaker button, "Enable sound" hint, captions and cueing. It is keyed by industry (`S.ind`): an industry is narrated when `tour.html` has a `CLIPS_STD["<industry>"]` line, and silent (no speaker, no hint) otherwise. Telco was the first (2 Dec 2026). Sound is off by default (`VO_DEFAULT_ON` in `tour.html`, one constant for every walkthrough).
+The standard walkthroughs (the three demos in `FLOWDEF_STD` of `snippets/ph-industry-enhancements/tour/tour.html`: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation) share the retail media voiceover: the same Kokoro voice (`af_heart`), speaker button, "Enable sound" hint, captions and cueing. It is keyed by industry (`S.ind`): an industry is narrated when `tour.html` has a `CLIPS_STD["<industry>"]` line, and silent (no speaker, no hint) otherwise. Telco was the first (2 Dec 2026); Fuel & Convenience followed (`voiceover-script.convenience.json`; its third demo plays `STEPS3C`, so that demo has its own lines). Sound is off by default (`VO_DEFAULT_ON` in `tour.html`, one constant for every walkthrough).
 
 ## What is where
 
