@@ -4304,6 +4304,60 @@ const scenarios = [
     },
   },
   {
+    // The walkthrough brand (uZLpuqwUUL1EsMjiglyQ): a lead and a TAM record show "Walkthrough brand logo" next to
+    // their own logos: the brand, its logos on light and dark tiles, where they came from, Find logos, upload,
+    // "Use <record>'s logos" and Remove; a record with none can be given one.
+    name: "Promote: walkthrough brand logo - a lead's brand with its tiles, Use a record's logos, upload, Remove; set one on a TAM record",
+    seed: () => seed({
+      leads: { grp: { company: { name: "Group Holdings", website: "https://group.example", industry: "Quick Service Restaurants", countries: ["Australia"], storeCount: 900 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, prospectId: "grp-au", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), by: "auto", summary: "A restaurant group.", logoRule: 3, logos: { light: "", dark: "" }, logoStatus: { status: "missing", missing: ["light", "dark", "icon"], notes: [] } },
+        walkthroughBrand: { name: "BrandCo", website: "https://brand.example", logoRule: 3,
+          logoCheck: { light: { ok: true, url: "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fbrandco%2Flight-1.png?alt=media&token=t", source: "https://brand.example/logo.svg", capturedAt: "2026-12-04T05:00:00Z", singleColour: true }, dark: { ok: false, url: "" }, icon: { ok: false, url: "", rejected: [{ url: "https://brand.example/favicon.ico", reason: "The icon is 32 × 32 px." }] } },
+          logoStatus: { status: "partial", missing: ["icon"], notes: ["No square icon. Turned down: The icon is 32 × 32 px."] },
+          sameAs: [{ collection: "leads", id: "bc", name: "BrandCo", complete: true }], copiedFrom: null, request: null, lastRun: { status: "captured", message: "1 of 3 logos for BrandCo passed the Company logo standard (partial).", at: "2026-12-04T05:00:00Z" } } } },
+      prospects: { "grp-au": { name: "Group Holdings", country: "Australia", priority: "high", leadId: "grp", createdAt: t(T0), updatedAt: t(T0), enrichment: { at: t(T0 + 10), summary: "A restaurant group." } },
+        "solo-au": { name: "Solo Retail", country: "Australia", priority: "medium", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.page.click('.lead-card[data-lead-id="grp"]');
+      await c.visible("#lead-sum-research .enrich-brand", "the lead shows its walkthrough brand logo");
+      const box = await c.text("#lead-sum-research .enrich-brand");
+      for (const want of ["Walkthrough brand logo", "BrandCo", "brand.example", "Incomplete", "Shown in the walkthrough instead of the company's own logos.", "No square icon. Turned down: The icon is 32 × 32 px.", "Light: brand.example", "Find logos", "Use BrandCo's logos", "Upload logo", "Remove"]) assert.ok(box.includes(want), `the brand card shows ${want}`);
+      assert.strictEqual(await c.page.locator("#lead-sum-research .enrich-brand .enrich-logo-tile-light img").count() >= 1, true, "the brand's logo on a light tile");
+      assert.strictEqual(await c.page.locator("#lead-sum-research .enrich-brand .enrich-logo-tile-dark").count(), 1, "and on a dark tile");
+      // Use the brand's own record's logos: the copy names the source record.
+      await c.click('#lead-sum-body [data-brand-act="copy"]', "Use BrandCo's logos");
+      await until(async () => c.enrichCalls.some((x) => x.path === "brand" && x.action === "copy" && x.leadId === "grp" && x.from && x.from.id === "bc" && x.from.collection === "leads"), "the copy to be requested from the named record", 5000);
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("BrandCo: logos complete."), "the result to show", 5000);
+      // Upload: a JPEG is refused with the reason.
+      await c.page.setInputFiles("#lead-sum-body [data-brand-file]", { name: "brand.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) });
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("Not kept: It's a JPEG."), "the refusal and its reason to show", 5000);
+      c.expectProblem(/status of 422/);
+      // Remove asks once more before it removes.
+      await c.click('#lead-sum-body [data-brand-act="remove"]', "Remove");
+      assert.ok((await c.text('#lead-sum-body [data-brand-act="remove"]')).includes("Click again to remove"), "Remove asks to be clicked again");
+      assert.ok(!c.enrichCalls.some((x) => x.action === "remove"), "nothing removed on the first click");
+      await c.click('#lead-sum-body [data-brand-act="remove"]', "Click again to remove");
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("company's own logos are used again"), "the removal to show", 5000);
+      await c.click("#lead-sum-close", "close the lead drawer"); await c.hidden("#lead-summary-panel");
+      // A TAM record with none: set one.
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      await c.visible('#prospects-grid .ag-row[row-id="solo-au"] [col-id="name"] button.prospect-name-btn', "the TAM record is listed");
+      await c.page.click('#prospects-grid .ag-row[row-id="solo-au"] [col-id="name"] button.prospect-name-btn');
+      await c.visible("#pd-research .enrich-brand", "the TAM record shows its walkthrough brand logo");
+      assert.ok((await c.text("#pd-research .enrich-brand")).includes("None: the company's own logos are used."), "none set says so");
+      await c.page.fill("#pd-research [data-brand-name]", "SoloBrand");
+      await c.page.fill("#pd-research [data-brand-website]", "solobrand.example");
+      await c.click('#pd-research [data-brand-act="set"]', "Set brand");
+      await until(async () => c.enrichCalls.some((x) => x.path === "brand" && x.action === "set" && x.prospectId === "solo-au" && x.name === "SoloBrand" && x.website === "solobrand.example"), "the brand to be set on the TAM record", 5000);
+      await until(async () => (await c.text("#pd-research [data-brand-msg]")).includes("SoloBrand: logos incomplete."), "the result to show", 5000);
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention

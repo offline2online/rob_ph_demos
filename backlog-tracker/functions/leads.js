@@ -9,6 +9,8 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./leads-core");
 const logoStd = require("./logo-standard");
+const wbrand = require("./walkthrough-brand");
+const crypto = require("crypto");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "leads";
@@ -50,6 +52,9 @@ function view(id, data) {
     enrichedAt: l.enrichment ? iso(l.enrichment.at) || l.enrichment.at || null : null,
     // The Company logo standard (REQUIREMENTS.md): complete, partial, missing, or unchecked (captured before it), with what is missing and why.
     logoStatus: logoStd.recordLogoStatus(l.enrichment),
+    // The walkthrough brand (walkthrough-brand.js): the consumer brand whose logos the
+    // website walkthrough shows for this company instead of its own; null when none.
+    walkthroughBrand: wbrand.brandView(data),
     updatedAt: iso((data || {}).updatedAt),
     archived: l.archived,
     historyCount: l.history.length,
@@ -152,6 +157,15 @@ function leadsTools(h) {
     source: { type: "string", description: 'Where it came from; "Manual" when blank.' },
     sourceDetail: { type: "string", description: "Which form or demo, up to 120 characters." },
     assignee: { type: "string", description: "A member's email, or \"\" for unassigned." },
+  };
+  // The walkthrough brand (update_lead only): see walkthrough-brand.js.
+  const BRAND_PROP = {
+    walkthroughBrand: {
+      type: ["object", "string", "null"],
+      properties: { name: { type: "string", maxLength: wbrand.LIMITS.name }, website: { type: "string" } },
+      additionalProperties: false,
+      description: `The walkthrough brand: the consumer brand whose logos the website walkthrough shows for this company instead of its own (e.g. {name: "KFC", website: "https://www.kfc.com"} for Yum! Brands). A name up to ${wbrand.LIMITS.name} characters, or {name, website}; null or "" removes it. Setting a new name starts a logo capture to the Company logo standard (walkthroughBrand.capture reads "pending" until it finishes); until one of the brand's logos passes, the company's own logos are used. The linked Prospects (TAM) record is kept in step.`,
+    },
   };
   const CONTACT_PROPS = {
     name: { type: "string" }, jobTitle: { type: "string" }, email: { type: "string" }, linkedin: { type: "string" },
@@ -297,9 +311,9 @@ function leadsTools(h) {
     },
     {
       name: "update_lead",
-      description: "Edit a lead's own fields: company name, website, alternative names, email domains, industry, countries, store count, AWS account ID, source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
+      description: "Edit a lead's own fields: company name, website, alternative names, email domains, industry, countries, store count, AWS account ID, walkthrough brand (walkthroughBrand), source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
       scope: "board.write",
-      inputSchema: { type: "object", properties: { ...REF_PROPS, ...LEAD_PROPS, newCompany: { type: "string", description: "Rename the company to this." } }, additionalProperties: false },
+      inputSchema: { type: "object", properties: { ...REF_PROPS, ...LEAD_PROPS, ...BRAND_PROP, newCompany: { type: "string", description: "Rename the company to this." } }, additionalProperties: false },
       async run(args, session) {
         const a = args || {};
         const r = await resolve(a);
@@ -331,6 +345,16 @@ function leadsTools(h) {
         };
         const v = core.leadFromForm(form);
         if (v.errors.length) return toolError(v.errors.join(" "));
+        let brandPlan = null;
+        if (has("walkthroughBrand")) {
+          const raw = r.snap.data() || {};
+          if (before.leadType === "operator" || raw.test === true) return toolError("A walkthrough brand is for a company lead; a network operator inquiry or a test lead has none.");
+          const bi = wbrand.brandInput(a.walkthroughBrand);
+          if (bi.error) return toolError(bi.error);
+          const own = wbrand.ownBrandError(bi.value, v.fields.company.name || before.company.name);
+          if (own) return toolError(own);
+          brandPlan = wbrand.planBrandWrite(wbrand.brandOf(raw), bi.value, session.email, new Date(), crypto.randomBytes(8).toString("hex"));
+        }
         if (v.fields.company.name && norm(v.fields.company.name) !== norm(before.company.name)) {
           const dup = await findByName(v.fields.company.name);
           if (dup && dup.id !== r.snap.id) return toolError(`Another lead is already called "${v.fields.company.name}" (${dup.id}).`);
@@ -354,8 +378,15 @@ function leadsTools(h) {
         if (has("sourceDetail") && fields.sourceDetail !== String(was.sourceDetail || "")) changed.push("source detail");
         if (v.fields.assignee !== before.assignee) changed.push("assignee");
         if (v.fields.stage !== before.stage) changed.push(`stage ${before.stage} → ${v.fields.stage}`);
+        if (brandPlan && brandPlan.changed) { fields.walkthroughBrand = brandPlan.value; changed.push(brandPlan.value ? `walkthrough brand ${brandPlan.value.name}` : "walkthrough brand removed"); }
         if (!changed.length) return textResult({ updated: false, leadId: r.snap.id, company: core.leadName(before), note: "Nothing to change." });
         await change(session, r.snap, fields, v.fields.stage !== before.stage ? "stage" : "update", `Changed ${changed.join(", ")}.`);
+        // The linked TAM record carries the same brand (its capture runs once, on this lead).
+        if (brandPlan && brandPlan.changed && before.prospectId) {
+          const pref = db().collection("prospects").doc(before.prospectId);
+          const ps = await pref.get();
+          if (ps.exists) await pref.update({ walkthroughBrand: brandPlan.value ? { ...brandPlan.value, request: null } : null, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
+        }
         await audit(session, "update_lead", { leadId: r.snap.id, changed });
         const after = await r.snap.ref.get();
         return textResult({ updated: true, changed, lead: view(r.snap.id, after.data()) });

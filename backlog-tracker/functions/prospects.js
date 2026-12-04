@@ -7,6 +7,8 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./prospects-core");
 const logoStd = require("./logo-standard");
+const wbrand = require("./walkthrough-brand");
+const crypto = require("crypto");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "prospects";
@@ -24,6 +26,8 @@ function view(id, data) {
     awsMapping: awsMappingView(p), highPotential: core.isHighPotential(p),
     // The Company logo standard (REQUIREMENTS.md): complete, partial, missing, or unchecked, with what is missing and why.
     logoStatus: logoStd.recordLogoStatus(data && data.enrichment),
+    // The walkthrough brand (walkthrough-brand.js): the consumer brand whose logos the website walkthrough shows instead; null when none.
+    walkthroughBrand: wbrand.brandView(data),
   };
 }
 // AWS Partner Account Mapping's match and signals (prospects-core.js), null until an import.
@@ -59,6 +63,12 @@ const PROP = {
   campaigns: { type: "array", items: { type: "string" }, description: "Campaigns the company is in." },
   status: { type: "string", enum: core.STATUS_KEYS.filter((k) => k !== "converted"), description: "Converting to a lead is done on the board." },
   source: { type: "string" }, notes: { type: "string" },
+  walkthroughBrand: {
+    type: ["object", "string", "null"],
+    properties: { name: { type: "string", maxLength: wbrand.LIMITS.name }, website: { type: "string" } },
+    additionalProperties: false,
+    description: `The walkthrough brand: the consumer brand whose logos the website walkthrough shows for this company instead of its own (e.g. {name: "KFC", website: "https://www.kfc.com"} for Yum! Brands, {name: "7-Eleven"} for CP Group). A name up to ${wbrand.LIMITS.name} characters, or {name, website}; null or "" removes it. A new name starts a logo capture to the Company logo standard (walkthroughBrand.capture reads "pending" in list_prospects until it finishes); until one of the brand's logos passes, the company's own are used. The linked lead is kept in step.`,
+  },
 };
 
 function prospectsTools(h) {
@@ -102,7 +112,7 @@ function prospectsTools(h) {
     },
     {
       name: "upsert_prospects",
-      description: `Add or enrich companies in the Prospects (TAM) database, up to ${core.LIMITS.batch} per call. Records match on name + country (or on id): the same company in a new country is a new record. A record that already exists is updated with only the fields you send, so enrichment never blanks what is already known; a new one is created with status "new". Lists (markets, vendors, campaigns, contacts) replace the stored list, so send the full list. Nothing is deleted, and converting to a lead stays a board action.`,
+      description: `Add or enrich companies in the Prospects (TAM) database, up to ${core.LIMITS.batch} per call. walkthroughBrand sets the consumer brand whose logos the website walkthrough shows for the company (see its description). Records match on name + country (or on id): the same company in a new country is a new record. A record that already exists is updated with only the fields you send, so enrichment never blanks what is already known; a new one is created with status "new". Lists (markets, vendors, campaigns, contacts) replace the stored list, so send the full list. Nothing is deleted, and converting to a lead stays a board action.`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -134,25 +144,41 @@ function prospectsTools(h) {
           const id = hit ? hit.id : core.prospectIdFor(r.fields.name, r.fields.country);
           if (!hit && byId.has(id)) { errors.push(`#${i + 1} ${r.fields.name} · ${r.fields.country}: the id ${id} is already used by another record; send that record's id to update it.`); return; }
           if (seen.has(id)) { errors.push(`#${i + 1} ${r.fields.name} · ${r.fields.country}: listed twice in this call.`); return; }
+          let brand = null;
+          if (Object.prototype.hasOwnProperty.call(x, "walkthroughBrand")) {
+            const bi = wbrand.brandInput(x.walkthroughBrand);
+            if (bi.error) { errors.push(`#${i + 1} ${r.fields.name}: ${bi.error}`); return; }
+            const own = wbrand.ownBrandError(bi.value, r.fields.name);
+            if (own) { errors.push(`#${i + 1} ${r.fields.name}: ${own}`); return; }
+            brand = wbrand.planBrandWrite(hit ? wbrand.brandOf(hit.data()) : null, bi.value, session.email, new Date(), crypto.randomBytes(8).toString("hex"));
+          }
           seen.add(id);
-          plan.push({ id, hit, fields: r.fields });
+          plan.push({ id, hit, fields: r.fields, brand });
         });
         if (errors.length) return toolError(`Nothing was written. ${errors.join(" ")}`);
         const batch = db().batch();
         let created = 0, updated = 0;
         for (const p of plan) {
           const ref = db().collection(COLLECTION).doc(p.id);
+          const brand = p.brand && p.brand.changed ? { walkthroughBrand: p.brand.value } : {};
           if (p.hit) {
-            batch.update(ref, { ...p.fields, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
+            batch.update(ref, { ...p.fields, ...brand, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
             updated++;
+            // The lead it became carries the same brand (the capture runs once, on this record).
+            const leadId = String((p.hit.data() || {}).leadId || "");
+            if (p.brand && p.brand.changed && leadId) {
+              const ls = await db().collection("leads").doc(leadId).get();
+              const ld = ls.exists ? ls.data() || {} : null;
+              if (ld && ld.test !== true && ld.leadType !== "operator") batch.update(ls.ref || db().collection("leads").doc(leadId), { walkthroughBrand: p.brand.value ? { ...p.brand.value, request: null } : null, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
+            }
           } else {
-            batch.set(ref, { ...p.fields, leadId: "", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: session.email, updatedByEmail: session.email });
+            batch.set(ref, { ...p.fields, ...(p.brand && p.brand.value ? brand : {}), leadId: "", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: session.email, updatedByEmail: session.email });
             created++;
           }
         }
         await batch.commit();
         await audit(session, "upsert_prospects", { created, updated, ids: plan.map((p) => p.id).slice(0, 50) });
-        return textResult({ created, updated, prospects: plan.map((p) => ({ id: p.id, company: p.fields.name, country: p.fields.country, created: !p.hit })) });
+        return textResult({ created, updated, prospects: plan.map((p) => ({ id: p.id, company: p.fields.name, country: p.fields.country, created: !p.hit, ...(p.brand ? { walkthroughBrand: p.brand.value ? wbrand.brandView({ walkthroughBrand: p.brand.value }) : null } : {}) })) });
       },
     },
   ];

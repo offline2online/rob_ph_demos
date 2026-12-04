@@ -3122,6 +3122,10 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .enrich-logo-actions .btn-ghost .material-symbols-outlined { font-size: 18px; }
 .enrich-logo-slot { min-height: 36px; max-width: 100%; font: inherit; font-size: 13px; }
 .enrich-logo-msg:empty { display: none; }
+/* The walkthrough brand (enrichment-view.js brandGroupHTML / brandBlockHTML): name and website fields beside its buttons. */
+.enrich-brand-input { min-height: 36px; flex: 1 1 180px; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px 11px; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 6px; }
+.enrich-brand .enrich-logo-actions + .enrich-logo-actions { margin-top: 8px; }
+.enrich-brand { margin-top: 12px; }
 .enrich-updated { margin: 8px 0 2px; }
 .pd-enrich-status { margin: 4px 0 8px; }
 @media (max-width: 640px) {
