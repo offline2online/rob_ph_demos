@@ -27,6 +27,28 @@ Spec: the project's requirements 7, 9-19 and 25 (the pharmacy view).
 | Settings → Branding | Primary and accent colours; logo (transparent PNG) upload, replace, remove | `PATCH …/{id}`, `PUT/DELETE …/{id}/logo` |
 | Settings → Personalisation Hub API | API base URL and write-only token (Save / Replace / Remove; only its last 4 characters are ever shown) | `/api/settings/ph-api` |
 
+**Promo Performance** (`js/performance.js`): a store user (a Retail Admin session, `me.admin !== true`) lands
+here instead of the editor (`startPerformance` in `editor.js`). It reads the brand campaigns and this store's totals
+(`api.listBrandCampaigns`, `api.promoTotals`) and logs or undoes one tap per click (`api.logTap`, `api.undoTap`;
+`config-api/src/promo-performance.js`), counting it at once and taking it back if the server refuses. Undo is enabled
+only while that promotion has a tap of that kind today. **Manage promotions** and a promotion's **Edit promotion**
+call `openEditor` (which loads the pharmacy the first time, then shows `#app`, the pharmacy view below, on that
+promotion); **← Promo Performance** (`#perfBack`) goes back and refreshes the numbers. Its layout is container
+queries on the page (`perf`), each brand card (`bc`) and each promotion row (`pr`) in `css/admin.css`. An
+administrator's `?store=` link opens the pharmacy view directly.
+
+**Brand Campaigns** (`js/brand-campaigns.js`): head office's page for the brand campaigns pharmacies see, opened
+from the editor toolbar's **Brand Campaigns** button (`#bcBtn`, `openBrandCampaigns` in `editor.js`); a store user and
+an administrator's `?store=` link are locked to one pharmacy without that toolbar, and the config API refuses brand
+campaign writes from anyone but an administrator. Each campaign is drawn with Promo Performance's own card
+(`brandCardInner` in `performance.js`) without the Log buttons, its Enquiries and Sales beside it. The three dots open
+its fields under the card (Thumbnail image 330 × 400 px, Brand, Campaign, Thumbnail label, Thumbnail headline);
+the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / `updateBrandCampaign`, then
+`setBrandThumbnail` or `removeBrandThumbnail`). **Remove from pharmacies** asks first (`#bcDelDlg`). The tiles, each
+brand's numbers and the **Pharmacy promotions** table come from one `api.promoTotals(<All or a store code>,
+{byStore: true})` call, filtered by the pharmacy drop-down. **← Pharmacy Screen Template** (`#bcBack`) goes back.
+Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
+
 **Pharmacy view** (`admin/?store=<store code>` or `?storeCode=`, read by `model.js` `storeFromQuery`): after
 sign-in the editor is locked to that pharmacy (`S.lock` in `editor.js`, `applyLock`): the page is titled
 "Display Promotions" and shows only the promotions. The toolbar (Promo preview and Settings) is hidden, so the
@@ -152,21 +174,26 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `config.js` | Deployment settings: `apiBase`, `screenPage`, `auth` (`mode: 'ph'` with Personalisation Hub's origins in `auth.ph.parentOrigins` on our Firebase environment, the Firebase web config, or OIDC endpoints on AWS). Non-secret. |
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
+| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and the pharmacy's promotions, tap to log an enquiry or a sale, undo, totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
+| `js/brand-campaigns.js` | Brand Campaigns, head office's page: the brand campaign cards as pharmacies see them, inline editing, the 330 × 400 thumbnail, Remove from pharmacies, tiles and per-brand numbers for all pharmacies or one, and the pharmacy promotions table. |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |
 | `js/icon-picker.js` | The searchable Material Symbols picker for a service chip. |
 | `js/model.js` | No DOM: admin records → render config, content defaults, validation, service filter, experience URL, playback duration, `editsSince()` (what changed while a create was in flight). Unit-tested in `../test/admin-model.test.mjs`. |
-| `js/api.js` | API client for the config API and the PH API proxy. |
+| `js/api.js` | API client for the config API (including Promo Performance's brand campaigns, taps and totals) and the PH API proxy. |
 | `js/auth.js` | Sign-in. `auth.mode: 'ph'` (our Firebase environment): no sign-in of its own; the Personalisation Hub page that embeds the editor (HQ Admin or Retail Admin) hands over its session by `postMessage`, the server swaps it for a short editor session carrying the role (administrator, or store user for one store) and its stores, and anything else shows "Access denied" ([docs/PH-EMBED.md](../../docs/PH-EMBED.md)). The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase` (`auth.ph.fallback: 'firebase'`). `auth.mode: 'firebase'`: Firebase Auth (Google or email and password); OpenID Connect with PKCE on AWS (Cognito or the retailer's identity provider, one Sign in button, tokens in this tab's session storage, silent refresh); or a pasted token for local development. |
 | `js/icons.js` | The Material Symbols names for the icon picker. |
 | `tools/dev-server.mjs` | Everything on one local origin, in memory, loaded with the seed (below). For tests it also returns `downHosts` (add a PH base URL's host and the mock Location API refuses it: failover) and `logLines` (every line the config API and the proxy logged). Used by `test/editor.e2e.mjs` and `../test/e2e/full-stack.test.mjs`. |
 | `test/editor.e2e.mjs` | End-to-end tests in Chromium against the dev server. |
+| `test/brand-campaigns.e2e.mjs` | Brand Campaigns end to end as an administrator: new, edit, thumbnail, remove (checked on the store's Promo Performance), the pharmacy drop-down, periods, and the layout at HQ Admin frame widths; a store user can't reach it. |
+| `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, periods, Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
 
 ## Run it locally
 
 ```bash
 cd pharmacy-screen-promo-template/pharmacy-screen/admin
-npm run dev       # http://localhost:8790/admin/  access token: dev-admin (dev-viewer is a signed-in non-admin)
+npm run dev       # http://localhost:8790/admin/  access token: dev-admin (dev-viewer is a signed-in non-admin;
+                  # dev-store is a store user for VIC-MP-003 and lands on Promo Performance)
 npm test          # end-to-end tests (Playwright + Chromium, ~1 minute)
 ```
 

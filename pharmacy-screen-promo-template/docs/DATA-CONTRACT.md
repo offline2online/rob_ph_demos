@@ -396,6 +396,64 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 `tokens` is present only when the pharmacy has set a token by hand. A promotion's `schedule`
 (`{ "type": "annual", "from": "MM-DD", "to": "MM-DD" }`) is present only when it has an annual schedule.
 
+### Promo Performance (brand campaigns, enquiry and sale taps)
+
+Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something a promotion on
+the screens is about. Only counts are kept: no product, quantity or dollar value. Screens, stores and scheduling
+of brand campaigns stay in Personalisation Hub; nothing here is published to a screen.
+
+Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators only, read-only for store users):
+
+```json
+{
+  "id": "8f1c2a…",
+  "brand": "Lamisil",
+  "campaign": "Tinea and fungal nail treatment",
+  "thumbnailLabel": "ASK US",
+  "thumbnailHeadline": "Treat tinea fast",
+  "sortOrder": 0,
+  "thumbnail": { "path": "pharmacyScreen/media/brand-campaigns/8f1c2a…/<hash>.png", "url": "https://…", "contentType": "image/png", "width": 330, "height": 400 },
+  "version": 2
+}
+```
+
+`brand` (≤ 80 characters) and `campaign` (≤ 160) are required; `thumbnailLabel` (≤ 24) and `thumbnailHeadline`
+(≤ 60) draw the text thumbnail shown when there is no image; plain text on one line. `thumbnail` is `null` until
+an image is uploaded (`PUT …/thumbnail`, exactly 330 × 400 px).
+
+Tap event (`POST /api/admin/promo-taps`; the server adds `at`, `userId` and the Sydney `day`):
+
+```json
+{ "storeCode": "VIC-MP-001", "promoKind": "brand", "promoId": "8f1c2a…", "kind": "sale", "at": "2026-12-04T01:15:00.000Z", "userId": "ph-store-1" }
+```
+
+`promoKind` is `brand` (`promoId` = the brand campaign's id) or `own` (`promoId` = the pharmacy promotion's record
+id, not its `promo=` ID, so a renamed promo ID keeps its history). A store user may write only for their own store
+codes. **Undo last** (`POST /api/admin/promo-taps/undo`, same body) removes that store's most recent tap of that
+`kind` for that promotion made today, or does nothing.
+
+Totals (`GET /api/admin/promo-totals?storeCode=<code>|all`): one row per current brand campaign and promotion
+(zeros until tapped) and per removed one that has taps (`removed: true`, under its name at its last tap):
+
+```json
+{
+  "storeCode": null, "stores": ["VIC-MP-001", "VIC-MP-003"], "timeZone": "Australia/Sydney",
+  "today": "2026-12-04", "weekStart": "2026-11-30",
+  "rows": [
+    { "promoKind": "brand", "promoId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
+      "today": { "enquiry": 6, "sale": 3 }, "week": { "enquiry": 27, "sale": 14 }, "toDate": { "enquiry": 58, "sale": 31 } }
+  ],
+  "summary": { "brand": { "today": {…}, "week": {…}, "toDate": {…} }, "own": { … } }
+}
+```
+
+All stores is the sum of each store's counts, period by period. HQ reads any store or all; a store user reads only
+their own (another store's code: 403).
+
+With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
+(same shape as `rows`), only those with an enquiry or sale to date. HQ's Brand Campaigns page builds its pharmacy
+promotions table from it in one call.
+
 ## 5. PH API token
 
 | | |

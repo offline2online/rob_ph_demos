@@ -78,6 +78,9 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 | `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `schedule {type: "annual", from, to}` (`"MM-DD"`, inclusive, every year; only for an annual schedule, none stored for No schedule), `master {...}` (the master template's content; only once saved) | none |
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
 | `pharmacyScreen/config/services/{id}` | `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
+| `pharmacyScreen/config/brandCampaigns/{id}` | Promo Performance brand campaigns: `brand`, `campaign`, `thumbnailLabel`, `thumbnailHeadline`, `sortOrder`, `thumbnail {path, url, contentType, width, height} \| null` | none |
+| `pharmacyScreen/performance/taps/{id}` | one per enquiry or sale tap: `storeCode`, `promoKind` (`brand` \| `own`), `promoId`, `kind` (`enquiry` \| `sale`), `at`, `userId`, `day` (Sydney date) | none |
+| `pharmacyScreen/performance/counts/{storeCode}` | that store's tap counters, written with each tap: `total`, `days` (last 14 Sydney days), `today {day, stacks}` (the undo stacks, event ids newest last) and `names` (each promotion's name at its last tap), all keyed `"<promoKind>:<promoId>"` | none |
 | `pharmacyScreen/audit/entries/{id}` | one per write: `at`, `actorUid`, `actorEmail`, `action`, `entity`, `entityId`, `changedFields`, `before`, `after` (+ `promotionId`, `media`, `clonedFrom`, `fallbackTemplateId`, `promotionsFellBack` where relevant) | none |
 | `pharmacyScreen/published/screens/{storeCode}` | the published screen config (below) | public read |
 | `pharmacyScreen/video/jobs/{id}` | Download MP4 jobs: `status` (`queued`, `rendering`, `done`, `failed`), `progress`, `pharmacyId`, `promotionId`, `orientation`, `occasion`, `pageUrl`, `fileName`, `seconds`, `url`, `error`, `createdBy`, `createdAt`, `finishedAt` | none |
@@ -152,7 +155,9 @@ and `pharmacyScreen/media/backgrounds/{templateId}/{orientation}-…`, named by
 content hash. A replaced or deleted object is removed once no record points
 at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
-up to 5 MB. SVG is refused. The file's bytes must match its type.
+up to 5 MB. Brand campaign thumbnails (`pharmacyScreen/media/brand-campaigns/{id}/…`):
+PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB; replaced, cleared or
+removed with the campaign, the old object is deleted. SVG is refused. The file's bytes must match its type.
 
 ### Published screen config
 
@@ -225,6 +230,12 @@ code.
 | GET, POST | `/api/admin/services` | list / create |
 | GET, PATCH, PUT, DELETE | `/api/admin/services/{id}` | read / update / delete |
 | GET | `/api/admin/audit?limit=&entity=&entityId=` | newest first, up to 500 |
+| GET, POST | `/api/admin/brand-campaigns` | Promo Performance: list (by `sortOrder`, then brand; store users too) / create `{brand, campaign, thumbnailLabel?, thumbnailHeadline?, sortOrder?}` (no `sortOrder`: after the last one) |
+| GET, PATCH, PUT, DELETE | `/api/admin/brand-campaigns/{id}` | read (store users too) / update / remove (its tap history is kept; its thumbnail is deleted) |
+| PUT, DELETE | `/api/admin/brand-campaigns/{id}/thumbnail` | upload (raw 330 × 400 PNG, JPEG or WebP body) / clear |
+| POST | `/api/admin/promo-taps` | store users and HQ: log a tap `{storeCode, promoKind: "brand"\|"own", promoId, kind: "enquiry"\|"sale"}` → `201 {event, counts}`. `promoId` is the brand campaign's id or the promotion's record id; `storeCode` may be left out by a store user with one store. 403 for another store, 404 for an unknown campaign, promotion or store code |
+| POST | `/api/admin/promo-taps/undo` | the same body: removes the store's most recent tap of that `kind` for that promotion, today (Sydney) only → `{undone: {id, …} \| null, counts}`; nothing to undo is a no-op (`undone: null`) |
+| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per promotion: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, promoId, name, detail, removed, today, week, toDate}], summary: {brand, own}}`, each count `{enquiry, sale}`. Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (HQ's Brand Campaigns page) |
 | POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}` → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 
@@ -246,6 +257,11 @@ Rules the API enforces:
   public screens.
 - Fields a request sends that an entity doesn't have are dropped. Media
   references are set only by the upload endpoints.
+- **Promo Performance** (`src/promo-performance.js`): brand campaigns are written by the admin role only and
+  read by store users; a store user may log, undo and read taps only for the store codes in their session
+  (`actor.stores`), whatever the request says. A tap is one transaction that checks the campaign or promotion
+  still exists, writes the event and updates the store's counter document, so a total is one read per store
+  and never a scan of every tap. Taps are not audit-logged (they are the data, not configuration).
 - Refused requests (401/403/4xx) write nothing and log nothing.
 
 ## Configuration
@@ -298,7 +314,9 @@ npm run test:emulator  # Firestore + Storage rules and the Firestore adapter, on
 `npm test` covers CRUD of every entity, 401/403 on every admin route,
 template-delete fallback, unique store codes and promo IDs (including
 concurrent creates), the public read returning no secret or admin fields,
-the audit log, versions, uploads and validation. `test:emulator` loads the
+the audit log, versions, uploads and validation, and Promo Performance
+(`test/promo-performance.test.js`: brand campaigns, taps, undo, store scoping, totals across stores, Sydney
+day and week boundaries). `aws/test/` runs both suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are
