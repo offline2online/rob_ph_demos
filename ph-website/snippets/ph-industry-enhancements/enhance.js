@@ -4,33 +4,6 @@
   var ACCENT = {"industries":"#169BC2","convenience":"#FE9226","hospitality":"#FE9226","telco":"#169BC2","pharmacy":"#60D838","retail-media":"#EF60A7","grocery":"#60D838","fashion":"#EF60A7","qsr":"#EF60A7","banking":"#169BC2"};
   var NOTE = " Figures are estimates based on your inputs, in your own currency, and are not a guarantee.";
   var page = (typeof window !== "undefined" && window.PH_IND_PAGE) || "";
-  /* Per-industry release (releases.php, RELEASE_PENDING: the two maps must stay equal). A feature listed here ("model" = the gated
-     business model download, "tour" = the walkthrough band) stays hidden on that page until the industry is published in
-     Settings > General > "PH industry releases". ?ph_review=1 (kept for the tab) shows it for review, marked, with every lead a test lead.
-     Fails closed: without a "released" answer from the page or from GET ph-site/v1/industry-releases, the feature is not shown. */
-  var PENDING = {"convenience":["model"],"retail-media":["model"],"hospitality":["tour"],"grocery":["model","tour"],"fashion":["model","tour"],"qsr":["model","tour"],"banking":["model","tour"]};
-  var REVIEWING = false, relAsk = null;
-  function reviewMode() {
-    try {
-      if (/[?&]ph_review=1(&|$)/.test(location.search)) sessionStorage.setItem("ph_review", "1");
-      return sessionStorage.getItem("ph_review") === "1";
-    } catch (e) { return /[?&]ph_review=1(&|$)/.test(location.search); }
-  }
-  function releaseAsk(cb) {
-    if (!relAsk) relAsk = fetch("/wp-json/ph-site/v1/industry-releases", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { return !!(j && Array.isArray(j.released) && j.released.indexOf(page) > -1); }).catch(function () { return false; });
-    relAsk.then(cb);
-  }
-  // cb(review): runs at once for a feature that is public (review false) or under review in this tab (review true); otherwise only once the industry is published.
-  function whenLive(feature, cb) {
-    var pend = PENDING[page];
-    if (!pend || pend.indexOf(feature) < 0) { cb(false); return; }
-    var rel = window.PH_IND_RELEASE;
-    if (rel && rel.released === true) { cb(false); return; }
-    if (reviewMode()) { REVIEWING = true; cb(true); return; }
-    releaseAsk(function (ok) { if (ok) cb(false); });
-  }
-  function reviewNote() { var n = el("p", "ph-ind-review", "Review preview: not public yet. Leads sent from this page are test leads."); n.setAttribute("role", "note"); return n; }
   var fmtNum = function (n) { return Math.round(n).toLocaleString("en-AU"); };
   var fmtMoney = function (n) { var a = Math.abs(n); return "$" + (a >= 1e9 ? (n / 1e9).toFixed(1) + "B" : a >= 1e6 ? (n / 1e6).toFixed(1) + "M" : a >= 1e4 ? Math.round(n / 1e3) + "K" : fmtNum(n)); };
   var pct = function (n) { return +n.toFixed(2) + "%"; };
@@ -220,7 +193,6 @@
 
   // Test mode: open a page with ?ph_test=1 (kept for the tab) and every lead sent from it is a test lead in the console.
   function testMode() {
-    if (REVIEWING) return true; // a page under review (?ph_review=1) only ever sends test leads
     try {
       if (/[?&]ph_test=1(&|$)/.test(location.search)) sessionStorage.setItem("ph_test", "1");
       return sessionStorage.getItem("ph_test") === "1";
@@ -236,7 +208,7 @@
     try { window.dispatchEvent(new CustomEvent("ph:lead", {detail: lead})); } catch (e) {}
   }
 
-  // Interactive product tour (telco, pharmacy, retail media and fuel & convenience): the tour page is served same-origin at /industries/<page>/tour/ and framed here, so its CSS cannot
+  // Interactive product tour (every industry page with a TOUR_COPY entry; all public since 4 Dec 2026): the tour page is served same-origin at /industries/<page>/tour/ and framed here, so its CSS cannot
   // clash with the theme or Elementor. The band's heading is server-rendered (Elementor, ".ph-ind-tour"); the iframe is progressive enhancement.
   var TOUR_COPY = {
     telco: ["See Personalisation Hub run a telco campaign, end to end", "Pick a demo and watch a campaign go from brief to every store screen."],
@@ -252,9 +224,9 @@
   function tourSrc() { return "/industries/" + page + "/tour/?embed=1" + (testMode() ? "&ph_test=1" : ""); }
   function setupTour() {
     if (!TOUR_COPY[page]) return;
-    whenLive("tour", mountTour);
+    mountTour();
   }
-  function mountTour(review) {
+  function mountTour() {
     var band = document.querySelector(".ph-ind-tour");
     var mount = band && band.querySelector(".ph-ind-tour-mount");
     if (!mount) {
@@ -268,7 +240,6 @@
       mount = el("div", "ph-ind-tour-mount"); inner.appendChild(mount); band.appendChild(inner);
       after.parentNode.insertBefore(band, after.nextSibling);
     }
-    if (review && mount.parentNode) mount.parentNode.insertBefore(reviewNote(), mount);
     if (band && !band.id) band.id = "ph-tour"; // anchor for links from other tours (e.g. /industries/convenience/ -> /industries/retail-media/#ph-tour)
     if (location.hash === "#ph-tour" && band && band.scrollIntoView) setTimeout(function () { band.scrollIntoView(); }, 0);
     window.PH_TOUR = {
@@ -387,7 +358,7 @@
     if (!c.nohow) { var how = el("div", "ph-ind-how"); how.appendChild(tip(c.how + NOTE, "How it's calculated")); how.appendChild(el("span", "", "How it's calculated")); crows[crows.length - 1].after(how); }
     var totLabel = cout.querySelector(".ph-ind-ctot-l"); if (((c.gate && !c.simple) || c.model === "pharm") && totLabel) totLabel.textContent = "Estimated 3-year incremental revenue";
     var current = function () { var v = {}; fields.forEach(function (f) { v[f.id] = get[f.id] ? get[f.id]() : f.def; }); return v; };
-    if (c.gate && root.parentNode) whenLive("model", function (review) { var gate = buildGate(current, c); gate.style.setProperty("--ph-ind-a", c.acc); if (review) gate.insertBefore(reviewNote(), gate.firstChild); root.parentNode.insertBefore(gate, root.nextSibling); });
+    if (c.gate && root.parentNode) { var gate = buildGate(current, c); gate.style.setProperty("--ph-ind-a", c.acc); root.parentNode.insertBefore(gate, root.nextSibling); }
     var timer = null;
     function update() {
       var v = {}; fields.forEach(function (f) { v[f.id] = get[f.id] ? get[f.id]() : f.def; });
@@ -443,7 +414,7 @@
     }, true);
   }
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = {CALC: CALC, pharmCalc: pharmCalc, pubsCalc: pubsCalc, MODELS: MODELS, PENDING: PENDING, TOUR_COPY: TOUR_COPY}; return; }
+  if (typeof module !== "undefined" && module.exports) { module.exports = {CALC: CALC, pharmCalc: pharmCalc, pubsCalc: pubsCalc, MODELS: MODELS, TOUR_COPY: TOUR_COPY}; return; }
   function start() { setupLoop(); setupFlow(); setupLines(); setupCalc(); setupLeadForm(); setupTour(); trackCtas(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

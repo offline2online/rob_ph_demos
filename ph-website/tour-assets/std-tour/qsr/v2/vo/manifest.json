@@ -1,0 +1,531 @@
+{
+ "f1-01": [
+  {
+   "file": "f1-01-1-d009283725.mp3",
+   "hash": "d009283725",
+   "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign.",
+   "duration": 6.85,
+   "cue": null
+  }
+ ],
+ "f1-02": [
+  {
+   "file": "f1-02-1-6ca0b20aa6.mp3",
+   "hash": "6ca0b20aa6",
+   "text": "There's no form to fill in. Head office taps the mic and describes the lunch combo campaign out loud.",
+   "duration": 6.21,
+   "cue": null
+  },
+  {
+   "file": "f1-02-2-b785e4fb1a.mp3",
+   "hash": "b785e4fb1a",
+   "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience.",
+   "duration": 5.27,
+   "cue": null
+  }
+ ],
+ "f1-03": [
+  {
+   "file": "f1-03-1-3198a6c42c.mp3",
+   "hash": "3198a6c42c",
+   "text": "Add New Campaign hands the conversation to the agent, and it writes the brief.",
+   "duration": 4.33,
+   "cue": null
+  },
+  {
+   "file": "f1-03-2-89c5b116b0.mp3",
+   "hash": "89c5b116b0",
+   "text": "It works from what was said, and from how past campaigns performed.",
+   "duration": 3.5,
+   "cue": "Campaign brief"
+  },
+  {
+   "file": "f1-03-3-4163782271.mp3",
+   "hash": "4163782271",
+   "text": "Menu boards, self-order kiosks, drive-thru boards and order status screens are switched on from the brief, with the website and restaurant sites.",
+   "duration": 8.53,
+   "cue": "Touchpoints"
+  }
+ ],
+ "f1-04": [
+  {
+   "file": "f1-04-1-22d31af722.mp3",
+   "hash": "22d31af722",
+   "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f1-04-2-11ef071df8.mp3",
+   "hash": "11ef071df8",
+   "text": "Lunch Combo, a burger, fries and a drink for nine dollars. Every word can be edited before any creative is made.",
+   "duration": 7.19,
+   "cue": "Storyboard and copy"
+  }
+ ],
+ "f1-05": [
+  {
+   "file": "f1-05-1-5587ac4b94.mp3",
+   "hash": "5587ac4b94",
+   "text": "With the copy agreed, the agent generates a preview of the first and last frames.",
+   "duration": 4.61,
+   "cue": null
+  },
+  {
+   "file": "f1-05-2-987c991ff1.mp3",
+   "hash": "987c991ff1",
+   "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+   "duration": 4.76,
+   "cue": "Generating the preview"
+  },
+  {
+   "file": "f1-05-3-0c4228ce70.mp3",
+   "hash": "0c4228ce70",
+   "text": "Not quite right? Just ask in plain English, like a brighter background for daytime restaurants.",
+   "duration": 5.57,
+   "cue": "Refine in plain English"
+  },
+  {
+   "file": "f1-05-4-a4c96f7f72.mp3",
+   "hash": "a4c96f7f72",
+   "text": "And the frame is regenerated with the change.",
+   "duration": 2.5,
+   "cue": "Updated"
+  }
+ ],
+ "f1-06": [
+  {
+   "file": "f1-06-1-6a74164679.mp3",
+   "hash": "6a74164679",
+   "text": "Generate Creative Assets builds the final scene for every touchpoint.",
+   "duration": 4.25,
+   "cue": null
+  },
+  {
+   "file": "f1-06-2-4bbd8ed686.mp3",
+   "hash": "4bbd8ed686",
+   "text": "Menu boards, kiosks, drive-thru boards, order status screens, the website and the restaurant sites, all from one brief.",
+   "duration": 7.38,
+   "cue": "Assets for every touchpoint"
+  }
+ ],
+ "f1-07": [
+  {
+   "file": "f1-07-1-14c3f3afb9.mp3",
+   "hash": "14c3f3afb9",
+   "text": "One switch at the top right, and the lunch combo campaign starts playing in every restaurant.",
+   "duration": 5.16,
+   "cue": null
+  }
+ ],
+ "f1-08": [
+  {
+   "file": "f1-08-1-22615b8bf7.mp3",
+   "hash": "22615b8bf7",
+   "text": "Once the campaign is live, Campaign Insights show its plays and playback time.",
+   "duration": 4.37,
+   "cue": null
+  },
+  {
+   "file": "f1-08-2-a844c49969.mp3",
+   "hash": "a844c49969",
+   "text": "Computer vision at each screen adds views and view duration.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f1-08-3-d1c7a17231.mp3",
+   "hash": "d1c7a17231",
+   "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+   "duration": 4.48,
+   "cue": "Closed-loop optimisation"
+  }
+ ],
+ "f2-01": [
+  {
+   "file": "f2-01-1-1c344c32f0.mp3",
+   "hash": "1c344c32f0",
+   "text": "Head office keeps every restaurant in the network in one list, and brings new restaurants in all at once.",
+   "duration": 5.55,
+   "cue": null
+  }
+ ],
+ "f2-02": [
+  {
+   "file": "f2-02-1-e79f7e3ae6.mp3",
+   "hash": "e79f7e3ae6",
+   "text": "Search for the brand, and every matching restaurant appears on the map, with its address, opening hours and rating.",
+   "duration": 6.42,
+   "cue": null
+  },
+  {
+   "file": "f2-02-2-c541271ce5.mp3",
+   "hash": "c541271ce5",
+   "text": "Restaurants can also come from head office's own systems, or be added by hand.",
+   "duration": 4.59,
+   "cue": "Not just Google"
+  },
+  {
+   "file": "f2-02-3-8d4f304b20.mp3",
+   "hash": "8d4f304b20",
+   "text": "Select all eighty-four, and add them in one go.",
+   "duration": 2.84,
+   "cue": "Add them all"
+  },
+  {
+   "file": "f2-02-4-8b0d3f5928.mp3",
+   "hash": "8b0d3f5928",
+   "text": "Every restaurant is imported in seconds, each with its own restaurant code.",
+   "duration": 4.25,
+   "cue": "Your store network"
+  }
+ ],
+ "f2-03": [
+  {
+   "file": "f2-03-1-b7baba0a0b.mp3",
+   "hash": "b7baba0a0b",
+   "text": "Each restaurant becomes a digital twin, with its address, phone number, website and opening hours.",
+   "duration": 5.76,
+   "cue": null
+  },
+  {
+   "file": "f2-03-2-e97dd3c3fc.mp3",
+   "hash": "e97dd3c3fc",
+   "text": "Targeting rules are checked against every twin, so one campaign plays differently in each restaurant.",
+   "duration": 5.76,
+   "cue": "Every store becomes a digital twin"
+  }
+ ],
+ "f2-04": [
+  {
+   "file": "f2-04-1-8893740aab.mp3",
+   "hash": "8893740aab",
+   "text": "In Company Settings, head office defines restaurant segments once, for the whole company.",
+   "duration": 5.01,
+   "cue": null
+  },
+  {
+   "file": "f2-04-2-ab16687650.mp3",
+   "hash": "ab16687650",
+   "text": "Variable segments are things the restaurant knows first, like the fries running out.",
+   "duration": 4.61,
+   "cue": "Variable Store Segments"
+  },
+  {
+   "file": "f2-04-3-9791e428dd.mp3",
+   "hash": "9791e428dd",
+   "text": "Restaurant staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.38,
+   "cue": null
+  },
+  {
+   "file": "f2-04-4-6eafd67d54.mp3",
+   "hash": "6eafd67d54",
+   "text": "Fixed segments, like Drive-thru, Food court and High street, are set only by head office. Restaurant staff never see them.",
+   "duration": 7.38,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-04-5-68a7facb72.mp3",
+   "hash": "68a7facb72",
+   "text": "The segments are ready to assign to restaurants, and to use in targeting.",
+   "duration": 3.93,
+   "cue": "Ready to assign"
+  }
+ ],
+ "f2-05": [
+  {
+   "file": "f2-05-1-1b097b6ebd.mp3",
+   "hash": "1b097b6ebd",
+   "text": "Next, head office opens Station Square to assign its segments.",
+   "duration": 3.8,
+   "cue": null
+  },
+  {
+   "file": "f2-05-2-b998ea1302.mp3",
+   "hash": "b998ea1302",
+   "text": "Station Square is a Food court restaurant, a fixed segment only head office can set.",
+   "duration": 4.89,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-05-3-7d27c9d077.mp3",
+   "hash": "7d27c9d077",
+   "text": "If the fries run out, restaurant staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 6.59,
+   "cue": "Store Segments"
+  },
+  {
+   "file": "f2-05-4-e361af1778.mp3",
+   "hash": "e361af1778",
+   "text": "Each restaurant carries its own segments, so the same campaign plays out differently in every restaurant.",
+   "duration": 5.8,
+   "cue": "Every store, its own segments"
+  }
+ ],
+ "f2-06": [
+  {
+   "file": "f2-06-1-4f5c14650a.mp3",
+   "hash": "4f5c14650a",
+   "text": "On the campaign's Targeting tab, a location rule uses the fixed segments as values.",
+   "duration": 5.16,
+   "cue": null
+  },
+  {
+   "file": "f2-06-2-ad9e130daa.mp3",
+   "hash": "ad9e130daa",
+   "text": "Now the campaign plays only in Food court and High street restaurants.",
+   "duration": 3.93,
+   "cue": "Fixed Store Segments"
+  }
+ ],
+ "f2-07": [
+  {
+   "file": "f2-07-1-a52c772b45.mp3",
+   "hash": "a52c772b45",
+   "text": "A variable segments rule puts restaurant staff, or your own internal agents, in control.",
+   "duration": 5.48,
+   "cue": null
+  },
+  {
+   "file": "f2-07-2-223642ac89.mp3",
+   "hash": "223642ac89",
+   "text": "It excludes any restaurant where Fries unavailable or Kitchen at capacity is switched on.",
+   "duration": 5.55,
+   "cue": null
+  },
+  {
+   "file": "f2-07-3-5dba13d71e.mp3",
+   "hash": "5dba13d71e",
+   "text": "When one is switched on, the campaign stops playing in that restaurant until it's switched off.",
+   "duration": 4.71,
+   "cue": "Variable Store Segments"
+  }
+ ],
+ "f2-08": [
+  {
+   "file": "f2-08-1-8e47959f04.mp3",
+   "hash": "8e47959f04",
+   "text": "A rule on aggregate visitor data describes everyone in the restaurant or queue right now, not one person.",
+   "duration": 6.72,
+   "cue": null
+  },
+  {
+   "file": "f2-08-2-6ba5194aec.mp3",
+   "hash": "6ba5194aec",
+   "text": "In a restaurant, the reason for visit carries what each customer ordered.",
+   "duration": 4.07,
+   "cue": null
+  },
+  {
+   "file": "f2-08-3-dc14ee69ab.mp3",
+   "hash": "dc14ee69ab",
+   "text": "So the campaign plays when more than thirty percent of orders in the queue right now are burger combos.",
+   "duration": 5.72,
+   "cue": "Reason for Visit (Aggregate)"
+  }
+ ],
+ "f2-09": [
+  {
+   "file": "f2-09-1-b9c76f2269.mp3",
+   "hash": "b9c76f2269",
+   "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f2-09-2-592e04436c.mp3",
+   "hash": "592e04436c",
+   "text": "It plays only while each restaurant is open, using its own opening hours and local time zone.",
+   "duration": 5.95,
+   "cue": "When Store OPEN"
+  },
+  {
+   "file": "f2-09-3-b50c64fb65.mp3",
+   "hash": "b50c64fb65",
+   "text": "It runs from the first to the thirty-first of December.",
+   "duration": 2.92,
+   "cue": "From and to"
+  },
+  {
+   "file": "f2-09-4-a0b16b280f.mp3",
+   "hash": "a0b16b280f",
+   "text": "With the targeting rules, every restaurant's digital twin decides what plays, and when.",
+   "duration": 5.03,
+   "cue": "Scheduled"
+  }
+ ],
+ "f3-01": [
+  {
+   "file": "f3-01-1-abfb117228.mp3",
+   "hash": "abfb117228",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a shake for two dollars with their combo.",
+   "duration": 7.4,
+   "cue": null
+  },
+  {
+   "file": "f3-01-2-c79ddc19ed.mp3",
+   "hash": "c79ddc19ed",
+   "text": "Its first rule targets the reason for visit, which in a restaurant carries what the customer ordered.",
+   "duration": 5.46,
+   "cue": "Target the reason for visit"
+  },
+  {
+   "file": "f3-01-3-927142c74e.mp3",
+   "hash": "927142c74e",
+   "text": "So it reaches customers who order a burger combo.",
+   "duration": 2.84,
+   "cue": "Linked to the order"
+  }
+ ],
+ "f3-02": [
+  {
+   "file": "f3-02-1-9fb4396593.mp3",
+   "hash": "9fb4396593",
+   "text": "More rules add head office's own data: the Loyalty Gold segment, and a burger combos purchase history.",
+   "duration": 6.55,
+   "cue": null
+  },
+  {
+   "file": "f3-02-2-8687682239.mp3",
+   "hash": "8687682239",
+   "text": "Each rule sets a data source, an attribute, an operator and a value.",
+   "duration": 4.16,
+   "cue": null
+  },
+  {
+   "file": "f3-02-3-8d0e82bed7.mp3",
+   "hash": "8d0e82bed7",
+   "text": "Every rule is checked the moment a customer orders.",
+   "duration": 2.79,
+   "cue": null
+  },
+  {
+   "file": "f3-02-4-3c4d2fe3ff.mp3",
+   "hash": "3c4d2fe3ff",
+   "text": "Groups are joined with AND, so a customer matches only when all three are true.",
+   "duration": 4.65,
+   "cue": "Visitor-level targeting"
+  },
+  {
+   "file": "f3-02-5-4333f08130.mp3",
+   "hash": "4333f08130",
+   "text": "Next, follow Mia as she orders.",
+   "duration": 1.98,
+   "cue": null
+  }
+ ],
+ "f3-03": [
+  {
+   "file": "f3-03-1-0e660b12a9.mp3",
+   "hash": "0e660b12a9",
+   "text": "Mia scans the QR code on a self-order kiosk, and the restaurant site opens on her phone, connected to that kiosk.",
+   "duration": 7.34,
+   "cue": null
+  },
+  {
+   "file": "f3-03-2-0dc0789d8e.mp3",
+   "hash": "0dc0789d8e",
+   "text": "The restaurant site shows how many orders are ahead of her, and the wait.",
+   "duration": 3.65,
+   "cue": "Order queue"
+  },
+  {
+   "file": "f3-03-3-3789c0989c.mp3",
+   "hash": "3789c0989c",
+   "text": "Mia orders a burger combo. The reason for visit carries her order, the value the campaign targets.",
+   "duration": 6.02,
+   "cue": "Her order"
+  },
+  {
+   "file": "f3-03-4-24b70cf200.mp3",
+   "hash": "24b70cf200",
+   "text": "Placing her order puts her in the order queue at Station Square, fourth in line.",
+   "duration": 4.33,
+   "cue": "In the order queue"
+  },
+  {
+   "file": "f3-03-5-d958096a65.mp3",
+   "hash": "d958096a65",
+   "text": "The moment she orders, the shake upsell is first in her carousel.",
+   "duration": 3.56,
+   "cue": "Her offer, straight away"
+  }
+ ],
+ "f3-04": [
+  {
+   "file": "f3-04-1-4918d52013.mp3",
+   "hash": "4918d52013",
+   "text": "Her order links what she ordered and her device to what the loyalty program already holds.",
+   "duration": 5.14,
+   "cue": null
+  },
+  {
+   "file": "f3-04-2-7d30e9a04e.mp3",
+   "hash": "7d30e9a04e",
+   "text": "She matches all three rules of the Gold members campaign: burger combo, Loyalty Gold and burger combos.",
+   "duration": 6.51,
+   "cue": "Straight from her order"
+  }
+ ],
+ "f3-05": [
+  {
+   "file": "f3-05-1-11d568561c.mp3",
+   "hash": "11d568561c",
+   "text": "The shake upsell is first in Mia's restaurant site carousel, picked by her order and the visitor rules.",
+   "duration": 5.85,
+   "cue": null
+  },
+  {
+   "file": "f3-05-2-f80d039f4a.mp3",
+   "hash": "f80d039f4a",
+   "text": "The self-order kiosk she ordered on shows the same upsell the moment she orders.",
+   "duration": 4.89,
+   "cue": "Self-order kiosk"
+  },
+  {
+   "file": "f3-05-3-4ca064d214.mp3",
+   "hash": "4ca064d214",
+   "text": "While she waits, the order status screen shows her order number with the same offer.",
+   "duration": 4.42,
+   "cue": "Order status screen"
+  }
+ ],
+ "f3-06": [
+  {
+   "file": "f3-06-1-b806f79271.mp3",
+   "hash": "b806f79271",
+   "text": "When her order is ready, it's called, and Mia's restaurant site shows it's ready to collect.",
+   "duration": 4.91,
+   "cue": null
+  },
+  {
+   "file": "f3-06-2-8ceba3ad0f.mp3",
+   "hash": "8ceba3ad0f",
+   "text": "In Retail Admin, Leo sees her order in the reason for visit, so he can check it before it's called.",
+   "duration": 5.72,
+   "cue": "Today's visit"
+  },
+  {
+   "file": "f3-06-3-130dd34ba0.mp3",
+   "hash": "130dd34ba0",
+   "text": "Her insights come from head office's own systems, through the Visitor API.",
+   "duration": 4.39,
+   "cue": "Visitor insights"
+  },
+  {
+   "file": "f3-06-4-ada7d07cd0.mp3",
+   "hash": "ada7d07cd0",
+   "text": "The shake upsell she was shown is the top recommendation, so Leo can check it's on her order.",
+   "duration": 5.23,
+   "cue": "Her offer, surfaced to staff"
+  },
+  {
+   "file": "f3-06-5-13f33f3163.mp3",
+   "hash": "13f33f3163",
+   "text": "One tap puts the same offer on the nearest screen as her order is called. That's personalisation, from order to collection.",
+   "duration": 7.27,
+   "cue": "Play Promo on Video Wall"
+  }
+ ]
+}

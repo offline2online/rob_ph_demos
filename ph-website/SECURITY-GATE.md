@@ -16,6 +16,7 @@ The go-live gate for the site-wide agent endpoint release (seven tickets, one re
 | `POST /help-api/mcp` (remote MCP server) | same file, reached through `https://personalisationhub.com/mcp` (same proxy) |
 | `https://personalisationhub.com/help-api/*` and `/mcp` (14 Nov 2026): server-side proxy; fixed upstream, allow-listed paths only (no traversal), request headers allow-listed (no cookies or client address forwarded), body ≤ 64 KB, 6 s / 12 s timeouts answering 504/502 with no upstream detail, upstream redirects refused, console addresses rewritten in every answer | `ph-agent-endpoint/proxy.php`, `main.php` |
 | `/go/free-trial/`, `/go/demo/` (tracked CTA hop) | `ph-agent-endpoint/main.php`, `tools.php` |
+| `POST /wp-json/ph-site/v1/tour-brand` and `GET\|HEAD /industries/tour/brand/<id>/<slot>.<ext>` (4 Dec 2026): the walkthrough's visitor logo, served from this site; public, unauthenticated, the only server-side fetch a visitor can cause on this snippet (section 3.9) | `ph-industry-enhancements/tour.php` (`tour_brand_handle()`, `tour_brand_serve()`, `tour_brand_bytes()`) |
 | PH Blog snippet output (the blog's open security review) | `snippets/ph-blog/` |
 | `ph-blog/upload-image`, `ph-blog/create-post`, `ph-blog/update-post` (WordPress Abilities API via the MCP Adapter): authenticated, admin-only write abilities, no public route; permissions `upload_files`, `publish_posts`, `edit_post`; schema-validated inputs with unknown keys refused; SSRF guarded by `wp_safe_remote_get` (via `download_url`), https only, 15 MB, image types only | `snippets/ph-blog/abilities.php` |
 
@@ -136,6 +137,21 @@ Live: `e2e-live.mjs` "help API answers 429" always; "WordPress tool route answer
 | Post body (`the_content`) | Editors' own HTML, as in WordPress core; the publishing account is a trusted editor |
 
 **Blog security review: closed.** No finding above medium; the only change is the `nosniff` header (PT-08).
+
+### 3.9 Walkthrough visitor logo route (4 Dec 2026, snippet 10063 1.9.40)
+
+The tour page used to load a visitor's company logo straight from the console's file storage (an address carrying a storage access token) or from upload.wikimedia.org. Now `tour-brand` hands out same-origin addresses and `GET /industries/tour/brand/<id>/<slot>.<ext>` serves a copy fetched once, server side. A public route that makes the server fetch something is a server-side request forgery and abuse surface, so:
+
+| Threat | Control | Test |
+| --- | --- | --- |
+| SSRF: the browser names what the server fetches | The route takes no address. It serves only ids `tour-brand` issued (an HMAC of the source with `wp_salt`, saved in `ph_tour_brand_map` when `tour-brand` answers), and `tour-brand` answers only for a company and email this site captured as a real lead, 10 per hour per address. An unknown or expired id answers 404 and fetches nothing | `tour.test.php`, `leak.php` |
+| SSRF: a bad source address from the console | Fetch only https, hosts and paths on `TOUR_BRAND_SOURCES` (the console's storage bucket; upload.wikimedia.org until the console's logo standard lands), no port, credentials or dot segments, through `wp_safe_remote_get` (refuses private and loopback addresses), with no redirects (a 3xx is refused) | `tour.test.php` (refused sources, redirect) |
+| Resource abuse | 5 s timeout, at most 512 KB read, one fetch per id (then the cache), a 5-minute back-off after a failure, at most 2,000 mappings, copies and mappings dropped after 30 days by a daily WP-Cron event | `tour.test.php` (oversize, back-off, expiry, clean-up) |
+| Stored XSS through an SVG | PNG, WebP or SVG only, by header and by bytes (an SVG may not declare entities); every logo is served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, so a script inside an SVG never runs, even when the address is opened directly. The cached copy is base64 text under a second, unpublished HMAC name, so the web server never serves it as an image from `wp-content/uploads` | `tour.test.php` (SVG with a script, headers, file name) |
+| Enumeration and leaks | No listing; ids are 32 hex characters of an HMAC and reveal no company; the answer and the 404 carry no source host, token or detail; the log line names the id only; no cookies on the route; `X-Robots-Tag: noindex` | `leak.php`, `e2e-live.mjs` |
+| Third-party images in the tour | The tour page's CSP has `img-src 'self' data: blob:` plus the two preview asset hosts (raw.githubusercontent.com, rawcdn.githack.com); `fetchBrand()` keeps only this site's logo route | `tour.test.mjs` (page served under the CSP, only same-origin image requests), `e2e-live.mjs` |
+
+Residual: the first visitor from a company waits for one fetch (5 s at most; the tour shows the initials meanwhile). A logo replaced in the console at the same address is served from the cache until the copy is 30 days old.
 
 ## 4. Other tickets' gates
 

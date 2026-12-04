@@ -1,0 +1,398 @@
+{
+ "about": "Voiceover for the Fuel & Convenience walkthrough, the coffee and pastry campaign (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation; the third uses this walkthrough's own steps, STEPS3C in tour.html: loyalty check-in at the pump, then the four-location shopper scene). Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'the retailer', 'head office' and 'the store'. They may name the fictional visitor (Sam) and the campaigns. Numbers, prices and 'point of sale' are written out as they should be spoken. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.convenience.json; only changed lines are regenerated. See README.md here.",
+ "industry": "convenience",
+ "voice": "af_heart",
+ "lang": "en-us",
+ "speed": 1.0,
+ "steps": [
+  {
+   "id": "f1-01",
+   "title": "Start a new campaign",
+   "lines": [
+    {
+     "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign."
+    }
+   ]
+  },
+  {
+   "id": "f1-02",
+   "title": "Just talk",
+   "lines": [
+    {
+     "text": "There's no form to fill in. Head office taps the mic and describes the campaign out loud."
+    },
+    {
+     "text": "A coffee and pastry deal, for commuters and fuel customers on weekday mornings."
+    },
+    {
+     "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience."
+    }
+   ]
+  },
+  {
+   "id": "f1-03",
+   "title": "The agent writes the brief",
+   "lines": [
+    {
+     "text": "Add New Campaign hands the conversation to the agent, and it writes the brief."
+    },
+    {
+     "text": "It works from what was said, and from how past campaigns performed.",
+     "cue": "Campaign brief"
+    },
+    {
+     "text": "Forecourt, shop front, cooler door and point of sale screens are switched on from the brief.",
+     "cue": "Touchpoints"
+    }
+   ]
+  },
+  {
+   "id": "f1-04",
+   "title": "Generate storyboard and copy",
+   "lines": [
+    {
+     "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines."
+    },
+    {
+     "text": "Every word can be edited before any creative is made.",
+     "cue": "Storyboard and copy"
+    }
+   ]
+  },
+  {
+   "id": "f1-05",
+   "title": "Generate creative preview",
+   "lines": [
+    {
+     "text": "With the copy agreed, the agent generates a preview of the first and last frames."
+    },
+    {
+     "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+     "cue": "Generating the preview"
+    },
+    {
+     "text": "Not quite right? Just ask for a change in plain English.",
+     "cue": "Refine in plain English"
+    },
+    {
+     "text": "Here, a brighter background for daytime forecourts."
+    },
+    {
+     "text": "And the frame is regenerated with the change.",
+     "cue": "Updated"
+    }
+   ]
+  },
+  {
+   "id": "f1-06",
+   "title": "Generate creative assets",
+   "lines": [
+    {
+     "text": "Generate Creative Assets builds the final scene for every screen type."
+    },
+    {
+     "text": "Forecourt, shop front, cooler doors and point of sale, all from one brief.",
+     "cue": "Assets for every touchpoint"
+    }
+   ]
+  },
+  {
+   "id": "f1-07",
+   "title": "Activate the campaign",
+   "lines": [
+    {
+     "text": "One switch at the top right, and the coffee and pastry campaign starts playing in every store."
+    }
+   ]
+  },
+  {
+   "id": "f1-08",
+   "title": "Insights once it's live",
+   "lines": [
+    {
+     "text": "Once the campaign is live, Campaign Insights show its plays and playback time."
+    },
+    {
+     "text": "Computer vision at each screen adds views and view duration."
+    },
+    {
+     "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+     "cue": "Closed-loop optimisation"
+    }
+   ]
+  },
+  {
+   "id": "f2-01",
+   "title": "Bring in your stores",
+   "lines": [
+    {
+     "text": "Stores and Branches holds every store in the retailer's network. Add New Stores brings them all in at once."
+    }
+   ]
+  },
+  {
+   "id": "f2-02",
+   "title": "Import stores from the map",
+   "lines": [
+    {
+     "text": "Search for the brand, and every matching store appears on the map, with its address, opening hours and rating."
+    },
+    {
+     "text": "Stores can also come from the retailer's own systems, or be added by hand.",
+     "cue": "Not just Google"
+    },
+    {
+     "text": "Select them all, and add them in one go.",
+     "cue": "Add them all"
+    },
+    {
+     "text": "Fifty-one stores are imported in seconds, each with its own store code.",
+     "cue": "Your store network"
+    }
+   ]
+  },
+  {
+   "id": "f2-03",
+   "title": "Every store becomes a digital twin",
+   "lines": [
+    {
+     "text": "Each store becomes a digital twin, with its address, phone number, website and opening hours."
+    },
+    {
+     "text": "Targeting rules are checked against every twin, so one campaign plays differently in each store.",
+     "cue": "Every store becomes a digital twin"
+    }
+   ]
+  },
+  {
+   "id": "f2-04",
+   "title": "Create your store segments",
+   "lines": [
+    {
+     "text": "In Company Settings, head office defines store segments once, for the whole company."
+    },
+    {
+     "text": "Variable segments are things the store knows first, like pastries out of stock.",
+     "cue": "Variable Store Segments"
+    },
+    {
+     "text": "Store staff switch them on and off, or your own internal agents set them automatically."
+    },
+    {
+     "text": "Fixed segments, like motorway sites and truck stops, are set only by head office. Store staff never see them.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "The segments are ready to assign to stores, and to use in targeting.",
+     "cue": "Ready to assign"
+    }
+   ]
+  },
+  {
+   "id": "f2-05",
+   "title": "Assign segments to each store",
+   "lines": [
+    {
+     "text": "Next, head office opens a store to assign its segments."
+    },
+    {
+     "text": "This one is a motorway site, a fixed segment only head office can set.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "If the store runs out of pastries, store staff switch a variable segment on, or internal agents do it automatically.",
+     "cue": "Store Segments"
+    },
+    {
+     "text": "Each store carries its own segments, so the same campaign plays out differently in every store.",
+     "cue": "Every store, its own segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-06",
+   "title": "Target by store segment",
+   "lines": [
+    {
+     "text": "On the campaign's Targeting tab, a rule from Store and Location Data uses the fixed segments as values."
+    },
+    {
+     "text": "Now the campaign plays only at motorway sites and city convenience stores.",
+     "cue": "Fixed Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-07",
+   "title": "Suppress when stock runs out",
+   "lines": [
+    {
+     "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control."
+    },
+    {
+     "text": "Its value is the pastry out of stock segment, and it excludes any store where that segment is on."
+    },
+    {
+     "text": "When pastry out of stock is switched on, the campaign stops playing in that store until it's switched off.",
+     "cue": "Variable Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-08",
+   "title": "Respond to who's in store",
+   "lines": [
+    {
+     "text": "A rule on aggregate visitor data describes everyone in the store right now, not one person."
+    },
+    {
+     "text": "So the campaign plays when more than thirty per cent of them are stopping for fuel and coffee.",
+     "cue": "Reason for Visit (Aggregate)"
+    }
+   ]
+  },
+  {
+   "id": "f2-09",
+   "title": "Schedule it",
+   "lines": [
+    {
+     "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays."
+    },
+    {
+     "text": "Weekday mornings, from five thirty to ten thirty in each store's local time, catch the commuter coffee rush.",
+     "cue": "Weekday mornings"
+    },
+    {
+     "text": "It runs from the first of December to the end of February.",
+     "cue": "From and to"
+    },
+    {
+     "text": "With the targeting rules, every store's digital twin decides what plays, and when.",
+     "cue": "Scheduled"
+    }
+   ]
+  },
+  {
+   "id": "f3-01",
+   "title": "Target your loyalty members",
+   "lines": [
+    {
+     "text": "The Gold members campaign is a separate campaign, only for the retailer's Loyalty Gold members."
+    },
+    {
+     "text": "Its first rule targets audience segments, using the tiers from the retailer's own loyalty program.",
+     "cue": "Target your loyalty members"
+    },
+    {
+     "text": "So it reaches Loyalty Gold members, and nobody else.",
+     "cue": "Linked to your loyalty program"
+    }
+   ]
+  },
+  {
+   "id": "f3-02",
+   "title": "Add purchase history",
+   "lines": [
+    {
+     "text": "A second rule adds the retailer's point of sale data: purchase history includes coffee."
+    },
+    {
+     "text": "Every rule is checked the moment a member checks in."
+    },
+    {
+     "text": "Groups are joined with AND, so a member matches only when both are true.",
+     "cue": "Visitor-level targeting"
+    },
+    {
+     "text": "Next, follow Sam to the pump."
+    }
+   ]
+  },
+  {
+   "id": "f3-03",
+   "title": "The shopper checks in at the pump",
+   "lines": [
+    {
+     "text": "As Sam pulls up at pump four, the retailer's loyalty app detects her phone and invites her to check in."
+    },
+    {
+     "text": "One tap, and she's checked in at the pump as a Gold member.",
+     "cue": "Checked in"
+    },
+    {
+     "text": "The moment she checks in, her usual coffee and pastry offer is first in her app.",
+     "cue": "Her offer, straight away"
+    }
+   ]
+  },
+  {
+   "id": "f3-04",
+   "title": "Her profile meets the rules",
+   "lines": [
+    {
+     "text": "Her check-in links to what the retailer's loyalty program and point of sale already hold."
+    },
+    {
+     "text": "She matches both rules of the Gold members campaign: Loyalty Gold, and a coffee purchase history.",
+     "cue": "A match on both rules"
+    }
+   ]
+  },
+  {
+   "id": "f3-05",
+   "title": "The offer follows her through the shop",
+   "lines": [
+    {
+     "text": "Now watch four screen locations: the forecourt, the shop front, the coolers and the point of sale."
+    },
+    {
+     "text": "Before Sam arrives, each one plays the same generic promotions, whoever is standing in front of it.",
+     "cue": "Before: one loop on every screen"
+    },
+    {
+     "text": "Sam fuels up, and her loyalty app checks her in. The driveway screen greets her by name, with her usual order.",
+     "cue": "Recognised at the pump"
+    },
+    {
+     "text": "As she walks to the door, the shop front screen takes over, with the same deal and where to find it.",
+     "cue": "Waiting at the shop front"
+    },
+    {
+     "text": "Passing the coolers, the screen adds a cold drink to the deal she's already planning to buy.",
+     "cue": "At the coolers"
+    },
+    {
+     "text": "At the till, the deal is applied and her points are added, without her asking.",
+     "cue": "At the POS"
+    },
+    {
+     "text": "One offer, four screens, personalised in real time."
+    }
+   ]
+  },
+  {
+   "id": "f3-06",
+   "title": "Staff see the visit in Retail Admin",
+   "lines": [
+    {
+     "text": "In Retail Admin, staff see Sam's visit as it happens."
+    },
+    {
+     "text": "Her reason for visit and the fuel she bought, so staff can greet her at the coffee bar.",
+     "cue": "Today's visit"
+    },
+    {
+     "text": "Her insights come from the retailer's loyalty program and point of sale, through the Visitor API.",
+     "cue": "Visitor insights"
+    },
+    {
+     "text": "The offer she was shown is the top recommendation, so staff can open with it.",
+     "cue": "Her offer, surfaced to staff"
+    },
+    {
+     "text": "That's personalisation, from the pump to the till."
+    }
+   ]
+  }
+ ]
+}

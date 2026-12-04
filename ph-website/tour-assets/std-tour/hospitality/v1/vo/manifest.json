@@ -1,0 +1,524 @@
+{
+ "f1-01": [
+  {
+   "file": "f1-01-1-d009283725.mp3",
+   "hash": "d009283725",
+   "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign.",
+   "duration": 6.85,
+   "cue": null
+  }
+ ],
+ "f1-02": [
+  {
+   "file": "f1-02-1-0aa5098bd8.mp3",
+   "hash": "0aa5098bd8",
+   "text": "There's no form to fill in. Head office taps the mic and describes the midweek lunch campaign out loud.",
+   "duration": 6.27,
+   "cue": null
+  },
+  {
+   "file": "f1-02-2-b785e4fb1a.mp3",
+   "hash": "b785e4fb1a",
+   "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience.",
+   "duration": 5.27,
+   "cue": null
+  }
+ ],
+ "f1-03": [
+  {
+   "file": "f1-03-1-3198a6c42c.mp3",
+   "hash": "3198a6c42c",
+   "text": "Add New Campaign hands the conversation to the agent, and it writes the brief.",
+   "duration": 4.33,
+   "cue": null
+  },
+  {
+   "file": "f1-03-2-89c5b116b0.mp3",
+   "hash": "89c5b116b0",
+   "text": "It works from what was said, and from how past campaigns performed.",
+   "duration": 3.5,
+   "cue": "Campaign brief"
+  },
+  {
+   "file": "f1-03-3-05d512a546.mp3",
+   "hash": "05d512a546",
+   "text": "Digital signage, the website and the venue sites are switched on from the brief.",
+   "duration": 4.25,
+   "cue": "Touchpoints"
+  }
+ ],
+ "f1-04": [
+  {
+   "file": "f1-04-1-22d31af722.mp3",
+   "hash": "22d31af722",
+   "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f1-04-2-6ce3e44bb1.mp3",
+   "hash": "6ce3e44bb1",
+   "text": "Midweek Lunch, two mains for thirty dollars. Every word can be edited before any creative is made.",
+   "duration": 5.76,
+   "cue": "Storyboard and copy"
+  }
+ ],
+ "f1-05": [
+  {
+   "file": "f1-05-1-5587ac4b94.mp3",
+   "hash": "5587ac4b94",
+   "text": "With the copy agreed, the agent generates a preview of the first and last frames.",
+   "duration": 4.61,
+   "cue": null
+  },
+  {
+   "file": "f1-05-2-987c991ff1.mp3",
+   "hash": "987c991ff1",
+   "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+   "duration": 4.76,
+   "cue": "Generating the preview"
+  },
+  {
+   "file": "f1-05-3-92e7d48b9e.mp3",
+   "hash": "92e7d48b9e",
+   "text": "Not quite right? Just ask in plain English, like a brighter background for daytime venues.",
+   "duration": 5.38,
+   "cue": "Refine in plain English"
+  },
+  {
+   "file": "f1-05-4-a4c96f7f72.mp3",
+   "hash": "a4c96f7f72",
+   "text": "And the frame is regenerated with the change.",
+   "duration": 2.5,
+   "cue": "Updated"
+  }
+ ],
+ "f1-06": [
+  {
+   "file": "f1-06-1-6a74164679.mp3",
+   "hash": "6a74164679",
+   "text": "Generate Creative Assets builds the final scene for every touchpoint.",
+   "duration": 4.25,
+   "cue": null
+  },
+  {
+   "file": "f1-06-2-ca3ed56972.mp3",
+   "hash": "ca3ed56972",
+   "text": "Landscape and portrait screens, the website and the venue sites, all from one brief.",
+   "duration": 4.91,
+   "cue": "Assets for every touchpoint"
+  }
+ ],
+ "f1-07": [
+  {
+   "file": "f1-07-1-6455a9c1e5.mp3",
+   "hash": "6455a9c1e5",
+   "text": "One switch at the top right, and the midweek lunch campaign starts playing in every venue.",
+   "duration": 4.91,
+   "cue": null
+  }
+ ],
+ "f1-08": [
+  {
+   "file": "f1-08-1-22615b8bf7.mp3",
+   "hash": "22615b8bf7",
+   "text": "Once the campaign is live, Campaign Insights show its plays and playback time.",
+   "duration": 4.37,
+   "cue": null
+  },
+  {
+   "file": "f1-08-2-a844c49969.mp3",
+   "hash": "a844c49969",
+   "text": "Computer vision at each screen adds views and view duration.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f1-08-3-d1c7a17231.mp3",
+   "hash": "d1c7a17231",
+   "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+   "duration": 4.48,
+   "cue": "Closed-loop optimisation"
+  }
+ ],
+ "f2-01": [
+  {
+   "file": "f2-01-1-1ae1728dfe.mp3",
+   "hash": "1ae1728dfe",
+   "text": "Head office keeps every venue in the group in one list, and brings new venues in all at once.",
+   "duration": 5.1,
+   "cue": null
+  }
+ ],
+ "f2-02": [
+  {
+   "file": "f2-02-1-cc24ae4a47.mp3",
+   "hash": "cc24ae4a47",
+   "text": "Search for the brand, and every matching venue appears on the map, with its address, opening hours and rating.",
+   "duration": 6.19,
+   "cue": null
+  },
+  {
+   "file": "f2-02-2-cd98fce6c5.mp3",
+   "hash": "cd98fce6c5",
+   "text": "Venues can also come from the group's own systems, or be added by hand.",
+   "duration": 4.2,
+   "cue": "Not just Google"
+  },
+  {
+   "file": "f2-02-3-9a7bf14baf.mp3",
+   "hash": "9a7bf14baf",
+   "text": "Select all forty-two, and add them in one go.",
+   "duration": 2.9,
+   "cue": "Add them all"
+  },
+  {
+   "file": "f2-02-4-8d6856cf92.mp3",
+   "hash": "8d6856cf92",
+   "text": "Every venue is imported in seconds, each with its own venue code.",
+   "duration": 3.84,
+   "cue": "Your store network"
+  }
+ ],
+ "f2-03": [
+  {
+   "file": "f2-03-1-9518b18837.mp3",
+   "hash": "9518b18837",
+   "text": "Each venue becomes a digital twin, with its address, phone number, website and opening hours.",
+   "duration": 5.55,
+   "cue": null
+  },
+  {
+   "file": "f2-03-2-3673fc3164.mp3",
+   "hash": "3673fc3164",
+   "text": "Targeting rules are checked against every twin, so one campaign plays differently in each venue.",
+   "duration": 5.57,
+   "cue": "Every store becomes a digital twin"
+  }
+ ],
+ "f2-04": [
+  {
+   "file": "f2-04-1-9e95218d4b.mp3",
+   "hash": "9e95218d4b",
+   "text": "In Company Settings, head office defines venue segments once, for the whole group.",
+   "duration": 4.59,
+   "cue": null
+  },
+  {
+   "file": "f2-04-2-f40ad73b93.mp3",
+   "hash": "f40ad73b93",
+   "text": "Variable segments are things the venue knows first, like the kitchen closing.",
+   "duration": 4.44,
+   "cue": "Variable Store Segments"
+  },
+  {
+   "file": "f2-04-3-633acab80b.mp3",
+   "hash": "633acab80b",
+   "text": "Venue staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.27,
+   "cue": null
+  },
+  {
+   "file": "f2-04-4-3dcc63d721.mp3",
+   "hash": "3dcc63d721",
+   "text": "Fixed segments, like City centre, Suburban and Coastal, are set only by head office. Venue staff never see them.",
+   "duration": 7.15,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-04-5-924acae1b2.mp3",
+   "hash": "924acae1b2",
+   "text": "The segments are ready to assign to venues, and to use in targeting.",
+   "duration": 3.78,
+   "cue": "Ready to assign"
+  }
+ ],
+ "f2-05": [
+  {
+   "file": "f2-05-1-673aa144e5.mp3",
+   "hash": "673aa144e5",
+   "text": "Next, head office opens Market Square to assign its segments.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f2-05-2-0a94fbf7e3.mp3",
+   "hash": "0a94fbf7e3",
+   "text": "Market Square is a City centre venue, a fixed segment only head office can set.",
+   "duration": 4.76,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-05-3-01069d0251.mp3",
+   "hash": "01069d0251",
+   "text": "If the kitchen closes, venue staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 6.61,
+   "cue": "Store Segments"
+  },
+  {
+   "file": "f2-05-4-fa3183e06b.mp3",
+   "hash": "fa3183e06b",
+   "text": "Each venue carries its own segments, so the same campaign plays out differently in every venue.",
+   "duration": 5.4,
+   "cue": "Every store, its own segments"
+  }
+ ],
+ "f2-06": [
+  {
+   "file": "f2-06-1-4f5c14650a.mp3",
+   "hash": "4f5c14650a",
+   "text": "On the campaign's Targeting tab, a location rule uses the fixed segments as values.",
+   "duration": 5.16,
+   "cue": null
+  },
+  {
+   "file": "f2-06-2-e386df9a58.mp3",
+   "hash": "e386df9a58",
+   "text": "Now the campaign plays only in City centre and Suburban venues.",
+   "duration": 3.75,
+   "cue": "Fixed Store Segments"
+  }
+ ],
+ "f2-07": [
+  {
+   "file": "f2-07-1-70270a7a74.mp3",
+   "hash": "70270a7a74",
+   "text": "A variable segments rule puts venue staff, or your own internal agents, in control.",
+   "duration": 5.31,
+   "cue": null
+  },
+  {
+   "file": "f2-07-2-005ed8b0e9.mp3",
+   "hash": "005ed8b0e9",
+   "text": "It excludes any venue where Kitchen closed or Fully booked is switched on.",
+   "duration": 4.2,
+   "cue": null
+  },
+  {
+   "file": "f2-07-3-27f9b2d7f6.mp3",
+   "hash": "27f9b2d7f6",
+   "text": "When one is switched on, the campaign stops playing in that venue until it's switched off.",
+   "duration": 4.52,
+   "cue": "Variable Store Segments"
+  }
+ ],
+ "f2-08": [
+  {
+   "file": "f2-08-1-e15da1505e.mp3",
+   "hash": "e15da1505e",
+   "text": "A rule on aggregate visitor data describes everyone in the venue or queue right now, not one person.",
+   "duration": 6.53,
+   "cue": null
+  },
+  {
+   "file": "f2-08-2-b8054f2479.mp3",
+   "hash": "b8054f2479",
+   "text": "So the campaign plays when more than thirty percent of guests in the venue are here for lunch.",
+   "duration": 4.82,
+   "cue": "Reason for Visit (Aggregate)"
+  }
+ ],
+ "f2-09": [
+  {
+   "file": "f2-09-1-b9c76f2269.mp3",
+   "hash": "b9c76f2269",
+   "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f2-09-2-e9a1088f70.mp3",
+   "hash": "e9a1088f70",
+   "text": "It plays only while each venue is open, using its own opening hours and local time zone.",
+   "duration": 5.74,
+   "cue": "When Store OPEN"
+  },
+  {
+   "file": "f2-09-3-b50c64fb65.mp3",
+   "hash": "b50c64fb65",
+   "text": "It runs from the first to the thirty-first of December.",
+   "duration": 2.92,
+   "cue": "From and to"
+  },
+  {
+   "file": "f2-09-4-7f29845647.mp3",
+   "hash": "7f29845647",
+   "text": "With the targeting rules, every venue's digital twin decides what plays, and when.",
+   "duration": 4.91,
+   "cue": "Scheduled"
+  }
+ ],
+ "f3-01": [
+  {
+   "file": "f3-01-1-8424a2c4aa.mp3",
+   "hash": "8424a2c4aa",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a free dessert with lunch.",
+   "duration": 6.44,
+   "cue": null
+  },
+  {
+   "file": "f3-01-2-cd9309ca7e.mp3",
+   "hash": "cd9309ca7e",
+   "text": "Its first rule targets the reason for visit, using the reasons guests choose when they join the queue.",
+   "duration": 5.61,
+   "cue": "Target the reason for visit"
+  },
+  {
+   "file": "f3-01-3-a853dae3bc.mp3",
+   "hash": "a853dae3bc",
+   "text": "So it reaches guests who check in for lunch.",
+   "duration": 2.15,
+   "cue": "Linked to the check-in"
+  }
+ ],
+ "f3-02": [
+  {
+   "file": "f3-02-1-c1dee13147.mp3",
+   "hash": "c1dee13147",
+   "text": "More rules add the group's own data: the Loyalty Gold segment, and a midweek dining purchase history.",
+   "duration": 6.1,
+   "cue": null
+  },
+  {
+   "file": "f3-02-2-8687682239.mp3",
+   "hash": "8687682239",
+   "text": "Each rule sets a data source, an attribute, an operator and a value.",
+   "duration": 4.16,
+   "cue": null
+  },
+  {
+   "file": "f3-02-3-5a4d79363b.mp3",
+   "hash": "5a4d79363b",
+   "text": "Every rule is checked the moment a guest checks in.",
+   "duration": 2.47,
+   "cue": null
+  },
+  {
+   "file": "f3-02-4-258c59b18e.mp3",
+   "hash": "258c59b18e",
+   "text": "Groups are joined with AND, so a guest matches only when all three are true.",
+   "duration": 4.33,
+   "cue": "Visitor-level targeting"
+  },
+  {
+   "file": "f3-02-5-07706699e6.mp3",
+   "hash": "07706699e6",
+   "text": "Next, follow Olivia as she checks in.",
+   "duration": 2.35,
+   "cue": null
+  }
+ ],
+ "f3-03": [
+  {
+   "file": "f3-03-1-bc0056f198.mp3",
+   "hash": "bc0056f198",
+   "text": "Olivia scans the QR code on the entrance display, and the venue site opens, connected to that screen.",
+   "duration": 6.23,
+   "cue": null
+  },
+  {
+   "file": "f3-03-2-388c5a9b14.mp3",
+   "hash": "388c5a9b14",
+   "text": "The venue site shows how many people are waiting, and for how long.",
+   "duration": 3.61,
+   "cue": "Join the Queue"
+  },
+  {
+   "file": "f3-03-3-646521d424.mp3",
+   "hash": "646521d424",
+   "text": "Olivia picks Lunch, the reason the campaign targets.",
+   "duration": 3.05,
+   "cue": "Reason for visit"
+  },
+  {
+   "file": "f3-03-4-f104defebc.mp3",
+   "hash": "f104defebc",
+   "text": "She adds the colour of her top, so staff can find her while she waits.",
+   "duration": 3.73,
+   "cue": "Colour of your top"
+  },
+  {
+   "file": "f3-03-5-3b11c462b3.mp3",
+   "hash": "3b11c462b3",
+   "text": "She's checked in at Market Square, third in the queue.",
+   "duration": 2.67,
+   "cue": "In the queue"
+  },
+  {
+   "file": "f3-03-6-cbaad0eb8f.mp3",
+   "hash": "cbaad0eb8f",
+   "text": "The moment she joins, the Gold members offer is first in her carousel.",
+   "duration": 3.97,
+   "cue": "Her offer, straight away"
+  }
+ ],
+ "f3-04": [
+  {
+   "file": "f3-04-1-bb81479adc.mp3",
+   "hash": "bb81479adc",
+   "text": "Her check-in links her reason for visit and her device to what the group's loyalty program already holds.",
+   "duration": 5.89,
+   "cue": null
+  },
+  {
+   "file": "f3-04-2-0ebd2f2216.mp3",
+   "hash": "0ebd2f2216",
+   "text": "She matches all three rules of the Gold members campaign: lunch, Loyalty Gold and midweek dining.",
+   "duration": 5.97,
+   "cue": "Straight from the queue check-in"
+  }
+ ],
+ "f3-05": [
+  {
+   "file": "f3-05-1-daffdc423f.mp3",
+   "hash": "daffdc423f",
+   "text": "The free dessert offer is first in Olivia's venue site carousel, picked by the visitor rules.",
+   "duration": 5.46,
+   "cue": null
+  },
+  {
+   "file": "f3-05-2-7d773fb0f0.mp3",
+   "hash": "7d773fb0f0",
+   "text": "And the entrance display she scanned plays the same campaign, just for her.",
+   "duration": 4.22,
+   "cue": "Entrance display"
+  }
+ ],
+ "f3-06": [
+  {
+   "file": "f3-06-1-e1587e37bf.mp3",
+   "hash": "e1587e37bf",
+   "text": "When it's her turn, Olivia's venue site shows that Tom is coming to help her.",
+   "duration": 4.18,
+   "cue": null
+  },
+  {
+   "file": "f3-06-2-a127d323d3.mp3",
+   "hash": "a127d323d3",
+   "text": "In Retail Admin, Tom sees her reason for visit, and the colour of her top, to find her.",
+   "duration": 5.21,
+   "cue": "Today's visit"
+  },
+  {
+   "file": "f3-06-3-6e4da37fea.mp3",
+   "hash": "6e4da37fea",
+   "text": "Her insights come from the group's own systems, through the Visitor API.",
+   "duration": 4.16,
+   "cue": "Visitor insights"
+  },
+  {
+   "file": "f3-06-4-aefa72f0c5.mp3",
+   "hash": "aefa72f0c5",
+   "text": "The offer she was shown is the top recommendation, so Tom can open with it.",
+   "duration": 4.33,
+   "cue": "Her offer, surfaced to staff"
+  },
+  {
+   "file": "f3-06-5-47b31c507d.mp3",
+   "hash": "47b31c507d",
+   "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+   "duration": 5.67,
+   "cue": "Play Promo on Video Wall"
+  }
+ ]
+}

@@ -1,0 +1,524 @@
+{
+ "f1-01": [
+  {
+   "file": "f1-01-1-d009283725.mp3",
+   "hash": "d009283725",
+   "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign.",
+   "duration": 6.85,
+   "cue": null
+  }
+ ],
+ "f1-02": [
+  {
+   "file": "f1-02-1-2fe92bc169.mp3",
+   "hash": "2fe92bc169",
+   "text": "There's no form to fill in. Head office taps the mic and describes the home loan check-up campaign out loud.",
+   "duration": 6.55,
+   "cue": null
+  },
+  {
+   "file": "f1-02-2-b785e4fb1a.mp3",
+   "hash": "b785e4fb1a",
+   "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience.",
+   "duration": 5.27,
+   "cue": null
+  }
+ ],
+ "f1-03": [
+  {
+   "file": "f1-03-1-3198a6c42c.mp3",
+   "hash": "3198a6c42c",
+   "text": "Add New Campaign hands the conversation to the agent, and it writes the brief.",
+   "duration": 4.33,
+   "cue": null
+  },
+  {
+   "file": "f1-03-2-89c5b116b0.mp3",
+   "hash": "89c5b116b0",
+   "text": "It works from what was said, and from how past campaigns performed.",
+   "duration": 3.5,
+   "cue": "Campaign brief"
+  },
+  {
+   "file": "f1-03-3-6f97b9750b.mp3",
+   "hash": "6f97b9750b",
+   "text": "Digital signage, the website and the branch sites are switched on from the brief.",
+   "duration": 4.22,
+   "cue": "Touchpoints"
+  }
+ ],
+ "f1-04": [
+  {
+   "file": "f1-04-1-22d31af722.mp3",
+   "hash": "22d31af722",
+   "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f1-04-2-482efe6097.mp3",
+   "hash": "482efe6097",
+   "text": "Home Loan Check-up, book a free review in branch. Every word can be edited before any creative is made.",
+   "duration": 6.23,
+   "cue": "Storyboard and copy"
+  }
+ ],
+ "f1-05": [
+  {
+   "file": "f1-05-1-5587ac4b94.mp3",
+   "hash": "5587ac4b94",
+   "text": "With the copy agreed, the agent generates a preview of the first and last frames.",
+   "duration": 4.61,
+   "cue": null
+  },
+  {
+   "file": "f1-05-2-987c991ff1.mp3",
+   "hash": "987c991ff1",
+   "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+   "duration": 4.76,
+   "cue": "Generating the preview"
+  },
+  {
+   "file": "f1-05-3-bb59b57af3.mp3",
+   "hash": "bb59b57af3",
+   "text": "Not quite right? Just ask in plain English, like a brighter background for daytime branches.",
+   "duration": 5.48,
+   "cue": "Refine in plain English"
+  },
+  {
+   "file": "f1-05-4-a4c96f7f72.mp3",
+   "hash": "a4c96f7f72",
+   "text": "And the frame is regenerated with the change.",
+   "duration": 2.5,
+   "cue": "Updated"
+  }
+ ],
+ "f1-06": [
+  {
+   "file": "f1-06-1-6a74164679.mp3",
+   "hash": "6a74164679",
+   "text": "Generate Creative Assets builds the final scene for every touchpoint.",
+   "duration": 4.25,
+   "cue": null
+  },
+  {
+   "file": "f1-06-2-604cbc0334.mp3",
+   "hash": "604cbc0334",
+   "text": "Landscape and portrait screens, the website and the branch sites, all from one brief.",
+   "duration": 4.82,
+   "cue": "Assets for every touchpoint"
+  }
+ ],
+ "f1-07": [
+  {
+   "file": "f1-07-1-cddfdecea0.mp3",
+   "hash": "cddfdecea0",
+   "text": "One switch at the top right, and the home loan check-up campaign starts playing in every branch.",
+   "duration": 5.29,
+   "cue": null
+  }
+ ],
+ "f1-08": [
+  {
+   "file": "f1-08-1-22615b8bf7.mp3",
+   "hash": "22615b8bf7",
+   "text": "Once the campaign is live, Campaign Insights show its plays and playback time.",
+   "duration": 4.37,
+   "cue": null
+  },
+  {
+   "file": "f1-08-2-a844c49969.mp3",
+   "hash": "a844c49969",
+   "text": "Computer vision at each screen adds views and view duration.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f1-08-3-d1c7a17231.mp3",
+   "hash": "d1c7a17231",
+   "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+   "duration": 4.48,
+   "cue": "Closed-loop optimisation"
+  }
+ ],
+ "f2-01": [
+  {
+   "file": "f2-01-1-11ef36ac5e.mp3",
+   "hash": "11ef36ac5e",
+   "text": "Head office keeps every branch in the network in one list, and brings new branches in all at once.",
+   "duration": 5.31,
+   "cue": null
+  }
+ ],
+ "f2-02": [
+  {
+   "file": "f2-02-1-199d209df7.mp3",
+   "hash": "199d209df7",
+   "text": "Search for the brand, and every matching branch appears on the map, with its address and opening hours.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f2-02-2-667cb651d8.mp3",
+   "hash": "667cb651d8",
+   "text": "Branches can also come from head office's own systems, or be added by hand.",
+   "duration": 4.65,
+   "cue": "Not just Google"
+  },
+  {
+   "file": "f2-02-3-c547e89402.mp3",
+   "hash": "c547e89402",
+   "text": "Select all forty-five, and add them in one go.",
+   "duration": 2.92,
+   "cue": "Add them all"
+  },
+  {
+   "file": "f2-02-4-0d7a0bc79b.mp3",
+   "hash": "0d7a0bc79b",
+   "text": "Every branch is imported in seconds, each with its own branch code.",
+   "duration": 3.78,
+   "cue": "Your store network"
+  }
+ ],
+ "f2-03": [
+  {
+   "file": "f2-03-1-f131406893.mp3",
+   "hash": "f131406893",
+   "text": "Each branch becomes a digital twin, with its address, phone number, website and opening hours.",
+   "duration": 5.5,
+   "cue": null
+  },
+  {
+   "file": "f2-03-2-3574df76a4.mp3",
+   "hash": "3574df76a4",
+   "text": "Targeting rules are checked against every twin, so one campaign plays differently in each branch.",
+   "duration": 5.48,
+   "cue": "Every store becomes a digital twin"
+  }
+ ],
+ "f2-04": [
+  {
+   "file": "f2-04-1-68d0f76b48.mp3",
+   "hash": "68d0f76b48",
+   "text": "In Company Settings, head office defines branch segments once, for the whole company.",
+   "duration": 4.71,
+   "cue": null
+  },
+  {
+   "file": "f2-04-2-dcab97f6d7.mp3",
+   "hash": "dcab97f6d7",
+   "text": "Variable segments are things the branch knows first, like no lending specialist today.",
+   "duration": 5.1,
+   "cue": "Variable Store Segments"
+  },
+  {
+   "file": "f2-04-3-fdc451ee90.mp3",
+   "hash": "fdc451ee90",
+   "text": "Branch staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.12,
+   "cue": null
+  },
+  {
+   "file": "f2-04-4-84d8a04464.mp3",
+   "hash": "84d8a04464",
+   "text": "Fixed segments, like Metro, Suburban and Regional, are set only by head office. Branch staff never see them.",
+   "duration": 6.91,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-04-5-965c6e97da.mp3",
+   "hash": "965c6e97da",
+   "text": "The segments are ready to assign to branches, and to use in targeting.",
+   "duration": 3.88,
+   "cue": "Ready to assign"
+  }
+ ],
+ "f2-05": [
+  {
+   "file": "f2-05-1-85a81b1a23.mp3",
+   "hash": "85a81b1a23",
+   "text": "Next, head office opens Riverside to assign its segments.",
+   "duration": 3.61,
+   "cue": null
+  },
+  {
+   "file": "f2-05-2-6613645ad2.mp3",
+   "hash": "6613645ad2",
+   "text": "Riverside is a Suburban branch, a fixed segment only head office can set.",
+   "duration": 4.61,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-05-3-1883ab1595.mp3",
+   "hash": "1883ab1595",
+   "text": "If no lending specialist is in, branch staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 7.38,
+   "cue": "Store Segments"
+  },
+  {
+   "file": "f2-05-4-78609ef2d0.mp3",
+   "hash": "78609ef2d0",
+   "text": "Each branch carries its own segments, so the same campaign plays out differently in every branch.",
+   "duration": 5.33,
+   "cue": "Every store, its own segments"
+  }
+ ],
+ "f2-06": [
+  {
+   "file": "f2-06-1-4f5c14650a.mp3",
+   "hash": "4f5c14650a",
+   "text": "On the campaign's Targeting tab, a location rule uses the fixed segments as values.",
+   "duration": 5.16,
+   "cue": null
+  },
+  {
+   "file": "f2-06-2-cedc9e75d5.mp3",
+   "hash": "cedc9e75d5",
+   "text": "Now the campaign plays only in Metro and Suburban branches.",
+   "duration": 3.58,
+   "cue": "Fixed Store Segments"
+  }
+ ],
+ "f2-07": [
+  {
+   "file": "f2-07-1-6b445df7ff.mp3",
+   "hash": "6b445df7ff",
+   "text": "A variable segments rule puts branch staff, or your own internal agents, in control.",
+   "duration": 5.23,
+   "cue": null
+  },
+  {
+   "file": "f2-07-2-d6dd140af2.mp3",
+   "hash": "d6dd140af2",
+   "text": "It excludes any branch where No lending specialist today or Closing early is switched on.",
+   "duration": 5.33,
+   "cue": null
+  },
+  {
+   "file": "f2-07-3-0ab26bc22b.mp3",
+   "hash": "0ab26bc22b",
+   "text": "When one is switched on, the campaign stops playing in that branch until it's switched off.",
+   "duration": 4.48,
+   "cue": "Variable Store Segments"
+  }
+ ],
+ "f2-08": [
+  {
+   "file": "f2-08-1-13b8cab00b.mp3",
+   "hash": "13b8cab00b",
+   "text": "A rule on aggregate visitor data describes everyone in the branch or queue right now, not one person.",
+   "duration": 6.49,
+   "cue": null
+  },
+  {
+   "file": "f2-08-2-a805bdcbdb.mp3",
+   "hash": "a805bdcbdb",
+   "text": "So the campaign plays when more than thirty percent of people in the branch are there for a home loan enquiry.",
+   "duration": 6.02,
+   "cue": "Reason for Visit (Aggregate)"
+  }
+ ],
+ "f2-09": [
+  {
+   "file": "f2-09-1-b9c76f2269.mp3",
+   "hash": "b9c76f2269",
+   "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f2-09-2-146ae41fef.mp3",
+   "hash": "146ae41fef",
+   "text": "It plays only while each branch is open, using its own opening hours and local time zone.",
+   "duration": 5.59,
+   "cue": "When Store OPEN"
+  },
+  {
+   "file": "f2-09-3-b50c64fb65.mp3",
+   "hash": "b50c64fb65",
+   "text": "It runs from the first to the thirty-first of December.",
+   "duration": 2.92,
+   "cue": "From and to"
+  },
+  {
+   "file": "f2-09-4-094e543e34.mp3",
+   "hash": "094e543e34",
+   "text": "With the targeting rules, every branch's digital twin decides what plays, and when.",
+   "duration": 4.97,
+   "cue": "Scheduled"
+  }
+ ],
+ "f3-01": [
+  {
+   "file": "f3-01-1-f0985940f3.mp3",
+   "hash": "f0985940f3",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a priority home loan review.",
+   "duration": 6.87,
+   "cue": null
+  },
+  {
+   "file": "f3-01-2-7ef0d70d88.mp3",
+   "hash": "7ef0d70d88",
+   "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+   "duration": 5.93,
+   "cue": "Target the reason for visit"
+  },
+  {
+   "file": "f3-01-3-25edec124a.mp3",
+   "hash": "25edec124a",
+   "text": "So it reaches customers who check in for a home loan enquiry.",
+   "duration": 3.33,
+   "cue": "Linked to the check-in"
+  }
+ ],
+ "f3-02": [
+  {
+   "file": "f3-02-1-1d39fb9203.mp3",
+   "hash": "1d39fb9203",
+   "text": "More rules add head office's own data: the Loyalty Gold segment, and a home loan product holding.",
+   "duration": 5.91,
+   "cue": null
+  },
+  {
+   "file": "f3-02-2-8687682239.mp3",
+   "hash": "8687682239",
+   "text": "Each rule sets a data source, an attribute, an operator and a value.",
+   "duration": 4.16,
+   "cue": null
+  },
+  {
+   "file": "f3-02-3-d264ba8687.mp3",
+   "hash": "d264ba8687",
+   "text": "Every rule is checked the moment a customer checks in.",
+   "duration": 2.75,
+   "cue": null
+  },
+  {
+   "file": "f3-02-4-3c4d2fe3ff.mp3",
+   "hash": "3c4d2fe3ff",
+   "text": "Groups are joined with AND, so a customer matches only when all three are true.",
+   "duration": 4.65,
+   "cue": "Visitor-level targeting"
+  },
+  {
+   "file": "f3-02-5-fe1ce86c41.mp3",
+   "hash": "fe1ce86c41",
+   "text": "Next, follow Grace as she checks in.",
+   "duration": 2.26,
+   "cue": null
+  }
+ ],
+ "f3-03": [
+  {
+   "file": "f3-03-1-195c3cf0c2.mp3",
+   "hash": "195c3cf0c2",
+   "text": "Grace scans the QR code on the service desk display, and the branch site opens, connected to that screen.",
+   "duration": 6.31,
+   "cue": null
+  },
+  {
+   "file": "f3-03-2-aa64d433a0.mp3",
+   "hash": "aa64d433a0",
+   "text": "The branch site shows how many people are waiting, and for how long.",
+   "duration": 3.5,
+   "cue": "Join the Queue"
+  },
+  {
+   "file": "f3-03-3-035190dbb6.mp3",
+   "hash": "035190dbb6",
+   "text": "Grace picks Home loan enquiry, the reason the campaign targets.",
+   "duration": 3.8,
+   "cue": "Reason for visit"
+  },
+  {
+   "file": "f3-03-4-f104defebc.mp3",
+   "hash": "f104defebc",
+   "text": "She adds the colour of her top, so staff can find her while she waits.",
+   "duration": 3.73,
+   "cue": "Colour of your top"
+  },
+  {
+   "file": "f3-03-5-6e811f26d2.mp3",
+   "hash": "6e811f26d2",
+   "text": "She's checked in at Riverside, second in the queue.",
+   "duration": 2.71,
+   "cue": "In the queue"
+  },
+  {
+   "file": "f3-03-6-cbaad0eb8f.mp3",
+   "hash": "cbaad0eb8f",
+   "text": "The moment she joins, the Gold members offer is first in her carousel.",
+   "duration": 3.97,
+   "cue": "Her offer, straight away"
+  }
+ ],
+ "f3-04": [
+  {
+   "file": "f3-04-1-c95c15b981.mp3",
+   "hash": "c95c15b981",
+   "text": "Her check-in links her reason for visit and her device to what head office already holds about her.",
+   "duration": 5.18,
+   "cue": null
+  },
+  {
+   "file": "f3-04-2-00fceecf85.mp3",
+   "hash": "00fceecf85",
+   "text": "She matches all three rules of the Gold members campaign: home loan enquiry, Loyalty Gold and a home loan holding.",
+   "duration": 7.06,
+   "cue": "Straight from the queue check-in"
+  }
+ ],
+ "f3-05": [
+  {
+   "file": "f3-05-1-c4609f05ff.mp3",
+   "hash": "c4609f05ff",
+   "text": "The priority home loan review is first in Grace's branch site carousel, picked by the visitor rules.",
+   "duration": 5.95,
+   "cue": null
+  },
+  {
+   "file": "f3-05-2-64439c3590.mp3",
+   "hash": "64439c3590",
+   "text": "And the service desk display she scanned plays the same campaign, just for her.",
+   "duration": 4.65,
+   "cue": "Service desk display"
+  }
+ ],
+ "f3-06": [
+  {
+   "file": "f3-06-1-987eb1f326.mp3",
+   "hash": "987eb1f326",
+   "text": "When it's her turn, Grace's branch site shows who is coming to help her.",
+   "duration": 3.67,
+   "cue": null
+  },
+  {
+   "file": "f3-06-2-363bf56f66.mp3",
+   "hash": "363bf56f66",
+   "text": "In Retail Admin, staff see her reason for visit, and the colour of her top, to find her near the service desk.",
+   "duration": 6.23,
+   "cue": "Today's visit"
+  },
+  {
+   "file": "f3-06-3-130dd34ba0.mp3",
+   "hash": "130dd34ba0",
+   "text": "Her insights come from head office's own systems, through the Visitor API.",
+   "duration": 4.39,
+   "cue": "Visitor insights"
+  },
+  {
+   "file": "f3-06-4-8b55a449e8.mp3",
+   "hash": "8b55a449e8",
+   "text": "The offer she was shown comes first, so staff can open the conversation with it.",
+   "duration": 4.35,
+   "cue": "Her offer, surfaced to staff"
+  },
+  {
+   "file": "f3-06-5-47b31c507d.mp3",
+   "hash": "47b31c507d",
+   "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+   "duration": 5.67,
+   "cue": "Play Promo on Video Wall"
+  }
+ ]
+}
