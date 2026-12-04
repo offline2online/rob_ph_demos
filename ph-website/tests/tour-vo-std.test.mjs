@@ -94,7 +94,12 @@ if (CLIPS_STD.qsr) {
   ok(!/pepperlane|station square, concourse|ridge road/i.test(qt), "qsr: no line says the demo brand");
   ok(/\bMia\b/.test(qt) && /lunch combo/i.test(qt) && /personalisation/.test(qt), "qsr: it follows Mia and the lunch combo campaign; personalisation with an S");
   ok(!ql.some((l) => /\bPOS\b|\$\d|\d/.test(l.text)), "qsr: prices and numbers are written as they are spoken");
-  ok(CLIPS_STD.qsr.clips["f3-05"].some((l) => l.cue === "Pick-up display") && CLIPS_STD.qsr.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "qsr: the pick-up display and the order pick-up rule are cued to this tour's own tips");
+  ok(CLIPS_STD.qsr.clips["f3-05"].some((l) => l.cue === "Self-order kiosk") && CLIPS_STD.qsr.clips["f3-05"].some((l) => l.cue === "Order status screen") && CLIPS_STD.qsr.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "qsr: the self-order kiosk, the order status screen and the burger combo rule are cued to this tour's own tips");
+  // 4 Dec 2026: Mia joins the order queue by placing her order; the Gold offer is a shake upsell on her burger combo; screens have their restaurant names.
+  ok(CLIPS_STD.qsr.v !== "v1", "qsr: the order-queue narration is a new asset version (a live version is immutable)");
+  ok(!/pick-?up|signage|landscape|portrait|free upsize|colour of (her|your) top/i.test(qt), "qsr: no order pick-up, no generic signage, landscape or portrait screen, no colour of top: " + (qt.match(/.*(pick-?up|signage|landscape|portrait|free upsize|colour of (her|your) top).*/i) || [""])[0]);
+  ok(/burger combo/.test(qt) && /\bshake\b/.test(qt) && /order queue/.test(qt) && /menu boards/i.test(qt) && /self-order kiosks?/.test(qt) && /order status screen/.test(qt), "qsr: the narration follows the burger combo order into the order queue, the shake upsell, and names the menu boards, self-order kiosks and order status screen");
+  ok(CLIPS_STD.qsr.clips["f3-03"].some((l) => l.cue === "Her order") && CLIPS_STD.qsr.clips["f3-03"].some((l) => l.cue === "In the order queue") && !CLIPS_STD.qsr.clips["f3-03"].some((l) => /^Colour/.test(l.cue || "")), "qsr: she orders and joins the order queue; there is no colour of top step");
 }
 // Fashion & Department Stores (3 Dec 2026): every step of the three demos is narrated for the summer edit campaign. It follows Zoe, who checks in for a
 // fitting room by scanning the fitting room display; no line says the demo brand, and percentages are written as they are spoken.

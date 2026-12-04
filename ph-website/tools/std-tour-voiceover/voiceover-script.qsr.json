@@ -1,5 +1,5 @@
 {
- "about": "Voiceover for the Quick Service Restaurants walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation), the lunch combo campaign. Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The industry's own words, as the on-screen narration (VOCAB in tour.html): restaurant, never store. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'head office' and 'the restaurant', and name Mia, Leo, Station Square and the campaigns. Prices are written as they are spoken. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.qsr.json; only changed lines are regenerated. See README.md here.",
+ "about": "Voiceover for the Quick Service Restaurants walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation), the lunch combo campaign. Since 4 Dec 2026 the third demo follows the order queue: Mia joins it by placing her order at a self-order kiosk, Reason for Visit carries what she ordered, and the Gold offer is a shake upsell on her burger combo; screens are named as a restaurant names them (menu boards, self-order kiosks, drive-thru menu boards, order status screen). Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The industry's own words, as the on-screen narration (VOCAB in tour.html): restaurant, never store. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'head office' and 'the restaurant', and name Mia, Leo, Station Square and the campaigns. Prices are written as they are spoken. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.qsr.json; only changed lines are regenerated. See README.md here.",
  "industry": "qsr",
  "voice": "af_heart",
  "lang": "en-us",
@@ -38,7 +38,7 @@
      "cue": "Campaign brief"
     },
     {
-     "text": "Digital signage, the website and the restaurant sites are switched on from the brief.",
+     "text": "Menu boards, self-order kiosks, drive-thru boards and order status screens are switched on from the brief, with the website and restaurant sites.",
      "cue": "Touchpoints"
     }
    ]
@@ -85,7 +85,7 @@
      "text": "Generate Creative Assets builds the final scene for every touchpoint."
     },
     {
-     "text": "Landscape and portrait screens, the website and the restaurant sites, all from one brief.",
+     "text": "Menu boards, kiosks, drive-thru boards, order status screens, the website and the restaurant sites, all from one brief.",
      "cue": "Assets for every touchpoint"
     }
    ]
@@ -240,7 +240,10 @@
      "text": "A rule on aggregate visitor data describes everyone in the restaurant or queue right now, not one person."
     },
     {
-     "text": "So the campaign plays when more than thirty percent of people in the restaurant are waiting for an order pick-up.",
+     "text": "In a restaurant, the reason for visit carries what each customer ordered."
+    },
+    {
+     "text": "So the campaign plays when more than thirty percent of orders in the queue right now are burger combos.",
      "cue": "Reason for Visit (Aggregate)"
     }
    ]
@@ -271,15 +274,15 @@
    "title": "Target the reason for visit",
    "lines": [
     {
-     "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a free upsize on their combo."
+     "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a shake for two dollars with their combo."
     },
     {
-     "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+     "text": "Its first rule targets the reason for visit, which in a restaurant carries what the customer ordered.",
      "cue": "Target the reason for visit"
     },
     {
-     "text": "So it reaches customers who check in for an order pick-up.",
-     "cue": "Linked to the check-in"
+     "text": "So it reaches customers who order a burger combo.",
+     "cue": "Linked to the order"
     }
    ]
   },
@@ -294,14 +297,14 @@
      "text": "Each rule sets a data source, an attribute, an operator and a value."
     },
     {
-     "text": "Every rule is checked the moment a customer checks in."
+     "text": "Every rule is checked the moment a customer orders."
     },
     {
      "text": "Groups are joined with AND, so a customer matches only when all three are true.",
      "cue": "Visitor-level targeting"
     },
     {
-     "text": "Next, follow Mia as she checks in."
+     "text": "Next, follow Mia as she orders."
     }
    ]
   },
@@ -310,26 +313,22 @@
    "title": "The customer checks in",
    "lines": [
     {
-     "text": "Mia scans the QR code on the pick-up display, and the restaurant site opens, connected to that screen."
+     "text": "Mia scans the QR code on a self-order kiosk, and the restaurant site opens on her phone, connected to that kiosk."
     },
     {
-     "text": "The restaurant site shows how many people are waiting, and for how long.",
-     "cue": "Join the Queue"
+     "text": "The restaurant site shows how many orders are ahead of her, and the wait.",
+     "cue": "Order queue"
     },
     {
-     "text": "Mia picks Order pick-up, the reason the campaign targets.",
-     "cue": "Reason for visit"
+     "text": "Mia orders a burger combo. The reason for visit carries her order, the value the campaign targets.",
+     "cue": "Her order"
     },
     {
-     "text": "She adds the colour of her top, so staff can find her while she waits.",
-     "cue": "Colour of your top"
+     "text": "Placing her order puts her in the order queue at Station Square, fourth in line.",
+     "cue": "In the order queue"
     },
     {
-     "text": "She's checked in at Station Square, fourth in the queue.",
-     "cue": "In the queue"
-    },
-    {
-     "text": "The moment she joins, the Gold members offer is first in her carousel.",
+     "text": "The moment she orders, the shake upsell is first in her carousel.",
      "cue": "Her offer, straight away"
     }
    ]
@@ -339,11 +338,11 @@
    "title": "Her profile meets the rules",
    "lines": [
     {
-     "text": "Her check-in links her reason for visit and her device to what the loyalty program already holds."
+     "text": "Her order links what she ordered and her device to what the loyalty program already holds."
     },
     {
-     "text": "She matches all three rules of the Gold members campaign: order pick-up, Loyalty Gold and burger combos.",
-     "cue": "Straight from the queue check-in"
+     "text": "She matches all three rules of the Gold members campaign: burger combo, Loyalty Gold and burger combos.",
+     "cue": "Straight from her order"
     }
    ]
   },
@@ -352,11 +351,15 @@
    "title": "The targeted promotion appears",
    "lines": [
     {
-     "text": "The free upsize offer is first in Mia's restaurant site carousel, picked by the visitor rules."
+     "text": "The shake upsell is first in Mia's restaurant site carousel, picked by her order and the visitor rules."
     },
     {
-     "text": "And the pick-up display she scanned plays the same campaign, just for her.",
-     "cue": "Pick-up display"
+     "text": "The self-order kiosk she ordered on shows the same upsell the moment she orders.",
+     "cue": "Self-order kiosk"
+    },
+    {
+     "text": "While she waits, the order status screen shows her order number with the same offer.",
+     "cue": "Order status screen"
     }
    ]
   },
@@ -365,10 +368,10 @@
    "title": "Staff pick them up",
    "lines": [
     {
-     "text": "When it's her turn, Mia's restaurant site shows that Leo is coming to help her."
+     "text": "When her order is ready, it's called, and Mia's restaurant site shows it's ready to collect."
     },
     {
-     "text": "In Retail Admin, Leo sees her reason for visit, and the colour of her top, to find her at the pick-up counter.",
+     "text": "In Retail Admin, Leo sees her order in the reason for visit, so he can check it before it's called.",
      "cue": "Today's visit"
     },
     {
@@ -376,11 +379,11 @@
      "cue": "Visitor insights"
     },
     {
-     "text": "The offer she was shown is the top recommendation, so Leo can open with it.",
+     "text": "The shake upsell she was shown is the top recommendation, so Leo can check it's on her order.",
      "cue": "Her offer, surfaced to staff"
     },
     {
-     "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+     "text": "One tap puts the same offer on the nearest screen as her order is called. That's personalisation, from order to collection.",
      "cue": "Play Promo on Video Wall"
     }
    ]

@@ -40,10 +40,10 @@
    "cue": "Campaign brief"
   },
   {
-   "file": "f1-03-3-75217bbb50.mp3",
-   "hash": "75217bbb50",
-   "text": "Digital signage, the website and the restaurant sites are switched on from the brief.",
-   "duration": 4.44,
+   "file": "f1-03-3-4163782271.mp3",
+   "hash": "4163782271",
+   "text": "Menu boards, self-order kiosks, drive-thru boards and order status screens are switched on from the brief, with the website and restaurant sites.",
+   "duration": 8.53,
    "cue": "Touchpoints"
   }
  ],
@@ -102,10 +102,10 @@
    "cue": null
   },
   {
-   "file": "f1-06-2-908aee9cda.mp3",
-   "hash": "908aee9cda",
-   "text": "Landscape and portrait screens, the website and the restaurant sites, all from one brief.",
-   "duration": 5.1,
+   "file": "f1-06-2-4bbd8ed686.mp3",
+   "hash": "4bbd8ed686",
+   "text": "Menu boards, kiosks, drive-thru boards, order status screens, the website and the restaurant sites, all from one brief.",
+   "duration": 7.38,
    "cue": "Assets for every touchpoint"
   }
  ],
@@ -311,10 +311,17 @@
    "cue": null
   },
   {
-   "file": "f2-08-2-4eb8795be6.mp3",
-   "hash": "4eb8795be6",
-   "text": "So the campaign plays when more than thirty percent of people in the restaurant are waiting for an order pick-up.",
-   "duration": 5.74,
+   "file": "f2-08-2-6ba5194aec.mp3",
+   "hash": "6ba5194aec",
+   "text": "In a restaurant, the reason for visit carries what each customer ordered.",
+   "duration": 4.07,
+   "cue": null
+  },
+  {
+   "file": "f2-08-3-dc14ee69ab.mp3",
+   "hash": "dc14ee69ab",
+   "text": "So the campaign plays when more than thirty percent of orders in the queue right now are burger combos.",
+   "duration": 5.72,
    "cue": "Reason for Visit (Aggregate)"
   }
  ],
@@ -350,25 +357,25 @@
  ],
  "f3-01": [
   {
-   "file": "f3-01-1-d66de85e96.mp3",
-   "hash": "d66de85e96",
-   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a free upsize on their combo.",
-   "duration": 6.66,
+   "file": "f3-01-1-abfb117228.mp3",
+   "hash": "abfb117228",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a shake for two dollars with their combo.",
+   "duration": 7.4,
    "cue": null
   },
   {
-   "file": "f3-01-2-7ef0d70d88.mp3",
-   "hash": "7ef0d70d88",
-   "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
-   "duration": 5.93,
+   "file": "f3-01-2-c79ddc19ed.mp3",
+   "hash": "c79ddc19ed",
+   "text": "Its first rule targets the reason for visit, which in a restaurant carries what the customer ordered.",
+   "duration": 5.46,
    "cue": "Target the reason for visit"
   },
   {
-   "file": "f3-01-3-86382e5cc2.mp3",
-   "hash": "86382e5cc2",
-   "text": "So it reaches customers who check in for an order pick-up.",
-   "duration": 2.82,
-   "cue": "Linked to the check-in"
+   "file": "f3-01-3-927142c74e.mp3",
+   "hash": "927142c74e",
+   "text": "So it reaches customers who order a burger combo.",
+   "duration": 2.84,
+   "cue": "Linked to the order"
   }
  ],
  "f3-02": [
@@ -387,10 +394,10 @@
    "cue": null
   },
   {
-   "file": "f3-02-3-d264ba8687.mp3",
-   "hash": "d264ba8687",
-   "text": "Every rule is checked the moment a customer checks in.",
-   "duration": 2.75,
+   "file": "f3-02-3-8d0e82bed7.mp3",
+   "hash": "8d0e82bed7",
+   "text": "Every rule is checked the moment a customer orders.",
+   "duration": 2.79,
    "cue": null
   },
   {
@@ -401,102 +408,102 @@
    "cue": "Visitor-level targeting"
   },
   {
-   "file": "f3-02-5-d40c7add1c.mp3",
-   "hash": "d40c7add1c",
-   "text": "Next, follow Mia as she checks in.",
-   "duration": 2.07,
+   "file": "f3-02-5-4333f08130.mp3",
+   "hash": "4333f08130",
+   "text": "Next, follow Mia as she orders.",
+   "duration": 1.98,
    "cue": null
   }
  ],
  "f3-03": [
   {
-   "file": "f3-03-1-f8e39cfd2f.mp3",
-   "hash": "f8e39cfd2f",
-   "text": "Mia scans the QR code on the pick-up display, and the restaurant site opens, connected to that screen.",
-   "duration": 6.14,
+   "file": "f3-03-1-0e660b12a9.mp3",
+   "hash": "0e660b12a9",
+   "text": "Mia scans the QR code on a self-order kiosk, and the restaurant site opens on her phone, connected to that kiosk.",
+   "duration": 7.34,
    "cue": null
   },
   {
-   "file": "f3-03-2-8cf3a9a77e.mp3",
-   "hash": "8cf3a9a77e",
-   "text": "The restaurant site shows how many people are waiting, and for how long.",
-   "duration": 3.71,
-   "cue": "Join the Queue"
+   "file": "f3-03-2-0dc0789d8e.mp3",
+   "hash": "0dc0789d8e",
+   "text": "The restaurant site shows how many orders are ahead of her, and the wait.",
+   "duration": 3.65,
+   "cue": "Order queue"
   },
   {
-   "file": "f3-03-3-b732c5e5e6.mp3",
-   "hash": "b732c5e5e6",
-   "text": "Mia picks Order pick-up, the reason the campaign targets.",
-   "duration": 3.33,
-   "cue": "Reason for visit"
+   "file": "f3-03-3-3789c0989c.mp3",
+   "hash": "3789c0989c",
+   "text": "Mia orders a burger combo. The reason for visit carries her order, the value the campaign targets.",
+   "duration": 6.02,
+   "cue": "Her order"
   },
   {
-   "file": "f3-03-4-f104defebc.mp3",
-   "hash": "f104defebc",
-   "text": "She adds the colour of her top, so staff can find her while she waits.",
-   "duration": 3.73,
-   "cue": "Colour of your top"
+   "file": "f3-03-4-24b70cf200.mp3",
+   "hash": "24b70cf200",
+   "text": "Placing her order puts her in the order queue at Station Square, fourth in line.",
+   "duration": 4.33,
+   "cue": "In the order queue"
   },
   {
-   "file": "f3-03-5-f985f8f819.mp3",
-   "hash": "f985f8f819",
-   "text": "She's checked in at Station Square, fourth in the queue.",
-   "duration": 2.82,
-   "cue": "In the queue"
-  },
-  {
-   "file": "f3-03-6-cbaad0eb8f.mp3",
-   "hash": "cbaad0eb8f",
-   "text": "The moment she joins, the Gold members offer is first in her carousel.",
-   "duration": 3.97,
+   "file": "f3-03-5-d958096a65.mp3",
+   "hash": "d958096a65",
+   "text": "The moment she orders, the shake upsell is first in her carousel.",
+   "duration": 3.56,
    "cue": "Her offer, straight away"
   }
  ],
  "f3-04": [
   {
-   "file": "f3-04-1-a449a3b59b.mp3",
-   "hash": "a449a3b59b",
-   "text": "Her check-in links her reason for visit and her device to what the loyalty program already holds.",
-   "duration": 5.48,
+   "file": "f3-04-1-4918d52013.mp3",
+   "hash": "4918d52013",
+   "text": "Her order links what she ordered and her device to what the loyalty program already holds.",
+   "duration": 5.14,
    "cue": null
   },
   {
-   "file": "f3-04-2-1e7a50dee9.mp3",
-   "hash": "1e7a50dee9",
-   "text": "She matches all three rules of the Gold members campaign: order pick-up, Loyalty Gold and burger combos.",
-   "duration": 6.31,
-   "cue": "Straight from the queue check-in"
+   "file": "f3-04-2-7d30e9a04e.mp3",
+   "hash": "7d30e9a04e",
+   "text": "She matches all three rules of the Gold members campaign: burger combo, Loyalty Gold and burger combos.",
+   "duration": 6.51,
+   "cue": "Straight from her order"
   }
  ],
  "f3-05": [
   {
-   "file": "f3-05-1-ba33e9c518.mp3",
-   "hash": "ba33e9c518",
-   "text": "The free upsize offer is first in Mia's restaurant site carousel, picked by the visitor rules.",
-   "duration": 5.46,
+   "file": "f3-05-1-11d568561c.mp3",
+   "hash": "11d568561c",
+   "text": "The shake upsell is first in Mia's restaurant site carousel, picked by her order and the visitor rules.",
+   "duration": 5.85,
    "cue": null
   },
   {
-   "file": "f3-05-2-7e3fedc29b.mp3",
-   "hash": "7e3fedc29b",
-   "text": "And the pick-up display she scanned plays the same campaign, just for her.",
-   "duration": 4.14,
-   "cue": "Pick-up display"
+   "file": "f3-05-2-f80d039f4a.mp3",
+   "hash": "f80d039f4a",
+   "text": "The self-order kiosk she ordered on shows the same upsell the moment she orders.",
+   "duration": 4.89,
+   "cue": "Self-order kiosk"
+  },
+  {
+   "file": "f3-05-3-4ca064d214.mp3",
+   "hash": "4ca064d214",
+   "text": "While she waits, the order status screen shows her order number with the same offer.",
+   "duration": 4.42,
+   "cue": "Order status screen"
   }
  ],
  "f3-06": [
   {
-   "file": "f3-06-1-7da581a5ae.mp3",
-   "hash": "7da581a5ae",
-   "text": "When it's her turn, Mia's restaurant site shows that Leo is coming to help her.",
-   "duration": 4.14,
+   "file": "f3-06-1-b806f79271.mp3",
+   "hash": "b806f79271",
+   "text": "When her order is ready, it's called, and Mia's restaurant site shows it's ready to collect.",
+   "duration": 4.91,
    "cue": null
   },
   {
-   "file": "f3-06-2-7b0a147d37.mp3",
-   "hash": "7b0a147d37",
-   "text": "In Retail Admin, Leo sees her reason for visit, and the colour of her top, to find her at the pick-up counter.",
-   "duration": 6.31,
+   "file": "f3-06-2-8ceba3ad0f.mp3",
+   "hash": "8ceba3ad0f",
+   "text": "In Retail Admin, Leo sees her order in the reason for visit, so he can check it before it's called.",
+   "duration": 5.72,
    "cue": "Today's visit"
   },
   {
@@ -507,17 +514,17 @@
    "cue": "Visitor insights"
   },
   {
-   "file": "f3-06-4-e565c065d7.mp3",
-   "hash": "e565c065d7",
-   "text": "The offer she was shown is the top recommendation, so Leo can open with it.",
-   "duration": 4.29,
+   "file": "f3-06-4-ada7d07cd0.mp3",
+   "hash": "ada7d07cd0",
+   "text": "The shake upsell she was shown is the top recommendation, so Leo can check it's on her order.",
+   "duration": 5.23,
    "cue": "Her offer, surfaced to staff"
   },
   {
-   "file": "f3-06-5-47b31c507d.mp3",
-   "hash": "47b31c507d",
-   "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
-   "duration": 5.67,
+   "file": "f3-06-5-13f33f3163.mp3",
+   "hash": "13f33f3163",
+   "text": "One tap puts the same offer on the nearest screen as her order is called. That's personalisation, from order to collection.",
+   "duration": 7.27,
    "cue": "Play Promo on Video Wall"
   }
  ]
