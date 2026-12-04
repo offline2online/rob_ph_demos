@@ -713,21 +713,22 @@ export function slotService(slot, services = []) {
   const itemId = slot.svc && /^[A-Za-z0-9_-]{1,80}$/.test(slot.svc) ? slot.svc : lib ? lib.id : label && itemKey(label) ? `custom-${itemKey(label)}` : '';
   if (!itemId) return null;
   const name = (lib && plainCopy(lib.headline || lib.label)) || plainCopy(slot.title) || label;
-  return { itemId, name, icon: slot.icon || (lib && lib.icon) || 'medical_services' };
+  // A library service's SKU is head office's (PHS-…); a service typed by hand has none (item 42).
+  return { itemId, name, icon: slot.icon || (lib && lib.icon) || 'medical_services', sku: (lib && lib.sku) || '', category: (lib && lib.category) || '' };
 }
 
 /**
  * The services and brands a pharmacy's promotions feature, one row each however many promotions show it:
- * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], brands first, then services, each in
+ * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}], sku, rrp, category}], brands first, then services, each in
  * the order the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
  * content is what its screen plays: the master's sections with the pharmacy's detached ones, the defaults where there
  * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
  */
 export function promotedItems(ph, promotions = [], templates = [], services = [], { all = false } = {}) {
   const out = new Map();
-  const note = (promoKind, itemId, name, icon, p) => {
+  const note = (promoKind, itemId, name, icon, p, sku = {}) => {
     const key = `${promoKind}:${itemId}`;
-    if (!out.has(key)) out.set(key, { promoKind, itemId, name, icon, featuredIn: [] });
+    if (!out.has(key)) out.set(key, { promoKind, itemId, name, icon, featuredIn: [], sku: sku.sku || '', rrp: typeof sku.rrp === 'number' ? sku.rrp : null, category: sku.category || '' });
     const row = out.get(key);
     if (!row.featuredIn.some((f) => f.id === p.id)) row.featuredIn.push({ id: p.id, name: p.name });
   };
@@ -740,17 +741,66 @@ export function promotedItems(ph, promotions = [], templates = [], services = []
       const slots = Array.isArray(d.slots) && d.slots.length ? d.slots : defaultContent('scenes').slots;
       for (const slot of slots) {
         const s = slotService(slot, services || []);
-        if (s) note('service', s.itemId, s.name, s.icon, p);
+        if (s) note('service', s.itemId, s.name, s.icon, p, { sku: s.sku, category: s.category });
       }
     } else {
-      for (const b of saleCopy(d.sale).brands) {
+      const sale = saleCopy(d.sale);
+      for (const b of sale.brands) {
         const name = plainCopy(b), id = itemKey(name);
-        if (id) note('brand', id, name, 'sell', p);
+        if (id) note('brand', id, name, 'sell', p, brandDetailOf(sale, name));
       }
     }
   }
   const rows = [...out.values()];
   return [...rows.filter((r) => r.promoKind === 'brand'), ...rows.filter((r) => r.promoKind === 'service')];
+}
+
+// ── SKU, RRP and category (REQUIREMENTS.md item 42) ─────────────────────────────────────────────────────────────
+// One SKU per brand campaign, Sales Promos brand and library service, so a logged sale can be matched to campaign
+// data. The category list is the config API's (config-api/src/sku.js CATEGORIES; test/admin-model.test.mjs checks
+// they match).
+
+export const CATEGORIES = Object.freeze(['Antifungals', 'Sun care', 'Skincare', 'Vitamins', 'Oral care', 'Cough and cold', 'Pain relief', 'Uncategorised']);
+export const SKU_MAX = 40;
+
+/** A SKU as typed, ready to save: trimmed and upper-cased ('' for none). */
+export const cleanSku = (v) => String(v || '').trim().toUpperCase();
+
+/** Why a typed SKU would be refused, or '' when it is fine (blank is fine: a SKU is optional to save). */
+export function skuProblem(v) {
+  const s = cleanSku(v);
+  if (!s) return '';
+  if (s.length > SKU_MAX) return `SKU must be at most ${SKU_MAX} characters.`;
+  if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(s)) return 'SKU can use letters, digits, ".", "_" and "-" only, with no spaces.';
+  if (s.startsWith('PHS-')) return 'SKU cannot start with PHS-: that prefix is kept for service SKUs.';
+  return '';
+}
+
+/** An RRP as typed ("19.99", "$19.99") → a number rounded to cents, null for blank, or NaN when it isn't an amount. */
+export function parseRrp(v) {
+  const t = String(v ?? '').trim().replace(/^\$/, '').trim();
+  if (!t) return null;
+  if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+  const n = Math.round(Number(t) * 100) / 100;
+  return n > 0 && n <= 100000 ? n : NaN;
+}
+
+/** An RRP for show: "19.99" (always two decimals), '' for none. */
+export const rrpText = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : '');
+
+/** The line on a brand campaign or brand: "SKU SKU-10021 · RRP $19.99 · Antifungals" ("No SKU" when it has none; the
+ *  RRP only when set; Uncategorised when no category). */
+export function skuLine({ sku, rrp, category } = {}, { withCategory = true } = {}) {
+  const parts = [sku ? `SKU ${sku}` : 'No SKU'];
+  if (rrpText(rrp)) parts.push(`RRP $${rrpText(rrp)}`);
+  if (withCategory) parts.push(category || 'Uncategorised');
+  return parts.join(' · ');
+}
+
+/** A Sales Promos brand's {sku, rrp, category} from the copy's brandDetails (keyed by itemKey of its name). */
+export function brandDetailOf(sale, name) {
+  const d = sale && sale.brandDetails && sale.brandDetails[itemKey(plainCopy(name))];
+  return { sku: (d && d.sku) || '', rrp: d && typeof d.rrp === 'number' ? d.rrp : null, category: (d && d.category) || '' };
 }
 
 /** "In: Morning, Afternoon" for a row's featuredIn. */

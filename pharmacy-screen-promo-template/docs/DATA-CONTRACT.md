@@ -424,6 +424,9 @@ Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators o
   "campaign": "Tinea and fungal nail treatment",
   "thumbnailLabel": "ASK US",
   "thumbnailHeadline": "Treat tinea fast",
+  "sku": "SKU-10021",
+  "rrp": 19.99,
+  "category": "Antifungals",
   "sortOrder": 0,
   "thumbnail": { "path": "pharmacyScreen/media/brand-campaigns/8f1c2a…/<hash>.png", "url": "https://…", "contentType": "image/png", "width": 330, "height": 400 },
   "version": 2
@@ -432,15 +435,34 @@ Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators o
 
 `brand` (≤ 80 characters) and `campaign` (≤ 160) are required; `thumbnailLabel` (≤ 24) and `thumbnailHeadline`
 (≤ 60) draw the text thumbnail shown when there is no image; plain text on one line. `thumbnail` is `null` until
-an image is uploaded (`PUT …/thumbnail`, exactly 330 × 400 px).
+an image is uploaded (`PUT …/thumbnail`, exactly 330 × 400 px). `sku`, `rrp` and `category` (REQUIREMENTS.md item 42):
+one SKU, `""` when none (letters, digits, `.`, `_` and `-`, stored upper-cased, ≤ 40, never starting `PHS-`), the RRP
+in dollars to the cent or `null` (`"$19.99"` is accepted on write), and one of `Antifungals`, `Sun care`, `Skincare`,
+`Vitamins`, `Oral care`, `Cough and cold`, `Pain relief`, `Uncategorised`, or `""` (shown as Uncategorised). A SKU
+is optional to save; a campaign without one shows "No SKU" and its sales cannot be matched.
+
+A Sales Promos brand's SKU, RRP and category are in the pharmacy's sale copy, keyed by the brand key (below):
+`content.<promotion id>.sale.brandDetails = { "natio": { "sku": "NAT-200", "rrp": 24.95, "category": "Skincare" } }`,
+checked as above when the copy is saved. A library service (`GET /api/admin/services`) has `sku`: our own, `PHS-` and a
+short code (`PHS-FLU-VACC`, ≤ 32), unique, given by an administrator when the service is created or made from its
+label, and never changed afterwards (an update with a different `sku` is refused, 400; one stored before SKUs may be
+given one once).
 
 Tap event (`POST /api/admin/promo-taps`; the server adds `at`, `userId` and the Sydney `day`):
 
 ```json
 { "storeCode": "VIC-MP-001", "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks",
   "featuredIn": [{ "id": "seed-promotion-morning", "name": "Morning" }], "kind": "sale",
+  "sku": "PHS-BP-CHECK", "rrp": null, "category": "Health checks",
   "at": "2026-12-04T01:15:00.000Z", "userId": "ph-store-1" }
 ```
+
+Every event carries `sku`, `rrp` and `category` as at the tap (`null` where there is none), so a later edit never
+rewrites history: a brand campaign's are read from the campaign and a library service's from the library (its
+category, no RRP) on the server, whatever the browser sends; a pharmacy brand's are sent with the tap from its
+`brandDetails` (`sku`, `rrp`, `category`) and kept when they check out. A tap is never refused over them. The
+counters keep them, as at the item's last tap, and `promo-totals` and `promo-series` rows carry them (a current brand
+campaign's as it is now).
 
 `promoKind` and `itemId`:
 

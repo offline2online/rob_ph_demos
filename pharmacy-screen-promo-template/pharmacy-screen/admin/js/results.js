@@ -211,9 +211,9 @@ export function createResults({ api, storeCode, promotions = () => [], records =
     $('pfTableBody').innerHTML = rows.length
       ? rows.map(({ s, now, prev }) => {
         const c = change(now, prev);
-        return `<tr><th scope="row">${esc(itemName(s))}</th><td>${esc(promotionText(s))}</td><td class="n"><b>${now}</b></td><td class="n">${prev}</td><td class="n"><span class="pf-delta ${c.dir}">${esc(c.text)}</span></td></tr>`;
+        return `<tr><th scope="row">${esc(itemName(s))}</th><td class="sku">${s.sku ? esc(s.sku) : '<span class="none">No SKU</span>'}</td><td>${esc(promotionText(s))}</td><td class="n"><b>${now}</b></td><td class="n">${prev}</td><td class="n"><span class="pf-delta ${c.dir}">${esc(c.text)}</span></td></tr>`;
       }).join('')
-      : `<tr><td colspan="5" class="pf-empty">Nothing logged in the last ${R.range} days or the ${R.range} before.</td></tr>`;
+      : `<tr><td colspan="6" class="pf-empty">Nothing logged in the last ${R.range} days or the ${R.range} before.</td></tr>`;
   }
 
   /** Your records: the streak beside the heading and one tile per promotion (best week, best day, trophy this week). */

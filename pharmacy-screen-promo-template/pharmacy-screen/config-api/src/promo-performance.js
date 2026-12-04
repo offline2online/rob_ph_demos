@@ -13,8 +13,12 @@
 //                     key made from the brand's name), each with its name and the promotions featuring it at the
 //                     time of the tap (REQUIREMENTS.md item 38). Never against a promotion itself: the earlier
 //                     promotion-level taps (promoKind "own") are kept and read as history ("legacyPromotion") only.
-//                     One event per tap, { storeCode, promoKind, itemId, name?, featuredIn?, kind, at, userId };
-//                     no product, quantity or value.
+//                     One event per tap, { storeCode, promoKind, itemId, name?, featuredIn?, kind, at, userId,
+//                     sku, rrp, category }; no product, quantity or value. sku, rrp and category are the item's as at
+//                     the tap (item 42), so editing them later never rewrites history: a brand campaign's and a
+//                     library service's are read here from the stored record, a pharmacy brand's are sent by the
+//                     browser (its Sales Promos copy) and kept when they check out; none is null, and a tap is never
+//                     refused over them.
 //   Undo last         removes the store's most recent enquiry (or sale) for one item, today only.
 //   Totals            enquiries and sales per item for Today, This week (from Monday) and Totals to date,
 //                     Australia/Sydney days, for one store or all stores.
@@ -42,6 +46,7 @@
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
+const { normaliseSku, normaliseRrp, normaliseCategory, skuSnapshot, lenientSnapshot } = require("./sku");
 
 const TIME_ZONE = "Australia/Sydney";
 // A week needs 7; the Results tab's longest range (28 days) and the previous 28 days to compare it with need 56.
@@ -210,6 +215,11 @@ function normaliseBrandCampaign(input, stored = {}) {
     campaign: text(m.campaign, "campaign", LIMITS.campaign, true),
     thumbnailLabel: text(m.thumbnailLabel, "thumbnailLabel", LIMITS.thumbnailLabel, false),
     thumbnailHeadline: text(m.thumbnailHeadline, "thumbnailHeadline", LIMITS.thumbnailHeadline, false),
+    // Item 42: one SKU (optional to save; a campaign without one shows "No SKU" and its sales cannot be matched), an
+    // optional RRP and a category.
+    sku: normaliseSku(m.sku),
+    rrp: normaliseRrp(m.rrp),
+    category: normaliseCategory(m.category),
     sortOrder,
     // Only the thumbnail upload routes set this; a JSON body cannot.
     thumbnail: stored.thumbnail || null,
@@ -231,6 +241,8 @@ function tapInput(body, actor, { undo = false } = {}) {
   if (!TAP_KINDS.includes(body.kind)) throw bad(`kind must be one of ${TAP_KINDS.join(", ")}`);
   const out = { storeCode, promoKind: body.promoKind, itemId, kind: body.kind };
   if (undo || body.promoKind === "brandCampaign") return out;
+  // A pharmacy brand's SKU, RRP and category come from its Sales Promos copy, sent by the browser (item 42).
+  if (body.promoKind === "brand") out.detail = lenientSnapshot(body);
   out.name = text(body.name, "name", ITEM_NAME_MAX, true);
   if (!Array.isArray(body.featuredIn) || !body.featuredIn.length) throw bad("featuredIn must list the promotions featuring it");
   if (body.featuredIn.length > FEATURED_MAX) throw bad(`featuredIn lists at most ${FEATURED_MAX} promotions`);
@@ -547,7 +559,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
         // In the same transaction, so a campaign removed at the same moment cannot gain a tap.
         const campaign = await tx.get("brandCampaigns", input.itemId);
         if (!campaign) throw notFound("Brand campaign", input.itemId);
-        snap = { name: campaign.brand, detail: campaign.campaign };
+        snap = { name: campaign.brand, detail: campaign.campaign, ...skuSnapshot(campaign) };
       } else {
         // The promotions featuring it, as they are named now; ids that are not promotions are dropped.
         const featured = [];
@@ -557,7 +569,14 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
         }
         if (!featured.length) throw bad("featuredIn names no promotion");
         input.featuredIn = featured;
-        snap = { name: input.name, featuredIn: featured.map(({ id, name }) => ({ id, name })) };
+        // A library service's SKU and category are head office's, read here; a hand-typed one has none.
+        let sku = skuSnapshot();
+        if (input.promoKind === "service") {
+          const svc = await tx.get("services", input.itemId);
+          if (svc) sku = skuSnapshot({ sku: svc.sku, category: svc.category });
+        } else sku = input.detail || skuSnapshot();
+        delete input.detail;
+        snap = { name: input.name, featuredIn: featured.map(({ id, name }) => ({ id, name })), ...sku };
       }
       const stored = await tx.get("promoTapCounts", input.storeCode);
       const c = freshCounts(stored, input.storeCode, day);
@@ -569,7 +588,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       const weekStart = sydneyWeekStart(at);
       const group = recordGroupOf(input.promoKind, input.featuredIn, at);
       if (input.featuredIn) input.featuredIn = input.featuredIn.map(({ id: fid, name }) => ({ id: fid, name }));
-      const event = { ...input, at, userId: actor.uid, day, ...(group ? { group } : {}) };
+      const event = { ...input, at, userId: actor.uid, day, sku: snap.sku, rrp: snap.rrp, category: snap.category, ...(group ? { group } : {}) };
       // The streak: a counter document from before item 40 starts from its day maps, so a run in progress carries on.
       const streak = streakAfterTap(c.streak || (stored ? derivedStreak(stored, day) : null), day);
       bump(c.total, key, input.kind, 1);
@@ -625,7 +644,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   // those stores' own rows with any activity to date.
   //   rows      every current brand campaign (zeros until tapped) and every removed one, service, brand and earlier
   //             promotion-level tap ("legacyPromotion") that has counts, under its name (and featuredIn) as at its
-  //             last tap
+  //             last tap; with sku, rrp and category (item 42): a current brand campaign's as it is now, anything
+  //             else's as at its last tap (null where there is none)
   //   summary   per promoKind, plus "pharmacy": services and brands together (the Pharmacy tiles; history excluded)
   async function totals(actor, query = {}) {
     const at = now();
@@ -655,18 +675,18 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       return best || {};
     };
     const rows = new Map();
-    for (const c of sortCampaigns(campaigns)) rows.set(keyOf("brandCampaign", c.id), { promoKind: "brandCampaign", itemId: c.id, name: c.brand, detail: c.campaign, removed: false });
+    for (const c of sortCampaigns(campaigns)) rows.set(keyOf("brandCampaign", c.id), { promoKind: "brandCampaign", itemId: c.id, name: c.brand, detail: c.campaign, removed: false, ...skuSnapshot(c) });
     const counted = [...new Set(docs.flatMap((d) => Object.keys(d.total || {})))].sort();
     for (const key of counted) {
       if (rows.has(key)) continue;
       const k = parseKey(key);
       if (!k) continue;
       const snap = snapOf(key);
-      if (k.promoKind === "brandCampaign") rows.set(key, { ...k, name: snap.name || null, detail: snap.detail || null, removed: true });
+      if (k.promoKind === "brandCampaign") rows.set(key, { ...k, name: snap.name || null, detail: snap.detail || null, removed: true, ...skuSnapshot(snap) });
       else if (k.promoKind === "legacyPromotion") {
         const p = promotionById.get(k.itemId);
         rows.set(key, { ...k, name: (p && p.name) || snap.name || null, detail: (p && p.promoId) || snap.detail || null, removed: !p });
-      } else rows.set(key, { ...k, name: snap.name || null, featuredIn: Array.isArray(snap.featuredIn) ? snap.featuredIn : [], removed: false });
+      } else rows.set(key, { ...k, name: snap.name || null, featuredIn: Array.isArray(snap.featuredIn) ? snap.featuredIn : [], removed: false, ...skuSnapshot(snap) });
     }
     const periods = () => ({ today: zero(), week: zero(), toDate: zero() });
     const summary = { brandCampaign: periods(), service: periods(), brand: periods(), pharmacy: periods(), legacyPromotion: periods() };
@@ -702,7 +722,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
           rows: [...rows.entries()]
             .map(([key, row]) => {
               const own = ITEM_KINDS.includes(row.promoKind) && (d.names || {})[key];
-              const mine = own ? { name: own.name || row.name, featuredIn: Array.isArray(own.featuredIn) ? own.featuredIn : [] } : {};
+              const mine = own ? { name: own.name || row.name, featuredIn: Array.isArray(own.featuredIn) ? own.featuredIn : [], ...skuSnapshot(own) } : {};
               return { ...row, ...mine, ...countsFor(d, key, today, weekStart) };
             })
             .filter((r) => r.toDate.enquiry > 0 || r.toDate.sale > 0),
@@ -719,7 +739,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   //   series    every current brand campaign (zeros until tapped), and every removed one, service and brand with an
   //             enquiry or sale in either range, under its name (and featuredIn) as at its last tap; earlier
   //             promotion-level taps (history) are left out
-  //             with storeCount, how many of the stores read logged it in either range (HQ's Pharmacies column)
+  //             with storeCount, how many of the stores read logged it in either range (HQ's Pharmacies column),
+  //             and sku, rrp and category as in totals (the Results tables' SKU column)
   //   summary   enquiries and sales together for both ranges per promoKind, plus "pharmacy" (services and brands):
   //             the Results tiles
   async function series(actor, query = {}) {
@@ -761,7 +782,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     };
 
     const rows = new Map();
-    for (const c of campaigns) rows.set(keyOf("brandCampaign", c.id), { promoKind: "brandCampaign", itemId: c.id, name: c.brand, detail: c.campaign, removed: false });
+    for (const c of campaigns) rows.set(keyOf("brandCampaign", c.id), { promoKind: "brandCampaign", itemId: c.id, name: c.brand, detail: c.campaign, removed: false, ...skuSnapshot(c) });
     const inRange = new Set();
     for (const d of docs) for (const day of [...days, ...previousDays]) for (const key of Object.keys((d.days || {})[day] || {})) inRange.add(key);
     for (const key of [...inRange].sort()) {
@@ -769,8 +790,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       const k = parseKey(key);
       if (!k || k.promoKind === "legacyPromotion") continue;
       const snap = snapOf(key);
-      if (k.promoKind === "brandCampaign") rows.set(key, { ...k, name: snap.name || null, detail: snap.detail || null, removed: true });
-      else rows.set(key, { ...k, name: snap.name || null, featuredIn: Array.isArray(snap.featuredIn) ? snap.featuredIn : [], removed: false });
+      if (k.promoKind === "brandCampaign") rows.set(key, { ...k, name: snap.name || null, detail: snap.detail || null, removed: true, ...skuSnapshot(snap) });
+      else rows.set(key, { ...k, name: snap.name || null, featuredIn: Array.isArray(snap.featuredIn) ? snap.featuredIn : [], removed: false, ...skuSnapshot(snap) });
     }
 
     const both = () => ({ current: zero(), previous: zero() });

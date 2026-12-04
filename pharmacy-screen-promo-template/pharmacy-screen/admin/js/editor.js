@@ -416,7 +416,7 @@ function renderDp() {
     const groups = M.filterServices(S.services, { q: $('svcQ').value, mine: false });
     $('svcList').innerHTML = groups.length ? groups.map((g) => `<div class="svccat">${esc(g.category)}</div>` + g.services.map((v) => `<button type="button" class="svc" data-id="${esc(v.id)}" ${used.has(v.id) ? 'aria-pressed="true"' : ''}>
       <span class="ic" style="background:linear-gradient(145deg,${tileTop(s.colours.primary)},${esc(s.colours.primary)})"><span class="ms">${esc(v.icon)}</span></span>
-      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span></span>
+      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span>${v.sku ? `<span class="svcsku">SKU ${esc(v.sku)}</span>` : ''}</span>
       ${used.has(v.id) ? '<span class="hint">Added</span>' : ''}</button>`).join('')).join('')
       : '<div class="hint">No services match. Clear the search.</div>';
   };
@@ -768,13 +768,18 @@ function renderSale(B, d) {
   const n = c.brands.length;
   const endHelp = 'The date the sale finishes, shown in caption line 2, the panel and the footer. The weekday is worked out from the date. It changes only the wording: Personalisation Hub schedules when the sale plays.';
   const footHelp = 'The band at the bottom of both scenes. By default its two lines are made from the headline, the offer and the end date.';
+  const skuHelp = 'One SKU per brand. Stored with every sale logged for this brand on Promo Performance so it can be matched to campaign data.';
   B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(d, 'sale'))}</span>
    <div class="slot" data-sc="0" id="slScene1"><div class="slot-h">Scene 1: The brands${durInput('sl1dur', c.s1)}</div>
      <div class="stack"><div class="grid2">${f('slH1', 'Headline line 1', c.headline1)}${f('slH2', 'Headline line 2', c.headline2)}</div>
      <div class="f"><span>Brands <span class="hint">(${n} of ${SALE_MAX_BRANDS})</span></span>
-       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
+       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => { const det = M.brandDetailOf(c, b); return `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
          <button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move brand ${i + 1} up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} title="Move down" aria-label="Move brand ${i + 1} down"><span class="ms">arrow_downward</span></button>
-         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>`).join('')}</div>
+         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>
+         <div class="sldet" data-b="${i}"><label class="f"><span>SKU<span class="ms help" title="${esc(skuHelp)}">info</span></span><input id="slSku${i}" class="mono" value="${esc(det.sku)}" maxlength="${M.SKU_MAX}" autocapitalize="characters" spellcheck="false" aria-label="Brand ${i + 1} SKU"></label>
+           <label class="f"><span>RRP $ (optional)<span class="ms help" title="When set, stored as the RRP with every sale logged for this brand.">info</span></span><input id="slRrp${i}" inputmode="decimal" placeholder="Optional" value="${esc(M.rrpText(det.rrp))}" aria-label="Brand ${i + 1} RRP"></label>
+           <label class="f"><span>Category</span><select id="slCat${i}" aria-label="Brand ${i + 1} category">${M.CATEGORIES.map((x) => `<option value="${esc(x)}"${(det.category || 'Uncategorised') === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+           <span class="hint err" id="slDetErr${i}" hidden></span></div>`; }).join('')}</div>
        <button type="button" id="slAdd" style="justify-self:start" ${n < SALE_MAX_BRANDS ? '' : 'disabled'}><span class="ms">add</span>Add brand</button></div>
      ${f('slCap', 'Caption line 1', c.caption)}
      <label class="f"><span>Caption line 2<span class="ms help" title="Worked out from the end date.">info</span></span><input id="slCap2" value="${esc(saleFinishes(c))}" readonly></label></div></div>
@@ -811,11 +816,53 @@ function renderSale(B, d) {
   };
   // The brands: a structural change redraws the tab (and the preview's grid), keeping the place on the page.
   const restructure = (sel) => { changed(); keepPlace(sel, () => { lastKey = ''; renderDp(); }); };
-  c.brands.forEach((_, i) => { $(`slB${i}`).oninput = (e) => edit(() => { c.brands[i] = e.target.value; }); });
+  // Each brand's SKU, RRP and category (REQUIREMENTS.md item 42) live in c.brandDetails, keyed by the brand's item key:
+  // renaming a brand moves them to its new key; removing one drops them.
+  const detKey = (i) => M.itemKey(M.plainCopy(c.brands[i]));
+  const setDet = (i, patch) => {
+    const k = detKey(i);
+    if (!k) return;
+    const det = { ...M.brandDetailOf(c, c.brands[i]), ...patch };
+    const all = { ...(c.brandDetails || {}) };
+    if (det.sku || det.rrp !== null || (det.category && det.category !== 'Uncategorised')) all[k] = { sku: det.sku, rrp: det.rrp, category: det.category === 'Uncategorised' ? '' : det.category };
+    else delete all[k];
+    if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
+  };
+  const detErr = (i, msg) => { const e = $(`slDetErr${i}`); e.textContent = msg; e.hidden = !msg; };
+  c.brands.forEach((_, i) => {
+    $(`slB${i}`).oninput = (e) => edit(() => {
+      const before = detKey(i), det = c.brandDetails && c.brandDetails[before];
+      c.brands[i] = e.target.value;
+      const after = detKey(i);
+      if (det && before !== after && c.brandDetails) {
+        const all = { ...c.brandDetails };
+        delete all[before];
+        if (after && !all[after]) all[after] = det;
+        if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
+      }
+    });
+    $(`slSku${i}`).oninput = (e) => {
+      const msg = M.skuProblem(e.target.value);
+      detErr(i, msg);
+      if (!msg) edit(() => setDet(i, { sku: M.cleanSku(e.target.value) }));
+    };
+    $(`slRrp${i}`).oninput = (e) => {
+      const v = M.parseRrp(e.target.value);
+      detErr(i, Number.isNaN(v) ? 'RRP must be a dollar amount, like 19.99, or left empty.' : '');
+      if (!Number.isNaN(v)) edit(() => setDet(i, { rrp: v }));
+    };
+    $(`slCat${i}`).onchange = (e) => edit(() => setDet(i, { category: e.target.value }));
+  });
   $('slBrands').querySelectorAll('.slbrand').forEach((row) => {
     const i = +row.dataset.b;
     row.querySelectorAll('.mv').forEach((b) => { b.onclick = () => { const j = i + +b.dataset.mv; [c.brands[i], c.brands[j]] = [c.brands[j], c.brands[i]]; restructure(`#slB${j}`); }; });
-    row.querySelector('.del').onclick = () => { if (c.brands.length > 1) { c.brands.splice(i, 1); restructure('#slAdd'); } };
+    row.querySelector('.del').onclick = () => {
+      if (c.brands.length <= 1) return;
+      const k = detKey(i);
+      c.brands.splice(i, 1);
+      if (k && c.brandDetails && c.brandDetails[k] && !c.brands.some((b) => M.itemKey(M.plainCopy(b)) === k)) { const all = { ...c.brandDetails }; delete all[k]; if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails; }
+      restructure('#slAdd');
+    };
   });
   $('slAdd').onclick = () => {
     if (c.brands.length >= SALE_MAX_BRANDS) return;

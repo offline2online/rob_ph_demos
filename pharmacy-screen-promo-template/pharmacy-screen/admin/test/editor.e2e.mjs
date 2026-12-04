@@ -550,6 +550,9 @@ test('scenes: add from the whole service library, reorder, durations, delete', a
   assert.ok(services.some((s) => !s.offeredBy.includes('VIC-MP-004')));
   assert.equal(await page.$$eval('#svcList .svc', (b) => b.length), services.length);
   assert.equal(await page.$('#svcMine'), null);
+  // Each library service shows head office's PHS- SKU (item 42), the same for every pharmacy.
+  assert.ok(services.every((s) => /^PHS-[A-Z0-9-]+$/.test(s.sku)), 'every seeded service has a SKU');
+  assert.deepEqual(await page.$$eval('#svcList .svc .svcsku', (b) => b.map((x) => x.textContent)).then((t) => t.sort()), services.map((s) => `SKU ${s.sku}`).sort());
   assert.doesNotMatch(await page.textContent('#svcPick'), /offered by/i);
   await page.fill('#svcQ', 'first aid');
   await page.click('#svcList .svc');

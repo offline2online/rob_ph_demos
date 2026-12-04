@@ -87,14 +87,14 @@ before(async () => {
       total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } },
       days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } } },
       today: { day: yesterday, stacks: {} },
-      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning } },
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning, sku: BP_SKU } },
     });
     tx.set('promoTapCounts', 'VIC-MP-001', {
       storeCode: 'VIC-MP-001',
       total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } },
       days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } } },
       today: { day: older, stacks: {} },
-      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning }, [N]: { name: 'NATIO', featuredIn: inSales } },
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning, sku: BP_SKU }, [N]: { name: 'NATIO', featuredIn: inSales } },
     });
   });
   assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'enquiry' } })).status, 201);
@@ -125,6 +125,8 @@ const row = (page, name) => page.locator('.bcr', { has: page.locator('.bc-brand'
 // The Results tab (item 41): its tiles (value and change), its table's cells, and waiting for a load to finish.
 const tiles = (page) => page.evaluate(() => Object.fromEntries(['hqTileBrandEnq', 'hqTileBrandSale', 'hqTileOwnEnq', 'hqTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
 const deltas = (page) => page.$$eval('#hqTiles [data-delta]', (d) => d.map((x) => x.childNodes[0].textContent));
+// Blood pressure's SKU as at its last tap (item 42): the SKU column shows it.
+const BP_SKU = 'PHS-BP-CHECK';
 const table = (page) => page.$$eval('#hqTableBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
 const legend = (page) => page.$$eval('#hqLegend .pf-chip', (c) => c.map((x) => x.textContent.trim()));
 const idle = (page) => page.waitForSelector('#hqResults[aria-busy="false"]', { state: 'attached', timeout: 10000 });
@@ -137,7 +139,7 @@ const settle = (page) => page.waitForFunction(() => !document.querySelector('#bc
 async function storeCard(name) {
   const { ctx, page } = await open({ token: 'dev-store' });
   const c = page.locator('.bc', { has: page.locator('.bc-brand', { hasText: name }) });
-  const out = (await c.count()) ? await c.evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, thumb: el.querySelector('.bc-thumb').textContent.replace(/\s+/g, ' ').trim(), img: (el.querySelector('.bc-thumb img') || {}).src || null })) : null;
+  const out = (await c.count()) ? await c.evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, thumb: el.querySelector('.bc-thumb').textContent.replace(/\s+/g, ' ').trim(), img: (el.querySelector('.bc-thumb img') || {}).src || null, sku: el.querySelector('.bc-sku').textContent })) : null;
   await ctx.close();
   return out;
 }
@@ -264,7 +266,7 @@ test('New Brand Campaign: a card in edit mode that follows every field; any phot
   const card = page.locator('.bcr').first();
   assert.equal(await card.locator('.bce').count(), 1, 'opens in edit mode');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.f), 'brand');
-  assert.deepEqual(await card.locator('.bce label.f > span').evaluateAll((l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Thumbnail image', 'Brand', 'Campaign', 'Thumbnail label', 'Thumbnail headline']);
+  assert.deepEqual(await card.locator('.bce label.f > span').evaluateAll((l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Thumbnail image', 'Brand', 'Campaign', 'Thumbnail label', 'Thumbnail headline', 'SKU', 'RRP $ (optional)', 'Category']);
   assert.match(await card.locator('.bce-img .infotip').textContent(), /330 × 400 px/);
   // Done with nothing filled in: a message, nothing saved.
   await card.locator('.bce-done').click();
@@ -448,16 +450,16 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   assert.match(await page.textContent('#hqTileOwnEnqTip'), /pharmacies' own promotions/);
   // The table: Brand or service, Promotion, Pharmacies, Last 14 days, Previous period, Change. Brand campaigns, then
   // brands, then services; within each, this period most first. "N of M" for all pharmacies; a brand campaign is All.
-  assert.deepEqual(await page.$eval('#hqTableBody', (b) => [...b.closest('table').querySelectorAll('thead th')].map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Pharmacies', 'Last 14 days', 'Previous period', 'Change']);
+  assert.deepEqual(await page.$eval('#hqTableBody', (b) => [...b.closest('table').querySelectorAll('thead th')].map((x) => x.textContent)), ['Brand or service', 'SKU', 'Promotion', 'Pharmacies', 'Last 14 days', 'Previous period', 'Change']);
   const all = await table(page);
   const names = all.map((r) => r[0]);
   assert.equal(names[0], 'Lamisil', 'the brand campaign with most sales first');
   assert.ok(names.indexOf('NATIO') > names.indexOf("L'Oréal"), 'brands after brand campaigns');
   assert.ok(names.indexOf('Blood pressure checks') > names.indexOf('NATIO'), 'services after brands, even with the same sales');
-  assert.deepEqual(all[0], ['Lamisil', 'Brand campaign', 'All', '8', '0', '▲ New']);
-  assert.deepEqual(all.find((r) => r[0] === "L'Oréal"), ["L'Oréal", 'Brand campaign', 'All', '0', '0', '0%']);
-  assert.deepEqual(all.find((r) => r[0] === 'NATIO'), ['NATIO', 'Sales Promos', `1 of ${N}`, '3', '0', '▲ New']);
-  assert.deepEqual(all.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', `2 of ${N}`, '3', '0', '▲ New']);
+  assert.deepEqual(all[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '8', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === "L'Oréal"), ["L'Oréal", 'No SKU', 'Brand campaign', 'All', '0', '0', '0%']);
+  assert.deepEqual(all.find((r) => r[0] === 'NATIO'), ['NATIO', 'No SKU', 'Sales Promos', `1 of ${N}`, '3', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', BP_SKU, 'Morning', `2 of ${N}`, '3', '0', '▲ New']);
   assert.equal(all.some((r) => /^(Morning|Sales Promos)$/.test(r[0])), false, 'promotion-level history is not a row');
   // No records and no streak here.
   for (const sel of ['#hqResults .pf-records', '#hqRecords', '#hqStreak', '#hqResults [class*=streak]', '#hqResults [class*=record]']) assert.equal(await page.locator(sel).count(), 0, sel);
@@ -473,10 +475,10 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   await idle(page);
   assert.deepEqual(await tiles(page), { hqTileBrandEnq: 14, hqTileBrandSale: 6, hqTileOwnEnq: 2, hqTileOwnSale: 1 });
   const one = await table(page);
-  assert.deepEqual(one[0], ['Lamisil', 'Brand campaign', ocean.name, '6', '0', '▲ New']);
-  assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', ocean.name, '1', '0', '▲ New']);
+  assert.deepEqual(one[0], ['Lamisil', 'No SKU', 'Brand campaign', ocean.name, '6', '0', '▲ New']);
+  assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', BP_SKU, 'Morning', ocean.name, '1', '0', '▲ New']);
   assert.equal(one.some((r) => r[0] === 'NATIO'), false, 'NATIO was only logged at Beaumaris');
-  assert.ok(one.every((r) => r[2] === ocean.name));
+  assert.ok(one.every((r) => r[3] === ocean.name));
   assert.equal(await page.inputValue('#hqStore'), 'VIC-MP-003');
   // A pharmacy with nothing logged: zeros, brand campaigns still listed.
   await page.selectOption('#hqStore', 'VIC-MP-002');
@@ -499,7 +501,7 @@ test('Results: range, compare, Sales / Enquiries and Show work as on the pharmac
   await page.selectOption('#hqRange', '7');
   await idle(page);
   assert.equal(await page.textContent('#hqTableNow'), 'Last 7 days');
-  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '1', '7', '▼ 86%']);
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '1', '7', '▼ 86%']);
   assert.deepEqual(await tiles(page), { hqTileBrandEnq: 4 + 1, hqTileBrandSale: 1, hqTileOwnEnq: 0, hqTileOwnSale: 0 });
   assert.deepEqual(await deltas(page), ['▼ 62%', '▼ 86%', '▼ 100%', '▼ 100%']);
   // Compare off: no ▲ / ▼ on the tiles and no dashed lines.
@@ -513,7 +515,7 @@ test('Results: range, compare, Sales / Enquiries and Show work as on the pharmac
   await page.click('#hqMetric [data-m=enquiry]');
   await idle(page);
   assert.equal(await page.textContent('#hqChartT'), 'Enquiries per day');
-  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '5', '13', '▼ 62%']);
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '5', '13', '▼ 62%']);
   // Show: By promotion (Brand campaigns first) and Total.
   await page.click('#hqMetric [data-m=sale]');
   await idle(page);
@@ -592,3 +594,41 @@ for (const [label, width] of [['desktop', 1210], ['HQ Admin sidebar open', 950],
     await ctx.close();
   });
 }
+
+test('SKU, RRP and Category: set under the three dots, checked, shown on the card as "SKU … · RRP $… · Category"; the store\'s card shows the SKU', async () => {
+  const swisse = (await api('POST', '/api/admin/brand-campaigns', { body: { brand: 'Swisse', campaign: 'Vitamins for winter' } })).body;
+  const { ctx, page, errors } = await openBrands();
+  const card = row(page, 'Swisse');
+  assert.equal(await card.locator('.bc-sku').textContent(), 'No SKU · Uncategorised', 'a campaign without a SKU says so');
+  await card.locator('.bc-edit').click();
+  assert.equal(await card.locator('[data-f=category]').inputValue(), 'Uncategorised');
+  assert.deepEqual(await card.locator('[data-f=category] option').evaluateAll((o) => o.map((x) => x.textContent)), ['Antifungals', 'Sun care', 'Skincare', 'Vitamins', 'Oral care', 'Cough and cold', 'Pain relief', 'Uncategorised']);
+  // Explanations are info tooltips only.
+  assert.equal(await card.locator('.bce .infotip').count(), 3, 'thumbnail, SKU and RRP');
+  await card.locator('[data-f=sku]').fill('sku 41180');
+  await card.locator('[data-f=rrp]').fill('24.95');
+  await card.locator('[data-f=category]').selectOption('Vitamins');
+  await card.locator('.bce-done').click();
+  assert.match(await card.locator('.bce-err').textContent(), /no spaces/, 'a SKU with a space is refused before saving');
+  await card.locator('[data-f=sku]').fill('sku-41180');
+  assert.equal(await card.locator('.bc-sku').textContent(), 'SKU SKU-41180 · RRP $24.95 · Vitamins', 'the card follows every keystroke');
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  const saved = (await api('GET', `/api/admin/brand-campaigns/${swisse.id}`)).body;
+  assert.deepEqual([saved.sku, saved.rrp, saved.category], ['SKU-41180', 24.95, 'Vitamins']);
+  assert.equal((await storeCard('Swisse')).sku, 'SKU SKU-41180', 'the store view shows the SKU');
+  // The RRP is optional and can be cleared; a bad one is refused.
+  await card.locator('.bc-edit').click();
+  assert.equal(await card.locator('[data-f=rrp]').inputValue(), '24.95');
+  await card.locator('[data-f=rrp]').fill('lots');
+  await card.locator('.bce-done').click();
+  assert.match(await card.locator('.bce-err').textContent(), /dollar amount/);
+  await card.locator('[data-f=rrp]').fill('');
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  assert.equal((await api('GET', `/api/admin/brand-campaigns/${swisse.id}`)).body.rrp, null);
+  assert.equal(await card.locator('.bc-sku').textContent(), 'SKU SKU-41180 · Vitamins');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  await api('DELETE', `/api/admin/brand-campaigns/${swisse.id}`);
+});

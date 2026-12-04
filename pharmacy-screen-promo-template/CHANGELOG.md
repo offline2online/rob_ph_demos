@@ -10,6 +10,16 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **SKU, optional RRP and category on brand campaigns, pharmacy brands and services.** Every brand and service
+  staff can log against has exactly one SKU, so logged sales can be matched to campaign data. Brand campaigns get
+  **SKU**, **RRP $ (optional)** and **Category** under the card's three dots, shown on the card as "SKU … · RRP $… ·
+  Category" (the store's card shows the SKU). Each Sales Promos brand gets the same three fields in the editor
+  (`brandDetails` in the sale copy, keyed by brand). Each library service has our own SKU, `PHS-` and a short code
+  (`PHS-FLU-VACC`), made when it is added and kept when it is renamed; the seed gives the library its codes. The
+  SKU shows on What your screens are promoting, the brand cards, the service picker and as a SKU column in both
+  Results tables, and every tap stores the item's SKU, RRP and category as at the tap. A SKU is optional to save:
+  an item without one shows "No SKU" and its sales are still logged (REQUIREMENTS.md item 42;
+  config-api/src/sku.js).
 - **Promo Performance celebrations, logging streak and records per promotion.** Every Log an enquiry / Log a sale
   tap floats a "+1" beside that row's counts and drops a short burst of confetti (about 2 s, never in the way of the
   next tap; nothing moves with reduced motion). A sale that beats a promotion's best day or best week (Monday to

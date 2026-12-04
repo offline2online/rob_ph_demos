@@ -137,7 +137,7 @@ user changes their own.
 
 | Card | What you edit |
 |---|---|
-| **Scene 1: The brands** | Headline line 1 and line 2; **Brands** (1 to 6: **Add brand**, the arrows to reorder, the bin to remove); Caption line 1. Caption line 2 ("Finishes …") is worked out from the end date. Seconds on screen (administrators only) |
+| **Scene 1: The brands** | Headline line 1 and line 2; **Brands** (1 to 6: **Add brand**, the arrows to reorder, the bin to remove), each with its **SKU**, optional **RRP $** and **Category** underneath (stored with every sale logged for that brand on Promo Performance; renaming a brand keeps them); Caption line 1. Caption line 2 ("Finishes …") is worked out from the end date. Seconds on screen (administrators only) |
 | **Scene 2: The offer** | Offer lead-in ("UP TO"), **Offer value** (a whole number from 1 to 99, shown with %), Offer suffix ("OFF"); **End date**, chosen with the date picker: **Shown as** gives its wording with the weekday ("Wednesday 2nd December"), which is never typed, so it always matches the date; Panel label ("SALE FINISHES"). Seconds on screen (administrators only); the 0.65 s change between the scenes is added to scene 2 |
 | **Footer band** | Its two lines are made from the headline, the offer and the end date ("BIG BRAND SALE · UP TO 30% OFF" / "Finishes Wednesday 2nd December", shown in capitals). Tick **Write my own** to type them yourself |
 
@@ -170,7 +170,9 @@ Morning and Afternoon come with in-store wording ("Our services", "Speak to your
 morning", …). A service from the library brings its own landscape wording where it has some.
 
 **Add promotions from the service library**: click **Add promotion** under the scenes. The picker lists all 28
-ready-made services (vaccinations, blood pressure checks, …), grouped by category and searchable. Pick one to
+ready-made services (vaccinations, blood pressure checks, …), grouped by category and searchable, each with its
+SKU (`PHS-` and a short code, such as PHS-FLU-VACC: set by head office, the same at every pharmacy, and kept when a
+service is renamed). Pick one to
 add it with its copy and icon, then adjust the copy for this pharmacy. **Blank promotion** adds an empty scene.
 Service copy needs TGA advertising review before go-live.
 
@@ -303,7 +305,8 @@ The page has two tabs: **On your screens** (where it opens: logging, described b
   logged today for that campaign at your store. It is greyed out when there is nothing logged today to undo.
 - **What your screens are promoting** follows: one line for each service (from Morning, Afternoon and any promotion
   built on the same template) and each brand (from your Sales Promos) that your **Active** promotions feature. A
-  service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon". Each line shows its enquiries
+  service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon", with its SKU after it ("SKU
+  PHS-FLU-VACC", or "No SKU" for a brand without one or a service typed by hand). Each line shows its enquiries
   and sales for the period and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
   it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
   nothing to promote (Closed, Seasonal) adds nothing. Brands are listed first, then services.
@@ -337,7 +340,7 @@ for a few weeks, then look here to fine-tune what you run in the morning, the af
   promotion featuring them) or **Total**. A service in both Morning and Afternoon counts in both, so those lines can
   add up to more than Total. Tap a name under the chart to hide or show its line. With compare on, each line has a
   dashed, lighter line for the previous period, day for day.
-- **The table** lists each brand or service, the promotions featuring it, this period, the previous period and the
+- **The table** lists each brand or service, its SKU, the promotions featuring it, this period, the previous period and the
   change, most first. On a phone it scrolls sideways in its own box.
 
 Results always shows the latest numbers: an enquiry or sale you have just logged is in today's point.
@@ -379,6 +382,10 @@ Brand Campaign stay at the top on both (New Brand Campaign goes back to Brand ca
   330 × 400 px, the mobile store site / QR control banner ratio, and shows on the card at once; drag the picture in
   the small frame beside the upload (or use the arrow keys) to choose which part is kept. A browser that can't read
   the file (an HEIC photo in Chrome, say) says so: save it as JPEG or PNG and try again. The card changes as you type. **Done** saves it, and pharmacies see it at once.
+- **SKU, RRP and Category**: each campaign has one **SKU** (stored with every sale logged for it, so the sale can be
+  matched to campaign data), an optional **RRP $** and a **Category**. The card shows "SKU SKU-10021 · RRP $19.99 ·
+  Antifungals"; pharmacies see the SKU on their card. A campaign without a SKU shows **No SKU**: its sales are still
+  logged, but can't be matched until you add one.
 - **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
   thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
   Performance; its enquiries and sales so far stay in the totals.
@@ -396,7 +403,7 @@ pharmacies see. Everything on the tab follows the **Pharmacy** drop-down.
   feature, each with ▲ / ▼ % against the previous period while compare is on.
 - **The chart**: sales (or enquiries) per day, with **Show** (Brands and services, By promotion or Total), the
   buttons under it to hide or show each line, and dashed lines for the previous period.
-- **Brands and services** (view only): **Brand or service**, **Promotion**, **Pharmacies** (for All pharmacies, how
+- **Brands and services** (view only): **Brand or service**, **SKU**, **Promotion**, **Pharmacies** (for All pharmacies, how
   many logged it, as "3 of 5"; a brand campaign reads "All", since every pharmacy shows it; with one pharmacy chosen,
   its name), **Last N days**, **Previous period** and **Change**. Brand campaigns first, then brands, then services;
   within each, most this period first.

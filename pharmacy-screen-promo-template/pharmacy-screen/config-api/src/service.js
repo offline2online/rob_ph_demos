@@ -30,6 +30,7 @@ const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLAT
 const { ownSeasonal } = require("./seasonal");
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
+const { serviceSkuFromLabel } = require("./sku");
 
 const notFound = (what, id) => new ApiError(404, "not-found", `${what} ${id} does not exist`);
 const conflict = (code, message) => new ApiError(409, code, message);
@@ -581,14 +582,30 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   // ── service library ────────────────────────────────────────────────────
 
+  // Each service's SKU (item 42): our own, PHS- and a short code, the same at every pharmacy. Set when the service is
+  // created (an administrator's, checked and unique, else made from the label), and never changed afterwards, so a
+  // renamed service keeps it. A service stored before SKUs existed shows one made from its label until it is next
+  // written (or the seed fills it in), when that one is kept.
+  const skusOf = (services, exceptId) => new Set([...services.entries()].filter(([id]) => id !== exceptId).map(([, r]) => r.sku).filter(Boolean));
+  function withSku(rows) {
+    const taken = new Set(rows.map((r) => r.sku).filter(Boolean));
+    return rows.map((r) => {
+      if (r.sku) return r;
+      const sku = serviceSkuFromLabel(r.label, taken);
+      taken.add(sku);
+      return { ...r, sku };
+    });
+  }
+
   async function listServices() {
-    const rows = await store.list("services");
+    const rows = withSku(await store.list("services"));
     return rows.sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.label.localeCompare(b.label));
   }
 
   async function getService(id) {
     const rec = await store.get("services", id);
     if (!rec) throw notFound("Service", id);
+    if (!rec.sku) return (await listServices()).find((r) => r.id === id) || withId(id, rec);
     return withId(id, rec);
   }
 
@@ -597,6 +614,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       actor,
       (cfg) => {
         const data = normaliseService(body);
+        const taken = skusOf(cfg.services);
+        if (data.sku && taken.has(data.sku)) throw conflict("duplicate-sku", `Another service already has SKU ${data.sku}`);
+        if (!data.sku) data.sku = serviceSkuFromLabel(data.label, taken);
         const id = newRecordId(cfg, "services", opts);
         const rec = stamp(data, actor, cfg.at);
         return {
@@ -617,7 +637,18 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         if (!stored) throw notFound("Service", id);
         checkVersion(stored, expectedVersion ?? (body && body.expectedVersion));
         const { expectedVersion: _ignored, ...fields } = body || {};
-        const data = normaliseService(fields, stripMeta(stored));
+        // The SKU never changes: the same one may be sent back, a different one is refused. One the record lacks
+        // (stored before SKUs) is made from the name it had, so renaming it now keeps the SKU it was shown with.
+        // A record without one may be given one once (the seed fills in the library's own codes this way).
+        const asked = fields.sku !== undefined && fields.sku !== null && fields.sku !== "" ? normaliseService({ label: "x", sku: fields.sku }).sku : null;
+        let before = stored.sku || null;
+        if (!before && asked) {
+          if (skusOf(cfg.services, id).has(asked)) throw conflict("duplicate-sku", `Another service already has SKU ${asked}`);
+          before = asked;
+        }
+        if (!before) before = serviceSkuFromLabel(stored.label, skusOf(cfg.services, id));
+        if (asked && asked !== before) throw bad(`A service's SKU cannot be changed (this one is ${before})`);
+        const data = normaliseService({ ...fields, sku: before }, stripMeta(stored));
         const rec = stamp(data, actor, cfg.at, stored);
         return {
           set: [["services", id, rec]],

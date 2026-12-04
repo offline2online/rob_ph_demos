@@ -368,8 +368,14 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     }
     const want = normaliseService(fields);
     const { id: _id, version: _v, createdAt: _ca, createdBy: _cb, updatedAt: _ua, updatedBy: _ub, ...stored } = existing;
+    // A service's SKU never changes once it has one (REQUIREMENTS.md item 42): a reset keeps the stored one.
+    if (stored.sku) want.sku = stored.sku;
     if (reset && !same(want, normaliseService(stored))) {
-      await svc.updateService(SEED_ACTOR, existing.id, fields);
+      await svc.updateService(SEED_ACTOR, existing.id, stored.sku ? { ...fields, sku: stored.sku } : fields);
+      report.services.updated.push(key);
+    } else if (!stored.sku && fields.sku && !rows.some((r) => r.sku === fields.sku)) {
+      // SKUs (item 42): a library service stored before them gets the fixture's code.
+      await svc.updateService(SEED_ACTOR, existing.id, { sku: fields.sku });
       report.services.updated.push(key);
     } else if (!reset && want.landscape && !stored.landscape && existing.id === ids.service(key)
       && Object.keys(want.landscape).every((k) => stored[k] === want[k])) {

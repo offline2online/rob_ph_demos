@@ -36,7 +36,7 @@
 // Head office (an administrator's ?store= link) sees neither.
 
 import { esc } from '../../js/tokens.js';
-import { promotionState, promotedItems, featuredText, hasActiveSwitch } from './model.js';
+import { promotionState, promotedItems, featuredText, hasActiveSwitch, skuLine, rrpText } from './model.js';
 import { createResults } from './results.js';
 import { plusOne, confetti, recordText } from './celebrate.js';
 
@@ -48,16 +48,18 @@ export function brandThumb(c) {
 }
 
 /**
- * The inside of a brand campaign card, as pharmacies see it: thumbnail, brand, campaign line and "Managed by head
- * office". Promo Performance adds its counts and Log buttons; HQ's Brand Campaigns page (js/brand-campaigns.js) uses
- * the same card with only its three-dots button, so a campaign looks the same on both.
+ * The inside of a brand campaign card, as pharmacies see it: thumbnail, brand, campaign line, its SKU (item 42) and
+ * "Managed by head office". Promo Performance adds its counts and Log buttons; HQ's Brand Campaigns page
+ * (js/brand-campaigns.js) uses the same card with only its three-dots button and the full "SKU … · RRP $… · Category"
+ * line (`full`), so a campaign looks the same on both.
  */
-export function brandCardInner(c, nid, { counts = '', acts = '' } = {}) {
+export function brandCardInner(c, nid, { counts = '', acts = '', full = false } = {}) {
   return `<div class="bc-in">
           ${brandThumb(c)}
           <div class="bc-info">
             <h3 class="bc-brand" id="${nid}">${esc(c.brand)}</h3>
             <div class="bc-camp">${esc(c.campaign)}</div>
+            <div class="bc-sku${c.sku ? '' : ' none'}">${esc(full ? skuLine(c) : skuLine(c, { withCategory: false }).split(' · ')[0])}</div>
             <div class="bc-lock" title="Set up by head office. It can't be changed here."><span class="ms">lock</span>Managed by head office</div>
           </div>
           ${counts}
@@ -174,9 +176,11 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
    *  buttons and three dots with the Undo items. */
   function itemRow(it, i) {
     const key = keyOf(it.promoKind, it.itemId), nid = `pfi-${i}`, type = it.promoKind === 'brand' ? 'Brand' : 'Service';
-    return `<div class="pi" data-key="${esc(key)}" data-kind="${esc(it.promoKind)}" data-id="${esc(it.itemId)}" data-name="${esc(it.name)}" data-featured="${esc(it.featuredIn.map((f) => f.id).join(' '))}" role="group" aria-labelledby="${nid}">
+    // A brand carries its SKU, RRP and category to the tap (its Sales Promos copy); a service's are read on the server.
+    const detail = it.promoKind === 'brand' ? ` data-sku="${esc(it.sku || '')}" data-rrp="${esc(rrpText(it.rrp))}" data-category="${esc(it.category || '')}"` : '';
+    return `<div class="pi" data-key="${esc(key)}" data-kind="${esc(it.promoKind)}" data-id="${esc(it.itemId)}" data-name="${esc(it.name)}" data-featured="${esc(it.featuredIn.map((f) => f.id).join(' '))}"${detail} role="group" aria-labelledby="${nid}">
         <div class="pi-in">
-          <div class="pi-name"><span class="ms" aria-hidden="true">${esc(it.icon)}</span><span class="pi-t"><b id="${nid}">${esc(it.name)}</b><small>${type} · ${esc(featuredText(it.featuredIn))}</small></span></div>
+          <div class="pi-name"><span class="ms" aria-hidden="true">${esc(it.icon)}</span><span class="pi-t"><b id="${nid}">${esc(it.name)}</b><small>${type} · ${esc(featuredText(it.featuredIn))} · <span class="pi-sku">${it.sku ? `SKU ${esc(it.sku)}` : 'No SKU'}</span></small></span></div>
           <div class="pr-counts pi-counts"><b data-n="enquiry">0</b> <span data-l="enquiry">enquiries</span> · <b data-n="sale">0</b> <span data-l="sale">sales</span></div>
           <div class="pi-acts">
             <button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
@@ -281,6 +285,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     confetti(root);
     // A service or brand carries its name and the active promotions featuring it at the moment of the tap.
     const item = ITEM_KINDS.includes(promoKind) ? { name, featuredIn: (el.dataset.featured || '').split(' ').filter(Boolean) } : {};
+    // A pharmacy brand's SKU, RRP and category as they are now, kept with the tap (item 42).
+    if (promoKind === 'brand') Object.assign(item, { sku: el.dataset.sku || null, rrp: el.dataset.rrp ? Number(el.dataset.rrp) : null, category: el.dataset.category || null });
     try {
       const r = await api.logTap({ storeCode, promoKind, itemId, ...item, kind });
       showErr('');

@@ -132,8 +132,8 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Blood pressure checks', 'MedsCheck', 'Weekly medicine packs', 'Vaccinations', 'Sleep apnoea', 'Ear piercing']);
   const kinds = await page.$$eval('#pfItems .pi', (r) => r.map((x) => x.dataset.kind));
   assert.ok(kinds.includes('brand') && kinds.includes('service') && kinds.lastIndexOf('brand') < kinds.indexOf('service'), `every brand row above every service row (${kinds.join(', ')})`);
-  assert.equal(await item(page, 'Sleep apnoea').locator('.pi-t small').textContent(), 'Service · In: Afternoon');
-  assert.equal(await item(page, 'NATIO').locator('.pi-t small').textContent(), 'Brand · In: Sales Promos');
+  assert.equal(await item(page, 'Sleep apnoea').locator('.pi-t small').textContent(), 'Service · In: Afternoon · SKU PHS-SLEEP-APNOEA');
+  assert.equal(await item(page, 'NATIO').locator('.pi-t small').textContent(), 'Brand · In: Sales Promos · No SKU');
   assert.equal(await page.locator('.pi .pf-log').count(), 20, 'Log an enquiry and Log a sale on every service and brand');
   assert.deepEqual((await menuItems(page, item(page, 'NATIO'))).map((i) => i.text), ['Undo last enquiry', 'Undo last sale']);
   await page.keyboard.press('Escape');
@@ -194,7 +194,7 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
   await settle(page);
   // One tap, one event: three taps are three events, each with this store, no product or value.
   assert.equal((await dev.store.list('promoTaps')).filter((e) => e.itemId === lamisil.id).length, 3);
-  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'day', 'group', 'id', 'itemId', 'kind', 'promoKind', 'storeCode', 'userId']);
+  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'category', 'day', 'group', 'id', 'itemId', 'kind', 'promoKind', 'rrp', 'sku', 'storeCode', 'userId']);
 
   await page.click('#pfPeriod [data-p=week]');
   assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
@@ -289,8 +289,9 @@ test('what the screens are promoting: one row per service and brand of the activ
   const { ctx, page, errors } = await open();
   // 1. Medication reviews once, "In: Morning, Afternoon"; Log buttons on every item, none on a promotion.
   assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Flu vaccinations', 'Medication reviews', 'Blood pressure checks']);
-  assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning, Afternoon');
-  assert.equal(await item(page, 'Flu vaccinations').locator('.pi-t small').textContent(), 'Service · In: Morning');
+  assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning, Afternoon · SKU PHS-MED-REVIEW');
+  assert.equal(await item(page, 'Flu vaccinations').locator('.pi-t small').textContent(), 'Service · In: Morning · SKU PHS-FLU-VACC');
+  assert.equal(await item(page, 'NATIO').locator('.pi-t small').textContent(), 'Brand · In: Sales Promos · No SKU', 'a brand without a SKU says so');
   assert.equal(await item(page, 'Blood pressure checks').locator('.pf-log').count(), 2);
   assert.equal(await page.locator('.pr .pf-log').count(), 0, 'no Log enquiry / Log sale on promotion rows');
   const t0 = await tiles(page, 28);
@@ -314,7 +315,10 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.deepEqual((await waitServer('service', 'seed-service-review', 'today', { enquiry: 0, sale: 1 })).featuredIn.map((f) => f.name), ['Morning', 'Afternoon']);
   assert.equal((await tiles(page)).pfTileOwnSale, 3);
   const tap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'natio');
-  assert.deepEqual(Object.keys(tap).sort(), ['at', 'day', 'featuredIn', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'storeCode', 'userId']);
+  assert.deepEqual(Object.keys(tap).sort(), ['at', 'category', 'day', 'featuredIn', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'rrp', 'sku', 'storeCode', 'userId']);
+  // Item 42: a library service's SKU and category are stored with the tap.
+  const bpTap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'seed-service-bp');
+  assert.deepEqual([bpTap.sku, bpTap.rrp], ['PHS-BP-CHECK', null]);
   await settle(page);
 
   // 3. Afternoon switched off: blood pressure checks drops off, medication reviews stays (still in Morning).
@@ -329,7 +333,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 2 active pharmacy promotions');
   assert.deepEqual(await rowNames(page, '.pr .pr-name'), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
   assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Flu vaccinations', 'Medication reviews']);
-  assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning');
+  assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning · SKU PHS-MED-REVIEW');
   assert.equal((await tiles(page)).pfTileOwnSale, 3, 'the counts are kept');
   const saved = await waitState(afternoonId, false);
   // The next tap on medication reviews records only Morning.
@@ -389,7 +393,7 @@ test('Results: range, compare to the previous period, Sales / Enquiries, Show an
   assert.equal(await page.inputValue('#pfShow'), 'items');
   assert.equal(await page.textContent('#pfChartT'), 'Sales per day');
   assert.equal(await page.textContent('#pfTableNow'), 'Last 14 days');
-  assert.deepEqual(await page.$$eval('#pfResults .pf-table thead th', (t) => t.map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Last 14 days', 'Previous period', 'Change']);
+  assert.deepEqual(await page.$$eval('#pfResults .pf-table thead th', (t) => t.map((x) => x.textContent)), ['Brand or service', 'SKU', 'Promotion', 'Last 14 days', 'Previous period', 'Change']);
   let r = await R();
   assert.equal(r.data.days.length, 14);
   assert.equal(r.data.days[13], today);
@@ -403,9 +407,9 @@ test('Results: range, compare to the previous period, Sales / Enquiries, Show an
   assert.equal(await page.locator('#pfTiles [data-delta]').count(), 4, 'a ▲ / ▼ badge on every tile');
   assert.match(await page.textContent('#pfTileBrandSale [data-delta]'), /^(▲|▼|0%)/);
   // The table: by this period, most first.
-  const nowCol = await page.$$eval('#pfTableBody tr', (rows) => rows.map((x) => +x.children[2].textContent));
+  const nowCol = await page.$$eval('#pfTableBody tr', (rows) => rows.map((x) => +x.children[3].textContent));
   assert.deepEqual(nowCol, [...nowCol].sort((a, b) => b - a));
-  const bpRow = () => page.$$eval('#pfTableBody tr', (rows) => { const x = rows.find((t) => t.children[0].textContent === 'Blood pressure checks'); return x && [x.children[1].textContent, +x.children[2].textContent, +x.children[3].textContent, x.children[4].textContent]; });
+  const bpRow = () => page.$$eval('#pfTableBody tr', (rows) => { const x = rows.find((t) => t.children[0].textContent === 'Blood pressure checks'); return x && [x.children[2].textContent, +x.children[3].textContent, +x.children[4].textContent, x.children[5].textContent]; });
   const bp14 = await bpRow();
   assert.equal(bp14[0], 'Afternoon');
   assert.ok(bp14[1] >= 4, `Last 14 days has the 4 sales eight days ago (${bp14[1]})`);
@@ -804,3 +808,46 @@ for (const f of FRAMES) {
     await ctx.close();
   });
 }
+
+test('a Sales Promos brand\'s SKU, RRP and Category: set in the editor\'s Sales Promos tab, kept when the brand is renamed, shown on its row and stored with each tap', async () => {
+  const ph = (await dev.store.list('pharmacies')).find((p) => p.storeCode === STORE);
+  const before = structuredClone(ph);
+  try {
+    const { ctx, page, errors } = await open();
+    assert.equal(await item(page, 'NATIO').locator('.pi-sku').textContent(), 'No SKU');
+    const sales = row(page, 'Sales Promos');
+    await sales.locator('.pf-dots').click();
+    await sales.locator('.pf-menu [data-act=edit]').click();
+    await page.waitForFunction(() => !!document.querySelector('#slBrands'));
+    const i = await page.$$eval('#slBrands .slbrand input', (xs) => xs.findIndex((x) => x.value === 'NATIO'));
+    assert.ok(i >= 0, 'NATIO is one of the brands');
+    // One SKU, an optional RRP and a Category under each brand; explanations in info tooltips.
+    assert.equal(await page.getAttribute(`#slSku${i}`, 'aria-label'), `Brand ${i + 1} SKU`);
+    assert.equal(await page.locator(`.sldet[data-b="${i}"] .ms.help`).count(), 2);
+    await page.fill(`#slSku${i}`, 'nat 200');
+    assert.match(await page.textContent(`#slDetErr${i}`), /no spaces/, 'a bad SKU is not kept');
+    await page.fill(`#slSku${i}`, 'nat-200');
+    assert.equal(await page.isHidden(`#slDetErr${i}`), true);
+    await page.fill(`#slRrp${i}`, '$24.95');
+    await page.selectOption(`#slCat${i}`, 'Skincare');
+    // Renaming the brand keeps its SKU.
+    await page.fill(`#slB${i}`, 'NATIO AU');
+    await page.evaluate(() => window.pharmacyAdmin.flush());
+    const saved = await dev.store.get('pharmacies', ph.id);
+    const sale = Object.values(saved.content || {}).map((c) => c && c.sale).find((s) => s && s.brandDetails);
+    assert.deepEqual(sale.brandDetails, { 'natio-au': { sku: 'NAT-200', rrp: 24.95, category: 'Skincare' } });
+    // Back on Promo Performance the brand's row shows its SKU, and a sale carries the SKU, RRP and category.
+    await page.click('#perfBack');
+    await page.waitForFunction(() => [...document.querySelectorAll('.pi .pi-t b')].some((b) => b.textContent === 'NATIO AU'));
+    assert.equal(await item(page, 'NATIO AU').locator('.pi-t small').textContent(), 'Brand · In: Sales Promos · SKU NAT-200');
+    await item(page, 'NATIO AU').locator('.pf-log[data-k=sale]').click();
+    await waitServer('brand', 'natio-au', 'today', { enquiry: 0, sale: 1 });
+    const tap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'natio-au');
+    assert.deepEqual([tap.sku, tap.rrp, tap.category], ['NAT-200', 24.95, 'Skincare']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    const now = await dev.store.get('pharmacies', ph.id);
+    await dev.store.transaction(async (tx) => tx.set('pharmacies', ph.id, { ...now, content: before.content, detached: before.detached }));
+  }
+});

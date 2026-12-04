@@ -1,9 +1,10 @@
 {
-  "_doc": "The 28-service library (requirement 13), from the concept prototype's SERVICES: researched from the five launch pharmacies' websites and Healthdirect listings. Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes that offer each service. Copy needs TGA advertising review before go-live.",
+  "_doc": "The 28-service library (requirement 13), from the concept prototype's SERVICES: researched from the five launch pharmacies' websites and Healthdirect listings. Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes that offer each service. Copy needs TGA advertising review before go-live. sku is each service's own internal SKU (PHS- and a short code, REQUIREMENTS.md item 42), the same at every pharmacy and never changed once the service exists.",
   "services": [
     {
       "key": "vacc",
       "label": "Vaccinations",
+      "sku": "PHS-VACC",
       "icon": "vaccines",
       "category": "Vaccinations",
       "headline": "Vaccinations",
@@ -20,6 +21,7 @@
     {
       "key": "flu",
       "label": "Flu vaccine",
+      "sku": "PHS-FLU-VACC",
       "icon": "vaccines",
       "category": "Vaccinations",
       "headline": "Flu vaccinations",
@@ -36,6 +38,7 @@
     {
       "key": "covid",
       "label": "COVID-19 vaccine",
+      "sku": "PHS-COVID-VACC",
       "icon": "coronavirus",
       "category": "Vaccinations",
       "headline": "COVID-19 vaccinations",
@@ -51,6 +54,7 @@
     {
       "key": "travel",
       "label": "Travel vaccines",
+      "sku": "PHS-TRAVEL-VACC",
       "icon": "flight",
       "category": "Vaccinations",
       "headline": "Travel vaccinations",
@@ -65,6 +69,7 @@
     {
       "key": "bp",
       "label": "Blood pressure",
+      "sku": "PHS-BP-CHECK",
       "icon": "monitor_heart",
       "category": "Health checks",
       "headline": "Blood pressure checks",
@@ -78,6 +83,7 @@
     {
       "key": "diab",
       "label": "Diabetes support",
+      "sku": "PHS-DIABETES",
       "icon": "bloodtype",
       "category": "Health checks",
       "headline": "Diabetes support",
@@ -93,6 +99,7 @@
     {
       "key": "sleep",
       "label": "Sleep apnoea",
+      "sku": "PHS-SLEEP-APNOEA",
       "icon": "bedtime",
       "category": "Health checks",
       "headline": "Sleep apnoea",
@@ -109,6 +116,7 @@
     {
       "key": "uti",
       "label": "UTI care",
+      "sku": "PHS-UTI-CARE",
       "icon": "medical_services",
       "category": "Health checks",
       "headline": "UTI care",
@@ -123,6 +131,7 @@
     {
       "key": "pill",
       "label": "Pill resupply",
+      "sku": "PHS-PILL-RESUPPLY",
       "icon": "event_repeat",
       "category": "Health checks",
       "headline": "Contraceptive pill resupply",
@@ -136,6 +145,7 @@
     {
       "key": "consult",
       "label": "Health advice",
+      "sku": "PHS-HEALTH-ADVICE",
       "icon": "clinical_notes",
       "category": "Health checks",
       "headline": "Health consultations",
@@ -152,6 +162,7 @@
     {
       "key": "meds",
       "label": "MedsCheck",
+      "sku": "PHS-MEDSCHECK",
       "icon": "pill",
       "category": "Medicines",
       "headline": "MedsCheck",
@@ -166,6 +177,7 @@
     {
       "key": "review",
       "label": "Medicine review",
+      "sku": "PHS-MED-REVIEW",
       "icon": "fact_check",
       "category": "Medicines",
       "headline": "Medication reviews",
@@ -179,6 +191,7 @@
     {
       "key": "packs",
       "label": "Medicine packs",
+      "sku": "PHS-MED-PACKS",
       "icon": "calendar_month",
       "category": "Medicines",
       "headline": "Weekly medicine packs",
@@ -194,6 +207,7 @@
     {
       "key": "sachets",
       "label": "Medicine sachets",
+      "sku": "PHS-MED-SACHETS",
       "icon": "medication",
       "category": "Medicines",
       "headline": "Medication sachets",
@@ -207,6 +221,7 @@
     {
       "key": "info",
       "label": "Medicines advice",
+      "sku": "PHS-MED-ADVICE",
       "icon": "info",
       "category": "Medicines",
       "headline": "Medicines advice",
@@ -220,6 +235,7 @@
     {
       "key": "compound",
       "label": "Compounding",
+      "sku": "PHS-COMPOUNDING",
       "icon": "science",
       "category": "Medicines",
       "headline": "Compounding",
@@ -234,6 +250,7 @@
     {
       "key": "scripts",
       "label": "Prescriptions",
+      "sku": "PHS-SCRIPTS",
       "icon": "prescriptions",
       "category": "Prescriptions",
       "headline": "Prescriptions",
@@ -251,6 +268,7 @@
     {
       "key": "sof",
       "label": "Script on File",
+      "sku": "PHS-SCRIPT-ON-FILE",
       "icon": "inventory_2",
       "category": "Prescriptions",
       "headline": "Script on File",
@@ -264,6 +282,7 @@
     {
       "key": "app",
       "label": "MedAdvisor app",
+      "sku": "PHS-MEDADVISOR",
       "icon": "phone_iphone",
       "category": "Prescriptions",
       "headline": "Order in the MedAdvisor app",
@@ -280,6 +299,7 @@
     {
       "key": "delivery",
       "label": "Home delivery",
+      "sku": "PHS-HOME-DELIVERY",
       "icon": "local_shipping",
       "category": "Prescriptions",
       "headline": "Home delivery",
@@ -294,6 +314,7 @@
     {
       "key": "aged",
       "label": "Aged care",
+      "sku": "PHS-AGED-CARE",
       "icon": "elderly",
       "category": "Care",
       "headline": "Aged care services",
@@ -307,6 +328,7 @@
     {
       "key": "compress",
       "label": "Compression",
+      "sku": "PHS-COMPRESSION",
       "icon": "straighten",
       "category": "Care",
       "headline": "Compression garments",
@@ -320,6 +342,7 @@
     {
       "key": "ears",
       "label": "Ear piercing",
+      "sku": "PHS-EAR-PIERCING",
       "icon": "hearing",
       "category": "Care",
       "headline": "Ear piercing",
@@ -336,6 +359,7 @@
     {
       "key": "lang",
       "label": "Languages",
+      "sku": "PHS-LANGUAGES",
       "icon": "translate",
       "category": "Care",
       "headline": "We speak your language",
@@ -349,6 +373,7 @@
     {
       "key": "well",
       "label": "Vitamins",
+      "sku": "PHS-VITAMINS",
       "icon": "nutrition",
       "category": "Shop",
       "headline": "Vitamins and wellness",
@@ -364,6 +389,7 @@
     {
       "key": "skin",
       "label": "Skincare",
+      "sku": "PHS-SKINCARE",
       "icon": "face",
       "category": "Shop",
       "headline": "Skincare and beauty",
@@ -378,6 +404,7 @@
     {
       "key": "gifts",
       "label": "Gifts",
+      "sku": "PHS-GIFTS",
       "icon": "redeem",
       "category": "Shop",
       "headline": "Gifts and fragrances",
@@ -392,6 +419,7 @@
     {
       "key": "first",
       "label": "First aid",
+      "sku": "PHS-FIRST-AID",
       "icon": "healing",
       "category": "Shop",
       "headline": "First aid",

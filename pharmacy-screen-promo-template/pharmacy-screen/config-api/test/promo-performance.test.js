@@ -9,6 +9,7 @@
 //   4. a store user cannot write or read another store's events
 //   5. HQ totals for all pharmacies equal the sum across stores, for each period (and byStore breaks them down)
 // plus records per promotion and the logging streak (item 40),
+// plus SKU, RRP and category on brand campaigns, services and pharmacy brands, kept with each tap (item 42),
 // plus the Sydney day and week boundaries.
 
 const test = require("node:test");
@@ -615,6 +616,120 @@ test("streak: consecutive Sydney days with an enquiry or sale; a day with none r
   assert.equal((await streak()).days, 0);
   assert.equal((await tap()).body.streak.days, 1);
   assert.equal((await streak()).from, "2026-12-07");
+});
+
+// ── SKU, RRP and category (REQUIREMENTS.md item 42) ─────────────────────
+
+test("SKU, RRP and category: brand campaigns keep them, checked; taps store them as at the tap, so later edits never rewrite history", async () => {
+  const { call, store, morning, lamisil } = await setup();
+  assert.equal(lamisil.sku, "", "a campaign saved without a SKU has none (it shows No SKU)");
+  assert.equal(lamisil.rrp, null);
+  assert.equal(lamisil.category, "");
+  const patch = (body) => call("PATCH", `/api/admin/brand-campaigns/${lamisil.id}`, { body });
+  let r = await patch({ sku: " sku-10021 ", rrp: "$19.99", category: "antifungals" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sku, "SKU-10021", "trimmed and upper-cased");
+  assert.equal(r.body.rrp, 19.99, "a number, from \"$19.99\"");
+  assert.equal(r.body.category, "Antifungals", "one of the list, matched without regard to case");
+  for (const bad of [{ sku: "SKU 1" }, { sku: "PHS-FLU" }, { sku: "X".repeat(41) }, { sku: ["A", "B"] }, { rrp: "abc" }, { rrp: 0 }, { rrp: -2 }, { category: "Snacks" }]) {
+    assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await call("PATCH", `/api/admin/brand-campaigns/${lamisil.id}`, { as: "ocean", body: { sku: "X" } })).status, 403, "store users only read campaigns");
+  assert.equal((await patch({ rrp: null })).body.rrp, null, "the RRP can be cleared");
+  await patch({ rrp: 19.99 });
+
+  // A brand campaign's are read from the campaign at the tap.
+  const tap = (body) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", ...body } });
+  r = await tap({ promoKind: "brandCampaign", itemId: lamisil.id, sku: "IGNORED" });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.event.sku, "SKU-10021");
+  assert.equal(r.body.event.rrp, 19.99);
+  assert.equal(r.body.event.category, "Antifungals");
+  const firstId = r.body.event.id;
+
+  // A library service's: head office's PHS- SKU and its category; a hand-typed service has none.
+  const svc = (await call("POST", "/api/admin/services", { body: { label: "Blood pressure", category: "Health checks", sku: "phs-bp-check" } })).body;
+  assert.equal(svc.sku, "PHS-BP-CHECK");
+  r = await tap({ promoKind: "service", itemId: svc.id, name: "Blood pressure checks", featuredIn: [morning.id], sku: "NOT-THIS" });
+  assert.equal(r.body.event.sku, "PHS-BP-CHECK", "read on the server, never taken from the browser");
+  assert.equal(r.body.event.category, "Health checks");
+  assert.equal(r.body.event.rrp, null, "services have no RRP");
+  r = await tap({ promoKind: "service", itemId: "custom-ear-checks", name: "Ear checks", featuredIn: [morning.id] });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.event.sku, null);
+
+  // A pharmacy brand's: sent with the tap from its Sales Promos copy; anything that does not check out is dropped, and
+  // the tap is never refused over it.
+  const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
+  r = await tap({ promoKind: "brand", itemId: "natio", name: "Natio", featuredIn: [sale.id], sku: "nat-200", rrp: 24.95, category: "Skincare" });
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.event.sku, r.body.event.rrp, r.body.event.category], ["NAT-200", 24.95, "Skincare"]);
+  r = await tap({ promoKind: "brand", itemId: "toshi", name: "Toshi", featuredIn: [sale.id], sku: "has space", rrp: "lots", category: "Snacks" });
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.event.sku, r.body.event.rrp, r.body.event.category], [null, null, null]);
+
+  // Editing the campaign later changes what new taps carry, never the stored event.
+  await patch({ sku: "SKU-99999", rrp: 21.5, category: "Skincare" });
+  const stored = await store.get("promoTaps", firstId);
+  assert.deepEqual([stored.sku, stored.rrp, stored.category], ["SKU-10021", 19.99, "Antifungals"]);
+
+  // Totals and series rows carry the SKU: a current campaign's as it is now, anything else's as at its last tap.
+  const t = (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
+  assert.equal(row(t, "brandCampaign", lamisil.id).sku, "SKU-99999");
+  assert.equal(row(t, "service", svc.id).sku, "PHS-BP-CHECK");
+  assert.equal(row(t, "brand", "natio").sku, "NAT-200");
+  assert.equal(row(t, "brand", "natio").rrp, 24.95);
+  assert.equal(row(t, "service", "custom-ear-checks").sku, null);
+  const s = (await call("GET", "/api/admin/promo-series", { as: "ocean" })).body;
+  const sr = (kind, id) => s.series.find((x) => x.promoKind === kind && x.itemId === id);
+  assert.equal(sr("brandCampaign", lamisil.id).sku, "SKU-99999");
+  assert.equal(sr("brand", "natio").sku, "NAT-200");
+  assert.equal(sr("service", svc.id).sku, "PHS-BP-CHECK");
+  const hq = (await call("GET", "/api/admin/promo-totals", { query: { byStore: "1" } })).body;
+  const mine = hq.byStore.find((b) => b.storeCode === "VIC-MP-003").rows.find((x) => x.promoKind === "brand" && x.itemId === "natio");
+  assert.equal(mine.sku, "NAT-200", "byStore rows carry the store's own");
+});
+
+test("service SKUs: PHS- and a short code, made from the label when none is given, unique, kept when the service is renamed, administrators only", async () => {
+  const { call, store } = await setup();
+  const create = (body, as = "hq") => call("POST", "/api/admin/services", { as, body });
+  const flu = (await create({ label: "Flu vaccine", sku: "PHS-FLU-VACC" })).body;
+  assert.equal(flu.sku, "PHS-FLU-VACC");
+  assert.equal((await create({ label: "Other", sku: "PHS-FLU-VACC" })).status, 409, "unique");
+  for (const sku of ["FLU-VACC", "PHS-", "PHS-flu vacc", "PHS-" + "A".repeat(40)]) assert.equal((await create({ label: "Bad", sku })).status, 400, sku);
+  const made = (await create({ label: "Medication reviews" })).body;
+  assert.equal(made.sku, "PHS-MEDICATION-REVIEWS", "made from the label");
+  const again = (await create({ label: "Medication reviews" })).body;
+  assert.equal(again.sku, "PHS-MEDICATION-REVIEWS-2", "a clash gets a number");
+  assert.equal((await create({ label: "Mine" }, "ocean")).status, 403, "store users cannot add services");
+
+  // Renaming keeps it; the same SKU may be sent back; a different one is refused; store users cannot change it.
+  const path = `/api/admin/services/${made.id}`;
+  let r = await call("PATCH", path, { body: { label: "Medicine review", headline: "Medication reviews" } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sku, "PHS-MEDICATION-REVIEWS");
+  assert.equal((await call("PATCH", path, { body: { sku: "PHS-MEDICATION-REVIEWS", line1: "x" } })).status, 200);
+  assert.equal((await call("PATCH", path, { body: { sku: "PHS-MED-REVIEW" } })).status, 400);
+  assert.equal((await call("PATCH", path, { as: "ocean", body: { label: "Mine" } })).status, 403);
+
+  // A service stored before SKUs: listed with one made from its label, and given the library's own code once.
+  await store.transaction(async (tx) => { tx.set("services", "old-bp", { label: "Blood pressure", category: "Health checks", version: 1 }); });
+  const listed = (await call("GET", "/api/admin/services", { as: "ocean" })).body.find((x) => x.id === "old-bp");
+  assert.equal(listed.sku, "PHS-BLOOD-PRESSURE");
+  r = await call("PATCH", "/api/admin/services/old-bp", { body: { sku: "PHS-BP-CHECK" } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sku, "PHS-BP-CHECK");
+  assert.equal((await call("PATCH", "/api/admin/services/old-bp", { body: { sku: "PHS-BP" } })).status, 400, "then never changed");
+});
+
+test("Sales Promos brandDetails: one SKU, RRP and category per brand, checked when the pharmacy's copy is saved", async () => {
+  const { call, ocean } = await setup();
+  const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
+  const put = (s) => call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { content: { [sale.id]: { sale: { brands: ["NATIO", "TOSHI"], ...s } } } } });
+  assert.equal((await put({ brandDetails: { natio: { sku: "NAT-200", rrp: 24.95, category: "Skincare" }, toshi: { sku: "", rrp: null, category: "" } } })).status, 200);
+  for (const brandDetails of [{ natio: { sku: "A B" } }, { natio: { sku: ["A", "B"] } }, { natio: { rrp: "x" } }, { natio: { category: "Snacks" } }, { "Not A Key": {} }, [], { natio: "NAT-200" }]) {
+    assert.equal((await put({ brandDetails })).status, 400, JSON.stringify(brandDetails));
+  }
 });
 
 test("record helpers: promotion of a tap, rolling a finished day and week into the bests, streak arithmetic", () => {
