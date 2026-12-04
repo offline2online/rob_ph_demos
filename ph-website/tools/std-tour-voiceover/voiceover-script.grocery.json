@@ -1,5 +1,5 @@
 {
- "about": "Voiceover for the Grocery & Supermarkets walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation), the summer barbecue campaign. Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'the retailer', 'head office' and 'the store', and name Chloe, Dan, Riverbend and the campaigns. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.grocery.json; only changed lines are regenerated. See README.md here.",
+ "about": "Voiceover for the Grocery & Supermarkets walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation), the summer barbecue campaign. Chloe joins the deli counter queue, and her reason for visit is what she's there to buy (barbecue meats), so her Gold members offer is about barbecue meats. Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'the retailer', 'head office' and 'the store', and name Chloe, Dan, Riverbend and the campaigns. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.grocery.json; only changed lines are regenerated. See README.md here.",
  "industry": "grocery",
  "voice": "af_heart",
  "lang": "en-us",
@@ -240,7 +240,7 @@
      "text": "A rule on aggregate visitor data describes everyone in the store or queue right now, not one person."
     },
     {
-     "text": "So the campaign plays when more than thirty percent of people in the store are waiting at the deli counter.",
+     "text": "So the campaign plays when more than thirty percent of people in the deli counter queue are waiting for barbecue meats.",
      "cue": "Reason for Visit (Aggregate)"
     }
    ]
@@ -271,14 +271,14 @@
    "title": "Target the reason for visit",
    "lines": [
     {
-     "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: an extra ten percent off their barbecue shop."
+     "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: an extra ten percent off barbecue meats at the deli."
     },
     {
-     "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+     "text": "Its first rule targets the reason for visit: what shoppers in the deli counter queue are there to buy.",
      "cue": "Target the reason for visit"
     },
     {
-     "text": "So it reaches visitors who check in for the deli counter.",
+     "text": "So it reaches visitors who join the deli counter queue for barbecue meats.",
      "cue": "Linked to the check-in"
     }
    ]
@@ -310,14 +310,14 @@
    "title": "The customer checks in",
    "lines": [
     {
-     "text": "Chloe scans the QR code on the deli counter display, and the store site opens, connected to that screen."
+     "text": "Chloe scans the QR code on the deli counter display to join the deli counter queue, and the store site opens."
     },
     {
-     "text": "The store site shows how many people are waiting, and for how long.",
+     "text": "The store site shows how many people are waiting in the deli counter queue, and for how long.",
      "cue": "Join the Queue"
     },
     {
-     "text": "Chloe picks Deli counter, the reason the campaign targets.",
+     "text": "Chloe picks barbecue meats, what she's there to buy, and the reason the campaign targets.",
      "cue": "Reason for visit"
     },
     {
@@ -325,7 +325,7 @@
      "cue": "Colour of your top"
     },
     {
-     "text": "She's checked in at Riverbend, second in the queue.",
+     "text": "She's checked in at Riverbend, second in the deli counter queue.",
      "cue": "In the queue"
     },
     {
@@ -342,7 +342,7 @@
      "text": "Her check-in links her reason for visit and her device to what the retailer's loyalty program already holds."
     },
     {
-     "text": "She matches all three rules of the Gold members campaign: deli counter, Loyalty Gold and a fresh meat purchase.",
+     "text": "She matches all three rules of the Gold members campaign: barbecue meats, Loyalty Gold and a fresh meat purchase.",
      "cue": "Straight from the queue check-in"
     }
    ]
@@ -352,10 +352,10 @@
    "title": "The targeted promotion appears",
    "lines": [
     {
-     "text": "The extra ten percent offer is first in Chloe's store site carousel, picked by the visitor rules."
+     "text": "The extra ten percent off barbecue meats is first in Chloe's store site carousel, picked by the visitor rules."
     },
     {
-     "text": "And the deli counter display she scanned plays the same campaign, just for her.",
+     "text": "And the deli counter display she scanned plays the same barbecue meats offer, just for her.",
      "cue": "Deli counter display"
     }
    ]
@@ -368,7 +368,7 @@
      "text": "When it's her turn, Chloe's store site shows that Dan is coming to help her."
     },
     {
-     "text": "In Retail Admin, Dan sees her reason for visit, and the colour of her top, to find her.",
+     "text": "In Retail Admin, Dan sees her reason for visit, barbecue meats, and the colour of her top, to find her.",
      "cue": "Today's visit"
     },
     {
@@ -376,7 +376,7 @@
      "cue": "Visitor insights"
     },
     {
-     "text": "The offer she was shown is the top recommendation, so Dan can open with it.",
+     "text": "The barbecue meats offer she was shown is the top recommendation, so Dan can open with it.",
      "cue": "Her offer, surfaced to staff"
     },
     {

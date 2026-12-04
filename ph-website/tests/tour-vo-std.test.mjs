@@ -127,7 +127,14 @@ if (CLIPS_STD.grocery) {
   ok(/\bChloe\b/.test(gt) && /summer barbecue/i.test(gt) && /personalisation/.test(gt), "grocery: it follows Chloe and the summer barbecue campaign; personalisation with an S");
   ok(/\bthe retailer\b/.test(gt) && /\bhead office\b/i.test(gt) && /\bthe store\b/.test(gt), "grocery: it says the retailer, head office and the store");
   ok(!gl.some((l) => /\bPOS\b|\bBBQ\b|\$|%|\d/.test(l.text)), "grocery: prices, percentages and numbers are written as they are spoken");
-  ok(CLIPS_STD.grocery.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.grocery.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.grocery.clips["f3-05"].some((l) => l.cue === "Deli counter display"), "grocery: the deli counter rule, the queue position and the deli counter display are cued to this tour's own tips");
+  ok(CLIPS_STD.grocery.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)") && CLIPS_STD.grocery.clips["f3-03"].some((l) => l.cue === "In the queue") && CLIPS_STD.grocery.clips["f3-05"].some((l) => l.cue === "Deli counter display"), "grocery: the deli counter queue rule, the queue position and the deli counter display are cued to this tour's own tips");
+  // 4 Dec 2026: the queue is the deli counter's own, and the reason for visit is what Chloe is there to buy (barbecue meats), so the offer matches it.
+  const gs = (k) => CLIPS_STD.grocery.clips[k].map((l) => l.text).join(" ");
+  ok(/deli counter queue are waiting for barbecue meats/.test(gs("f2-08")), "grocery: demo 2 plays when the deli counter queue is waiting for barbecue meats");
+  ok(/picks barbecue meats/.test(gs("f3-03")) && /deli counter queue/.test(gs("f3-03")) && /barbecue meats, Loyalty Gold/.test(gs("f3-04")), "grocery: Chloe joins the deli counter queue and picks barbecue meats, the reason the campaign targets");
+  ok(/ten percent off barbecue meats/.test(gs("f3-01")) && /barbecue meats/.test(gs("f3-05")) && /barbecue meats offer/.test(gs("f3-06")), "grocery: the Gold members offer is about barbecue meats, the reason she gave");
+  ok(!/picks deli counter|for the deli counter\b|barbecue shop/i.test(gt), "grocery: the deli counter is never said as a reason for visit");
+  ok(CLIPS_STD.grocery.v !== "v1", "grocery: the changed lines are in a new clip version (v1 is immutable once live)");
 }
 // Banking (3 Dec 2026): every step of the three demos is narrated, in the industry's own word (VOCAB in tour.html: branch, never store), following
 // Grace and the home loan check-up campaign; no interest rate, no promise of approval, nothing that reads as financial advice.

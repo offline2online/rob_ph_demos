@@ -15,11 +15,14 @@ const source = fs.readFileSync(path.join(here, "..", "snippets", "ph-industry-en
 const fast = source.replace("const k = reduce ? .35 : 1;", "const k = .02;"); // test-only: play every step quickly
 assert.ok(fast !== source, "speed hook applied");
 const hook = (html) => html.replace('document.getElementById("prev").onclick', "window.__t = { S, D, L, P3 };\n$&");
+// test-only: record every tip's title and text, since a quick tip can come and go between two polls
+const tipLog = (html) => html.replace("function tip(el, title, text, n) {", "function tip(el, title, text, n) { (window.__tips = window.__tips || []).push(title + \" \" + text);");
+assert.ok(tipLog(source) !== source, "tip hook applied");
 const SHOTS = process.env.SHOTS_DIR || "";
 
 const WANT = {
   hospitality: { title: /Pubs & Hospitality/, brand: "Thistledown Taverns", need: ["Midweek Lunch | 2 mains for $30", "MIDWEEK LUNCH", "2 FOR $30", "Gold Members | Free dessert with lunch", "City centre", "Kitchen closed", "Fully booked", "December midweek lunch", "Market Square", "Entrance display", "Olivia", "Loyalty Gold", "Visitor Details"] },
-  grocery: { title: /Grocery/, brand: "Farrowdale Markets", need: ["Summer BBQ | Any 3 for $25", "SUMMER BBQ", "3 FOR $25", "Gold Members | Extra 10% off your BBQ shop", "Suburban", "Barbecue range out of stock", "Deli counter", "Summer barbecue", "Riverbend", "Deli counter display", "Chloe", "Loyalty Gold", "Visitor Details"] },
+  grocery: { say: ["in the deli counter queue right now are waiting for barbecue meats", "at position 2 in the deli counter queue", "joins the deli counter queue", "picks Chloe up from the deli counter queue", "what shoppers in the deli counter queue are there to buy"], title: /Grocery/, brand: "Farrowdale Markets", need: ["Summer BBQ | Any 3 for $25", "SUMMER BBQ", "3 FOR $25", "Gold Members | Extra 10% off barbecue meats", "Extra 10% off barbecue meats at the deli counter*", "GOLD DELI BONUS*", "Suburban", "Barbecue range out of stock", "Deli counter", "Barbecue meats", "To join the deli counter queue", "Offer shown: extra 10% off barbecue meats", "Summer barbecue", "Riverbend", "Deli counter display", "Chloe", "Loyalty Gold", "Visitor Details"] },
   fashion: { title: /Fashion/, brand: "Lindenvale", need: ["Summer Edit | 20% off 2+ pieces", "THE SUMMER EDIT", "20% OFF", "Gold Members | Free styling session", "Flagship", "Linen range sold out", "Fitting room", "December summer edit", "Parkside Plaza", "Fitting room display", "Zoe", "Loyalty Gold", "Visitor Details"] },
   qsr: { title: /Quick Service Restaurants/, brand: "Pepperlane Burgers", need: ["Lunch Combo | Burger, fries and drink $9", "LUNCH COMBO", "Gold Members | Free upsize on your combo", "Food court", "Fries unavailable", "Order pick-up", "December lunch combo", "Station Square", "Pick-up display", "Mia", "Loyalty Gold", "Visitor Details"] },
   banking: { title: /Banking/, brand: "Wrenfield Bank", need: ["Home Loan Check-up | Book a free review", "HOME LOAN CHECK-UP", "Gold Members | Priority home loan review", "Metro", "No lending specialist today", "Home loan enquiry", "December home loan reviews", "Riverside", "Service desk display", "Grace", "Product Holdings", "Loyalty Gold", "Visitor Details"] },
@@ -50,7 +53,7 @@ try {
       await t.close();
     }
     // Every step of all three flows.
-    const { t, errs } = await open(`http://x.test/industries/${ind}/tour/?embed=1`, hook(fast));
+    const { t, errs } = await open(`http://x.test/industries/${ind}/tour/?embed=1`, hook(tipLog(fast)));
     const seen = new Set(), said = new Set(); let shot = 0;
     for (let f = 0; f < 3; f++) {
       await t.click(`.chip[data-k="${f}"]`);
@@ -77,6 +80,8 @@ try {
     assert.ok(!/undefined|\bNaN\b|\[object /.test(text), `${ind}: nothing unrendered on screen`);
     // Industry wording in the narration: a pub is a venue with guests, a restaurant a restaurant, a bank has branches. Product labels stay.
     const talk = [...said].join("\n").replace(/Stores \/ Branches|Store \/ Location Data|Visitor \/ Customer Data|Fixed Store Segments|Variable Store Segments|Store Details|Store Hours|When Store OPEN|Store Name|Store Code|Add New Stores|store segments?/g, "");
+    const tips = (await t.evaluate(() => window.__tips || [])).join("\n");
+    for (const s of w.say || []) assert.ok(([...said].join("\n") + tips).includes(s), `${ind}: the tips and cards say: ${s}`);
     const word = { hospitality: ["venue", /\bstores?\b|\bcustomers?\b/i], qsr: ["restaurant", /\bstores?\b/i], banking: ["branch", /\bstores?\b/i] }[ind];
     assert.ok(talk.length > 2000, `${ind}: narration captured (${talk.length} characters)`);
     if (word) { assert.ok(talk.includes(word[0]), `${ind}: the narration says "${word[0]}"`); const m = talk.match(word[1]); assert.strictEqual(m, null, `${ind}: the narration never says "${m && m[0]}": ${m ? talk.slice(Math.max(0, m.index - 80), m.index + 60) : ""}`); }
@@ -90,6 +95,20 @@ try {
     const body = await mine.t.evaluate(() => document.getElementById("stage").innerText + document.getElementById("co").value);
     assert.ok(body.includes("Acme Test Retail") && !body.includes(w.brand), `${ind}: the visitor's company is used`);
     await mine.t.close();
+  }
+  // Grocery (4 Dec 2026): the deli counter is the place (its queue, display and zone), never a reason for visit. The deli counter queue's reasons
+  // are what shoppers buy there, both campaigns target Barbecue meats, and Chloe picks it, so her offer is the barbecue meats one.
+  {
+    const { t } = await open("http://x.test/industries/grocery/tour/?embed=1", hook(source));
+    const g = await t.evaluate(() => { const { S, L, P3 } = window.__t; S.p3 = true; return { opts: L().subOpts, rule2: L().rule2, reasons: P3().reasons, reason: P3().reason, r1: P3().r1[3], attr: P3().attrs[0][1], ins: P3().ins.map((x) => x[1]), others: P3().others.map((x) => x[2]) }; });
+    const REASONS = ["Barbecue meats", "Sliced meats", "Cheese", "Prepared salads"];
+    assert.deepStrictEqual(g.opts, REASONS, "grocery: the who-is-in-store rule offers the four deli purchases");
+    assert.deepStrictEqual(g.reasons, REASONS, "grocery: the deli counter queue form offers the four deli purchases");
+    assert.strictEqual(g.rule2[4], "Barbecue meats", "grocery: demo 2 plays the barbecue campaign when the deli counter queue is waiting for barbecue meats");
+    assert.ok(g.reason === "Barbecue meats" && g.r1[0] === "Barbecue meats" && g.attr === "Barbecue meats" && g.ins[0] === "Barbecue meats", "grocery: Chloe picks Barbecue meats and the Gold members campaign targets it");
+    assert.ok(g.others.every((r) => REASONS.includes(r)), "grocery: the others in the queue are there for a deli purchase too");
+    assert.ok(![...g.opts, ...g.reasons, ...g.others, g.reason, ...g.r1].some((r) => /deli counter|click & collect|customer service|^other$/i.test(r)), "grocery: Deli counter, Click & Collect, Customer service and Other are not reasons for visit");
+    await t.close();
   }
   // Existing industries are picked exactly as before.
   for (const [url, want] of [["http://x.test/industries/telco/tour/", "telco"], ["http://x.test/industries/pharmacy/tour/", "pharmacy"], ["http://x.test/industries/convenience/tour/", "convenience"], ["http://x.test/anything/else/", "telco"], ["http://x.test/industries/telco/tour/?ind=banking", "telco"], ["http://x.test/preview/?ind=pharmacy", "pharmacy"], ["http://x.test/preview/?ind=convenience", "convenience"], ["http://x.test/preview/?ind=nope", "telco"]]) {

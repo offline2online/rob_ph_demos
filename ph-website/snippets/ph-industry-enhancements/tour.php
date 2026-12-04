@@ -69,7 +69,7 @@ const TOUR_INDUSTRIES = array(
  */
 const TOUR_PAGE_OPTION  = 'ph_tour_page_html';
 const TOUR_PAGE_BACKOFF = 'ph_tour_page_backoff';
-const TOUR_PAGE_SHA256  = '76c1d3098b9ea712e1279abc112f1016256d38126fd2e7db24346c593cfc9b88';
+const TOUR_PAGE_SHA256  = '2f4bf419a90f7ba8beedf01d74a33725e82b1bee75329c7a466875cff47b3d3a';
 const TOUR_PAGE_URL     = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
 
 /**
@@ -1006,7 +1006,7 @@ const TOUR_ASSETS_STD = array(
 		),
 	),
 	'grocery' => array(
-		'v'      => 'v1',
+		'v'      => 'v2',
 		'assets' => array(
 			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
 			'vo/f1-02-1-2b423afb83.mp3' => array( 'faa7834d7724ae8d85945ecd5ecbc1ac78ecc4e6a2abc6c8e28da4da7e480d0b', 38541 ),
@@ -1048,33 +1048,33 @@ const TOUR_ASSETS_STD = array(
 			'vo/f2-07-2-863bfed291.mp3' => array( '6e1271a36189d6d1bc8fc04c8185943069ad28207dde66aade6112390fec0b38', 33789 ),
 			'vo/f2-07-3-013168be84.mp3' => array( '549ad39c68442ef3b4869bbebe9cf967fa90a3e326846e3be3a8763c4091928a', 27021 ),
 			'vo/f2-08-1-8b9d6ca3f3.mp3' => array( '95053ad8538121bec643a306a3e26821a8761f06a392df11f96daa2fbd0c99ef', 39693 ),
-			'vo/f2-08-2-7ad678f2ea.mp3' => array( '22ea397a3843ce3b8fec6e089f2b5e2f82b705f53af438370ca26d3b1d9ca28a', 33789 ),
+			'vo/f2-08-2-1de6ceb3e1.mp3' => array( '22c2832773705796b84c8746a8998bc0e5f5c38b7a5542b3a7e4a2ea9787cde6', 38109 ),
 			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
 			'vo/f2-09-2-a72bd4c563.mp3' => array( '6c7619f41453f6576a7c5fd4c935e33ea99ab300ddde373f872aea4bddebd1c8', 29901 ),
 			'vo/f2-09-3-efd75ed961.mp3' => array( '5103158b971f1e6cb2bf848628b1d0d5494f02bec164d3675b45d1aefdca65f3', 25293 ),
 			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'eec8cc3777c4793ea54af43de936bf66aee7fdb1644a814bcc2143d42e785a6a', 29037 ),
-			'vo/f3-01-1-f53ebc8b3b.mp3' => array( '24ad46c5236d1811d463240dd3519f0f7e52cc9c1fa1a8640f4b7e15d18c7dff', 47613 ),
-			'vo/f3-01-2-7ef0d70d88.mp3' => array( 'a9db6ec2e054243cc7803a6e18ecc57f99823c77aeb30900960c5fc8ac3d6a9d', 36237 ),
-			'vo/f3-01-3-874cce1f6b.mp3' => array( 'b7e9a82f042ed1eb363a617c220ec67ef10b3b2badab848afff23b014055a0c6', 18813 ),
+			'vo/f3-01-1-76a6e381f5.mp3' => array( '2833b21d683ca6824cb013a132eec16d01d7d97c3eb17df395b49483cc63fbbb', 49917 ),
+			'vo/f3-01-2-4cf0303305.mp3' => array( 'ecf0cf7f47f0ecdc2cbb93c43666d92b050c92701c44a7fcdac53237bfed1ba3', 35805 ),
+			'vo/f3-01-3-b8a9eec2bc.mp3' => array( '8043f34bee66ad4ab88c152c1c96ee1cee243512f56f94b0bbbae0d7fbf8ff9c', 25869 ),
 			'vo/f3-02-1-de257aec5a.mp3' => array( '6b3e57b0fe71796369e49a1da35f2b9ddc9824b4add3f901742f3763d7b33dff', 37245 ),
 			'vo/f3-02-2-8687682239.mp3' => array( '1f0440b2ff330f3e3d35c0d2b42a20ce8d8485c428d07ade629b56f04c9d61ce', 25581 ),
 			'vo/f3-02-3-e8f1c74f60.mp3' => array( '40d47f949c73654757c81b33a204bbd639d1c464b810651568814644f62011bf', 17229 ),
 			'vo/f3-02-4-66164e9763.mp3' => array( '7d9823429a599e4e7210337025b3db369e6a66b313d6ec37632035961585c6ad', 27021 ),
 			'vo/f3-02-5-c5c4f36d72.mp3' => array( '99eb44672b708168f33f423c23108ce310769ace6b8799494bee28ee169fa3de', 13341 ),
-			'vo/f3-03-1-832507173d.mp3' => array( '4ed609bb728a48839bdd234f9bad5084896d6473c10a7bc4e6b13a83e022485a', 38685 ),
-			'vo/f3-03-2-3ec535d9ee.mp3' => array( '1d56cc205b6787084c19801bc6928ceadec02944a1cec89badc660b04833c941', 21549 ),
-			'vo/f3-03-3-fb2d18e027.mp3' => array( '264ac5f35c14822034af3393aaa53f509c6cb969d21249c56e75f7cb2c993281', 21261 ),
+			'vo/f3-03-1-405979ccaa.mp3' => array( 'ea24e82e8893d5bb673ffb3adddd823bce2ca44e91123d7b6eb66d977dbf5431', 40125 ),
+			'vo/f3-03-2-93b7bd8770.mp3' => array( 'b479124df408b264c51c776798a7592a9c57fd50822d5d00e42255c4c75b5a00', 30045 ),
+			'vo/f3-03-3-cae339c350.mp3' => array( '80b4ce165e40fb9a354c5d4b5f15e35b8f62382315699b1f7ddf09a3026617b3', 30765 ),
 			'vo/f3-03-4-91f6e1e8fd.mp3' => array( 'ed26b23e43f485b306c792a17af27818a196168fcd43d20285a2f1777a4c8b95', 23133 ),
-			'vo/f3-03-5-733c7f43bb.mp3' => array( '985e68021800625af833a6ebc104c447e571bd8083eaf2d9f413d31215e938c0', 16365 ),
+			'vo/f3-03-5-663e0d5f0f.mp3' => array( 'f39031333806b15913c3169a70ec94521f6da4018ad4e28f4c40a6451dac0995', 21549 ),
 			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '906d257d346948c2735f0d0e2b0ec663c6c2899333df3bc6ee55225ead20de1b', 24429 ),
 			'vo/f3-04-1-8e06b33508.mp3' => array( '16bc60026b86c658a411365f91d97d46ac44225710d3ecb7cbcf60d8e091a77a', 37389 ),
-			'vo/f3-04-2-b4f17b3235.mp3' => array( '70d63b75ec7b9747ec614850f928d8352e455b21ea7b07b81eb7ae4fcf78f652', 40701 ),
-			'vo/f3-05-1-5a8a722939.mp3' => array( 'be71b752496d247056392eec0768b61b4d72a352aea70a0b873c8092c239643d', 34653 ),
-			'vo/f3-05-2-bad43470e7.mp3' => array( '2d9564a6e31b7baaa02b7392270d0ea22cda4805437c9155c854f22b7cbc6e12', 27885 ),
+			'vo/f3-04-2-739e780a99.mp3' => array( 'e485d42b7a32d79ebcf000c915e9058bf94b9362605fe0b58938f27ac450960a', 41133 ),
+			'vo/f3-05-1-bc30d9a06b.mp3' => array( '3c59c2e99db53f9175cfe4ce87822fdedfcc2e624ffc32afe2c568ffe3196f45', 39981 ),
+			'vo/f3-05-2-b0eb7c1f0f.mp3' => array( '5f470c6b0395b39f0c427f0ec932872c05726972edb80af99b267ae0d905dd4b', 32061 ),
 			'vo/f3-06-1-2a3c8257ef.mp3' => array( 'f1de5d3bd6b00d835d5dabb48c030c2899b8f04b09ebed00cbcba77758c990d6', 23565 ),
-			'vo/f3-06-2-50525b739f.mp3' => array( '7bd5204ae8a728ee35a1cd16aad2323a891b837eb96dfa18316008bbae1fc95b', 31629 ),
+			'vo/f3-06-2-912f8909bc.mp3' => array( '22d3e05f5ce56a37f0c4733a2b2c2bca449eed742b10583e3c569082306fd627', 37677 ),
 			'vo/f3-06-3-2b5eef27e4.mp3' => array( 'bd24af9d5eb6357c176dab40eba972f0d91c56088af7b46503064dd5ac69ae60', 26877 ),
-			'vo/f3-06-4-22c238d053.mp3' => array( '2387da723f9ef8a7701998e6d1054f412da9c106beb5cf994f677d65ee573caf', 25869 ),
+			'vo/f3-06-4-c31da18a20.mp3' => array( 'd83a938f023e70ace89d16941a04985cbccfe4e6852207b3cc8e664d22bd0909', 32493 ),
 			'vo/f3-06-5-47b31c507d.mp3' => array( '1a13e3604b80e653e9af57bc06aeafc684ae4e9992ee6607e67b043d07630461', 34653 ),
 		),
 	),
