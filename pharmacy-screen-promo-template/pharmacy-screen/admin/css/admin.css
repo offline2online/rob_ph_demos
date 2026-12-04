@@ -357,6 +357,56 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-period::-webkit-scrollbar{display:none}
 .pf-period button{flex:none;min-height:44px;border:0;background:none;padding:0 16px;white-space:nowrap;color:var(--text)}
 .pf-period button[aria-selected=true]{background:var(--bg);color:var(--primary);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+/* The two tabs (item 39): PH underline tabs, Material icons. */
+.pf-tabs{display:flex;gap:4px;border-bottom:1px solid var(--divider);overflow-x:auto;scrollbar-width:none;min-width:0}
+.pf-tabs::-webkit-scrollbar{display:none}
+.pf-tabs [role=tab]{flex:none;min-height:46px;padding:0 16px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:none;color:var(--text);white-space:nowrap;gap:6px}
+.pf-tabs [role=tab] .ms{font-size:18px}
+.pf-tabs [role=tab][aria-selected=true]{color:var(--primary);font-weight:500;border-bottom-color:var(--primary);background:var(--primary-tint)}
+.pf-panel{display:grid;gap:16px;min-width:0}
+.pf-panel[hidden]{display:none}
+/* Results: controls wrap; the Sales / Enquiries switch goes right when there is room. */
+.pf-rctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0}
+.pf-rctl select,.pf-show select{width:auto;flex:none;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font:14px var(--ui);color:var(--text);background:var(--field);max-width:100%}
+.pf-rctl .pf-switch{white-space:normal;text-align:left}
+.pf-metric{margin-left:auto}
+@container perf (max-width:560px){.pf-metric{margin-left:0}}
+.pf-tv{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:4px}
+.pf-tv .v{margin-top:0}
+.pf-delta{font-size:13px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pf-delta.up{color:#237804}.pf-delta.down{color:#cf1322}.pf-delta.flat{color:var(--muted)}
+/* The chart, styled as Insights & Analytics' chart panels: a bordered 8px card, faint gridlines, 11px muted axes. */
+.pf-chart{border:1px solid var(--divider);border-radius:8px;padding:16px;display:grid;gap:12px;min-width:0;background:var(--bg)}
+.pf-chart-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.pf-chart-t{margin:0;font-size:16px;font-weight:500;display:flex;align-items:center;gap:6px;position:relative}
+.pf-chart-t .infowrap{position:static}
+.pf-chart-t .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,80cqi);font-weight:400}
+.pf-show{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.pf-graph{display:flex;gap:8px;min-width:0}
+.pf-yaxis{display:flex;flex-direction:column;justify-content:space-between;height:254px;margin:-7px 0;font-size:11px;line-height:14px;color:var(--muted);text-align:right;min-width:20px;font-variant-numeric:tabular-nums}
+.pf-plotcol{flex:1 1 auto;min-width:0;display:grid;gap:6px}
+.pf-plot{position:relative;height:240px;border-left:1px solid var(--divider);border-bottom:1px solid var(--divider)}
+.pf-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pf-plot .pf-grid{stroke:var(--divider);stroke-width:1}
+.pf-plot .pf-cur{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.pf-plot .pf-prev{fill:none;stroke-width:2;stroke-dasharray:6 5;opacity:.5}
+.pf-xaxis{position:relative;height:16px;font-size:11px;color:var(--muted)}
+.pf-xaxis span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.pf-xaxis span:first-child{transform:none}
+.pf-xaxis span:last-child{transform:translateX(-100%)}
+.pf-legend{display:flex;flex-wrap:wrap;gap:8px}
+.pf-chip{min-height:44px;padding:0 14px;border-radius:9999px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;gap:8px}
+.pf-chip[aria-pressed=false]{background:var(--panel);border-color:var(--divider);color:var(--muted)}
+.pf-dot{width:10px;height:10px;border-radius:50%;border:2px solid;flex:none}
+/* The table: scrolls in its own box when the frame is narrow (a phone). */
+.pf-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
+.pf-table table{border-collapse:collapse;width:100%;min-width:560px}
+.pf-table th,.pf-table td{padding:10px 16px;text-align:left;border-top:1px solid var(--divider);vertical-align:top}
+.pf-table thead th{border-top:0;background:var(--panel);font-weight:500;color:var(--text);white-space:nowrap}
+.pf-table tbody th{font-weight:500}
+.pf-table td{color:var(--muted)}
+.pf-table .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pf-table td.n b{color:var(--text)}
 .pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
 @container perf (max-width:720px){.pf-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pf-tile{position:relative;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:12px 16px;min-width:0}
@@ -448,12 +498,12 @@ b.bump{animation:pfbump .35s ease-out}
 /* Active / Inactive (item 37): a switch on the row of Sales Promos, Morning, Afternoon and their clones, with its
    state as text beside it; the whole button is the 44 px target. Closed and Seasonal have none. */
 .pf-own>.pf-empty{display:block;padding:12px}
-.pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
-.pr-switch:hover{color:var(--text)}
-.pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
-.pr-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
-.pr-switch[aria-checked="true"] .ph-switch::after{left:24px}
-.pr-switch:hover .ph-switch::before{opacity:.85}
+.pr-switch,.pf-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
+.pr-switch:hover,.pf-switch:hover{color:var(--text)}
+.pr-switch .ph-switch,.pf-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
+.pr-switch[aria-checked="true"] .ph-switch::before,.pf-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
+.pr-switch[aria-checked="true"] .ph-switch::after,.pf-switch[aria-checked="true"] .ph-switch::after{left:24px}
+.pr-switch:hover .ph-switch::before,.pf-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
 .pr{container:pr/inline-size;padding:8px 12px;min-width:0}
 .pr+.pr{border-top:1px solid var(--divider)}
@@ -554,3 +604,5 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .bcv-table td small{display:block;color:var(--muted);font-size:12px}
 .bcv-ownr{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap}
 .bcv-only{display:inline-flex;align-items:center;gap:6px;color:var(--text);white-space:nowrap}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
+:root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}

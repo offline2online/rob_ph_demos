@@ -1984,6 +1984,7 @@ window.pharmacyAdmin = {
   get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
   get brandCampaigns() { return brands ? brands.state : null; },
   get performance() { return perf ? perf.state : null; },
+  get results() { return perf ? perf.results.state : null; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };
 

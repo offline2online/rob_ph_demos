@@ -415,6 +415,93 @@ test("a store can have counts for at most 300 services and brands", async () => 
   assert.equal((await tap("s300")).status, 409, "a new one past the limit");
 });
 
+// ── 6. daily series (the Results tab, REQUIREMENTS.md item 39) ─────────
+
+test("promo-series: per-day counts per item for the range and the previous range, Sydney days; tiles' summary; a store user held to their own store", async () => {
+  const { call, store, morning, lamisil, clock } = await setup();
+  // Today is 2026-12-04 in Sydney. A tap through the API, then earlier days written into the counters directly.
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "service", itemId: "bp", ...svcBody(morning), kind: "sale" } })).status, 201);
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "brandCampaign", itemId: lamisil.id, kind: "enquiry" } })).status, 201);
+  await store.transaction(async (tx) => {
+    const c = await tx.get("promoTapCounts", "VIC-MP-003");
+    tx.set("promoTapCounts", "VIC-MP-003", {
+      ...c,
+      days: {
+        ...c.days,
+        "2026-12-01": { "svc:bp": { enquiry: 1, sale: 2 }, [`brand:${lamisil.id}`]: { enquiry: 0, sale: 4 } },
+        "2026-11-25": { "svc:bp": { enquiry: 0, sale: 3 } }, // previous 7-day range (Nov 21-27)
+        "2026-11-01": { "pbrand:natio": { enquiry: 0, sale: 5 } }, // only in the 28-day ranges' previous range
+        "2026-11-26": { [`own:${morning.id}`]: { enquiry: 9, sale: 9 } }, // history: never a series
+      },
+      names: { ...c.names, "pbrand:natio": { name: "NATIO", featuredIn: [{ id: "p-sale", name: "Sales Promos" }] } },
+    });
+  });
+  await store.transaction(async (tx) => tx.set("promoTapCounts", "VIC-MP-001", { storeCode: "VIC-MP-001", total: {}, days: { "2026-12-02": { "svc:bp": { enquiry: 0, sale: 7 } } }, today: { day: null, stacks: {} }, names: {} }));
+  const series = async (query, as = "hq") => call("GET", "/api/admin/promo-series", { as, query });
+
+  // Defaults: the last 14 days to today, sales.
+  let r = await series({ storeCode: "VIC-MP-003" }, "ocean");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.metric, "sale");
+  assert.equal(r.body.from, "2026-11-21");
+  assert.equal(r.body.to, "2026-12-04");
+  assert.equal(r.body.previousFrom, "2026-11-07");
+  assert.equal(r.body.previousTo, "2026-11-20");
+  assert.equal(r.body.days.length, 14);
+  assert.equal(r.body.timeZone, "Australia/Sydney");
+
+  // Last 7 days of sales: Nov 28 - Dec 4 against Nov 21 - 27, day for day.
+  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-28", to: "2026-12-04", metric: "sale" }, "ocean");
+  assert.deepEqual(r.body.days, ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+  assert.deepEqual(r.body.previousDays[0], "2026-11-21");
+  const bp = r.body.series.find((x) => x.promoKind === "service" && x.itemId === "bp");
+  assert.equal(bp.name, "Blood pressure checks");
+  assert.deepEqual(bp.featuredIn, [{ id: morning.id, name: "Morning" }]);
+  assert.deepEqual(bp.current, [0, 0, 0, 2, 0, 0, 1], "Dec 1: 2, today's tap: 1");
+  assert.deepEqual(bp.previous, [0, 0, 0, 0, 3, 0, 0], "Nov 25 lines up with Dec 2");
+  assert.equal(bp.total, 3);
+  assert.equal(bp.previousTotal, 3);
+  const lam = r.body.series.find((x) => x.promoKind === "brandCampaign");
+  assert.deepEqual(lam.current, [0, 0, 0, 4, 0, 0, 0]);
+  assert.equal(r.body.series.some((x) => x.itemId === "natio"), false, "nothing in either range: no line");
+  assert.equal(r.body.series.some((x) => x.promoKind === "legacyPromotion"), false, "promotion-level history is never a line");
+  // The tiles: enquiries and sales together, both ranges.
+  assert.deepEqual(r.body.summary.brandCampaign, { current: { enquiry: 1, sale: 4 }, previous: { enquiry: 0, sale: 0 } });
+  assert.deepEqual(r.body.summary.pharmacy, { current: { enquiry: 1, sale: 3 }, previous: { enquiry: 0, sale: 3 } });
+
+  // Enquiries.
+  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-28", to: "2026-12-04", metric: "enquiry" }, "ocean");
+  assert.deepEqual(r.body.series.find((x) => x.itemId === lamisil.id).current, [0, 0, 0, 0, 0, 0, 1]);
+
+  // 28 days reaches back 56: the brand logged on Nov 1 is in the previous range (Oct 10 - Nov 6).
+  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-07", to: "2026-12-04" }, "ocean");
+  const natio = r.body.series.find((x) => x.itemId === "natio");
+  assert.equal(natio.name, "NATIO");
+  assert.equal(natio.total, 0);
+  assert.equal(natio.previousTotal, 5);
+  assert.equal(r.body.previousFrom, "2026-10-10");
+
+  // A store user: their own store only (another store's code is refused; "all" means theirs).
+  assert.equal((await series({ storeCode: "VIC-MP-001" }, "ocean")).status, 403);
+  r = await series({ storeCode: "all", from: "2026-11-28" }, "ocean");
+  assert.deepEqual(r.body.stores, ["VIC-MP-003"]);
+  // HQ: every store added together.
+  r = await series({ storeCode: "all", from: "2026-11-28" });
+  assert.deepEqual(r.body.stores, ["VIC-MP-001", "VIC-MP-003"]);
+  assert.deepEqual(r.body.series.find((x) => x.itemId === "bp").current, [0, 0, 0, 2, 7, 0, 1]);
+
+  // Validation.
+  for (const query of [{ metric: "value" }, { from: "2026-13-01" }, { to: "2026-12-05" }, { from: "2026-11-06", to: "2026-12-04" }, { from: "2026-12-04", to: "2026-12-01" }, { storeCode: "bad code" }]) {
+    assert.equal((await series({ storeCode: "VIC-MP-003", ...query })).status, 400, JSON.stringify(query));
+  }
+  assert.equal((await series({}, null)).status, 401);
+  // Days older than the counters keep (56) read as 0, they are not refused.
+  clock.t += 60 * 86400000;
+  r = await series({ storeCode: "VIC-MP-003", from: "2026-12-04", to: "2026-12-04" });
+  assert.equal(r.status, 200);
+  assert.ok(r.body.keptFrom > "2026-12-04");
+});
+
 // ── helpers ─────────────────────────────────────────────────────────────
 
 test("Sydney days and weeks follow daylight saving; image sizes are read from the file header", () => {

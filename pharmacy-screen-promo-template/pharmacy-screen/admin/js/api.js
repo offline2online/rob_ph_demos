@@ -80,5 +80,6 @@ export function createClient({ apiBase = '', getToken }) {
     logTap: (body) => req('POST', '/api/admin/promo-taps', { json: body }),
     undoTap: (body) => req('POST', '/api/admin/promo-taps/undo', { json: body }),
     promoTotals: (storeCode, { byStore = false } = {}) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}${byStore ? '&byStore=1' : ''}`),
+    promoSeries: (storeCode, { from, to, metric = 'sale' } = {}) => req('GET', `/api/admin/promo-series?storeCode=${enc(storeCode)}&from=${enc(from)}&to=${enc(to)}&metric=${enc(metric)}`),
   };
 }

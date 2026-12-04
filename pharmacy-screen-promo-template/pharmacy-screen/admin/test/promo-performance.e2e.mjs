@@ -68,7 +68,22 @@ const row = (page, name) => page.locator('.pr', { has: page.locator('.pr-name', 
 const item = (page, name) => page.locator('.pi', { has: page.locator('.pi-t b', { hasText: new RegExp(`^${name}$`) }) });
 const itemNames = (page) => page.$$eval('.pi .pi-t b', (b) => b.map((x) => x.textContent));
 const counts = (loc) => loc.evaluate((el) => ({ enquiry: +el.querySelector('[data-n=enquiry]').textContent, sale: +el.querySelector('[data-n=sale]').textContent }));
-const tiles = (page) => page.evaluate(() => Object.fromEntries(['pfTileBrandEnq', 'pfTileBrandSale', 'pfTileOwnEnq', 'pfTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
+const readTiles = (page) => page.evaluate(() => Object.fromEntries(['pfTileBrandEnq', 'pfTileBrandSale', 'pfTileOwnEnq', 'pfTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
+// Results (item 39): wait until the newest range or measure has loaded.
+const resultsLoaded = (page) => page.waitForFunction(() => { const r = window.pharmacyAdmin.results; return r && !r.loading && !!r.data; }, null, { timeout: 10000 });
+async function showResults(page) {
+  await page.click('#pfTabResults');
+  await resultsLoaded(page);
+}
+async function showScreens(page) { await page.click('#pfTabScreens'); }
+// The four tiles, which live on the Results tab (Last 14 days by default): open Results, read them, come back.
+async function tiles(page, range = 14) {
+  await showResults(page);
+  if (+(await page.inputValue('#pfRange')) !== range) { await page.selectOption('#pfRange', String(range)); await resultsLoaded(page); }
+  const t = await readTiles(page);
+  await showScreens(page);
+  return t;
+}
 const settle = (page) => page.waitForFunction(() => !document.querySelector('#pfErr:not([hidden])'), null, { timeout: 5000 });
 const serverTotals = async () => (await api('GET', `/api/admin/promo-totals?storeCode=${STORE}`, { token: 'dev-store' })).body;
 const serverRow = async (kind, id) => (await serverTotals()).rows.find((r) => r.promoKind === kind && r.itemId === id);
@@ -100,8 +115,12 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 3 active pharmacy promotions');
   // The period switch, Today first.
   assert.deepEqual(await page.$$eval('#pfPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
-  // Four tiles.
-  assert.deepEqual(await page.$$eval('.pf-tile .lbl', (l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Brand enquiries logged', 'Brand-driven sales', 'Pharmacy enquiries logged', 'Pharmacy-driven sales']);
+  // Two tabs (item 39), On your screens first and selected; the four tiles are on Results, not above the tabs.
+  assert.deepEqual(await page.$$eval('#pfTabs [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['campaignOn your screens', 'true'], ['monitoringResults', 'false']]);
+  assert.equal(await page.isVisible('#pfScreens'), true);
+  assert.equal(await page.isHidden('#pfResults'), true);
+  assert.equal(await page.locator('#pfScreens .pf-tile, #perfView > .pf-tiles').count(), 0, 'no tiles on On your screens');
+  assert.equal(await page.evaluate(() => !!(document.getElementById('pfTabs').compareDocumentPosition(document.getElementById('pfTiles')) & Node.DOCUMENT_POSITION_FOLLOWING)), true, 'the tiles come after the tabs');
   // Brand campaigns first, then the pharmacy's own promotions, in the editor's tab order.
   assert.equal(await page.evaluate(() => !!(document.getElementById('pfBrands').compareDocumentPosition(document.getElementById('pfOwn')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   assert.deepEqual(await page.$$eval('.bc-brand', (b) => b.map((x) => x.textContent)), ['Lamisil', "L'Oréal"]);
@@ -166,8 +185,11 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
   await lam.locator('.pf-log[data-k=enquiry]').click();
   await lam.locator('.pf-log[data-k=sale]').click();
   assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
+  // Results' tiles: Last 14 days has today's, yesterday's and nine days ago's; Last 7 days not the oldest.
   const t = await tiles(page);
-  assert.deepEqual([t.pfTileBrandEnq, t.pfTileBrandSale, t.pfTileOwnEnq, t.pfTileOwnSale], [2, 1, 0, 0]);
+  assert.deepEqual([t.pfTileBrandEnq, t.pfTileBrandSale, t.pfTileOwnEnq, t.pfTileOwnSale], [16, 7, 0, 0]);
+  const t7 = await tiles(page, 7);
+  assert.deepEqual([t7.pfTileBrandEnq, t7.pfTileBrandSale], [6, 2]);
   await waitServer('brandCampaign', lamisil.id, 'today', { enquiry: 2, sale: 1 });
   await settle(page);
   // One tap, one event: three taps are three events, each with this store, no product or value.
@@ -176,10 +198,8 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
 
   await page.click('#pfPeriod [data-p=week]');
   assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
-  assert.equal((await tiles(page)).pfTileBrandEnq, weekBefore.enquiry + 2);
   await page.click('#pfPeriod [data-p=toDate]');
   assert.deepEqual(await counts(lam), { enquiry: 16, sale: 7 });
-  assert.deepEqual([(await tiles(page)).pfTileBrandEnq, (await tiles(page)).pfTileBrandSale], [16, 7]);
   await page.click('#pfPeriod [data-p=today]');
   assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
   // Another card is untouched.
@@ -273,17 +293,15 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.equal(await item(page, 'Flu vaccinations').locator('.pi-t small').textContent(), 'Service · In: Morning');
   assert.equal(await item(page, 'Blood pressure checks').locator('.pf-log').count(), 2);
   assert.equal(await page.locator('.pr .pf-log').count(), 0, 'no Log enquiry / Log sale on promotion rows');
-  assert.deepEqual([(await tiles(page)).pfTileOwnEnq, (await tiles(page)).pfTileOwnSale], [0, 0]);
-  await page.click('#pfPeriod [data-p=toDate]');
-  assert.deepEqual([(await tiles(page)).pfTileOwnEnq, (await tiles(page)).pfTileOwnSale], [0, 0], 'promotion-level history is not in the pharmacy tiles');
-  await page.click('#pfPeriod [data-p=today]');
+  const t0 = await tiles(page, 28);
+  assert.deepEqual([t0.pfTileOwnEnq, t0.pfTileOwnSale], [0, 0], 'promotion-level history is not in the pharmacy tiles');
 
   // 2. A sale on a Sales Promos brand: its row and Pharmacy-driven sales go up; the server keeps it with its name
   // and the promotion featuring it.
   await item(page, 'NATIO').locator('.pf-log[data-k=sale]').click();
   assert.deepEqual(await counts(item(page, 'NATIO')), { enquiry: 0, sale: 1 });
-  assert.equal((await tiles(page)).pfTileOwnSale, 1);
   const natio = await waitServer('brand', 'natio', 'today', { enquiry: 0, sale: 1 });
+  assert.equal((await tiles(page)).pfTileOwnSale, 1);
   assert.equal(natio.name, 'NATIO');
   assert.deepEqual(natio.featuredIn.map((f) => f.name), ['Sales Promos']);
   // A sale and an enquiry on blood pressure checks, a sale on medication reviews.
@@ -291,10 +309,10 @@ test('what the screens are promoting: one row per service and brand of the activ
   await bp.locator('.pf-log[data-k=sale]').click();
   await bp.locator('.pf-log[data-k=enquiry]').click();
   await item(page, 'Medication reviews').locator('.pf-log[data-k=sale]').click();
-  assert.equal((await tiles(page)).pfTileOwnSale, 3);
   const bpServer = await waitServer('service', 'seed-service-bp', 'today', { enquiry: 1, sale: 1 });
   assert.deepEqual(bpServer.featuredIn.map((f) => f.name), ['Afternoon']);
   assert.deepEqual((await waitServer('service', 'seed-service-review', 'today', { enquiry: 0, sale: 1 })).featuredIn.map((f) => f.name), ['Morning', 'Afternoon']);
+  assert.equal((await tiles(page)).pfTileOwnSale, 3);
   const tap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'natio');
   assert.deepEqual(Object.keys(tap).sort(), ['at', 'day', 'featuredIn', 'id', 'itemId', 'kind', 'name', 'promoKind', 'storeCode', 'userId']);
   await settle(page);
@@ -330,8 +348,8 @@ test('what the screens are promoting: one row per service and brand of the activ
   await item(page, 'Blood pressure checks').locator('.pf-dots').click();
   await item(page, 'Blood pressure checks').locator('.pf-menu [data-act=undo][data-k=sale]').click();
   assert.deepEqual(await counts(item(page, 'Blood pressure checks')), { enquiry: 1, sale: 0 });
-  assert.equal((await tiles(page)).pfTileOwnSale, 2);
   await waitServer('service', 'seed-service-bp', 'today', { enquiry: 1, sale: 0 });
+  assert.equal((await tiles(page)).pfTileOwnSale, 2);
   assert.deepEqual((await menuItems(page, item(page, 'Blood pressure checks'))).map((i) => i.disabled), [false, true]);
   await page.keyboard.press('Escape');
   // After a reload the numbers come from the server.
@@ -347,6 +365,126 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.deepEqual(errors, []);
   await ctx.close();
 }));
+
+// Results (REQUIREMENTS.md item 39): range, compare, Sales / Enquiries, Show, legend chips and the table, from
+// GET /api/admin/promo-series; a sale logged on On your screens is in today's point when Results is opened.
+test('Results: range, compare to the previous period, Sales / Enquiries, Show and legend chips drive the tiles, chart and table; a sale just logged is in today\'s point', async () => {
+  // Blood pressure checks: 4 sales eight days ago (the previous period of Last 7 days, inside Last 14 days).
+  const eightAgo = addDays(today, -8), bpKey = 'svc:seed-service-bp';
+  await dev.store.transaction(async (tx) => {
+    const c = await tx.get('promoTapCounts', STORE);
+    const day = { ...(c.days[eightAgo] || {}), [bpKey]: { enquiry: 0, sale: 4 } };
+    tx.set('promoTapCounts', STORE, { ...c, days: { ...c.days, [eightAgo]: day }, names: { ...c.names, [bpKey]: c.names[bpKey] || { name: 'Blood pressure checks', featuredIn: [{ id: 'seed-promotion-afternoon', name: 'Afternoon' }] } } });
+  });
+  const { ctx, page, errors } = await open();
+  const R = () => page.evaluate(() => window.pharmacyAdmin.results);
+  await showResults(page);
+  assert.deepEqual(await page.$$eval('#pfTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true']);
+  assert.equal(await page.isHidden('#pfScreens'), true);
+  // Defaults: Last 14 days, compare on, Sales, Brands and services.
+  assert.equal(await page.inputValue('#pfRange'), '14');
+  assert.deepEqual(await page.$$eval('#pfRange option', (o) => o.map((x) => x.textContent)), ['Last 7 days', 'Last 14 days', 'Last 28 days']);
+  assert.equal(await page.getAttribute('#pfCompare', 'aria-checked'), 'true');
+  assert.deepEqual(await page.$$eval('#pfMetric [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Sales', 'true'], ['Enquiries', 'false']]);
+  assert.equal(await page.inputValue('#pfShow'), 'items');
+  assert.equal(await page.textContent('#pfChartT'), 'Sales per day');
+  assert.equal(await page.textContent('#pfTableNow'), 'Last 14 days');
+  assert.deepEqual(await page.$$eval('.pf-table thead th', (t) => t.map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Last 14 days', 'Previous period', 'Change']);
+  let r = await R();
+  assert.equal(r.data.days.length, 14);
+  assert.equal(r.data.days[13], today);
+  // A line per brand campaign, brand and service (brand campaigns first), each with a dashed previous-period twin.
+  const chips = () => page.$$eval('.pf-chip', (c) => c.map((x) => [x.textContent, x.getAttribute('aria-pressed')]));
+  const names = (await chips()).map(([n]) => n);
+  assert.deepEqual(names.slice(0, 2), ['Lamisil', "L'Oréal"]);
+  assert.ok(names.includes('Blood pressure checks') && names.includes('NATIO'), names.join(', '));
+  assert.equal(await page.locator('#pfPlot g[data-line]').count(), names.length);
+  assert.equal(await page.locator('#pfPlot .pf-prev').count(), names.length);
+  assert.equal(await page.locator('#pfTiles [data-delta]').count(), 4, 'a ▲ / ▼ badge on every tile');
+  assert.match(await page.textContent('#pfTileBrandSale [data-delta]'), /^(▲|▼|0%)/);
+  // The table: by this period, most first.
+  const nowCol = await page.$$eval('#pfTableBody tr', (rows) => rows.map((x) => +x.children[2].textContent));
+  assert.deepEqual(nowCol, [...nowCol].sort((a, b) => b - a));
+  const bpRow = () => page.$$eval('#pfTableBody tr', (rows) => { const x = rows.find((t) => t.children[0].textContent === 'Blood pressure checks'); return x && [x.children[1].textContent, +x.children[2].textContent, +x.children[3].textContent, x.children[4].textContent]; });
+  const bp14 = await bpRow();
+  assert.equal(bp14[0], 'Afternoon');
+  assert.ok(bp14[1] >= 4, `Last 14 days has the 4 sales eight days ago (${bp14[1]})`);
+
+  // Last 7 days: the 4 sales move to Previous period.
+  await page.selectOption('#pfRange', '7');
+  await resultsLoaded(page);
+  assert.equal(await page.textContent('#pfTableNow'), 'Last 7 days');
+  assert.equal((await R()).data.days.length, 7);
+  const bp7 = await bpRow();
+  assert.equal(bp7[2], 4);
+  assert.equal(bp7[1], bp14[1] - 4);
+  assert.match(bp7[3], /▼|0%/);
+  // Last 28 days.
+  await page.selectOption('#pfRange', '28');
+  await resultsLoaded(page);
+  assert.equal((await R()).data.days.length, 28);
+  assert.equal(await page.locator('#pfXAxis span').count(), 5);
+
+  // Compare off: no dashed lines and no % badges; on again, back.
+  await page.click('#pfCompare');
+  assert.equal(await page.getAttribute('#pfCompare', 'aria-checked'), 'false');
+  assert.equal(await page.locator('#pfPlot .pf-prev').count(), 0);
+  assert.equal(await page.locator('#pfTiles [data-delta]').count(), 0);
+  await page.click('#pfCompare');
+  assert.ok(await page.locator('#pfPlot .pf-prev').count() > 0);
+
+  // A legend chip hides and shows its line.
+  const chip = page.locator('.pf-chip', { hasText: 'Lamisil' });
+  await chip.click();
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator(`#pfPlot g[data-line="brandCampaign:${lamisil.id}"]`).count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('pf-chip')), true, 'focus stays on the chip');
+  await chip.click();
+  assert.equal(await chip.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator(`#pfPlot g[data-line="brandCampaign:${lamisil.id}"]`).count(), 1);
+
+  // Show: By promotion (brand campaigns, then the promotions in tab order), Total.
+  await page.selectOption('#pfShow', 'promos');
+  const promoNames = (await chips()).map(([n]) => n);
+  assert.equal(promoNames[0], 'Brand campaigns');
+  assert.deepEqual(promoNames.slice(1), ['Sales Promos', 'Morning', 'Afternoon'].filter((n) => promoNames.includes(n)));
+  assert.ok(promoNames.includes('Afternoon'));
+  await page.selectOption('#pfShow', 'total');
+  assert.deepEqual(await chips(), [['Total', 'true']]);
+  assert.equal(await page.locator('#pfPlot g[data-line]').count(), 1);
+
+  // Enquiries.
+  await page.click('#pfMetric [data-m=enquiry]');
+  await resultsLoaded(page);
+  assert.equal(await page.textContent('#pfChartT'), 'Enquiries per day');
+  assert.equal((await R()).data.metric, 'enquiry');
+  await page.click('#pfMetric [data-m=sale]');
+  await resultsLoaded(page);
+
+  // A sale logged on On your screens is in today's point and the tiles when Results is opened again.
+  r = await R();
+  const lorealLine = (d) => d.series.find((x) => x.promoKind === 'brandCampaign' && x.itemId === loreal.id);
+  const before = { today: lorealLine(r.data).current.at(-1), tile: +(await page.textContent('#pfTileBrandSale [data-v]')) };
+  await showScreens(page);
+  await card(page, "L'Oréal").locator('.pf-log[data-k=sale]').click();
+  await waitServer('brandCampaign', loreal.id, 'today', { enquiry: 0, sale: 1 });
+  await showResults(page);
+  r = await R();
+  assert.equal(lorealLine(r.data).current.at(-1), before.today + 1);
+  assert.equal(+(await page.textContent('#pfTileBrandSale [data-v]')), before.tile + 1);
+
+  // A store user cannot read another store's series.
+  assert.equal((await api('GET', `/api/admin/promo-series?storeCode=VIC-MP-001&from=${addDays(today, -6)}&to=${today}&metric=sale`, { token: 'dev-store' })).status, 403);
+  assert.equal((await api('GET', `/api/admin/promo-series?storeCode=${STORE}&from=${addDays(today, -6)}&to=${today}&metric=sale`, { token: 'dev-store' })).status, 200);
+  // Arrow keys move between the tabs.
+  await page.focus('#pfTabResults');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.getAttribute('#pfTabScreens', 'aria-selected'), 'true');
+  assert.equal(await page.isVisible('#pfScreens'), true);
+  await settle(page);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 
 test('a new promotion starts Inactive; the editor\'s Active switch puts it on Promo Performance; Edit promotion and Manage promotions open the editor', async () => {
   const created = (await api('POST', '/api/admin/promotions', { body: { name: 'Weekend', promoId: 'weekend', templateId: 'builtin-promotion-scenes' } })).body;
@@ -532,6 +670,29 @@ for (const f of FRAMES) {
     await card(page, 'Lamisil').locator('.pf-dots').click();
     const m = await page.$eval('.pf-menu:not([hidden])', (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, w: document.documentElement.clientWidth }; });
     assert.ok(m.left >= 0 && m.right <= m.w, `menu ${m.left}-${m.right} in a ${m.w}px frame`);
+    await page.keyboard.press('Escape');
+    // Results (item 39): the controls wrap inside the frame, every control is ≥ 44px, the chart fits, and the table
+    // scrolls in its own box rather than the page.
+    await showResults(page);
+    const res = await page.evaluate(() => {
+      const rect = (e) => e.getBoundingClientRect();
+      const frame = rect(document.getElementById('pfResults'));
+      const out = { pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems: [] };
+      for (const e of document.querySelectorAll('#pfRange, #pfCompare, #pfMetric [role=tab], #pfShow, .pf-chip, #pfTabs [role=tab]')) {
+        const r = rect(e);
+        if (r.height < 44) out.problems.push(`${e.id || e.textContent.trim()} is ${r.height}px tall`);
+        if (r.left < frame.left - 0.5 || r.right > frame.right + 0.5) out.problems.push(`${e.id || e.textContent.trim()} is outside the frame`);
+      }
+      for (const e of document.querySelectorAll('.pf-tile, #pfChart, .pf-table')) { const r = rect(e); if (r.right > frame.right + 0.5) out.problems.push(`${e.className || e.id} is wider than the frame`); }
+      const box = document.querySelector('.pf-table');
+      out.tableScrolls = box.scrollWidth > box.clientWidth;
+      out.plot = rect(document.getElementById('pfPlot')).width;
+      return out;
+    });
+    assert.ok(res.pageOverflow <= 0, `Results scrolls the page sideways by ${res.pageOverflow}px`);
+    assert.deepEqual(res.problems, []);
+    assert.ok(res.plot > 150, `the chart is ${res.plot}px wide`);
+    if (f.stacked) assert.equal(res.tableScrolls, true, 'on a phone the table scrolls in its own box');
     assert.deepEqual(errors, []);
     await ctx.close();
   });

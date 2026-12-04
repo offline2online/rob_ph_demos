@@ -493,6 +493,31 @@ With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for eac
 an enquiry or sale to date. HQ's Brand Campaigns page builds its Pharmacy services & brands table (and the
 promotion-level history) from it in one call.
 
+Series (`GET /api/admin/promo-series?storeCode=<code>|all&from=YYYY-MM-DD&to=YYYY-MM-DD&metric=sale|enquiry`, the
+Results tab, REQUIREMENTS.md item 39): per-day counts of one `metric` (default `sale`) per item for `from`…`to` (at most
+28 Sydney days; default the last 14 days to today; `to` no later than today) and for the previous range of the same
+length (`previousDays`, aligned day for day). One series per current brand campaign (zeros until tapped) and per removed
+campaign, service and brand with an enquiry or sale in either range, named as at its last tap; promotion-level history
+is never a series. `summary` has enquiries and sales together for both ranges per kind (the Results tiles). The
+counters keep each store's last 56 days by day, so a day older than `keptFrom` reads 0. Store scope as for Totals.
+
+```json
+{
+  "storeCode": "VIC-MP-003", "stores": ["VIC-MP-003"], "timeZone": "Australia/Sydney", "today": "2026-12-04",
+  "metric": "sale", "from": "2026-11-28", "to": "2026-12-04", "previousFrom": "2026-11-21", "previousTo": "2026-11-27",
+  "keptFrom": "2026-10-10",
+  "days": ["2026-11-28", "…", "2026-12-04"], "previousDays": ["2026-11-21", "…", "2026-11-27"],
+  "series": [
+    { "promoKind": "brandCampaign", "itemId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
+      "current": [0, 1, 0, 2, 0, 0, 1], "previous": [0, 0, 1, 0, 0, 0, 0], "total": 4, "previousTotal": 1 },
+    { "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks", "featuredIn": [{ "id": "…", "name": "Afternoon" }], "removed": false,
+      "current": […], "previous": […], "total": 3, "previousTotal": 3 }
+  ],
+  "summary": { "brandCampaign": { "current": { "enquiry": 5, "sale": 4 }, "previous": { "enquiry": 2, "sale": 1 } },
+               "service": { … }, "brand": { … }, "pharmacy": { … } }
+}
+```
+
 ## 5. PH API token
 
 | | |

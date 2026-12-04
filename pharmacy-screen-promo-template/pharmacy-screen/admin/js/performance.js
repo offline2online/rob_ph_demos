@@ -7,7 +7,8 @@
 //     promotion on that template) and each brand (from Sales Promos) featured in the pharmacy's Active promotions,
 //     one row each however many promotions show it ("In: Morning, Afternoon"; model.js → promotedItems), brands
 //     first, then services.
-// Never against a promotion itself. "Your promotions" lists the pharmacy's promotions by their own names, in tab order,
+// Two tabs (item 39): **On your screens** (the default; everything below) and **Results** (js/results.js: the period's
+// tiles, a chart per day with the previous period to compare, and a table). Never against a promotion itself. "Your promotions" lists the pharmacy's promotions by their own names, in tab order,
 // with no counts. Sales Promos, Morning, Afternoon and any clone of them have an Active / Inactive switch on the row
 // (the pharmacy's own declaration; Personalisation Hub still schedules what plays); Closed (promotes nothing) and
 // Seasonal (plays by its season's dates) have none (model.js → hasActiveSwitch). Every row's three dots open it in the
@@ -30,6 +31,7 @@
 
 import { esc } from '../../js/tokens.js';
 import { promotionState, promotedItems, featuredText, hasActiveSwitch } from './model.js';
+import { createResults } from './results.js';
 
 /** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
 export function brandThumb(c) {
@@ -83,7 +85,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
   // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
-  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brandCampaign: zeros(), pharmacy: zeros() }, content: null, ready: false, states: new Map() };
+  const P = { tab: 'screens', period: 'today', campaigns: [], counts: new Map(), content: null, ready: false, states: new Map() };
+  const results = createResults({ api, storeCode, promotions });
 
   const countsOf = (key) => {
     if (!P.counts.has(key)) P.counts.set(key, zeros());
@@ -112,8 +115,6 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     P.campaigns = Array.isArray(campaigns) ? campaigns : [];
     P.counts = new Map();
     for (const r of (totals && totals.rows) || []) P.counts.set(keyOf(r.promoKind, r.itemId), { today: { ...zero(), ...r.today }, week: { ...zero(), ...r.week }, toDate: { ...zero(), ...r.toDate } });
-    const s = (totals && totals.summary) || {};
-    P.summary = { brandCampaign: { ...zeros(), ...s.brandCampaign }, pharmacy: { ...zeros(), ...s.pharmacy } };
   }
 
   async function refresh() {
@@ -124,6 +125,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
       showErr(`Promo Performance could not load. ${e.message || ''}`.trim());
     }
     render();
+    if (P.tab === 'results') await results.refresh();
     P.ready = true;
   }
 
@@ -207,19 +209,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     O.innerHTML = list.length ? list.map(ownRow).join('') : '<span class="hint pf-empty">No promotions yet.</span>';
   }
 
-  function renderTiles() {
-    const t = (id, label, kind, tip) => `<div class="pf-tile" id="${id}"><div class="lbl">${esc(label)}${tip ? ` ${info(`${id}Tip`, `About ${label.toLowerCase()}`, tip)}` : ''}</div><div class="v${kind === 'sale' ? ' sale' : ''}" data-v>0</div></div>`;
-    $('pfTiles').innerHTML = [
-      t('pfTileBrandEnq', 'Brand enquiries logged', 'enquiry'),
-      t('pfTileBrandSale', 'Brand-driven sales', 'sale'),
-      t('pfTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', "Only the services and brands this pharmacy's own promotions feature."),
-      t('pfTileOwnSale', 'Pharmacy-driven sales', 'sale', "Only the services and brands this pharmacy's own promotions feature."),
-    ].join('');
-  }
-
   function render() {
     renderCount();
-    renderTiles();
     renderBrands();
     renderItems();
     renderOwn();
@@ -243,12 +234,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   function paint() {
     const p = P.period;
     root.querySelectorAll('#pfPeriod [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
-    const set = (id, v) => { const e = $(id); if (e) e.querySelector('[data-v]').textContent = String(v); };
-    set('pfTileBrandEnq', P.summary.brandCampaign[p].enquiry);
-    set('pfTileBrandSale', P.summary.brandCampaign[p].sale);
-    set('pfTileOwnEnq', P.summary.pharmacy[p].enquiry);
-    set('pfTileOwnSale', P.summary.pharmacy[p].sale);
-    root.querySelectorAll('[data-key]').forEach((el) => {
+    $('pfScreens').querySelectorAll('[data-key]').forEach((el) => {
       const c = countsOf(el.dataset.key);
       for (const k of KINDS) {
         const b = el.querySelector(`[data-n="${k}"]`);
@@ -275,11 +261,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   // ── taps ─────────────────────────────────────────────────────────────
 
   function bump(promoKind, key, kind, by) {
-    const c = countsOf(key), s = P.summary[ITEM_KINDS.includes(promoKind) ? 'pharmacy' : promoKind];
-    for (const p of PERIODS) {
-      c[p][kind] = Math.max(0, c[p][kind] + by);
-      if (s) s[p][kind] = Math.max(0, s[p][kind] + by);
-    }
+    const c = countsOf(key);
+    for (const p of PERIODS) c[p][kind] = Math.max(0, c[p][kind] + by);
   }
 
   async function logTap(el, kind) {
@@ -381,6 +364,36 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     }
   });
 
+  // ── the two tabs ─────────────────────────────────────────────────────
+
+  const TABS = ['screens', 'results'];
+  function showTab(tab, { focus = false } = {}) {
+    P.tab = TABS.includes(tab) ? tab : 'screens';
+    closeMenu(false);
+    root.querySelectorAll('#pfTabs [role=tab]').forEach((b) => {
+      const on = b.dataset.tab === P.tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    $('pfScreens').hidden = P.tab !== 'screens';
+    $('pfResults').hidden = P.tab !== 'results';
+    // Fresh numbers each time Results is shown, so a tap just logged is in today's point and the totals.
+    if (P.tab === 'results') return results.refresh();
+    return null;
+  }
+  $('pfTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[role=tab]');
+    if (b) showTab(b.dataset.tab);
+  });
+  $('pfTabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    const i = TABS.indexOf(P.tab);
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length;
+    showTab(TABS[j], { focus: true });
+  });
+
   root.addEventListener('click', (e) => {
     const tab = e.target.closest('#pfPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
@@ -416,7 +429,9 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   return {
     get ready() { return P.ready; },
     get state() { return P; },
+    get results() { return results; },
     refresh,
+    showTab,
     show() { root.hidden = false; },
     hide() { closeMenu(false); root.hidden = true; },
   };

@@ -28,7 +28,10 @@ Spec: the project's requirements 7, 9-19 and 25 (the pharmacy view).
 | Settings → Personalisation Hub API | API base URL and write-only token (Save / Replace / Remove; only its last 4 characters are ever shown) | `/api/settings/ph-api` |
 
 **Promo Performance** (`js/performance.js`): a store user (a Retail Admin session, `me.admin !== true`) lands
-here instead of the editor (`startPerformance` in `editor.js`). It reads the brand campaigns and this store's totals
+here instead of the editor (`startPerformance` in `editor.js`). It has two tabs (REQUIREMENTS.md item 39): **On your
+screens** (`#pfScreens`, everything below) and **Results** (`#pfResults`, `js/results.js`: range, compare and Sales /
+Enquiries controls, the four tiles, a per-day SVG line chart with dashed previous-period lines and legend chips, and
+the table, from `api.promoSeries` → `GET /api/admin/promo-series`, reloaded each time the tab is shown). It reads the brand campaigns and this store's totals
 (`api.listBrandCampaigns`, `api.promoTotals`) and logs or undoes one tap per click (`api.logTap`, `api.undoTap`;
 `config-api/src/promo-performance.js`), counting it at once and taking it back if the server refuses. Undo is enabled
 only while that item has a tap of that kind today. Taps go against the brand campaigns and **What your screens are

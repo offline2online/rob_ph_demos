@@ -8,6 +8,16 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Added
+
+- **Promo Performance: On your screens and Results tabs.** Promo Performance now has two tabs. **On your screens**
+  (the default) is the logging page as before; the four tiles move to **Results**, which shows the tiles for Last 7 /
+  14 / 28 days with ▲ / ▼ % against the previous period, a "Sales per day" / "Enquiries per day" line chart (Show:
+  Brands and services, By promotion or Total; legend chips hide lines; dashed lines for the previous period) and a
+  table of each brand or service this period against the last. New `GET /api/admin/promo-series` (per-day counts per
+  item for a range and the previous one, Sydney days; a store user only their own store); the tap counters keep 56
+  days by day instead of 14 (REQUIREMENTS.md item 39; admin/js/results.js; config-api/src/promo-performance.js).
+
 ### Fixed
 
 - **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly

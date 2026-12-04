@@ -18,6 +18,8 @@
 //   Undo last         removes the store's most recent enquiry (or sale) for one item, today only.
 //   Totals            enquiries and sales per item for Today, This week (from Monday) and Totals to date,
 //                     Australia/Sydney days, for one store or all stores.
+//   Series            per-day enquiries or sales per item over a range of up to 28 Sydney days and the previous range
+//                     of the same length (the Results tab's chart, tiles and table; REQUIREMENTS.md item 39).
 //
 // Storage, on the same five-method store contract as everything else (no queries):
 //   brandCampaigns/{id}             the campaign records (version, created/updated stamps, like other records)
@@ -37,7 +39,10 @@ const { ApiError, bad } = require("./validate");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 
 const TIME_ZONE = "Australia/Sydney";
-const DAYS_KEPT = 14; // a week needs 7; the rest is margin
+// A week needs 7; the Results tab's longest range (28 days) and the previous 28 days to compare it with need 56.
+const DAYS_KEPT = 56;
+const SERIES_MAX_DAYS = DAYS_KEPT / 2;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STACK_MAX = 500; // undoable taps per item, kind and day
 // promoKind (the API's name) → counter key prefix, and back. "own" is history only: read, never written.
 const PREFIX = { brandCampaign: "brand", service: "svc", brand: "pbrand" };
@@ -72,6 +77,20 @@ function sydneyDay(iso) {
 function addDays(day, n) {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+// Whole days from a to b ("YYYY-MM-DD"), b - a.
+function daysBetween(a, b) {
+  const t = (d) => { const [y, m, dd] = d.split("-").map(Number); return Date.UTC(y, m - 1, dd); };
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+
+// A "YYYY-MM-DD" query value, checked (a real calendar day), or the fallback when none was given.
+function dayParam(value, field, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const v = String(value).trim();
+  if (!DAY_RE.test(v) || addDays(v, 0) !== v) throw bad(`${field} must be a day as YYYY-MM-DD`);
+  return v;
 }
 
 // The Monday (Sydney) of the week holding this instant.
@@ -563,7 +582,105 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     return result;
   }
 
-  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals };
+  // Per-day series (the Results tab, REQUIREMENTS.md item 39): for one store or "all" (or none: every store the caller
+  // may see; a store user only their own, and another store's code is refused as in totals), each item's enquiries or
+  // sales (metric) per Sydney day from `from` to `to` (at most SERIES_MAX_DAYS days; default the last 14 days to
+  // today) and per day of the previous range of the same length, aligned day for day. Read from the counter documents'
+  // day maps, so days before keptFrom (older than DAYS_KEPT) read as 0.
+  //   series    every current brand campaign (zeros until tapped), and every removed one, service and brand with an
+  //             enquiry or sale in either range, under its name (and featuredIn) as at its last tap; earlier
+  //             promotion-level taps (history) are left out
+  //   summary   enquiries and sales together for both ranges per promoKind, plus "pharmacy" (services and brands):
+  //             the Results tiles
+  async function series(actor, query = {}) {
+    const at = now();
+    const today = sydneyDay(at);
+    const metric = query.metric === undefined || query.metric === null || query.metric === "" ? "sale" : String(query.metric);
+    if (!TAP_KINDS.includes(metric)) throw bad(`metric must be one of ${TAP_KINDS.join(", ")}`);
+    const to = dayParam(query.to, "to", today);
+    if (to > today) throw bad("to cannot be after today");
+    const from = dayParam(query.from, "from", addDays(to, -13));
+    const span = daysBetween(from, to) + 1;
+    if (span < 1) throw bad("from must not be after to");
+    if (span > SERIES_MAX_DAYS) throw bad(`A range is at most ${SERIES_MAX_DAYS} days`);
+    const days = Array.from({ length: span }, (_, i) => addDays(from, i));
+    const previousDays = days.map((d) => addDays(d, -span));
+
+    const asked = query.storeCode === undefined || query.storeCode === null || query.storeCode === "" || String(query.storeCode).toLowerCase() === "all" ? null : String(query.storeCode).trim().toUpperCase();
+    let docs;
+    if (asked) {
+      if (!STORE_CODE_RE.test(asked)) throw bad("storeCode must be a store code or all");
+      assertStore(actor, asked);
+      const doc = await store.get("promoTapCounts", asked);
+      docs = doc ? [{ id: asked, ...doc }] : [];
+    } else {
+      docs = await store.list("promoTapCounts");
+      if (narrowed(actor)) docs = docs.filter((d) => (actor.stores || []).includes(d.id));
+    }
+    const campaigns = sortCampaigns(await store.list("brandCampaigns"));
+
+    // One day's count for a key, summed across the stores read.
+    const dayCount = (day, key, kind) => docs.reduce((n, d) => n + ((((d.days || {})[day] || {})[key] || {})[kind] || 0), 0);
+    const snapOf = (key) => {
+      let best = null, when = "";
+      for (const d of docs) {
+        const s = (d.names || {})[key];
+        if (s && (!best || String(d.updatedAt || "") > when)) { best = s; when = String(d.updatedAt || ""); }
+      }
+      return best || {};
+    };
+
+    const rows = new Map();
+    for (const c of campaigns) rows.set(keyOf("brandCampaign", c.id), { promoKind: "brandCampaign", itemId: c.id, name: c.brand, detail: c.campaign, removed: false });
+    const inRange = new Set();
+    for (const d of docs) for (const day of [...days, ...previousDays]) for (const key of Object.keys((d.days || {})[day] || {})) inRange.add(key);
+    for (const key of [...inRange].sort()) {
+      if (rows.has(key)) continue;
+      const k = parseKey(key);
+      if (!k || k.promoKind === "legacyPromotion") continue;
+      const snap = snapOf(key);
+      if (k.promoKind === "brandCampaign") rows.set(key, { ...k, name: snap.name || null, detail: snap.detail || null, removed: true });
+      else rows.set(key, { ...k, name: snap.name || null, featuredIn: Array.isArray(snap.featuredIn) ? snap.featuredIn : [], removed: false });
+    }
+
+    const both = () => ({ current: zero(), previous: zero() });
+    const summary = { brandCampaign: both(), service: both(), brand: both(), pharmacy: both() };
+    const out = [];
+    for (const [key, row] of rows) {
+      const current = days.map((d) => dayCount(d, key, metric));
+      const previous = previousDays.map((d) => dayCount(d, key, metric));
+      const sums = both();
+      for (const kind of TAP_KINDS) {
+        sums.current[kind] = days.reduce((n, d) => n + dayCount(d, key, kind), 0);
+        sums.previous[kind] = previousDays.reduce((n, d) => n + dayCount(d, key, kind), 0);
+      }
+      const drop = row.removed || ITEM_KINDS.includes(row.promoKind);
+      if (drop && !(sums.current.enquiry || sums.current.sale || sums.previous.enquiry || sums.previous.sale)) continue;
+      for (const name of [row.promoKind, ITEM_KINDS.includes(row.promoKind) ? "pharmacy" : null]) {
+        const s = name && summary[name];
+        if (s) for (const p of ["current", "previous"]) s[p] = add(s[p], sums[p]);
+      }
+      out.push({ ...row, current, previous, total: sums.current[metric], previousTotal: sums.previous[metric] });
+    }
+    return {
+      storeCode: asked,
+      stores: docs.map((d) => d.id).sort(),
+      timeZone: TIME_ZONE,
+      today,
+      metric,
+      from,
+      to,
+      previousFrom: previousDays[0],
+      previousTo: previousDays[previousDays.length - 1],
+      keptFrom: addDays(today, -(DAYS_KEPT - 1)),
+      days,
+      previousDays,
+      series: out,
+      summary,
+    };
+  }
+
+  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series };
 }
 
-module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, TIME_ZONE, THUMBNAIL };
+module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS };
