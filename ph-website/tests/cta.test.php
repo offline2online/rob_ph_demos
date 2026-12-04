@@ -47,7 +47,7 @@ ok( 'tour' === cta_variant( false, true ), 'tour on a page with a guided tour' )
 ok( 'demo' === cta_variant( false, false ), 'demo everywhere else' );
 $keys = cta_tour_keys();
 sort( $keys );
-ok( array( 'convenience', 'pharmacy', 'retail-media', 'telco' ) === $keys, 'tour pages: the industry tours from TOUR_INDUSTRIES, not the operator page: ' . implode( ',', $keys ) );
+ok( array( 'banking', 'convenience', 'fashion', 'grocery', 'hospitality', 'pharmacy', 'qsr', 'retail-media', 'telco' ) === $keys, 'tour pages (all nine since 4 Dec 2026): the industry tours from TOUR_INDUSTRIES, not the operator page: ' . implode( ',', $keys ) );
 
 $c = cta_config( true, false );
 ok( 'request' === $c['variant'] && 'Register your interest' === $c['label'] && 'scroll' === $c['action'] && '#request-info' === $c['target'], 'request config: label, scroll, #request-info' );
@@ -62,11 +62,11 @@ ok( false === $c['locked'] && false === $c['hidden'], 'defaults are not locked o
 $GLOBALS['opage'] = true;
 ok( 'request' === cta_page_config()['variant'], 'page config: the operator page is request' );
 $GLOBALS['opage'] = false;
-foreach ( array( 'telco', 'pharmacy', 'retail-media', 'convenience' ) as $k ) {
+foreach ( array( 'telco', 'pharmacy', 'retail-media', 'convenience', 'hospitality', 'grocery', 'fashion', 'qsr', 'banking' ) as $k ) { // the last five gained a walkthrough on 4 Dec 2026
 	$GLOBALS['pkey'] = $k;
 	ok( 'tour' === cta_page_config()['variant'], "page config: $k is tour" );
 }
-foreach ( array( '', 'industries', 'grocery', 'hospitality' ) as $k ) {
+foreach ( array( '', 'industries', 'not-an-industry' ) as $k ) {
 	$GLOBALS['pkey'] = $k;
 	ok( 'demo' === cta_page_config()['variant'], "page config: '$k' is demo" );
 }
