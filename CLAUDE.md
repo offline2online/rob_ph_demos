@@ -653,12 +653,7 @@ instant, so there's no excuse for the board drifting from reality.
   `index.html` above those assets (the page that renders them); a change
   with no page above it at all — `scripts/`, `functions/` — gets no test
   link (`guessPreviewUrl` returns null), since a branch link is never safe
-  and there is no single commit to pin a no-page change to. When the changed
-  page is shared (a walkthrough, a review page, a route), the build session
-  hands back `previewPath` with its query (`ph-website/review/index.html?ind=banking`),
-  and a link set by hand or by a build session is never replaced by a guess
-  on a later landing, only re-pinned (`backlog-tracker/REQUIREMENTS.md` →
-  "A card's own test page survives every landing"). Note that a githack preview is a different
+  and there is no single commit to pin a no-page change to. Note that a githack preview is a different
   origin from the deployed app, so for backlog-tracker's own UI, Firebase
   Auth sign-in may be refused there: what renders before the sign-in wall
   is testable, the rest needs the deployed board.
