@@ -318,13 +318,13 @@ where their work stands, so nobody has to open their tickets one by one:
 - **Recent movement (last 7 days)**: the status changes on their tickets, read
   from each ticket's activity log, newest first ("PH-103 Ready for Dev → In
   Progress", with the time in the viewer's own zone); a ticket sent back from
-  testing reads "Needs more work"; completions are included. Five are listed
-  and the rest counted ("+ 3 more").
-- **Stale tickets**: their open tickets (any column, epics left out) with no
-  status change for 14 days or more (`STAFF_STALE_DAYS` in `kanban-core.js`, the
-  one place to change it), oldest first, with key, title, column and days in
-  that column, in the warning colour. A ticket that has never moved is aged from
-  when it was opened.
+  testing reads "Needs more work"; completions are included. **Every** move in
+  the window is listed, none held back behind a count: a long list scrolls
+  inside the card (3 Dec 2026, ViHzTX3AkHfpK2plDBJh; before that five were
+  listed and the rest counted, "+ 3 more").
+The card has no stale-tickets list (removed 3 Dec 2026, ViHzTX3AkHfpK2plDBJh:
+the last 7 days of movement is what the card is for); it is the counts and the
+movement, nothing else.
 Every ticket in the card opens that ticket. Someone with no tickets gets "No
 tickets assigned". The card closes when the pointer leaves the name and the
 card, on Escape, on any press or click elsewhere, and when a scroll takes the
@@ -348,10 +348,11 @@ never opens during a drag. The icon shows on any device with a touch input (or
 once a finger has touched the page); with a mouse alone it never shows, and
 hover and keyboard behave as above.
 No new data: the counts come from the cards the board already holds, and the
-moves and ages from the activity logs (the newest 30 lines of each of that
-person's open tickets and those closed in the last 7 days, read on the first
-hover and kept until that ticket's card changes; a ticket whose log has no move
-also has its ticket read, for when it was opened). Tested by KB-C41 (mouse)
+moves from the activity logs (the newest 30 lines of each of that person's open
+tickets and those closed in the last 7 days, read on the first hover and kept
+until that ticket's card changes; where those 30 lines do not reach back the
+whole 7 days, the rest of that ticket's log is read too, so no move is left
+out). Tested by KB-C41 (mouse)
 and KB-C41-touch (tablets in full, phones in part) in
 `backlog-tracker/test/ui/staff-kanban.test.mjs` and `staffSummary` in
 `backlog-tracker/test/kanban-core.test.mjs`.

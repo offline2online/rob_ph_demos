@@ -2668,7 +2668,7 @@ T("KB-C36", "History: who opened it, every move and hand-off newest first with l
   await p.done();
 });
 
-T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart), moves in the last 7 days, stale tickets; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
+T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart) and every move in the last 7 days, with no stale list; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
   const day = 86400000, now = Date.now();
   const ago = (d) => ({ $ts: now - d * day });
   const NEWBIE = "new.starter@ph.example";
@@ -2679,7 +2679,11 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
       a1: { who: ROB, at: ago(9), text: "Backlog → Ready for Dev" },
       a2: { who: LINH, at: ago(1), text: "Ready for Dev → In Progress" },
     },
-    "kanbanTasks/PH-27/activity": { a1: { who: ROB, at: ago(20), text: "Backlog → Ready for Dev" } },
+    // A busy ticket: 34 moves in the last six days (more than the 30 newest lines the card reads first), and one from 20 days ago.
+    "kanbanTasks/PH-27/activity": Object.fromEntries([
+      ["a0", { who: ROB, at: ago(20), text: "Backlog → Ready for Dev" }],
+      ...Array.from({ length: 34 }, (_, i) => [`b${i}`, { who: ROB, at: ago(2.5 + i * 0.1), text: i % 2 ? "Ready for Dev → In Progress" : "In Progress → Ready for Dev" }]),
+    ]),
     "kanbanTasks/PH-8/activity": { a1: { who: ROB, at: ago(2), text: "Approved for Deployment → Completed" } },
   } });
   // PH-8 was completed two days ago, PH-39 withdrawn yesterday (a withdrawal is not "completed").
@@ -2690,7 +2694,6 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   const away = async () => { await p.mouse.move(5, (await p.evaluate(() => innerHeight)) - 5, { steps: 3 }); await eventually(async () => assert.equal(await shown(p, card), false, "the card closes when the pointer leaves")); };
   const count = (status, col) => p.textContent(`${card} tr[data-status="${status}"] td:nth-of-type(${col})`);
   const moves = () => p.$$eval(`${card} [data-sec="moves"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
-  const stale = () => p.$$eval(`${card} [data-sec="stale"] .kb-staff-ticket`, (e) => e.map((b) => `${b.dataset.key} ${b.querySelector(".kb-staff-ticket-line").textContent}`));
 
   // With a mouse there is no (i) on the names: hover and focus open the card (its touch trigger: KB-C41-touch).
   assert.equal(await shown(p, `${chip(LINH)} .kb-staff-info`), false, "no (i) on a staff chip with a mouse");
@@ -2701,12 +2704,21 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   assert.equal(await p.getAttribute(chip(LINH), "title"), null, "the chip's own tooltip steps aside for the card");
   assert.deepEqual([await count("ready-for-dev", 1), await count("in-progress", 1), await count("backlog", 1), await count("backlog", 2)], ["1", "1", "0", "1"], "tasks per column; the epic counted apart");
   assert.deepEqual([await count("done", 1), await count("done", 2)], ["1", "0"], "completed in the last 7 days; the withdrawn ticket is not counted");
-  // Recent movement: newest first, the 9-day-old move left out, local times.
-  await eventually(async () => assert.deepEqual((await moves()).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed"]));
+  // Recent movement: every move of the last 7 days (36 here, none held back behind a count), newest first,
+  // the 9-day-old and 20-day-old moves left out, local times.
+  await eventually(async () => assert.equal((await moves()).length, 36, "all 36 moves are listed"));
+  assert.deepEqual((await moves()).slice(0, 4).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed", "PH-27 In Progress → Ready for Dev", "PH-27 Ready for Dev → In Progress"]);
+  assert.equal((await moves()).filter((m) => m.startsWith("PH-27 ")).length, 34, "a busy ticket's moves beyond its newest 30 log lines are read too");
+  assert.doesNotMatch(await p.textContent(`${card} [data-sec="moves"]`), /\+ \d+ more/, "no \"+ n more\" line");
   const local = await p.evaluate((ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), now - day);
   assert.ok((await moves())[0].endsWith(local), "the move's time in the viewer's own zone");
-  // 5. Stale: the ticket sitting 20 days in Ready for Dev; the one moved yesterday and the epic are not.
-  assert.deepEqual(await stale(), ["PH-27 Ready for Dev · 20 days in column"]);
+  // 5. No stale list: the card is the counts and the movement, nothing else.
+  assert.equal(await p.$(`${card} [data-sec="stale"]`), null);
+  assert.deepEqual(await p.$$eval(`${card} .kb-staff-sec`, (e) => e.map((x) => x.dataset.sec)), ["moves"]);
+  assert.doesNotMatch(await p.textContent(card), /stale/i);
+  // The long list scrolls inside the card, which stays in the window.
+  const fit = await p.$eval(card, (el) => ({ bottom: el.getBoundingClientRect().bottom, scrolls: el.scrollHeight > el.clientHeight, h: innerHeight }));
+  assert.ok(fit.scrolls && fit.bottom <= fit.h, "the full list scrolls inside the card");
   // 9. Moving away closes it and gives the chip its tooltip back.
   await away();
   assert.equal(await p.getAttribute(chip(LINH), "title"), FULL.linh);
@@ -2756,7 +2768,13 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
 
 // KB-LANE-2 on a touch screen (iPad, StbGVbHCMfr3IpXUb4gS): no hover, so each staff chip and swimlane header carries an (i).
 T("KB-C41-touch", "staff summary card on touch (in full on the tablets): the (i) on a staff chip or swimlane header opens it without filtering or folding, the rest of the chip or header filters or folds as before, a ticket in it opens, a tap outside closes it, it stays on screen when turned, and a drag never opens it", { timeout: 120000, on: (p) => p.touch }, async (prof) => {
-  const p = await open(prof);
+  // Linh's tickets have moved this week: the card's list is its recent movement (there is no stale list to fall back on).
+  const recent = (d) => ({ $ts: Date.now() - d * 86400000 });
+  const seed = kanbanSeed({ extra: {
+    "kanbanTasks/PH-22/activity": { a1: { who: ROB, at: recent(1), text: "Ready for Dev → In Progress" } },
+    "kanbanTasks/PH-27/activity": { a1: { who: ROB, at: recent(3), text: "Backlog → Ready for Dev" } },
+  } });
+  const p = await open(prof, "#staff-kanban", { seed });
   const card = "#kb-staff-card";
   const chip = (id) => `.kb-person-chip[data-person="${id}"]`;
   const info = (sel) => `${sel} .kb-staff-info`;
