@@ -230,6 +230,7 @@ never typed by a person.
 | `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Promo Performance totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
+| `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`), for HQ's Brand Campaigns page |
 
 ## Screen API servers
 

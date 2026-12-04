@@ -10,6 +10,17 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Brand Campaigns, head office's page.** Administrators open **Brand Campaigns** from the editor's toolbar to
+  manage the brand campaigns pharmacies see, exactly as they see them: each card is the store's own Promo
+  Performance card (without the Log buttons) with its Enquiries and Sales beside it; the three dots open its fields
+  (330 × 400 px thumbnail image or text thumbnail, brand, campaign, thumbnail label and headline), the card follows
+  every keystroke and Done saves; **New Brand Campaign** and **Remove from pharmacies** (asks first). A Today / This
+  week / Totals to date switch, four tiles (brand and pharmacy enquiries and sales), a pharmacy drop-down (All
+  pharmacies or one) that filters everything, and a view-only **Pharmacy promotions** table sorted by sales. No
+  status, schedule, screens or enquiry-to-sale rate. Container-query layout for HQ Admin's frame with its sidebar
+  open and on tablets (admin/js/brand-campaigns.js, admin/test/brand-campaigns.e2e.mjs). The config API's
+  `promo-totals` takes `byStore=1` for each store's own rows with activity to date.
+
 - **Promo Performance, the store user's landing page.** A store user opening the editor from Retail Admin (whose
   link is now named **Promo Performance**, formerly Display Promotions: docs/PH-EMBED.md) lands on Promo
   Performance: a Today / This week / Totals to date switch; four tiles (Brand enquiries logged, Brand-driven sales,

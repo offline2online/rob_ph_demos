@@ -4,7 +4,8 @@ For the people who set up pharmacies and their screen content. The editor opens 
 **Pharmacy Promos** in HQ Admin and **Promo Performance** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
-- **HQ Admin users with the `ADMIN` role are administrators**: the full editor, everything in this guide.
+- **HQ Admin users with the `ADMIN` role are administrators**: the full editor, everything in this guide,
+  including [Brand Campaigns](#brand-campaigns).
 - **Retail Admin users are store users** for their own store: they land on [Promo Performance](#promo-performance)
   to log enquiries and sales, and **Manage promotions** opens the [pharmacy view](#pharmacy-view) of that one
   pharmacy. They edit its copy of each promotion, choose which sections it manages itself and can **Restore to
@@ -308,6 +309,33 @@ asked for a product or an amount.
 
 The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
 narrow screen a card's buttons move onto their own line, and on a phone they stack.
+
+## Brand Campaigns
+
+For head office (administrators only): the brand campaigns pharmacies see at the top of their
+[Promo Performance](#promo-performance), and the enquiries and sales they and the pharmacies' own promotions bring in.
+Open it with **Brand Campaigns** in the editor's toolbar, beside Settings; **← Pharmacy Screen Template** goes back.
+Store users never see it.
+
+- **Today / This week / Totals to date** chooses the period every number shows.
+- **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
+  enquiries logged** and **Pharmacy-driven sales** for the pharmacies' own promotions.
+- **The pharmacy drop-down** on the right of **As pharmacies see them**: **All pharmacies** (the sum of every
+  pharmacy) or one pharmacy. The tiles, each brand's numbers and the pharmacy promotions table follow it.
+- **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons), with its
+  **Enquiries** and **Sales** beside it.
+- **New Brand Campaign** adds a card with its fields open. Fill in **Brand** and **Campaign** (both required),
+  **Thumbnail label** and **Thumbnail headline** (the text thumbnail), or upload a **Thumbnail image** of exactly
+  330 × 400 px (PNG, JPEG or WebP). The card changes as you type. **Done** saves it, and pharmacies see it at once.
+- **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
+  thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
+  Performance; its enquiries and sales so far stay in the totals.
+- **Pharmacy promotions** (view only): each pharmacy's own promotions that have had an enquiry or a sale, with the
+  promotion, its type (template), the pharmacy and its enquiries and sales for the period, most sales first. The
+  section's totals are beside its heading.
+
+Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
+are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.
 
 ## Pharmacy view
 

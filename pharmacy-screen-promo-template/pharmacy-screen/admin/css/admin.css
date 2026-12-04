@@ -36,8 +36,8 @@ h1{font-size:20px;font-weight:700;margin:0}
 .toolbar>button{flex:none;white-space:nowrap}
 .toolbar .pick{flex:1 1 220px;min-width:120px}
 /* a narrow editor column shows Reset and Settings as icons (the label stays for screen readers and the tooltip) */
-@container edcol (max-width:700px){.toolbar #resetBtn .tlb,.toolbar #setBtn[aria-pressed=false] .tlb,#pmHtml .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .toolbar #resetBtn,.toolbar #setBtn[aria-pressed=false],#pmHtml{padding:4px 8px}}
+@container edcol (max-width:700px){.toolbar #resetBtn .tlb,.toolbar #setBtn[aria-pressed=false] .tlb,.toolbar #bcBtn .tlb,#pmHtml .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .toolbar #resetBtn,.toolbar #setBtn[aria-pressed=false],.toolbar #bcBtn,#pmHtml{padding:4px 8px}}
 .toolbar.inSettings>:not(#setBtn){display:none!important}
 .toolbar.inSettings #setBtn{order:-1}
 .toolbar.phbar{margin-bottom:0}
@@ -434,3 +434,56 @@ b.bump{animation:pfbump .35s ease-out}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 @container pr (max-width:660px){.pr-acts .pf-log{flex:1 1 0;justify-content:center}}
 @container pr (max-width:330px){.pr-acts .pf-log .ms{display:none}}
+
+/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, opened from the editor's toolbar ----
+   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Each brand
+   campaign is the store's own card (.bc, without the Log buttons) with its Enquiries and Sales beside it; the stats
+   drop below the card only when the row is too narrow for both. */
+.bcv-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
+.bcv-head .count{margin:0}
+.bcv-head #bcNew{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
+.bcv-seeh{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:8px}
+.bcv-seeh h2.sect{margin:0}
+.bcv-store{flex:0 1 280px;min-width:min(200px,100%)}
+.bcv-store select{min-height:40px}
+.bcv-list{display:grid;gap:16px;min-width:0}
+.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,240px);gap:12px 16px;align-items:stretch;min-width:0}
+@container perf (max-width:620px){.bcr{grid-template-columns:minmax(0,1fr)}}
+.bc.bc-hq .bc-in{grid-template-columns:66px minmax(0,1fr) auto;grid-template-areas:"thumb info acts"}
+.bc.bc-hq .bc-acts{display:flex;align-self:start;justify-self:end}
+.bc.bc-hq .pf-dots{min-height:48px;height:48px}
+.bcr-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:center;text-align:center;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:16px;min-width:0}
+.bcr-stats>div{display:grid}
+.bcr-stats b{font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.bcr-stats [data-n=sale]{color:var(--primary)}
+.bcr-stats span{font-size:12px;color:var(--muted)}
+.bce{container:bce/inline-size;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--divider)}
+@container bc (max-width:460px){.bce{grid-template-columns:minmax(0,1fr)}}
+.bce input:not([type=file]){min-height:40px}
+.bce-img{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;border:1px dashed var(--border);border-radius:8px}
+.bce-img>.ms{font-size:24px;color:var(--primary)}
+.bce-img label.f{flex:1 1 220px}
+.bce-img label.f>span{display:flex;align-items:center;gap:4px;position:relative}
+.bce-img .infowrap{position:static}
+.bce-img .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(320px,100%)}
+.bce-img input[type=file]{border:0;padding:0;background:none;min-height:40px}
+.bce-img .bce-clear{min-height:40px}
+.bce-err{grid-column:1/-1}
+.bce-err[hidden]{display:none}
+.bce-f{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bce-f button{min-height:40px}
+.bce button.bce-rm,.bce button.bce-rm:hover{color:var(--err)}
+.bce-done{padding:0 20px;font-weight:500}
+.bcv-sum{font-size:14px;white-space:nowrap}
+.bcv-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
+.bcv-table table{border-collapse:collapse;width:100%;min-width:560px}
+.bcv-table th{text-align:left;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--border);font-size:13px;font-weight:500;white-space:nowrap}
+.bcv-table td{padding:12px;border-bottom:1px solid var(--divider);font-variant-numeric:tabular-nums}
+.bcv-table tr:last-child td{border-bottom:0}
+.bcv-table .n{text-align:right}
+.bcv-table td.b{font-weight:700}
+.bcv-table td.nm{font-weight:500}
+#bcDelDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
+#bcDelDlg::backdrop{background:rgba(0,0,0,.45)}
+button.primary.danger{background:var(--err);border-color:var(--err)}
+button.primary.danger:hover{background:#ff7875;border-color:#ff7875}

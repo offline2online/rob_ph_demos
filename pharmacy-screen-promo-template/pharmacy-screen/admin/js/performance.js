@@ -18,6 +18,33 @@
 
 import { esc } from '../../js/tokens.js';
 
+/** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
+export function brandThumb(c) {
+  const t = c.thumbnail && c.thumbnail.url;
+  if (t) return `<div class="bc-thumb"><img src="${esc(t)}" alt="" width="66" height="80" loading="lazy"></div>`;
+  return `<div class="bc-thumb txt" aria-hidden="true">${c.thumbnailLabel ? `<span class="k">${esc(c.thumbnailLabel)}</span>` : ''}<span class="h">${esc(c.thumbnailHeadline || c.brand)}</span></div>`;
+}
+
+/**
+ * The inside of a brand campaign card, as pharmacies see it: thumbnail, brand, campaign line and "Managed by head
+ * office". Promo Performance adds its counts and Log buttons; HQ's Brand Campaigns page (js/brand-campaigns.js) uses
+ * the same card with only its three-dots button, so a campaign looks the same on both.
+ */
+export function brandCardInner(c, nid, { counts = '', acts = '' } = {}) {
+  return `<div class="bc-in">
+          ${brandThumb(c)}
+          <div class="bc-info">
+            <h3 class="bc-brand" id="${nid}">${esc(c.brand)}</h3>
+            <div class="bc-camp">${esc(c.campaign)}</div>
+            <div class="bc-lock" title="Set up by head office. It can't be changed here."><span class="ms">lock</span>Managed by head office</div>
+          </div>
+          ${counts}
+          <div class="bc-acts">
+            ${acts}
+          </div>
+        </div>`;
+}
+
 const PERIODS = ['today', 'week', 'toDate'];
 const KINDS = ['enquiry', 'sale'];
 const zero = () => ({ enquiry: 0, sale: 0 });
@@ -82,32 +109,18 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
       </div></div>`;
   }
 
-  function thumb(c) {
-    const t = c.thumbnail && c.thumbnail.url;
-    if (t) return `<div class="bc-thumb"><img src="${esc(t)}" alt="" width="66" height="80" loading="lazy"></div>`;
-    return `<div class="bc-thumb txt" aria-hidden="true">${c.thumbnailLabel ? `<span class="k">${esc(c.thumbnailLabel)}</span>` : ''}<span class="h">${esc(c.thumbnailHeadline || c.brand)}</span></div>`;
-  }
-
   function renderBrands() {
     const B = $('pfBrands');
     if (!P.campaigns.length) { B.innerHTML = '<span class="hint pf-empty">No brand campaigns yet.</span>'; return; }
     B.innerHTML = P.campaigns.map((c, i) => {
       const key = keyOf('brand', c.id), nid = `pfb-${i}`;
       return `<article class="bc" data-key="${esc(key)}" data-kind="brand" data-id="${esc(c.id)}" data-name="${esc(c.brand)}" aria-labelledby="${nid}">
-        <div class="bc-in">
-          ${thumb(c)}
-          <div class="bc-info">
-            <h3 class="bc-brand" id="${nid}">${esc(c.brand)}</h3>
-            <div class="bc-camp">${esc(c.campaign)}</div>
-            <div class="bc-lock" title="Set up by head office. It can't be changed here."><span class="ms">lock</span>Managed by head office</div>
-          </div>
-          <div class="bc-counts"><div><b data-n="enquiry">0</b><span>Enquiries</span></div><div><b data-n="sale">0</b><span>Sales</span></div></div>
-          <div class="bc-acts">
-            <button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
+        ${brandCardInner(c, nid, {
+          counts: '<div class="bc-counts"><div><b data-n="enquiry">0</b><span>Enquiries</span></div><div><b data-n="sale">0</b><span>Sales</span></div></div>',
+          acts: `<button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
             <button type="button" class="pf-log primary" data-k="sale" aria-describedby="${nid}"><span class="ms">shopping_bag</span><span class="pf-lbl"><b>Log a sale</b><span>Customer bought it</span></span></button>
-            ${menu(key, c.brand, false)}
-          </div>
-        </div>
+            ${menu(key, c.brand, false)}`,
+        })}
       </article>`;
     }).join('');
   }

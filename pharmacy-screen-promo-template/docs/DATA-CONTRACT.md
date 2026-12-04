@@ -450,6 +450,10 @@ Totals (`GET /api/admin/promo-totals?storeCode=<code>|all`): one row per current
 All stores is the sum of each store's counts, period by period. HQ reads any store or all; a store user reads only
 their own (another store's code: 403).
 
+With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
+(same shape as `rows`), only those with an enquiry or sale to date. HQ's Brand Campaigns page builds its pharmacy
+promotions table from it in one call.
+
 ## 5. PH API token
 
 | | |

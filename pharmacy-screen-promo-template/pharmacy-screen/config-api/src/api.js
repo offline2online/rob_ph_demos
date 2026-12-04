@@ -179,7 +179,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   // Enquiry and sale taps, and their totals: a store user only for their own store (held to it in the service).
   route("POST", "/api/admin/promo-taps", ({ actor, json }) => created(perf.logTap(actor, json())), STORE);
   route("POST", "/api/admin/promo-taps/undo", ({ actor, json }) => perf.undoLast(actor, json()), STORE);
-  route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode }), STORE);
+  route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode, byStore: ["1", "true"].includes(String(query.byStore || "").toLowerCase()) }), STORE);
 
   // Download MP4: admin only (the default), one render at a time (src/video/jobs.js).
   route("POST", "/api/admin/videos", ({ actor, json }) => created(videos.start(actor, json())));

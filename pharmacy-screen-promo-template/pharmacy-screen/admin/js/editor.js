@@ -9,6 +9,7 @@ import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
 import { createPerformance } from './performance.js';
+import { createBrandCampaigns } from './brand-campaigns.js';
 import { rt, pt, bindRichText, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
@@ -1859,6 +1860,39 @@ $('perfBack').onclick = async () => {
   perf.refresh();
 };
 
+// ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
+// js/brand-campaigns.js draws the page; here it is switched with the editor. Only an administrator's editor has the
+// toolbar it opens from (a store user, and an administrator's ?store= link, are locked to one pharmacy without it).
+
+let brands = null, editorTitle = '';
+
+async function openBrandCampaigns() {
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  if (!brands) {
+    brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
+  }
+  editorTitle = $('pageTitle').textContent;
+  $('app').hidden = true;
+  document.title = $('pageTitle').textContent = 'Brand Campaigns';
+  $('bcInfo').hidden = false; $('bcBack').hidden = false;
+  brands.show();
+  scrollTo(0, 0);
+  await brands.refresh();
+}
+
+$('bcBtn').onclick = () => openBrandCampaigns();
+$('bcBack').onclick = async () => {
+  // A card left open is saved first; if it can't be, the page stays with its message.
+  if (brands && brands.editing && !(await brands.done())) return;
+  if (brands) brands.hide();
+  document.title = $('pageTitle').textContent = editorTitle || 'Pharmacy Screen Template';
+  $('bcInfo').hidden = true; $('bcBack').hidden = true;
+  $('app').hidden = false;
+  requestAnimationFrame(() => { fit(); lastKey = ''; });
+  scrollTo(0, 0);
+  $('bcBtn').focus();
+};
+
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
  *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
  *  master template, creating or deleting promotions, every scene timing (hideTimings), the ${Suburb} hint, the
@@ -1878,7 +1912,8 @@ function applyLock() {
 window.pharmacyAdmin = {
   // Ready once the editor has a pharmacy, or (a store user) once Promo Performance has loaded.
   get ready() { return !!S.cur || !!(perf && perf.ready); },
-  get view() { return perf && !$('perfView').hidden ? 'performance' : 'editor'; },
+  get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
+  get brandCampaigns() { return brands ? brands.state : null; },
   get performance() { return perf ? perf.state : null; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };

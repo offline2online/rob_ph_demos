@@ -69,8 +69,14 @@ export function createClient({ apiBase = '', getToken }) {
     // Promo Performance (config-api/src/promo-performance.js): brand campaigns (read-only for a store user), enquiry
     // and sale taps for one store, and their totals
     listBrandCampaigns: () => req('GET', '/api/admin/brand-campaigns'),
+    // ... and head office's side (HQ's Brand Campaigns page, js/brand-campaigns.js)
+    createBrandCampaign: (body) => req('POST', '/api/admin/brand-campaigns', { json: body }),
+    updateBrandCampaign: (id, fields, version) => req('PATCH', `/api/admin/brand-campaigns/${enc(id)}`, { json: fields, version }),
+    deleteBrandCampaign: (id, version) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}`, { version }),
+    setBrandThumbnail: (id, blob) => req('PUT', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`, { body: blob, contentType: blob.type }),
+    removeBrandThumbnail: (id) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`),
     logTap: (body) => req('POST', '/api/admin/promo-taps', { json: body }),
     undoTap: (body) => req('POST', '/api/admin/promo-taps/undo', { json: body }),
-    promoTotals: (storeCode) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}`),
+    promoTotals: (storeCode, { byStore = false } = {}) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}${byStore ? '&byStore=1' : ''}`),
   };
 }

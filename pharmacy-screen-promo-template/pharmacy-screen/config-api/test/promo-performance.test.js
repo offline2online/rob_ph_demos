@@ -7,7 +7,7 @@
 //   2. a store user logs an enquiry and a sale for a brand campaign and an own promotion; totals go up by one
 //   3. undo last sale brings the sale total back down; undo with nothing to undo is a no-op
 //   4. a store user cannot write or read another store's events
-//   5. HQ totals for all pharmacies equal the sum across stores, for each period
+//   5. HQ totals for all pharmacies equal the sum across stores, for each period (and byStore breaks them down)
 // plus the Sydney day and week boundaries.
 
 const test = require("node:test");
@@ -315,6 +315,21 @@ test("HQ totals for all pharmacies equal the sum across stores for each period",
   // No store code means all.
   assert.deepEqual((await call("GET", "/api/admin/promo-totals")).body.rows, all.rows);
   assert.equal((await call("GET", "/api/admin/promo-totals", { query: { storeCode: "not a code" } })).status, 400);
+
+  // byStore: each store's own rows with any activity to date, the same numbers as asking for that store alone.
+  assert.equal(all.byStore, undefined, "no breakdown unless asked");
+  const by = (await call("GET", "/api/admin/promo-totals", { query: { storeCode: "all", byStore: "1" } })).body;
+  assert.deepEqual(by.rows, all.rows);
+  assert.deepEqual(by.byStore.map((s) => s.storeCode), ["VIC-MP-001", "VIC-MP-003"]);
+  for (const s of by.byStore) {
+    const alone = per[s.storeCode === "VIC-MP-001" ? 0 : 1];
+    const active = alone.rows.filter((r) => r.toDate.enquiry > 0 || r.toDate.sale > 0);
+    assert.deepEqual(s.rows, active, s.storeCode);
+  }
+  assert.deepEqual(by.byStore[0].rows.map((r) => `${r.promoKind}:${r.promoId}`).sort(), [`brand:${lamisil.id}`, `own:${morning.id}`].sort());
+  // A store user's breakdown holds only their own store.
+  const mine = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { byStore: "true" } })).body;
+  assert.deepEqual(mine.byStore.map((s) => s.storeCode), ["VIC-MP-003"]);
 });
 
 // ── helpers ─────────────────────────────────────────────────────────────

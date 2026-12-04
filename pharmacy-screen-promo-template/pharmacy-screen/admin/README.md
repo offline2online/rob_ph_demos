@@ -37,6 +37,18 @@ promotion); **← Promo Performance** (`#perfBack`) goes back and refreshes the 
 queries on the page (`perf`), each brand card (`bc`) and each promotion row (`pr`) in `css/admin.css`. An
 administrator's `?store=` link opens the pharmacy view directly.
 
+**Brand Campaigns** (`js/brand-campaigns.js`): head office's page for the brand campaigns pharmacies see, opened
+from the editor toolbar's **Brand Campaigns** button (`#bcBtn`, `openBrandCampaigns` in `editor.js`); a store user and
+an administrator's `?store=` link are locked to one pharmacy without that toolbar, and the config API refuses brand
+campaign writes from anyone but an administrator. Each campaign is drawn with Promo Performance's own card
+(`brandCardInner` in `performance.js`) without the Log buttons, its Enquiries and Sales beside it. The three dots open
+its fields under the card (Thumbnail image 330 × 400 px, Brand, Campaign, Thumbnail label, Thumbnail headline);
+the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / `updateBrandCampaign`, then
+`setBrandThumbnail` or `removeBrandThumbnail`). **Remove from pharmacies** asks first (`#bcDelDlg`). The tiles, each
+brand's numbers and the **Pharmacy promotions** table come from one `api.promoTotals(<All or a store code>,
+{byStore: true})` call, filtered by the pharmacy drop-down. **← Pharmacy Screen Template** (`#bcBack`) goes back.
+Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
+
 **Pharmacy view** (`admin/?store=<store code>` or `?storeCode=`, read by `model.js` `storeFromQuery`): after
 sign-in the editor is locked to that pharmacy (`S.lock` in `editor.js`, `applyLock`): the page is titled
 "Display Promotions" and shows only the promotions. The toolbar (Promo preview and Settings) is hidden, so the
@@ -162,7 +174,8 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `config.js` | Deployment settings: `apiBase`, `screenPage`, `auth` (`mode: 'ph'` with Personalisation Hub's origins in `auth.ph.parentOrigins` on our Firebase environment, the Firebase web config, or OIDC endpoints on AWS). Non-secret. |
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
-| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and the pharmacy's promotions, tap to log an enquiry or a sale, undo, totals per period. |
+| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and the pharmacy's promotions, tap to log an enquiry or a sale, undo, totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
+| `js/brand-campaigns.js` | Brand Campaigns, head office's page: the brand campaign cards as pharmacies see them, inline editing, the 330 × 400 thumbnail, Remove from pharmacies, tiles and per-brand numbers for all pharmacies or one, and the pharmacy promotions table. |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |
 | `js/icon-picker.js` | The searchable Material Symbols picker for a service chip. |
@@ -172,6 +185,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `js/icons.js` | The Material Symbols names for the icon picker. |
 | `tools/dev-server.mjs` | Everything on one local origin, in memory, loaded with the seed (below). For tests it also returns `downHosts` (add a PH base URL's host and the mock Location API refuses it: failover) and `logLines` (every line the config API and the proxy logged). Used by `test/editor.e2e.mjs` and `../test/e2e/full-stack.test.mjs`. |
 | `test/editor.e2e.mjs` | End-to-end tests in Chromium against the dev server. |
+| `test/brand-campaigns.e2e.mjs` | Brand Campaigns end to end as an administrator: new, edit, thumbnail, remove (checked on the store's Promo Performance), the pharmacy drop-down, periods, and the layout at HQ Admin frame widths; a store user can't reach it. |
 | `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, periods, Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
 
 ## Run it locally

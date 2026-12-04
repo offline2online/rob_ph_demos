@@ -426,7 +426,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   }
 
   // Totals per promotion: Today, This week (Monday to today) and To date, Sydney days. storeCode: one store, or
-  // "all" (or none) for every store the caller may see: every store for HQ, their own for a store user.
+  // "all" (or none) for every store the caller may see: every store for HQ, their own for a store user. byStore:
+  // also each of those stores' own rows with any activity to date.
   async function totals(actor, query = {}) {
     const at = now();
     const today = sydneyDay(at);
@@ -468,7 +469,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       if (s) for (const p of ["today", "week", "toDate"]) s[p] = add(s[p], t[p]);
       return { ...row, ...t };
     });
-    return {
+    const result = {
       storeCode: asked,
       stores: docs.map((d) => d.id).sort(),
       timeZone: TIME_ZONE,
@@ -477,6 +478,19 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       rows: out,
       summary,
     };
+    // byStore (opt-in): each store's own rows, only those with an enquiry or sale to date, from the counter
+    // documents already read above (HQ's Brand Campaigns page lists every pharmacy's promotions from it).
+    if (query.byStore) {
+      result.byStore = [...docs]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((d) => ({
+          storeCode: d.id,
+          rows: [...rows.entries()]
+            .map(([key, row]) => ({ ...row, ...countsFor(d, key, today, weekStart) }))
+            .filter((r) => r.toDate.enquiry > 0 || r.toDate.sale > 0),
+        }));
+    }
+    return result;
   }
 
   return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals };
