@@ -1,0 +1,392 @@
+{
+ "about": "Voiceover for the Quick Service Restaurants walkthrough (the three standard demos: Automated campaign creative, Seamless localisation & scheduling, Seamless personalisation), the lunch combo campaign. Since 4 Dec 2026 the third demo follows the order queue: Mia joins it by placing her order at a self-order kiosk, Reason for Visit carries what she ordered, and the Gold offer is a shake upsell on her burger combo; screens are named as a restaurant names them (menu boards, self-order kiosks, drive-thru menu boards, order status screen). Each step has one or more lines, each one or two sentences and under 10 seconds. A line without a cue plays as the step starts (the first line) or straight after the line before it. A line with a cue plays when the on-screen tip with that exact title appears; if the line before is still playing, the screen waits for it, so words and screens stay in step. The industry's own words, as the on-screen narration (VOCAB in tour.html): restaurant, never store. The visitor's own company replaces the demo brand on screen, so no line names the demo brand or any company: lines say 'head office' and 'the restaurant', and name Mia, Leo, Station Square and the campaigns. Prices are written as they are spoken. Build with ../retail-media-tour/build_voiceover.py --script voiceover-script.qsr.json; only changed lines are regenerated. See README.md here.",
+ "industry": "qsr",
+ "voice": "af_heart",
+ "lang": "en-us",
+ "speed": 1.0,
+ "steps": [
+  {
+   "id": "f1-01",
+   "title": "Start a new campaign",
+   "lines": [
+    {
+     "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign."
+    }
+   ]
+  },
+  {
+   "id": "f1-02",
+   "title": "Just talk",
+   "lines": [
+    {
+     "text": "There's no form to fill in. Head office taps the mic and describes the lunch combo campaign out loud."
+    },
+    {
+     "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience."
+    }
+   ]
+  },
+  {
+   "id": "f1-03",
+   "title": "The agent writes the brief",
+   "lines": [
+    {
+     "text": "Add New Campaign hands the conversation to the agent, and it writes the brief."
+    },
+    {
+     "text": "It works from what was said, and from how past campaigns performed.",
+     "cue": "Campaign brief"
+    },
+    {
+     "text": "Menu boards, self-order kiosks, drive-thru boards and order status screens are switched on from the brief, with the website and restaurant sites.",
+     "cue": "Touchpoints"
+    }
+   ]
+  },
+  {
+   "id": "f1-04",
+   "title": "Generate storyboard and copy",
+   "lines": [
+    {
+     "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines."
+    },
+    {
+     "text": "Lunch Combo, a burger, fries and a drink for nine dollars. Every word can be edited before any creative is made.",
+     "cue": "Storyboard and copy"
+    }
+   ]
+  },
+  {
+   "id": "f1-05",
+   "title": "Generate creative preview",
+   "lines": [
+    {
+     "text": "With the copy agreed, the agent generates a preview of the first and last frames."
+    },
+    {
+     "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+     "cue": "Generating the preview"
+    },
+    {
+     "text": "Not quite right? Just ask in plain English, like a brighter background for daytime restaurants.",
+     "cue": "Refine in plain English"
+    },
+    {
+     "text": "And the frame is regenerated with the change.",
+     "cue": "Updated"
+    }
+   ]
+  },
+  {
+   "id": "f1-06",
+   "title": "Generate creative assets",
+   "lines": [
+    {
+     "text": "Generate Creative Assets builds the final scene for every touchpoint."
+    },
+    {
+     "text": "Menu boards, kiosks, drive-thru boards, order status screens, the website and the restaurant sites, all from one brief.",
+     "cue": "Assets for every touchpoint"
+    }
+   ]
+  },
+  {
+   "id": "f1-07",
+   "title": "Activate the campaign",
+   "lines": [
+    {
+     "text": "One switch at the top right, and the lunch combo campaign starts playing in every restaurant."
+    }
+   ]
+  },
+  {
+   "id": "f1-08",
+   "title": "Insights once it's live",
+   "lines": [
+    {
+     "text": "Once the campaign is live, Campaign Insights show its plays and playback time."
+    },
+    {
+     "text": "Computer vision at each screen adds views and view duration."
+    },
+    {
+     "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+     "cue": "Closed-loop optimisation"
+    }
+   ]
+  },
+  {
+   "id": "f2-01",
+   "title": "Bring in your restaurants",
+   "lines": [
+    {
+     "text": "Head office keeps every restaurant in the network in one list, and brings new restaurants in all at once."
+    }
+   ]
+  },
+  {
+   "id": "f2-02",
+   "title": "Import from Google Maps",
+   "lines": [
+    {
+     "text": "Search for the brand, and every matching restaurant appears on the map, with its address, opening hours and rating."
+    },
+    {
+     "text": "Restaurants can also come from head office's own systems, or be added by hand.",
+     "cue": "Not just Google"
+    },
+    {
+     "text": "Select all eighty-four, and add them in one go.",
+     "cue": "Add them all"
+    },
+    {
+     "text": "Every restaurant is imported in seconds, each with its own restaurant code.",
+     "cue": "Your store network"
+    }
+   ]
+  },
+  {
+   "id": "f2-03",
+   "title": "Every restaurant becomes a digital twin",
+   "lines": [
+    {
+     "text": "Each restaurant becomes a digital twin, with its address, phone number, website and opening hours."
+    },
+    {
+     "text": "Targeting rules are checked against every twin, so one campaign plays differently in each restaurant.",
+     "cue": "Every store becomes a digital twin"
+    }
+   ]
+  },
+  {
+   "id": "f2-04",
+   "title": "Create your store segments",
+   "lines": [
+    {
+     "text": "In Company Settings, head office defines restaurant segments once, for the whole company."
+    },
+    {
+     "text": "Variable segments are things the restaurant knows first, like the fries running out.",
+     "cue": "Variable Store Segments"
+    },
+    {
+     "text": "Restaurant staff switch them on and off, or your own internal agents set them automatically."
+    },
+    {
+     "text": "Fixed segments, like Drive-thru, Food court and High street, are set only by head office. Restaurant staff never see them.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "The segments are ready to assign to restaurants, and to use in targeting.",
+     "cue": "Ready to assign"
+    }
+   ]
+  },
+  {
+   "id": "f2-05",
+   "title": "Assign segments to each restaurant",
+   "lines": [
+    {
+     "text": "Next, head office opens Station Square to assign its segments."
+    },
+    {
+     "text": "Station Square is a Food court restaurant, a fixed segment only head office can set.",
+     "cue": "Fixed Store Segments"
+    },
+    {
+     "text": "If the fries run out, restaurant staff switch a variable segment on, or internal agents do it automatically.",
+     "cue": "Store Segments"
+    },
+    {
+     "text": "Each restaurant carries its own segments, so the same campaign plays out differently in every restaurant.",
+     "cue": "Every store, its own segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-06",
+   "title": "Target by store segment",
+   "lines": [
+    {
+     "text": "On the campaign's Targeting tab, a location rule uses the fixed segments as values."
+    },
+    {
+     "text": "Now the campaign plays only in Food court and High street restaurants.",
+     "cue": "Fixed Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-07",
+   "title": "Suppress when stock runs out",
+   "lines": [
+    {
+     "text": "A variable segments rule puts restaurant staff, or your own internal agents, in control."
+    },
+    {
+     "text": "It excludes any restaurant where Fries unavailable or Kitchen at capacity is switched on."
+    },
+    {
+     "text": "When one is switched on, the campaign stops playing in that restaurant until it's switched off.",
+     "cue": "Variable Store Segments"
+    }
+   ]
+  },
+  {
+   "id": "f2-08",
+   "title": "Respond to who's in the restaurant",
+   "lines": [
+    {
+     "text": "A rule on aggregate visitor data describes everyone in the restaurant or queue right now, not one person."
+    },
+    {
+     "text": "In a restaurant, the reason for visit carries what each customer ordered."
+    },
+    {
+     "text": "So the campaign plays when more than thirty percent of orders in the queue right now are burger combos.",
+     "cue": "Reason for Visit (Aggregate)"
+    }
+   ]
+  },
+  {
+   "id": "f2-09",
+   "title": "Schedule it",
+   "lines": [
+    {
+     "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays."
+    },
+    {
+     "text": "It plays only while each restaurant is open, using its own opening hours and local time zone.",
+     "cue": "When Store OPEN"
+    },
+    {
+     "text": "It runs from the first to the thirty-first of December.",
+     "cue": "From and to"
+    },
+    {
+     "text": "With the targeting rules, every restaurant's digital twin decides what plays, and when.",
+     "cue": "Scheduled"
+    }
+   ]
+  },
+  {
+   "id": "f3-01",
+   "title": "Target the reason for visit",
+   "lines": [
+    {
+     "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: a shake for two dollars with their combo."
+    },
+    {
+     "text": "Its first rule targets the reason for visit, which in a restaurant carries what the customer ordered.",
+     "cue": "Target the reason for visit"
+    },
+    {
+     "text": "So it reaches customers who order a burger combo.",
+     "cue": "Linked to the order"
+    }
+   ]
+  },
+  {
+   "id": "f3-02",
+   "title": "Add first-party and loyalty data",
+   "lines": [
+    {
+     "text": "More rules add head office's own data: the Loyalty Gold segment, and a burger combos purchase history."
+    },
+    {
+     "text": "Each rule sets a data source, an attribute, an operator and a value."
+    },
+    {
+     "text": "Every rule is checked the moment a customer orders."
+    },
+    {
+     "text": "Groups are joined with AND, so a customer matches only when all three are true.",
+     "cue": "Visitor-level targeting"
+    },
+    {
+     "text": "Next, follow Mia as she orders."
+    }
+   ]
+  },
+  {
+   "id": "f3-03",
+   "title": "The customer checks in",
+   "lines": [
+    {
+     "text": "Mia scans the QR code on a self-order kiosk, and the restaurant site opens on her phone, connected to that kiosk."
+    },
+    {
+     "text": "The restaurant site shows how many orders are ahead of her, and the wait.",
+     "cue": "Order queue"
+    },
+    {
+     "text": "Mia orders a burger combo. The reason for visit carries her order, the value the campaign targets.",
+     "cue": "Her order"
+    },
+    {
+     "text": "Placing her order puts her in the order queue at Station Square, fourth in line.",
+     "cue": "In the order queue"
+    },
+    {
+     "text": "The moment she orders, the shake upsell is first in her carousel.",
+     "cue": "Her offer, straight away"
+    }
+   ]
+  },
+  {
+   "id": "f3-04",
+   "title": "Her profile meets the rules",
+   "lines": [
+    {
+     "text": "Her order links what she ordered and her device to what the loyalty program already holds."
+    },
+    {
+     "text": "She matches all three rules of the Gold members campaign: burger combo, Loyalty Gold and burger combos.",
+     "cue": "Straight from her order"
+    }
+   ]
+  },
+  {
+   "id": "f3-05",
+   "title": "The targeted promotion appears",
+   "lines": [
+    {
+     "text": "The shake upsell is first in Mia's restaurant site carousel, picked by her order and the visitor rules."
+    },
+    {
+     "text": "The self-order kiosk she ordered on shows the same upsell the moment she orders.",
+     "cue": "Self-order kiosk"
+    },
+    {
+     "text": "While she waits, the order status screen shows her order number with the same offer.",
+     "cue": "Order status screen"
+    }
+   ]
+  },
+  {
+   "id": "f3-06",
+   "title": "Staff pick them up",
+   "lines": [
+    {
+     "text": "When her order is ready, it's called, and Mia's restaurant site shows it's ready to collect."
+    },
+    {
+     "text": "In Retail Admin, Leo sees her order in the reason for visit, so he can check it before it's called.",
+     "cue": "Today's visit"
+    },
+    {
+     "text": "Her insights come from head office's own systems, through the Visitor API.",
+     "cue": "Visitor insights"
+    },
+    {
+     "text": "The shake upsell she was shown is the top recommendation, so Leo can check it's on her order.",
+     "cue": "Her offer, surfaced to staff"
+    },
+    {
+     "text": "One tap puts the same offer on the nearest screen as her order is called. That's personalisation, from order to collection.",
+     "cue": "Play Promo on Video Wall"
+    }
+   ]
+  }
+ ]
+}

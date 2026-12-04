@@ -357,7 +357,7 @@ ok( false !== strpos( operator_llms_filter( "## Pricing and trial\n", operator_i
 ok( is_array( operator_agent_page( operator_is_live() ) ), 'live (default): the agent endpoint lists the page and its twin' );
 ok( false !== strpos( robots_txt_text( $wp_robots0, true, operator_robots_allow( array(), operator_is_live() && operator_page_id() > 0 ) ), 'Allow: /run-your-own-rmn/' ), 'live (default): robots.txt allows /run-your-own-rmn/ for AI agents' );
 $tours = ai_tours();
-ok( isset( $tours['rmn'] ) && 5 === count( $tours ) && false !== strpos( ai_tours_llms_md(), '/run-your-own-rmn/' ) && '' !== ai_tour_section( 'rmn' ), 'live (default): the golf tour joins llms.txt and the twins' );
+ok( isset( $tours['rmn'] ) && 10 === count( $tours ) && false !== strpos( ai_tours_llms_md(), '/run-your-own-rmn/' ) && '' !== ai_tour_section( 'rmn' ), 'live (default): the golf tour joins llms.txt and the twins' );
 ok( 1 === ( new \DOMXPath( ( function () { $x = new \DOMDocument(); @$x->loadHTML( '<?xml encoding="utf-8"?><html><head>' . operator_head_html( array( 'url' => 'https://x.test/i.webp', 'width' => 1200, 'height' => 630, 'alt' => 'x' ), operator_is_live() ) . '</head></html>' ); return $x; } )() ) )->query( '//link[@type="text/markdown"]' )->length, 'live (default): the head links the markdown twin' );
 
 /* Forced hidden through the ph_operator_live filter: everything back to hidden */
@@ -375,7 +375,7 @@ ok( 'Features,Industry,Support,Blog' === $top( operator_menu_objects( $hdr(), op
 ok( "## Pricing and trial\n" === operator_llms_filter( "## Pricing and trial\n", operator_is_live() && operator_page_id() > 0 ), 'forced hidden: llms.txt unchanged' );
 ok( null === operator_agent_page( operator_is_live() ), 'forced hidden: the agent endpoint gets nothing' );
 ok( false === strpos( robots_txt_text( $wp_robots0, true, operator_robots_allow( array(), operator_is_live() && operator_page_id() > 0 ) ), 'run-your-own-rmn' ), 'forced hidden: robots.txt does not name the page' );
-ok( ! isset( ai_tours()['rmn'] ) && 4 === count( ai_tours() ) && false === strpos( ai_tours_llms_md(), 'run-your-own-rmn' ) && '' === ai_tour_section( 'rmn' ), 'forced hidden: the golf tour is out of llms.txt and the twins' );
+ok( ! isset( ai_tours()['rmn'] ) && 9 === count( ai_tours() ) && false === strpos( ai_tours_llms_md(), 'run-your-own-rmn' ) && '' === ai_tour_section( 'rmn' ), 'forced hidden: the golf tour is out of llms.txt and the twins' );
 ok( 0 === ( new \DOMXPath( ( function () { $x = new \DOMDocument(); @$x->loadHTML( '<?xml encoding="utf-8"?><html><head>' . operator_head_html( array( 'url' => 'https://x.test/i.webp', 'width' => 1200, 'height' => 630, 'alt' => 'x' ), operator_is_live() ) . '</head></html>' ); return $x; } )() ) )->query( '//link[@type="text/markdown"]' )->length, 'forced hidden: no twin link in the head' );
 $GLOBALS['filters']['ph_operator_live'] = true;
 operator_sync_state();
@@ -648,7 +648,7 @@ foreach ( array( 'cards' => $cardsText, 'FAQ' => implode( ' ', array_merge( ...o
 }
 ok( 2 === substr_count( implode( ' ', array_merge( ...operator_faq() ) ) . ' ' . $cardsText, 'Amazon Signage' ) && 1 === substr_count( operator_faq()[5][1], 'Amazon Signage' ) && 1 === substr_count( $cardsText, 'Amazon Signage' ), 'Amazon Signage only in Q6 and the "Seamless integrations" card' );
 ok( 2 === substr_count( $tw, 'Amazon Signage' ) && 1 === substr_count( $ldText, 'Amazon Signage' ), 'twin: Amazon Signage twice (Q6 and the card); FAQ JSON-LD: once (Q6)' );
-ok( 1 === preg_match( "/const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1\.9\.30';/", (string) file_get_contents( $dir . '/main.php' ) ), 'main.php: assets version 1.9.30, so returning browsers fetch the new operator.js and operator.css' );
+ok( 1 === preg_match( "/const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '(\d+\.\d+\.\d+)';/", (string) file_get_contents( $dir . '/main.php' ), $avm ) && version_compare( $avm[1], '1.9.30', '>=' ), 'main.php: assets version at least 1.9.30, so returning browsers fetch the new operator.js and operator.css' );
 $src = (string) file_get_contents( $dir . '/operator.php' );
 ok( false !== strpos( $src, "add_filter( 'ph_llms_txt'" ) && false !== strpos( $src, "add_filter( 'ph_agent_extra_pages'" ) && false !== strpos( $src, "add_filter( 'ph_ai_robots_allow'" ) && false !== strpos( $src, "|| ! operator_is_page() || ! operator_is_live() ) {" ), 'hooks: llms.txt, agent endpoint, robots.txt, and the twin served only on the page when live' );
 

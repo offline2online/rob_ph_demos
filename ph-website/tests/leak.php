@@ -11,7 +11,8 @@
  *
  * Endpoints: llms.txt (ph_llms_txt filter), markdown twins, JSON-LD (wp_head), the
  * ph-agent/v1 tools list and every tool call, the WebMCP loader, and the Support
- * Centre's public routes (ph-help/v1/index and /published). Every one is also checked for the
+ * Centre's public routes (ph-help/v1/index and /published), and the walkthrough's visitor logo (ph-site/v1/tour-brand and its
+ * /industries/tour/brand/ route, 4 Dec 2026: no company name, source host or token, no listing, no guessed id). Every one is also checked for the
  * console's host (backlog-tracker, *.web.app, firebaseapp.com, cloudfunctions.net). The remote MCP
  * server and /help-api/* behind the personalisationhub.com proxy are covered by
  * backlog-tracker/test/help-leak.test.js; the proxy itself by tests/help-proxy.test.php.
@@ -216,6 +217,42 @@ foreach ( array( 'store-sites', 'personalisation' ) as $s ) {
 	$ok = $call( new LReq( array( 'name' => 'get_feature', 'args' => json_encode( array( 'slug' => $s ) ) ) ) );
 	leak_ok( ! empty( $ok->d['isError'] ), "get_feature $s (draft or password-protected) is an error" );
 }
+
+/* ---- Visitor logo (4 Dec 2026): POST ph-site/v1/tour-brand and GET /industries/tour/brand/<id>/<slot>.<ext> (snippet 10063 tour.php) ----
+ * Run in a child process (tests/tour-brand-serve.php: the route exits, and tour.php has its own namespace and stubs). A logo address must not
+ * reveal the company, its email domain, the source host or its storage token; the route must not list what it holds or answer a guessed id. */
+$brand_child = function ( $env, $uri = 'x', $method = 'GET' ) {
+	$e = '';
+	foreach ( $env as $k => $v ) { $e .= $k . '=' . escapeshellarg( $v ) . ' '; }
+	return json_decode( (string) shell_exec( $e . 'php ' . escapeshellarg( __DIR__ . '/tour-brand-serve.php' ) . ' ' . escapeshellarg( $uri ) . ' ' . $method . ' 2>/dev/null' ), true ) ?: array();
+};
+$leak_logos = json_encode( array( 'found' => true, 'name' => 'Leakmarker Holdings', 'logos' => array(
+	'light' => 'https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fleakmarker-holdings%2Flight.svg?alt=media&token=LEAKTOKEN',
+	'dark'  => 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Leakmarker_Holdings_white.png',
+	'icon'  => 'https://leakmarker.example/favicon.png',
+), 'darkFromLight' => false ) );
+$ans = $brand_child( array( 'BRAND_MODE' => 'answer', 'BRAND_COMPANY' => 'Leakmarker Holdings', 'BRAND_EMAIL' => 'sam@leakmarker.example', 'BRAND_CONSOLE' => $leak_logos ) );
+leak_ok( true === ( $ans['answer']['found'] ?? null ), 'tour-brand answers found for a granted lead (the seed is not just hiding everything)' );
+$ans_txt = json_encode( $ans['answer'] ?? null );
+clean( 'ph-site/v1/tour-brand', $ans['answer'] ?? null );
+leak_ok( ! preg_match( '#leakmarker|holdings|LEAKTOKEN|token|firebasestorage|googleapis|wikimedia|https?:|sam@#i', $ans_txt ), "ph-site/v1/tour-brand exposes the company, its domain, a source host or a token: $ans_txt" );
+foreach ( (array) ( $ans['answer']['logos'] ?? array() ) as $slot => $u ) {
+	leak_ok( '' === $u || 1 === preg_match( '#^/industries/tour/brand/[0-9a-f]{32}/(light|dark|icon)\.(svg|png|webp|img)$#', $u ), "tour-brand $slot address is not an opaque same-origin logo address: $u" );
+}
+$brand_url = (string) ( $ans['answer']['logos']['light'] ?? '' );
+$probes_b  = array( '/industries/tour/brand/', '/industries/tour/brand/index.json', '/industries/tour/brand/?list=1', '/industries/tour/brand/' . str_repeat( 'f', 32 ) . '/light.svg', '/industries/tour/brand/leakmarker-holdings/light.svg', '/industries/tour/brand/{id}/', '/industries/tour/brand/../../wp-config.php' );
+foreach ( $probes_b as $u ) {
+	$res = $brand_child( array( 'BRAND_MODE' => 'svg' ), $u );
+	leak_ok( 404 === ( $res['status'] ?? 0 ) && array() === ( $res['http'] ?? array( 1 ) ), "GET $u is not a 404 with no fetch (the route lists or guesses)" );
+	leak_ok( 'Not found' === base64_decode( (string) ( $res['body'] ?? '' ) ), "GET $u answers more than 'Not found'" );
+	clean( "GET $u", base64_decode( (string) ( $res['body'] ?? '' ) ) . implode( "\n", (array) ( $res['hdr'] ?? array() ) ) );
+}
+$res = $brand_child( array( 'BRAND_MODE' => 'unknown' ), '/industries/tour/brand/{id}/light.svg' );
+leak_ok( 404 === ( $res['status'] ?? 0 ) && array() === ( $res['http'] ?? array( 1 ) ), 'an id this site never issued answers 404 and fetches nothing' );
+$res = $brand_child( array( 'BRAND_MODE' => '404' ), '/industries/tour/brand/{id}/light.svg' );
+leak_ok( 404 === ( $res['status'] ?? 0 ) && 'Not found' === base64_decode( (string) ( $res['body'] ?? '' ) ) && ! preg_match( '#firebasestorage|token|https?:#i', implode( "\n", (array) ( $res['hdr'] ?? array() ) ) . implode( "\n", (array) ( $res['logs'] ?? array() ) ) ), 'a failed logo fetch answers 404 with no detail and logs no source address' );
+$res = $brand_child( array( 'BRAND_MODE' => 'svg' ), '/industries/tour/brand/{id}/light.svg' );
+leak_ok( 200 === ( $res['status'] ?? 0 ) && ! preg_match( '#leakmarker|firebasestorage|token#i', implode( "\n", (array) ( $res['hdr'] ?? array() ) ) ), 'a served logo carries no source address in its headers' );
 
 fwrite( STDOUT, $fails ? "ph-website leak: $fails of $n checks FAILED\n" : "ph-website leak: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

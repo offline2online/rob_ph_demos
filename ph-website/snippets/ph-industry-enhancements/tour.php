@@ -10,10 +10,14 @@
  * - GET /run-your-own-rmn/tour/ and /run-your-own-rmn/tour/assets/v4/{img|vo}/<file> (v4, 15 Nov 2026: clubs with 2 to 16 screens, each with its own mix of types; v1 to v3 still served): the Run Your Own RMN walkthrough
  *   (an operator, the Fairlinks Golf Network, sells the screens of its 100 golf clubs to a golf manufacturer, Corvane Golf; flow 3 is one club, Fernhollow Golf Club). Same page and route; its assets live in the repo as base64 text (tour-assets/rmn-golf/<dir>/<file>.b64),
  *   are fetched once, decoded and checked against TOUR_ASSETS_RMN_V4 (from tour-assets/rmn-golf/v4/SHA256SUMS, the decoded files) before they are cached in uploads.
+ * - GET /industries/<industry>/tour/assets/<v>/vo/<file> (2 Dec 2026, telco first): the standard walkthroughs' voiceover, same scheme as the golf assets: base64 text in
+ *   the repo (tour-assets/std-tour/<industry>/<v>/vo/<file>.b64), allow-list TOUR_ASSETS_STD (from each industry's SHA256SUMS, tools/std-tour-voiceover/allowlist.py).
  *   While the Run Your Own RMN page is hidden (OPERATOR_LIVE false) its tour is noindex like every tour and is left out of llms.txt and the twins (ai_tours()).
  * - POST ph-site/v1/tour-lead: the tour's gate form. Shaped like telco-model: honeypot, throttle, private ph_lead post, `ph_lead_captured`.
  *   No nonce: the page is edge-cached, so a stale wp_rest nonce would 403 anonymous callers (PH_TOUR.nonce is "").
  * - POST ph-site/v1/tour-brand: the visitor's company logos for the walkthrough, from the console (key stays on the server), see tour_brand_handle().
+ * - GET /industries/tour/brand/<id>/<light|dark|icon>.<ext> (4 Dec 2026): those logos served from this site (opaque HMAC id issued by tour-brand,
+ *   fetched once from an allow-listed source, cached in uploads/ph-tour/brand/, 30-day expiry by a daily WP-Cron event), see tour_brand_serve().
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -39,9 +43,6 @@ const TOUR_DEMOS_RMN = array(
 	array( 'Advertiser creates by talking', 'A whole campaign from a spoken brief, run across the network.' ),
 	array( 'Member journey & outcome', 'One member at one club on the network, then the network\'s results.' ),
 );
-if ( file_exists( __DIR__ . '/releases.php' ) ) { // the per-industry release switch; without it nothing is held back.
-	require_once __DIR__ . '/releases.php';
-}
 
 /** Industries the tour serves: key = the `industry` the tour sends; path = where the page is served; page = the industry page the lead came from; demos = the three demos. */
 const TOUR_INDUSTRIES = array(
@@ -49,7 +50,7 @@ const TOUR_INDUSTRIES = array(
 	'pharmacy' => array( 'name' => 'Pharmacy', 'path' => '/industries/pharmacy/tour', 'page' => '/industries/pharmacy/', 'label' => 'Interactive product tour – Pharmacy', 'demos' => TOUR_DEMOS_STD ),
 	'retail-media' => array( 'name' => 'Retail Media', 'path' => '/industries/retail-media/tour', 'page' => '/industries/retail-media/', 'label' => 'Interactive product tour – Retail Media', 'demos' => TOUR_DEMOS_RM ),
 	'convenience' => array( 'name' => 'Fuel & Convenience', 'path' => '/industries/convenience/tour', 'page' => '/industries/convenience/', 'label' => 'Interactive product tour – Fuel & Convenience', 'demos' => TOUR_DEMOS_STD ),
-	/* Dec 2026: the same three demos for five more industries. Each is hidden on its page, and left out of the agent surfaces and the floating CTA, until the industry is published (releases.php, release_live()). */
+	/* Dec 2026: the same three demos for five more industries, all public since 4 Dec 2026 (the per-industry release switch was removed). */
 	'hospitality' => array( 'name' => 'Pubs & Hospitality', 'path' => '/industries/hospitality/tour', 'page' => '/industries/hospitality/', 'label' => 'Interactive product tour – Pubs & Hospitality', 'demos' => TOUR_DEMOS_STD ),
 	'grocery' => array( 'name' => 'Grocery & Supermarkets', 'path' => '/industries/grocery/tour', 'page' => '/industries/grocery/', 'label' => 'Interactive product tour – Grocery & Supermarkets', 'demos' => TOUR_DEMOS_STD ),
 	'fashion' => array( 'name' => 'Fashion & Department Stores', 'path' => '/industries/fashion/tour', 'page' => '/industries/fashion/', 'label' => 'Interactive product tour – Fashion & Department Stores', 'demos' => TOUR_DEMOS_STD ),
@@ -67,8 +68,11 @@ const TOUR_INDUSTRIES = array(
  */
 const TOUR_PAGE_OPTION  = 'ph_tour_page_html';
 const TOUR_PAGE_BACKOFF = 'ph_tour_page_backoff';
-const TOUR_PAGE_SHA256  = 'd6fb48621d0a4de3dddeb7d23b9283b971482203183b62afce33f0e50b9858b1';
-const TOUR_PAGE_URL     = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
+const TOUR_PAGE_SHA256  = '8b9989849918a37cd0ae682d7bb5636067d6b25d6e64f2e7b59116aef431d282';
+/** The tour page's policy (4 Dec 2026): framed only by this site; images only from this site, data: and blob: (the golf and voiceover loader), plus the
+ *  two hosts a preview path still loads screenshots from (the retail media tag on raw.githubusercontent.com, a githack preview). No third-party logo can load. */
+const TOUR_PAGE_CSP     = "frame-ancestors 'self'; img-src 'self' data: blob: https://raw.githubusercontent.com https://rawcdn.githack.com";
+const TOUR_PAGE_URL     ='https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
 
 /**
  * The tour page HTML. Returns array( html|null, reason ). Order: tour-page.php next to this file; the cached option when its sha
@@ -771,6 +775,605 @@ const TOUR_ASSETS_RMN_V4 = array(
 	'vo/f3-05-2-35ad457186.mp3' => array( 'a0035a4312b5078f8223f60d786aea80604f74ca74fe32cf046681ec54195019', 26301 ),
 );
 // rmn-golf v4 allow-list: end
+/**
+ * Standard walkthrough voiceover (2 Dec 2026): the clips of the standard walkthroughs (telco first), keyed by industry. Each industry's clips live in the repo
+ * as base64 text, tour-assets/std-tour/<industry>/<v>/vo/<file>.b64, with SHA256SUMS of the decoded files; served at /industries/<industry>/tour/assets/<v>/vo/<file>,
+ * fetched once from main (then the jsDelivr mirror of main), decoded, checked against this list and cached in uploads/ph-tour/std-tour/<industry>/<v>/,
+ * exactly like the Run Your Own RMN sets (same headers, ranges, cache and back-off; see tour_asset_sets()). A changed clip needs a new version folder.
+ */
+const TOUR_ASSET_REPO_URL_STD   = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/tour-assets/std-tour/';
+const TOUR_ASSET_MIRROR_URL_STD = 'https://cdn.jsdelivr.net/gh/offline2online/rob_ph_demos@main/ph-website/tour-assets/std-tour/';
+// std-tour allow-list: start (generated by tools/std-tour-voiceover/allowlist.py)
+const TOUR_ASSETS_STD = array(
+	'banking' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '2f4e8ed819b26ce64d29e13b0b84d5588b632fa923c01454a08fe97fbecebd26', 41709 ),
+			'vo/f1-02-1-2fe92bc169.mp3' => array( '0484debe2c4745d66cdfe1510c140cdece4ee68e4dcc49e87467f1703bfb424f', 39837 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( '56f43cf55513537ffa0ab12f5265a6ac1912e8eab34a1831889d41716dae3659', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '82131ee3d2cca306f517000f9d698d98f70e007395ba7c21afacf33360fc4e30', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '255d825572f6b280fe382a20eb8e539993e5eb44916a26107e9a689c85277977', 21549 ),
+			'vo/f1-03-3-6f97b9750b.mp3' => array( 'd2a808f36ae1713bdbfa420d917a27727f6732e358c12b1ecd98475ad48c0ff9', 25869 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '80c0b5cb7ad4e33245a7ea783f1ece63f23fa90ae54819b5ff31e10b8b28ce70', 34941 ),
+			'vo/f1-04-2-482efe6097.mp3' => array( '3d38bbb9d3e37fe47eb7f55fef109bf703decb7e6a3dca961948881e39837d11', 37965 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '9f66e8df8df9f607dd906a522c369ae8046573cef85abae27287459ec36cb5d7', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '3109edd7da2eb49db1c7fc0fa9e006b08f09f224297d10454c47da0161376c3f', 29181 ),
+			'vo/f1-05-3-bb59b57af3.mp3' => array( 'd50c1f424f3d6d39a547fb90333334356e5af64adc952a3594de48c4641784a5', 33501 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( 'f5cc1ae9ac92f5cfa4a7a698f250094ae5681ccbf7c1257de41e700e4318fd34', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( 'f62419249f44f37b7cb8a04f1beb7b04e02ac21568d30895c32a356992332470', 26013 ),
+			'vo/f1-06-2-604cbc0334.mp3' => array( 'e0d0e7c6ae03ce81c79fd0d77ae3da06e58f74d22494093d5a5b1b9cf9bf89b1', 29469 ),
+			'vo/f1-07-1-cddfdecea0.mp3' => array( '08c77b7ddf05c301e0c6cf5c8cce86c19a1a9c2fa1508206ee1a00334e7358c4', 32349 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( 'e59fb551c019f3494a85ae3e2b7906d45e54f6d0b471de5bdb4cc599e094e075', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '7e6afa18bc6d231e856b0e0d3513a4c569d3957bb4cb93c2c26b5218e0fc6178', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'b7b5cd5c335602af0ce7b26aa657147c144ba8454c650123872aed9c95827fab', 27453 ),
+			'vo/f2-01-1-11ef36ac5e.mp3' => array( '5d8ff7191a3222183a7e3a0930e4fbf49f46d185fccdb7f560b1b7e219d61e40', 32493 ),
+			'vo/f2-02-1-199d209df7.mp3' => array( 'dcebc6173c514dd05e5513b191e4f3140edd4997a20122af2fb82a876616805e', 34941 ),
+			'vo/f2-02-2-667cb651d8.mp3' => array( 'ee46c2c04ac524ce07ee32274c4052eadd9e96c11cef32cf396086b86710a7d3', 28461 ),
+			'vo/f2-02-3-c547e89402.mp3' => array( '4556413c99e3fe288d74cd9d8cce1bcb9f1fe0d7bd3ffe3587b33cfc70cb2585', 18093 ),
+			'vo/f2-02-4-0d7a0bc79b.mp3' => array( '00573f7817f7b2aec9acdf1faedaa5929d406c57c31bee4ff5c1e1504dc88b4a', 23277 ),
+			'vo/f2-03-1-f131406893.mp3' => array( '253f63899580c3a4160dca56b778124d4e8c8c87e552678d8fbc88e68ffbb9d5', 33645 ),
+			'vo/f2-03-2-3574df76a4.mp3' => array( '0ca83672bbe5b9aee0d4225623da063705413d28b0f14c030523fa697008fb9e', 33501 ),
+			'vo/f2-04-1-68d0f76b48.mp3' => array( 'f6d69f991edcb7b80606e28bc4b2076275d8ee416dfe8422c3846c900c5b98f8', 28893 ),
+			'vo/f2-04-2-dcab97f6d7.mp3' => array( '0c44cdccb63c184fe853c8943f596893373f65cb65c8c852d2415ac2c13189fb', 31197 ),
+			'vo/f2-04-3-fdc451ee90.mp3' => array( '717a63aed99a3c45891e77537bf3a757cbbaef5e6d40ad8504d1660a424cf1dd', 31341 ),
+			'vo/f2-04-4-84d8a04464.mp3' => array( 'ff3e3efa7b11d94f022d595672fa98a276cc3e58d8c8d257bc26e81e1e2f6b1b', 41997 ),
+			'vo/f2-04-5-965c6e97da.mp3' => array( '95523f474cf5cff4287463d3f94df690627d0b0001ee86205c73041ae06fa2a1', 23853 ),
+			'vo/f2-05-1-85a81b1a23.mp3' => array( '4a5dc91ca1378fbe84bc198b3cc618799bcbe783b2b9fea7ecf891caf4165593', 22269 ),
+			'vo/f2-05-2-6613645ad2.mp3' => array( '1e8a0ae942cf772953e6857e33f2b395455511f66243f20df3907aed33bff780', 28173 ),
+			'vo/f2-05-3-1883ab1595.mp3' => array( '5d6e8de549adbbf6763004c5ff8068106e4f934d61a2c5b38420a8df4b246f6f', 44877 ),
+			'vo/f2-05-4-78609ef2d0.mp3' => array( 'b782f4cb3334e0164cf25623138f9c6ca2ab6aadfb144234113448e7e310fe23', 32637 ),
+			'vo/f2-06-1-4f5c14650a.mp3' => array( 'ee2269af0b2f84d66377219bc98ae7d9b5c54b5f63d2ec5b21a480f590a27136', 31629 ),
+			'vo/f2-06-2-cedc9e75d5.mp3' => array( 'dfdeb2fa0b07708c920bae9bce8651567805fada85f816035310f31f9e70c755', 22125 ),
+			'vo/f2-07-1-6b445df7ff.mp3' => array( '9767e833eb06c748f5887d01be791873779d89d3417aaa07002a3ddf891acb64', 31917 ),
+			'vo/f2-07-2-d6dd140af2.mp3' => array( '16f53c665238f1c5a9e826bb6f75626cd044f9532414b56594f8b554b42555e4', 32637 ),
+			'vo/f2-07-3-0ab26bc22b.mp3' => array( '24267658e10d168d37d068749a37c5695613118d585675fdab610780a9c2ce9e', 27453 ),
+			'vo/f2-08-1-13b8cab00b.mp3' => array( '379cc86c3005996243260d7a55740ae300c62e476ea65f529b92725e5fcd2999', 39549 ),
+			'vo/f2-08-2-a805bdcbdb.mp3' => array( 'aad28ca174e058969843caf308bc96a15b4f7e1684cd2a92466454b1f3f6a87e', 36669 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '6b0001169af1d76d43f668e678f9c5e157a06819accc7cd3868380f9280f3305', 37389 ),
+			'vo/f2-09-2-146ae41fef.mp3' => array( 'bd4524b5146da0738285745c48d7b6c12f01438c2543cfacdacf9ea4cbe5b1ab', 34077 ),
+			'vo/f2-09-3-b50c64fb65.mp3' => array( 'd916cf8b76017303c6a330b1229113e1b92d6055f7e4383c2552ed61effec982', 18093 ),
+			'vo/f2-09-4-094e543e34.mp3' => array( '7167cbd8e4b68aebc47f8362c6d9b2c1dbacd0389daf5b318a73932ab19be6ec', 30477 ),
+			'vo/f3-01-1-f0985940f3.mp3' => array( 'df77d176769ff3e6d5976fc69d98af3d39c9e20e6991621da194dd3205a7c166', 41853 ),
+			'vo/f3-01-2-7ef0d70d88.mp3' => array( '0e5f6152e9609b1a14fe4daab02a4884a334ccb6c70604cdeda22ba8c53cb50a', 36237 ),
+			'vo/f3-01-3-25edec124a.mp3' => array( 'c1cfe5903154288a4366e7071a2894a03fa28b4482012cf2c834143fa4ecf72d', 20541 ),
+			'vo/f3-02-1-1d39fb9203.mp3' => array( '336660c88cf338f7cb0791cd428bbb6117bd429f8ca18d2852b1dc768e08e836', 36093 ),
+			'vo/f3-02-2-8687682239.mp3' => array( 'c3d1c61092d626e3696f0ee3b03477e1c67551389597d4d1c9765783dc110ea4', 25581 ),
+			'vo/f3-02-3-d264ba8687.mp3' => array( '0d860312423c88d0da4551fafc12b8090d2e626dc2b92ad1db2bda9784076d18', 17085 ),
+			'vo/f3-02-4-3c4d2fe3ff.mp3' => array( 'fd725baccdd8e7441dabdc77a534017c159439c838165c77b75d33061a516e65', 28461 ),
+			'vo/f3-02-5-fe1ce86c41.mp3' => array( 'd84e5c680f4440f5a8c67b9c7086011b64c4f6a54284ba6321af1cf3c99456b5', 14205 ),
+			'vo/f3-03-1-195c3cf0c2.mp3' => array( '722b49e74665d2eb0b15588134ca2e871f933c43a3eabdc73650bdfafc146346', 38541 ),
+			'vo/f3-03-2-aa64d433a0.mp3' => array( '54e86282f449a021947e761d96e156fda135083476369b7632be310ea1f4f824', 21549 ),
+			'vo/f3-03-3-035190dbb6.mp3' => array( 'bc1ebfd587f1592322917c0a0fe28591c465f22565b611c83e77710f53fd3979', 23421 ),
+			'vo/f3-03-4-f104defebc.mp3' => array( '5af96f8ddf3dd99bd2689ab0bf6442e96d71d032ec3ad2bc0065e0b90cd0f98c', 22989 ),
+			'vo/f3-03-5-6e811f26d2.mp3' => array( 'd1531cc79b97b4c950423d868b563a68f9b12f71c1f3b981d7ed37d725036aa2', 16797 ),
+			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '9db4fcc058d6eecde704b7ece559b1e6ce771a5aceca77bb17bada424970712c', 24429 ),
+			'vo/f3-04-1-c95c15b981.mp3' => array( '7e853fa3fcc197ea5b896a2d9842f2f0f665234e33af650e0f13318c30e3ebd8', 31629 ),
+			'vo/f3-04-2-00fceecf85.mp3' => array( '8f1a1a30edbbef838f32488dc7d1bd048d486a62532629603f0afaf064fff403', 43005 ),
+			'vo/f3-05-1-c4609f05ff.mp3' => array( '17a930ac405165b736538b11f2cca07b9ab831439384f88b01e1f45937a5097a', 36237 ),
+			'vo/f3-05-2-64439c3590.mp3' => array( '41bf99523890d10011c5860e92afe43c966a166f74d0bef1c4a48d489cfbc5fe', 28461 ),
+			'vo/f3-06-1-987eb1f326.mp3' => array( 'd9da5a8402ff5ffaecc38c375b26b68200689897095bb11ba49f7527709601e5', 22557 ),
+			'vo/f3-06-2-363bf56f66.mp3' => array( 'ecba60c29780ba68a1f74371fe5b4ce14e10cef426e8fbc0ca9dae125325dda8', 37965 ),
+			'vo/f3-06-3-130dd34ba0.mp3' => array( 'bc7811029219a53e367155f08c0bb6608b718eb6a40048206b41717b6a59d0fe', 27021 ),
+			'vo/f3-06-4-8b55a449e8.mp3' => array( '3833ce601b0c6dc98590cd3ed6a0080873d1844a5aabe8035dddd896237727c8', 26733 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '95f4b04332afe2b6e8e85f15304dba6749080ad6aeb76376894c67897e1c5381', 34653 ),
+		),
+	),
+	'convenience' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
+			'vo/f1-02-1-c1efdec009.mp3' => array( '6ba8e9ac5dbca06a907a47ff6e0751dc4fe617cffdc7c287c1433b34178ae5b6', 33069 ),
+			'vo/f1-02-2-a413d6dd03.mp3' => array( '28e429da65da489a249c8beca8528f43b761f9455d43d18cd007afa8c7e7d5b6', 28317 ),
+			'vo/f1-02-3-b785e4fb1a.mp3' => array( 'bce70b978d2895bd04de042107b6126fcc40fdada6f27d4b05a1194165b90e9c', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '9b3ea460eb6a86cc1f5bab472b65c4cafb66227df469bc676fc103660dd9fd53', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '6223f1f303cd7e02c2fbd521ad8b256ad6ee56e7cbbf1d9b6f1e2bb47b3b0b04', 21549 ),
+			'vo/f1-03-3-7cc7c24ecc.mp3' => array( '44a375299b9c7e7d8e3965978fa392c42d2ecda2e2093529b41909897306ce92', 30477 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '100c039de9378ce71c9c961c06c650e5700178c0e380924963b5a8dca8c4c97b', 34941 ),
+			'vo/f1-04-2-67ab4ee24b.mp3' => array( '4eb3d3c24427df90004895bbcdf5fd6c48c4ab49598c693312cfc683fa438727', 18669 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '7c355cd834c51b2de39c3e4b391eb1cd16da7270ef45191ed7f11adccd3c53e8', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '7a89c517be629bcc5f9ecf21abd93735aec01a6776b60e6d1b6909b1ebce6cc3', 29181 ),
+			'vo/f1-05-3-8ed7db2f06.mp3' => array( 'c7eb480af92a0df0cb669bdec397ff6766a24eb66e68dd107edd025d65983113', 20109 ),
+			'vo/f1-05-4-d78bcc20b7.mp3' => array( '3b928a1f102b62ff233c75f323ff22c02247c4085c7cfe536734e116e9653b69', 17085 ),
+			'vo/f1-05-5-a4c96f7f72.mp3' => array( '6a1fb1b0d6a043ba0cb3b64f13eafbc3b3d5c19fb04b3e8ed8f40481cbae6936', 15501 ),
+			'vo/f1-06-1-9d226f85ea.mp3' => array( 'be126d27502e921d0f72ac6deaed6d867bab0f5bfaf1e174e05e7f7b458795b6', 26301 ),
+			'vo/f1-06-2-b3533ea89d.mp3' => array( '60ea2312ee411255259c7a3ee25a4829591bb9c06ab89468fc5336ecb7c1fc76', 27453 ),
+			'vo/f1-07-1-ac35a140c9.mp3' => array( '70fa14864676ac58da4a615aa40b866c22eccf534ba5bff9f575f10787b31474', 31341 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( '86686c4c658cc2a155143bcfd742e972ccf5896915392465d3cda2eabc01fb10', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '77d76f015823037415d76ba9c7b0522a711442aefda7b3dd5309f0e088d412c7', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'd16b68ca2835ede3d48394c91ededac9d0e5ecb2eba73de6009370ea65833281', 27453 ),
+			'vo/f2-01-1-97186b8f82.mp3' => array( '24a11ed14d31fd5ab01166cea737d455d0faf95dbd799841ad3d1f23b2c3919b', 38253 ),
+			'vo/f2-02-1-c2c682455f.mp3' => array( 'aeeda72d4f364a582e117c378ee5699d78139d6fd1c34aa7f420aa413e58a55f', 37101 ),
+			'vo/f2-02-2-9ed527e2e0.mp3' => array( '321e2123dbb6b63ca3deff12863dc0502103b325be2b8ea6d3107a7c4a5984c7', 27453 ),
+			'vo/f2-02-3-d672cb4256.mp3' => array( '4cb4080aa452c859978389b82bea10160bc198bb91f2602a83e71d9ddd02434f', 14493 ),
+			'vo/f2-02-4-6d1548df4d.mp3' => array( 'f264c39729f6bf4ae8afeb4de07d1f1f83e71953f1ed6a384d9d1062cdfa8e04', 24717 ),
+			'vo/f2-03-1-7ecd3f455b.mp3' => array( '0a56b3ad2a1f9027909620b1d9110b263138ddf3c2ce3be511aa57e1a425c764', 33501 ),
+			'vo/f2-03-2-0f2cf2b455.mp3' => array( '6d97d2666fa9d3a164efffda947b6a0942dccc8763dc2db8f9482ee8359f23e9', 32637 ),
+			'vo/f2-04-1-aef1f2da10.mp3' => array( '365975ba881f76e5196a4fa4ef308b388afefd30ef3c138a75ff333e62037ca6', 28749 ),
+			'vo/f2-04-2-e0647b4e5c.mp3' => array( '309ad4d9242b61bc3bec35f42b152fcba393e6ef6671a866710d8d58f1d517ec', 27309 ),
+			'vo/f2-04-3-316628a0f7.mp3' => array( 'ba99b18ff6888033ca8acb74c1b1b8ebe34973c18a458611fea49d768311581c', 31341 ),
+			'vo/f2-04-4-1d101cdc61.mp3' => array( '606f086e3787f7e33864931c024106b0858866375c1a6a54a123b0a6503ad61d', 40989 ),
+			'vo/f2-04-5-5963b2273f.mp3' => array( '575136b5d14546f0f8abe49078b67b910b78df6d0a78d53f554c31c7cf592209', 22989 ),
+			'vo/f2-05-1-0f7bc61110.mp3' => array( '596f3d30f7279f1106c0e80ad24cc956942046fd79d0ce8c751d7ef890c20e6b', 19677 ),
+			'vo/f2-05-2-918f31f4fd.mp3' => array( 'd5de3dd5e873453b715450a417b063491ee09894a8a36ccfd47727f00d2d45b1', 25725 ),
+			'vo/f2-05-3-5739385985.mp3' => array( 'ddc6524853d8bb31295b3e3a63e6949fc124bd188982a58aec076a179c53b5e9', 43869 ),
+			'vo/f2-05-4-2087b61577.mp3' => array( 'e6a95b94a6dd2b92786d7e71f0566ec953dbcfd1d0626ea9d111dfa72507fa2d', 31485 ),
+			'vo/f2-06-1-f1a8f1527f.mp3' => array( '443bee9f5c42ab6dc7c6786e710d38bb81a1a03e7bd92ca117cd057ff2134f6d', 40989 ),
+			'vo/f2-06-2-55a7237edd.mp3' => array( '840e32ab7a0e5a2d460fecb0cb4628122a62fa9d72b04a049731ee85ef28af14', 27165 ),
+			'vo/f2-07-1-1493e18b7d.mp3' => array( '8eabccc32c10e41dc4ec25b09dd985fb44dfb8b740d7eded459effd6f788b7de', 33933 ),
+			'vo/f2-07-2-8bc74b9ba4.mp3' => array( 'af36e9ba3c0aa5570ec7fae98983ddba5fda947d5795fda7e3e93898e2b37493', 32925 ),
+			'vo/f2-07-3-7ab773212c.mp3' => array( '235ea8236b1951b4d17f953026fc6e873f2c30add1848c1abe034dac64eda6ff', 33501 ),
+			'vo/f2-08-1-dc77e9040d.mp3' => array( '5e9f86bd5dd3415b4deca4315cb760cebd91b6c52bb012770814811f06277842', 35373 ),
+			'vo/f2-08-2-430328717e.mp3' => array( '8e177f667bc0e517c43877c5408341ac3325126bfeee7af3032e82ce9759287d', 29325 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
+			'vo/f2-09-2-991cf504ca.mp3' => array( '35d38d99c7147f4daee2611eff4b61ad4c2faf825664cf75671e1ecda4de068c', 37821 ),
+			'vo/f2-09-3-0bbfd7d498.mp3' => array( '7aae1a44dd75f419fe81a8a921cd720d5dbf8595a0f02030fc8a8225d1890e39', 18669 ),
+			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'eec8cc3777c4793ea54af43de936bf66aee7fdb1644a814bcc2143d42e785a6a', 29037 ),
+			'vo/f3-01-1-ea399df52d.mp3' => array( '601e2596ef8cd003f0052c92e282a27db570d5994c4d8ad0dff23742f03bc691', 34797 ),
+			'vo/f3-01-2-1f5240fc7d.mp3' => array( '69070f7fbdb9ec7cc2c17d600763d41cb21cca941ecf46d4db12b9a2dd7bafaf', 35661 ),
+			'vo/f3-01-3-5ea5f8fc5c.mp3' => array( '6678d762c4ad4ae1583003514b735122a0d8376c532c0249cacee75b82c192f9', 19389 ),
+			'vo/f3-02-1-a72c1b769a.mp3' => array( 'bd6291bcf2395ea6daa8dda3dc6e36b9cb99c637f9011f93a27feae9c2dc1dcf', 32349 ),
+			'vo/f3-02-2-72679d44ab.mp3' => array( 'c69d7f546d31f6d0c8a790aab3b5b76e8e44a52cbe3542e4467f2a76c2bd7214', 15933 ),
+			'vo/f3-02-3-c45d573a13.mp3' => array( '776e7589c9e96508687a29f121ec757a113e198549c38c78c4e5a7b3526c1420', 25581 ),
+			'vo/f3-02-4-afcb2f0f0b.mp3' => array( 'da77da34950c632f020c01d2546b6da56bd8bc663aeb7e89f35fb524909d8e93', 11613 ),
+			'vo/f3-03-1-807275fc7b.mp3' => array( '10d13dd59ac52ca7325cb2450b270f25e2e6b12db815e6545403b2fa4a17b216', 36669 ),
+			'vo/f3-03-2-dc4c97ca90.mp3' => array( 'b64de0ba37845d646b005928e9a2ef908f6b4f502d4e7ad9f54d3674fcfdd7dd', 18381 ),
+			'vo/f3-03-3-634a1caa89.mp3' => array( '63579fbf2b98d84868b33de4286b91d883f0ca402bb52843fb7e392e07cecab3', 27021 ),
+			'vo/f3-04-1-a4623ab7bd.mp3' => array( '0bd6315d949c76e22acae8351746268592a3c60e788361ac02c0e0cc9f3da238', 31341 ),
+			'vo/f3-04-2-f0582fca80.mp3' => array( 'c7f1680ec53ad87b5458419c8e0683100f2857589d03ac84c6300d5febbdd89c', 36237 ),
+			'vo/f3-05-1-2e755fecda.mp3' => array( '160c9645fa3065ceb06b9ae1f05337fced664c64504646b73654680ad4e4d667', 34797 ),
+			'vo/f3-05-2-ba93ca3c5c.mp3' => array( '31c3478f688da92eca6285380aebfdaf00b4249655328a2f00542d75fe4952f7', 35517 ),
+			'vo/f3-05-3-2564d1550b.mp3' => array( 'b9baa486eb16cc56d78758000ab6a41c78fc06e3e04c7134346e4a58f4fbe48e', 40845 ),
+			'vo/f3-05-4-5bae66d7c9.mp3' => array( 'eefb5e9e2c2ef9ab1216ecbd4c4812ba12bdfd87d24b40f6c406480253c0ae72', 31773 ),
+			'vo/f3-05-5-92c84ab0d7.mp3' => array( '3658eecd4d227cfa80a4665bd849555a36e93bf697d9e3669efd82927e1ab408', 30333 ),
+			'vo/f3-05-6-5d00ed6710.mp3' => array( 'd494422e59784df898bad56357e66a6a47b3fcac285cb9d4a492fd46a37fc8b4', 24573 ),
+			'vo/f3-05-7-c7dab68c2b.mp3' => array( '6c0d822f220e80b2f9cf8df8e72a0ed98c0875d10d766bcdb116194e766eb53f', 21405 ),
+			'vo/f3-06-1-71d747d607.mp3' => array( '8a770f9a594113a251e1c75f1e5fa0432ca3b27a9cec904313e13cbfa28d564c', 21117 ),
+			'vo/f3-06-2-192e6db040.mp3' => array( 'c798fe8de8aa9e19d9152ae9bd6ef6ba6f2996d331ff0fe2727423c1ebefb996', 29325 ),
+			'vo/f3-06-3-d4bdbef457.mp3' => array( '8b7c8d1c02af393cfc88f44d33c48acb0bd9e62980189a2354a568dbc30e99d3', 34797 ),
+			'vo/f3-06-4-56eeb9db2d.mp3' => array( 'b3db54376db12eca16c93d64e3edcd60b4b926986c5d937dda1f5917e3c42658', 25869 ),
+			'vo/f3-06-5-291a5c687e.mp3' => array( '7aec82818e671423f2e1f72a5b7e5b8654a2c6358636c28ccd44400eaa384b85', 16221 ),
+		),
+	),
+	'fashion' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
+			'vo/f1-02-1-a95f7473a1.mp3' => array( 'c38c764b9affdb618900c4078fb9f7866a7486d83018e28ccee2b02abe76f0cd', 37389 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( 'bce70b978d2895bd04de042107b6126fcc40fdada6f27d4b05a1194165b90e9c', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '9b3ea460eb6a86cc1f5bab472b65c4cafb66227df469bc676fc103660dd9fd53', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '6223f1f303cd7e02c2fbd521ad8b256ad6ee56e7cbbf1d9b6f1e2bb47b3b0b04', 21549 ),
+			'vo/f1-03-3-791ba12d79.mp3' => array( '10240ee3c428670105f587b41a7b37fd0d38a8f9d70f488ac907f0874bd2424f', 25869 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '100c039de9378ce71c9c961c06c650e5700178c0e380924963b5a8dca8c4c97b', 34941 ),
+			'vo/f1-04-2-c19f8190b2.mp3' => array( '902a197f6a119f539c258db260a7d75c9210d0399d27b6c0808a174f35feb31e', 42861 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '7c355cd834c51b2de39c3e4b391eb1cd16da7270ef45191ed7f11adccd3c53e8', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '7a89c517be629bcc5f9ecf21abd93735aec01a6776b60e6d1b6909b1ebce6cc3', 29181 ),
+			'vo/f1-05-3-5ee38d2e7c.mp3' => array( '2f232d63bb6ea22ea53d91f88c0c8bc098ae14ecc14b50c72234ac7250e3891b', 32349 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( '6a1fb1b0d6a043ba0cb3b64f13eafbc3b3d5c19fb04b3e8ed8f40481cbae6936', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( '31c8be0b7246e51febbea0f0ab49dc5a1e0bd0b9e39ff1569ec53bd0f9a6239d', 26013 ),
+			'vo/f1-06-2-a39aa825fe.mp3' => array( '07fdf8864777ebf15c411ea2fcf09fc92280dc690914aa6792a2ca5cb32985fb', 29613 ),
+			'vo/f1-07-1-a1f653fbe1.mp3' => array( '36e78142fe01bdc8283f2392b598bda4e316e0cb2076ba8e280b659ba73581b2', 29325 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( '86686c4c658cc2a155143bcfd742e972ccf5896915392465d3cda2eabc01fb10', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '77d76f015823037415d76ba9c7b0522a711442aefda7b3dd5309f0e088d412c7', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'd16b68ca2835ede3d48394c91ededac9d0e5ecb2eba73de6009370ea65833281', 27453 ),
+			'vo/f2-01-1-97186b8f82.mp3' => array( '24a11ed14d31fd5ab01166cea737d455d0faf95dbd799841ad3d1f23b2c3919b', 38253 ),
+			'vo/f2-02-1-c2c682455f.mp3' => array( 'aeeda72d4f364a582e117c378ee5699d78139d6fd1c34aa7f420aa413e58a55f', 37101 ),
+			'vo/f2-02-2-9ed527e2e0.mp3' => array( '321e2123dbb6b63ca3deff12863dc0502103b325be2b8ea6d3107a7c4a5984c7', 27453 ),
+			'vo/f2-02-3-91a9bb8a6a.mp3' => array( '262d051b38e7beb42408e68b6720681237749be1f501d3dd21939c8c11008576', 17517 ),
+			'vo/f2-02-4-1c7e3979bf.mp3' => array( '71bb7aaff6ae2b06646ad4c1c23f3d014baaae05de2668c3e452acd8d6587034', 23133 ),
+			'vo/f2-03-1-7ecd3f455b.mp3' => array( '0a56b3ad2a1f9027909620b1d9110b263138ddf3c2ce3be511aa57e1a425c764', 33501 ),
+			'vo/f2-03-2-0f2cf2b455.mp3' => array( '6d97d2666fa9d3a164efffda947b6a0942dccc8763dc2db8f9482ee8359f23e9', 32637 ),
+			'vo/f2-04-1-aef1f2da10.mp3' => array( '365975ba881f76e5196a4fa4ef308b388afefd30ef3c138a75ff333e62037ca6', 28749 ),
+			'vo/f2-04-2-85c7f10cd5.mp3' => array( 'c6e014230cd8a997918c8a3137ec04d22db3975c335f51725476aab5f883522e', 28605 ),
+			'vo/f2-04-3-316628a0f7.mp3' => array( 'ba99b18ff6888033ca8acb74c1b1b8ebe34973c18a458611fea49d768311581c', 31341 ),
+			'vo/f2-04-4-136ab71507.mp3' => array( '687fdbfa5cb6dc18c37b4bfe02c75b3e1eb1734ecf858f9c8fb7c6762fd20060', 43149 ),
+			'vo/f2-04-5-5963b2273f.mp3' => array( '575136b5d14546f0f8abe49078b67b910b78df6d0a78d53f554c31c7cf592209', 22989 ),
+			'vo/f2-05-1-daf7644fb7.mp3' => array( '82056904991e13946c9618850d77522cfb821b6a6ed70e7584d3c8dc1a5af2ec', 24429 ),
+			'vo/f2-05-2-a006bb184f.mp3' => array( '626b6f0b4aa9833c096730a9b8656375b785f3ae2a96b22b6529a44832eb86e9', 31629 ),
+			'vo/f2-05-3-27ffabd60d.mp3' => array( '75ae651dab8a6174808007835f022690e5af5c0c183f496f04f52f629a536ecb', 41997 ),
+			'vo/f2-05-4-2087b61577.mp3' => array( 'e6a95b94a6dd2b92786d7e71f0566ec953dbcfd1d0626ea9d111dfa72507fa2d', 31485 ),
+			'vo/f2-06-1-f1a8f1527f.mp3' => array( '443bee9f5c42ab6dc7c6786e710d38bb81a1a03e7bd92ca117cd057ff2134f6d', 40989 ),
+			'vo/f2-06-2-f5bf97158a.mp3' => array( 'a031587ab20fd5206a0df4c0d84c9ced61a5346a766452f720ff562ce5560454', 23565 ),
+			'vo/f2-07-1-1493e18b7d.mp3' => array( '8eabccc32c10e41dc4ec25b09dd985fb44dfb8b740d7eded459effd6f788b7de', 33933 ),
+			'vo/f2-07-2-85e2ec7779.mp3' => array( '1b4131921f0f5ffc7d428c6eb9faf85af703ea288e888bf430f5b055ecebc3a1', 29325 ),
+			'vo/f2-07-3-013168be84.mp3' => array( '549ad39c68442ef3b4869bbebe9cf967fa90a3e326846e3be3a8763c4091928a', 27021 ),
+			'vo/f2-08-1-8b9d6ca3f3.mp3' => array( '95053ad8538121bec643a306a3e26821a8761f06a392df11f96daa2fbd0c99ef', 39693 ),
+			'vo/f2-08-2-f889f5093a.mp3' => array( '8c7e3976f819bf6bbdcd57038a6dcf46cdcb32b92ba6ef6241f05df0f0934755', 32781 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
+			'vo/f2-09-2-a72bd4c563.mp3' => array( '6c7619f41453f6576a7c5fd4c935e33ea99ab300ddde373f872aea4bddebd1c8', 29901 ),
+			'vo/f2-09-3-b50c64fb65.mp3' => array( '8aa5cad3e70f93bb1ee9758b5da464bd7f7215d431d4aa9449224c944ea2a8f7', 18093 ),
+			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'eec8cc3777c4793ea54af43de936bf66aee7fdb1644a814bcc2143d42e785a6a', 29037 ),
+			'vo/f3-01-1-c84e9efc00.mp3' => array( '4e7a1595b117bb24283faa915c47219afd998e0d44f67487fb5566a9c267b31c', 38397 ),
+			'vo/f3-01-2-7ef0d70d88.mp3' => array( 'a9db6ec2e054243cc7803a6e18ecc57f99823c77aeb30900960c5fc8ac3d6a9d', 36237 ),
+			'vo/f3-01-3-76b9cefc46.mp3' => array( 'c2bf3e74c4903666396339c5062f3f155760b0f5cc41f76d3af16720800a112f', 16653 ),
+			'vo/f3-02-1-e9064cb198.mp3' => array( '9bcc9cf24907363d8d2d4f36007c25ae47fefe00857e7f97474614ad40b61d2e', 37677 ),
+			'vo/f3-02-2-8687682239.mp3' => array( '1f0440b2ff330f3e3d35c0d2b42a20ce8d8485c428d07ade629b56f04c9d61ce', 25581 ),
+			'vo/f3-02-3-e8f1c74f60.mp3' => array( '40d47f949c73654757c81b33a204bbd639d1c464b810651568814644f62011bf', 17229 ),
+			'vo/f3-02-4-66164e9763.mp3' => array( '7d9823429a599e4e7210337025b3db369e6a66b313d6ec37632035961585c6ad', 27021 ),
+			'vo/f3-02-5-123b4fd2c4.mp3' => array( 'ad5a302f774fd3c719c199b44098165528a76c145e9d3c55ea8c019f16726db0', 13629 ),
+			'vo/f3-03-1-b853395dcb.mp3' => array( '80a716ca205774e5cdf6380d8d607c1d1a2d64db5d474c20882ebed6613441e4', 36813 ),
+			'vo/f3-03-2-3ec535d9ee.mp3' => array( '1d56cc205b6787084c19801bc6928ceadec02944a1cec89badc660b04833c941', 21549 ),
+			'vo/f3-03-3-76db44a1bd.mp3' => array( 'aa9e22e8cdde2b0cb41c0f0e3afa07de5d965f4c42a4880de079a9fff968ab0b', 20253 ),
+			'vo/f3-03-4-234db358d1.mp3' => array( 'e6f610dea9cf554818c91fe2dc7dcc9b48b16fe27fa45b68fd07b30c611c7a04', 23997 ),
+			'vo/f3-03-5-7caaa31f02.mp3' => array( '0c677acd47a0b0cf12e1b2c5e3921e2a3edf9f564b5d7ef1fb970fcc574964a9', 18093 ),
+			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '906d257d346948c2735f0d0e2b0ec663c6c2899333df3bc6ee55225ead20de1b', 24429 ),
+			'vo/f3-04-1-8e06b33508.mp3' => array( '16bc60026b86c658a411365f91d97d46ac44225710d3ecb7cbcf60d8e091a77a', 37389 ),
+			'vo/f3-04-2-76a98046a0.mp3' => array( '4c14079611452f526b8afce757199e575f2813079b40d8101b4e7842d1e8da06', 41133 ),
+			'vo/f3-05-1-706310e0dd.mp3' => array( '2abdb14cc89588e8ce7d15b153a61a538532dc7f1adfec249dba1e14d74a4aa6', 34797 ),
+			'vo/f3-05-2-90affa01c5.mp3' => array( '9c1cd11cdcf80cad7789c13ff53ec639a4ab717d7941846ab7e660c305bd9741', 26445 ),
+			'vo/f3-06-1-cb98ddac77.mp3' => array( '2578e09297f6bdb2833657b915ba967e2bdd7749efedaa6acf7bf68846217f58', 25149 ),
+			'vo/f3-06-2-e34efa3124.mp3' => array( 'd6885b5ee5c95bcf3e8a8667275bde58bdc9142ed6f5d52c6ef03538173747cc', 32781 ),
+			'vo/f3-06-3-2b5eef27e4.mp3' => array( 'bd24af9d5eb6357c176dab40eba972f0d91c56088af7b46503064dd5ac69ae60', 26877 ),
+			'vo/f3-06-4-d61edbb4b6.mp3' => array( '375b66cc5a36964fd2d90566d3ec4a2e151b8f7e91daddbc9045360b2622ad26', 27309 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '1a13e3604b80e653e9af57bc06aeafc684ae4e9992ee6607e67b043d07630461', 34653 ),
+		),
+	),
+	'grocery' => array(
+		'v'      => 'v2',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
+			'vo/f1-02-1-2b423afb83.mp3' => array( 'faa7834d7724ae8d85945ecd5ecbc1ac78ecc4e6a2abc6c8e28da4da7e480d0b', 38541 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( 'bce70b978d2895bd04de042107b6126fcc40fdada6f27d4b05a1194165b90e9c', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '9b3ea460eb6a86cc1f5bab472b65c4cafb66227df469bc676fc103660dd9fd53', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '6223f1f303cd7e02c2fbd521ad8b256ad6ee56e7cbbf1d9b6f1e2bb47b3b0b04', 21549 ),
+			'vo/f1-03-3-791ba12d79.mp3' => array( '10240ee3c428670105f587b41a7b37fd0d38a8f9d70f488ac907f0874bd2424f', 25869 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '100c039de9378ce71c9c961c06c650e5700178c0e380924963b5a8dca8c4c97b', 34941 ),
+			'vo/f1-04-2-b3b22407d6.mp3' => array( 'c1eee541896b6f35ad4faeffac7d5da6b1245f9f99fba34876deebb527ea421f', 38685 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '7c355cd834c51b2de39c3e4b391eb1cd16da7270ef45191ed7f11adccd3c53e8', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '7a89c517be629bcc5f9ecf21abd93735aec01a6776b60e6d1b6909b1ebce6cc3', 29181 ),
+			'vo/f1-05-3-5ee38d2e7c.mp3' => array( '2f232d63bb6ea22ea53d91f88c0c8bc098ae14ecc14b50c72234ac7250e3891b', 32349 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( '6a1fb1b0d6a043ba0cb3b64f13eafbc3b3d5c19fb04b3e8ed8f40481cbae6936', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( '31c8be0b7246e51febbea0f0ab49dc5a1e0bd0b9e39ff1569ec53bd0f9a6239d', 26013 ),
+			'vo/f1-06-2-a39aa825fe.mp3' => array( '07fdf8864777ebf15c411ea2fcf09fc92280dc690914aa6792a2ca5cb32985fb', 29613 ),
+			'vo/f1-07-1-6d536a5eba.mp3' => array( 'ebc4193a503e1b55caef96704c980aeb1914573a76caf263687fd35ede5bf313', 30477 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( '86686c4c658cc2a155143bcfd742e972ccf5896915392465d3cda2eabc01fb10', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '77d76f015823037415d76ba9c7b0522a711442aefda7b3dd5309f0e088d412c7', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'd16b68ca2835ede3d48394c91ededac9d0e5ecb2eba73de6009370ea65833281', 27453 ),
+			'vo/f2-01-1-97186b8f82.mp3' => array( '24a11ed14d31fd5ab01166cea737d455d0faf95dbd799841ad3d1f23b2c3919b', 38253 ),
+			'vo/f2-02-1-c2c682455f.mp3' => array( 'aeeda72d4f364a582e117c378ee5699d78139d6fd1c34aa7f420aa413e58a55f', 37101 ),
+			'vo/f2-02-2-9ed527e2e0.mp3' => array( '321e2123dbb6b63ca3deff12863dc0502103b325be2b8ea6d3107a7c4a5984c7', 27453 ),
+			'vo/f2-02-3-a2fab718ef.mp3' => array( '991c26017658afaca62d8f98453317ae3a04cad98199fe64a309d8db8c1d5239', 17949 ),
+			'vo/f2-02-4-1c7e3979bf.mp3' => array( '71bb7aaff6ae2b06646ad4c1c23f3d014baaae05de2668c3e452acd8d6587034', 23133 ),
+			'vo/f2-03-1-7ecd3f455b.mp3' => array( '0a56b3ad2a1f9027909620b1d9110b263138ddf3c2ce3be511aa57e1a425c764', 33501 ),
+			'vo/f2-03-2-0f2cf2b455.mp3' => array( '6d97d2666fa9d3a164efffda947b6a0942dccc8763dc2db8f9482ee8359f23e9', 32637 ),
+			'vo/f2-04-1-aef1f2da10.mp3' => array( '365975ba881f76e5196a4fa4ef308b388afefd30ef3c138a75ff333e62037ca6', 28749 ),
+			'vo/f2-04-2-22562be51e.mp3' => array( '4bc9e58d313276d61c229f7df47bbb971972fa78454540afafa64cc5c817912b', 32781 ),
+			'vo/f2-04-3-316628a0f7.mp3' => array( 'ba99b18ff6888033ca8acb74c1b1b8ebe34973c18a458611fea49d768311581c', 31341 ),
+			'vo/f2-04-4-00cf253baa.mp3' => array( '8176807ddcb064c6c1f9dfb06fe018ec463e354a2f983a0589ff94005672e26f', 41853 ),
+			'vo/f2-04-5-5963b2273f.mp3' => array( '575136b5d14546f0f8abe49078b67b910b78df6d0a78d53f554c31c7cf592209', 22989 ),
+			'vo/f2-05-1-63e0d8e360.mp3' => array( 'b82baac9bc6ad5e69e9fe83f8024e7779a8cf5a5da7e3e39188f84598803478d', 24717 ),
+			'vo/f2-05-2-942cac8ad5.mp3' => array( 'db1c465ddc651da4a857702413898c40b72d45d4bff39a64f753a9fe65593754', 28173 ),
+			'vo/f2-05-3-9e555ac9ac.mp3' => array( 'b087c0e6d8ca2a33a7c0bcfa4fe04274774ccb0d52bd11791140c70c71bc4e05', 43293 ),
+			'vo/f2-05-4-2087b61577.mp3' => array( 'e6a95b94a6dd2b92786d7e71f0566ec953dbcfd1d0626ea9d111dfa72507fa2d', 31485 ),
+			'vo/f2-06-1-f1a8f1527f.mp3' => array( '443bee9f5c42ab6dc7c6786e710d38bb81a1a03e7bd92ca117cd057ff2134f6d', 40989 ),
+			'vo/f2-06-2-63a0c12f72.mp3' => array( '67930666cadbe873caa5af739656df83ec4b4141baf7392c26da22754756be21', 20973 ),
+			'vo/f2-07-1-1493e18b7d.mp3' => array( '8eabccc32c10e41dc4ec25b09dd985fb44dfb8b740d7eded459effd6f788b7de', 33933 ),
+			'vo/f2-07-2-863bfed291.mp3' => array( '6e1271a36189d6d1bc8fc04c8185943069ad28207dde66aade6112390fec0b38', 33789 ),
+			'vo/f2-07-3-013168be84.mp3' => array( '549ad39c68442ef3b4869bbebe9cf967fa90a3e326846e3be3a8763c4091928a', 27021 ),
+			'vo/f2-08-1-8b9d6ca3f3.mp3' => array( '95053ad8538121bec643a306a3e26821a8761f06a392df11f96daa2fbd0c99ef', 39693 ),
+			'vo/f2-08-2-1de6ceb3e1.mp3' => array( '22c2832773705796b84c8746a8998bc0e5f5c38b7a5542b3a7e4a2ea9787cde6', 38109 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
+			'vo/f2-09-2-a72bd4c563.mp3' => array( '6c7619f41453f6576a7c5fd4c935e33ea99ab300ddde373f872aea4bddebd1c8', 29901 ),
+			'vo/f2-09-3-efd75ed961.mp3' => array( '5103158b971f1e6cb2bf848628b1d0d5494f02bec164d3675b45d1aefdca65f3', 25293 ),
+			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'eec8cc3777c4793ea54af43de936bf66aee7fdb1644a814bcc2143d42e785a6a', 29037 ),
+			'vo/f3-01-1-76a6e381f5.mp3' => array( '2833b21d683ca6824cb013a132eec16d01d7d97c3eb17df395b49483cc63fbbb', 49917 ),
+			'vo/f3-01-2-4cf0303305.mp3' => array( 'ecf0cf7f47f0ecdc2cbb93c43666d92b050c92701c44a7fcdac53237bfed1ba3', 35805 ),
+			'vo/f3-01-3-b8a9eec2bc.mp3' => array( '8043f34bee66ad4ab88c152c1c96ee1cee243512f56f94b0bbbae0d7fbf8ff9c', 25869 ),
+			'vo/f3-02-1-de257aec5a.mp3' => array( '6b3e57b0fe71796369e49a1da35f2b9ddc9824b4add3f901742f3763d7b33dff', 37245 ),
+			'vo/f3-02-2-8687682239.mp3' => array( '1f0440b2ff330f3e3d35c0d2b42a20ce8d8485c428d07ade629b56f04c9d61ce', 25581 ),
+			'vo/f3-02-3-e8f1c74f60.mp3' => array( '40d47f949c73654757c81b33a204bbd639d1c464b810651568814644f62011bf', 17229 ),
+			'vo/f3-02-4-66164e9763.mp3' => array( '7d9823429a599e4e7210337025b3db369e6a66b313d6ec37632035961585c6ad', 27021 ),
+			'vo/f3-02-5-c5c4f36d72.mp3' => array( '99eb44672b708168f33f423c23108ce310769ace6b8799494bee28ee169fa3de', 13341 ),
+			'vo/f3-03-1-405979ccaa.mp3' => array( 'ea24e82e8893d5bb673ffb3adddd823bce2ca44e91123d7b6eb66d977dbf5431', 40125 ),
+			'vo/f3-03-2-93b7bd8770.mp3' => array( 'b479124df408b264c51c776798a7592a9c57fd50822d5d00e42255c4c75b5a00', 30045 ),
+			'vo/f3-03-3-cae339c350.mp3' => array( '80b4ce165e40fb9a354c5d4b5f15e35b8f62382315699b1f7ddf09a3026617b3', 30765 ),
+			'vo/f3-03-4-91f6e1e8fd.mp3' => array( 'ed26b23e43f485b306c792a17af27818a196168fcd43d20285a2f1777a4c8b95', 23133 ),
+			'vo/f3-03-5-663e0d5f0f.mp3' => array( 'f39031333806b15913c3169a70ec94521f6da4018ad4e28f4c40a6451dac0995', 21549 ),
+			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '906d257d346948c2735f0d0e2b0ec663c6c2899333df3bc6ee55225ead20de1b', 24429 ),
+			'vo/f3-04-1-8e06b33508.mp3' => array( '16bc60026b86c658a411365f91d97d46ac44225710d3ecb7cbcf60d8e091a77a', 37389 ),
+			'vo/f3-04-2-739e780a99.mp3' => array( 'e485d42b7a32d79ebcf000c915e9058bf94b9362605fe0b58938f27ac450960a', 41133 ),
+			'vo/f3-05-1-bc30d9a06b.mp3' => array( '3c59c2e99db53f9175cfe4ce87822fdedfcc2e624ffc32afe2c568ffe3196f45', 39981 ),
+			'vo/f3-05-2-b0eb7c1f0f.mp3' => array( '5f470c6b0395b39f0c427f0ec932872c05726972edb80af99b267ae0d905dd4b', 32061 ),
+			'vo/f3-06-1-2a3c8257ef.mp3' => array( 'f1de5d3bd6b00d835d5dabb48c030c2899b8f04b09ebed00cbcba77758c990d6', 23565 ),
+			'vo/f3-06-2-912f8909bc.mp3' => array( '22d3e05f5ce56a37f0c4733a2b2c2bca449eed742b10583e3c569082306fd627', 37677 ),
+			'vo/f3-06-3-2b5eef27e4.mp3' => array( 'bd24af9d5eb6357c176dab40eba972f0d91c56088af7b46503064dd5ac69ae60', 26877 ),
+			'vo/f3-06-4-c31da18a20.mp3' => array( 'd83a938f023e70ace89d16941a04985cbccfe4e6852207b3cc8e664d22bd0909', 32493 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '1a13e3604b80e653e9af57bc06aeafc684ae4e9992ee6607e67b043d07630461', 34653 ),
+		),
+	),
+	'hospitality' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
+			'vo/f1-02-1-0aa5098bd8.mp3' => array( '319d675e74e61d39da9b4b49adeb05160584f450abd0ff554c52682bfdf11563', 38253 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( 'bce70b978d2895bd04de042107b6126fcc40fdada6f27d4b05a1194165b90e9c', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '9b3ea460eb6a86cc1f5bab472b65c4cafb66227df469bc676fc103660dd9fd53', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '6223f1f303cd7e02c2fbd521ad8b256ad6ee56e7cbbf1d9b6f1e2bb47b3b0b04', 21549 ),
+			'vo/f1-03-3-05d512a546.mp3' => array( 'b94c0a991d33605212b2213ae2a463bd7d62a30341f00215f9d02f5d0ce46e7f', 26013 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '100c039de9378ce71c9c961c06c650e5700178c0e380924963b5a8dca8c4c97b', 34941 ),
+			'vo/f1-04-2-6ce3e44bb1.mp3' => array( '4f5d1cd09ecd7233bcfabc6e89a2844f559be64d314f97f864b7644b61e0629c', 35085 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '7c355cd834c51b2de39c3e4b391eb1cd16da7270ef45191ed7f11adccd3c53e8', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '7a89c517be629bcc5f9ecf21abd93735aec01a6776b60e6d1b6909b1ebce6cc3', 29181 ),
+			'vo/f1-05-3-92e7d48b9e.mp3' => array( '75b4a4cde96c696af9f25324be6eaede9724eab8dda4c9fc9ab0d359371585ca', 32781 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( '6a1fb1b0d6a043ba0cb3b64f13eafbc3b3d5c19fb04b3e8ed8f40481cbae6936', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( '31c8be0b7246e51febbea0f0ab49dc5a1e0bd0b9e39ff1569ec53bd0f9a6239d', 26013 ),
+			'vo/f1-06-2-ca3ed56972.mp3' => array( '0ed06fe97bc4d5d3f77701e0e65e9d1c14354c4070a1cc15cb0ecfbe6cc55e68', 30045 ),
+			'vo/f1-07-1-6455a9c1e5.mp3' => array( 'b6ecff76063994618eca6607facfc5b07c87b474bf4d30c1459d7cf81ba8286a', 30045 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( '86686c4c658cc2a155143bcfd742e972ccf5896915392465d3cda2eabc01fb10', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '77d76f015823037415d76ba9c7b0522a711442aefda7b3dd5309f0e088d412c7', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'd16b68ca2835ede3d48394c91ededac9d0e5ecb2eba73de6009370ea65833281', 27453 ),
+			'vo/f2-01-1-1ae1728dfe.mp3' => array( '26dcd92424090af42c329041955dc69ce5747e6861940501386042e2a35bc503', 31197 ),
+			'vo/f2-02-1-cc24ae4a47.mp3' => array( 'c5366088cbac301c7ca0594559f6b74b9dd073d984bd24a2bdbc636076518996', 37677 ),
+			'vo/f2-02-2-cd98fce6c5.mp3' => array( '21b32c55620e971340b825be63370c00665748ce3ad684ceeac32c1f8753be98', 25869 ),
+			'vo/f2-02-3-9a7bf14baf.mp3' => array( '8de39be18410e9958508efa8329455c75c53829b22d7309e18ec9259f4d8afc4', 17949 ),
+			'vo/f2-02-4-8d6856cf92.mp3' => array( 'b10437351543d3da080c78790f4ff66eb08bded7fb9b80ff936e511b54550054', 23565 ),
+			'vo/f2-03-1-9518b18837.mp3' => array( '1b2bb3d11adeaaac872ae39199cedfd1ceee0eeb3a69438e8c49c004714a64fe', 33933 ),
+			'vo/f2-03-2-3673fc3164.mp3' => array( '0783c5a237cb13bfa631788cd83f0af1a596980e4ee67b399dd924de8af480e6', 33933 ),
+			'vo/f2-04-1-9e95218d4b.mp3' => array( '57b25f38200b33f47ee12a44b2b9426d3648e6d775ca334f32899078b7e438b8', 28173 ),
+			'vo/f2-04-2-f40ad73b93.mp3' => array( '9d37c3b9eed93b2380bda76b652279ace188487b7bba0b29552bba085b4d5cf9', 27165 ),
+			'vo/f2-04-3-633acab80b.mp3' => array( '804115256afa79d4364c93d0ced58bb80a6ac756dea275859ac29d4061b39cff', 32205 ),
+			'vo/f2-04-4-3dcc63d721.mp3' => array( 'cac92d40062a71001c7db829f549127921f933c38c76a120aa787b0cf1ef0aa5', 43437 ),
+			'vo/f2-04-5-924acae1b2.mp3' => array( 'cdf223f1eb2ba70fe184d5c39bf460a3b5dc6ce4c378da87270d4a6f931d3e28', 23277 ),
+			'vo/f2-05-1-673aa144e5.mp3' => array( '4e7004a2e7dcc4bc1fd28e51bb495c765d44f2193c93ecbaf7c7c17bb57468ef', 22413 ),
+			'vo/f2-05-2-0a94fbf7e3.mp3' => array( '08c59ac989607a01a1123d71db22d1f2a0db0ae518da86d07d1ffdf90e048ae6', 29181 ),
+			'vo/f2-05-3-01069d0251.mp3' => array( '92df553e39cc11a1764f8d89ed960ea806fbb1d4ea439bf7abab4034d537eb68', 40269 ),
+			'vo/f2-05-4-fa3183e06b.mp3' => array( '0f41397971d5bb5c7b3ffc57fcd2665b3bb921831355e9f89c1c2745aa12a864', 32925 ),
+			'vo/f2-06-1-4f5c14650a.mp3' => array( '7a33c0c101933454402b859d90ed306e4c068d91c06445913f1727230dee936b', 31629 ),
+			'vo/f2-06-2-e386df9a58.mp3' => array( 'cd1a9da3e73f0f0c815116844e5891f53fe19fa520e4d15b294dd787040eb6f2', 23133 ),
+			'vo/f2-07-1-70270a7a74.mp3' => array( 'eefe5ef72f0dc3ecca7ed5e53d5e8766c7013dd5e20f3b6bb5c961237c94bd20', 32493 ),
+			'vo/f2-07-2-005ed8b0e9.mp3' => array( '0710a495c71aba8347877ebefbacfb72681162612378205d698989360b00778d', 25869 ),
+			'vo/f2-07-3-27f9b2d7f6.mp3' => array( '2df637764bce1a062bb1ead21ac1ce5db348b7923e9e7556e52e841019206be4', 27741 ),
+			'vo/f2-08-1-e15da1505e.mp3' => array( '0bac50e160ad9442fba1254e3f95108a3c1d057383b6c7fc26aa81c54bd3b3c5', 39693 ),
+			'vo/f2-08-2-b8054f2479.mp3' => array( '6bc4de68295e85eb53150106fed30eeac2fe888a9f5fd16b6e0b5c721d661591', 29469 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
+			'vo/f2-09-2-e9a1088f70.mp3' => array( '8d88efbcd3b0598978f7b98c2661838ce9e835a39a11558214fc5e42f4dcee53', 35085 ),
+			'vo/f2-09-3-b50c64fb65.mp3' => array( '8aa5cad3e70f93bb1ee9758b5da464bd7f7215d431d4aa9449224c944ea2a8f7', 18093 ),
+			'vo/f2-09-4-7f29845647.mp3' => array( 'ef5811f8aa4bcd17bd2079f7eb5c270097b77b0a5c1e33d791146503e414bb50', 30045 ),
+			'vo/f3-01-1-8424a2c4aa.mp3' => array( '1fb0bc36e2f5e27d8c3e2d36d24ca65b57fc0c3fe74284340cdf8a728be76732', 39261 ),
+			'vo/f3-01-2-cd9309ca7e.mp3' => array( 'c67aa24386649f07aab541211e3231a82da5fe4a928239b36d093fd996767d29', 34221 ),
+			'vo/f3-01-3-a853dae3bc.mp3' => array( 'ea346813e94b8097e8735368711262ba3a40b56e65cb273dfbb790ab196dfce5', 13485 ),
+			'vo/f3-02-1-c1dee13147.mp3' => array( '43132fe2c7b27049a87f9ffe134455e4e066f2e093d7b3a572c6fa278b805992', 37245 ),
+			'vo/f3-02-2-8687682239.mp3' => array( '1f0440b2ff330f3e3d35c0d2b42a20ce8d8485c428d07ade629b56f04c9d61ce', 25581 ),
+			'vo/f3-02-3-5a4d79363b.mp3' => array( '7bc72427fb91affe011f76684814410f5fe0d34b3ffc28e665625560c748692d', 15501 ),
+			'vo/f3-02-4-258c59b18e.mp3' => array( '2124f8cde3f08070057761411956ba2f54c2e2e611705db536e23250371aa37a', 26589 ),
+			'vo/f3-02-5-07706699e6.mp3' => array( '4f164ea8dc1124d6480cb83a081609e1d63353c019a103210300f32045706121', 14637 ),
+			'vo/f3-03-1-bc0056f198.mp3' => array( 'ead90c48c2ced7b48b6d76c8544e92988490423d15e9faeabc641a9696c02973', 37965 ),
+			'vo/f3-03-2-388c5a9b14.mp3' => array( '6108854972a2257ded706eb30a20bdccefe48ddbda7e998f9774135a17480f4b', 22269 ),
+			'vo/f3-03-3-646521d424.mp3' => array( '0aa70ae8f1e689f6cdd2c3915df6382dad5e9474351a34d32b4e1c1261b69fd4', 18957 ),
+			'vo/f3-03-4-f104defebc.mp3' => array( '06ee0730602b0d7e45b6df56b5ecafcf839371045ed20adb9ef93c8b8b3d31be', 22989 ),
+			'vo/f3-03-5-3b11c462b3.mp3' => array( 'b7914872f21ae25c62e305412ea908e7082765c9500cfa5e78e840783bcc8c4b', 16653 ),
+			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '906d257d346948c2735f0d0e2b0ec663c6c2899333df3bc6ee55225ead20de1b', 24429 ),
+			'vo/f3-04-1-bb81479adc.mp3' => array( '6ea04bdeae826329665cae6fadd65ac6832c920cffc4e3a519d286da61981aa1', 35949 ),
+			'vo/f3-04-2-0ebd2f2216.mp3' => array( '5755a1fce6ff03625ca2ab94dc1e676d1d9e9a0c56f0e37b0a65ec4f0157b370', 36381 ),
+			'vo/f3-05-1-daffdc423f.mp3' => array( 'e0c17a21ee1191e2c0fb1ec5eb32c45dd89821ef7f5b5973dcec78ce408fdba5', 33357 ),
+			'vo/f3-05-2-7d773fb0f0.mp3' => array( '06e0392dae3c78da7263aa097b64abc12a8d3c2e02939161417318cb4ff523ef', 25869 ),
+			'vo/f3-06-1-e1587e37bf.mp3' => array( 'e48382deee64aaa4ea9d85cd2f434823d13373c2ce51153d9090f85053165feb', 25725 ),
+			'vo/f3-06-2-a127d323d3.mp3' => array( 'ccaacb7ff28fe11910292bf5fa9f62cb7680a1a5336455cdb894e1f3e1367a49', 31773 ),
+			'vo/f3-06-3-6e4da37fea.mp3' => array( 'bf80626e1b4f1c95c6ebb8d489a37bd80b022b4caf8bcb258b0bbc769f2df932', 25581 ),
+			'vo/f3-06-4-aefa72f0c5.mp3' => array( '378d5e722c6335befcef7a9d41d42f3d402dee207ac70b5369a545cc75d0383a', 26589 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '1a13e3604b80e653e9af57bc06aeafc684ae4e9992ee6607e67b043d07630461', 34653 ),
+		),
+	),
+	'pharmacy' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '2f4e8ed819b26ce64d29e13b0b84d5588b632fa923c01454a08fe97fbecebd26', 41709 ),
+			'vo/f1-02-1-a0c99ca936.mp3' => array( '3d37180b83338bdb1e79aad799fe3678474412a45f80a5294c1e671c474f8491', 38541 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( '56f43cf55513537ffa0ab12f5265a6ac1912e8eab34a1831889d41716dae3659', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '82131ee3d2cca306f517000f9d698d98f70e007395ba7c21afacf33360fc4e30', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '255d825572f6b280fe382a20eb8e539993e5eb44916a26107e9a689c85277977', 21549 ),
+			'vo/f1-03-3-791ba12d79.mp3' => array( '7fd25a42babccc1e47fb0d40175b2ce31e2bef075e53269f5b5bb175009372b2', 25869 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '80c0b5cb7ad4e33245a7ea783f1ece63f23fa90ae54819b5ff31e10b8b28ce70', 34941 ),
+			'vo/f1-04-2-736237267e.mp3' => array( 'faf26a69f47b5ca8a80c33b87854ca1610c68d166c2b0e3964643b6ea6ff71c6', 39693 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '9f66e8df8df9f607dd906a522c369ae8046573cef85abae27287459ec36cb5d7', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '3109edd7da2eb49db1c7fc0fa9e006b08f09f224297d10454c47da0161376c3f', 29181 ),
+			'vo/f1-05-3-5ee38d2e7c.mp3' => array( '82a1b4ff4994c8e6cfcd511798b4fe3f35582c59ec048a82e182f0c0edff07b8', 32349 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( 'f5cc1ae9ac92f5cfa4a7a698f250094ae5681ccbf7c1257de41e700e4318fd34', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( 'f62419249f44f37b7cb8a04f1beb7b04e02ac21568d30895c32a356992332470', 26013 ),
+			'vo/f1-06-2-a39aa825fe.mp3' => array( '0c9c09d037017c716ee535ee16776ed3efd19251308d32c34b929c5d44b12450', 29613 ),
+			'vo/f1-07-1-9e6063ebb9.mp3' => array( '0a8553298bb7165b8f4a428cbc6147ecf82e33201a194bb03678556187c32373', 28173 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( 'e59fb551c019f3494a85ae3e2b7906d45e54f6d0b471de5bdb4cc599e094e075', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '7e6afa18bc6d231e856b0e0d3513a4c569d3957bb4cb93c2c26b5218e0fc6178', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'b7b5cd5c335602af0ce7b26aa657147c144ba8454c650123872aed9c95827fab', 27453 ),
+			'vo/f2-01-1-e665a573a4.mp3' => array( 'fa688fcfa5a91bf1383bc9285dc72ffc5cf36cdbb0efd6c2c3f28382692593e6', 37965 ),
+			'vo/f2-02-1-c2c682455f.mp3' => array( 'ef25da53b1a567bb2855b03ad8fd7dcfefbcb97a12942b37435a4366721929c9', 37101 ),
+			'vo/f2-02-2-f68ae25d51.mp3' => array( '55e7e6e690bef561ba20d08775cf24785debdea3761ddbda7fb92785a92e7916', 27165 ),
+			'vo/f2-02-3-a029375223.mp3' => array( '7c9f34a7c0803fb655471d4c31703f341b0ed8f5e6be975739fc73859c91bf90', 17373 ),
+			'vo/f2-02-4-1c7e3979bf.mp3' => array( 'a7115cea6ab5932c916953415da6c5b3de18eb0f57e86c2e5d01421df9781140', 23133 ),
+			'vo/f2-03-1-7ecd3f455b.mp3' => array( '91ab7f010f3e4ae9a5953734dd931a80e7d6e1ee5db6cc1fb5934641cc12b2da', 33501 ),
+			'vo/f2-03-2-0f2cf2b455.mp3' => array( '4fed46eff734beff45b1bd3ca549805c063227dd461b9d3b7e43ec1f91b17858', 32637 ),
+			'vo/f2-04-1-aef1f2da10.mp3' => array( '921877fbf7977846cb44a1af34b2b8c3539e3723fb9940d04a4347d3fd3bef02', 28749 ),
+			'vo/f2-04-2-5a0e6fa8a4.mp3' => array( '3b21ce6629856aa1f84405e7efccbbc5056df6c74370b4f7ca939c6bcfd28cf4', 27597 ),
+			'vo/f2-04-3-316628a0f7.mp3' => array( 'ba99b18ff6888033ca8acb74c1b1b8ebe34973c18a458611fea49d768311581c', 31341 ),
+			'vo/f2-04-4-fd76406255.mp3' => array( '387ebf45fcbe7391e7aa732c80bb548e460aa7366c17d5e5a83acb0a19c9349f', 41565 ),
+			'vo/f2-04-5-5963b2273f.mp3' => array( '5b116478c5d426ca8e3352e742aad8d710347fa9f4553c939397d9044bcc0c0f', 22989 ),
+			'vo/f2-05-1-0f7bc61110.mp3' => array( '16da4c24dd081c5c7c093afa5a77a9d6b1fe70c6acd864e5e8c57917f02c5c63', 19677 ),
+			'vo/f2-05-2-4bedc52daf.mp3' => array( 'b36cec5f5bbba145a747c89ab534f63dd206dea2950d0c6bd0ae37e5d3fc11a5', 25869 ),
+			'vo/f2-05-3-2de980e964.mp3' => array( 'a0c7f379f9f9edc48d328bfbc58a40626333b82607ff3a1e94cb30b6ee2f3c33', 42717 ),
+			'vo/f2-05-4-2087b61577.mp3' => array( '94968d527222735da88da4376aaec9dfb49d43a7af6b45d34db9dec6e85fef4c', 31485 ),
+			'vo/f2-06-1-f1a8f1527f.mp3' => array( '591f56d76a95d8fc944081d3ba6a8c2d641563ae2c05fab9cd0c523c34d12f79', 40989 ),
+			'vo/f2-06-2-27aad4de38.mp3' => array( '212987e56d813feff8911b80fb9f3c6bd16374e3adfe93a01769f7596c6b803f', 21261 ),
+			'vo/f2-07-1-1493e18b7d.mp3' => array( '8eabccc32c10e41dc4ec25b09dd985fb44dfb8b740d7eded459effd6f788b7de', 33933 ),
+			'vo/f2-07-2-73c1b7a86d.mp3' => array( 'b9bae7144b61053a6ae5a3daa0fbc4c5507c6adc1cb73e225861a16481b352eb', 23853 ),
+			'vo/f2-07-3-013168be84.mp3' => array( '549ad39c68442ef3b4869bbebe9cf967fa90a3e326846e3be3a8763c4091928a', 27021 ),
+			'vo/f2-08-1-8b9d6ca3f3.mp3' => array( '681e1c557e957e95e96acac296d54bfd2734639c1d50ad40e23e346e9eb17d49', 39693 ),
+			'vo/f2-08-2-6639563289.mp3' => array( 'cdf3880a4952431bac6d134a920ff21a3168e97f2880ae1998dfbd45e730bcc2', 36237 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '6b0001169af1d76d43f668e678f9c5e157a06819accc7cd3868380f9280f3305', 37389 ),
+			'vo/f2-09-2-a72bd4c563.mp3' => array( '4473f10ea9e6eeb1642ca79e6bf9d084bc0965d7a825ab558e1299adc1a8d549', 29901 ),
+			'vo/f2-09-3-efd75ed961.mp3' => array( 'ce719751590fbc6190caf2adf4187fd946c0c0306a5e1c69312087673972aaef', 25293 ),
+			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'de4bbc270d8fcf301d5f021909e165bfbcb95e6a3786542172216bf8b7cd5db3', 29037 ),
+			'vo/f3-01-1-b57f8e3fcf.mp3' => array( '15c5ae848d137e3d89b52edce87759885303102af20ad7b30de14a9cc1733963', 44301 ),
+			'vo/f3-01-2-7ef0d70d88.mp3' => array( '0e5f6152e9609b1a14fe4daab02a4884a334ccb6c70604cdeda22ba8c53cb50a', 36237 ),
+			'vo/f3-01-3-83b5f7076d.mp3' => array( 'b42c7854a0d4f0492fcb8cc65492203247f1ed430cf1b34ecc173f39815ee15e', 20973 ),
+			'vo/f3-02-1-775e1afd4e.mp3' => array( 'ee714f05e581f86192addad15073107dd8569f9684ad17780905b7ede77099e8', 36669 ),
+			'vo/f3-02-2-8687682239.mp3' => array( 'c3d1c61092d626e3696f0ee3b03477e1c67551389597d4d1c9765783dc110ea4', 25581 ),
+			'vo/f3-02-3-e8f1c74f60.mp3' => array( '1896d92c061a38a8be4fc6cc7a79cecf8559a045ed897df65a5f4b9b0ae8fa6a', 17229 ),
+			'vo/f3-02-4-66164e9763.mp3' => array( '6913bb24f8d124b2bc4876f0c6a4405d276e2401cd9bef186cced6b010e9136f', 27021 ),
+			'vo/f3-02-5-38c838c910.mp3' => array( 'd858af08f713e2ddd15ddc529397afe4c72ae05fd17b3c2cc63e1bef7913bfac', 13485 ),
+			'vo/f3-03-1-55118deaf3.mp3' => array( 'bcd9272af64696fb44141e2405f5e885d56fcae9a095a9b503a74d3c91e4614c', 38541 ),
+			'vo/f3-03-2-3ec535d9ee.mp3' => array( 'de4f491fddaf9001af94f46549b5d822ccbbaaf78443ad1ecc3c9c838b479c0c', 21549 ),
+			'vo/f3-03-3-914e168ba0.mp3' => array( '0ffdf661d6fc174215f9a50a4adc986f3c1ca9ff469a8383d625831bdfd6608b', 23997 ),
+			'vo/f3-03-4-234db358d1.mp3' => array( 'b5e868a175940e03aa1dc4b02e30a04bf2e3950c86dd53a1f2b75aaf44de07ee', 23997 ),
+			'vo/f3-03-5-d2a0d7a418.mp3' => array( '7bc538117119881acdbd8f021f8b3c64a5ca3c84dfb7264ba1a9af9c0f384c49', 22269 ),
+			'vo/f3-03-6-cbaad0eb8f.mp3' => array( '9db4fcc058d6eecde704b7ece559b1e6ce771a5aceca77bb17bada424970712c', 24429 ),
+			'vo/f3-04-1-9cf0eafed6.mp3' => array( 'fa113742beabda5cd89d6d9d7ffdc7845b31bf4ca49b3715c12a6cf96ec1a318', 32781 ),
+			'vo/f3-04-2-240c3d660a.mp3' => array( 'bcbed63a4aa8f13c041132071c222558d9c2ae09e334e7c302162bc9d7c706e5', 43149 ),
+			'vo/f3-05-1-6281fe1270.mp3' => array( '3c419d56324b1022e8287efe867a06c0b31226f7d5529ec6d176420eee9d09db', 31341 ),
+			'vo/f3-05-2-159315de79.mp3' => array( '1988850325609194fc15b64787ac0508ad5cc298db9bd66396717dc91936a8e1', 28173 ),
+			'vo/f3-06-1-24d99e56d0.mp3' => array( '3fc3617994bfa023a3e278328b4d2e0b17f6967efa7c624ecee193f15737f46b', 21549 ),
+			'vo/f3-06-2-e2a84ed38a.mp3' => array( 'f6d0aa696b1044606c8b5540674c1974fed096dfc7e8c27946c8452996fad0c8', 31197 ),
+			'vo/f3-06-3-2b7c03a1f8.mp3' => array( '6335826213d136f2182074621cf1bdf5a3e28ef9ca8f4423f5961a93961a4321', 26733 ),
+			'vo/f3-06-4-56eeb9db2d.mp3' => array( 'a8ef15fe3f90a52396b81e43e2bb4bcb6f7a2edaeda2e896ac2f4f3ed02aeab3', 25869 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '95f4b04332afe2b6e8e85f15304dba6749080ad6aeb76376894c67897e1c5381', 34653 ),
+		),
+	),
+	'qsr' => array(
+		'v'      => 'v2',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '8e2ad894601bd942e1364b8cfc9d9ef8adff63b8fb9cb745faab0e55a322571d', 41709 ),
+			'vo/f1-02-1-6ca0b20aa6.mp3' => array( 'ca0df7cb08f3c00a31c28694b38a89fc7155e18eb2f664a1bac687b1a58e743e', 37821 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( 'bce70b978d2895bd04de042107b6126fcc40fdada6f27d4b05a1194165b90e9c', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '9b3ea460eb6a86cc1f5bab472b65c4cafb66227df469bc676fc103660dd9fd53', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '6223f1f303cd7e02c2fbd521ad8b256ad6ee56e7cbbf1d9b6f1e2bb47b3b0b04', 21549 ),
+			'vo/f1-03-3-4163782271.mp3' => array( '310362f8bede5e3a35edc0df4cd4383b5df8812b021db143e498916f18d0e2a1', 51789 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '100c039de9378ce71c9c961c06c650e5700178c0e380924963b5a8dca8c4c97b', 34941 ),
+			'vo/f1-04-2-11ef071df8.mp3' => array( '2d38d1d6acf5d7ce3f12f3fd60e3f1b6e4dcf78b0607db12b7e8c717fa414d32', 43725 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '7c355cd834c51b2de39c3e4b391eb1cd16da7270ef45191ed7f11adccd3c53e8', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '7a89c517be629bcc5f9ecf21abd93735aec01a6776b60e6d1b6909b1ebce6cc3', 29181 ),
+			'vo/f1-05-3-0c4228ce70.mp3' => array( 'ae71bc17bf7d1494f4ef3662f4fcc974e4edacf125689391799a7ef3a5dfd761', 33933 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( '6a1fb1b0d6a043ba0cb3b64f13eafbc3b3d5c19fb04b3e8ed8f40481cbae6936', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( '31c8be0b7246e51febbea0f0ab49dc5a1e0bd0b9e39ff1569ec53bd0f9a6239d', 26013 ),
+			'vo/f1-06-2-4bbd8ed686.mp3' => array( '03705765743eb6e87e445a9fdeb5e8ff03bccdd10c4097b862bd9ae9c72b22c1', 44877 ),
+			'vo/f1-07-1-14c3f3afb9.mp3' => array( '48a45b5476696bd1bcf9a8a77738d71a55ec5352c4647237c1031f1d5656a82b', 31629 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( '86686c4c658cc2a155143bcfd742e972ccf5896915392465d3cda2eabc01fb10', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '77d76f015823037415d76ba9c7b0522a711442aefda7b3dd5309f0e088d412c7', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'd16b68ca2835ede3d48394c91ededac9d0e5ecb2eba73de6009370ea65833281', 27453 ),
+			'vo/f2-01-1-1c344c32f0.mp3' => array( 'cc640dbfac61939dec60274b356f9be472ab81c8a5f87421751e6fd82219bfa0', 33933 ),
+			'vo/f2-02-1-e79f7e3ae6.mp3' => array( '5346b2eb5344927edb876690031da037415c5884d8bbe0cc63511ed16564e0f4', 39117 ),
+			'vo/f2-02-2-c541271ce5.mp3' => array( 'ca3e4da9a3ee121fb8d6105143b336d43f568ae73a83dfb9594be77554eca3f5', 28173 ),
+			'vo/f2-02-3-8d4f304b20.mp3' => array( '2c29a4dfa3ff855840d417d68ab1036394e5897c8f5492a97ed2549ff46b3b24', 17661 ),
+			'vo/f2-02-4-8b0d3f5928.mp3' => array( 'befba968f0b1aacb1414de2aac8a7d810198e1d6cf315be5976b5db9870c83c7', 26013 ),
+			'vo/f2-03-1-b7baba0a0b.mp3' => array( '912ae50ec1d031fe0698aef7307591da9a2e6c9a63e28cbc3edf07c9d4947ef8', 35085 ),
+			'vo/f2-03-2-e97dd3c3fc.mp3' => array( 'd677298ae60d4b4b72bb0c9baa09bc19d1f94a53a6f7a2e09368d496ac05662c', 35085 ),
+			'vo/f2-04-1-8893740aab.mp3' => array( '373699f7794ea306d77bc4eb77bd9a0055b33dcdcd29dd185f3da9489ceeeeb8', 30621 ),
+			'vo/f2-04-2-ab16687650.mp3' => array( '1512fe5d0c5d6051c7bfc3f2ebf15e62ea0c7f58905f604663d629512b458a43', 28173 ),
+			'vo/f2-04-3-9791e428dd.mp3' => array( '4bea7b85b42477d0359b8435d760d0a3ca505a8c2fcc5fb88cf0bde27271e611', 32781 ),
+			'vo/f2-04-4-6eafd67d54.mp3' => array( '5267684d5e1af0c07b2cd4b1e74394cf601a1e1c0f87719e88104cfbb76854bf', 44877 ),
+			'vo/f2-04-5-68a7facb72.mp3' => array( '280c96cbc9b61fcdce03af30be918d43709cbcd76daaffc9d2b9fd0205859a19', 24141 ),
+			'vo/f2-05-1-1b097b6ebd.mp3' => array( '929001391f894fe08f850350dd261ddac24e4e26eb23d32d6a1332b06eda67ed', 23421 ),
+			'vo/f2-05-2-b998ea1302.mp3' => array( 'deabdb485e6f11a1b546366df2ff76177d96a782eb3e0b095467c46665b4efe6', 29901 ),
+			'vo/f2-05-3-7d27c9d077.mp3' => array( '845415a437009a4ae6f41f0a8a483a0292962e5325b9a435b81c65c689c61612', 40125 ),
+			'vo/f2-05-4-e361af1778.mp3' => array( '6c4553b8f481d84a534b0d3ba27af61fc23bd2c5c3e255e2cbe2a743b3e0ffe4', 35373 ),
+			'vo/f2-06-1-4f5c14650a.mp3' => array( '7a33c0c101933454402b859d90ed306e4c068d91c06445913f1727230dee936b', 31629 ),
+			'vo/f2-06-2-ad9e130daa.mp3' => array( '96a9fd112dfbf975a927cdfb41ed8c601e728a8ec0aab5f880547d21a766dd87', 24141 ),
+			'vo/f2-07-1-a52c772b45.mp3' => array( '1a25302c458fbfe1d57e606ddeab325406fefd7c2a65b40b38c3ad927eba8f21', 33501 ),
+			'vo/f2-07-2-223642ac89.mp3' => array( '72b7165bb40b395bdb90cae75d80f08cb99a3e68d91a893ed4a512a6612db610', 33933 ),
+			'vo/f2-07-3-5dba13d71e.mp3' => array( '2a964687ad24220ac170c20e15caeb8b3138056695731a25ae4f47961167bf30', 28893 ),
+			'vo/f2-08-1-8e47959f04.mp3' => array( '0bd2cbb6e56eabbf5912b18fa5c033d9c8115730eeadfe5b01606c31226d8d60', 40845 ),
+			'vo/f2-08-2-6ba5194aec.mp3' => array( '1b102e7dd050bc7d48520c4f20ec8cf100c9543bfdb92983538e17798e50b51f', 25005 ),
+			'vo/f2-08-3-dc14ee69ab.mp3' => array( '5d376a7d44332017ae5009a217effcf868cf1f12d4f8789148637ffb912d18e3', 34941 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '88f8972c458f37881cafba8f55fe9629155f7acf13a7c859a0cdc15651d80770', 37389 ),
+			'vo/f2-09-2-592e04436c.mp3' => array( 'bf926cb66308c44784ae65f61148deb155b01db7c5eff8885b93b0be333cdb86', 36237 ),
+			'vo/f2-09-3-b50c64fb65.mp3' => array( '8aa5cad3e70f93bb1ee9758b5da464bd7f7215d431d4aa9449224c944ea2a8f7', 18093 ),
+			'vo/f2-09-4-a0b16b280f.mp3' => array( '0f2fafb003170fb9a2bd73c382a230a51355fc1f2a481a8d89511bf7a28cd724', 30765 ),
+			'vo/f3-01-1-abfb117228.mp3' => array( '79d223eb27e09d4950c22bce0bedb96d98c8590246b83e92ee31d9c4ce3f163e', 45021 ),
+			'vo/f3-01-2-c79ddc19ed.mp3' => array( '38792c812c55a4b8584e52dfc00569a13eb302ca82f1b82691e7adc28acbab18', 33357 ),
+			'vo/f3-01-3-927142c74e.mp3' => array( '221cb20a105528b3fa49bb551eba5fdea469bb1b14023fbf9c0bca10053df00c', 17661 ),
+			'vo/f3-02-1-9fb4396593.mp3' => array( 'c7eca5f4aa755d36026c5ff1a1b0617061fbb9d67f0f7896fb568eab890bbe2e', 39837 ),
+			'vo/f3-02-2-8687682239.mp3' => array( '1f0440b2ff330f3e3d35c0d2b42a20ce8d8485c428d07ade629b56f04c9d61ce', 25581 ),
+			'vo/f3-02-3-8d0e82bed7.mp3' => array( 'c1fb96c7fd43da890d9d6117a834dab589d2bb96fa45ef7a30970dabcd0be8b8', 17373 ),
+			'vo/f3-02-4-3c4d2fe3ff.mp3' => array( '6421b20c02079df9358d1a4d3c28ff182701e46a787aa4763ec7f3f56d743051', 28461 ),
+			'vo/f3-02-5-4333f08130.mp3' => array( '1b67a5bec7577c27f39dfd5bc206bc2a89582d524c8500964f46e457943e8781', 12477 ),
+			'vo/f3-03-1-0e660b12a9.mp3' => array( '98ed677a0577aeb43de693f93902d69e4be17bd00523a54bf7c639f3d821cd95', 44589 ),
+			'vo/f3-03-2-0dc0789d8e.mp3' => array( '693f133bd6e882d870ee8ba54b4220512a85eed345a6f47b2b0f77373ba79bfa', 22413 ),
+			'vo/f3-03-3-3789c0989c.mp3' => array( '7823a8a1167a9c0717b3167fd2fabfa9ef02a672706632c5559f89610978f54c', 36669 ),
+			'vo/f3-03-4-24b70cf200.mp3' => array( 'f2b325c36463ffd25fde432cccee108e2d72db4511de2f62ac4bf1b9a5ccbacc', 26589 ),
+			'vo/f3-03-5-d958096a65.mp3' => array( 'c49985da5034d2c02ec6704eb9a55294d659b74346defcbb8ac5ddd2c4965eda', 21981 ),
+			'vo/f3-04-1-4918d52013.mp3' => array( '23f7639b606d0ed3dfc82b329a07877de68a23bc6609a7c64cd779fe774b5e06', 31485 ),
+			'vo/f3-04-2-7d30e9a04e.mp3' => array( 'ff56a6db7cbd4bda4e24d5f4af40bc62fcf8de47cd9a09455cff10c3c832f3ab', 39693 ),
+			'vo/f3-05-1-11d568561c.mp3' => array( 'f4f02fcd8ca135154810941a5a634ce1baaa0cce0204c1b7dc36eeeab94ef861', 35661 ),
+			'vo/f3-05-2-f80d039f4a.mp3' => array( '5d99d27a109856e25ed3b03a9cb91f11e471bd9c53fb9dc260c1fcc8b7cf1204', 29901 ),
+			'vo/f3-05-3-4ca064d214.mp3' => array( '8da75e3249cea4f5d35474b2b93b472ea54bd94bc5b21d59f9b606b10f881bad', 27021 ),
+			'vo/f3-06-1-b806f79271.mp3' => array( '12b2616d8d5853e61d3f15fbfb601ea959ea22c588b72a3597fd877dbdd07dd5', 30045 ),
+			'vo/f3-06-2-8ceba3ad0f.mp3' => array( '5cdecb948b79907dd01dc449f7d7c70b96a182c845538aa415812e51dca37a69', 34941 ),
+			'vo/f3-06-3-130dd34ba0.mp3' => array( '2d5f906c2c72c561d373bbb72adac58d3cd6c136d60131d96fac64273561aa30', 27021 ),
+			'vo/f3-06-4-ada7d07cd0.mp3' => array( 'de82c67c664df9dab1eeeaee25e13ff375214d880798c86eec78a77565ceb216', 31917 ),
+			'vo/f3-06-5-13f33f3163.mp3' => array( '37bc298c82cd8f50979b272293562e2e509606a32db457622b6b64cf9a6ef92e', 44301 ),
+		),
+	),
+	'telco' => array(
+		'v'      => 'v1',
+		'assets' => array(
+			'vo/f1-01-1-d009283725.mp3' => array( '2f4e8ed819b26ce64d29e13b0b84d5588b632fa923c01454a08fe97fbecebd26', 41709 ),
+			'vo/f1-02-1-c1efdec009.mp3' => array( '485ab13f9fb471f9925427c4424a81ba9c9dc24e76993f670bb85571b015245b', 33069 ),
+			'vo/f1-02-2-b785e4fb1a.mp3' => array( '56f43cf55513537ffa0ab12f5265a6ac1912e8eab34a1831889d41716dae3659', 32205 ),
+			'vo/f1-03-1-3198a6c42c.mp3' => array( '82131ee3d2cca306f517000f9d698d98f70e007395ba7c21afacf33360fc4e30', 26589 ),
+			'vo/f1-03-2-89c5b116b0.mp3' => array( '255d825572f6b280fe382a20eb8e539993e5eb44916a26107e9a689c85277977', 21549 ),
+			'vo/f1-03-3-791ba12d79.mp3' => array( '7fd25a42babccc1e47fb0d40175b2ce31e2bef075e53269f5b5bb175009372b2', 25869 ),
+			'vo/f1-04-1-22d31af722.mp3' => array( '80c0b5cb7ad4e33245a7ea783f1ece63f23fa90ae54819b5ff31e10b8b28ce70', 34941 ),
+			'vo/f1-04-2-67ab4ee24b.mp3' => array( '8a9caf11dbed2829b2a31d1f1e9b2416a8d2804b373a8d0d69e2d62bfad416f5', 18669 ),
+			'vo/f1-05-1-5587ac4b94.mp3' => array( '9f66e8df8df9f607dd906a522c369ae8046573cef85abae27287459ec36cb5d7', 28173 ),
+			'vo/f1-05-2-987c991ff1.mp3' => array( '3109edd7da2eb49db1c7fc0fa9e006b08f09f224297d10454c47da0161376c3f', 29181 ),
+			'vo/f1-05-3-8ed7db2f06.mp3' => array( '91f5393f414c067ca64254454e805cc19c2b35b9b74c4a29072d9496d0a076ab', 20109 ),
+			'vo/f1-05-4-a4c96f7f72.mp3' => array( 'f5cc1ae9ac92f5cfa4a7a698f250094ae5681ccbf7c1257de41e700e4318fd34', 15501 ),
+			'vo/f1-06-1-6a74164679.mp3' => array( 'f62419249f44f37b7cb8a04f1beb7b04e02ac21568d30895c32a356992332470', 26013 ),
+			'vo/f1-06-2-a39aa825fe.mp3' => array( '0c9c09d037017c716ee535ee16776ed3efd19251308d32c34b929c5d44b12450', 29613 ),
+			'vo/f1-07-1-5ee260450f.mp3' => array( '8ad08bebbad06a170116b7f712e3dbe12d15a96d80ca07fdefc53720c8d9fd01', 25005 ),
+			'vo/f1-08-1-22615b8bf7.mp3' => array( 'e59fb551c019f3494a85ae3e2b7906d45e54f6d0b471de5bdb4cc599e094e075', 26877 ),
+			'vo/f1-08-2-a844c49969.mp3' => array( '7e6afa18bc6d231e856b0e0d3513a4c569d3957bb4cb93c2c26b5218e0fc6178', 22413 ),
+			'vo/f1-08-3-d1c7a17231.mp3' => array( 'b7b5cd5c335602af0ce7b26aa657147c144ba8454c650123872aed9c95827fab', 27453 ),
+			'vo/f2-01-1-97186b8f82.mp3' => array( '89d71511f7c0189700d638be038ece2ec68dd94d0ee94ed0e9d1c5094fa6060e', 38253 ),
+			'vo/f2-02-1-c2c682455f.mp3' => array( 'ef25da53b1a567bb2855b03ad8fd7dcfefbcb97a12942b37435a4366721929c9', 37101 ),
+			'vo/f2-02-2-9ed527e2e0.mp3' => array( '32f6a419fd88d5a0b825b15c252fc3fa6880c0ca250ffedf3a37d946a6c1144b', 27453 ),
+			'vo/f2-02-3-d672cb4256.mp3' => array( 'dcf830f6f102cb9be2605fbc72be43bb45184aa4ac4e8c56cb6f944a2d928833', 14493 ),
+			'vo/f2-02-4-1c7e3979bf.mp3' => array( 'a7115cea6ab5932c916953415da6c5b3de18eb0f57e86c2e5d01421df9781140', 23133 ),
+			'vo/f2-03-1-7ecd3f455b.mp3' => array( '91ab7f010f3e4ae9a5953734dd931a80e7d6e1ee5db6cc1fb5934641cc12b2da', 33501 ),
+			'vo/f2-03-2-0f2cf2b455.mp3' => array( '4fed46eff734beff45b1bd3ca549805c063227dd461b9d3b7e43ec1f91b17858', 32637 ),
+			'vo/f2-04-1-aef1f2da10.mp3' => array( '921877fbf7977846cb44a1af34b2b8c3539e3723fb9940d04a4347d3fd3bef02', 28749 ),
+			'vo/f2-04-2-7502c504b3.mp3' => array( 'e314da2778e2981e115baf69f8fde1eaa5e69f16b38e1f2c60f5a3e46b580573', 26445 ),
+			'vo/f2-04-3-316628a0f7.mp3' => array( 'ba99b18ff6888033ca8acb74c1b1b8ebe34973c18a458611fea49d768311581c', 31341 ),
+			'vo/f2-04-4-969d9c8739.mp3' => array( '72617aab1b51107772b774229d497571fb24cca6319879a1b5a77fb856617188', 41133 ),
+			'vo/f2-04-5-5963b2273f.mp3' => array( '5b116478c5d426ca8e3352e742aad8d710347fa9f4553c939397d9044bcc0c0f', 22989 ),
+			'vo/f2-05-1-0f7bc61110.mp3' => array( '16da4c24dd081c5c7c093afa5a77a9d6b1fe70c6acd864e5e8c57917f02c5c63', 19677 ),
+			'vo/f2-05-2-b0b63ad650.mp3' => array( '65903ffbe0cadd5c2fd75c9aeea34165cc50f876409afa42b8c1ba3d7d318619', 25581 ),
+			'vo/f2-05-3-2de980e964.mp3' => array( 'a0c7f379f9f9edc48d328bfbc58a40626333b82607ff3a1e94cb30b6ee2f3c33', 42717 ),
+			'vo/f2-05-4-2087b61577.mp3' => array( '94968d527222735da88da4376aaec9dfb49d43a7af6b45d34db9dec6e85fef4c', 31485 ),
+			'vo/f2-06-1-f1a8f1527f.mp3' => array( '591f56d76a95d8fc944081d3ba6a8c2d641563ae2c05fab9cd0c523c34d12f79', 40989 ),
+			'vo/f2-06-2-2c08f251cc.mp3' => array( '4f86ed5abff38f6621f173ab8ec07569d38cbb398aad32397428bd106924e9cc', 20109 ),
+			'vo/f2-07-1-1493e18b7d.mp3' => array( '8eabccc32c10e41dc4ec25b09dd985fb44dfb8b740d7eded459effd6f788b7de', 33933 ),
+			'vo/f2-07-2-2cb9e5567c.mp3' => array( 'b8866e1c166daacb549f3b3fe1ac4239a6156a96e628620105e8b5c539e2e033', 30477 ),
+			'vo/f2-07-3-445c40eeb2.mp3' => array( 'ef5fa828fff2a45b1139bb4b974b0129d5b5a93ee85b884c41a345e2f75d272e', 31053 ),
+			'vo/f2-08-1-8b9d6ca3f3.mp3' => array( '681e1c557e957e95e96acac296d54bfd2734639c1d50ad40e23e346e9eb17d49', 39693 ),
+			'vo/f2-08-2-1624f6d967.mp3' => array( '12bf3fc61ec511213ce5fd36d501dc37f731b06393cb50f2c6931770fe863cc0', 19821 ),
+			'vo/f2-09-1-b9c76f2269.mp3' => array( '6b0001169af1d76d43f668e678f9c5e157a06819accc7cd3868380f9280f3305', 37389 ),
+			'vo/f2-09-2-a72bd4c563.mp3' => array( '4473f10ea9e6eeb1642ca79e6bf9d084bc0965d7a825ab558e1299adc1a8d549', 29901 ),
+			'vo/f2-09-3-b50c64fb65.mp3' => array( 'd916cf8b76017303c6a330b1229113e1b92d6055f7e4383c2552ed61effec982', 18093 ),
+			'vo/f2-09-4-1bd7c19fcc.mp3' => array( 'de4bbc270d8fcf301d5f021909e165bfbcb95e6a3786542172216bf8b7cd5db3', 29037 ),
+			'vo/f3-01-1-ea399df52d.mp3' => array( 'f07f1af0c97b1eb24e9815be592a88a837a06b017c223f75ec851e68136b3d48', 34797 ),
+			'vo/f3-01-2-7ef0d70d88.mp3' => array( '0e5f6152e9609b1a14fe4daab02a4884a334ccb6c70604cdeda22ba8c53cb50a', 36237 ),
+			'vo/f3-01-3-3e707e9cf4.mp3' => array( '0104faf6a0f690d211cc33f6de204b98ced633c6dc5cf17bd6f6b660640c756e', 16365 ),
+			'vo/f3-02-1-a0ea783c93.mp3' => array( 'edbb7954e6323e476f9477925bb0e299364cd86975b861562277d836631fe4fc', 37533 ),
+			'vo/f3-02-2-8687682239.mp3' => array( 'c3d1c61092d626e3696f0ee3b03477e1c67551389597d4d1c9765783dc110ea4', 25581 ),
+			'vo/f3-02-3-e8f1c74f60.mp3' => array( '1896d92c061a38a8be4fc6cc7a79cecf8559a045ed897df65a5f4b9b0ae8fa6a', 17229 ),
+			'vo/f3-02-4-66164e9763.mp3' => array( '6913bb24f8d124b2bc4876f0c6a4405d276e2401cd9bef186cced6b010e9136f', 27021 ),
+			'vo/f3-02-5-721164ced7.mp3' => array( 'ca1a716b7aa6b3b082158a0464eb43fdd8a8b96cb1efdb7bff9ce4642af78563', 13629 ),
+			'vo/f3-03-1-b6c7be6b39.mp3' => array( '75078d8fb0d6b07044d6343b381f86ce24a57d750cae667f0301b12ed095d119', 33789 ),
+			'vo/f3-03-2-3ec535d9ee.mp3' => array( 'de4f491fddaf9001af94f46549b5d822ccbbaaf78443ad1ecc3c9c838b479c0c', 21549 ),
+			'vo/f3-03-3-d5a756c0bb.mp3' => array( '1cca643100a0d2d1d0112573cc9dde4023e4dc6eca18e70472da04044fdf9945', 19245 ),
+			'vo/f3-03-4-234db358d1.mp3' => array( 'b5e868a175940e03aa1dc4b02e30a04bf2e3950c86dd53a1f2b75aaf44de07ee', 23997 ),
+			'vo/f3-03-5-cbaad0eb8f.mp3' => array( '9db4fcc058d6eecde704b7ece559b1e6ce771a5aceca77bb17bada424970712c', 24429 ),
+			'vo/f3-04-1-8e06b33508.mp3' => array( 'a104a1c268cb177e46b85c29bcdaea7ba3e527b0a540c91dd011064c67b26af4', 37389 ),
+			'vo/f3-04-2-dad2e2eef3.mp3' => array( 'dfcc57b7d42ee8b6afabc6845ce722399d7b2b119d4ddd04900f6b7ca7d3a902', 29757 ),
+			'vo/f3-05-1-3198d60a24.mp3' => array( '09df8c2230db6fb89fc46b6c43e04db02aafe3903cac305895a0ab4ba6107c33', 30045 ),
+			'vo/f3-05-2-0cb67768e3.mp3' => array( '2b82eb0e603eea7a8c7a68521cf6dc26d44f1b3bc76843d8ced65e7da8e01f19', 26589 ),
+			'vo/f3-06-1-6328f93327.mp3' => array( 'a959feb67d9980c6b922d8e271971186ec0e11d036e38bd8f18e39f7dc46145b', 21549 ),
+			'vo/f3-06-2-e2a84ed38a.mp3' => array( 'f6d0aa696b1044606c8b5540674c1974fed096dfc7e8c27946c8452996fad0c8', 31197 ),
+			'vo/f3-06-3-2b5eef27e4.mp3' => array( '35c4e198b0af2931ce50acef797d4fff7762bff163522a4cb7ea184b44e61bfe', 26877 ),
+			'vo/f3-06-4-56eeb9db2d.mp3' => array( 'a8ef15fe3f90a52396b81e43e2bb4bcb6f7a2edaeda2e896ac2f4f3ed02aeab3', 25869 ),
+			'vo/f3-06-5-47b31c507d.mp3' => array( '95f4b04332afe2b6e8e85f15304dba6749080ad6aeb76376894c67897e1c5381', 34653 ),
+		),
+	),
+);
+// std-tour allow-list: end
 /** The asset sets: route prefix, cache folder, sources (name => base URL), whether the source holds base64 text, and the allow-list. */
 const TOUR_ASSET_SETS = array(
 	'retail-media' => array( 'prefix' => TOUR_ASSET_PREFIX, 'cache' => 'retail-media/v1', 'b64' => false, 'sources' => array( 'tag' => TOUR_ASSET_TAG_URL, 'mirror' => TOUR_ASSET_MIRROR_URL ), 'assets' => TOUR_ASSETS ),
@@ -779,6 +1382,19 @@ const TOUR_ASSET_SETS = array(
 	'rmn-golf-v3'  => array( 'prefix' => TOUR_ASSET_PREFIX_RMN_V3, 'cache' => 'rmn-golf/v3', 'b64' => true, 'sources' => array( 'repo' => TOUR_ASSET_REPO_URL_RMN_V3, 'mirror' => TOUR_ASSET_MIRROR_URL_RMN_V3 ), 'assets' => TOUR_ASSETS_RMN_V3 ),
 	'rmn-golf-v4'  => array( 'prefix' => TOUR_ASSET_PREFIX_RMN_V4, 'cache' => 'rmn-golf/v4', 'b64' => true, 'sources' => array( 'repo' => TOUR_ASSET_REPO_URL_RMN_V4, 'mirror' => TOUR_ASSET_MIRROR_URL_RMN_V4 ), 'assets' => TOUR_ASSETS_RMN_V4 ),
 );
+
+/** TOUR_ASSET_SETS plus one set per standard walkthrough industry in TOUR_ASSETS_STD ('std-<industry>'), in the same shape. */
+function tour_asset_sets() {
+	static $sets = null;
+	if ( null === $sets ) {
+		$sets = TOUR_ASSET_SETS;
+		foreach ( TOUR_ASSETS_STD as $ind => $std ) {
+			$dir                   = $ind . '/' . $std['v'] . '/';
+			$sets[ 'std-' . $ind ] = array( 'prefix' => '/industries/' . $ind . '/tour/assets/' . $std['v'] . '/','cache' => 'std-tour/' . $ind . '/' . $std['v'], 'b64' => true, 'sources' => array( 'repo' => TOUR_ASSET_REPO_URL_STD . $dir, 'mirror' => TOUR_ASSET_MIRROR_URL_STD . $dir ), 'assets' => $std['assets'] );
+		}
+	}
+	return $sets;
+}
 
 /** Same list as FREE_MAIL in tour/tour.html. */
 function tour_free_mail( $email ) {
@@ -797,7 +1413,7 @@ function tour_is_request( $path ) {
 
 /** The asset set (a TOUR_ASSET_SETS key) whose route prefix a request path is under, or null. */
 function tour_asset_set( $path ) {
-	foreach ( TOUR_ASSET_SETS as $name => $set ) {
+	foreach ( tour_asset_sets() as $name => $set ) {
 		if ( 0 === strpos( (string) $path, $set['prefix'] ) ) {
 			return $name;
 		}
@@ -812,7 +1428,7 @@ function tour_asset_key( $path ) {
 	if ( null === $name ) {
 		return null;
 	}
-	$set = TOUR_ASSET_SETS[ $name ];
+	$set = tour_asset_sets()[ $name ];
 	$key = substr( $path, strlen( $set['prefix'] ) );
 	return ( 1 === preg_match( '#^(img|vo)/[A-Za-z0-9._-]+$#', $key ) && isset( $set['assets'][ $key ] ) ) ? $key : null;
 }
@@ -828,12 +1444,13 @@ function tour_asset_mime( $key ) {
 
 /**
  * The bytes of one allow-listed asset. Returns array( bytes|null, reason, code ). Order: the file cache when its sha256 matches; then the set's sources in order
- * (retail media: the tag, then the jsDelivr mirror of the same tag; golf: the repo's main, then its jsDelivr mirror, each holding base64 text that is decoded first),
+ * (retail media: the tag, then the jsDelivr mirror of the same tag; golf and the standard walkthroughs' voiceover: the repo's main, then its jsDelivr mirror,
+ * each holding base64 text that is decoded first),
  * each accepted only on a 200 whose decoded bytes match the allow-list's sha256 and size; only then stored. The 60 s back-off is set only when every source fails,
  * so a broken upstream is not hammered. code is '' on success, else fetch-failed | sha-mismatch | backoff (the short X-PH-Tour-Reason on the 503; never a URL or error text).
  */
 function tour_asset_bytes( $key, $set_name = 'retail-media' ) {
-	$set = TOUR_ASSET_SETS[ $set_name ];
+	$set = tour_asset_sets()[ $set_name ];
 	list( $sha, $size ) = $set['assets'][ $key ];
 	$up   = wp_upload_dir();
 	$file = rtrim( (string) $up['basedir'], '/' ) . '/ph-tour/' . $set['cache'] . '/' . $key;
@@ -1067,7 +1684,213 @@ function tour_brand_url( $v ) {
 	return ( strlen( $v ) <= 2048 && 1 === preg_match( '#^https://[^\s"\'<>\\\\]+$#i', $v ) ) ? $v : '';
 }
 
-/** Returns array( status, body ): only found, logos {light, dark, icon} and darkFromLight. Pure of routing, so it is unit-tested. */
+/**
+ * Visitor logo, served from this site (4 Dec 2026): tour-brand no longer passes the console's addresses to the browser (they carry a storage
+ * access token, or point at a third party such as Wikimedia). For each logo it issues a same-origin address,
+ * TOUR_BRAND_PREFIX<id>/<slot>.<ext>, where <id> is an HMAC (wp_salt) of the source address: opaque, not guessable, no company name. The id's
+ * source, type and time are kept in one option (TOUR_BRAND_MAP, autoload off), written only when tour-brand answers, so the public route never
+ * takes an address from the browser and never fetches for an id this site did not issue. The route serves a cached copy, or fetches the source
+ * once (https, allow-listed host and path, no redirects, 5 s, at most 512 KB, PNG, WebP or SVG by header and by bytes) and caches it as base64
+ * text under a second, secret HMAC name in uploads/ph-tour/brand/, so the copy on disk is never served by the web server as an image.
+ * A failed fetch sets a 5-minute back-off for that id. Copies and mappings older than 30 days are removed by a daily WP-Cron event
+ * (TOUR_BRAND_CRON) and the route refetches a copy older than that on the next visit. No WordPress media item and no list of companies.
+ */
+const TOUR_BRAND_PREFIX  = '/industries/tour/brand/';
+const TOUR_BRAND_MAP     = 'ph_tour_brand_map';
+const TOUR_BRAND_BACKOFF = 'ph_tour_brand_backoff_';
+const TOUR_BRAND_CRON    = 'ph_tour_brand_cleanup';
+const TOUR_BRAND_MAX     = 524288;  // bytes
+const TOUR_BRAND_FETCH   = 5;       // seconds
+const TOUR_BRAND_TTL     = 2592000; // 30 days, for copies and mappings
+const TOUR_BRAND_KEEP    = 2000;    // most mappings kept (newest first)
+/** Where a logo may be fetched from: host => path prefix (https only). */
+const TOUR_BRAND_SOURCES = array(
+	'firebasestorage.googleapis.com' => '/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/', // the console's own storage
+	// Only while the console still returns Wikimedia addresses: remove once the console's logo standard ("Prospect and lead logos: a required standard") has landed.
+	'upload.wikimedia.org'           => '/',
+);
+const TOUR_BRAND_TYPES = array( 'svg' => 'image/svg+xml', 'png' => 'image/png', 'webp' => 'image/webp' );
+
+/** True when an address is one this site may fetch a logo from: https, an allow-listed host and path, no port, credentials or dot segments. */
+function tour_brand_source_ok( $src ) {
+	if ( '' === tour_brand_url( $src ) ) {
+		return false;
+	}
+	$p = parse_url( $src );
+	if ( ! is_array( $p ) || 'https' !== strtolower( $p['scheme'] ?? '' ) || isset( $p['port'] ) || isset( $p['user'] ) || isset( $p['pass'] ) || isset( $p['fragment'] ) ) {
+		return false;
+	}
+	$host = strtolower( (string) ( $p['host'] ?? '' ) );
+	$path = (string) ( $p['path'] ?? '' );
+	if ( ! isset( TOUR_BRAND_SOURCES[ $host ] ) || 0 !== strpos( $path, TOUR_BRAND_SOURCES[ $host ] ) ) {
+		return false;
+	}
+	return 1 !== preg_match( '#(^|/)\.\.?(/|$)|%2e%2e|\\\\#i', $path );
+}
+
+/** The public id of a source address: 32 hex characters of an HMAC with the site's salt. */
+function tour_brand_id( $src ) {
+	return substr( hash_hmac( 'sha256', 'tour-brand|' . $src, wp_salt( 'auth' ) ), 0, 32 );
+}
+
+/** svg, png or webp from the source's file name (a console storage name is URL-encoded), else img. Only the address; the bytes decide the type served. */
+function tour_brand_ext( $src ) {
+	$ext = strtolower( pathinfo( rawurldecode( (string) parse_url( $src, PHP_URL_PATH ) ), PATHINFO_EXTENSION ) );
+	return isset( TOUR_BRAND_TYPES[ $ext ] ) ? $ext : 'img';
+}
+
+/** The image type the bytes really are (image/png, image/webp, image/svg+xml) or ''. An SVG may not declare entities. */
+function tour_brand_sniff( $bytes ) {
+	$bytes = (string) $bytes;
+	if ( 0 === strncmp( $bytes, "\x89PNG\r\n\x1a\n", 8 ) ) {
+		return 'image/png';
+	}
+	if ( strlen( $bytes ) >= 16 && 'RIFF' === substr( $bytes, 0, 4 ) && 'WEBP' === substr( $bytes, 8, 4 ) ) {
+		return 'image/webp';
+	}
+	$head = (string) preg_replace( '/^\xEF\xBB\xBF/', '', substr( $bytes, 0, 8192 ) );
+	$head = (string) preg_replace( '/^(?:\s+|<\?xml[^>]*\?>|<!--.*?-->|<!DOCTYPE\s+svg[^>\[]*>)*/is', '', $head );
+	return ( 1 === preg_match( '/^<svg[\s>]/i', $head ) && false === stripos( $bytes, '<!ENTITY' ) ) ? 'image/svg+xml' : '';
+}
+
+/** The id => {src, ext, type, at} mappings younger than 30 days. */
+function tour_brand_map() {
+	$map = get_option( TOUR_BRAND_MAP, array() );
+	$old = time() - TOUR_BRAND_TTL;
+	return is_array( $map ) ? array_filter( $map, function ( $e ) use ( $old ) { return is_array( $e ) && isset( $e['src'], $e['ext'], $e['at'] ) && (int) $e['at'] > $old; } ) : array();
+}
+
+function tour_brand_map_save( array $map ) {
+	if ( count( $map ) > TOUR_BRAND_KEEP ) {
+		uasort( $map, function ( $a, $b ) { return (int) $b['at'] - (int) $a['at']; } );
+		$map = array_slice( $map, 0, TOUR_BRAND_KEEP, true );
+	}
+	update_option( TOUR_BRAND_MAP, $map, false );
+}
+
+/** The cache folder, and one id's file in it: named by a second HMAC, never published, so knowing a logo address does not give its file. */
+function tour_brand_dir() {
+	$up = wp_upload_dir();
+	return rtrim( (string) $up['basedir'], '/' ) . '/ph-tour/brand';
+}
+
+function tour_brand_file( $id ) {
+	return tour_brand_dir() . '/' . hash_hmac( 'sha256', 'tour-brand-file|' . $id, wp_salt( 'auth' ) ) . '.b64';
+}
+
+/**
+ * The bytes of one issued logo, or null (unknown or expired id, source off the allow-list, back-off, failed or refused fetch). Order: the
+ * cached copy when it is younger than 30 days and still a valid image; then one fetch of the source. Never fetches for an id not in the map.
+ */
+function tour_brand_bytes( $id ) {
+	$map = tour_brand_map();
+	$e   = $map[ $id ] ?? null;
+	if ( ! $e ) {
+		return null;
+	}
+	$file = tour_brand_file( $id );
+	if ( is_file( $file ) && (int) filemtime( $file ) > time() - TOUR_BRAND_TTL ) {
+		$have = base64_decode( (string) file_get_contents( $file ), true );
+		if ( false !== $have && strlen( $have ) <= TOUR_BRAND_MAX && '' !== tour_brand_sniff( $have ) ) {
+			return $have;
+		}
+	}
+	if ( ! tour_brand_source_ok( $e['src'] ) || false !== get_transient( TOUR_BRAND_BACKOFF . $id ) ) {
+		return null;
+	}
+	$res  = wp_safe_remote_get( $e['src'], array(
+		'timeout'             => TOUR_BRAND_FETCH,
+		'redirection'         => 0,
+		'limit_response_size' => TOUR_BRAND_MAX + 1,
+		'headers'             => array( 'Accept' => 'image/svg+xml, image/png, image/webp' ),
+	) );
+	$why  = '';
+	$body = '';
+	if ( is_wp_error( $res ) ) {
+		$why = 'fetch failed';
+	} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+		$why = 'fetch answered ' . (int) wp_remote_retrieve_response_code( $res ); // a redirect too: none is followed
+	} else {
+		$body = (string) wp_remote_retrieve_body( $res );
+		$ct   = strtolower( trim( explode( ';', (string) wp_remote_retrieve_header( $res, 'content-type' ) )[0] ) );
+		if ( '' === $body || strlen( $body ) > TOUR_BRAND_MAX ) {
+			$why = 'size ' . strlen( $body );
+		} elseif ( ! in_array( $ct, TOUR_BRAND_TYPES, true ) || tour_brand_sniff( $body ) !== $ct ) {
+			$why = 'type refused';
+		}
+	}
+	if ( '' !== $why ) {
+		set_transient( TOUR_BRAND_BACKOFF . $id, 1, 5 * MINUTE_IN_SECONDS );
+		error_log( 'ph tour brand ' . $id . ': ' . $why ); // the id only: no address, no company
+		return null;
+	}
+	wp_mkdir_p( tour_brand_dir() );
+	file_put_contents( $file, base64_encode( $body ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- a checked image, stored as base64 text.
+	$map[ $id ]['type'] = $ct;
+	tour_brand_map_save( $map );
+	return $body;
+}
+
+/** GET or HEAD TOUR_BRAND_PREFIX<id>/<slot>.<ext>: the logo with image headers, or a 404 with no detail. Then exits. */
+function tour_brand_serve( $path, $method ) {
+	$bytes = null;
+	if ( 1 === preg_match( '#^' . preg_quote( TOUR_BRAND_PREFIX, '#' ) . '([0-9a-f]{32})/(light|dark|icon)\.(svg|png|webp|img)$#', (string) $path, $m ) ) {
+		$e = tour_brand_map()[ $m[1] ] ?? null;
+		if ( $e && $e['ext'] === $m[3] ) {
+			$bytes = tour_brand_bytes( $m[1] );
+		}
+	}
+	$type = null === $bytes ? '' : tour_brand_sniff( $bytes );
+	header_remove( 'Set-Cookie' );
+	header( 'X-Robots-Tag: noindex' );
+	header( 'X-Content-Type-Options: nosniff' );
+	if ( '' === $type ) {
+		status_header( 404 );
+		header( 'Content-Type: text/plain; charset=utf-8' );
+		header( 'Cache-Control: no-store' );
+		echo 'Not found';
+		exit;
+	}
+	header_remove( 'Pragma' );
+	header_remove( 'Expires' );
+	status_header( 200 );
+	header( 'Content-Type: ' . $type );
+	header( 'Cache-Control: public, max-age=' . TOUR_BRAND_TTL );
+	header( "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox" );
+	header( 'Cross-Origin-Resource-Policy: same-origin' );
+	header( 'Content-Length: ' . strlen( $bytes ) );
+	if ( 'HEAD' !== $method ) {
+		echo $bytes; // phpcs:ignore WordPress.Security.EscapeOutput -- a checked image, served with nosniff and a sandbox CSP.
+	}
+	exit;
+}
+
+/** Daily: drops mappings and cached copies older than 30 days, and any copy whose id is no longer mapped. */
+function tour_brand_cleanup() {
+	$all  = get_option( TOUR_BRAND_MAP, array() );
+	$map  = tour_brand_map();
+	if ( ! is_array( $all ) || count( $all ) !== count( $map ) ) {
+		update_option( TOUR_BRAND_MAP, $map, false );
+	}
+	$keep = array();
+	foreach ( array_keys( $map ) as $id ) {
+		$keep[ tour_brand_file( $id ) ] = true;
+	}
+	foreach ( (array) glob( tour_brand_dir() . '/*.b64' ) as $f ) {
+		if ( is_string( $f ) && ( empty( $keep[ $f ] ) || (int) filemtime( $f ) <= time() - TOUR_BRAND_TTL ) ) {
+			unlink( $f ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		}
+	}
+}
+
+add_action( TOUR_BRAND_CRON, __NAMESPACE__ . '\\tour_brand_cleanup' );
+add_action( 'init', function () {
+	if ( function_exists( 'wp_next_scheduled' ) && ! wp_next_scheduled( TOUR_BRAND_CRON ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', TOUR_BRAND_CRON );
+	}
+} );
+
+/** Returns array( status, body ): only found, logos {light, dark, icon} (same-origin addresses) and darkFromLight. Pure of routing, so it is unit-tested. */
 function tour_brand_handle( array $b ) {
 	$none = array( 'found' => false );
 	if ( tour_brand_throttled() ) {
@@ -1097,13 +1920,22 @@ function tour_brand_handle( array $b ) {
 	if ( ! is_array( $j ) || true !== ( $j['found'] ?? null ) || ! is_array( $j['logos'] ?? null ) ) {
 		return array( 200, $none );
 	}
-	$logos = array();
+	$logos  = array();
+	$issued = array();
 	foreach ( array( 'light', 'dark', 'icon' ) as $k ) {
-		$logos[ $k ] = tour_brand_url( $j['logos'][ $k ] ?? '' );
+		$src         = tour_brand_url( $j['logos'][ $k ] ?? '' );
+		$logos[ $k ] = '';
+		if ( '' !== $src && tour_brand_source_ok( $src ) ) { // a source off the allow-list is left out, as if the console had none
+			$id            = tour_brand_id( $src );
+			$ext           = tour_brand_ext( $src );
+			$issued[ $id ] = array( 'src' => $src, 'ext' => $ext, 'type' => TOUR_BRAND_TYPES[ $ext ] ?? '', 'at' => time() );
+			$logos[ $k ]   = TOUR_BRAND_PREFIX . $id . '/' . $k . '.' . $ext;
+		}
 	}
-	if ( '' === implode( '', $logos ) ) {
+	if ( ! $issued ) {
 		return array( 200, $none );
 	}
+	tour_brand_map_save( $issued + tour_brand_map() );
 	return array( 200, array( 'found' => true, 'logos' => $logos, 'darkFromLight' => true === ( $j['darkFromLight'] ?? false ) && '' === $logos['dark'] && '' !== $logos['light'] ) );
 }
 
@@ -1111,6 +1943,10 @@ add_action( 'template_redirect', function () {
 	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET';
 	$uri    = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
 	$upath  = wp_parse_url( $uri, PHP_URL_PATH );
+	if ( ( 'GET' === $method || 'HEAD' === $method ) && 0 === strpos( (string) $upath, TOUR_BRAND_PREFIX ) ) {
+		tour_brand_serve( $upath, $method );
+		return;
+	}
 	if ( ( 'GET' === $method || 'HEAD' === $method ) && tour_asset_is_request( $upath ) ) {
 		$range = isset( $_SERVER['HTTP_RANGE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) ) : '';
 		tour_asset_serve( $upath, $method, $range );
@@ -1136,7 +1972,7 @@ add_action( 'template_redirect', function () {
 	header( 'Content-Type: text/html; charset=utf-8' );
 	header( 'X-Robots-Tag: noindex' );
 	header( 'X-Frame-Options: SAMEORIGIN' );
-	header( "Content-Security-Policy: frame-ancestors 'self'" );
+	header( 'Content-Security-Policy: ' . TOUR_PAGE_CSP );
 	header( 'Cache-Control: public, max-age=3600' );
 	echo $html; // phpcs:ignore WordPress.Security.EscapeOutput -- a fixed page, sha256-pinned when fetched.
 	exit;

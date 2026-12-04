@@ -1,4 +1,6 @@
-"""Builds the retail media tour's voiceover: one compressed MP3 per step from voiceover-script.json.
+"""Builds a walkthrough's voiceover: one compressed MP3 per line of a voiceover script. The script and the output folder are arguments, so
+the same builder makes the retail media voiceover (the defaults: voiceover-script.json here) and the standard walkthroughs' voiceover, one
+industry at a time (../std-tour-voiceover/voiceover-script.<industry>.json; see that folder's README for packing and serving).
 
 Text to speech is Kokoro-82M (Apache-2.0), run offline through the kokoro-onnx package with the
 model files from its GitHub release (kokoro-v1.0.onnx, voices-v1.0.bin). Clips are only regenerated
@@ -6,6 +8,7 @@ when their text, voice, language, speed or model changes; everything else is reu
 
     pip install kokoro-onnx soundfile
     python3 build_voiceover.py [--script voiceover-script.json] [--out tourart/vo] [--models DIR] [--force]
+    python3 build_voiceover.py --script ../std-tour-voiceover/voiceover-script.telco.json --out <dir> --models DIR
 
 Writes <out>/<id>-<line>-<hash>.mp3 and <out>/manifest.json ({id: [{file, hash, text, duration, cue}]}).
 Needs ffmpeg with libmp3lame on the PATH. Fails if any clip runs to 10 seconds or more."""
@@ -13,8 +16,8 @@ import argparse, hashlib, json, os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
-ap.add_argument('--script', default=os.path.join(HERE, 'voiceover-script.json'))
-ap.add_argument('--out', default=os.path.join(HERE, 'tourart', 'vo'))
+ap.add_argument('--script', default=os.path.join(HERE, 'voiceover-script.json'), help='the voiceover script (JSON: voice, lang, speed, steps[{id, lines[{text, cue?}]}])')
+ap.add_argument('--out', default=os.path.join(HERE, 'tourart', 'vo'), help='folder for the MP3s and manifest.json; clips already there with the same words are reused')
 ap.add_argument('--models', default=os.environ.get('KOKORO_DIR', os.path.join(HERE, '..', 'kokoro')))
 ap.add_argument('--force', action='store_true', help='regenerate every clip')
 ap.add_argument('--max-seconds', type=float, default=10.0)

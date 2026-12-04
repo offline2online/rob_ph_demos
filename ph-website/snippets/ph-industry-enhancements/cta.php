@@ -67,9 +67,6 @@ function cta_tour_keys() {
 	$keys = array();
 	if ( defined( __NAMESPACE__ . '\\TOUR_INDUSTRIES' ) ) {
 		foreach ( TOUR_INDUSTRIES as $key => $t ) {
-			if ( function_exists( __NAMESPACE__ . '\\release_live' ) && ! release_live( $key, 'tour' ) ) {
-				continue; // a walkthrough still under review (releases.php) keeps the demo CTA.
-			}
 			if ( empty( $t['operator'] ) && 0 === strpos( (string) $t['page'], '/industries/' ) ) {
 				$keys[] = $key;
 			}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Industry pages review | Personalisation Hub</title>
+<title>Industry pages preview | Personalisation Hub</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap">
@@ -27,10 +27,6 @@ body{margin:0;background:#fff;color:var(--t);font:400 14px/1.5 Roboto,"Helvetica
 .rv-card b{display:block;font-weight:700;margin:0 0 6px}
 .rv-st{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--m);margin-top:2px}
 .rv-dot{width:8px;height:8px;border-radius:9999px;background:#52c41a;flex:0 0 auto}
-.rv-dot.new{background:#faad14}
-.rv-st.new{color:var(--t);font-weight:500}
-.rv-key{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 12px;font-size:13px;color:var(--m)}
-.rv-key span{display:inline-flex;align-items:center;gap:6px}
 .rv-lab{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--m);margin:0 0 8px}
 .rv-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;border-top:1px solid var(--d);border-bottom:1px solid var(--d);padding:12px 0;margin:0 0 20px}
 .rv-bar h2{font-size:16px;font-weight:700;margin:0;flex:1 1 260px}
@@ -65,17 +61,15 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;back
 </head>
 <body>
 <main class="rv">
-  <h1>Industry pages: review before publishing</h1>
-  <p class="rv-sub">Every industry page now has a downloadable business model and a guided walkthrough. Pick an industry to review what was added to it. This page runs the same calculator, download form and walkthrough code the website will run; the page layout around them is a stand-in.</p>
-  <div class="rv-key" aria-hidden="true"><span><i class="rv-dot"></i>Already live on the website</span><span><i class="rv-dot new"></i>New, waiting for your review</span></div>
+  <h1>Industry pages: preview</h1>
+  <p class="rv-sub">Every industry page has a downloadable business model and a guided walkthrough, all public on the website from the 4 December 2026 release. Pick an industry to preview them. This page runs the same calculator, download form and walkthrough code as the website; the page layout around them is a stand-in, and nothing entered here is sent anywhere.</p>
   <ul class="rv-grid" id="grid"></ul>
   <div id="detail"></div>
   <div class="rv-note">
-    <strong>How publishing works</strong>
+    <strong>About this page</strong>
     <ol>
-      <li>Review each industry here and tell us what to change.</li>
-      <li>Once the snippet is deployed to the website, the same additions sit hidden on each live page. Open the live page with <code>?ph_review=1</code> to check them in place (leads sent from that link are test leads).</li>
-      <li>To publish an industry: WordPress, Settings, General, <strong>PH industry releases</strong>. Tick the industry and save. Untick it to take it back.</li>
+      <li>It runs the code in the repository, so a change to an industry page can be checked here before it is deployed.</li>
+      <li>A change is public on the website as soon as it is deployed. Use <strong>Open the live page</strong> to compare with what visitors see today.</li>
     </ol>
   </div>
 </main>
@@ -89,24 +83,23 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;back
   D.forEach(function (d) {
     var li = el("li"), a = el("a", "rv-card"); a.href = "?ind=" + d.key; if (cur && cur.key === d.key) a.setAttribute("aria-current", "page");
     a.appendChild(el("b", "", d.name));
-    [["model", "Business model download"], ["tour", "Guided walkthrough"]].forEach(function (f) {
-      var isNew = d.pending.indexOf(f[0]) > -1, s = el("span", "rv-st" + (isNew ? " new" : ""));
-      s.appendChild(el("i", "rv-dot" + (isNew ? " new" : ""))); s.appendChild(document.createTextNode(f[1] + ": " + (isNew ? "new" : "live"))); a.appendChild(s);
+    [[d.hasModel, "Business model download"], [d.hasTour, "Guided walkthrough"]].forEach(function (f) {
+      if (!f[0]) return;
+      var s = el("span", "rv-st"); s.appendChild(el("i", "rv-dot")); s.appendChild(document.createTextNode(f[1] + ": live")); a.appendChild(s);
     });
     li.appendChild(a); grid.appendChild(li);
   });
   var detail = document.getElementById("detail");
-  if (!cur) { detail.appendChild(el("p", "rv-none", "Pick an industry above to review it.")); return; }
-  var bar = el("div", "rv-bar"), what = cur.pending.map(function (f) { return f === "model" ? "business model download" : "guided walkthrough"; });
-  bar.appendChild(el("h2", "", cur.name + (what.length ? ": new " + what.join(" and ") : ": nothing new")));
+  if (!cur) { detail.appendChild(el("p", "rv-none", "Pick an industry above to preview it.")); return; }
+  var bar = el("div", "rv-bar");
+  bar.appendChild(el("h2", "", cur.name));
   var live = el("a", "rv-btn"); live.href = LIVE + cur.key + "/"; live.target = "_blank"; live.rel = "noopener"; live.innerHTML = '<span class="ms" aria-hidden="true">open_in_new</span>'; live.appendChild(document.createTextNode("Open the live page")); bar.appendChild(live);
   if (cur.model) { var dl = el("a", "rv-btn"); dl.href = cur.model; dl.setAttribute("download", ""); dl.innerHTML = '<span class="ms" aria-hidden="true">download</span>'; dl.appendChild(document.createTextNode("Sample workbook (default figures)")); bar.appendChild(dl); }
   detail.appendChild(bar);
-  if (!cur.pending.length) { detail.appendChild(el("p", "rv-none", cur.name + " already has its business model download and its guided walkthrough live on the website. Nothing was changed on this page.")); return; }
   var tips = el("div", "rv-note"); tips.appendChild(el("strong", "", "What to check"));
   var ul = el("ul");
-  if (cur.pending.indexOf("model") > -1) { ul.appendChild(el("li", "", "Business model: change the figures, then fill in the form beneath the calculator. On this review page the download is the sample workbook with the default figures; on the website it is filled with the figures entered.")); }
-  if (cur.pending.indexOf("tour") > -1) { ul.appendChild(el("li", "", "Walkthrough: choose a demo, enter any name, company and work email, and it plays in that company's name. Nothing is sent from this review page.")); }
+  if (cur.hasModel) { ul.appendChild(el("li", "", cur.model ? "Business model: change the figures, then fill in the form beneath the calculator. On this preview page the download is the sample workbook with the default figures; on the website it is filled with the figures entered." : "Business model: change the figures, then fill in the form beneath the calculator. This preview page shows a message instead of a file; on the website the workbook downloads filled with the figures entered.")); }
+  if (cur.hasTour) { ul.appendChild(el("li", "", "Walkthrough: choose a demo, enter any name, company and work email, and it plays in that company's name. Nothing is sent from this preview page.")); }
   ul.appendChild(el("li", "", "The company, stores and offers shown are fictional examples.")); tips.appendChild(ul); detail.appendChild(tips);
   detail.appendChild(el("p", "rv-lab", "As it will appear on the " + cur.name + " page"));
 
@@ -123,16 +116,15 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;back
   var cr = el("div", "ph-ind-crow"); cr.appendChild(el("p", "", "")); cr.appendChild(el("p", "", "")); cout.appendChild(cr);
   calc.appendChild(cin); calc.appendChild(cout); sec.appendChild(calc); pg.appendChild(sec); detail.appendChild(pg);
 
-  // Stand in for WordPress: review mode on, no lead leaves this page, the download is the sample workbook, the walkthrough is the repo's tour source.
+  // Stand in for WordPress: test mode on, no lead leaves this page, the download is the sample workbook, the walkthrough is the repo's tour source.
   window.PH_IND_PAGE = cur.key;
-  window.PH_IND_RELEASE = { pending: cur.pending, released: false };
-  try { sessionStorage.setItem("ph_review", "1"); } catch (e) {}
+  try { sessionStorage.setItem("ph_test", "1"); } catch (e) {}
   var realFetch = window.fetch ? window.fetch.bind(window) : null;
   var json = function (o, status) { return Promise.resolve(new Response(JSON.stringify(o), { status: status || 200, headers: { "Content-Type": "application/json" } })); };
   window.fetch = function (u, o) {
     var url = String(u && u.url || u);
     if (/\/wp-json\/ph-site\/v1\/industry-model$/.test(url)) return json({ ok: true, download: new URL(cur.model, location.href).href });
-    if (/\/wp-json\/ph-site\/v1\/[a-z-]+-model$/.test(url)) return json({ error: "This download is already live. Use it on the live page." }, 400);
+    if (/\/wp-json\/ph-site\/v1\/[a-z-]+-model$/.test(url)) return json({ error: "This is a preview: the download works on the live page." }, 400);
     if (/\/wp-json\//.test(url)) return json({}, 404);
     return realFetch(u, o);
   };

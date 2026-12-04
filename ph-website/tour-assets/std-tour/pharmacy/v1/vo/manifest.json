@@ -1,0 +1,524 @@
+{
+ "f1-01": [
+  {
+   "file": "f1-01-1-d009283725.mp3",
+   "hash": "d009283725",
+   "text": "Every campaign starts in Campaigns. Head office opens the AI campaign agent with Launch a New Campaign.",
+   "duration": 6.85,
+   "cue": null
+  }
+ ],
+ "f1-02": [
+  {
+   "file": "f1-02-1-a0c99ca936.mp3",
+   "hash": "a0c99ca936",
+   "text": "There's no form to fill in. Head office taps the mic and describes the summer sun care campaign out loud.",
+   "duration": 6.34,
+   "cue": null
+  },
+  {
+   "file": "f1-02-2-b785e4fb1a.mp3",
+   "hash": "b785e4fb1a",
+   "text": "As they speak, the agent captures the name, product, objective, touchpoints and audience.",
+   "duration": 5.27,
+   "cue": null
+  }
+ ],
+ "f1-03": [
+  {
+   "file": "f1-03-1-3198a6c42c.mp3",
+   "hash": "3198a6c42c",
+   "text": "Add New Campaign hands the conversation to the agent, and it writes the brief.",
+   "duration": 4.33,
+   "cue": null
+  },
+  {
+   "file": "f1-03-2-89c5b116b0.mp3",
+   "hash": "89c5b116b0",
+   "text": "It works from what was said, and from how past campaigns performed.",
+   "duration": 3.5,
+   "cue": "Campaign brief"
+  },
+  {
+   "file": "f1-03-3-791ba12d79.mp3",
+   "hash": "791ba12d79",
+   "text": "Digital signage, the website and the store sites are switched on from the brief.",
+   "duration": 4.2,
+   "cue": "Touchpoints"
+  }
+ ],
+ "f1-04": [
+  {
+   "file": "f1-04-1-22d31af722.mp3",
+   "hash": "22d31af722",
+   "text": "Happy with the brief? The agent writes the headline and copy from the brief and the brand guidelines.",
+   "duration": 5.72,
+   "cue": null
+  },
+  {
+   "file": "f1-04-2-736237267e.mp3",
+   "hash": "736237267e",
+   "text": "Sun-Smart Summer, two for thirty dollars on sun care. Every word can be edited before any creative is made.",
+   "duration": 6.53,
+   "cue": "Storyboard and copy"
+  }
+ ],
+ "f1-05": [
+  {
+   "file": "f1-05-1-5587ac4b94.mp3",
+   "hash": "5587ac4b94",
+   "text": "With the copy agreed, the agent generates a preview of the first and last frames.",
+   "duration": 4.61,
+   "cue": null
+  },
+  {
+   "file": "f1-05-2-987c991ff1.mp3",
+   "hash": "987c991ff1",
+   "text": "The frames come from the storyboard, and from what performed best in past campaigns.",
+   "duration": 4.76,
+   "cue": "Generating the preview"
+  },
+  {
+   "file": "f1-05-3-5ee38d2e7c.mp3",
+   "hash": "5ee38d2e7c",
+   "text": "Not quite right? Just ask in plain English, like a brighter background for daytime stores.",
+   "duration": 5.29,
+   "cue": "Refine in plain English"
+  },
+  {
+   "file": "f1-05-4-a4c96f7f72.mp3",
+   "hash": "a4c96f7f72",
+   "text": "And the frame is regenerated with the change.",
+   "duration": 2.5,
+   "cue": "Updated"
+  }
+ ],
+ "f1-06": [
+  {
+   "file": "f1-06-1-6a74164679.mp3",
+   "hash": "6a74164679",
+   "text": "Generate Creative Assets builds the final scene for every touchpoint.",
+   "duration": 4.25,
+   "cue": null
+  },
+  {
+   "file": "f1-06-2-a39aa825fe.mp3",
+   "hash": "a39aa825fe",
+   "text": "Landscape and portrait screens, the website and the store sites, all from one brief.",
+   "duration": 4.84,
+   "cue": "Assets for every touchpoint"
+  }
+ ],
+ "f1-07": [
+  {
+   "file": "f1-07-1-9e6063ebb9.mp3",
+   "hash": "9e6063ebb9",
+   "text": "One switch at the top right, and the sun care campaign starts playing in every store.",
+   "duration": 4.61,
+   "cue": null
+  }
+ ],
+ "f1-08": [
+  {
+   "file": "f1-08-1-22615b8bf7.mp3",
+   "hash": "22615b8bf7",
+   "text": "Once the campaign is live, Campaign Insights show its plays and playback time.",
+   "duration": 4.37,
+   "cue": null
+  },
+  {
+   "file": "f1-08-2-a844c49969.mp3",
+   "hash": "a844c49969",
+   "text": "Computer vision at each screen adds views and view duration.",
+   "duration": 3.65,
+   "cue": null
+  },
+  {
+   "file": "f1-08-3-d1c7a17231.mp3",
+   "hash": "d1c7a17231",
+   "text": "Every result feeds the next brief and creative, so campaigns keep getting better.",
+   "duration": 4.48,
+   "cue": "Closed-loop optimisation"
+  }
+ ],
+ "f2-01": [
+  {
+   "file": "f2-01-1-e665a573a4.mp3",
+   "hash": "e665a573a4",
+   "text": "Stores and Branches holds every store in the pharmacy's network. Add New Stores brings them all in at once.",
+   "duration": 6.23,
+   "cue": null
+  }
+ ],
+ "f2-02": [
+  {
+   "file": "f2-02-1-c2c682455f.mp3",
+   "hash": "c2c682455f",
+   "text": "Search for the brand, and every matching store appears on the map, with its address, opening hours and rating.",
+   "duration": 6.08,
+   "cue": null
+  },
+  {
+   "file": "f2-02-2-f68ae25d51.mp3",
+   "hash": "f68ae25d51",
+   "text": "Stores can also come from the pharmacy's own systems, or be added by hand.",
+   "duration": 4.44,
+   "cue": "Not just Google"
+  },
+  {
+   "file": "f2-02-3-a029375223.mp3",
+   "hash": "a029375223",
+   "text": "Select all thirty-eight, and add them in one go.",
+   "duration": 2.79,
+   "cue": "Add them all"
+  },
+  {
+   "file": "f2-02-4-1c7e3979bf.mp3",
+   "hash": "1c7e3979bf",
+   "text": "Every store is imported in seconds, each with its own store code.",
+   "duration": 3.75,
+   "cue": "Your store network"
+  }
+ ],
+ "f2-03": [
+  {
+   "file": "f2-03-1-7ecd3f455b.mp3",
+   "hash": "7ecd3f455b",
+   "text": "Each store becomes a digital twin, with its address, phone number, website and opening hours.",
+   "duration": 5.48,
+   "cue": null
+  },
+  {
+   "file": "f2-03-2-0f2cf2b455.mp3",
+   "hash": "0f2cf2b455",
+   "text": "Targeting rules are checked against every twin, so one campaign plays differently in each store.",
+   "duration": 5.33,
+   "cue": "Every store becomes a digital twin"
+  }
+ ],
+ "f2-04": [
+  {
+   "file": "f2-04-1-aef1f2da10.mp3",
+   "hash": "aef1f2da10",
+   "text": "In Company Settings, head office defines store segments once, for the whole company.",
+   "duration": 4.69,
+   "cue": null
+  },
+  {
+   "file": "f2-04-2-5a0e6fa8a4.mp3",
+   "hash": "5a0e6fa8a4",
+   "text": "Variable segments are things the store knows first, like sunscreen out of stock.",
+   "duration": 4.5,
+   "cue": "Variable Store Segments"
+  },
+  {
+   "file": "f2-04-3-316628a0f7.mp3",
+   "hash": "316628a0f7",
+   "text": "Store staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.12,
+   "cue": null
+  },
+  {
+   "file": "f2-04-4-fd76406255.mp3",
+   "hash": "fd76406255",
+   "text": "Fixed segments, like Coastal, Metro and Regional, are set only by head office. Store staff never see them.",
+   "duration": 6.83,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-04-5-5963b2273f.mp3",
+   "hash": "5963b2273f",
+   "text": "The segments are ready to assign to stores, and to use in targeting.",
+   "duration": 3.73,
+   "cue": "Ready to assign"
+  }
+ ],
+ "f2-05": [
+  {
+   "file": "f2-05-1-0f7bc61110.mp3",
+   "hash": "0f7bc61110",
+   "text": "Next, head office opens a store to assign its segments.",
+   "duration": 3.18,
+   "cue": null
+  },
+  {
+   "file": "f2-05-2-4bedc52daf.mp3",
+   "hash": "4bedc52daf",
+   "text": "This one is a Coastal store, a fixed segment only head office can set.",
+   "duration": 4.2,
+   "cue": "Fixed Store Segments"
+  },
+  {
+   "file": "f2-05-3-2de980e964.mp3",
+   "hash": "2de980e964",
+   "text": "If the store runs out of stock, store staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 7.02,
+   "cue": "Store Segments"
+  },
+  {
+   "file": "f2-05-4-2087b61577.mp3",
+   "hash": "2087b61577",
+   "text": "Each store carries its own segments, so the same campaign plays out differently in every store.",
+   "duration": 5.14,
+   "cue": "Every store, its own segments"
+  }
+ ],
+ "f2-06": [
+  {
+   "file": "f2-06-1-f1a8f1527f.mp3",
+   "hash": "f1a8f1527f",
+   "text": "On the campaign's Targeting tab, a rule from Store and Location Data uses the fixed segments as values.",
+   "duration": 6.74,
+   "cue": null
+  },
+  {
+   "file": "f2-06-2-27aad4de38.mp3",
+   "hash": "27aad4de38",
+   "text": "Now the campaign plays only in Coastal and Metro stores.",
+   "duration": 3.46,
+   "cue": "Fixed Store Segments"
+  }
+ ],
+ "f2-07": [
+  {
+   "file": "f2-07-1-1493e18b7d.mp3",
+   "hash": "1493e18b7d",
+   "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control.",
+   "duration": 5.55,
+   "cue": null
+  },
+  {
+   "file": "f2-07-2-73c1b7a86d.mp3",
+   "hash": "73c1b7a86d",
+   "text": "It excludes any store where sunscreen or after-sun is out of stock.",
+   "duration": 3.88,
+   "cue": null
+  },
+  {
+   "file": "f2-07-3-013168be84.mp3",
+   "hash": "013168be84",
+   "text": "When one is switched on, the campaign stops playing in that store until it's switched off.",
+   "duration": 4.42,
+   "cue": "Variable Store Segments"
+  }
+ ],
+ "f2-08": [
+  {
+   "file": "f2-08-1-8b9d6ca3f3.mp3",
+   "hash": "8b9d6ca3f3",
+   "text": "A rule on aggregate visitor data describes everyone in the store or queue right now, not one person.",
+   "duration": 6.53,
+   "cue": null
+  },
+  {
+   "file": "f2-08-2-6639563289.mp3",
+   "hash": "6639563289",
+   "text": "So the campaign plays when more than thirty percent of people in store are waiting for skin and sun advice.",
+   "duration": 5.95,
+   "cue": "Reason for Visit (Aggregate)"
+  }
+ ],
+ "f2-09": [
+  {
+   "file": "f2-09-1-b9c76f2269.mp3",
+   "hash": "b9c76f2269",
+   "text": "Without a schedule, the campaign runs non-stop once activated. Add New Schedule sets when it plays.",
+   "duration": 6.14,
+   "cue": null
+  },
+  {
+   "file": "f2-09-2-a72bd4c563.mp3",
+   "hash": "a72bd4c563",
+   "text": "When Store Open follows each store's own opening hours, in its local time zone.",
+   "duration": 4.89,
+   "cue": "When Store OPEN"
+  },
+  {
+   "file": "f2-09-3-efd75ed961.mp3",
+   "hash": "efd75ed961",
+   "text": "It runs all summer, from the first of December to the twenty-eighth of February.",
+   "duration": 4.12,
+   "cue": "From and to"
+  },
+  {
+   "file": "f2-09-4-1bd7c19fcc.mp3",
+   "hash": "1bd7c19fcc",
+   "text": "With the targeting rules, every store's digital twin decides what plays, and when.",
+   "duration": 4.74,
+   "cue": "Scheduled"
+  }
+ ],
+ "f3-01": [
+  {
+   "file": "f3-01-1-b57f8e3fcf.mp3",
+   "hash": "b57f8e3fcf",
+   "text": "The Gold members campaign is a separate campaign, only for Loyalty Gold members: an extra twenty percent off sun care.",
+   "duration": 7.27,
+   "cue": null
+  },
+  {
+   "file": "f3-01-2-7ef0d70d88.mp3",
+   "hash": "7ef0d70d88",
+   "text": "Its first rule targets the reason for visit, using the reasons customers choose when they join the queue.",
+   "duration": 5.93,
+   "cue": "Target the reason for visit"
+  },
+  {
+   "file": "f3-01-3-83b5f7076d.mp3",
+   "hash": "83b5f7076d",
+   "text": "So it reaches visitors who check in for skin and sun advice.",
+   "duration": 3.39,
+   "cue": "Linked to the check-in"
+  }
+ ],
+ "f3-02": [
+  {
+   "file": "f3-02-1-775e1afd4e.mp3",
+   "hash": "775e1afd4e",
+   "text": "More rules add the pharmacy's own data: the Loyalty Gold segment, and a sun care purchase history.",
+   "duration": 6.02,
+   "cue": null
+  },
+  {
+   "file": "f3-02-2-8687682239.mp3",
+   "hash": "8687682239",
+   "text": "Each rule sets a data source, an attribute, an operator and a value.",
+   "duration": 4.16,
+   "cue": null
+  },
+  {
+   "file": "f3-02-3-e8f1c74f60.mp3",
+   "hash": "e8f1c74f60",
+   "text": "Every rule is checked the moment a visitor checks in.",
+   "duration": 2.77,
+   "cue": null
+  },
+  {
+   "file": "f3-02-4-66164e9763.mp3",
+   "hash": "66164e9763",
+   "text": "Groups are joined with AND, so a visitor matches only when all three are true.",
+   "duration": 4.42,
+   "cue": "Visitor-level targeting"
+  },
+  {
+   "file": "f3-02-5-38c838c910.mp3",
+   "hash": "38c838c910",
+   "text": "Next, follow Emma as she checks in.",
+   "duration": 2.15,
+   "cue": null
+  }
+ ],
+ "f3-03": [
+  {
+   "file": "f3-03-1-55118deaf3.mp3",
+   "hash": "55118deaf3",
+   "text": "Emma scans the QR code on the sun care bay display, and the store site opens, connected to that screen.",
+   "duration": 6.34,
+   "cue": null
+  },
+  {
+   "file": "f3-03-2-3ec535d9ee.mp3",
+   "hash": "3ec535d9ee",
+   "text": "The store site shows how many people are waiting, and for how long.",
+   "duration": 3.5,
+   "cue": "Join the Queue"
+  },
+  {
+   "file": "f3-03-3-914e168ba0.mp3",
+   "hash": "914e168ba0",
+   "text": "Emma picks skin and sun advice, the reason the campaign targets.",
+   "duration": 3.9,
+   "cue": "Reason for visit"
+  },
+  {
+   "file": "f3-03-4-234db358d1.mp3",
+   "hash": "234db358d1",
+   "text": "She adds the colour of her top, so staff can find her while she browses.",
+   "duration": 3.9,
+   "cue": "Colour of your top"
+  },
+  {
+   "file": "f3-03-5-d2a0d7a418.mp3",
+   "hash": "d2a0d7a418",
+   "text": "She's checked in, second in the queue, and free to shop while she waits.",
+   "duration": 3.61,
+   "cue": "In the queue"
+  },
+  {
+   "file": "f3-03-6-cbaad0eb8f.mp3",
+   "hash": "cbaad0eb8f",
+   "text": "The moment she joins, the Gold members offer is first in her carousel.",
+   "duration": 3.97,
+   "cue": "Her offer, straight away"
+  }
+ ],
+ "f3-04": [
+  {
+   "file": "f3-04-1-9cf0eafed6.mp3",
+   "hash": "9cf0eafed6",
+   "text": "Her check-in links her reason for visit to what the pharmacy's loyalty program already holds.",
+   "duration": 5.38,
+   "cue": null
+  },
+  {
+   "file": "f3-04-2-240c3d660a.mp3",
+   "hash": "240c3d660a",
+   "text": "She matches all three rules of the Gold members campaign: her reason for visit, Loyalty Gold and a sun care purchase.",
+   "duration": 7.1,
+   "cue": "Straight from the queue check-in"
+  }
+ ],
+ "f3-05": [
+  {
+   "file": "f3-05-1-6281fe1270.mp3",
+   "hash": "6281fe1270",
+   "text": "The Gold members offer is first in Emma's store site carousel, picked by the visitor rules.",
+   "duration": 5.12,
+   "cue": null
+  },
+  {
+   "file": "f3-05-2-159315de79.mp3",
+   "hash": "159315de79",
+   "text": "And the sun care bay display she scanned plays the same campaign, just for her.",
+   "duration": 4.59,
+   "cue": "Sun care bay display"
+  }
+ ],
+ "f3-06": [
+  {
+   "file": "f3-06-1-24d99e56d0.mp3",
+   "hash": "24d99e56d0",
+   "text": "When it's her turn, Emma's store site shows who is coming to help her.",
+   "duration": 3.5,
+   "cue": null
+  },
+  {
+   "file": "f3-06-2-e2a84ed38a.mp3",
+   "hash": "e2a84ed38a",
+   "text": "In Retail Admin, staff see her reason for visit, and the colour of her top, to find her.",
+   "duration": 5.1,
+   "cue": "Today's visit"
+  },
+  {
+   "file": "f3-06-3-2b7c03a1f8.mp3",
+   "hash": "2b7c03a1f8",
+   "text": "Her insights come from the pharmacy's own systems, through the Visitor API.",
+   "duration": 4.35,
+   "cue": "Visitor insights"
+  },
+  {
+   "file": "f3-06-4-56eeb9db2d.mp3",
+   "hash": "56eeb9db2d",
+   "text": "The offer she was shown is the top recommendation, so staff can open with it.",
+   "duration": 4.22,
+   "cue": "Her offer, surfaced to staff"
+  },
+  {
+   "file": "f3-06-5-47b31c507d.mp3",
+   "hash": "47b31c507d",
+   "text": "One tap plays it on the video wall. That's personalisation, from check-in to conversation.",
+   "duration": 5.67,
+   "cue": "Play Promo on Video Wall"
+  }
+ ]
+}
