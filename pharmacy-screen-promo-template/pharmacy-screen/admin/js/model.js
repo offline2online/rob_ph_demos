@@ -708,8 +708,8 @@ export function slotService(slot, services = []) {
 
 /**
  * The services and brands a pharmacy's promotions feature, one row each however many promotions show it:
- * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], services first, each in the order
- * the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
+ * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], brands first, then services, each in
+ * the order the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
  * content is what its screen plays: the master's sections with the pharmacy's detached ones, the defaults where there
  * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
  */
@@ -740,7 +740,7 @@ export function promotedItems(ph, promotions = [], templates = [], services = []
     }
   }
   const rows = [...out.values()];
-  return [...rows.filter((r) => r.promoKind === 'service'), ...rows.filter((r) => r.promoKind === 'brand')];
+  return [...rows.filter((r) => r.promoKind === 'brand'), ...rows.filter((r) => r.promoKind === 'service')];
 }
 
 /** "In: Morning, Afternoon" for a row's featuredIn. */

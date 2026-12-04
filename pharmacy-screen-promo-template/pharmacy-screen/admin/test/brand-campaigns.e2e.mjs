@@ -446,18 +446,19 @@ test('the pharmacy drop-down filters the tiles, every brand and the services & b
     ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
     ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
     ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1'],
-  ], 'sorted by sales');
+  ], 'brands first, then by sales');
   assert.deepEqual(await legacy(page), [
     ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', '1', '3'],
     ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1'],
   ]);
   assert.equal(await page.textContent('#bcLegacySum'), '3 enquiries · 4 sales');
-  // Totals across pharmacies: one row per item.
+  // Totals across pharmacies: one row per item, brands first (NATIO above Blood pressure checks, which has more
+  // enquiries for the same sales).
   await page.click('#bcGroup');
   assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'true');
   assert.deepEqual(await table(page), [
-    ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
     ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
+    ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
   ]);
   const sw = await page.$eval('#bcGroup', (b) => b.getBoundingClientRect().height);
   assert.ok(sw >= 44, `the switch is ${sw}px tall`);
@@ -466,7 +467,11 @@ test('the pharmacy drop-down filters the tiles, every brand and the services & b
   await page.click('#bcPeriod [data-p=week]');
   assert.deepEqual(await stats(lam), { enquiry: (inWeek ? 4 : 0) + 1, sale: inWeek ? 1 : 0 });
   assert.equal(await page.textContent('#bcOwnSum'), '0 enquiries · 0 sales');
-  assert.equal((await table(page)).length, 3, 'the same rows, with this week\'s zeros');
+  assert.deepEqual((await table(page)).map((r) => [r[0], r[1], r[4], r[5]]), [
+    ['NATIO', 'Brand', '0', '0'],
+    ['Blood pressure checks', 'Service', '0', '0'],
+    ['Blood pressure checks', 'Service', '0', '0'],
+  ], 'the same rows, with this week\'s zeros, brands still first');
   // One pharmacy.
   await page.click('#bcPeriod [data-p=toDate]');
   await page.selectOption('#bcStore', 'VIC-MP-003');
@@ -532,7 +537,10 @@ test('Featured in: an item whose promotion the pharmacy marks inactive shows whe
     ], 'its counts stay');
     // Grouped, it is still featured somewhere.
     await page.click('#bcGroup');
-    assert.deepEqual((await table(page))[0], ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3']);
+    assert.deepEqual(await table(page), [
+      ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
+      ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
+    ]);
     await page.click('#bcGroup');
     // The Pharmacy drop-down still filters it.
     await page.selectOption('#bcStore', 'VIC-MP-003');

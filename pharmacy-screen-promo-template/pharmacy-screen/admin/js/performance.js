@@ -5,7 +5,8 @@
 //   - head office's brand campaigns (the cards at the top), and
 //   - "What your screens are promoting": each service (from the promotion-scenes slots: Morning, Afternoon and any
 //     promotion on that template) and each brand (from Sales Promos) featured in the pharmacy's Active promotions,
-//     one row each however many promotions show it ("In: Morning, Afternoon"; model.js → promotedItems).
+//     one row each however many promotions show it ("In: Morning, Afternoon"; model.js → promotedItems), brands
+//     first, then services.
 // Never against a promotion itself. "Promotions on your screens" lists the promotions with no counts, Active ones
 // first and the rest in a collapsed "Inactive (N)" group; each one's three dots mark it Active or Inactive (the
 // pharmacy's own declaration; Personalisation Hub still schedules what plays) or open it in the editor. An item only

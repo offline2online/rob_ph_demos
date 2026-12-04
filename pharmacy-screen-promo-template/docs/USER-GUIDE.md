@@ -306,7 +306,7 @@ what a promotion promotes, never against the promotion itself.
   service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon". Each line shows its enquiries
   and sales for the period and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
   it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
-  nothing to promote (Closed, Seasonal) adds nothing.
+  nothing to promote (Closed, Seasonal) adds nothing. Brands are listed first, then services.
 - **Promotions on your screens** follow: your promotions, the ones you say are running (**Active**) first, one line
   each in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any other). There are no counts
   and no Log buttons on a promotion. When one stops running on your screens, its three dots → **Mark inactive** moves
@@ -349,7 +349,7 @@ top of the editor comes back. Store users never see it.
 - **Pharmacy services & brands** (view only): each service and brand that has had an enquiry or a sale at a
   pharmacy: **Item**, **Type** (Service or Brand), **Pharmacy**, **Featured in** (that pharmacy's active promotions
   showing it; "Not featured now", with where it was, once none does) and its **Enquiries** and **Sales** for the
-  period, most sales first. **Totals across pharmacies** groups the rows by item (its pharmacies counted). The
+  period, brands first, then services, each most sales first. **Totals across pharmacies** groups the rows by item (its pharmacies counted). The
   section's totals are beside its heading. The pharmacy tiles' info tooltips say how many pharmacies run at least one
   active promotion.
 - **Logged against promotion (before services)** (view only, shown only while there are any): the enquiries and sales

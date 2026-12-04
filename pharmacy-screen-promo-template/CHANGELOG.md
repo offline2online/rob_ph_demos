@@ -33,6 +33,11 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **Brands first in a pharmacy's own promoted items.** On Promo Performance, **What your screens are promoting** now
+  lists every brand (from Sales Promos) above every service (from Morning, Afternoon and the like), each group in the
+  order before. On Brand Campaigns, **Pharmacy services & brands** lists Brand rows before Service rows, then by sales
+  as before, for one pharmacy, all pharmacies and Totals across pharmacies. Head office's brand campaigns stay at the
+  top of Promo Performance (REQUIREMENTS.md item 38; admin/js/model.js, admin/js/brand-campaigns.js).
 - **Enquiries and sales are logged against what a promotion promotes, not the promotion.** Promo Performance's
   "Your pharmacy promotions" is now two sections: **What your screens are promoting**, one row per service (from
   Morning, Afternoon and any promotion on the promotion-scenes template) and per brand (from Sales Promos) featured in

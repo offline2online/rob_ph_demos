@@ -60,7 +60,7 @@ resizes it to exactly 330 × 400 and re-encodes it as a JPEG (quality 0.88) befo
 picture (or use the arrow keys) in the crop frame beside the upload to move the crop;
 the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / `updateBrandCampaign`, then
 `setBrandThumbnail` or `removeBrandThumbnail`). **Remove from pharmacies** asks first (`#bcDelDlg`). The tiles, each
-brand's numbers, the **Pharmacy services & brands** table (Featured in: the promotions featuring an item at its last
+brand's numbers, the **Pharmacy services & brands** table (brands first, then services, each by sales; Featured in: the promotions featuring an item at its last
 tap that the pharmacy still has Active; **Totals across pharmacies**, `#bcGroup`, groups it by item) and the
 **Logged against promotion (before services)** history (`#bcLegacy`, shown while any exists) come from one
 `api.promoTotals(<All or a store code>, {byStore: true})` call, filtered by the pharmacy drop-down.

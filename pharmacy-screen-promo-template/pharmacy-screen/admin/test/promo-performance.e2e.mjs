@@ -105,11 +105,13 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.equal(await page.evaluate(() => !!(document.getElementById('pfBrands').compareDocumentPosition(document.getElementById('pfOwn')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   assert.deepEqual(await page.$$eval('.bc-brand', (b) => b.map((x) => x.textContent)), ['Lamisil', "L'Oréal"]);
   assert.deepEqual(await page.$$eval('.pr-name', (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, ''))), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
-  // What the screens are promoting (item 38) sits between them: the seeded Morning and Afternoon services, then the
-  // Sales Promos brands, each once with the promotions featuring it; the promotions have no counts and no Log buttons.
+  // What the screens are promoting (item 38) sits between them: the Sales Promos brands first, then the seeded Morning
+  // and Afternoon services, each once with the promotions featuring it; the promotions have no counts and no Log buttons.
   assert.equal(await page.evaluate(() => !!(document.getElementById('pfBrands').compareDocumentPosition(document.getElementById('pfItems')) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(document.getElementById('pfItems').compareDocumentPosition(document.getElementById('pfOwn')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   assert.equal(await page.textContent('#pfItemsH'), 'What your screens are promoting info' + await page.textContent('#pfItemsTip'));
-  assert.deepEqual(await itemNames(page), ['Blood pressure checks', 'MedsCheck', 'Weekly medicine packs', 'Vaccinations', 'Sleep apnoea', 'Ear piercing', 'TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES']);
+  assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Blood pressure checks', 'MedsCheck', 'Weekly medicine packs', 'Vaccinations', 'Sleep apnoea', 'Ear piercing']);
+  const kinds = await page.$$eval('#pfItems .pi', (r) => r.map((x) => x.dataset.kind));
+  assert.ok(kinds.includes('brand') && kinds.includes('service') && kinds.lastIndexOf('brand') < kinds.indexOf('service'), `every brand row above every service row (${kinds.join(', ')})`);
   assert.equal(await item(page, 'Sleep apnoea').locator('.pi-t small').textContent(), 'Service · In: Afternoon');
   assert.equal(await item(page, 'NATIO').locator('.pi-t small').textContent(), 'Brand · In: Sales Promos');
   assert.equal(await page.locator('.pi .pf-log').count(), 20, 'Log an enquiry and Log a sale on every service and brand');
@@ -253,7 +255,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.equal((await api('POST', '/api/admin/promo-taps', { token: 'dev-store', body: { storeCode: STORE, promoKind: 'own', itemId: afternoonId, kind: 'sale' } })).status, 400, 'no new promotion-level taps');
   const { ctx, page, errors } = await open();
   // 1. Medication reviews once, "In: Morning, Afternoon"; Log buttons on every item, none on a promotion.
-  assert.deepEqual(await itemNames(page), ['Flu vaccinations', 'Medication reviews', 'Blood pressure checks', 'TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES']);
+  assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Flu vaccinations', 'Medication reviews', 'Blood pressure checks']);
   assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning, Afternoon');
   assert.equal(await item(page, 'Flu vaccinations').locator('.pi-t small').textContent(), 'Service · In: Morning');
   assert.equal(await item(page, 'Blood pressure checks').locator('.pf-log').count(), 2);
@@ -293,7 +295,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.equal(await page.getAttribute('#pfOffBtn', 'aria-expanded'), 'false');
   assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 4 active pharmacy promotions');
   assert.deepEqual(await rowNames(page, '.pr[data-active=true] .pr-name'), ['Sales Promos', 'Morning', 'Closed', 'Seasonal']);
-  assert.deepEqual(await itemNames(page), ['Flu vaccinations', 'Medication reviews', 'TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES']);
+  assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Flu vaccinations', 'Medication reviews']);
   assert.equal(await item(page, 'Medication reviews').locator('.pi-t small').textContent(), 'Service · In: Morning');
   assert.equal((await tiles(page)).pfTileOwnSale, 3, 'the counts are kept');
   const saved = await waitState(afternoonId, false);
@@ -308,7 +310,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   await off.locator('.pf-menu [data-act=state]').click();
   await page.waitForFunction(() => !document.getElementById('pfOffBtn'));
   assert.deepEqual(await rowNames(page, '.pr .pr-name'), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
-  assert.deepEqual(await itemNames(page), ['Flu vaccinations', 'Medication reviews', 'Blood pressure checks', 'TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES']);
+  assert.deepEqual(await itemNames(page), ['TOSHI', 'CETAPHIL', 'NATIO', 'BLACKMORES', 'Flu vaccinations', 'Medication reviews', 'Blood pressure checks']);
   assert.deepEqual(await counts(item(page, 'Blood pressure checks')), { enquiry: 1, sale: 1 });
   await waitState(afternoonId, true);
 
