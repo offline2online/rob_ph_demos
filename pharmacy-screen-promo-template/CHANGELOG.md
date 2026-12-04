@@ -10,6 +10,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Everyone lands on the overview first.** Administrators opening the admin app land on **Brand Campaigns**, not
+  the template editor; **Manage templates** (outlined teal, beside New Brand Campaign) opens the editor as before
+  (master template and pharmacies), and **← Brand Campaigns** in the editor comes back. The editor's toolbar no
+  longer has a Brand Campaigns button. An administrator's `admin/?store=<code>` link lands on that pharmacy's
+  **Promo Performance**, as the store sees it, and Manage promotions opens that pharmacy in the editor. Store users
+  are unchanged.
 - **Brand Campaigns, head office's page.** Administrators open **Brand Campaigns** from the editor's toolbar to
   manage the brand campaigns pharmacies see, exactly as they see them: each card is the store's own Promo
   Performance card (without the Log buttons) with its Enquiries and Sales beside it; the three dots open its fields

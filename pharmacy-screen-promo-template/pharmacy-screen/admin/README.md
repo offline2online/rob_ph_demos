@@ -35,18 +35,20 @@ only while that promotion has a tap of that kind today. **Manage promotions** an
 call `openEditor` (which loads the pharmacy the first time, then shows `#app`, the pharmacy view below, on that
 promotion); **← Promo Performance** (`#perfBack`) goes back and refreshes the numbers. Its layout is container
 queries on the page (`perf`), each brand card (`bc`) and each promotion row (`pr`) in `css/admin.css`. An
-administrator's `?store=` link opens the pharmacy view directly.
+administrator's `?store=` link lands here too, for that pharmacy, as the store sees it.
 
-**Brand Campaigns** (`js/brand-campaigns.js`): head office's page for the brand campaigns pharmacies see, opened
-from the editor toolbar's **Brand Campaigns** button (`#bcBtn`, `openBrandCampaigns` in `editor.js`); a store user and
-an administrator's `?store=` link are locked to one pharmacy without that toolbar, and the config API refuses brand
-campaign writes from anyone but an administrator. Each campaign is drawn with Promo Performance's own card
+**Brand Campaigns** (`js/brand-campaigns.js`): head office's page for the brand campaigns pharmacies see, where
+an administrator (not on a `?store=` link) lands (`openBrandCampaigns` in `editor.js`). **Manage templates**
+(`#bcManage`, `openTemplates`) opens the template editor, which loads its pharmacy the first time (`loadEditor`: the
+pharmacy or master template last picked, else the first pharmacy), and the editor's **← Brand Campaigns**
+(`#bcBack`) comes back. A store user and an administrator's `?store=` link land on Promo Performance instead, and
+the config API refuses brand campaign writes from anyone but an administrator. Each campaign is drawn with Promo Performance's own card
 (`brandCardInner` in `performance.js`) without the Log buttons, its Enquiries and Sales beside it. The three dots open
 its fields under the card (Thumbnail image 330 × 400 px, Brand, Campaign, Thumbnail label, Thumbnail headline);
 the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / `updateBrandCampaign`, then
 `setBrandThumbnail` or `removeBrandThumbnail`). **Remove from pharmacies** asks first (`#bcDelDlg`). The tiles, each
 brand's numbers and the **Pharmacy promotions** table come from one `api.promoTotals(<All or a store code>,
-{byStore: true})` call, filtered by the pharmacy drop-down. **← Pharmacy Screen Template** (`#bcBack`) goes back.
+{byStore: true})` call, filtered by the pharmacy drop-down.
 Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
 
 **Pharmacy view** (`admin/?store=<store code>` or `?storeCode=`, read by `model.js` `storeFromQuery`): after

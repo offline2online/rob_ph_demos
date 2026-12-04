@@ -14,12 +14,12 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><button type="button" class="text perf-back" id="bcBack" hidden><span class="ms">arrow_back</span>Pharmacy Screen Template</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a promotion on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="infowrap" id="bcInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Brand Campaigns" aria-describedby="bcTitleTip">info</span><span class="infotip" id="bcTitleTip" role="tooltip">Each card here is exactly what pharmacy staff see at the top of Promo Performance, where they add Log an enquiry and Log a sale. Status, schedules, pharmacies and screens are managed in Personalisation Hub.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><button type="button" class="text perf-back" id="bcBack" hidden><span class="ms">arrow_back</span>Brand Campaigns</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a promotion on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="infowrap" id="bcInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Brand Campaigns" aria-describedby="bcTitleTip">info</span><span class="infotip" id="bcTitleTip" role="tooltip">Each card here is exactly what pharmacy staff see at the top of Promo Performance, where they add Log an enquiry and Log a sale. Status, schedules, pharmacies and screens are managed in Personalisation Hub.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
 
-<!-- Brand Campaigns (js/brand-campaigns.js): head office's page for the brand campaigns pharmacies see, opened from
-     the editor's toolbar (administrators only). Back to the editor with ← Pharmacy Screen Template. -->
+<!-- Brand Campaigns (js/brand-campaigns.js): head office's page for the brand campaigns pharmacies see, where an
+     administrator lands. Manage templates opens the template editor below (#app); ← Brand Campaigns comes back. -->
 <section id="bcView" class="perf bcv" hidden aria-labelledby="pageTitle">
-  <div class="bcv-head"><p class="count" id="bcCount"></p><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div>
+  <div class="bcv-head"><p class="count" id="bcCount"></p><div class="bcv-acts"><button type="button" class="outline" id="bcManage"><span class="ms">edit_square</span>Manage templates</button><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div></div>
   <div class="pf-err" id="bcErr" role="alert" hidden></div>
   <div class="pf-period" role="tablist" aria-label="Period" id="bcPeriod"><button type="button" role="tab" data-p="today" aria-selected="true">Today</button><button type="button" role="tab" data-p="week" aria-selected="false">This week</button><button type="button" role="tab" data-p="toDate" aria-selected="false">Totals to date</button></div>
   <div class="pf-tiles" id="bcTiles"></div>
@@ -38,8 +38,8 @@
   <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="bcDelCancel">Cancel</button><button type="button" class="primary danger" id="bcDelOk">Remove</button></div>
 </dialog>
 
-<!-- Promo Performance (js/performance.js): where a store user from Retail Admin lands. Manage promotions opens the
-     promotion editor below (#app), unchanged. -->
+<!-- Promo Performance (js/performance.js): where a store user from Retail Admin, and an administrator's ?store= link,
+     land. Manage promotions opens the promotion editor below (#app), unchanged. -->
 <section id="perfView" class="perf" hidden aria-labelledby="pageTitle">
   <p class="count" id="pfCount"></p>
   <div class="pf-err" id="pfErr" role="alert" hidden></div>
@@ -115,7 +115,6 @@
   <div class="edcol">
     <div class="toolbar" id="toolbar">
       <label class="f pick"><span>Promo preview <span class="ms help" id="pvHelp" title="The pharmacy whose content you are editing and previewing. Add pharmacies and set their details and branding in Settings.">info</span></span><select id="pvSel"></select></label>
-      <button id="bcBtn" title="The brand campaigns pharmacies see, and the enquiries and sales they bring in"><span class="ms">campaign</span><span class="tlb">Brand Campaigns</span></button>
       <button id="setBtn" aria-pressed="false" title="Pharmacies, their details and branding, and the Personalisation Hub API settings"><span class="ms">settings</span><span id="setTx" class="tlb">Settings</span></button>
     </div>
 

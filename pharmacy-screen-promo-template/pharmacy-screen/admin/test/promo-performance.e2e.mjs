@@ -245,18 +245,26 @@ test('pharmacy promotions: Log enquiry / Log sale count only this store\'s own p
   await ctx.close();
 });
 
-test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link still opens the editor', async () => {
+test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link lands on that pharmacy\'s Promo Performance', async () => {
   const other = { storeCode: 'VIC-MP-001', promoKind: 'brand', promoId: lamisil.id, kind: 'sale' };
   assert.equal((await api('POST', '/api/admin/promo-taps', { token: 'dev-store', body: other })).status, 403);
   assert.equal((await api('POST', '/api/admin/promo-taps/undo', { token: 'dev-store', body: other })).status, 403);
   assert.equal((await api('GET', '/api/admin/promo-totals?storeCode=VIC-MP-001', { token: 'dev-store' })).status, 403);
   // Brand campaigns are read-only for a store user.
   assert.equal((await api('PATCH', `/api/admin/brand-campaigns/${lamisil.id}`, { token: 'dev-store', body: { brand: 'x' } })).status, 403);
-  const { ctx, page } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
-  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
-  assert.equal(await page.isHidden('#perfView'), true);
+  // As the store sees it: Promo Performance first, then Manage promotions opens that pharmacy in the editor.
+  const { ctx, page, errors } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
+  assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
+  assert.equal(await page.isVisible('#perfView'), true);
   assert.equal(await page.isHidden('#perfBack'), true);
+  await page.click('#pfManage');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-003');
+  assert.equal(await page.isHidden('#perfView'), true);
+  assert.equal(await page.isVisible('#perfBack'), true);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 
