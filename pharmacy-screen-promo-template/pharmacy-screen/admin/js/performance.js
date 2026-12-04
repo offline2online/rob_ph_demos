@@ -1,12 +1,17 @@
 // Promo Performance: the page a store user lands on when they open the editor from Retail Admin
-// (REQUIREMENTS.md item 34, docs/USER-GUIDE.md → "Promo Performance"). Staff tap "Log an enquiry" or "Log a sale"
-// whenever a customer asks about, or buys, something a promotion on the screens is about. One tap is one event; no
-// product, quantity or value is asked. The numbers come from the config API (config-api/src/promo-performance.js):
+// (REQUIREMENTS.md items 34 and 37, docs/USER-GUIDE.md → "Promo Performance"). Staff tap "Log an enquiry" or "Log a
+// sale" on a brand campaign whenever a customer asks about, or buys, what it is about. One tap is one event; no
+// product, quantity or value is asked. Logging is never at the level of the pharmacy's own promotions: "Your pharmacy
+// promotions" lists them with the counts logged so far, Active ones first and the rest in a collapsed "Inactive (N)"
+// group, and each one's three dots mark it Active or Inactive (the pharmacy's own declaration of what runs on its
+// screens; Personalisation Hub still schedules what plays). The numbers come from the config API
+// (config-api/src/promo-performance.js):
 //
 //   GET  /api/admin/brand-campaigns              head office's brand campaigns (read-only here)
 //   GET  /api/admin/promo-totals?storeCode=…     Today / This week / Totals to date, per promotion, this store only
 //   POST /api/admin/promo-taps                   one enquiry or sale
 //   POST /api/admin/promo-taps/undo              take back this store's last enquiry (or sale) for one promotion
+//   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   Mark active / Mark inactive (via onSetState)
 //
 // A tap shows at once (the counts go up before the server answers) and is taken back with a message if the server
 // refuses it. Undo is possible only for today's taps (the server keeps today's undo stack only), so an Undo item is
@@ -17,6 +22,7 @@
 // button that was tapped keeps focus.
 
 import { esc } from '../../js/tokens.js';
+import { promotionState } from './model.js';
 
 /** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
 export function brandThumb(c) {
@@ -56,20 +62,27 @@ const keyOf = (promoKind, promoId) => `${promoKind}:${promoId}`;
  * @param {object} o.api           the editor's API client (api.js)
  * @param {string} o.storeCode     the store this page logs for (the store user's own)
  * @param {() => object[]} o.promotions  the pharmacy's promotions, in the editor's tab order
+ * @param {() => object} o.pharmacy  the pharmacy record (its promotionStates say which promotions are Active)
+ * @param {(promotionId: string, active: boolean) => Promise<object>} o.onSetState  save Active / Inactive; resolves
+ *                                 to the pharmacy record as saved
  * @param {(p: object) => string} o.iconOf  the Material Symbol the editor's tab shows for a promotion
  * @param {() => void} o.onManage  open the promotion editor
  * @param {(promotionId: string) => void} o.onEdit  open the promotion editor on one promotion
  */
-export function createPerformance({ api, storeCode, promotions, iconOf, onManage, onEdit }) {
+export function createPerformance({ api, storeCode, promotions, pharmacy, onSetState, iconOf, onManage, onEdit }) {
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
-  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brand: zeros(), own: zeros() }, ready: false };
+  // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
+  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brand: zeros(), own: zeros() }, ready: false, inactiveOpen: false, states: new Map() };
 
   const countsOf = (key) => {
     if (!P.counts.has(key)) P.counts.set(key, zeros());
     return P.counts.get(key);
   };
   const ownList = () => promotions();
+  const stateOf = (p) => P.states.get(p.id) || promotionState(pharmacy(), p);
+  const activeList = () => ownList().filter((p) => stateOf(p).active);
+  const inactiveList = () => ownList().filter((p) => !stateOf(p).active);
 
   // ── loading ──────────────────────────────────────────────────────────
 
@@ -99,13 +112,13 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
     return `<span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="${esc(label)}" aria-describedby="${id}">info</span><span class="infotip" id="${id}" role="tooltip">${esc(text)}</span></span>`;
   }
 
-  function menu(key, name, withEdit) {
+  const UNDO_ITEMS = `<button type="button" role="menuitem" data-act="undo" data-k="enquiry"><span class="ms">undo</span>Undo last enquiry</button>
+        <button type="button" role="menuitem" data-act="undo" data-k="sale"><span class="ms">undo</span>Undo last sale</button>`;
+  function menu(key, name, items) {
     const id = `pfm-${key.replace(/[^A-Za-z0-9_-]/g, '_')}`;
     return `<div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}" aria-label="More actions for ${esc(name)}" title="More actions"><span class="ms">more_horiz</span></button>
       <div class="pf-menu" role="menu" id="${id}" hidden>
-        <button type="button" role="menuitem" data-act="undo" data-k="enquiry"><span class="ms">undo</span>Undo last enquiry</button>
-        <button type="button" role="menuitem" data-act="undo" data-k="sale"><span class="ms">undo</span>Undo last sale</button>
-        ${withEdit ? '<button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit promotion</button>' : ''}
+        ${items}
       </div></div>`;
   }
 
@@ -119,29 +132,42 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
           counts: '<div class="bc-counts"><div><b data-n="enquiry">0</b><span>Enquiries</span></div><div><b data-n="sale">0</b><span>Sales</span></div></div>',
           acts: `<button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
             <button type="button" class="pf-log primary" data-k="sale" aria-describedby="${nid}"><span class="ms">shopping_bag</span><span class="pf-lbl"><b>Log a sale</b><span>Customer bought it</span></span></button>
-            ${menu(key, c.brand, false)}`,
+            ${menu(key, c.brand, UNDO_ITEMS)}`,
         })}
       </article>`;
     }).join('');
   }
 
-  function renderOwn() {
-    const O = $('pfOwn'), list = ownList();
-    if (!list.length) { O.innerHTML = '<span class="hint pf-empty">No promotions yet.</span>'; return; }
-    O.innerHTML = list.map((p, i) => {
-      const key = keyOf('own', p.id), nid = `pfo-${i}`;
-      return `<div class="pr" data-key="${esc(key)}" data-kind="own" data-id="${esc(p.id)}" data-name="${esc(p.name)}" role="group" aria-labelledby="${nid}">
+  /** One of the pharmacy's own promotions: its icon, name and the counts logged so far (no Log buttons: logging is
+   *  never at promotion level), and three dots with Mark inactive (or Mark active) and Edit promotion. */
+  function ownRow(p, i, active) {
+    const key = keyOf('own', p.id), nid = `pfo-${active ? 'a' : 'i'}${i}`;
+    const items = `${active
+      ? '<button type="button" role="menuitem" data-act="state" data-on="0"><span class="ms">pause_circle</span>Mark inactive</button>'
+      : '<button type="button" role="menuitem" data-act="state" data-on="1"><span class="ms">play_circle</span>Mark active</button>'}
+        <button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit promotion</button>`;
+    return `<div class="pr${active ? '' : ' off'}" data-key="${esc(key)}" data-kind="own" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-active="${active}" role="group" aria-labelledby="${nid}">
         <div class="pr-in">
           <div class="pr-name"><span class="ms" aria-hidden="true">${esc(iconOf(p))}</span><span id="${nid}">${esc(p.name)}</span></div>
           <div class="pr-counts"><b data-n="enquiry">0</b> <span data-l="enquiry">enquiries</span> · <b data-n="sale">0</b> <span data-l="sale">sales</span></div>
           <div class="pr-acts">
-            <button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span>Log enquiry</button>
-            <button type="button" class="pf-log" data-k="sale" aria-describedby="${nid}"><span class="ms">shopping_bag</span>Log sale</button>
-            ${menu(key, p.name, true)}
+            ${menu(`${key}:${active ? 'a' : 'i'}`, p.name, items)}
           </div>
         </div>
       </div>`;
-    }).join('');
+  }
+
+  function renderOwn() {
+    const O = $('pfOwn'), on = activeList(), off = inactiveList();
+    if (!on.length && !off.length) { O.innerHTML = '<span class="hint pf-empty">No promotions yet.</span>'; return; }
+    const act = on.length ? on.map((p, i) => ownRow(p, i, true)).join('') : '<span class="hint pf-empty">No active promotions. Mark one active from the Inactive list below.</span>';
+    const group = off.length
+      ? `<div class="pf-off">
+          <button type="button" class="pf-offh" id="pfOffBtn" aria-expanded="${P.inactiveOpen}" aria-controls="pfOffList"><span class="ms" aria-hidden="true">${P.inactiveOpen ? 'expand_less' : 'expand_more'}</span>Inactive (${off.length})</button>
+          <div class="pf-offl" id="pfOffList" role="group" aria-label="Inactive promotions"${P.inactiveOpen ? '' : ' hidden'}>${off.map((p, i) => ownRow(p, i, false)).join('')}</div>
+        </div>`
+      : '';
+    O.innerHTML = act + group;
   }
 
   function renderTiles() {
@@ -155,10 +181,21 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
   }
 
   function render() {
-    const n = ownList().length;
-    $('pfCount').innerHTML = `<b>${P.campaigns.length}</b> brand campaign${P.campaigns.length === 1 ? '' : 's'} · <b>${n}</b> pharmacy promotion${n === 1 ? '' : 's'}`;
+    renderCount();
     renderTiles();
     renderBrands();
+    renderOwn();
+    paint();
+  }
+
+  function renderCount() {
+    const n = activeList().length;
+    $('pfCount').innerHTML = `<b>${P.campaigns.length}</b> brand campaign${P.campaigns.length === 1 ? '' : 's'} · <b>${n}</b> active pharmacy promotion${n === 1 ? '' : 's'}`;
+  }
+
+  /** The own promotions moved between Active and Inactive: redraw that list and its numbers only. */
+  function redrawOwn() {
+    renderCount();
     renderOwn();
     paint();
   }
@@ -240,6 +277,41 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
     b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
   }
 
+  // ── Active / Inactive ────────────────────────────────────────────────
+
+  async function setState(el, active) {
+    const id = el.dataset.id, name = el.dataset.name;
+    const p = ownList().find((x) => x.id === id);
+    if (!p) return;
+    const before = stateOf(p);
+    if (before.active === active) return;
+    P.states.set(id, { active, since: new Date().toISOString() });
+    redrawOwn();
+    focusRow(id, active);
+    try {
+      await onSetState(id, active);
+      P.states.delete(id);
+      showErr('');
+      announce(`${name} marked ${active ? 'active' : 'inactive'}.`);
+    } catch (e) {
+      P.states.delete(id);
+      redrawOwn();
+      focusRow(id, before.active);
+      showErr(`${name} was not marked ${active ? 'active' : 'inactive'}. ${e.message || ''}`.trim());
+    }
+  }
+
+  /** After a move, focus the moved promotion's three dots (opening the Inactive group if it went there). */
+  function focusRow(id, active) {
+    if (!active && !P.inactiveOpen) {
+      // Keep focus on the group's heading rather than opening it: the promotion is now counted there.
+      const b = $('pfOffBtn'); if (b) b.focus();
+      return;
+    }
+    const row = root.querySelector(`.pr[data-id="${CSS.escape(id)}"] .pf-dots`);
+    if (row) row.focus();
+  }
+
   // ── the three-dots menus ─────────────────────────────────────────────
 
   let openMenu = null;
@@ -277,6 +349,14 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
     const tab = e.target.closest('#pfPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (e.target.closest('#pfManage')) { onManage(); return; }
+    const offBtn = e.target.closest('#pfOffBtn');
+    if (offBtn) {
+      P.inactiveOpen = !P.inactiveOpen;
+      offBtn.setAttribute('aria-expanded', String(P.inactiveOpen));
+      offBtn.querySelector('.ms').textContent = P.inactiveOpen ? 'expand_less' : 'expand_more';
+      $('pfOffList').hidden = !P.inactiveOpen;
+      return;
+    }
     const el = e.target.closest('[data-key]');
     if (!el) return;
     const dots = e.target.closest('.pf-dots');
@@ -284,8 +364,9 @@ export function createPerformance({ api, storeCode, promotions, iconOf, onManage
     const item = e.target.closest('[role=menuitem]');
     if (item) {
       if (item.disabled) return;
-      closeMenu(item.dataset.act !== 'edit');
+      closeMenu(item.dataset.act === 'undo');
       if (item.dataset.act === 'undo') undoTap(el, item.dataset.k);
+      else if (item.dataset.act === 'state') setState(el, item.dataset.on === '1');
       else if (item.dataset.act === 'edit') onEdit(el.dataset.id);
       return;
     }

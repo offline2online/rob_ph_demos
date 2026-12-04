@@ -221,6 +221,7 @@ code.
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
 | GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete |
 | PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content |
+| PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | store users (their own pharmacy; 403 for another) and HQ: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |

@@ -11,7 +11,8 @@
 //   GET  /api/screens/{storeCode}[?promo=<promoId>]       public, published config only; per-client rate limit
 //   POST /api/csp-report                                   public: Content-Security-Policy violation reports, logged
 //   /api/admin/...                                         admin role required
-//     pharmacies, pharmacies/{id}, pharmacies/{id}/content/{promotionId}, pharmacies/{id}/logo
+//     pharmacies, pharmacies/{id}, pharmacies/{id}/content/{promotionId}, pharmacies/{id}/logo,
+//     pharmacies/{id}/promotions/{promotionId}/state
 //     promotions, promotions/{id}
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
 //     services, services/{id}
@@ -138,6 +139,8 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/pharmacies/{id}", (r) => svc.updatePharmacy(r.actor, r.params.id, r.json(), v(r)));
   route("DELETE", "/api/admin/pharmacies/{id}", (r) => svc.deletePharmacy(r.actor, r.params.id, v(r)));
   route("PUT", "/api/admin/pharmacies/{id}/content/{promotionId}", (r) => svc.setPharmacyContent(r.actor, r.params.id, r.params.promotionId, r.json(), v(r)), STORE);
+  // Active / Inactive per promotion for this pharmacy (Promo Performance and the editor's switch): store users too.
+  route("PUT", "/api/admin/pharmacies/{id}/promotions/{promotionId}/state", (r) => svc.setPromotionState(r.actor, r.params.id, r.params.promotionId, r.json()), STORE);
   route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
   route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id));
 

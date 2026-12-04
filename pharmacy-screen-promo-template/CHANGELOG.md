@@ -22,6 +22,21 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Pharmacies mark their own promotions Active or Inactive.** On Promo Performance, "Your pharmacy promotions" lists
+  the promotions the pharmacy says are running on its screens; a row's three dots → **Mark inactive** moves it to a
+  collapsed **Inactive (N)** group below, where **Mark active** brings it back with its counts. The launch promotions
+  start Active; a promotion an administrator adds later starts Inactive. The editor has the same **Active** switch
+  on each promotion. On Brand Campaigns, the Pharmacy promotions table gains a **Status** column (Active / Inactive,
+  "since <date>") and an **Active only** switch (on by default). Each change is audit-logged
+  (`PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/state`; a store user only for their own pharmacy).
+  Nothing is read from or published to screens (REQUIREMENTS.md item 37).
+
+### Changed
+
+- **No Log buttons on a pharmacy's own promotions.** Logging is never at promotion level: the Log enquiry / Log sale
+  buttons and the Undo items are gone from "Your pharmacy promotions"; counts logged earlier stay on each row and in
+  the totals. Brand campaigns are logged as before.
+
 - **Everyone lands on the overview first.** Administrators opening the admin app land on **Brand Campaigns**, not
   the template editor; **Manage templates** (outlined teal, beside New Brand Campaign) opens the editor as before
   (master template and pharmacies), and **← Brand Campaigns** in the editor comes back. The editor's toolbar no

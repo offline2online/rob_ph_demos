@@ -41,6 +41,8 @@ export function createClient({ apiBase = '', getToken }) {
     createPharmacy: (body) => req('POST', '/api/admin/pharmacies', { json: body }),
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
+    // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
+    setPromotionState: (id, promotionId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/promotions/${enc(promotionId)}/state`, { json: { active } }),
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
     setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
     removeLogo: (id) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo`),

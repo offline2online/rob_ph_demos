@@ -167,11 +167,18 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(await lam.locator('.pf-log').count(), 0, 'no Log buttons');
   assert.equal(await lam.locator('.bc-edit').getAttribute('aria-label'), 'More actions for Lamisil');
   assert.deepEqual(await lam.locator('.bcr-stats span').allTextContents(), ['Enquiries', 'Sales']);
-  // Not shown: status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
+  // Not shown: screen status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate. (The only status is
+  // the pharmacy's own Active / Inactive declaration in the Pharmacy promotions table, item 37.)
   const text = await page.textContent('#bcView');
-  assert.doesNotMatch(text.replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
+  const declared = /Status|Active only|marked each one Active \(running on its screens\) or Inactive|\d+ of \d+ pharmac(y has|ies have) at least one active promotion\./g;
+  assert.doesNotMatch(text.replace(declared, '').replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
   assert.match(await page.textContent('#bcOwnH'), /Pharmacy promotions/);
-  assert.deepEqual(await page.$$eval('.bcv-table th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
+  assert.deepEqual(await page.$$eval('.bcv-table th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Status', 'Enquiries', 'Sales']);
+  // Active only, on by default.
+  assert.equal(await page.getAttribute('#bcActiveOnly', 'role'), 'switch');
+  assert.equal(await page.getAttribute('#bcActiveOnly', 'aria-checked'), 'true');
+  // The pharmacy tiles' tooltip: how many pharmacies run at least one active promotion (the seed's are all Active).
+  assert.match(await page.textContent('#bcTileOwnEnqTip'), /^Enquiries from the pharmacies' own promotions\. (\d+) of \1 pharmacies have at least one active promotion\.$/);
   // Manage templates: the template editor, as it always opened (master template and pharmacies in Promo preview),
   // with ← Brand Campaigns in place of a toolbar button.
   await page.click('#bcManage');
@@ -427,8 +434,8 @@ test('the pharmacy drop-down filters the tiles, every brand and the pharmacy pro
   assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 3, bcTileOwnSale: 4 });
   assert.equal(await page.textContent('#bcOwnSum'), '3 enquiries · 4 sales');
   assert.deepEqual(await table(page), [
-    ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', '1', '3'],
-    ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1'],
+    ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', 'Active', '1', '3'],
+    ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', 'Active', '2', '1'],
   ], 'sorted by sales');
   // This week: yesterday's taps (when yesterday is in this week) plus today's.
   await page.click('#bcPeriod [data-p=week]');
@@ -441,7 +448,7 @@ test('the pharmacy drop-down filters the tiles, every brand and the pharmacy pro
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
   assert.deepEqual(await tiles(page), { bcTileBrandEnq: 14, bcTileBrandSale: 6, bcTileOwnEnq: 2, bcTileOwnSale: 1 });
   assert.deepEqual(await stats(lam), { enquiry: 14, sale: 6 });
-  assert.deepEqual(await table(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
+  assert.deepEqual(await table(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', 'Active', '2', '1']]);
   await page.selectOption('#bcStore', 'VIC-MP-002');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '0');
   assert.deepEqual(await stats(lam), { enquiry: 0, sale: 0 });
@@ -480,3 +487,40 @@ for (const [label, width, beside] of [['desktop', 1210, true], ['HQ Admin sideba
     await ctx.close();
   });
 }
+
+test('Pharmacy promotions: Status shows each pharmacy\'s Active / Inactive with its date; Active only hides the inactive ones', async () => {
+  // The store marks Morning inactive on Promo Performance (its own store only).
+  const ocean = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-003');
+  const beaumaris = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-001');
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${beaumaris.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 403, 'not another store\'s');
+  const off = await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } });
+  assert.equal(off.status, 200);
+  const since = new Date(off.body.promotionStates[morning.id].since).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+  try {
+    const { ctx, page, errors } = await openBrands();
+    await settle(page);
+    await page.click('#bcPeriod [data-p=toDate]');
+    // Active only (the default): Morning at Ocean Grove is left out.
+    assert.deepEqual(await table(page), [['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', 'Active', '1', '3']]);
+    // Switched off: every row, with Status and the date it changed.
+    await page.click('#bcActiveOnly');
+    assert.equal(await page.getAttribute('#bcActiveOnly', 'aria-checked'), 'false');
+    assert.deepEqual(await table(page), [
+      ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', 'Active', '1', '3'],
+      ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', `Inactive since ${since}`, '2', '1'],
+    ]);
+    // The Pharmacy drop-down still filters it.
+    await page.selectOption('#bcStore', 'VIC-MP-003');
+    await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
+    assert.deepEqual(await table(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', `Inactive since ${since}`, '2', '1']]);
+    await page.click('#bcActiveOnly');
+    assert.match((await table(page))[0][0], /No enquiries or sales logged for active pharmacy promotions/);
+    // Status cells and the switch are at least 44 px to tap.
+    const sw = await page.$eval('#bcActiveOnly', (b) => b.getBoundingClientRect().height);
+    assert.ok(sw >= 44, `Active only is ${sw}px tall`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: true } });
+  }
+});

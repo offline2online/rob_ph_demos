@@ -183,8 +183,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         if (![...next.pharmacies.values()].some((p) => p.storeCode === code)) tx.delete("screens", code);
       }
 
+      // A write that changes nothing (setPromotionState to the state it already has) leaves no audit entry.
       const a = out.audit;
-      tx.set("audit", `${at.replace(/[^0-9]/g, "")}-${store.newId()}`, {
+      if (a) tx.set("audit", `${at.replace(/[^0-9]/g, "")}-${store.newId()}`, {
         at,
         actorUid: actor.uid,
         actorEmail: actor.email || null,
@@ -340,6 +341,40 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     });
   }
 
+  // Active / Inactive: whether the pharmacy says one of its own promotions is running on its screens (Promo
+  // Performance; REQUIREMENTS.md item 37). A store user only for their own pharmacy (403 otherwise). No version check
+  // (a tap on Promo Performance must not fail because the editor saved meanwhile); the answer carries the new version.
+  // Nothing is republished: no screen reads it. Unchanged state is no write (no audit entry, `since` kept).
+  async function setPromotionState(actor, id, promotionId, body) {
+    if (!body || typeof body.active !== "boolean") throw bad("active must be true or false");
+    const active = body.active;
+    return write(actor, (cfg) => {
+      const stored = cfg.pharmacies.get(id);
+      assertOwnPharmacy(actor, stored);
+      if (!stored) throw notFound("Pharmacy", id);
+      const promotion = cfg.promotions.get(promotionId);
+      if (!promotion) throw notFound("Promotion", promotionId);
+      const states = stored.promotionStates || {};
+      const was = states[promotionId] ? states[promotionId].active : promotion.startsInactive !== true;
+      if (was === active) return { result: withId(id, stored) };
+      const next = { ...states, [promotionId]: { active, since: cfg.at, by: actor.uid } };
+      const data = normalisePharmacy({}, { ...stripMeta(stored), promotionStates: next });
+      const rec = stamp(data, actor, cfg.at, stored);
+      return {
+        set: [["pharmacies", id, rec]],
+        audit: {
+          action: "update",
+          entity: "pharmacy",
+          entityId: id,
+          before: stored,
+          after: rec,
+          extra: { promotionId, promotionState: { before: was ? "active" : "inactive", after: active ? "active" : "inactive" } },
+        },
+        result: withId(id, rec),
+      };
+    });
+  }
+
   async function deletePharmacy(actor, id, expectedVersion) {
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
@@ -382,7 +417,11 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   async function createPromotion(actor, body, opts) {
     return write(actor, (cfg) => {
-      const data = normalisePromotion(body);
+      // A promotion an administrator creates starts Inactive for every pharmacy until the pharmacy marks it Active
+      // (Promo Performance, the editor's switch). The seed (opts.id, never sent over HTTP) creates the launch
+      // promotions, which stay Active.
+      const seeded = Boolean(opts && opts.id !== undefined);
+      const data = normalisePromotion(body, seeded ? {} : { startsInactive: true });
       assertPromoIdFree(cfg, data.promoId);
       assertTemplateExists(cfg, data.templateId);
       assertSaleTemplate(data, null);
@@ -742,7 +781,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   return {
-    listPharmacies, getPharmacy, createPharmacy, updatePharmacy, setPharmacyContent, deletePharmacy, setLogo, removeLogo,
+    listPharmacies, getPharmacy, createPharmacy, updatePharmacy, setPharmacyContent, setPromotionState, deletePharmacy, setLogo, removeLogo,
     listPromotions, getPromotion, createPromotion, updatePromotion, deletePromotion,
     listTemplates, getTemplate, createTemplate, cloneTemplate, updateTemplate, deleteTemplate, setBackground, removeBackground,
     listServices, getService, createService, updateService, deleteService,

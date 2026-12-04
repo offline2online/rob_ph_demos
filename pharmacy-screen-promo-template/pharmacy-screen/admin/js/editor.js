@@ -926,6 +926,7 @@ $('pmActivate').onclick = () => {
 };
 let pmArm = false;
 function renderPromoMeta() {
+  renderActiveSwitch();
   const x = promo();
   const occ = !!x && isOcc(x.id);
   // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown on Morning,
@@ -954,6 +955,51 @@ function renderPromoMeta() {
   $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true; $('pmDel').hidden = !!S.lock || S.promotions.length < 2;
   pmArm = false; $('pmDelTx').textContent = 'Delete promotion';
 }
+// ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
+// The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
+// both views. Same state, same endpoint as Promo Performance's Mark active / Mark inactive (REQUIREMENTS.md item 37).
+
+/** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
+ *  pharmacy (the answer carries the record's new version, which later content saves send). */
+function savePromotionState(phId, promotionId, active) {
+  return Save.queue(`ph:${phId}`, async () => {
+    const rec = await api.setPromotionState(phId, promotionId, active);
+    for (const r of [S.pharmacies.find((p) => p.id === rec.id), S.cur && S.cur.id === rec.id ? S.cur : null]) {
+      if (!r) continue;
+      if (rec.promotionStates) r.promotionStates = rec.promotionStates; else delete r.promotionStates;
+      r.version = rec.version;
+    }
+    return rec;
+  });
+}
+
+function renderActiveSwitch() {
+  const x = promo(), show = !!x && !!S.cur && !S.cur.isMaster && !!S.cur.id;
+  $('pmState').hidden = !show;
+  if (!show) return;
+  const st = M.promotionState(S.cur, x), since = M.sinceText(st.since);
+  $('pmActive').setAttribute('aria-checked', String(st.active));
+  $('pmActiveLbl').textContent = st.active ? 'Active' : 'Inactive';
+  $('pmActiveSince').textContent = since ? `since ${since}` : '';
+}
+
+$('pmActive').onclick = async () => {
+  const x = promo(), ph = S.cur;
+  if (!x || !ph || ph.isMaster || !ph.id) return;
+  const was = M.promotionState(ph, x), active = !was.active;
+  // Shown at once; put back if the server refuses it.
+  const keep = ph.promotionStates;
+  ph.promotionStates = { ...(keep || {}), [x.id]: { active, since: new Date().toISOString() } };
+  renderActiveSwitch();
+  try {
+    await savePromotionState(ph.id, x.id, active);
+  } catch (e) {
+    if (keep) ph.promotionStates = keep; else delete ph.promotionStates;
+    Save.fail(e);
+  }
+  if (S.cur === ph) renderActiveSwitch();
+};
+
 function showPmErr(msg) { $('pmErr').textContent = msg; $('pmErr').hidden = !msg; }
 
 async function reloadPromotions() {
@@ -1836,6 +1882,9 @@ async function startPerformance(pharmacy) {
     api,
     storeCode: pharmacy.storeCode,
     promotions: () => S.promotions,
+    // The editor's copy once it is open (it has the newest version), else the pharmacy as listed.
+    pharmacy: () => (S.cur && S.cur.id === perfPharmacyId ? S.cur : S.pharmacies.find((p) => p.id === perfPharmacyId)),
+    onSetState: (promotionId, active) => savePromotionState(perfPharmacyId, promotionId, active),
     iconOf: tabIcon,
     onManage: () => openEditor(null),
     onEdit: (id) => openEditor(id),

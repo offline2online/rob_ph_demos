@@ -81,7 +81,7 @@ const waitServer = async (kind, id, period, want) => {
 async function menuItems(page, loc) {
   await loc.locator('.pf-dots').click();
   await page.waitForSelector('.pf-menu:not([hidden])');
-  const items = await loc.locator('.pf-menu [role=menuitem]').evaluateAll((els) => els.map((e) => ({ text: e.textContent.trim().replace(/^(undo|edit_square)/, ''), disabled: e.disabled })));
+  const items = await loc.locator('.pf-menu [role=menuitem]').evaluateAll((els) => els.map((e) => ({ text: e.textContent.trim().replace(/^(undo|edit_square|pause_circle|play_circle)/, ''), disabled: e.disabled })));
   return items;
 }
 
@@ -94,7 +94,7 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.match(await page.textContent('#titleTip'), /Log an enquiry or Log a sale/);
   assert.equal(await page.isHidden('#app'), true, 'the promotion editor waits behind Manage promotions');
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur), null, 'the editor has not loaded the pharmacy yet');
-  assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 5 pharmacy promotions');
+  assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 5 active pharmacy promotions');
   // The period switch, Today first.
   assert.deepEqual(await page.$$eval('#pfPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
   // Four tiles.
@@ -197,52 +197,123 @@ test('three dots → Undo last sale takes one off; with nothing to undo the item
   await ctx.close();
 });
 
-test('pharmacy promotions: Log enquiry / Log sale count only this store\'s own promotions; Edit promotion and Manage promotions open the editor', async () => {
+// Active / Inactive (REQUIREMENTS.md item 37). Logging is never at promotion level: no Log buttons on these rows.
+const stateOf = async (promotionId) => {
+  const ph = (await api('GET', '/api/admin/pharmacies', { token: 'dev-store' })).body.find((p) => p.storeCode === STORE);
+  return { ph, st: ph.promotionStates && ph.promotionStates[promotionId] };
+};
+const waitState = async (promotionId, active) => {
+  for (let i = 0; i < 50; i++) {
+    const r = await stateOf(promotionId);
+    if (r.st && r.st.active === active) return r;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  assert.fail(`${promotionId} never became ${active ? 'active' : 'inactive'} on the server`);
+};
+const rowNames = (page, sel) => page.$$eval(sel, (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, '')));
+
+test('pharmacy promotions: no Log buttons; Mark inactive moves one to the collapsed Inactive group with its counts, Mark active brings it back', async () => {
+  const afternoonId = (await api('GET', '/api/admin/promotions', { token: 'dev-store' })).body.find((p) => p.name === 'Afternoon').id;
+  // Counts logged earlier (before logging moved off promotions) stay with the promotion.
+  for (const kind of ['enquiry', 'enquiry', 'sale']) assert.equal((await api('POST', '/api/admin/promo-taps', { token: 'dev-store', body: { storeCode: STORE, promoKind: 'own', promoId: afternoonId, kind } })).status, 201);
   const { ctx, page, errors } = await open();
-  const morning = row(page, 'Morning');
-  const morningId = await morning.getAttribute('data-id');
-  const tBefore = await tiles(page);
-  await morning.locator('.pf-log[data-k=enquiry]').click();
-  await morning.locator('.pf-log[data-k=sale]').click();
-  assert.deepEqual(await counts(morning), { enquiry: 1, sale: 1 });
-  assert.match(await morning.locator('.pr-counts').textContent(), /^1 enquiry · 1 sale$/);
-  const t = await tiles(page);
-  assert.deepEqual([t.pfTileOwnEnq, t.pfTileOwnSale, t.pfTileBrandEnq, t.pfTileBrandSale], [tBefore.pfTileOwnEnq + 1, tBefore.pfTileOwnSale + 1, tBefore.pfTileBrandEnq, tBefore.pfTileBrandSale]);
-  await waitServer('own', morningId, 'today', { enquiry: 1, sale: 1 });
+  await page.click('#pfPeriod [data-p=toDate]');
+  assert.equal(await page.locator('.pr .pf-log').count(), 0, 'no Log enquiry / Log sale on promotion rows');
+  assert.equal(await page.locator('#pfOffBtn').count(), 0, 'nothing inactive yet');
+  const afternoon = row(page, 'Afternoon');
+  assert.match(await afternoon.locator('.pr-counts').textContent(), /^2 enquiries · 1 sale$/);
+  assert.deepEqual(await menuItems(page, afternoon), [{ text: 'Mark inactive', disabled: false }, { text: 'Edit promotion', disabled: false }]);
+  await afternoon.locator('.pf-menu [data-act=state]').click();
+  // Moved below the active ones, into "Inactive (1)", collapsed; the count line follows.
+  await page.waitForSelector('#pfOffBtn');
+  assert.equal((await page.textContent('#pfOffBtn')).replace(/expand_(more|less)/, '').trim(), 'Inactive (1)');
+  assert.equal(await page.getAttribute('#pfOffBtn', 'aria-expanded'), 'false');
+  assert.equal(await page.isHidden('#pfOffList'), true);
+  assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 4 active pharmacy promotions');
+  assert.deepEqual(await rowNames(page, '.pr[data-active=true] .pr-name'), ['Sales Promos', 'Morning', 'Closed', 'Seasonal']);
+  const saved = await waitState(afternoonId, false);
+  // Open the group: the promotion keeps its counts, has no Log buttons, and its menu says Mark active.
+  await page.click('#pfOffBtn');
+  assert.equal(await page.getAttribute('#pfOffBtn', 'aria-expanded'), 'true');
+  const off = page.locator('#pfOffList .pr', { has: page.locator('.pr-name', { hasText: 'Afternoon' }) });
+  assert.match(await off.locator('.pr-counts').textContent(), /^2 enquiries · 1 sale$/);
+  assert.equal(await off.locator('.pf-log').count(), 0);
+  assert.deepEqual(await menuItems(page, off), [{ text: 'Mark active', disabled: false }, { text: 'Edit promotion', disabled: false }]);
+  await off.locator('.pf-menu [data-act=state]').click();
+  // Back among the active ones, in tab order, with its earlier counts; the empty group is gone.
+  await page.waitForFunction(() => !document.getElementById('pfOffBtn'));
+  assert.deepEqual(await rowNames(page, '.pr .pr-name'), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
+  assert.match(await row(page, 'Afternoon').locator('.pr-counts').textContent(), /^2 enquiries · 1 sale$/);
+  await waitState(afternoonId, true);
+  // Each change is in the audit log: who, when, before and after.
+  const audit = (await api('GET', `/api/admin/audit?entity=pharmacy&entityId=${saved.ph.id}`)).body.filter((e) => e.promotionId === afternoonId && e.promotionState);
+  assert.deepEqual(audit.map((e) => `${e.promotionState.before}>${e.promotionState.after}`), ['inactive>active', 'active>inactive']);
+  assert.ok(audit.every((e) => e.actorUid && e.at));
   await settle(page);
-  // Undo on a promotion row.
-  assert.deepEqual(await menuItems(page, morning), [{ text: 'Undo last enquiry', disabled: false }, { text: 'Undo last sale', disabled: false }, { text: 'Edit promotion', disabled: false }]);
-  await morning.locator('.pf-menu [data-act=undo][data-k=enquiry]').click();
-  assert.deepEqual(await counts(morning), { enquiry: 0, sale: 1 });
-  await waitServer('own', morningId, 'today', { enquiry: 0, sale: 1 });
-  await settle(page);
-
-  // Edit promotion opens the existing editor on that promotion.
-  await row(page, 'Afternoon').locator('.pf-dots').click();
-  await row(page, 'Afternoon').locator('.pf-menu [data-act=edit]').click();
-  await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur);
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
-  assert.equal(await page.isVisible('#app'), true);
-  assert.equal(await page.isHidden('#perfView'), true);
-  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
-  assert.equal(await page.isHidden('#titleInfo'), true);
-  assert.equal(await page.getAttribute('#dpTabs [aria-selected="true"]', 'data-dp'), await row(page, 'Afternoon').getAttribute('data-id'));
-  // The pharmacy view of the editor, unchanged: no Promo preview, Settings or New promotion.
-  assert.equal(await page.isHidden('#toolbar'), true);
-  assert.equal(await page.isHidden('#newPromoBtn'), true);
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-003');
-
-  // Back to Promo Performance, then Manage promotions: the editor on its first tab, Sales Promos.
-  await page.click('#perfBack');
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
-  assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
-  assert.equal(await page.isHidden('#app'), true);
-  await page.click('#pfManage');
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
-  assert.equal(await page.isVisible('#app'), true);
-  assert.equal(await page.isVisible('#dpTabs'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('a new promotion starts Inactive; the editor\'s Active switch puts it on Promo Performance; Edit promotion and Manage promotions open the editor', async () => {
+  const created = (await api('POST', '/api/admin/promotions', { body: { name: 'Weekend', promoId: 'weekend', templateId: 'builtin-promotion-scenes' } })).body;
+  assert.equal(created.startsInactive, true);
+  try {
+    const { ctx, page, errors } = await open();
+    assert.equal((await page.textContent('#pfOffBtn')).replace(/expand_(more|less)/, '').trim(), 'Inactive (1)');
+    assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 5 active pharmacy promotions');
+    await page.click('#pfOffBtn');
+    const weekend = page.locator('#pfOffList .pr', { has: page.locator('.pr-name', { hasText: 'Weekend' }) });
+    // Edit promotion opens the existing editor on that promotion, with its Active switch off.
+    await weekend.locator('.pf-dots').click();
+    await weekend.locator('.pf-menu [data-act=edit]').click();
+    await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur);
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+    assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
+    assert.equal(await page.isHidden('#titleInfo'), true);
+    assert.equal(await page.getAttribute('#dpTabs [aria-selected="true"]', 'data-dp'), created.id);
+    // The pharmacy view of the editor, unchanged: no Promo preview, Settings or New promotion.
+    assert.equal(await page.isHidden('#toolbar'), true);
+    assert.equal(await page.isHidden('#newPromoBtn'), true);
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-003');
+    assert.equal(await page.isVisible('#pmState'), true);
+    assert.equal(await page.getAttribute('#pmActive', 'role'), 'switch');
+    assert.equal(await page.getAttribute('#pmActive', 'aria-checked'), 'false');
+    assert.equal(await page.textContent('#pmActiveLbl'), 'Inactive');
+    const h = await page.$eval('#pmActive', (b) => b.getBoundingClientRect().height);
+    assert.ok(h >= 44, `the switch is ${h}px tall`);
+    await page.click('#pmActive');
+    assert.equal(await page.getAttribute('#pmActive', 'aria-checked'), 'true');
+    assert.equal(await page.textContent('#pmActiveLbl'), 'Active');
+    assert.match(await page.textContent('#pmActiveSince'), /^since \d{1,2} \w{3} \d{4}$/);
+    await page.evaluate(() => window.pharmacyAdmin.flush());
+    assert.equal((await stateOf(created.id)).st.active, true);
+    // Back to Promo Performance: Weekend is active now, and the group is gone.
+    await page.click('#perfBack');
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
+    assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
+    assert.equal(await page.isHidden('#app'), true);
+    await page.waitForFunction(() => !document.getElementById('pfOffBtn'));
+    assert.equal(await row(page, 'Weekend').getAttribute('data-active'), 'true');
+    assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 6 active pharmacy promotions');
+    // Mark inactive here; Manage promotions opens the editor, where the switch is off too.
+    await row(page, 'Weekend').locator('.pf-dots').click();
+    await row(page, 'Weekend').locator('.pf-menu [data-act=state]').click();
+    await page.waitForSelector('#pfOffBtn');
+    await waitState(created.id, false);
+    await page.click('#pfManage');
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+    assert.equal(await page.isVisible('#dpTabs'), true);
+    await page.click(`#dpTabs [data-dp="${created.id}"]`);
+    assert.equal(await page.getAttribute('#pmActive', 'aria-checked'), 'false');
+    // The editor holds the record's new version after both changes, so its next content save is not refused (409).
+    const server = (await stateOf(created.id)).ph.version;
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.version), server);
+    assert.doesNotMatch((await page.textContent('#saveState')) || '', /Not saved|Someone else/);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    await api('DELETE', `/api/admin/promotions/${created.id}`);
+  }
 });
 
 test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link lands on that pharmacy\'s Promo Performance', async () => {
@@ -341,7 +412,8 @@ for (const f of FRAMES) {
         for (const t of c.querySelectorAll('.pf-lbl b, .pf-lbl span, .pr-counts, .bc-brand')) if (t.scrollWidth > t.clientWidth + 1) out.problems.push(`"${t.textContent}" is clipped`);
         const logs = [...c.querySelectorAll('.pf-log')].map(rect);
         const info = c.querySelector('.bc-info, .pr-name');
-        out.cards.push({ brand: c.classList.contains('bc'), sameLine: logs.length === 2 && Math.abs(logs[0].top - logs[1].top) < 1, withInfo: logs.length && Math.abs(rect(info).top + rect(info).height / 2 - (logs[0].top + logs[0].height / 2)) < 30 });
+        const dots = c.querySelector('.pf-dots');
+        out.cards.push({ brand: c.classList.contains('bc'), logs: logs.length, sameLine: logs.length === 2 && Math.abs(logs[0].top - logs[1].top) < 1, withInfo: logs.length && Math.abs(rect(info).top + rect(info).height / 2 - (logs[0].top + logs[0].height / 2)) < 30, dotsBeside: !!dots && Math.abs(rect(info).top - rect(dots).top) < 30 });
       }
       for (const b of document.querySelectorAll('#pfPeriod [role=tab], #pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
       return out;
@@ -351,8 +423,9 @@ for (const f of FRAMES) {
     const brand = r.cards.filter((c) => c.brand), own = r.cards.filter((c) => !c.brand);
     if (f.stacked) assert.ok(brand.every((c) => !c.sameLine), 'on a phone the big buttons stack');
     else assert.ok(brand.every((c) => c.sameLine), 'the two big buttons stay on one line');
-    if (f.oneLine) assert.ok(brand.every((c) => c.withInfo) && own.every((c) => c.withInfo), 'buttons beside the content when there is room');
-    assert.ok(own.every((c) => c.sameLine), 'Log enquiry and Log sale stay on one line');
+    if (f.oneLine) assert.ok(brand.every((c) => c.withInfo), 'buttons beside the content when there is room');
+    assert.ok(own.every((c) => c.logs === 0), 'no Log buttons on the pharmacy\'s own promotions');
+    assert.ok(own.every((c) => c.dotsBeside), 'a promotion\'s three dots stay beside its name');
     // The open menu fits the frame.
     await card(page, 'Lamisil').locator('.pf-dots').click();
     const m = await page.$eval('.pf-menu:not([hidden])', (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, w: document.documentElement.clientWidth }; });

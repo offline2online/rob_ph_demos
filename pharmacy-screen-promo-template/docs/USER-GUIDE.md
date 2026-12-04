@@ -286,8 +286,8 @@ Deleting a custom template moves the promotions that used it back to the built-i
 ## Promo Performance
 
 Where a store user lands from Retail Admin (**Promo Performance** in its left-hand menu). Tap a button each time a
-customer asks about, or buys, something a promotion on your screens is about: one tap logs one event. You are never
-asked for a product or an amount.
+customer asks about, or buys, something a brand campaign on your screens is about: one tap logs one event. You are
+never asked for a product or an amount.
 
 - **Today / This week / Totals to date**, at the top, chooses the period every number on the page shows. A week
   starts on Monday; days are Sydney days.
@@ -298,13 +298,17 @@ asked for a product or an amount.
   and "Managed by head office". You can't change them here, and their screens and dates are managed in
   Personalisation Hub. Each card shows its enquiries and sales for the period, and has two big buttons:
   **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought it).
-- **Your pharmacy promotions** follow, one line each (Sales Promos, Morning, Afternoon, Closed, Seasonal and any
-  other), with their counts and **Log enquiry** and **Log sale**.
-- **Mis-tapped?** The three dots on a card or line → **Undo last enquiry** or **Undo last sale** takes back the
-  most recent one logged today for that promotion at your store. It is greyed out when there is nothing logged
-  today to undo.
+- **Mis-tapped?** A card's three dots → **Undo last enquiry** or **Undo last sale** takes back the most recent one
+  logged today for that campaign at your store. It is greyed out when there is nothing logged today to undo.
+- **Your pharmacy promotions** follow: the promotions you say are running on your screens (**Active**), one line
+  each in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any other), with the enquiries
+  and sales logged for them so far. There are no Log buttons on your own promotions. When one stops running on your
+  screens, its three dots → **Mark inactive** moves it to **Inactive (N)** below the list (collapsed; tap to open),
+  where its three dots → **Mark active** brings it back. Its counts are kept while it is inactive. The launch
+  promotions start Active; a promotion head office adds later starts Inactive until you mark it active. This is your
+  own record of what runs on your screens: Personalisation Hub still schedules what plays.
 - **Edit promotion** (in a promotion's three dots) opens the promotion editor on that promotion; **Manage
-  promotions** opens it on the first one. It is the [pharmacy view](#pharmacy-view) below, unchanged.
+  promotions** opens it on the first one. Each promotion there has the same **Active** switch, above its content. It is the [pharmacy view](#pharmacy-view) below, unchanged.
   **← Promo Performance** at the top of the editor comes back.
 
 The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
@@ -335,8 +339,11 @@ top of the editor comes back. Store users never see it.
   thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
   Performance; its enquiries and sales so far stay in the totals.
 - **Pharmacy promotions** (view only): each pharmacy's own promotions that have had an enquiry or a sale, with the
-  promotion, its type (template), the pharmacy and its enquiries and sales for the period, most sales first. The
-  section's totals are beside its heading.
+  promotion, its type (template), the pharmacy, its **Status** (Active or Inactive as the pharmacy marked it on Promo
+  Performance, with "since <date>" once it has changed it) and its enquiries and sales for the period, most sales
+  first. **Active only** (on by default) hides the inactive ones; switch it off to see every row. The section's
+  totals are beside its heading. The pharmacy tiles' info tooltips say how many pharmacies run at least one active
+  promotion.
 
 Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
 are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.

@@ -337,6 +337,15 @@ the campaign that plays `promo=occasions` is targeted at the promotion store seg
 plays the schedule above (and the Fallback between seasons); a pharmacy outside it is not sent the campaign, so its
 screens play whatever else Personalisation Hub schedules for them.
 
+Active / Inactive (REQUIREMENTS.md item 37): a pharmacy's optional
+`"promotionStates": { "<promotion id>": { "active": false, "since": "2026-12-04T01:15:00.000Z", "by": "ph-store-1" } }`
+records which of its own promotions it says are running on its screens, as it last set them (`since`: when, `by`: who).
+It is written only by `PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/state` with `{"active": true|false}`
+(store users for their own pharmacy; a pharmacy write never changes it) and every change is in the audit log with
+`promotionState: {before, after}`. A promotion with no entry is Active, except one with `"startsInactive": true` (every
+promotion an administrator creates over the API; the seeded launch promotions don't have it), which is Inactive until
+the pharmacy switches it on. Nothing reads screens or schedules for it, and it is not published to a screen.
+
 Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" }` (section 3, "Set by hand");
 blank values are dropped and the field is left out when none are set. The published screen config carries it
 as it is.
@@ -398,8 +407,9 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 
 ### Promo Performance (brand campaigns, enquiry and sale taps)
 
-Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something a promotion on
-the screens is about. Only counts are kept: no product, quantity or dollar value. Screens, stores and scheduling
+Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something a brand campaign on
+the screens is about (the Promo Performance page no longer logs against a pharmacy's own promotions; their earlier
+`own` taps stay in the totals). Only counts are kept: no product, quantity or dollar value. Screens, stores and scheduling
 of brand campaigns stay in Personalisation Hub; nothing here is published to a screen.
 
 Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators only, read-only for store users):

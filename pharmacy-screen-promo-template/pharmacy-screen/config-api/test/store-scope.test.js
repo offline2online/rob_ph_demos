@@ -118,3 +118,54 @@ test("session claims: a PH session past its end is refused; requirePhSession ref
   // Store codes that could not be a store code are dropped.
   assert.deepEqual(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-003", "a/b", 7], sx: sx + 60 }, { now }).stores, ["VIC-MP-003"]);
 });
+
+// Active / Inactive per promotion (Promo Performance, REQUIREMENTS.md item 37).
+test("a pharmacy marks its own promotions Active or Inactive; audit-logged, never another store's", async () => {
+  const { call, ocean, other, promo } = await setup();
+  // Created by an administrator over the API: starts Inactive (no state stored yet).
+  assert.equal(promo.startsInactive, true);
+  const path = (ph, pid = promo.id) => `/api/admin/pharmacies/${ph.id}/promotions/${pid}/state`;
+
+  const on = await call("PUT", path(ocean), { as: "ocean", body: { active: true } });
+  assert.equal(on.status, 200);
+  assert.equal(on.body.promotionStates[promo.id].active, true);
+  assert.equal(on.body.promotionStates[promo.id].by, "ph-store-7");
+  assert.match(on.body.promotionStates[promo.id].since, /^2026-11-21T/);
+  assert.equal(on.body.version, ocean.version + 1);
+
+  // The same state again changes nothing: same version, same since, no audit entry.
+  const again = await call("PUT", path(ocean), { as: "ocean", body: { active: true } });
+  assert.equal(again.body.version, on.body.version);
+  assert.equal(again.body.promotionStates[promo.id].since, on.body.promotionStates[promo.id].since);
+
+  const off = await call("PUT", path(ocean), { as: "ocean", body: { active: false } });
+  assert.equal(off.body.promotionStates[promo.id].active, false);
+
+  const audit = (await call("GET", "/api/admin/audit")).body;
+  const entries = (Array.isArray(audit) ? audit : audit.entries || audit.items || []).filter((e) => e.promotionState);
+  assert.equal(entries.length, 2);
+  const states = entries.map((e) => `${e.promotionState.before}>${e.promotionState.after}`).sort();
+  assert.deepEqual(states, ["active>inactive", "inactive>active"]);
+  assert.ok(entries.every((e) => e.actorUid === "ph-store-7" && e.promotionId === promo.id && e.changedFields.includes("promotionStates")));
+
+  // Another store's pharmacy: refused (403), and nothing changes there.
+  assert.equal((await call("PUT", path(other), { as: "ocean", body: { active: true } })).status, 403);
+  assert.equal((await call("GET", `/api/admin/pharmacies/${other.id}`)).body.promotionStates, undefined);
+  // An administrator may set it for any pharmacy.
+  assert.equal((await call("PUT", path(other), { body: { active: true } })).status, 200);
+
+  // Bad input and unknown promotions.
+  assert.equal((await call("PUT", path(ocean), { as: "ocean", body: { active: "yes" } })).status, 400);
+  assert.equal((await call("PUT", path(ocean, "nope"), { as: "ocean", body: { active: true } })).status, 404);
+
+  // The state can't be written through the pharmacy's own record, and a details save keeps it.
+  const cur = (await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body;
+  const put = await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { name: "Ocean Grove", promotionStates: { [promo.id]: { active: true } } } });
+  assert.equal(put.status, 200);
+  assert.equal(put.body.promotionStates[promo.id].active, false);
+  assert.deepEqual(put.body.promotionStates, cur.promotionStates);
+
+  // A screen never sees it.
+  const screen = await call("GET", "/api/screens/VIC-MP-003");
+  assert.equal(JSON.stringify(screen.body).includes("promotionStates"), false);
+});

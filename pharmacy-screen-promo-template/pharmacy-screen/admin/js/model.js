@@ -662,3 +662,23 @@ export function setToken(ph, name, value) {
   if (v.trim()) all[name] = v; else delete all[name];
   return all;
 }
+
+// ── Active / Inactive (Promo Performance, REQUIREMENTS.md item 37) ──
+/**
+ * Whether pharmacy `ph` says promotion `p` is running on its screens: {active, since}. What the pharmacy set
+ * (`promotionStates`, written only by the config API's state endpoint), else Active, except a promotion created with
+ * `startsInactive` (one an administrator added after Active / Inactive shipped), which starts Inactive. `since` is
+ * when the pharmacy last changed it, or null if it never has.
+ */
+export function promotionState(ph, p) {
+  const s = ph && ph.promotionStates && p && ph.promotionStates[p.id];
+  if (s && typeof s.active === 'boolean') return { active: s.active, since: s.since || null };
+  return { active: !(p && p.startsInactive === true), since: null };
+}
+/** "3 Dec 2026" for a state's `since` (an ISO time), in the viewer's time zone; '' for none. */
+export function sinceText(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+}

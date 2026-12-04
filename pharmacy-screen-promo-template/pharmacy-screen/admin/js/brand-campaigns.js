@@ -10,6 +10,7 @@
 //   DELETE /api/admin/brand-campaigns/{id}/thumbnail       Use text thumbnail (on Done)
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
 //   GET    /api/admin/promo-totals?storeCode=all|<code>&byStore=1   the tiles, each brand's numbers and the table
+//   GET    /api/admin/pharmacies                           each pharmacy's Active / Inactive promotions (Status column)
 //
 // Each card is drawn by the same code as the store's card on Promo Performance (performance.js → brandCardInner),
 // without the Log buttons, so what head office sees here is what pharmacies see. The three dots open the card's
@@ -18,6 +19,7 @@
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
+import { promotionState, sinceText } from './model.js';
 
 const PERIODS = ['today', 'week', 'toDate'];
 const THUMB = { width: 330, height: 400 };
@@ -94,6 +96,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     store: 'all',
     campaigns: [],
     totals: { rows: [], summary: { brand: zeros(), own: zeros() }, byStore: [] },
+    activeOnly: true, // the Pharmacy promotions table's Active only switch (default on)
+    pharmacies: null, // fresh from the server on each refresh (their promotionStates), else the editor's list
     edit: null, // {id: string|null (null = new), draft, file, preview, src, fx, fy, clear, err, busy}
     ready: false,
     cropping: Promise.resolve(),
@@ -113,8 +117,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
 
   async function refresh() {
     try {
-      const [campaigns] = await Promise.all([api.listBrandCampaigns(), loadTotals()]);
+      const [campaigns, phs] = await Promise.all([api.listBrandCampaigns(), api.listPharmacies(), loadTotals()]);
       P.campaigns = Array.isArray(campaigns) ? campaigns : [];
+      if (Array.isArray(phs)) P.pharmacies = phs;
       showErr('');
     } catch (e) {
       showErr(`Brand Campaigns could not load. ${e.message || ''}`.trim());
@@ -140,6 +145,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     return `<span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="${esc(label)}" aria-describedby="${id}">info</span><span class="infotip" id="${id}" role="tooltip">${esc(text)}</span></span>`;
   }
 
+  const pharmacyList = () => P.pharmacies || pharmacies() || [];
   const shown = () => (P.edit && P.edit.id === null ? [{ id: '', ...P.edit.draft }, ...P.campaigns] : P.campaigns);
 
   /** The campaign as the card should draw it now: saved fields, or the draft being edited. */
@@ -211,14 +217,21 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     $('bcTiles').innerHTML = [
       t('bcTileBrandEnq', 'Brand enquiries logged', 'enquiry'),
       t('bcTileBrandSale', 'Brand-driven sales', 'sale'),
-      t('bcTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', "Enquiries from the pharmacies' own promotions."),
-      t('bcTileOwnSale', 'Pharmacy-driven sales', 'sale', "Sales from the pharmacies' own promotions."),
+      t('bcTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', `Enquiries from the pharmacies' own promotions. ${runningText()}`),
+      t('bcTileOwnSale', 'Pharmacy-driven sales', 'sale', `Sales from the pharmacies' own promotions. ${runningText()}`),
     ].join('');
+  }
+
+  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips) */
+  function runningText() {
+    const phs = pharmacyList(), promos = promotions() || [];
+    const n = phs.filter((ph) => promos.some((p) => promotionState(ph, p).active)).length;
+    return `${n} of ${phs.length} ${phs.length === 1 ? 'pharmacy has' : 'pharmacies have'} at least one active promotion.`;
   }
 
   function renderStores() {
     const sel = $('bcStore');
-    const list = (pharmacies() || []).filter((p) => p.storeCode).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const list = pharmacyList().filter((p) => p.storeCode).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     sel.innerHTML = `<option value="all">All pharmacies</option>${list.map((p) => `<option value="${esc(p.storeCode)}">${esc(p.name || p.storeCode)}</option>`).join('')}`;
     sel.value = list.some((p) => p.storeCode === P.store) ? P.store : 'all';
     P.store = sel.value;
@@ -233,18 +246,23 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     paint();
   }
 
-  /** The pharmacy promotions table: each pharmacy's own promotions with any enquiry or sale to date, by sales. */
+  /** The pharmacy promotions table: each pharmacy's own promotions with any enquiry or sale to date, by sales, with
+   *  the Status the pharmacy set (Active / Inactive, since when). Active only (the default) leaves out the rest; a
+   *  removed promotion counts as inactive. */
   function ownRows() {
     const p = P.period;
-    const nameOf = new Map((pharmacies() || []).map((x) => [x.storeCode, x.name || x.storeCode]));
+    const phOf = new Map(pharmacyList().map((x) => [x.storeCode, x]));
     const promos = new Map((promotions() || []).map((x) => [x.id, x]));
     const tpls = new Map((templates() || []).map((x) => [x.id, x]));
     const out = [];
     for (const s of P.totals.byStore) {
+      const ph = phOf.get(s.storeCode);
       for (const r of s.rows || []) {
         if (r.promoKind !== 'own') continue;
         const promo = promos.get(r.promoId), tpl = promo && tpls.get(promo.templateId);
-        out.push({ name: (promo && promo.name) || r.name || 'Removed promotion', type: (tpl && tpl.name) || '–', pharmacy: nameOf.get(s.storeCode) || s.storeCode, ...counts(r)[p] });
+        const st = promo ? promotionState(ph, promo) : { active: false, since: null, removed: true };
+        if (P.activeOnly && !st.active) continue;
+        out.push({ name: (promo && promo.name) || r.name || 'Removed promotion', type: (tpl && tpl.name) || '–', pharmacy: (ph && ph.name) || s.storeCode, state: st, ...counts(r)[p] });
       }
     }
     return out.sort((a, b) => b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
@@ -266,9 +284,14 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     });
     $('bcOwnSum').textContent = `${plural(sum.own[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.own[p].sale, 'sale', 'sales')}`;
     const rows = ownRows();
+    $('bcActiveOnly').setAttribute('aria-checked', String(P.activeOnly));
+    const status = (st) => {
+      const since = sinceText(st.since);
+      return `<span class="bc-st${st.active ? ' on' : ''}"><i aria-hidden="true"></i>${st.removed ? 'Removed' : st.active ? 'Active' : 'Inactive'}${since ? ` <small>since ${esc(since)}</small>` : ''}</span>`;
+    };
     $('bcOwnBody').innerHTML = rows.length
-      ? rows.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="hint pf-empty">No enquiries or sales logged for pharmacy promotions yet.</td></tr>';
+      ? rows.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td>${status(r.state)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('')
+      : `<tr><td colspan="6" class="hint pf-empty">${P.activeOnly ? 'No enquiries or sales logged for active pharmacy promotions yet.' : 'No enquiries or sales logged for pharmacy promotions yet.'}</td></tr>`;
   }
 
   // ── messages ─────────────────────────────────────────────────────────
@@ -520,6 +543,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     const tab = ev.target.closest('#bcPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (ev.target.closest('#bcNew')) { newCampaign(); return; }
+    if (ev.target.closest('#bcActiveOnly')) { P.activeOnly = !P.activeOnly; paint(); return; }
     const row = ev.target.closest('.bcr');
     if (!row) return;
     if (ev.target.closest('.bc-edit')) {
