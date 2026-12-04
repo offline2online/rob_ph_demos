@@ -161,7 +161,8 @@ async function open(ctx) {
   await page.goto(`${siteBase}/admin/`);
   return { context, page };
 }
-const editorShown = (page) => page.waitForSelector("#app:not([hidden])", { timeout: 15000 });
+// An administrator lands on Brand Campaigns (the template editor is a click away, through Manage templates).
+const adminShown = (page) => page.waitForSelector("#bcView:not([hidden])", { timeout: 15000 });
 const blocked = async (page) => {
   await page.waitForSelector("#gateBlocked:not([hidden])", { timeout: 15000 });
   return page.textContent("#gateTitle");
@@ -176,18 +177,18 @@ test("signed out: the gate offers Sign in, and nothing is asked of the API", asy
   await context.close();
 });
 
-test("an admin signs in through the provider (code + PKCE) and the editor opens; a reload stays signed in", async () => {
+test("an admin signs in through the provider (code + PKCE) and Brand Campaigns opens; a reload stays signed in", async () => {
   const { context, page } = await open();
   await page.click("#gateOidcBtn");
-  await editorShown(page);
+  await adminShown(page);
   assert.deepEqual(idpLog, ["GET /authorize", "POST /token"]);
   assert.equal(new URL(page.url()).search, "", "the one-time code is removed from the address bar");
   assert.equal(apiCalls[0], "/api/admin/me");
-  assert.ok(apiCalls.includes("/api/admin/pharmacies"), "the editor loads its data with the verified ID token");
+  assert.ok(apiCalls.includes("/api/admin/pharmacies"), "the admin page loads its data with the verified ID token");
   idpLog.length = 0;
   apiCalls.length = 0;
   await page.reload();
-  await editorShown(page);
+  await adminShown(page);
   assert.deepEqual(idpLog, [], "no trip to the provider on reload");
   await context.close();
 });
@@ -195,7 +196,7 @@ test("an admin signs in through the provider (code + PKCE) and the editor opens;
 test("an expired ID token is refreshed once, without leaving the page, even with several requests waiting", async () => {
   const { context, page } = await open();
   await page.click("#gateOidcBtn");
-  await editorShown(page);
+  await adminShown(page);
   // An hour later: the ID token has expired, the refresh token has not.
   await page.evaluate(() => {
     const s = JSON.parse(sessionStorage.getItem("ps-admin-oidc"));
@@ -203,7 +204,7 @@ test("an expired ID token is refreshed once, without leaving the page, even with
   });
   idpLog.length = 0;
   await page.reload();
-  await editorShown(page);
+  await adminShown(page);
   assert.deepEqual(idpLog, ["POST /token"], "one refresh_token grant, no redirect");
   await context.close();
 });
@@ -213,7 +214,7 @@ test("a provider issuing tokens shorter than the editor's 60 s margin is not ask
   try {
     const { context, page } = await open();
     await page.click("#gateOidcBtn");
-    await editorShown(page);
+    await adminShown(page);
     assert.deepEqual(idpLog, ["GET /authorize", "POST /token"]);
     await context.close();
   } finally {

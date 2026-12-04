@@ -394,3 +394,12 @@ test("Download MP4 on Firebase: setup lets the worker sign one-hour links and de
   assert.match(index, /const WORKER_SECONDS = 900;/);
   assert.match(index, /timeoutSeconds: WORKER_SECONDS/);
 });
+
+test("the site root redirects to /admin/ and keeps its query string (the PH Experience URL <site>?store=<code>)", () => {
+  const root = (hosting.redirects || []).filter((r) => r.source === "/");
+  assert.equal(root.length, 1);
+  assert.equal(root[0].destination, "/admin/");
+  // Firebase Hosting appends the request's query string to a redirect whose destination has none of its own; a
+  // destination with "?" (or a :capture) would replace or drop ?store=, so the root redirect must not have one.
+  assert.ok(!/[?:]/.test(root[0].destination), "no query or capture in the destination");
+});

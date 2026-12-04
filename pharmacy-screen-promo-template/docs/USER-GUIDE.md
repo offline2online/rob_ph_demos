@@ -4,8 +4,8 @@ For the people who set up pharmacies and their screen content. The editor opens 
 **Pharmacy Promos** in HQ Admin and **Promo Performance** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
-- **HQ Admin users with the `ADMIN` role are administrators**: the full editor, everything in this guide,
-  including [Brand Campaigns](#brand-campaigns).
+- **HQ Admin users with the `ADMIN` role are administrators**: they land on [Brand Campaigns](#brand-campaigns),
+  and **Manage templates** there opens the full editor: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [Promo Performance](#promo-performance)
   to log enquiries and sales, and **Manage promotions** opens the [pharmacy view](#pharmacy-view) of that one
   pharmacy. They edit its copy of each promotion, choose which sections it manages itself and can **Restore to
@@ -314,8 +314,9 @@ narrow screen a card's buttons move onto their own line, and on a phone they sta
 
 For head office (administrators only): the brand campaigns pharmacies see at the top of their
 [Promo Performance](#promo-performance), and the enquiries and sales they and the pharmacies' own promotions bring in.
-Open it with **Brand Campaigns** in the editor's toolbar, beside Settings; **← Pharmacy Screen Template** goes back.
-Store users never see it.
+Administrators land here when they open the editor. **Manage templates** (top right, beside New Brand Campaign)
+opens the template editor, with the master template and the pharmacies as before, and **← Brand Campaigns** at the
+top of the editor comes back. Store users never see it.
 
 - **Today / This week / Totals to date** chooses the period every number shows.
 - **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
@@ -343,8 +344,13 @@ Add a store code to the editor's link to open it for **one pharmacy only**:
 `https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). In Retail Admin, **Manage promotions** on
 [Promo Performance](#promo-performance) opens this view for you, for your own store. The page is titled
 **Display Promotions** and shows only that pharmacy's promotions and the live preview: there is no Promo preview
-drop-down and no Settings. The link keeps working after a reload and after signing in again. A store code no pharmacy has shows
-"Pharmacy not found"; the link without a store code opens the full editor as before.
+drop-down and no Settings. An administrator opening such a link lands first on that pharmacy's
+[Promo Performance](#promo-performance), as the store sees it; **Manage promotions** opens this view, and
+**← Promo Performance** goes back. The link keeps working after a reload and after signing in again. The site's own address with a store code,
+`https://<site>?store=VIC-MP-002` (the Experience URL set in Personalisation Hub's CTA Settings), goes to the same
+place: it opens that store's Promo Performance, for a store user or an administrator. A store code no pharmacy has, or
+a link opened outside Personalisation Hub (its store code still reads `${StoreCode}`), shows
+"Pharmacy not found"; the link without a store code opens [Brand Campaigns](#brand-campaigns), with Manage templates to the full editor.
 
 In the pharmacy view:
 

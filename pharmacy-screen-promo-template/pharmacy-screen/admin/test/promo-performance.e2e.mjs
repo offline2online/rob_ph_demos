@@ -245,19 +245,69 @@ test('pharmacy promotions: Log enquiry / Log sale count only this store\'s own p
   await ctx.close();
 });
 
-test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link still opens the editor', async () => {
+test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link lands on that pharmacy\'s Promo Performance', async () => {
   const other = { storeCode: 'VIC-MP-001', promoKind: 'brand', promoId: lamisil.id, kind: 'sale' };
   assert.equal((await api('POST', '/api/admin/promo-taps', { token: 'dev-store', body: other })).status, 403);
   assert.equal((await api('POST', '/api/admin/promo-taps/undo', { token: 'dev-store', body: other })).status, 403);
   assert.equal((await api('GET', '/api/admin/promo-totals?storeCode=VIC-MP-001', { token: 'dev-store' })).status, 403);
   // Brand campaigns are read-only for a store user.
   assert.equal((await api('PATCH', `/api/admin/brand-campaigns/${lamisil.id}`, { token: 'dev-store', body: { brand: 'x' } })).status, 403);
-  const { ctx, page } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
-  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
-  assert.equal(await page.isHidden('#perfView'), true);
+  // As the store sees it: Promo Performance first, then Manage promotions opens that pharmacy in the editor.
+  const { ctx, page, errors } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
+  assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
+  assert.equal(await page.isVisible('#perfView'), true);
   assert.equal(await page.isHidden('#perfBack'), true);
+  await page.click('#pfManage');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-003');
+  assert.equal(await page.isHidden('#perfView'), true);
+  assert.equal(await page.isVisible('#perfBack'), true);
+  assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('the site root with ?store= (the PH Experience URL) keeps its query through the redirect and lands on that store\'s Promo Performance; an unresolved or unknown store code says the pharmacy is not found', async () => {
+  // The redirect itself: / and /admin go to /admin/ with the query string, as on Firebase Hosting and CloudFront.
+  for (const from of ['/?store=VIC-MP-003', '/admin?store=VIC-MP-003']) {
+    const r = await fetch(dev.base + from, { redirect: 'manual' });
+    assert.equal(r.status, 302, from);
+    assert.equal(r.headers.get('location'), '/admin/?store=VIC-MP-003', from);
+  }
+  // A store user and an administrator (the fallback sign-in) both land on that store's Promo Performance, not the editor.
+  for (const token of ['dev-store', 'dev-admin']) {
+    const { ctx, page, errors } = await open({ token, path: '/?store=VIC-MP-003' });
+    const u = new URL(page.url());
+    assert.equal(u.pathname + u.search, '/admin/?store=VIC-MP-003', token);
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance', token);
+    assert.equal(await page.textContent('#pageTitle'), 'Promo Performance', token);
+    assert.equal(await page.isHidden('#app'), true, `${token}: the editor stays closed`);
+    await page.click('#pfManage');
+    await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-003', token);
+    assert.deepEqual(errors, [], token);
+    await ctx.close();
+  }
+  // ${StoreCode} left unresolved (opened outside Personalisation Hub), or a store code no pharmacy has: Pharmacy not
+  // found, and no editor, whoever opens it.
+  const cases = [['dev-admin', '/?store=${StoreCode}'], ['dev-store', '/?store=${StoreCode}'], ['dev-admin', '/?store=NO-SUCH-STORE']];
+  for (const [token, path] of cases) {
+    const ctx = await browser.newContext({ viewport: { width: 1210, height: 900 } });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(dev.base + path);
+    await page.fill('#gateTokenIn', token);
+    await page.click('#gateToken button[type=submit]');
+    await page.waitForSelector('#gateBlocked:not([hidden])', { timeout: 20000 });
+    assert.equal(await page.textContent('#gateTitle'), 'Pharmacy not found', `${token} ${path}`);
+    assert.match(await page.textContent('#gateBlockedTx'), path.includes('$') ? /no store code.*Personalisation Hub/ : /No pharmacy has the store code NO-SUCH-STORE/);
+    assert.equal(await page.isHidden('#app'), true, `${token} ${path}: no editor`);
+    assert.equal(await page.isHidden('#perfView'), true);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 // The Retail Admin content frame: sidebar collapsed (70 px) or expanded (256 px) on a 1280 px laptop and a 1024 px
