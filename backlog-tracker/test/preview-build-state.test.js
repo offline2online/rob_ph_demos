@@ -254,6 +254,27 @@ async function test(name, fn) {
     assert.ok(writes.every((w) => w.via === "patch" && !w.fields.includes("notes")));
   });
 
+  await test("repointTrainPreviewUrls keeps a card's own page and query; only the sha changes (CymrwmmCMCRjgkQ1adWb)", async () => {
+    const REVIEW = "ph-website/review/index.html?ind=banking";
+    const gh = (ref, page) => `https://rawcdn.githack.com/offline2online/rob_ph_demos/${ref}/${page}`;
+    // A hand-corrected card (query, no previewPath), a build session's card
+    // (previewPath), a card whose link was set by hand after its previewPath
+    // landed, and a plain guessed card.
+    items.hand = { projectId: "p", status: "ready-for-testing", deployBranch: BRANCH, previewUrl: gh(T, "ph-website/review/index.html?ind=grocery"), notes: [] };
+    items.own = { projectId: "p", status: "ready-for-testing", deployBranch: BRANCH, previewUrl: gh(T, REVIEW), previewPath: REVIEW, notes: [] };
+    items.later = { projectId: "p", status: "ready-for-testing", deployBranch: BRANCH, previewUrl: gh(T, "ph-website/snippets/ph-industry-enhancements/tour/tour.html?ind=banking"), previewPath: REVIEW, previewLinkedPath: REVIEW, notes: [] };
+    items.plain = { projectId: "p", status: "ready-for-testing", deployBranch: BRANCH, previewUrl: gh(T, "faq/index.html"), previewLinkedPath: "faq/index.html", notes: [] };
+    await repointTrainPreviewUrls("p", BRANCH, D, "someone-else");
+    assert.strictEqual(items.hand.previewUrl, gh(D, "ph-website/review/index.html?ind=grocery"));
+    assert.strictEqual(items.own.previewUrl, gh(D, REVIEW));
+    assert.strictEqual(items.own.previewPath, REVIEW, "previewPath is left alone");
+    assert.strictEqual(items.later.previewUrl, gh(D, "ph-website/snippets/ph-industry-enhancements/tour/tour.html?ind=banking"), "a hand-set link is not rebuilt from previewPath");
+    assert.strictEqual(items.later.previewLinkedPath, REVIEW, "left alone, so the hand edit is still recognised at its own landing");
+    assert.strictEqual(items.plain.previewUrl, gh(D, "faq/index.html"), "a card with no explicit path behaves as before");
+    assert.strictEqual(items.plain.previewLinkedPath, "faq/index.html");
+    assert.ok(writes.every((w) => !w.fields.includes("previewPath") && !w.fields.includes("previewLinkedPath")));
+  });
+
   await test("rebuildNote points at the card's state line and no longer promises a note", () => {
     const text = rebuildNote(["dsp-prototype.yml"], T);
     assert.match(text, /Rebuilding test link/);

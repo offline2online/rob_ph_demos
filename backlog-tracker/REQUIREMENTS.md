@@ -206,6 +206,8 @@ copy `public/js/release-groups.js`).
   notes?: [{ author: "claude" | "viewer", text: string, at: timestamp, key?: string, firstAt?: string }], // append-only: every writer adds entries (arrayUnion / appendMissingElements), none resends the array; only a keyed backlog-automation note is ever replaced (one note per event, "Comments and notes")
   attachments?: [{ type: "image" | "video" | "file", contentType?: string, url: string, path: string, name: string, size: number, uploadedAt: timestamp }], // see "Attachments" below
   previewUrl?: string,          // a Ready for Testing card's own "Test this" link
+  previewPath?: string,         // 4 Dec 2026 (CymrwmmCMCRjgkQ1adWb) — the card's own test page, repo-relative with any ?query/#fragment ("ph-website/review/index.html?ind=banking"). Handed back by a build session with its patch, or written by the automation when it finds a link set by hand; every landing pins it to the commit instead of guessing. See "Test/preview link"
+  previewLinkedPath?: string | null, // 4 Dec 2026 — the page (path and query after the sha) the automation last wrote into this card's githack link, guessed or from previewPath; a link whose page differs from it was changed since (Set test link, dsp-board.yml) and wins over previewPath. Automation only
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
@@ -2890,6 +2892,46 @@ REST API is reachable with a plain `curl`, no service account needed.
   human set by hand through "Set test link" (anything that isn't one of
   this pipeline's own two auto-generated shapes) is left untouched rather
   than overwritten.
+
+  **A card's own test page survives every landing (`previewPath`, 4 Dec
+  2026, `CymrwmmCMCRjgkQ1adWb`).** `guessPreviewUrl` can only name a changed
+  page; when that page is shared — a walkthrough that shows Telco unless it
+  is given `?ind=<industry>`, a review page, a prototype with a route — the
+  guess opens the right file in the wrong state. On 4 Dec 2026 eight PH
+  Website voiceover tickets all got `.../tour/tour.html` with no query and
+  every one showed Telco. So:
+  - A build session hands back `previewPath` (repo-relative, with any
+    `?query`/`#fragment`, taken from the ticket's Test steps) in the same
+    PATCH as its patch. `processApplyPatch` (and the no-diff path) pins it
+    to the commit: `https://rawcdn.githack.com/<repo>/<sha>/<previewPath>`.
+  - A link set by hand or by a build session is never replaced by a guess
+    on a later landing; only its commit is re-pointed
+    (`explicitPreviewPath` / `previewForLanding` in
+    `run-backlog-automation.js`). Every link the automation writes records
+    its page as `previewLinkedPath`. At a landing, in order: (1) a githack
+    link whose page differs from `previewLinkedPath` was changed since —
+    by "Set test link", `dsp-board.yml`'s `preview` input or an agent — and
+    wins, even over an older `previewPath` (the newest deliberate choice is
+    the link); (2) otherwise the card's `previewPath`; (3) otherwise a
+    githack link with a `?query` or `#fragment` (a guess never has one;
+    this covers links corrected by hand before `previewLinkedPath`
+    existed). Whatever wins is written onto the card as `previewPath`, so
+    the verdict sticks. A non-githack link a person typed is kept as it
+    is, as before.
+  - `repointTrainPreviewUrls` changes only the sha of each card's link and
+    keeps its own path and query, whoever set them; it never writes
+    `previewPath` or `previewLinkedPath`, so a hand edit is still
+    recognised at the card's own next landing. The revert-PR path records
+    `previewLinkedPath` for its guessed link too.
+  - Still re-guessed, as before: a card with no explicit page, a hand-set
+    githack link with no query whose page equals the recorded one, and an
+    older hand-set githack link with no query and no page on record. A
+    `previewPath` outlives a person clearing the link; set a new link (or a
+    build session a new `previewPath`) to change it. If a build hands back
+    a new `previewPath` in the same round a person changed the link, the
+    person's link wins.
+  - Tests: `test/preview-url-pin.test.js` (`npm run test:preview-url-pin`)
+    and `test/preview-build-state.test.js`.
 
   **"Rebuilding test link…" — a link into a checked-in build says whether
   the build includes the ticket (`lmdwsP5ElY5Oh12N9Fex`).** When a link
