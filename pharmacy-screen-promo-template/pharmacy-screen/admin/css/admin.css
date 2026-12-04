@@ -416,24 +416,55 @@ b.bump{animation:pfbump .35s ease-out}
 @container bc (min-width:900px){.bc-acts .pf-log{flex:none}}
 @container bc (max-width:470px){.bc-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
   .bc-acts .pf-log{grid-column:1;justify-content:flex-start}.bc-acts .pf-more{grid-column:2;grid-row:1/3}.bc-acts .pf-dots{height:100%}}
-/* A pharmacy promotion: one compact row; its buttons go below its name only when the row is too narrow. */
+/* What the screens are promoting (item 38): one row per service or brand, with its two Log buttons and the menu
+   beside it when the row is wide, on a line of their own (side by side) when it isn't, stacked only on a phone. */
+.pf-items{border:1px solid var(--border);border-radius:8px;min-width:0}
+.pf-items>.pf-empty{display:block;padding:12px}
+.pi{container:pi/inline-size;padding:10px 12px;min-width:0}
+.pi+.pi{border-top:1px solid var(--divider)}
+.pi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:8px 16px;align-items:center}
+@container pi (max-width:760px){.pi-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name counts" "acts acts"}}
+@container pi (max-width:400px){.pi-in{grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "counts" "acts"}}
+.pi-name{grid-area:name;display:flex;align-items:center;gap:10px;min-width:0}
+.pi-name>.ms{font-size:20px;color:var(--primary);flex:none}
+.pi-t{display:grid;min-width:0}
+.pi-t b{font-weight:500;overflow-wrap:anywhere}
+.pi-t small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.pi-acts{grid-area:acts;display:flex;gap:8px;min-width:0}
+.pi-acts .pf-log{flex:1 1 0;min-width:0;min-height:48px;padding:4px 14px;gap:8px;justify-content:center;text-align:left;border-color:var(--primary);color:var(--primary)}
+.pi-acts .pf-log.primary{color:#fff}
+.pi-acts .pf-log>.ms{font-size:20px}
+.pi-acts .pf-lbl{display:grid;min-width:0}
+.pi-acts .pf-lbl b{font-size:14px;font-weight:500;white-space:nowrap}
+.pi-acts .pf-lbl span{font-size:12px;color:var(--muted);white-space:nowrap}
+.pi-acts .pf-log.primary .pf-lbl span{color:rgba(255,255,255,.9)}
+.pi-acts .pf-dots{min-height:48px;width:44px}
+@container pi (min-width:761px){.pi-acts .pf-log{flex:none}}
+@container pi (max-width:400px){.pi-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
+  .pi-acts .pf-log{grid-column:1;justify-content:flex-start}.pi-acts .pf-more{grid-column:2;grid-row:1/3}.pi-acts .pf-dots{height:100%}}
+/* A pharmacy promotion: one compact row, its name and the three dots (no counts: logging is against what it promotes). */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
+/* Active / Inactive (item 37): the inactive promotions, collapsed under "Inactive (N)" below the active ones. */
+.pf-own>.pf-empty{display:block;padding:12px}
+.pf-off{border-top:1px solid var(--divider)}
+.pf-offh{border:0;background:none;width:100%;justify-content:flex-start;min-height:44px;padding:0 12px;color:var(--muted);font-weight:500;border-radius:0}
+.pf-offh:hover{color:var(--primary);background:var(--primary-tint)}
+.pf-offh .ms{font-size:20px}
+.pf-offl{border-top:1px solid var(--divider)}
+.pr.off .pr-name{color:var(--muted)}
 .pr{container:pr/inline-size;padding:8px 12px;min-width:0}
 .pr+.pr{border-top:1px solid var(--divider)}
-.pr-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:8px 16px;align-items:center}
-@container pr (max-width:660px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name counts" "acts acts"}}
-@container pr (max-width:340px){.pr-in{grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "counts" "acts"}}
+.pr-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:4px 16px;align-items:center}
+/* No Log buttons on a pharmacy's own promotions (logging is never at promotion level): only the three dots, which
+   stay beside the name; on a narrow row the counts go under the name. */
+@container pr (max-width:420px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts" "counts acts"}}
 .pr-name{grid-area:name;display:flex;align-items:center;gap:8px;min-width:0;font-weight:500}
 .pr-name>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr-name .ms{font-size:18px;color:var(--muted)}
 .pr-counts{grid-area:counts;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pr-counts b{color:var(--text);font-weight:500}
 .pr-acts{grid-area:acts;display:flex;gap:6px;min-width:0}
-.pr-acts .pf-log{min-height:44px;padding:0 12px;white-space:nowrap}
-.pr-acts .pf-log .ms{font-size:18px}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-@container pr (max-width:660px){.pr-acts .pf-log{flex:1 1 0;justify-content:center}}
-@container pr (max-width:330px){.pr-acts .pf-log .ms{display:none}}
 
 /* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, opened from the editor's toolbar ----
    The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Each brand
@@ -496,3 +527,27 @@ button.outline:hover{background:var(--primary-tint)}
 #bcDelDlg::backdrop{background:rgba(0,0,0,.45)}
 button.primary.danger{background:var(--err);border-color:var(--err)}
 button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
+
+/* Switch (Ant Design Switch: 44 × 22 track, radius 9999, #169bc2 when on), with a 44 px tall hit area. */
+.ph-switch{position:relative;flex:none;width:44px;min-height:44px;padding:0;border:0;background:none;border-radius:9999px;cursor:pointer}
+.ph-switch::before{content:"";position:absolute;left:0;right:0;top:11px;height:22px;border-radius:9999px;background:rgba(0,0,0,.25);transition:background .2s}
+.ph-switch::after{content:"";position:absolute;top:13px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,35,11,.2);transition:left .2s}
+.ph-switch[aria-checked="true"]::before{background:var(--primary)}
+.ph-switch[aria-checked="true"]::after{left:24px}
+.ph-switch:hover::before{opacity:.85}
+.ph-switch:focus-visible{outline:none}
+.ph-switch:focus-visible::before{outline:2px solid var(--primary);outline-offset:2px}
+.ph-switch[disabled]{cursor:not-allowed;opacity:.6}
+.pm-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.pm-state .infowrap{position:static}
+.pm-state{position:relative}
+.pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
+/* Brand Campaigns' Pharmacy services & brands: an item no promotion features now shows where it was, muted. */
+/* The promotion-level history (item 38), shown only while any exists; a grid like the page, so its table scrolls
+   inside its frame rather than widening the page. */
+#bcLegacy{display:grid;gap:16px;min-width:0}
+#bcLegacy[hidden]{display:none}
+.bcv-table td .was{color:var(--muted)}
+.bcv-table td small{display:block;color:var(--muted);font-size:12px}
+.bcv-ownr{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap}
+.bcv-only{display:inline-flex;align-items:center;gap:6px;color:var(--text);white-space:nowrap}

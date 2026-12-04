@@ -61,8 +61,10 @@ const thumbOf = (card, x = 165, y = 200) => card.locator('.bc-thumb img').evalua
 }, [x, y]);
 
 // Earlier taps, written straight into two stores' counters. VIC-MP-003: Lamisil 4 enquiries / 1 sale yesterday and
-// 10 / 5 nine days ago; Morning 2 / 1 nine days ago. VIC-MP-001: Lamisil 3 / 2 nine days ago; Sales Promos 1 / 3
-// nine days ago. Plus, through the API, one Lamisil enquiry today at VIC-MP-001.
+// 10 / 5 nine days ago; blood pressure checks (in Morning) 2 / 1 nine days ago. VIC-MP-001: Lamisil 3 / 2 nine days
+// ago; blood pressure checks 1 / 2 and the brand NATIO (in Sales Promos) 1 / 3, nine days ago. And from before item 38,
+// logged against the promotions themselves: Morning 2 / 1 at VIC-MP-003, Sales Promos 1 / 3 at VIC-MP-001. Plus,
+// through the API, one Lamisil enquiry today at VIC-MP-001.
 const now = new Date().toISOString();
 const today = sydneyDay(now), weekStart = sydneyWeekStart(now);
 const yesterday = addDays(today, -1), older = addDays(today, -9);
@@ -77,24 +79,25 @@ before(async () => {
   morning = promos.find((p) => p.name === 'Morning');
   sales = promos.find((p) => p.name === 'Sales Promos');
   assert.ok(lamisil.id && loreal.id && morning && sales);
-  const L = `brand:${lamisil.id}`, M = `own:${morning.id}`, S = `own:${sales.id}`;
+  const L = `brand:${lamisil.id}`, M = `own:${morning.id}`, S = `own:${sales.id}`, BP = 'svc:seed-service-bp', N = 'pbrand:natio';
+  const inMorning = [{ id: morning.id, name: 'Morning' }], inSales = [{ id: sales.id, name: 'Sales Promos' }];
   await dev.store.transaction(async (tx) => {
     tx.set('promoTapCounts', 'VIC-MP-003', {
       storeCode: 'VIC-MP-003',
-      total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 } },
-      days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 } } },
+      total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } },
+      days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } } },
       today: { day: yesterday, stacks: {} },
-      names: {},
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning } },
     });
     tx.set('promoTapCounts', 'VIC-MP-001', {
       storeCode: 'VIC-MP-001',
-      total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 } },
-      days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 } } },
+      total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } },
+      days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } } },
       today: { day: older, stacks: {} },
-      names: {},
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning }, [N]: { name: 'NATIO', featuredIn: inSales } },
     });
   });
-  assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brand', promoId: lamisil.id, kind: 'enquiry' } })).status, 201);
+  assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'enquiry' } })).status, 201);
 });
 after(async () => {
   if (browser) await browser.close();
@@ -122,6 +125,7 @@ const row = (page, name) => page.locator('.bcr', { has: page.locator('.bc-brand'
 const stats = (loc) => loc.evaluate((el) => ({ enquiry: +el.querySelector('.bcr-stats [data-n=enquiry]').textContent, sale: +el.querySelector('.bcr-stats [data-n=sale]').textContent }));
 const tiles = (page) => page.evaluate(() => Object.fromEntries(['bcTileBrandEnq', 'bcTileBrandSale', 'bcTileOwnEnq', 'bcTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
 const table = (page) => page.$$eval('#bcOwnBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+const legacy = (page) => page.$$eval('#bcLegacy:not([hidden]) #bcLegacyBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
 const settle = (page) => page.waitForFunction(() => !document.querySelector('#bcErr:not([hidden])'), null, { timeout: 5000 });
 // The store user's Promo Performance card for a brand, as text and with its thumbnail image (if any).
 async function storeCard(name) {
@@ -167,11 +171,22 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(await lam.locator('.pf-log').count(), 0, 'no Log buttons');
   assert.equal(await lam.locator('.bc-edit').getAttribute('aria-label'), 'More actions for Lamisil');
   assert.deepEqual(await lam.locator('.bcr-stats span').allTextContents(), ['Enquiries', 'Sales']);
-  // Not shown: status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
+  // Not shown: screen status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
   const text = await page.textContent('#bcView');
-  assert.doesNotMatch(text.replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
-  assert.match(await page.textContent('#bcOwnH'), /Pharmacy promotions/);
-  assert.deepEqual(await page.$$eval('.bcv-table th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
+  const declared = /Status|Active only|marked each one Active \(running on its screens\) or Inactive|\d+ of \d+ pharmac(y has|ies have) at least one active promotion\./g;
+  assert.doesNotMatch(text.replace(declared, '').replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
+  // Pharmacy services & brands (item 38) in place of the pharmacy promotions table; Totals across pharmacies off.
+  assert.match(await page.textContent('#bcOwnH'), /^Pharmacy services & brands/);
+  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcOwnH] th', (t) => t.map((x) => x.textContent)), ['Item', 'Type', 'Pharmacy', 'Featured in', 'Enquiries', 'Sales']);
+  assert.equal(await page.getAttribute('#bcGroup', 'role'), 'switch');
+  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'false');
+  assert.equal(await page.textContent('#bcGroupLbl'), 'Totals across pharmacies');
+  assert.equal(await page.locator('#bcActiveOnly').count(), 0);
+  // The earlier promotion-level counts, below it, as history.
+  assert.match(await page.textContent('#bcLegacyH'), /^Logged against promotion \(before services\)/);
+  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcLegacyH] th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
+  // The pharmacy tiles' tooltip: how many pharmacies run at least one active promotion (the seed's are all Active).
+  assert.match(await page.textContent('#bcTileOwnEnqTip'), /^Enquiries for the services and brands the pharmacies' own promotions feature\. (\d+) of \1 pharmacies have at least one active promotion\.$/);
   // Manage templates: the template editor, as it always opened (master template and pharmacies in Promo preview),
   // with ← Brand Campaigns in place of a toolbar button.
   await page.click('#bcManage');
@@ -413,7 +428,7 @@ test('edit and remove an existing campaign; the store page follows', async () =>
   await ctx.close();
 });
 
-test('the pharmacy drop-down filters the tiles, every brand and the pharmacy promotions table; periods change the numbers', async () => {
+test('the pharmacy drop-down filters the tiles, every brand and the services & brands table; Totals across pharmacies groups by item; periods change the numbers', async () => {
   const { ctx, page, errors } = await openBrands();
   await settle(page);
   const lam = row(page, 'Lamisil');
@@ -424,28 +439,47 @@ test('the pharmacy drop-down filters the tiles, every brand and the pharmacy pro
   // Totals to date: both stores summed.
   await page.click('#bcPeriod [data-p=toDate]');
   assert.deepEqual(await stats(lam), { enquiry: 14 + 3 + 1, sale: 6 + 2 });
-  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 3, bcTileOwnSale: 4 });
-  assert.equal(await page.textContent('#bcOwnSum'), '3 enquiries · 4 sales');
+  // The pharmacy tiles count services and brands only, not the promotion-level history.
+  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 4, bcTileOwnSale: 6 });
+  assert.equal(await page.textContent('#bcOwnSum'), '4 enquiries · 6 sales');
   assert.deepEqual(await table(page), [
+    ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
+    ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
+    ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1'],
+  ], 'sorted by sales');
+  assert.deepEqual(await legacy(page), [
     ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', '1', '3'],
     ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1'],
-  ], 'sorted by sales');
+  ]);
+  assert.equal(await page.textContent('#bcLegacySum'), '3 enquiries · 4 sales');
+  // Totals across pharmacies: one row per item.
+  await page.click('#bcGroup');
+  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'true');
+  assert.deepEqual(await table(page), [
+    ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
+    ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
+  ]);
+  const sw = await page.$eval('#bcGroup', (b) => b.getBoundingClientRect().height);
+  assert.ok(sw >= 44, `the switch is ${sw}px tall`);
+  await page.click('#bcGroup');
   // This week: yesterday's taps (when yesterday is in this week) plus today's.
   await page.click('#bcPeriod [data-p=week]');
   assert.deepEqual(await stats(lam), { enquiry: (inWeek ? 4 : 0) + 1, sale: inWeek ? 1 : 0 });
   assert.equal(await page.textContent('#bcOwnSum'), '0 enquiries · 0 sales');
-  assert.equal((await table(page)).length, 2, 'the same rows, with this week\'s zeros');
+  assert.equal((await table(page)).length, 3, 'the same rows, with this week\'s zeros');
   // One pharmacy.
   await page.click('#bcPeriod [data-p=toDate]');
   await page.selectOption('#bcStore', 'VIC-MP-003');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
   assert.deepEqual(await tiles(page), { bcTileBrandEnq: 14, bcTileBrandSale: 6, bcTileOwnEnq: 2, bcTileOwnSale: 1 });
   assert.deepEqual(await stats(lam), { enquiry: 14, sale: 6 });
-  assert.deepEqual(await table(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
+  assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1']]);
+  assert.deepEqual(await legacy(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
   await page.selectOption('#bcStore', 'VIC-MP-002');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '0');
   assert.deepEqual(await stats(lam), { enquiry: 0, sale: 0 });
   assert.match((await table(page))[0][0], /No enquiries or sales logged/);
+  assert.equal(await page.isHidden('#bcLegacy'), true, 'no history here: the section is hidden');
   // All pharmacies again sums them.
   await page.selectOption('#bcStore', 'all');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '18');
@@ -480,3 +514,33 @@ for (const [label, width, beside] of [['desktop', 1210, true], ['HQ Admin sideba
     await ctx.close();
   });
 }
+
+test('Featured in: an item whose promotion the pharmacy marks inactive shows where it was; the Pharmacy drop-down still filters', async () => {
+  // Ocean Grove marks Morning inactive on Promo Performance (its own store only).
+  const ocean = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-003');
+  const beaumaris = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-001');
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${beaumaris.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 403, 'not another store\'s');
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 200);
+  try {
+    const { ctx, page, errors } = await openBrands();
+    await settle(page);
+    await page.click('#bcPeriod [data-p=toDate]');
+    assert.deepEqual(await table(page), [
+      ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
+      ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
+      ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1'],
+    ], 'its counts stay');
+    // Grouped, it is still featured somewhere.
+    await page.click('#bcGroup');
+    assert.deepEqual((await table(page))[0], ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3']);
+    await page.click('#bcGroup');
+    // The Pharmacy drop-down still filters it.
+    await page.selectOption('#bcStore', 'VIC-MP-003');
+    await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
+    assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1']]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: true } });
+  }
+});
