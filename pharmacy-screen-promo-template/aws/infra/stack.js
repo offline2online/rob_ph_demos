@@ -55,15 +55,26 @@ const { STORE_ROOT } = require("./constants");
 const { adminConfig, adminConfigJs } = require("./admin-config");
 const { CSP_HEADER, screenCsp, editorCsp } = require("./csp");
 
-// CloudFront viewer-request function: "/" goes to the admin editor (as on our
+// CloudFront viewer-request function: "/" goes to the admin page (as on our
 // Firebase Hosting site), "/admin" gets its slash, and a directory URL serves
 // its index.html (an S3 origin behind Origin Access Control has no index
-// documents of its own).
+// documents of its own). The redirect keeps the query string, so the PH
+// Experience URL <site>?store=<code> lands on that store's Promo Performance.
+// CloudFront hands the query over parsed (and still URL-encoded), so it is
+// put back together here.
 const SITE_ROUTER = `function handler(event) {
   var r = event.request;
   var u = r.uri;
   if (u === '/' || u === '/admin') {
-    return { statusCode: 302, statusDescription: 'Found', headers: { location: { value: '/admin/' } } };
+    var qs = r.querystring || {};
+    var parts = [];
+    Object.keys(qs).forEach(function (k) {
+      var q = qs[k];
+      var all = q.multiValue ? q.multiValue : [q];
+      all.forEach(function (v) { parts.push(v.value === '' ? k : k + '=' + v.value); });
+    });
+    var loc = '/admin/' + (parts.length ? '?' + parts.join('&') : '');
+    return { statusCode: 302, statusDescription: 'Found', headers: { location: { value: loc } } };
   }
   if (u.charAt(u.length - 1) === '/') r.uri = u + 'index.html';
   return r;

@@ -232,7 +232,8 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
         res.setHeader('Cache-Control', 'no-store');
         return res.end(phEmbed ? phConfig(server.address().port, phFallback) : DEV_CONFIG);
       }
-      if (p === '/' || p === '/admin') { res.statusCode = 302; res.setHeader('Location', '/admin/'); return res.end(); }
+      // As Firebase Hosting's redirect and the CloudFront router do: the query string goes along (?store=<code>).
+      if (p === '/' || p === '/admin') { res.statusCode = 302; res.setHeader('Location', '/admin/' + url.search); return res.end(); }
       const rel = decodeURIComponent(p).replace(/^\/+/, '') + (p.endsWith('/') ? 'index.html' : '');
       const file = path.resolve(ROOT, rel);
       if (!file.startsWith(ROOT + path.sep) || /(^|[\\/])node_modules[\\/]/.test(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.statusCode = 404; return res.end('Not found'); }

@@ -504,6 +504,9 @@ export const normStoreCode = (v) => String(v || '').toUpperCase().replace(/\s+/g
 
 /** The store code an `admin/?store=<code>` (or `?storeCode=<code>`) link opens the editor locked to (the pharmacy
  *  view), normalised like a typed store code; `store` wins if both are set. Null when the link has neither. */
+/** Whether a value has a store code's shape (2-32 letters, digits and hyphens). An unresolved ${StoreCode} has not. */
+export const isStoreCode = (v) => /^[A-Z0-9][A-Z0-9-]{1,31}$/.test(String(v || ''));
+
 export function storeFromQuery(search) {
   const q = new URLSearchParams(search || '');
   return normStoreCode(q.get('store') || q.get('storeCode')) || null;
@@ -512,7 +515,7 @@ export function storeFromQuery(search) {
 /** '' or why this store code can't be used. */
 export function storeCodeError(code, pharmacies, selfId) {
   if (!code) return 'Add a store code. The Location API returns it for this pharmacy’s screens.';
-  if (!/^[A-Z0-9][A-Z0-9-]{1,31}$/.test(code)) return 'Store codes are 2-32 letters, digits and hyphens, e.g. VIC-MP-006.';
+  if (!isStoreCode(code)) return 'Store codes are 2-32 letters, digits and hyphens, e.g. VIC-MP-006.';
   return (pharmacies || []).some((p) => p.id !== selfId && p.storeCode === code) ? `Store code ${code} is already used by another pharmacy.` : '';
 }
 

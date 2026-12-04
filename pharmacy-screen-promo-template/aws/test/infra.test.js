@@ -162,7 +162,7 @@ test("infra: CSP (report-only) on the screen and the editor; the viewer address 
   assert.equal(extCsp, editorCsp({ connect: ["https://login.example.com"] }));
 });
 
-test("infra: the site router sends / to the admin editor and serves directory indexes", () => {
+test("infra: the site router sends / (with its query) to the admin page and serves directory indexes", () => {
   const { json } = synth();
   const [, fn] = ofType(json, "AWS::CloudFront::Function")[0];
   // eslint-disable-next-line no-new-func
@@ -172,6 +172,12 @@ test("infra: the site router sends / to the admin editor and serves directory in
   assert.equal(go("/admin").headers.location.value, "/admin/");
   assert.equal(go("/admin/").uri, "/admin/index.html");
   assert.equal(go("/pharmacy-screen.html").uri, "/pharmacy-screen.html");
+  // The PH Experience URL <site>?store=<code> keeps its query through the redirect (CloudFront hands it over parsed).
+  const withQuery = (uri, querystring) => handler({ request: { uri, querystring } }).headers.location.value;
+  assert.equal(withQuery("/", { store: { value: "VIC-MP-001" } }), "/admin/?store=VIC-MP-001");
+  assert.equal(withQuery("/admin", { store: { value: "%24%7BStoreCode%7D" } }), "/admin/?store=%24%7BStoreCode%7D");
+  assert.equal(withQuery("/", { store: { value: "A", multiValue: [{ value: "A" }, { value: "B" }] }, x: { value: "" } }), "/admin/?store=A&store=B&x");
+  assert.equal(withQuery("/", {}), "/admin/");
 });
 
 test("infra: teardown deletes everything by default; --retain-data keeps the data", () => {
