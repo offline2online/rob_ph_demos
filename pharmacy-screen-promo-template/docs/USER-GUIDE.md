@@ -307,15 +307,16 @@ what a promotion promotes, never against the promotion itself.
   and sales for the period and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
   it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
   nothing to promote (Closed, Seasonal) adds nothing. Brands are listed first, then services.
-- **Promotions on your screens** follow: your promotions, the ones you say are running (**Active**) first, one line
-  each in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any other). There are no counts
-  and no Log buttons on a promotion. When one stops running on your screens, its three dots → **Mark inactive** moves
-  it to **Inactive (N)** below the list (collapsed; tap to open), and the services and brands only it featured leave
-  **What your screens are promoting**; their counts are kept, and **Mark active** brings it and them back. The launch
-  promotions start Active; a promotion head office adds later starts Inactive until you mark it active. This is your
-  own record of what runs on your screens: Personalisation Hub still schedules what plays.
+- **Your promotions** follow: each of your promotions by its own name, in the editor's order (Sales Promos, Morning,
+  Afternoon, Closed, Seasonal and any other). There are no counts and no Log buttons on a promotion. **Sales Promos,
+  Morning and Afternoon** (and any promotion built from them) have an **Active / Inactive** switch on their line: switch
+  one off when it stops running on your screens, and the services and brands only it featured leave **What your screens
+  are promoting**; their counts are kept, and switching it on brings them back. **Closed** and **Seasonal** have no
+  switch: Closed promotes nothing, and Seasonal plays by its season's dates. The launch promotions start Active; a
+  promotion head office adds later starts Inactive until you switch it on. This is your own record of what runs on your
+  screens: Personalisation Hub still schedules what plays.
 - **Edit promotion** (in a promotion's three dots) opens the promotion editor on that promotion; **Manage
-  promotions** opens it on the first one. Each promotion there has the same **Active** switch, above its content. It is the [pharmacy view](#pharmacy-view) below, unchanged.
+  promotions** opens it on the first one. Sales Promos, Morning and Afternoon (and promotions built from them) have the same **Active** switch there, above their content. It is the [pharmacy view](#pharmacy-view) below, unchanged.
   **← Promo Performance** at the top of the editor comes back.
 
 The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a

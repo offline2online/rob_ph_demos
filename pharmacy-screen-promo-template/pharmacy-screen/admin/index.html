@@ -53,7 +53,7 @@
   <div class="pf-brands" id="pfBrands" aria-labelledby="pfBrandsH"></div>
   <div class="pf-ownh"><h2 class="sect pf-h" id="pfItemsH">What your screens are promoting <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About what your screens are promoting" aria-describedby="pfItemsTip">info</span><span class="infotip" id="pfItemsTip" role="tooltip">The services and brands your active promotions feature, each once however many promotions show it. Log an enquiry or a sale against the service or brand the customer asked about or bought. When a promotion is marked inactive, what only it featured leaves this list and keeps its counts.</span></span></h2></div>
   <div class="pf-items" id="pfItems" aria-labelledby="pfItemsH"></div>
-  <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Promotions on your screens <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About promotions on your screens" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Your pharmacy's own promotions. Use the three dots to mark one inactive when it stops running on your screens, or active again. Enquiries and sales are logged against what they promote, above.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
+  <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Your promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your promotions" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Switch on the promotions running on your screens. Their brands and services appear above for logging. Closed and Seasonal have no switch: Closed promotes nothing and Seasonal plays by its season's dates.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
   <div class="pf-own" id="pfOwn" aria-labelledby="pfOwnH"></div>
   <span class="pf-sr" id="pfLive" aria-live="polite"></span>
 </section>
@@ -136,8 +136,9 @@
         </div>
         <button type="button" id="newPromoBtn"><span class="ms">add</span>New promotion</button>
       </div>
-      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as Promo Performance's Mark
-           active / Mark inactive. Not on the master template, which has no screens. -->
+      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on Promo
+           Performance's rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
+           which has no screens. -->
       <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip">Switch on when this promotion is running on this pharmacy's screens. Active promotions are listed on Promo Performance; inactive ones keep their counts. Personalisation Hub still schedules what plays.</span></span></div>
       <div id="newPromo" class="slot" hidden>
         <div class="slot-h">New promotion</div>

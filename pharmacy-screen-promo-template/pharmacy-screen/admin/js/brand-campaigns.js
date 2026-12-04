@@ -25,7 +25,7 @@
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
-import { promotionState } from './model.js';
+import { promotionState, hasActiveSwitch } from './model.js';
 
 const PERIODS = ['today', 'week', 'toDate'];
 const THUMB = { width: 330, height: 400 };
@@ -228,9 +228,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     ].join('');
   }
 
-  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips) */
+  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips). Only Sales Promos,
+   *  Morning, Afternoon and their clones count: Closed and Seasonal have no Active / Inactive state. */
   function runningText() {
-    const phs = pharmacyList(), promos = promotions() || [];
+    const phs = pharmacyList(), promos = (promotions() || []).filter((p) => hasActiveSwitch(p, templates() || []));
     const n = phs.filter((ph) => promos.some((p) => promotionState(ph, p).active)).length;
     return `${n} of ${phs.length} ${phs.length === 1 ? 'pharmacy has' : 'pharmacies have'} at least one active promotion.`;
   }

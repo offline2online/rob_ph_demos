@@ -344,7 +344,9 @@ It is written only by `PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/s
 (store users for their own pharmacy; a pharmacy write never changes it) and every change is in the audit log with
 `promotionState: {before, after}`. A promotion with no entry is Active, except one with `"startsInactive": true` (every
 promotion an administrator creates over the API; the seeded launch promotions don't have it), which is Inactive until
-the pharmacy switches it on. Nothing reads screens or schedules for it, and it is not published to a screen.
+the pharmacy switches it on. Only Sales Promos, Morning, Afternoon and promotions on their templates have a switch in the
+editor and on Promo Performance; an entry for Closed or Seasonal (opening-hours or seasonal template) is ignored.
+Nothing reads screens or schedules for it, and it is not published to a screen.
 
 Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" }` (section 3, "Set by hand");
 blank values are dropped and the field is left out when none are set. The published screen config carries it

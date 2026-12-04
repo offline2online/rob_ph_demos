@@ -7,17 +7,18 @@
 //     promotion on that template) and each brand (from Sales Promos) featured in the pharmacy's Active promotions,
 //     one row each however many promotions show it ("In: Morning, Afternoon"; model.js → promotedItems), brands
 //     first, then services.
-// Never against a promotion itself. "Promotions on your screens" lists the promotions with no counts, Active ones
-// first and the rest in a collapsed "Inactive (N)" group; each one's three dots mark it Active or Inactive (the
-// pharmacy's own declaration; Personalisation Hub still schedules what plays) or open it in the editor. An item only
-// an inactive promotion featured drops off the list; its counts are kept and it comes back with them. The numbers
-// come from the config API (config-api/src/promo-performance.js):
+// Never against a promotion itself. "Your promotions" lists the pharmacy's promotions by their own names, in tab order,
+// with no counts. Sales Promos, Morning, Afternoon and any clone of them have an Active / Inactive switch on the row
+// (the pharmacy's own declaration; Personalisation Hub still schedules what plays); Closed (promotes nothing) and
+// Seasonal (plays by its season's dates) have none (model.js → hasActiveSwitch). Every row's three dots open it in the
+// editor. An item only an inactive promotion featured drops off the list; its counts are kept and it comes back with
+// them. The numbers come from the config API (config-api/src/promo-performance.js):
 //
 //   GET  /api/admin/brand-campaigns              head office's brand campaigns (read-only here)
 //   GET  /api/admin/promo-totals?storeCode=…     Today / This week / Totals to date, per item, this store only
 //   POST /api/admin/promo-taps                   one enquiry or sale {promoKind, itemId, name?, featuredIn?, kind}
 //   POST /api/admin/promo-taps/undo              take back this store's last enquiry (or sale) for one item
-//   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   Mark active / Mark inactive (via onSetState)
+//   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   the row's Active switch (via onSetState)
 //
 // A tap shows at once (the counts go up before the server answers) and is taken back with a message if the server
 // refuses it. Undo is possible only for today's taps (the server keeps today's undo stack only), so an Undo item is
@@ -28,7 +29,7 @@
 // button that was tapped keeps focus.
 
 import { esc } from '../../js/tokens.js';
-import { promotionState, promotedItems, featuredText } from './model.js';
+import { promotionState, promotedItems, featuredText, hasActiveSwitch } from './model.js';
 
 /** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
 export function brandThumb(c) {
@@ -82,7 +83,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
   // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
-  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brandCampaign: zeros(), pharmacy: zeros() }, content: null, ready: false, inactiveOpen: false, states: new Map() };
+  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brandCampaign: zeros(), pharmacy: zeros() }, content: null, ready: false, states: new Map() };
 
   const countsOf = (key) => {
     if (!P.counts.has(key)) P.counts.set(key, zeros());
@@ -90,8 +91,9 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   };
   const ownList = () => promotions();
   const stateOf = (p) => P.states.get(p.id) || promotionState(pharmacy(), p);
-  const activeList = () => ownList().filter((p) => stateOf(p).active);
-  const inactiveList = () => ownList().filter((p) => !stateOf(p).active);
+  const switchable = (p) => hasActiveSwitch(p, templates() || []);
+  /** The promotions counted as active: those with a switch that is on (Closed and Seasonal have no state). */
+  const activeList = () => ownList().filter((p) => switchable(p) && stateOf(p).active);
   /** The pharmacy as it is now shown: its content (the list of pharmacies has none, so the record read on load, or
    *  the editor's copy once it is open) and any Active / Inactive change on its way applied. */
   const shownPharmacy = () => {
@@ -181,35 +183,28 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
       : '<span class="hint pf-empty">Nothing to log yet. Services in your Morning and Afternoon promotions and brands in your Sales Promos show here while those promotions are active.</span>';
   }
 
-  /** One of the pharmacy's own promotions: its icon and name (no counts and no Log buttons: logging is never at
-   *  promotion level), and three dots with Mark inactive (or Mark active) and Edit promotion. */
-  function ownRow(p, i, active) {
-    const key = `promotion:${p.id}`, nid = `pfo-${active ? 'a' : 'i'}${i}`;
-    const items = `${active
-      ? '<button type="button" role="menuitem" data-act="state" data-on="0"><span class="ms">pause_circle</span>Mark inactive</button>'
-      : '<button type="button" role="menuitem" data-act="state" data-on="1"><span class="ms">play_circle</span>Mark active</button>'}
-        <button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit promotion</button>`;
-    return `<div class="pr${active ? '' : ' off'}" data-pid="${esc(p.id)}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-active="${active}" role="group" aria-labelledby="${nid}">
+  /** One of the pharmacy's own promotions: its icon and its own name (no counts and no Log buttons: logging is never at
+   *  promotion level), the Active / Inactive switch when it has one (Sales Promos, Morning, Afternoon and clones), and
+   *  three dots with Edit promotion. */
+  function ownRow(p, i) {
+    const nid = `pfo-${i}`, sw = switchable(p), active = sw && stateOf(p).active;
+    const state = sw
+      ? `<button type="button" role="switch" class="pr-switch" aria-checked="${active}" aria-label="${esc(p.name)} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${active ? 'Active' : 'Inactive'}</span></button>`
+      : '';
+    return `<div class="pr" data-pid="${esc(p.id)}" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${sw ? ` data-active="${active}"` : ''} role="group" aria-labelledby="${nid}">
         <div class="pr-in">
           <div class="pr-name"><span class="ms" aria-hidden="true">${esc(iconOf(p))}</span><span id="${nid}">${esc(p.name)}</span></div>
           <div class="pr-acts">
-            ${menu(`${key}:${active ? 'a' : 'i'}`, p.name, items)}
+            ${state}
+            ${menu(`promotion:${p.id}`, p.name, '<button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit promotion</button>')}
           </div>
         </div>
       </div>`;
   }
 
   function renderOwn() {
-    const O = $('pfOwn'), on = activeList(), off = inactiveList();
-    if (!on.length && !off.length) { O.innerHTML = '<span class="hint pf-empty">No promotions yet.</span>'; return; }
-    const act = on.length ? on.map((p, i) => ownRow(p, i, true)).join('') : '<span class="hint pf-empty">No active promotions. Mark one active from the Inactive list below.</span>';
-    const group = off.length
-      ? `<div class="pf-off">
-          <button type="button" class="pf-offh" id="pfOffBtn" aria-expanded="${P.inactiveOpen}" aria-controls="pfOffList"><span class="ms" aria-hidden="true">${P.inactiveOpen ? 'expand_less' : 'expand_more'}</span>Inactive (${off.length})</button>
-          <div class="pf-offl" id="pfOffList" role="group" aria-label="Inactive promotions"${P.inactiveOpen ? '' : ' hidden'}>${off.map((p, i) => ownRow(p, i, false)).join('')}</div>
-        </div>`
-      : '';
-    O.innerHTML = act + group;
+    const O = $('pfOwn'), list = ownList();
+    O.innerHTML = list.length ? list.map(ownRow).join('') : '<span class="hint pf-empty">No promotions yet.</span>';
   }
 
   function renderTiles() {
@@ -236,7 +231,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     $('pfCount').innerHTML = `<b>${P.campaigns.length}</b> brand campaign${P.campaigns.length === 1 ? '' : 's'} · <b>${n}</b> active pharmacy promotion${n === 1 ? '' : 's'}`;
   }
 
-  /** A promotion moved between Active and Inactive: redraw what the screens are promoting and the promotions. */
+  /** A promotion was switched Active or Inactive: redraw what the screens are promoting and the promotions. */
   function redrawOwn() {
     renderCount();
     renderItems();
@@ -328,12 +323,12 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   async function setState(el, active) {
     const id = el.dataset.id, name = el.dataset.name;
     const p = ownList().find((x) => x.id === id);
-    if (!p) return;
+    if (!p || !switchable(p)) return;
     const before = stateOf(p);
     if (before.active === active) return;
     P.states.set(id, { active, since: new Date().toISOString() });
     redrawOwn();
-    focusRow(id, active);
+    focusSwitch(id);
     try {
       await onSetState(id, active);
       P.states.delete(id);
@@ -342,20 +337,15 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     } catch (e) {
       P.states.delete(id);
       redrawOwn();
-      focusRow(id, before.active);
+      focusSwitch(id);
       showErr(`${name} was not marked ${active ? 'active' : 'inactive'}. ${e.message || ''}`.trim());
     }
   }
 
-  /** After a move, focus the moved promotion's three dots (opening the Inactive group if it went there). */
-  function focusRow(id, active) {
-    if (!active && !P.inactiveOpen) {
-      // Keep focus on the group's heading rather than opening it: the promotion is now counted there.
-      const b = $('pfOffBtn'); if (b) b.focus();
-      return;
-    }
-    const row = root.querySelector(`.pr[data-id="${CSS.escape(id)}"] .pf-dots`);
-    if (row) row.focus();
+  /** After a redraw, keep focus on the promotion's switch. */
+  function focusSwitch(id) {
+    const b = root.querySelector(`.pr[data-id="${CSS.escape(id)}"] .pr-switch`);
+    if (b) b.focus();
   }
 
   // ── the three-dots menus ─────────────────────────────────────────────
@@ -395,16 +385,10 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     const tab = e.target.closest('#pfPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (e.target.closest('#pfManage')) { onManage(); return; }
-    const offBtn = e.target.closest('#pfOffBtn');
-    if (offBtn) {
-      P.inactiveOpen = !P.inactiveOpen;
-      offBtn.setAttribute('aria-expanded', String(P.inactiveOpen));
-      offBtn.querySelector('.ms').textContent = P.inactiveOpen ? 'expand_less' : 'expand_more';
-      $('pfOffList').hidden = !P.inactiveOpen;
-      return;
-    }
     const el = e.target.closest('[data-key], [data-pid]');
     if (!el) return;
+    const sw = e.target.closest('.pr-switch');
+    if (sw) { setState(el, sw.getAttribute('aria-checked') !== 'true'); return; }
     const dots = e.target.closest('.pf-dots');
     if (dots) { toggleMenu(dots); return; }
     const item = e.target.closest('[role=menuitem]');
@@ -412,7 +396,6 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
       if (item.disabled) return;
       closeMenu(item.dataset.act === 'undo');
       if (item.dataset.act === 'undo') undoTap(el, item.dataset.k);
-      else if (item.dataset.act === 'state') setState(el, item.dataset.on === '1');
       else if (item.dataset.act === 'edit') onEdit(el.dataset.id);
       return;
     }

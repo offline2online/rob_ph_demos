@@ -675,6 +675,16 @@ export function promotionState(ph, p) {
   if (s && typeof s.active === 'boolean') return { active: s.active, since: s.since || null };
   return { active: !(p && p.startsInactive === true), since: null };
 }
+/**
+ * Whether promotion `p` has an Active / Inactive switch: only the promotions that promote something, Sales Promos
+ * (the sale template) and those on the promotion-scenes template (Morning, Afternoon and any clone of them). Closed
+ * promotes nothing and Seasonal plays by its season's dates, so neither has one, and their state counts for nothing.
+ */
+export function hasActiveSwitch(p, templates = []) {
+  if (!p) return false;
+  const base = baseOfTemplate(templates, p.templateId);
+  return base === 'scenes' || base === 'sale';
+}
 /** "3 Dec 2026" for a state's `since` (an ISO time), in the viewer's time zone; '' for none. */
 export function sinceText(iso) {
   if (!iso) return '';
