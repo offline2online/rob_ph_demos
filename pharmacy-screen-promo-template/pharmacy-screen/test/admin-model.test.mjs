@@ -482,3 +482,17 @@ test('the preview of a pharmacy with live data uses the store\'s own hours, thro
   assert.deepEqual(live.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['08:30', '19:00']]);
   assert.deepEqual(sample.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['09:00', '17:30']]);
 });
+
+test('Active / Inactive switch: only Sales Promos, Morning, Afternoon and clones of them have one; Closed and Seasonal do not', () => {
+  const templates = [{ id: 'custom-scenes', kind: 'promotion-scenes' }, { id: 'custom-hours', kind: 'opening-hours' }, { id: 'custom-sale', kind: 'sale' }];
+  const has = (templateId) => M.hasActiveSwitch({ id: 'x', name: 'Any name', templateId }, templates);
+  assert.equal(has(M.BUILTIN_SALE), true, 'Sales Promos');
+  assert.equal(has(M.BUILTIN_SCENES), true, 'Morning, Afternoon');
+  assert.equal(has('custom-scenes'), true, 'a clone of Morning');
+  assert.equal(has('custom-sale'), true, 'a clone of Sales Promos');
+  assert.equal(has(M.BUILTIN_HOURS), false, 'Closed');
+  assert.equal(has('custom-hours'), false, 'a clone of Closed');
+  assert.equal(has(M.BUILTIN_OCCASION), false, 'Seasonal');
+  assert.equal(has(M.occasionTemplateId('christmas')), false, 'Seasonal on another season');
+  assert.equal(M.hasActiveSwitch(null, templates), false);
+});

@@ -957,7 +957,9 @@ function renderPromoMeta() {
 }
 // ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
 // The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
-// both views. Same state, same endpoint as Promo Performance's Mark active / Mark inactive (REQUIREMENTS.md item 37).
+// both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed promotes nothing
+// and Seasonal plays by its season's dates). Same state, same endpoint as the switch on Promo Performance's rows
+// (REQUIREMENTS.md item 37).
 
 /** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
  *  pharmacy (the answer carries the record's new version, which later content saves send). */
@@ -974,7 +976,7 @@ function savePromotionState(phId, promotionId, active) {
 }
 
 function renderActiveSwitch() {
-  const x = promo(), show = !!x && !!S.cur && !S.cur.isMaster && !!S.cur.id;
+  const x = promo(), show = !!x && !!S.cur && !S.cur.isMaster && !!S.cur.id && M.hasActiveSwitch(x, S.templates);
   $('pmState').hidden = !show;
   if (!show) return;
   const st = M.promotionState(S.cur, x), since = M.sinceText(st.since);
@@ -985,7 +987,7 @@ function renderActiveSwitch() {
 
 $('pmActive').onclick = async () => {
   const x = promo(), ph = S.cur;
-  if (!x || !ph || ph.isMaster || !ph.id) return;
+  if (!x || !ph || ph.isMaster || !ph.id || !M.hasActiveSwitch(x, S.templates)) return;
   const was = M.promotionState(ph, x), active = !was.active;
   // Shown at once; put back if the server refuses it.
   const keep = ph.promotionStates;

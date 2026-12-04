@@ -675,6 +675,16 @@ export function promotionState(ph, p) {
   if (s && typeof s.active === 'boolean') return { active: s.active, since: s.since || null };
   return { active: !(p && p.startsInactive === true), since: null };
 }
+/**
+ * Whether promotion `p` has an Active / Inactive switch: only the promotions that promote something, Sales Promos
+ * (the sale template) and those on the promotion-scenes template (Morning, Afternoon and any clone of them). Closed
+ * promotes nothing and Seasonal plays by its season's dates, so neither has one, and their state counts for nothing.
+ */
+export function hasActiveSwitch(p, templates = []) {
+  if (!p) return false;
+  const base = baseOfTemplate(templates, p.templateId);
+  return base === 'scenes' || base === 'sale';
+}
 /** "3 Dec 2026" for a state's `since` (an ISO time), in the viewer's time zone; '' for none. */
 export function sinceText(iso) {
   if (!iso) return '';
@@ -708,8 +718,8 @@ export function slotService(slot, services = []) {
 
 /**
  * The services and brands a pharmacy's promotions feature, one row each however many promotions show it:
- * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], services first, each in the order
- * the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
+ * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], brands first, then services, each in
+ * the order the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
  * content is what its screen plays: the master's sections with the pharmacy's detached ones, the defaults where there
  * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
  */
@@ -740,7 +750,7 @@ export function promotedItems(ph, promotions = [], templates = [], services = []
     }
   }
   const rows = [...out.values()];
-  return [...rows.filter((r) => r.promoKind === 'service'), ...rows.filter((r) => r.promoKind === 'brand')];
+  return [...rows.filter((r) => r.promoKind === 'brand'), ...rows.filter((r) => r.promoKind === 'service')];
 }
 
 /** "In: Morning, Afternoon" for a row's featuredIn. */

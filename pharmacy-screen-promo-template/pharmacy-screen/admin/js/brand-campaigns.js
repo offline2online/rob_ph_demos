@@ -17,14 +17,15 @@
 // fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and screens are
 // not shown: Personalisation Hub manages those. No enquiry-to-sale rate is shown anywhere.
 //
-// Pharmacy services & brands (REQUIREMENTS.md item 38): each pharmacy's services and brands with any enquiry or sale.
+// Pharmacy services & brands (REQUIREMENTS.md item 38): each pharmacy's services and brands with any enquiry or sale,
+// brands first, then services, each by sales.
 // Featured in is the promotions that featured it at its last tap there which the pharmacy still has Active; one no
 // longer featured by an active promotion shows where it was, muted. Totals across pharmacies groups them by item. The
 // earlier promotion-level counts show below it, as "Logged against promotion (before services)", while any exist.
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
-import { promotionState } from './model.js';
+import { promotionState, hasActiveSwitch } from './model.js';
 
 const PERIODS = ['today', 'week', 'toDate'];
 const THUMB = { width: 330, height: 400 };
@@ -227,9 +228,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     ].join('');
   }
 
-  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips) */
+  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips). Only Sales Promos,
+   *  Morning, Afternoon and their clones count: Closed and Seasonal have no Active / Inactive state. */
   function runningText() {
-    const phs = pharmacyList(), promos = promotions() || [];
+    const phs = pharmacyList(), promos = (promotions() || []).filter((p) => hasActiveSwitch(p, templates() || []));
     const n = phs.filter((ph) => promos.some((p) => promotionState(ph, p).active)).length;
     return `${n} of ${phs.length} ${phs.length === 1 ? 'pharmacy has' : 'pharmacies have'} at least one active promotion.`;
   }
@@ -251,7 +253,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     paint();
   }
 
-  /** Each pharmacy's services and brands with any enquiry or sale to date, by sales: Item, Type, Pharmacy, Featured in
+  /** Each pharmacy's services and brands with any enquiry or sale to date, brands first, then by sales: Item, Type, Pharmacy, Featured in
    *  (the promotions featuring it at its last tap that the pharmacy still has Active, by their current names; else,
    *  muted, where it was). Totals across pharmacies: one row per item, its pharmacies counted and promotions joined. */
   function itemRows() {
@@ -279,7 +281,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
       }
       rows = [...by.values()].map((g) => ({ ...g, pharmacy: plural(g.stores, 'pharmacy', 'pharmacies'), featured: [...g.featured], was: g.featured.size ? [] : [...g.was] }));
     }
-    return rows.sort((a, b) => b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
+    const typeRank = (r) => (r.type === 'Brand' ? 0 : 1);
+    return rows.sort((a, b) => typeRank(a) - typeRank(b) || b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
   }
 
   /** Enquiries and sales logged against a whole promotion before item 38, per pharmacy, by sales (history only). */

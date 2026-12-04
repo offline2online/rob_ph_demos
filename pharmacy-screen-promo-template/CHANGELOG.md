@@ -33,6 +33,19 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **An Active switch only on Sales Promos, Morning and Afternoon.** On Promo Performance, **Your promotions**
+  (formerly "Promotions on your screens") lists every promotion by its own name in the editor's order, with no
+  Inactive group: Sales Promos, Morning, Afternoon and any clone of them have an **Active / Inactive switch** on the
+  row; Closed (it promotes nothing) and Seasonal (it plays by its season's dates) have none. Every row's three dots
+  have only **Edit promotion**; Mark active / Mark inactive are gone, the switch replaces them. The editor's Active
+  switch shows on the same promotions only, and the count line and Brand Campaigns' "N of N pharmacies have at least
+  one active promotion" count only them (REQUIREMENTS.md item 37; admin/js/model.js `hasActiveSwitch`,
+  admin/js/performance.js, admin/js/editor.js, admin/js/brand-campaigns.js).
+- **Brands first in a pharmacy's own promoted items.** On Promo Performance, **What your screens are promoting** now
+  lists every brand (from Sales Promos) above every service (from Morning, Afternoon and the like), each group in the
+  order before. On Brand Campaigns, **Pharmacy services & brands** lists Brand rows before Service rows, then by sales
+  as before, for one pharmacy, all pharmacies and Totals across pharmacies. Head office's brand campaigns stay at the
+  top of Promo Performance (REQUIREMENTS.md item 38; admin/js/model.js, admin/js/brand-campaigns.js).
 - **Enquiries and sales are logged against what a promotion promotes, not the promotion.** Promo Performance's
   "Your pharmacy promotions" is now two sections: **What your screens are promoting**, one row per service (from
   Morning, Afternoon and any promotion on the promotion-scenes template) and per brand (from Sales Promos) featured in

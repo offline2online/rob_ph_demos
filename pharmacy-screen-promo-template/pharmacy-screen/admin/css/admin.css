@@ -442,28 +442,31 @@ b.bump{animation:pfbump .35s ease-out}
 @container pi (min-width:761px){.pi-acts .pf-log{flex:none}}
 @container pi (max-width:400px){.pi-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
   .pi-acts .pf-log{grid-column:1;justify-content:flex-start}.pi-acts .pf-more{grid-column:2;grid-row:1/3}.pi-acts .pf-dots{height:100%}}
-/* A pharmacy promotion: one compact row, its name and the three dots (no counts: logging is against what it promotes). */
+/* A pharmacy promotion: one compact row, its name, its Active switch (when it has one) and the three dots (no counts:
+   logging is against what it promotes). */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
-/* Active / Inactive (item 37): the inactive promotions, collapsed under "Inactive (N)" below the active ones. */
+/* Active / Inactive (item 37): a switch on the row of Sales Promos, Morning, Afternoon and their clones, with its
+   state as text beside it; the whole button is the 44 px target. Closed and Seasonal have none. */
 .pf-own>.pf-empty{display:block;padding:12px}
-.pf-off{border-top:1px solid var(--divider)}
-.pf-offh{border:0;background:none;width:100%;justify-content:flex-start;min-height:44px;padding:0 12px;color:var(--muted);font-weight:500;border-radius:0}
-.pf-offh:hover{color:var(--primary);background:var(--primary-tint)}
-.pf-offh .ms{font-size:20px}
-.pf-offl{border-top:1px solid var(--divider)}
-.pr.off .pr-name{color:var(--muted)}
+.pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
+.pr-switch:hover{color:var(--text)}
+.pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
+.pr-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
+.pr-switch[aria-checked="true"] .ph-switch::after{left:24px}
+.pr-switch:hover .ph-switch::before{opacity:.85}
+.pr-stl{min-width:56px;text-align:left}
 .pr{container:pr/inline-size;padding:8px 12px;min-width:0}
 .pr+.pr{border-top:1px solid var(--divider)}
 .pr-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:4px 16px;align-items:center}
-/* No Log buttons on a pharmacy's own promotions (logging is never at promotion level): only the three dots, which
-   stay beside the name; on a narrow row the counts go under the name. */
-@container pr (max-width:420px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts" "counts acts"}}
+/* No counts and no Log buttons on a pharmacy's own promotions (logging is never at promotion level): the switch and
+   the three dots stay beside the name, on one line, at any width. */
+@container pr (max-width:420px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts"}}
 .pr-name{grid-area:name;display:flex;align-items:center;gap:8px;min-width:0;font-weight:500}
 .pr-name>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr-name .ms{font-size:18px;color:var(--muted)}
 .pr-counts{grid-area:counts;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pr-counts b{color:var(--text);font-weight:500}
-.pr-acts{grid-area:acts;display:flex;gap:6px;min-width:0}
+.pr-acts{grid-area:acts;display:flex;align-items:center;gap:6px;min-width:0}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 
 /* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, opened from the editor's toolbar ----
