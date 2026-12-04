@@ -1774,6 +1774,12 @@ async function main() {
   const asked = M.storeFromQuery(location.search);
   const mineOnly = !!me && me.admin !== true;
   const own = mineOnly ? (Array.isArray(me.stores) ? me.stores : []) : null;
+  // The Experience URL in PH CTA Settings is <site>?store=${StoreCode}; opened outside Personalisation Hub the
+  // placeholder arrives unresolved. That is no store at all: say so, for anyone, rather than open the editor.
+  if (asked && !M.isStoreCode(asked)) {
+    showBlocked('Pharmacy not found', `This link has no store code (it reads ${asked}). Open it from Personalisation Hub, which fills in the store code.`, session.ph ? {} : { signOut: session.signOut });
+    return;
+  }
   if (mineOnly && (!own.length || (asked && !own.includes(asked)))) {
     showBlocked('Access denied', asked ? `Your Personalisation Hub sign-in does not include the store ${asked}.` : 'Your Personalisation Hub sign-in has no store to edit.');
     return;
@@ -1782,19 +1788,23 @@ async function main() {
   if (lock) {
     const mine = S.pharmacies.find((p) => p.storeCode === lock);
     if (!mine && mineOnly) { showBlocked('Pharmacy not set up', `The store ${lock} has no display promotions yet. Ask your administrator to add it.`); return; }
-    if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the editor without a store code.`, { signOut: session.signOut }); return; }
+    if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the admin page without a store code.`, { signOut: session.signOut }); return; }
     S.lock = lock;
     applyLock();
     hideGate();
-    // A store user (Retail Admin) lands on Promo Performance; Manage promotions opens the editor below, unchanged.
-    // An administrator's ?store= link opens the editor itself, as before.
-    if (mineOnly) { await startPerformance(mine); return; }
-    $('app').hidden = false;
-    await selectPharmacy(mine.id);
-    startPreview();
+    // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
+    // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
+    await startPerformance(mine);
     return;
   }
-  hideGate(); $('app').hidden = false;
+  // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
+  hideGate();
+  await openBrandCampaigns();
+}
+
+/** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
+ *  the first pharmacy. */
+async function loadEditor() {
   const want = pref.get('pharmacy');
   const first = S.pharmacies.find((p) => p.id === want) || S.pharmacies[0];
   if (want === MASTER_ID) await selectMaster();
@@ -1861,36 +1871,41 @@ $('perfBack').onclick = async () => {
 };
 
 // ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
-// js/brand-campaigns.js draws the page; here it is switched with the editor. Only an administrator's editor has the
-// toolbar it opens from (a store user, and an administrator's ?store= link, are locked to one pharmacy without it).
+// js/brand-campaigns.js draws the page; here it is switched with the template editor. An administrator (not on a
+// ?store= link) lands here; Manage templates opens the editor, which loads its pharmacy the first time it is opened,
+// and the editor's ← Brand Campaigns comes back (as a store user's ← Promo Performance does).
 
-let brands = null, editorTitle = '';
+let brands = null;
 
 async function openBrandCampaigns() {
   try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
   if (!brands) {
     brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
   }
-  editorTitle = $('pageTitle').textContent;
   $('app').hidden = true;
   document.title = $('pageTitle').textContent = 'Brand Campaigns';
-  $('bcInfo').hidden = false; $('bcBack').hidden = false;
+  $('bcInfo').hidden = false; $('bcBack').hidden = true;
   brands.show();
   scrollTo(0, 0);
   await brands.refresh();
 }
 
-$('bcBtn').onclick = () => openBrandCampaigns();
-$('bcBack').onclick = async () => {
+async function openTemplates() {
   // A card left open is saved first; if it can't be, the page stays with its message.
   if (brands && brands.editing && !(await brands.done())) return;
   if (brands) brands.hide();
-  document.title = $('pageTitle').textContent = editorTitle || 'Pharmacy Screen Template';
-  $('bcInfo').hidden = true; $('bcBack').hidden = true;
+  document.title = $('pageTitle').textContent = 'Pharmacy Screen Template';
+  $('bcInfo').hidden = true; $('bcBack').hidden = false;
   $('app').hidden = false;
-  requestAnimationFrame(() => { fit(); lastKey = ''; });
+  if (!S.cur) await loadEditor();
+  else requestAnimationFrame(() => { fit(); lastKey = ''; });
   scrollTo(0, 0);
-  $('bcBtn').focus();
+}
+
+$('bcManage').onclick = () => openTemplates().catch(Save.fail);
+$('bcBack').onclick = async () => {
+  await openBrandCampaigns();
+  $('bcManage').focus();
 };
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
@@ -1910,8 +1925,9 @@ function applyLock() {
 
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
-  // Ready once the editor has a pharmacy, or (a store user) once Promo Performance has loaded.
-  get ready() { return !!S.cur || !!(perf && perf.ready); },
+  // Ready once the editor has a pharmacy, or once the overview it opened on (Promo Performance, or an administrator's
+  // Brand Campaigns) has loaded.
+  get ready() { return !!S.cur || !!(perf && perf.ready) || !!(brands && brands.ready); },
   get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
   get brandCampaigns() { return brands ? brands.state : null; },
   get performance() { return perf ? perf.state : null; },

@@ -62,7 +62,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app. The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's Promo Performance). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|

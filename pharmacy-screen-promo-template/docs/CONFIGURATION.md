@@ -208,7 +208,7 @@ Typed into the editor's link to open the **pharmacy view**: the editor locked to
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). The editor opens locked to that pharmacy; an unknown code shows "Pharmacy not found". Without it, the full admin view |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's Promo Performance, with the editor locked to that pharmacy behind Manage promotions; an unknown code, or an unresolved `${StoreCode}`, shows "Pharmacy not found". Without it, the full admin view (Brand Campaigns for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);
