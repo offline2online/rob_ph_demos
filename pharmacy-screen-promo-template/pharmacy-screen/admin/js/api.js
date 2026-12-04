@@ -66,5 +66,11 @@ export function createClient({ apiBase = '', getToken }) {
     // Download MP4 (config-api/src/video/jobs.js): start a video, then read how far it has got
     startVideo: (body) => req('POST', '/api/admin/videos', { json: body }),
     getVideo: (id) => req('GET', `/api/admin/videos/${enc(id)}`),
+    // Promo Performance (config-api/src/promo-performance.js): brand campaigns (read-only for a store user), enquiry
+    // and sale taps for one store, and their totals
+    listBrandCampaigns: () => req('GET', '/api/admin/brand-campaigns'),
+    logTap: (body) => req('POST', '/api/admin/promo-taps', { json: body }),
+    undoTap: (body) => req('POST', '/api/admin/promo-taps/undo', { json: body }),
+    promoTotals: (storeCode) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}`),
   };
 }

@@ -1,7 +1,7 @@
 # Signing in from Personalisation Hub
 
 The admin editor has no sign-in of its own on our Firebase environment. It runs inside Personalisation Hub (PH),
-in HQ Admin (**Pharmacy Promos**, `/hq-admin/iframe`) and Retail Admin (**Display Promotions**,
+in HQ Admin (**Pharmacy Promos**, `/hq-admin/iframe`) and Retail Admin (**Promo Performance**,
 `/retail-admin-web/iframe`), and uses the PH session of the person looking at it. This page is the contract
 between the two: what the PH pages send, what the editor does with it, and what each role may do.
 
@@ -44,6 +44,12 @@ message that does not come from its own parent window at an origin in `auth.ph.p
 
 Retail Admin keeps passing `?store=<store code>` in the iframe URL. It says which store to open; it grants nothing.
 
+**Retail Admin's link is named Promo Performance** (it was "Display Promotions" until 4 Dec 2026): set the CTA Name
+of the Retail Admin left-hand nav item that frames the editor (Company Settings → Retail Settings → CTA Settings →
+RETAIL ADMIN - LEFT HAND NAV MENU) to **Promo Performance**. The Experience URL does not change. A store user lands
+on Promo Performance, where staff log enquiries and sales; **Manage promotions** there opens the promotion editor
+as before. HQ Admin's **Pharmacy Promos** link is unchanged.
+
 ## What the editor does with it
 
 1. The token goes, in a request body over HTTPS, to `POST /api/auth/ph-session` on the editor's own server. It is
@@ -60,7 +66,7 @@ Retail Admin keeps passing `?store=<store code>` in the iframe URL. It says whic
 | PH session | Editor role | May do |
 |---|---|---|
 | HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Everything: all pharmacies, the master template, promotions, templates, Settings |
-| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
+| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | Promo Performance first: log enquiries and sales for that store, see its totals. See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any

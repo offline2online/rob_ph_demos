@@ -1,0 +1,313 @@
+// End-to-end tests for Promo Performance, the page a store user lands on from Retail Admin (REQUIREMENTS.md item 34,
+// admin/js/performance.js): the real editor in Chromium against the real config API (in memory, admin/tools/
+// dev-server.mjs, loaded with the seed). The access token "dev-store" is a store user for VIC-MP-003, as a Retail
+// Admin session makes one. No network, no cloud.
+//
+//   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:perf
+
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { startDevServer } from '../tools/dev-server.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const { sydneyDay, sydneyWeekStart } = require('../../config-api/src/promo-performance.js');
+
+const STORE = 'VIC-MP-003';
+let dev, browser, lamisil, loreal;
+
+const api = async (method, path, { token = 'dev-admin', body } = {}) => {
+  const r = await fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+const addDays = (day, n) => { const [y, m, d] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+
+// Earlier taps for Lamisil at this store, written straight into its counters: 4 enquiries and 1 sale yesterday
+// (in this week unless today is a Monday) and 10 enquiries and 5 sales nine days ago (before this week).
+const now = new Date().toISOString();
+const today = sydneyDay(now), weekStart = sydneyWeekStart(now);
+const yesterday = addDays(today, -1), older = addDays(today, -9);
+const inWeek = yesterday >= weekStart;
+
+before(async () => {
+  dev = await startDevServer({ quiet: true });
+  browser = await chromium.launch();
+  lamisil = (await api('POST', '/api/admin/brand-campaigns', { body: { brand: 'Lamisil', campaign: 'Tinea and fungal nail treatment', thumbnailLabel: 'Ask us', thumbnailHeadline: 'Treat tinea fast' } })).body;
+  loreal = (await api('POST', '/api/admin/brand-campaigns', { body: { brand: "L'Oréal", campaign: 'Summer sun care range', thumbnailHeadline: 'Summer sun care' } })).body;
+  assert.ok(lamisil && lamisil.id && loreal && loreal.id, 'brand campaigns created');
+  const key = `brand:${lamisil.id}`;
+  await dev.store.transaction(async (tx) => {
+    tx.set('promoTapCounts', STORE, {
+      storeCode: STORE,
+      total: { [key]: { enquiry: 14, sale: 6 } },
+      days: { [yesterday]: { [key]: { enquiry: 4, sale: 1 } }, [older]: { [key]: { enquiry: 10, sale: 5 } } },
+      today: { day: yesterday, stacks: { [key]: { enquiry: ['old-1'], sale: [] } } },
+      names: { [key]: { name: 'Lamisil', detail: 'Tinea and fungal nail treatment' } },
+    });
+  });
+});
+after(async () => {
+  if (browser) await browser.close();
+  if (dev) await dev.close();
+});
+
+async function open({ token = 'dev-store', viewport = { width: 1210, height: 1000 }, path = '/admin/' } = {}) {
+  const ctx = await browser.newContext({ viewport });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(dev.base + path);
+  await page.fill('#gateTokenIn', token);
+  await page.click('#gateToken button[type=submit]');
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
+  return { ctx, page, errors };
+}
+const card = (page, name) => page.locator('.bc', { has: page.locator('.bc-brand', { hasText: name }) });
+const row = (page, name) => page.locator('.pr', { has: page.locator('.pr-name', { hasText: name }) });
+const counts = (loc) => loc.evaluate((el) => ({ enquiry: +el.querySelector('[data-n=enquiry]').textContent, sale: +el.querySelector('[data-n=sale]').textContent }));
+const tiles = (page) => page.evaluate(() => Object.fromEntries(['pfTileBrandEnq', 'pfTileBrandSale', 'pfTileOwnEnq', 'pfTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
+const settle = (page) => page.waitForFunction(() => !document.querySelector('#pfErr:not([hidden])'), null, { timeout: 5000 });
+const serverTotals = async () => (await api('GET', `/api/admin/promo-totals?storeCode=${STORE}`, { token: 'dev-store' })).body;
+const serverRow = async (kind, id) => (await serverTotals()).rows.find((r) => r.promoKind === kind && r.promoId === id);
+const waitServer = async (kind, id, period, want) => {
+  for (let i = 0; i < 50; i++) {
+    const r = await serverRow(kind, id);
+    if (r && r[period].enquiry === want.enquiry && r[period].sale === want.sale) return r;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  assert.fail(`server totals for ${kind}:${id} never reached ${JSON.stringify(want)}`);
+};
+async function menuItems(page, loc) {
+  await loc.locator('.pf-dots').click();
+  await page.waitForSelector('.pf-menu:not([hidden])');
+  const items = await loc.locator('.pf-menu [role=menuitem]').evaluateAll((els) => els.map((e) => ({ text: e.textContent.trim().replace(/^(undo|edit_square)/, ''), disabled: e.disabled })));
+  return items;
+}
+
+test('a store user lands on Promo Performance: title, count line, brand campaigns above their own promotions', async () => {
+  const { ctx, page, errors } = await open();
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
+  assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
+  assert.equal(await page.title(), 'Promo Performance');
+  assert.equal(await page.isVisible('#titleInfo'), true, 'the title has an info tooltip');
+  assert.match(await page.textContent('#titleTip'), /Log an enquiry or Log a sale/);
+  assert.equal(await page.isHidden('#app'), true, 'the promotion editor waits behind Manage promotions');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur), null, 'the editor has not loaded the pharmacy yet');
+  assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 5 pharmacy promotions');
+  // The period switch, Today first.
+  assert.deepEqual(await page.$$eval('#pfPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
+  // Four tiles.
+  assert.deepEqual(await page.$$eval('.pf-tile .lbl', (l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Brand enquiries logged', 'Brand-driven sales', 'Pharmacy enquiries logged', 'Pharmacy-driven sales']);
+  // Brand campaigns first, then the pharmacy's own promotions, in the editor's tab order.
+  assert.equal(await page.evaluate(() => !!(document.getElementById('pfBrands').compareDocumentPosition(document.getElementById('pfOwn')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  assert.deepEqual(await page.$$eval('.bc-brand', (b) => b.map((x) => x.textContent)), ['Lamisil', "L'Oréal"]);
+  assert.deepEqual(await page.$$eval('.pr-name', (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, ''))), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
+  // A brand card is exactly as head office set it: thumbnail at 330:400, brand, campaign line, "Managed by head
+  // office"; no status, schedule or dates, and nothing to edit.
+  const lam = card(page, 'Lamisil');
+  assert.equal(await lam.locator('.bc-camp').textContent(), 'Tinea and fungal nail treatment');
+  assert.match(await lam.locator('.bc-lock').textContent(), /lock\s*Managed by head office/);
+  assert.match(await lam.locator('.bc-thumb').textContent(), /Ask us\s*Treat tinea fast/);
+  const box = await lam.locator('.bc-thumb').boundingBox();
+  assert.ok(Math.abs(box.width / box.height - 330 / 400) < 0.02, `thumbnail ratio ${box.width}x${box.height}`);
+  for (const t of await page.$$eval('.bc', (c) => c.map((x) => x.textContent))) {
+    assert.doesNotMatch(t, /playing|scheduled|schedule|starts|until|status|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i);
+  }
+  assert.equal(await page.locator('.bc input, .bc textarea, .bc select, .bc [contenteditable]').count(), 0);
+  assert.deepEqual((await menuItems(page, lam)).map((i) => i.text), ['Undo last enquiry', 'Undo last sale'], 'no Edit on a brand campaign');
+  await page.keyboard.press('Escape');
+  // No screen or display status, and no "recently logged" list, anywhere on the page.
+  assert.doesNotMatch(await page.textContent('#perfView'), /display status|screen status|online|offline|recently logged/i);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Log an enquiry and Log a sale: the card and the tiles count up, the server keeps them, and each period has its own numbers', async () => {
+  const { ctx, page, errors } = await open();
+  const lam = card(page, 'Lamisil');
+  // Before: today nothing; this week yesterday's taps; to date everything.
+  const weekBefore = inWeek ? { enquiry: 4, sale: 1 } : { enquiry: 0, sale: 0 };
+  assert.deepEqual(await counts(lam), { enquiry: 0, sale: 0 });
+  // Yesterday's tap is not undoable today.
+  assert.deepEqual(await menuItems(page, lam), [{ text: 'Undo last enquiry', disabled: true }, { text: 'Undo last sale', disabled: true }]);
+  await page.keyboard.press('Escape');
+
+  await lam.locator('.pf-log[data-k=enquiry]').click();
+  await lam.locator('.pf-log[data-k=enquiry]').click();
+  await lam.locator('.pf-log[data-k=sale]').click();
+  assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
+  const t = await tiles(page);
+  assert.deepEqual([t.pfTileBrandEnq, t.pfTileBrandSale, t.pfTileOwnEnq, t.pfTileOwnSale], [2, 1, 0, 0]);
+  await waitServer('brand', lamisil.id, 'today', { enquiry: 2, sale: 1 });
+  await settle(page);
+  // One tap, one event: three taps are three events, each with this store, no product or value.
+  assert.equal((await dev.store.list('promoTaps')).filter((e) => e.promoId === lamisil.id).length, 3);
+  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'day', 'id', 'kind', 'promoId', 'promoKind', 'storeCode', 'userId']);
+
+  await page.click('#pfPeriod [data-p=week]');
+  assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
+  assert.equal((await tiles(page)).pfTileBrandEnq, weekBefore.enquiry + 2);
+  await page.click('#pfPeriod [data-p=toDate]');
+  assert.deepEqual(await counts(lam), { enquiry: 16, sale: 7 });
+  assert.deepEqual([(await tiles(page)).pfTileBrandEnq, (await tiles(page)).pfTileBrandSale], [16, 7]);
+  await page.click('#pfPeriod [data-p=today]');
+  assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
+  // Another card is untouched.
+  assert.deepEqual(await counts(card(page, "L'Oréal")), { enquiry: 0, sale: 0 });
+
+  // After a reload the numbers come from the server.
+  await page.reload();
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
+  assert.deepEqual(await counts(card(page, 'Lamisil')), { enquiry: 2, sale: 1 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('three dots → Undo last sale takes one off; with nothing to undo the item is greyed out', async () => {
+  const { ctx, page, errors } = await open();
+  const lam = card(page, 'Lamisil');
+  const before = await counts(lam);
+  assert.ok(before.sale >= 1, 'a sale logged today by the previous test');
+  let items = await menuItems(page, lam);
+  assert.deepEqual(items.map((i) => i.disabled), [false, false]);
+  // The menu opens with focus on its first item; Escape closes it and gives focus back to the three dots.
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim().replace(/^undo/, '')), 'Undo last enquiry');
+  await lam.locator('.pf-menu [data-act=undo][data-k=sale]').click();
+  assert.equal(await lam.locator('.pf-menu').isHidden(), true);
+  assert.deepEqual(await counts(lam), { enquiry: before.enquiry, sale: before.sale - 1 });
+  await waitServer('brand', lamisil.id, 'today', { enquiry: before.enquiry, sale: before.sale - 1 });
+  await settle(page);
+  // Every sale logged today undone: Undo last sale is greyed out and does nothing.
+  for (let s = before.sale - 1; s > 0; s--) {
+    await lam.locator('.pf-dots').click();
+    await lam.locator('.pf-menu [data-act=undo][data-k=sale]').click();
+    await waitServer('brand', lamisil.id, 'today', { enquiry: before.enquiry, sale: s - 1 });
+  }
+  items = await menuItems(page, lam);
+  assert.deepEqual(items, [{ text: 'Undo last enquiry', disabled: false }, { text: 'Undo last sale', disabled: true }]);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('pf-dots')), true);
+  // A brand campaign with nothing logged: both greyed out.
+  assert.deepEqual((await menuItems(page, card(page, "L'Oréal"))).map((i) => i.disabled), [true, true]);
+  // A click outside closes the menu.
+  await page.click('#pageTitle');
+  assert.equal(await page.locator('.pf-menu:not([hidden])').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('pharmacy promotions: Log enquiry / Log sale count only this store\'s own promotions; Edit promotion and Manage promotions open the editor', async () => {
+  const { ctx, page, errors } = await open();
+  const morning = row(page, 'Morning');
+  const morningId = await morning.getAttribute('data-id');
+  const tBefore = await tiles(page);
+  await morning.locator('.pf-log[data-k=enquiry]').click();
+  await morning.locator('.pf-log[data-k=sale]').click();
+  assert.deepEqual(await counts(morning), { enquiry: 1, sale: 1 });
+  assert.match(await morning.locator('.pr-counts').textContent(), /^1 enquiry · 1 sale$/);
+  const t = await tiles(page);
+  assert.deepEqual([t.pfTileOwnEnq, t.pfTileOwnSale, t.pfTileBrandEnq, t.pfTileBrandSale], [tBefore.pfTileOwnEnq + 1, tBefore.pfTileOwnSale + 1, tBefore.pfTileBrandEnq, tBefore.pfTileBrandSale]);
+  await waitServer('own', morningId, 'today', { enquiry: 1, sale: 1 });
+  await settle(page);
+  // Undo on a promotion row.
+  assert.deepEqual(await menuItems(page, morning), [{ text: 'Undo last enquiry', disabled: false }, { text: 'Undo last sale', disabled: false }, { text: 'Edit promotion', disabled: false }]);
+  await morning.locator('.pf-menu [data-act=undo][data-k=enquiry]').click();
+  assert.deepEqual(await counts(morning), { enquiry: 0, sale: 1 });
+  await waitServer('own', morningId, 'today', { enquiry: 0, sale: 1 });
+  await settle(page);
+
+  // Edit promotion opens the existing editor on that promotion.
+  await row(page, 'Afternoon').locator('.pf-dots').click();
+  await row(page, 'Afternoon').locator('.pf-menu [data-act=edit]').click();
+  await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur);
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+  assert.equal(await page.isVisible('#app'), true);
+  assert.equal(await page.isHidden('#perfView'), true);
+  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
+  assert.equal(await page.isHidden('#titleInfo'), true);
+  assert.equal(await page.getAttribute('#dpTabs [aria-selected="true"]', 'data-dp'), await row(page, 'Afternoon').getAttribute('data-id'));
+  // The pharmacy view of the editor, unchanged: no Promo preview, Settings or New promotion.
+  assert.equal(await page.isHidden('#toolbar'), true);
+  assert.equal(await page.isHidden('#newPromoBtn'), true);
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-003');
+
+  // Back to Promo Performance, then Manage promotions: the editor on its first tab, Sales Promos.
+  await page.click('#perfBack');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
+  assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
+  assert.equal(await page.isHidden('#app'), true);
+  await page.click('#pfManage');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+  assert.equal(await page.isVisible('#app'), true);
+  assert.equal(await page.isVisible('#dpTabs'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('another store\'s taps and totals stay out of reach of a store user; an administrator\'s ?store= link still opens the editor', async () => {
+  const other = { storeCode: 'VIC-MP-001', promoKind: 'brand', promoId: lamisil.id, kind: 'sale' };
+  assert.equal((await api('POST', '/api/admin/promo-taps', { token: 'dev-store', body: other })).status, 403);
+  assert.equal((await api('POST', '/api/admin/promo-taps/undo', { token: 'dev-store', body: other })).status, 403);
+  assert.equal((await api('GET', '/api/admin/promo-totals?storeCode=VIC-MP-001', { token: 'dev-store' })).status, 403);
+  // Brand campaigns are read-only for a store user.
+  assert.equal((await api('PATCH', `/api/admin/brand-campaigns/${lamisil.id}`, { token: 'dev-store', body: { brand: 'x' } })).status, 403);
+  const { ctx, page } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+  assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
+  assert.equal(await page.isHidden('#perfView'), true);
+  assert.equal(await page.isHidden('#perfBack'), true);
+  await ctx.close();
+});
+
+// The Retail Admin content frame: sidebar collapsed (70 px) or expanded (256 px) on a 1280 px laptop and a 1024 px
+// tablet, a tablet in portrait, and a phone. The layout follows the frame's width (container queries).
+const FRAMES = [
+  { name: 'laptop, sidebar collapsed', width: 1280 - 70, oneLine: true },
+  { name: 'laptop, sidebar expanded', width: 1280 - 256, oneLine: true },
+  { name: 'tablet landscape, sidebar collapsed', width: 1024 - 70 },
+  { name: 'tablet landscape, sidebar expanded', width: 1024 - 256 },
+  { name: 'tablet portrait, sidebar collapsed', width: 768 - 70 },
+  { name: 'phone', width: 390, stacked: true },
+];
+for (const f of FRAMES) {
+  test(`layout at ${f.width}px (${f.name}): nothing clipped or overlapping, buttons on one line where there is room, touch targets ≥ 44px`, async () => {
+    const { ctx, page, errors } = await open({ viewport: { width: f.width, height: 900 } });
+    const r = await page.evaluate(() => {
+      const rect = (e) => e.getBoundingClientRect();
+      const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+      const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const out = { pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems: [], cards: [] };
+      for (const c of document.querySelectorAll('.bc, .pr')) {
+        const cr = rect(c);
+        const parts = [...c.querySelectorAll('.bc-thumb, .bc-info, .bc-counts, .bc-acts, .pr-name, .pr-counts, .pr-acts')];
+        for (const p of parts) if (!inside(rect(p), cr)) out.problems.push(`${p.className} outside its card`);
+        for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (overlap(rect(parts[i]), rect(parts[j]))) out.problems.push(`${parts[i].className} overlaps ${parts[j].className}`);
+        for (const b of c.querySelectorAll('.pf-log, .pf-dots')) {
+          const br = rect(b);
+          if (br.height < 44 || br.width < 44) out.problems.push(`${b.textContent.trim()} is ${br.width}x${br.height}`);
+          if (b.scrollWidth > b.clientWidth + 1) out.problems.push(`${b.textContent.trim()} is clipped`);
+        }
+        for (const t of c.querySelectorAll('.pf-lbl b, .pf-lbl span, .pr-counts, .bc-brand')) if (t.scrollWidth > t.clientWidth + 1) out.problems.push(`"${t.textContent}" is clipped`);
+        const logs = [...c.querySelectorAll('.pf-log')].map(rect);
+        const info = c.querySelector('.bc-info, .pr-name');
+        out.cards.push({ brand: c.classList.contains('bc'), sameLine: logs.length === 2 && Math.abs(logs[0].top - logs[1].top) < 1, withInfo: logs.length && Math.abs(rect(info).top + rect(info).height / 2 - (logs[0].top + logs[0].height / 2)) < 30 });
+      }
+      for (const b of document.querySelectorAll('#pfPeriod [role=tab], #pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
+      return out;
+    });
+    assert.ok(r.pageOverflow <= 0, `the page scrolls sideways by ${r.pageOverflow}px`);
+    assert.deepEqual(r.problems, []);
+    const brand = r.cards.filter((c) => c.brand), own = r.cards.filter((c) => !c.brand);
+    if (f.stacked) assert.ok(brand.every((c) => !c.sameLine), 'on a phone the big buttons stack');
+    else assert.ok(brand.every((c) => c.sameLine), 'the two big buttons stay on one line');
+    if (f.oneLine) assert.ok(brand.every((c) => c.withInfo) && own.every((c) => c.withInfo), 'buttons beside the content when there is room');
+    assert.ok(own.every((c) => c.sameLine), 'Log enquiry and Log sale stay on one line');
+    // The open menu fits the frame.
+    await card(page, 'Lamisil').locator('.pf-dots').click();
+    const m = await page.$eval('.pf-menu:not([hidden])', (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, w: document.documentElement.clientWidth }; });
+    assert.ok(m.left >= 0 && m.right <= m.w, `menu ${m.left}-${m.right} in a ${m.w}px frame`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}

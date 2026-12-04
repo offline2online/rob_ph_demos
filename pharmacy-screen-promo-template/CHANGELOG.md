@@ -10,6 +10,19 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Promo Performance, the store user's landing page.** A store user opening the editor from Retail Admin (whose
+  link is now named **Promo Performance**, formerly Display Promotions: docs/PH-EMBED.md) lands on Promo
+  Performance: a Today / This week / Totals to date switch; four tiles (Brand enquiries logged, Brand-driven sales,
+  Pharmacy enquiries logged, Pharmacy-driven sales, the last two for this store's own promotions only); head
+  office's **brand campaigns** first, each exactly as set (thumbnail, brand, campaign line, "Managed by head
+  office"; no status or dates), with its counts, large **Log an enquiry** and **Log a sale** buttons and a menu to
+  undo the last enquiry or sale; then the pharmacy's own promotions in a compact list with Log enquiry, Log sale and
+  a menu to undo or **Edit promotion**. **Manage promotions** opens the promotion editor unchanged, and
+  **← Promo Performance** comes back. One tap is one event; Undo is greyed out with nothing logged today. Laid out
+  with container queries, so it fits the Retail Admin frame with the sidebar collapsed or expanded, on tablet and
+  phone, with touch targets of at least 44 px (admin/js/performance.js, admin/test/promo-performance.e2e.mjs). An
+  administrator's `admin/?store=` link still opens the editor directly. The dev server has a `dev-store` token
+  (a VIC-MP-003 store user) to try it.
 - **Promo Performance back end: brand campaigns and enquiry and sale taps.** The config API now keeps head
   office's brand campaigns (brand, campaign line, text thumbnail label and headline, an optional 330 × 400 px
   thumbnail image, sort order; HQ writes, store users read) and the taps pharmacy staff log against a brand campaign

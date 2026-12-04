@@ -8,6 +8,7 @@ import CONFIG from '../config.js';
 import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
+import { createPerformance } from './performance.js';
 import { rt, pt, bindRichText, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
@@ -1783,11 +1784,13 @@ async function main() {
     if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the editor without a store code.`, { signOut: session.signOut }); return; }
     S.lock = lock;
     applyLock();
-    hideGate(); $('app').hidden = false;
+    hideGate();
+    // A store user (Retail Admin) lands on Promo Performance; Manage promotions opens the editor below, unchanged.
+    // An administrator's ?store= link opens the editor itself, as before.
+    if (mineOnly) { await startPerformance(mine); return; }
+    $('app').hidden = false;
     await selectPharmacy(mine.id);
-    setOrient(orient); fit();
-    requestAnimationFrame(loop);
-    try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
+    startPreview();
     return;
   }
   hideGate(); $('app').hidden = false;
@@ -1796,10 +1799,65 @@ async function main() {
   if (want === MASTER_ID) await selectMaster();
   else if (first) await selectPharmacy(first.id);
   else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
+  startPreview();
+}
+
+let previewStarted = false;
+/** Size the preview and start its play loop (once). */
+function startPreview() {
   setOrient(orient); fit();
+  if (previewStarted) return;
+  previewStarted = true;
   requestAnimationFrame(loop);
   try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
 }
+
+// ───────────────────────── Promo Performance (store users) ─────────────────────────
+// js/performance.js draws the page; here it is switched with the promotion editor. The editor loads the pharmacy
+// the first time it is opened (Manage promotions, or Edit promotion on one of them), not before.
+
+let perf = null, perfPharmacyId = null;
+const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
+
+async function startPerformance(pharmacy) {
+  perfPharmacyId = pharmacy.id;
+  perf = createPerformance({
+    api,
+    storeCode: pharmacy.storeCode,
+    promotions: () => S.promotions,
+    iconOf: tabIcon,
+    onManage: () => openEditor(null),
+    onEdit: (id) => openEditor(id),
+  });
+  showPerformance();
+  await perf.refresh();
+}
+
+function showPerformance() {
+  $('app').hidden = true;
+  document.title = $('pageTitle').textContent = 'Promo Performance';
+  $('titleInfo').hidden = false; $('perfBack').hidden = true;
+  perf.show();
+}
+
+async function openEditor(promotionId) {
+  perf.hide();
+  document.title = $('pageTitle').textContent = 'Display Promotions';
+  $('titleInfo').hidden = true; $('perfBack').hidden = false;
+  $('app').hidden = false;
+  if (!S.cur) { await selectPharmacy(perfPharmacyId); startPreview(); }
+  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
+  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+  scrollTo(0, 0);
+}
+
+$('perfBack').onclick = async () => {
+  if (!perf) return;
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  showPerformance();
+  scrollTo(0, 0);
+  perf.refresh();
+};
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
  *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
@@ -1817,6 +1875,12 @@ function applyLock() {
 }
 
 // Hook for the editor's end-to-end tests.
-window.pharmacyAdmin = { get ready() { return !!S.cur; }, state: S, flush: () => Save.flush(), pending: () => Save.pending() };
+window.pharmacyAdmin = {
+  // Ready once the editor has a pharmacy, or (a store user) once Promo Performance has loaded.
+  get ready() { return !!S.cur || !!(perf && perf.ready); },
+  get view() { return perf && !$('perfView').hidden ? 'performance' : 'editor'; },
+  get performance() { return perf ? perf.state : null; },
+  state: S, flush: () => Save.flush(), pending: () => Save.pending(),
+};
 
 main().catch((e) => showBlocked('The editor could not load', (e && e.message) || String(e), session ? { signOut: session.signOut } : {}));

@@ -1,11 +1,12 @@
 # Admin user guide
 
 For the people who set up pharmacies and their screen content. The editor opens inside Personalisation Hub:
-**Pharmacy Promos** in HQ Admin and **Display Promotions** in Retail Admin. There is no separate sign-in: it
+**Pharmacy Promos** in HQ Admin and **Promo Performance** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
 - **HQ Admin users with the `ADMIN` role are administrators**: the full editor, everything in this guide.
-- **Retail Admin users are store users** for their own store: the [pharmacy view](#pharmacy-view) of that one
+- **Retail Admin users are store users** for their own store: they land on [Promo Performance](#promo-performance)
+  to log enquiries and sales, and **Manage promotions** opens the [pharmacy view](#pharmacy-view) of that one
   pharmacy. They edit its copy of each promotion, choose which sections it manages itself and can **Restore to
   default**. They cannot see another pharmacy, the master template or Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
@@ -281,11 +282,38 @@ have no editable HTML: change the sale's copy on the Sales Promos tab).
 
 Deleting a custom template moves the promotions that used it back to the built-in of the same kind.
 
+## Promo Performance
+
+Where a store user lands from Retail Admin (**Promo Performance** in its left-hand menu). Tap a button each time a
+customer asks about, or buys, something a promotion on your screens is about: one tap logs one event. You are never
+asked for a product or an amount.
+
+- **Today / This week / Totals to date**, at the top, chooses the period every number on the page shows. A week
+  starts on Monday; days are Sydney days.
+- **The four tiles** add up the period: **Brand enquiries logged** and **Brand-driven sales** for head office's
+  brand campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for your pharmacy's own promotions
+  (this store only).
+- **Brand campaigns** are listed first, exactly as head office set them up: the thumbnail, the brand, the campaign
+  and "Managed by head office". You can't change them here, and their screens and dates are managed in
+  Personalisation Hub. Each card shows its enquiries and sales for the period, and has two big buttons:
+  **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought it).
+- **Your pharmacy promotions** follow, one line each (Sales Promos, Morning, Afternoon, Closed, Seasonal and any
+  other), with their counts and **Log enquiry** and **Log sale**.
+- **Mis-tapped?** The three dots on a card or line → **Undo last enquiry** or **Undo last sale** takes back the
+  most recent one logged today for that promotion at your store. It is greyed out when there is nothing logged
+  today to undo.
+- **Edit promotion** (in a promotion's three dots) opens the promotion editor on that promotion; **Manage
+  promotions** opens it on the first one. It is the [pharmacy view](#pharmacy-view) below, unchanged.
+  **← Promo Performance** at the top of the editor comes back.
+
+The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
+narrow screen a card's buttons move onto their own line, and on a phone they stack.
+
 ## Pharmacy view
 
 Add a store code to the editor's link to open it for **one pharmacy only**:
-`https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). Retail Admin's **Display Promotions**
-page opens this view for you, for your own store. The page is titled
+`https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). In Retail Admin, **Manage promotions** on
+[Promo Performance](#promo-performance) opens this view for you, for your own store. The page is titled
 **Display Promotions** and shows only that pharmacy's promotions and the live preview: there is no Promo preview
 drop-down and no Settings. The link keeps working after a reload and after signing in again. A store code no pharmacy has shows
 "Pharmacy not found"; the link without a store code opens the full editor as before.
@@ -320,7 +348,7 @@ In the pharmacy view:
   pharmacy's details, tokens and branding, and sets up the campaign, in the full editor.
 
 The link narrows what the editor shows; it does not give anyone access. An administrator can open the pharmacy
-view for any pharmacy. A Retail Admin user opens it for their own store without the admin role, and a store code
+view for any pharmacy. A Retail Admin user opens it for their own store, from Promo Performance, without the admin role, and a store code
 in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBED.md)).
 
 ## Download MP4

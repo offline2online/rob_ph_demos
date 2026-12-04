@@ -14,7 +14,21 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar"><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a promotion on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+
+<!-- Promo Performance (js/performance.js): where a store user from Retail Admin lands. Manage promotions opens the
+     promotion editor below (#app), unchanged. -->
+<section id="perfView" class="perf" hidden aria-labelledby="pageTitle">
+  <p class="count" id="pfCount"></p>
+  <div class="pf-err" id="pfErr" role="alert" hidden></div>
+  <div class="pf-period" role="tablist" aria-label="Period" id="pfPeriod"><button type="button" role="tab" data-p="today" aria-selected="true">Today</button><button type="button" role="tab" data-p="week" aria-selected="false">This week</button><button type="button" role="tab" data-p="toDate" aria-selected="false">Totals to date</button></div>
+  <div class="pf-tiles" id="pfTiles"></div>
+  <h2 class="sect pf-h" id="pfBrandsH">Brand campaigns <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brand campaigns" aria-describedby="pfBrandsTip">info</span><span class="infotip" id="pfBrandsTip" role="tooltip">Campaigns head office runs for partner brands on your screens. Head office sets them up; log the enquiries and sales they bring in.</span></span></h2>
+  <div class="pf-brands" id="pfBrands" aria-labelledby="pfBrandsH"></div>
+  <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Your pharmacy promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your pharmacy promotions" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Your pharmacy's own promotions. Edit one from its menu, or open them all with Manage promotions.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
+  <div class="pf-own" id="pfOwn" aria-labelledby="pfOwnH"></div>
+  <span class="pf-sr" id="pfLive" aria-live="polite"></span>
+</section>
 
 <section id="gate" class="gate">
   <div class="card gate-card">
