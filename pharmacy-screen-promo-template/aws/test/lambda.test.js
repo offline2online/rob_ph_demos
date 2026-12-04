@@ -223,6 +223,20 @@ test("config API on Lambda: admin CRUD with an OIDC token, uploads to S3, public
     assert.ok(obj && obj.body.equals(png), "the bytes reached S3 intact (base64 event body decoded)");
     assert.equal(obj.cache, "public, max-age=31536000, immutable");
 
+    // A brand campaign thumbnail as the editor sends it: a real 330 × 400 JPEG it re-encoded in the browser. An HTTP
+    // API base64-encodes a binary body (no binary media types to configure); the entry decodes it before the check.
+    const realJpeg = Buffer.from(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../pharmacy-screen/fixtures/thumbnail-330x400.jpg.b64"), "utf8").trim(), "base64");
+    const bc = await configLambda.handler(event("POST", "/api/admin/brand-campaigns", { headers: { ...admin, "content-type": "application/json" }, body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment" } }));
+    assert.equal(bc.statusCode, 201, bc.body);
+    const thumbUp = await configLambda.handler(event("PUT", `/api/admin/brand-campaigns/${JSON.parse(bc.body).id}/thumbnail`, { headers: { ...admin, "content-type": "image/jpeg" }, body: realJpeg, base64: true }));
+    assert.equal(thumbUp.statusCode, 200, thumbUp.body);
+    const thumb = JSON.parse(thumbUp.body).thumbnail;
+    assert.deepEqual({ width: thumb.width, height: thumb.height, contentType: thumb.contentType }, { width: 330, height: 400, contentType: "image/jpeg" });
+    assert.ok(s3.objects.get(`media-bucket/${thumb.path}`).body.equals(realJpeg), "the JPEG reached S3 intact");
+    const wrongSize = await configLambda.handler(event("PUT", `/api/admin/brand-campaigns/${JSON.parse(bc.body).id}/thumbnail`, { headers: { ...admin, "content-type": "image/png" }, body: Buffer.from("not a png"), base64: true }));
+    assert.equal(wrongSize.statusCode, 400);
+    assert.match(JSON.parse(wrongSize.body).error.message, /not a valid image\/png image/, "a readable message");
+
     const screen = await configLambda.handler(event("GET", "/api/screens/VIC-MP-001", { query: { promo: "morning" } }));
     assert.equal(screen.statusCode, 200, screen.body);
     const cfg = JSON.parse(screen.body);

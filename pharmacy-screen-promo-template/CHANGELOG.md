@@ -8,6 +8,18 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Fixed
+
+- **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly
+  330 × 400 px, so a real phone or stock photo never worked. The editor now accepts any image the browser can
+  decode (PNG, JPEG, WebP, a GIF's first frame, HEIC/HEIF where the browser reads it, up to 20 MB), applies its
+  orientation, centre-crops it to 330:400, resizes it to exactly 330 × 400 and uploads it as a JPEG; the card shows
+  the crop at once and the picture can be dragged (or moved with the arrow keys) to choose what is kept. A format
+  the browser can't decode says so plainly. The info tooltip now reads "Any photo. It's cropped to 330 × 400 px (the
+  mobile store site / QR control banner ratio)." The API's exact-size check is unchanged; new tests send a real JPEG
+  through the Cloud Functions, plain HTTP and API Gateway (base64) paths (admin/js/brand-campaigns.js,
+  admin/test/brand-campaigns.e2e.mjs, config-api/test/promo-performance.test.js, aws/test/lambda.test.js).
+
 ### Added
 
 - **Everyone lands on the overview first.** Administrators opening the admin app land on **Brand Campaigns**, not

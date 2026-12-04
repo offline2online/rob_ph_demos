@@ -46,7 +46,7 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Screen file caching | `assets/` (fingerprinted scripts, stylesheets, fonts, photo): `public, max-age=31536000, immutable`; the page, `sw.js` and everything else: `no-cache` | `firebase.json`, `aws/infra/stack.js` |
 | Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again, or a season changes at midnight; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
 | Public config cache | 5 s (`Cache-Control: public, max-age=5`, with an `ETag`) | `config-api/src/api.js` |
-| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); brand campaign thumbnails PNG/JPEG/WebP, exactly 330 × 400 px, ≤ 2 MB | `config-api/src/service.js`, `config-api/src/promo-performance.js` |
+| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); brand campaign thumbnails PNG/JPEG/WebP, exactly 330 × 400 px, ≤ 2 MB (the editor accepts any photo up to 20 MB and uploads it cropped and resized to that) | `config-api/src/service.js`, `config-api/src/promo-performance.js` |
 | Promo Performance day and week | Today and This week are Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00. Undo last reaches back to today's taps only; counters keep the last 14 days by day and everything to date | `config-api/src/promo-performance.js` |
 
 ## AWS deploy options

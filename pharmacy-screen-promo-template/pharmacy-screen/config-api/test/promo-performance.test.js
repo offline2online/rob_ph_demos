@@ -352,3 +352,45 @@ test("Sydney days and weeks follow daylight saving; image sizes are read from th
   assert.deepEqual(imageSize("image/webp", webp), { width: 330, height: 400 });
   assert.equal(imageSize("image/png", Buffer.from("nope")), null);
 });
+
+// ── a real JPEG through the HTTP adapters ───────────────────────────────
+
+// What the editor uploads: a real 330 × 400 JPEG, re-encoded in the browser (Chromium canvas, quality 0.88). The test
+// fixture is that file's bytes, base64. Firebase: a Hosting rewrite hands the request to the function, which reads
+// req.rawBody (Cloud Functions has already read the body). The dev server and any plain Node server stream it instead.
+test("a real 330 × 400 JPEG reaches the thumbnail upload intact through the Cloud Functions and plain HTTP adapters", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const http = require("node:http");
+  const { toNodeHandler } = require("../src/http");
+  const realJpeg = Buffer.from(fs.readFileSync(path.join(__dirname, "../../fixtures/thumbnail-330x400.jpg.b64"), "utf8").trim(), "base64");
+  assert.deepEqual(imageSize("image/jpeg", realJpeg), { width: 330, height: 400 });
+  const { api, blobs, lamisil } = await setup();
+  const handler = toNodeHandler(api);
+  const thumbPath = `/api/admin/brand-campaigns/${lamisil.id}/thumbnail`;
+
+  // 1. Cloud Functions' onRequest (behind the Firebase Hosting rewrite): body already in req.rawBody.
+  const res = { statusCode: 0, headers: {}, body: "", setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = b; } };
+  await handler({ method: "PUT", url: thumbPath, originalUrl: thumbPath, headers: { authorization: "Bearer hq", "content-type": "image/jpeg" }, rawBody: realJpeg }, res);
+  assert.equal(res.statusCode, 200, res.body);
+  const viaFunctions = JSON.parse(res.body).thumbnail;
+  assert.ok(viaFunctions.path.endsWith(".jpg"));
+  assert.ok(blobs.objects.get(viaFunctions.path).buffer.equals(realJpeg), "the stored bytes are the uploaded bytes");
+
+  // 2. A plain Node HTTP server (the dev server's shape): the body is streamed.
+  const server = http.createServer(handler);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const put = await fetch(base + thumbPath, { method: "PUT", headers: { Authorization: "Bearer hq", "Content-Type": "image/jpeg" }, body: realJpeg });
+    assert.equal(put.status, 200);
+    const viaHttp = (await put.json()).thumbnail;
+    assert.ok(blobs.objects.get(viaHttp.path).buffer.equals(realJpeg));
+    // A refused upload answers a readable message the editor shows under the fields.
+    const wrong = await fetch(base + thumbPath, { method: "PUT", headers: { Authorization: "Bearer hq", "Content-Type": "image/png" }, body: png(400, 400) });
+    assert.equal(wrong.status, 400);
+    assert.match((await wrong.json()).error.message, /330 × 400 px \(this one is 400 × 400\)/);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
