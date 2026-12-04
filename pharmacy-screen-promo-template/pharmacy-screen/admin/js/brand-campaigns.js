@@ -5,7 +5,8 @@
 //   GET    /api/admin/brand-campaigns                      the campaigns, in their sort order
 //   POST   /api/admin/brand-campaigns                      New Brand Campaign (on Done)
 //   PATCH  /api/admin/brand-campaigns/{id}                 brand, campaign, thumbnail label and headline (on Done)
-//   PUT    /api/admin/brand-campaigns/{id}/thumbnail       the 330 × 400 thumbnail image (on Done)
+//   PUT    /api/admin/brand-campaigns/{id}/thumbnail       the 330 × 400 thumbnail image (on Done): any photo the browser
+//                                                          can decode, cropped and resized here (cropThumbnail)
 //   DELETE /api/admin/brand-campaigns/{id}/thumbnail       Use text thumbnail (on Done)
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
 //   GET    /api/admin/promo-totals?storeCode=all|<code>&byStore=1   the tiles, each brand's numbers and the table
@@ -20,25 +21,62 @@ import { brandCardInner } from './performance.js';
 
 const PERIODS = ['today', 'week', 'toDate'];
 const THUMB = { width: 330, height: 400 };
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+// Any photo the browser can decode is accepted: it is centre-cropped (cover) to 330:400, resized to exactly 330 × 400
+// and re-encoded as JPEG on a canvas, so the upload is always a small 330 × 400 JPEG (the API still checks that).
+const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+const JPEG_QUALITY = 0.88;
+const UNSUPPORTED = "This image format isn't supported in this browser. Save it as JPEG or PNG and try again.";
+const isImageFile = (f) => /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/i.test(f.name || '');
 const zero = () => ({ enquiry: 0, sale: 0 });
 const zeros = () => ({ today: zero(), week: zero(), toDate: zero() });
 const counts = (r) => ({ today: { ...zero(), ...(r && r.today) }, week: { ...zero(), ...(r && r.week) }, toDate: { ...zero(), ...(r && r.toDate) } });
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** Width and height of an image file, or null when the browser cannot read it. */
-async function imageSize(file) {
+/**
+ * Decode an image file: {img, url, width, height}, or null when this browser cannot decode it (HEIC outside Safari).
+ * An <img> applies the photo's EXIF orientation, so a portrait phone photo comes out upright; a GIF gives its first frame.
+ */
+async function decodeImage(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
+    img.decoding = 'async';
     img.src = url;
     await img.decode();
-    return { width: img.naturalWidth, height: img.naturalHeight };
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('empty');
+    return { img, url, width: img.naturalWidth, height: img.naturalHeight };
   } catch {
-    return null;
-  } finally {
     URL.revokeObjectURL(url);
+    return null;
   }
+}
+
+/** The 330:400 part of a width × height image to keep: as large as fits (cover), at position fx, fy (0..1, 0.5 = centre). */
+export function cropRect(width, height, fx = 0.5, fy = 0.5) {
+  const ratio = THUMB.width / THUMB.height;
+  const clamp = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0.5));
+  if (width / height > ratio) {
+    const sw = height * ratio;
+    return { sx: (width - sw) * clamp(fx), sy: 0, sw, sh: height };
+  }
+  const sh = width / ratio;
+  return { sx: 0, sy: (height - sh) * clamp(fy), sw: width, sh };
+}
+
+/** Crop and resize a decoded image to exactly 330 × 400 and encode it as a JPEG Blob. */
+async function cropThumbnail(src, fx, fy) {
+  const c = document.createElement('canvas');
+  c.width = THUMB.width; c.height = THUMB.height;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; // a transparent PNG gets a white background, not black
+  x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = 'high';
+  const r = cropRect(src.width, src.height, fx, fy);
+  x.drawImage(src.img, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+  const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
+  if (!blob) throw new Error('encode');
+  return blob;
 }
 
 /**
@@ -56,8 +94,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     store: 'all',
     campaigns: [],
     totals: { rows: [], summary: { brand: zeros(), own: zeros() }, byStore: [] },
-    edit: null, // {id: string|null (null = new), draft, file, preview, clear, err, busy}
+    edit: null, // {id: string|null (null = new), draft, file, preview, src, fx, fy, clear, err, busy}
     ready: false,
+    cropping: Promise.resolve(),
   };
 
   // ── loading ──────────────────────────────────────────────────────────
@@ -122,11 +161,13 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
   function form(c, i) {
     const e = P.edit;
     const d = e.draft, hasImg = !!(e.preview || (!e.clear && c.thumbnail && c.thumbnail.url));
+    const still = e.src && Math.abs(e.src.width / e.src.height - THUMB.width / THUMB.height) < 0.002; // nothing to move
+    const crop = e.src ? `<div class="bce-crop${still ? ' still' : ''}" tabindex="0" role="img" aria-label="Thumbnail crop. Drag it, or use the arrow keys, to move the picture." title="Drag to move the picture"><img src="${esc(e.src.url)}" alt="" draggable="false" style="object-position:${(e.fx * 100).toFixed(1)}% ${(e.fy * 100).toFixed(1)}%"></div>` : '';
     const f = (key, label, max) => `<label class="f"><span>${label}</span><input data-f="${key}" maxlength="${max}" value="${esc(d[key] || '')}"${key === 'brand' || key === 'campaign' ? ' required' : ''}></label>`;
     return `<div class="bce" id="bce-${i}" role="group" aria-label="Edit ${esc(d.brand || 'new brand campaign')}">
       <div class="bce-img">
-        <span class="ms" aria-hidden="true">add_photo_alternate</span>
-        <label class="f"><span>Thumbnail image ${info(`bceImgTip-${i}`, 'About the thumbnail image', `${THUMB.width} × ${THUMB.height} px, PNG, JPEG or WebP. It replaces the text thumbnail on the card pharmacies see.`)}</span><input type="file" data-f="file" accept="${IMAGE_TYPES.join(',')}"></label>
+        ${crop || '<span class="ms" aria-hidden="true">add_photo_alternate</span>'}
+        <label class="f"><span>Thumbnail image ${info(`bceImgTip-${i}`, 'About the thumbnail image', `Any photo. It's cropped to ${THUMB.width} × ${THUMB.height} px (the mobile store site / QR control banner ratio).`)}</span><input type="file" data-f="file" accept="image/*,.heic,.heif"></label>
         ${hasImg ? '<button type="button" class="bce-clear">Use text thumbnail</button>' : ''}
       </div>
       ${f('brand', 'Brand', 80)}
@@ -244,7 +285,12 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
   // ── editing ──────────────────────────────────────────────────────────
 
   const draftOf = (c) => ({ brand: c.brand || '', campaign: c.campaign || '', thumbnailLabel: c.thumbnailLabel || '', thumbnailHeadline: c.thumbnailHeadline || '' });
-  function dropPreview() { if (P.edit && P.edit.preview) URL.revokeObjectURL(P.edit.preview); }
+  function dropPreview() {
+    if (!P.edit) return;
+    if (P.edit.preview) URL.revokeObjectURL(P.edit.preview);
+    if (P.edit.src) URL.revokeObjectURL(P.edit.src.url);
+    P.edit.preview = null; P.edit.src = null;
+  }
 
   function focusField(key) {
     const el = root.querySelector(`.bce [data-f="${key}"]`);
@@ -256,14 +302,14 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     if (P.edit && !(await done())) return;
     const c = P.campaigns.find((x) => x.id === id);
     if (!c) return;
-    P.edit = { id, draft: draftOf(c), file: null, preview: null, clear: false, err: '', busy: false };
+    P.edit = { id, draft: draftOf(c), file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
     renderList(); paint();
     focusField('brand');
   }
 
   async function newCampaign() {
     if (P.edit && !(await done())) return;
-    P.edit = { id: null, draft: { brand: '', campaign: '', thumbnailLabel: '', thumbnailHeadline: '' }, file: null, preview: null, clear: false, err: '', busy: false };
+    P.edit = { id: null, draft: { brand: '', campaign: '', thumbnailLabel: '', thumbnailHeadline: '' }, file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
     renderList(); paint();
     focusField('brand');
   }
@@ -275,23 +321,97 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     if (e) { e.textContent = P.edit.err; e.hidden = !P.edit.err; }
   }
 
+  /** The edited row's elements again after a redraw (by index, since a new card has no id yet). */
+  const rowEl = (i, sel) => root.querySelector(`.bcr[data-i="${i}"] ${sel}`);
+
+  // A picked photo: decoded, cropped to 330:400 at the centre and shown on the card straight away. Anything the
+  // browser can decode is accepted (PNG, JPEG, WebP, GIF's first frame, HEIC/HEIF where the browser reads it).
   async function pickFile(input) {
     const file = input.files && input.files[0];
-    if (!file || !P.edit) return;
-    if (!IMAGE_TYPES.includes(file.type)) { input.value = ''; setErr('The thumbnail must be a PNG, JPEG or WebP image.'); return; }
-    const size = await imageSize(file);
-    if (!size || size.width !== THUMB.width || size.height !== THUMB.height) {
-      input.value = '';
-      setErr(`The thumbnail must be ${THUMB.width} × ${THUMB.height} px${size ? ` (this one is ${size.width} × ${size.height})` : ''}.`);
+    const e = P.edit;
+    if (!file || !e) return;
+    const row = input.closest('.bcr'), i = row ? row.dataset.i : '0';
+    const refuse = (msg) => { input.value = ''; setErr(msg); };
+    if (!isImageFile(file)) { refuse('Choose a photo or image file.'); return; }
+    if (file.size > MAX_SOURCE_BYTES) { refuse(`This photo is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Choose one of at most 20 MB.`); return; }
+    const src = await decodeImage(file);
+    if (P.edit !== e) { if (src) URL.revokeObjectURL(src.url); return; }
+    if (!src) { refuse(UNSUPPORTED); return; }
+    dropPreview();
+    e.src = src; e.fx = 0.5; e.fy = 0.5; e.clear = false; e.err = '';
+    try {
+      await recrop(e);
+    } catch {
+      dropPreview(); e.file = null;
+      refuse(UNSUPPORTED);
+      renderList(); paint();
       return;
     }
-    dropPreview();
-    P.edit.file = file; P.edit.preview = URL.createObjectURL(file); P.edit.clear = false; P.edit.err = '';
-    const row = input.closest('.bcr');
     renderList(); paint();
-    const again = row && root.querySelector(`.bcr[data-i="${row.dataset.i}"] .bce [data-f="file"]`);
+    const again = rowEl(i, '.bce [data-f="file"]');
     if (again) again.focus();
   }
+
+  /** Re-encode the open card's photo at its crop position and put it on the card (the upload Done sends). */
+  async function recrop(e) {
+    const blob = await cropThumbnail(e.src, e.fx, e.fy);
+    if (P.edit !== e || !e.src) return;
+    if (e.preview) URL.revokeObjectURL(e.preview);
+    e.file = blob; e.preview = URL.createObjectURL(blob);
+  }
+
+  /** After the crop moved: redraw just the card's thumbnail (the crop frame keeps focus and the drag). */
+  let recropRun = Promise.resolve();
+  function cropMoved(row) {
+    const e = P.edit;
+    recropRun = recropRun.then(() => recrop(e)).then(() => { if (P.edit === e && row.isConnected) redrawCard(row); }).catch(() => {});
+    P.cropping = recropRun; // settles once the card shows the latest crop (the tests wait on it)
+    return recropRun;
+  }
+
+  function placeCrop(frame, fx, fy) {
+    const e = P.edit;
+    if (!e || !e.src) return;
+    e.fx = Math.min(1, Math.max(0, fx)); e.fy = Math.min(1, Math.max(0, fy));
+    const img = frame.querySelector('img');
+    if (img) img.style.objectPosition = `${(e.fx * 100).toFixed(1)}% ${(e.fy * 100).toFixed(1)}%`;
+  }
+
+  /** How far the picture can move inside the crop frame, in frame pixels (0 on the axis that fits exactly). */
+  function slack(frame) {
+    const e = P.edit, w = frame.clientWidth, h = frame.clientHeight;
+    const scale = Math.max(w / e.src.width, h / e.src.height);
+    return { x: e.src.width * scale - w, y: e.src.height * scale - h };
+  }
+
+  // Drag the picture inside the crop frame (mouse, pen or finger), or move it with the arrow keys.
+  let drag = null;
+  root.addEventListener('pointerdown', (ev) => {
+    const frame = ev.target.closest('.bce-crop');
+    if (!frame || !P.edit || !P.edit.src) return;
+    ev.preventDefault();
+    frame.focus();
+    frame.setPointerCapture(ev.pointerId);
+    drag = { frame, id: ev.pointerId, x: ev.clientX, y: ev.clientY, fx: P.edit.fx, fy: P.edit.fy, room: slack(frame) };
+    frame.classList.add('dragging');
+  });
+  root.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    // Dragging right shows more of the left of the photo, like moving the photo under the frame.
+    const fx = drag.room.x > 0 ? drag.fx - (ev.clientX - drag.x) / drag.room.x : drag.fx;
+    const fy = drag.room.y > 0 ? drag.fy - (ev.clientY - drag.y) / drag.room.y : drag.fy;
+    placeCrop(drag.frame, fx, fy);
+  });
+  const endDrag = (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const { frame } = drag;
+    drag = null;
+    frame.classList.remove('dragging');
+    const row = frame.closest('.bcr');
+    if (row) cropMoved(row);
+  };
+  root.addEventListener('pointerup', endDrag);
+  root.addEventListener('pointercancel', endDrag);
 
   /** Save the open card. True when it is saved (or nothing was open); false when it stays open with a message. */
   async function done() {
@@ -385,6 +505,16 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
   });
   root.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.matches('.bce input:not([type=file])')) { ev.preventDefault(); done(); }
+    const frame = ev.target.closest && ev.target.closest('.bce-crop');
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (frame && arrows[ev.key] && P.edit && P.edit.src) {
+      ev.preventDefault();
+      const room = slack(frame), step = ev.shiftKey ? 0.25 : 0.05;
+      const [dx, dy] = arrows[ev.key];
+      placeCrop(frame, room.x > 0 ? P.edit.fx + dx * step : P.edit.fx, room.y > 0 ? P.edit.fy + dy * step : P.edit.fy);
+      const row = frame.closest('.bcr');
+      if (row) cropMoved(row);
+    }
   });
   root.addEventListener('click', (ev) => {
     const tab = ev.target.closest('#bcPeriod [role=tab]');
@@ -401,7 +531,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     if (ev.target.closest('.bce-rm')) { removeOpen(); return; }
     if (ev.target.closest('.bce-clear') && P.edit) {
       dropPreview();
-      P.edit.file = null; P.edit.preview = null; P.edit.clear = true;
+      P.edit.file = null; P.edit.clear = true;
       renderList(); paint();
       focusField('file');
     }

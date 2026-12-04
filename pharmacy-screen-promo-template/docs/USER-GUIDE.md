@@ -326,8 +326,11 @@ top of the editor comes back. Store users never see it.
 - **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons), with its
   **Enquiries** and **Sales** beside it.
 - **New Brand Campaign** adds a card with its fields open. Fill in **Brand** and **Campaign** (both required),
-  **Thumbnail label** and **Thumbnail headline** (the text thumbnail), or upload a **Thumbnail image** of exactly
-  330 × 400 px (PNG, JPEG or WebP). The card changes as you type. **Done** saves it, and pharmacies see it at once.
+  **Thumbnail label** and **Thumbnail headline** (the text thumbnail), or upload a **Thumbnail image**: any photo
+  (JPEG, PNG, WebP, a GIF's first frame, or an iPhone HEIC photo in Safari; up to 20 MB). It is cropped to
+  330 × 400 px, the mobile store site / QR control banner ratio, and shows on the card at once; drag the picture in
+  the small frame beside the upload (or use the arrow keys) to choose which part is kept. A browser that can't read
+  the file (an HEIC photo in Chrome, say) says so: save it as JPEG or PNG and try again. The card changes as you type. **Done** saves it, and pharmacies see it at once.
 - **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
   thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
   Performance; its enquiries and sales so far stay in the totals.
