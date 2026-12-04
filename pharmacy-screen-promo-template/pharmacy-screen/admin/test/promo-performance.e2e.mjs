@@ -194,7 +194,7 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
   await settle(page);
   // One tap, one event: three taps are three events, each with this store, no product or value.
   assert.equal((await dev.store.list('promoTaps')).filter((e) => e.itemId === lamisil.id).length, 3);
-  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'day', 'id', 'itemId', 'kind', 'promoKind', 'storeCode', 'userId']);
+  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'day', 'group', 'id', 'itemId', 'kind', 'promoKind', 'storeCode', 'userId']);
 
   await page.click('#pfPeriod [data-p=week]');
   assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
@@ -314,7 +314,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.deepEqual((await waitServer('service', 'seed-service-review', 'today', { enquiry: 0, sale: 1 })).featuredIn.map((f) => f.name), ['Morning', 'Afternoon']);
   assert.equal((await tiles(page)).pfTileOwnSale, 3);
   const tap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'natio');
-  assert.deepEqual(Object.keys(tap).sort(), ['at', 'day', 'featuredIn', 'id', 'itemId', 'kind', 'name', 'promoKind', 'storeCode', 'userId']);
+  assert.deepEqual(Object.keys(tap).sort(), ['at', 'day', 'featuredIn', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'storeCode', 'userId']);
   await settle(page);
 
   // 3. Afternoon switched off: blood pressure checks drops off, medication reviews stays (still in Morning).
@@ -484,6 +484,113 @@ test('Results: range, compare to the previous period, Sales / Enquiries, Show an
   await settle(page);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+// Celebrations (REQUIREMENTS.md item 40): "+1" and confetti on every tap (none with reduced motion), a record banner
+// once per record, Your records and the streak on Results; head office sees neither records nor streak.
+test('celebrations: +1 and confetti on every tap without blocking the next; reduced motion moves nothing', async () => {
+  const { ctx, page, errors } = await open();
+  const lam = card(page, 'Lamisil');
+  const before = await counts(lam);
+  await lam.locator('.pf-log[data-k=sale]').click();
+  assert.equal(await lam.locator('.bc-counts .pf-plus').count(), 1, 'a +1 beside the counts');
+  assert.equal(await lam.locator('.bc-counts .pf-plus').textContent(), '+1');
+  assert.equal(await page.locator('#perfView > .pf-confetti').count(), 1, 'a burst of confetti in the page frame');
+  const layer = await page.$eval('#perfView > .pf-confetti', (el) => ({ pe: getComputedStyle(el).pointerEvents, pos: getComputedStyle(el).position, hidden: el.getAttribute('aria-hidden'), n: el.children.length }));
+  assert.deepEqual([layer.pe, layer.pos, layer.hidden], ['none', 'absolute', 'true']);
+  assert.ok(layer.n > 10);
+  // The next tap goes straight through the confetti.
+  await lam.locator('.pf-log[data-k=sale]').click({ timeout: 1000 });
+  assert.equal((await counts(lam)).sale, before.sale + 2);
+  // Gone after about 2 seconds.
+  await page.waitForFunction(() => !document.querySelector('#perfView > .pf-confetti') && !document.querySelector('.pf-plus'), null, { timeout: 4000 });
+  await settle(page);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+
+  // prefers-reduced-motion: the count changes, nothing is added.
+  const ctx2 = await browser.newContext({ viewport: { width: 1210, height: 1000 }, reducedMotion: 'reduce' });
+  const page2 = await ctx2.newPage();
+  await page2.goto(dev.base + '/admin/');
+  await page2.fill('#gateTokenIn', 'dev-store');
+  await page2.click('#gateToken button[type=submit]');
+  await page2.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
+  const lam2 = card(page2, 'Lamisil');
+  const b2 = await counts(lam2);
+  await lam2.locator('.pf-log[data-k=enquiry]').click();
+  assert.equal((await counts(lam2)).enquiry, b2.enquiry + 1);
+  assert.equal(await page2.locator('.pf-plus, .pf-confetti').count(), 0);
+  await settle(page2);
+  await ctx2.close();
+});
+
+test('records: a sale beating a promotion\'s best day shows the banner once, with a bigger burst; Your records and the streak on Results; head office sees neither', async () => {
+  // Morning's and Afternoon's best earlier day: 1 sale (and a best week no sale here will reach).
+  await dev.store.transaction(async (tx) => {
+    const c = await tx.get('promoTapCounts', STORE);
+    const past = { bestDay: { on: older, n: 1 }, bestWeek: { from: addDays(weekStart, -14), n: 999 } };
+    tx.set('promoTapCounts', STORE, { ...c, records: { morning: past, afternoon: past } });
+  });
+  const { ctx, page, errors } = await open();
+  const svc = page.locator('.pi[data-kind=service]').first();
+  const sale = () => svc.locator('.pf-log[data-k=sale]').click();
+  assert.equal(await page.locator('#pfCele .pf-cele').count(), 0, 'no banner yet');
+  assert.equal(await page.getAttribute('#pfCele', 'aria-live'), 'polite');
+  await sale();
+  await settle(page);
+  assert.equal(await page.locator('#pfCele .pf-cele').count(), 0, 'one sale only equals the best day');
+  await sale();
+  await page.waitForSelector('#pfCele .pf-cele', { timeout: 5000 });
+  const title = await page.textContent('#pfCele .pf-cele-t b');
+  const m = title.match(/^New daily record for (Morning|Afternoon)!$/);
+  assert.ok(m, title);
+  assert.equal(await page.textContent('#pfCele .pf-cele-t span'), '2 sales today, beating your best day of 1.');
+  assert.equal(await page.locator('#pfCele .pf-cele > .ms').textContent(), 'emoji_events');
+  assert.equal(await page.locator('#perfView > .pf-confetti.big').count(), 1, 'the bigger burst');
+  // Dismissed, it stays away: the record is celebrated once a day.
+  await page.click('#pfCele .pf-cele-x');
+  assert.equal(await page.locator('#pfCele .pf-cele').count(), 0);
+  await sale();
+  await settle(page);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await page.locator('#pfCele .pf-cele').count(), 0, 'once per record per day');
+
+  // Results → Your records, directly under the chart: one tile per promotion; the trophy on the one just beaten.
+  await showResults(page);
+  await page.waitForSelector('#pfRecords:not([hidden]) .pf-rec');
+  assert.equal(await page.evaluate(() => document.getElementById('pfChart').nextElementSibling.id), 'pfRecords');
+  assert.equal(await page.textContent('#pfRecH'), 'Your records info' + (await page.textContent('#pfRecTip')));
+  assert.deepEqual(await page.$$eval('#pfRecords .pf-rec .lbl', (l) => l.map((x) => x.firstChild.textContent)), ['Brand campaigns', 'Sales Promos', 'Morning', 'Afternoon']);
+  const tile = page.locator(`#pfRecords .pf-rec[data-group="${m[1].toLowerCase()}"]`);
+  assert.equal(await tile.locator('.pf-trophy').count(), 1);
+  assert.equal(await tile.locator('.pf-rsub').textContent(), 'Best week · best day 3');
+  assert.equal(await tile.locator('[data-v]').textContent(), '999');
+  assert.equal(await page.locator('#pfRecords .pf-trophy').count(), 1, 'no other promotion set a record this week');
+  // The streak: days in a row with a tap here (the seeded taps yesterday and today's).
+  const server = (await api('GET', `/api/admin/promo-records?storeCode=${STORE}`, { token: 'dev-store' })).body;
+  assert.ok(server.streak.days >= 2, JSON.stringify(server.streak));
+  assert.equal(await page.textContent('#pfStreak'), `local_fire_departmentLogged ${server.streak.days} days in a row`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+
+  // Head office on the store's page (?store=): no Your records, no streak, no record banner.
+  await dev.store.transaction(async (tx) => {
+    const c = await tx.get('promoTapCounts', STORE);
+    tx.set('promoTapCounts', STORE, { ...c, records: { ...c.records, morning: { bestDay: { on: older, n: 1 }, bestWeek: { from: older, n: 999 } }, afternoon: { bestDay: { on: older, n: 1 }, bestWeek: { from: older, n: 999 } } } });
+  });
+  const hq = await open({ token: 'dev-admin', path: `/admin/?store=${STORE}` });
+  const hsvc = hq.page.locator('.pi[data-kind=service]').first();
+  await hsvc.locator('.pf-log[data-k=sale]').click();
+  await settle(hq.page);
+  await hsvc.locator('.pf-log[data-k=sale]').click();
+  await settle(hq.page);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await hq.page.locator('#pfCele .pf-cele').count(), 0);
+  await showResults(hq.page);
+  assert.equal(await hq.page.isHidden('#pfRecords'), true);
+  assert.equal(await hq.page.locator('#pfStreak, .pf-rec').count(), 0);
+  assert.deepEqual(hq.errors, []);
+  await hq.ctx.close();
 });
 
 test('a new promotion starts Inactive; the editor\'s Active switch puts it on Promo Performance; Edit promotion and Manage promotions open the editor', async () => {

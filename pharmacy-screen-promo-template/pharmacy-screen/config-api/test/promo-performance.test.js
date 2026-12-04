@@ -8,6 +8,7 @@
 //   3. undo last sale brings the sale total back down; undo with nothing to undo is a no-op
 //   4. a store user cannot write or read another store's events
 //   5. HQ totals for all pharmacies equal the sum across stores, for each period (and byStore breaks them down)
+// plus records per promotion and the logging streak (item 40),
 // plus the Sydney day and week boundaries.
 
 const test = require("node:test");
@@ -16,7 +17,7 @@ const { createConfigApi } = require("../src/api");
 const { createMemoryStore } = require("../src/adapters/memory-store");
 const { createMemoryBlobs } = require("../src/adapters/blobs");
 const { createStaticAuth } = require("../src/adapters/auth");
-const { imageSize, sydneyDay, sydneyWeekStart } = require("../src/promo-performance");
+const { imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays } = require("../src/promo-performance");
 
 const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
 
@@ -500,6 +501,140 @@ test("promo-series: per-day counts per item for the range and the previous range
   r = await series({ storeCode: "VIC-MP-003", from: "2026-12-04", to: "2026-12-04" });
   assert.equal(r.status, 200);
   assert.ok(r.body.keptFrom > "2026-12-04");
+});
+
+// ── records and streak (item 40) ────────────────────────────────────────
+
+// Sydney wall-clock time (AEDT in December, UTC+11) as the test clock's milliseconds; `now` adds 1 s per call.
+const syd = (day, hour) => { const [y, m, d] = day.split("-").map(Number); return Date.UTC(y, m - 1, d, hour - 11, 0, 0); };
+
+test("records: a sale beating a promotion's best day or week is reported once; Morning or Afternoon by time of day; undo takes it off", async () => {
+  const { call, clock, morning, lamisil } = await setup({ start: syd("2026-12-04", 10) });
+  const afternoon = (await call("POST", "/api/admin/promotions", { body: { name: "Afternoon", promoId: "afternoon", templateId: "builtin-promotion-scenes" } })).body;
+  const both = { promoKind: "service", itemId: "seed-service-bp", name: "Blood pressure checks", featuredIn: [morning.id, afternoon.id] };
+  const sale = async (body = both) => {
+    const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", ...body } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body;
+  };
+  const undoSale = (body = both) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", promoKind: body.promoKind, itemId: body.itemId } });
+  const recs = async (as = "ocean") => (await call("GET", "/api/admin/promo-records", { as, query: { storeCode: "VIC-MP-003" } })).body;
+  const group = (r, id) => r.records.find((g) => g.group === id);
+
+  // Friday 4 Dec, 10:00: the first sales ever. Nothing to beat yet, so no record.
+  let r = await sale();
+  assert.deepEqual(r.records, []);
+  assert.equal(r.event.group, "morning", "featured in Morning and Afternoon, logged before noon");
+  assert.deepEqual(r.event.featuredIn.map((f) => f.name), ["Morning", "Afternoon"]);
+  assert.deepEqual((await sale()).records, []);
+
+  // Saturday 5 Dec, 10:00: the third sale beats Friday's 2.
+  clock.t = syd("2026-12-05", 10);
+  assert.deepEqual((await sale()).records, []);
+  assert.deepEqual((await sale()).records, [], "equal to the best day is not a record");
+  r = await sale();
+  assert.deepEqual(r.records, [{ group: "morning", name: "Morning", period: "day", count: 3, best: 2 }]);
+  assert.deepEqual((await sale()).records, [], "once per record per day");
+  assert.equal((await undoSale()).status, 200);
+  assert.deepEqual((await sale()).records, [], "not again after an undo");
+  let g = group(await recs(), "morning");
+  assert.deepEqual([g.today, g.week, g.bestDay, g.bestWeek, g.recordThisWeek], [4, 6, 4, 6, true]);
+
+  // Monday 7 Dec, 13:00: a new week; the same service now counts towards Afternoon. Saturday's record is last week's.
+  clock.t = syd("2026-12-07", 13);
+  r = await sale();
+  assert.equal(r.event.group, "afternoon");
+  r = await recs();
+  g = group(r, "morning");
+  assert.deepEqual([g.today, g.week, g.bestDay, g.bestWeek, g.recordThisWeek], [0, 0, 4, 6, false]);
+  g = group(r, "afternoon");
+  assert.deepEqual([g.today, g.week, g.bestDay, g.bestWeek], [1, 1, 1, 1]);
+  assert.deepEqual(r.records.map((x) => x.name), ["Brand campaigns", "Sales Promos", "Morning", "Afternoon"]);
+
+  // Tuesday 8 Dec, 09:00: the 5th Morning sale beats the best day (4), the 7th the best week (6).
+  clock.t = syd("2026-12-08", 9);
+  const set = [];
+  for (let i = 0; i < 7; i++) set.push((await sale()).records);
+  assert.deepEqual(set.slice(0, 4), [[], [], [], []]);
+  assert.deepEqual(set[4], [{ group: "morning", name: "Morning", period: "day", count: 5, best: 4 }]);
+  assert.deepEqual(set[5], []);
+  assert.deepEqual(set[6], [{ group: "morning", name: "Morning", period: "week", count: 7, best: 6 }]);
+  g = group(await recs(), "morning");
+  assert.deepEqual([g.today, g.week, g.bestDay, g.bestWeek, g.recordThisWeek], [7, 7, 7, 7, true]);
+
+  // An enquiry is never a record; a brand campaign's and a Sales Promos brand's sales count towards their own.
+  r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "enquiry", ...both } });
+  assert.deepEqual(r.body.records, []);
+  assert.equal((await sale({ promoKind: "brandCampaign", itemId: lamisil.id })).event.group, "brandCampaigns");
+  const salePromo = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
+  assert.equal((await sale({ promoKind: "brand", itemId: "voltaren", name: "Voltaren", featuredIn: [salePromo.id] })).event.group, "salesPromos");
+  r = await recs();
+  assert.equal(group(r, "brandCampaigns").today, 1);
+  assert.equal(group(r, "salesPromos").today, 1);
+
+  // Undoing a sale takes it off its promotion's day and week.
+  assert.equal((await undoSale()).status, 200);
+  g = group(await recs(), "morning");
+  assert.deepEqual([g.today, g.week], [6, 6]);
+
+  // Another store's records: refused for a store user, readable by head office.
+  assert.equal((await call("GET", "/api/admin/promo-records", { as: "beau", query: { storeCode: "VIC-MP-003" } })).status, 403);
+  assert.equal((await call("GET", "/api/admin/promo-records", { as: "ocean", query: {} })).status, 400);
+  assert.equal(group(await recs("hq"), "morning").bestWeek, 6, "this week (6 after the undo) ties last week's best");
+});
+
+test("streak: consecutive Sydney days with an enquiry or sale; a day with none resets it; undoing today's only tap takes today off", async () => {
+  const { call, clock, lamisil } = await setup({ start: syd("2026-12-03", 9) });
+  const tap = (kind = "enquiry") => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind } });
+  const streak = async () => (await call("GET", "/api/admin/promo-records", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body.streak;
+
+  assert.deepEqual(await streak(), { days: 0, from: null, loggedToday: false }, "nothing logged yet");
+  assert.equal((await tap()).body.streak.days, 1);
+  assert.equal((await tap("sale")).body.streak.days, 1, "a second tap the same day is the same day");
+  clock.t = syd("2026-12-04", 23); // 23:00 Friday
+  assert.equal((await tap()).body.streak.days, 2);
+  clock.t = syd("2026-12-05", 8);
+  assert.deepEqual(await streak(), { days: 2, from: "2026-12-03", loggedToday: false }, "not broken until a whole day is missed");
+  assert.equal((await tap("sale")).body.streak.days, 3);
+
+  // Undo today's only... (two taps today: undo one, still logged today)
+  assert.equal((await tap()).body.streak.days, 3);
+  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "enquiry" } });
+  assert.equal((await streak()).days, 3, "a sale is still logged today");
+  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } });
+  assert.deepEqual(await streak(), { days: 2, from: "2026-12-03", loggedToday: false }, "nothing left today: back to yesterday");
+
+  // Sunday 6 Dec has no taps, so on Monday the streak is gone and the next tap starts a new one.
+  clock.t = syd("2026-12-07", 10);
+  assert.equal((await streak()).days, 0);
+  assert.equal((await tap()).body.streak.days, 1);
+  assert.equal((await streak()).from, "2026-12-07");
+});
+
+test("record helpers: promotion of a tap, rolling a finished day and week into the bests, streak arithmetic", () => {
+  const at = (h) => new Date(syd("2026-12-04", h)).toISOString();
+  const both = [{ id: "a", promoId: "morning" }, { id: "b", promoId: "afternoon" }];
+  assert.equal(sydneyHour(at(11)), 11);
+  assert.equal(recordGroupOf("service", both, at(11)), "morning");
+  assert.equal(recordGroupOf("service", both, at(12)), "afternoon", "12:00 is the afternoon");
+  assert.equal(recordGroupOf("service", [both[1]], at(9)), "afternoon", "only featured in Afternoon: Afternoon, whatever the time");
+  assert.equal(recordGroupOf("service", [{ id: "c", promoId: "evening-clone" }], at(9)), null, "a clone counts towards neither");
+  assert.equal(recordGroupOf("brand", [], at(9)), "salesPromos");
+  assert.equal(recordGroupOf("brandCampaign", [], at(9)), "brandCampaigns");
+
+  let r = rollRecord({ day: { on: "2026-12-04", n: 5 }, week: { from: "2026-11-30", n: 9 }, bestDay: { on: "2026-11-20", n: 3 }, bestWeek: { from: "2026-11-16", n: 12 } }, "2026-12-07", "2026-12-07");
+  assert.deepEqual([r.day, r.week, r.bestDay, r.bestWeek], [{ on: "2026-12-07", n: 0 }, { from: "2026-12-07", n: 0 }, { on: "2026-12-04", n: 5 }, { from: "2026-11-16", n: 12 }]);
+
+  const c = {};
+  assert.deepEqual(recordSale(c, "morning", "2026-12-04", "2026-11-30", 1), []);
+  assert.deepEqual(recordSale(c, null, "2026-12-04", "2026-11-30", 1), [], "no promotion, no record");
+  assert.equal(c.records.morning.day.n, 1);
+
+  assert.deepEqual(streakAfterTap(null, "2026-12-04"), { from: "2026-12-04", last: "2026-12-04" });
+  assert.deepEqual(streakAfterTap({ from: "2026-12-01", last: "2026-12-03" }, "2026-12-04"), { from: "2026-12-01", last: "2026-12-04" });
+  assert.deepEqual(streakAfterTap({ from: "2026-12-01", last: "2026-12-02" }, "2026-12-04"), { from: "2026-12-04", last: "2026-12-04" });
+  assert.equal(streakDays({ from: "2026-12-01", last: "2026-12-03" }, "2026-12-04"), 3);
+  assert.equal(streakDays({ from: "2026-12-01", last: "2026-12-02" }, "2026-12-04"), 0);
 });
 
 // ── helpers ─────────────────────────────────────────────────────────────

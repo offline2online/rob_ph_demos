@@ -235,6 +235,7 @@ never typed by a person.
 | `from` | `GET /api/admin/promo-series` | First day of the range, `YYYY-MM-DD` (Sydney), at most 28 days before `to` (default 13 days before it); the previous range is the same length just before |
 | `to` | `GET /api/admin/promo-series` | Last day of the range, `YYYY-MM-DD` (Sydney), no later than today (the default) |
 | `metric` | `GET /api/admin/promo-series` | `sale` (the default) or `enquiry` |
+| `storeCode` | `GET /api/admin/promo-records` | The one store whose records and streak to read (required); a store user only their own |
 
 ## Screen API servers
 

@@ -20,6 +20,9 @@
 //                     Australia/Sydney days, for one store or all stores.
 //   Series            per-day enquiries or sales per item over a range of up to 28 Sydney days and the previous range
 //                     of the same length (the Results tab's chart, tiles and table; REQUIREMENTS.md item 39).
+//   Records           per store, each promotion's best day and best week (Monday to Sunday) of sales, and the logging
+//                     streak: days in a row with at least one enquiry or sale (REQUIREMENTS.md item 40). A sale counts
+//                     towards the promotion it belongs to (RECORD_GROUPS); a tap's answer says when it set a record.
 //
 // Storage, on the same five-method store contract as everything else (no queries):
 //   brandCampaigns/{id}             the campaign records (version, created/updated stamps, like other records)
@@ -28,7 +31,9 @@
 //                                   tap: total (to date), days (the last DAYS_KEPT Sydney days) and today's
 //                                   undo stacks (event ids, newest last), plus each item's name (and, for a
 //                                   service or brand, the promotions featuring it) as at its last tap, so a
-//                                   renamed or removed item keeps its history.
+//                                   renamed or removed item keeps its history; and records (per promotion:
+//                                   this day's and this week's sales, the best earlier day and week, when a
+//                                   record was last set and celebrated) and streak ({from, last} Sydney days).
 // Counter keys are "<prefix>:<itemId>": "brand:" a brand campaign (the prefix it has always had, so its history
 // keeps counting), "svc:" a service, "pbrand:" a pharmacy brand and "own:" an earlier promotion-level tap.
 // So a total for one store is one read and for all stores one list of a document per store, however many taps
@@ -56,6 +61,16 @@ const ITEM_NAME_MAX = 80;
 const FEATURED_MAX = 12; // promotions listed as featuring one item
 const ITEMS_PER_STORE_MAX = 300; // distinct services and brands one store can have counts for
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
+// Records are kept per promotion (item 40), in this order: brand campaigns, Sales Promos (its brands), Morning and
+// Afternoon (their services). A service featured in both counts towards whichever runs at the tap: Morning before
+// 12:00 Sydney time, Afternoon from 12:00. A service only a clone of them features counts towards neither.
+const RECORD_GROUPS = [
+  { id: "brandCampaigns", name: "Brand campaigns" },
+  { id: "salesPromos", name: "Sales Promos" },
+  { id: "morning", name: "Morning" },
+  { id: "afternoon", name: "Afternoon" },
+];
+const NOON = 12;
 
 const THUMBNAIL = { width: 330, height: 400, maxBytes: 2 * 1024 * 1024 };
 const LIMITS = { brand: 80, campaign: 160, thumbnailLabel: 24, thumbnailHeadline: 60 };
@@ -91,6 +106,12 @@ function dayParam(value, field, fallback) {
   const v = String(value).trim();
   if (!DAY_RE.test(v) || addDays(v, 0) !== v) throw bad(`${field} must be a day as YYYY-MM-DD`);
   return v;
+}
+
+const hourFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", hourCycle: "h23" });
+// The hour (0-23) of an instant, in Sydney.
+function sydneyHour(iso) {
+  return Number(hourFmt.format(new Date(iso))) % 24;
 }
 
 // The Monday (Sydney) of the week holding this instant.
@@ -248,6 +269,99 @@ function freshCounts(doc, storeCode, day) {
 function bump(map, key, kind, by) {
   const cur = map[key] || zero();
   map[key] = { ...cur, [kind]: Math.max(0, (cur[kind] || 0) + by) };
+}
+
+// ── records and streak (item 40) ────────────────────────────────────────
+
+/**
+ * The promotion a tap's sale counts towards, or null: a brand campaign → brandCampaigns, a Sales Promos brand →
+ * salesPromos, a service → Morning or Afternoon (the one featuring it; featured in both, the one running at `at`).
+ * `featured` is the tap's promotions as stored ({id, name, promoId?}).
+ */
+function recordGroupOf(promoKind, featured, at) {
+  if (promoKind === "brandCampaign") return "brandCampaigns";
+  if (promoKind === "brand") return "salesPromos";
+  if (promoKind !== "service") return null;
+  const ids = new Set((featured || []).map((f) => f && f.promoId).filter(Boolean));
+  const running = sydneyHour(at) < NOON ? "morning" : "afternoon";
+  if (ids.has(running)) return running;
+  if (ids.has("morning")) return "morning";
+  if (ids.has("afternoon")) return "afternoon";
+  return null;
+}
+
+/** One promotion's record entry, moved on to `day` and `weekStart`: a finished day or week becomes the best if it beat
+ *  it. Returns a new object; the stored one is not changed. */
+function rollRecord(r, day, weekStart) {
+  const x = {
+    day: { on: null, n: 0 }, week: { from: null, n: 0 }, bestDay: { on: null, n: 0 }, bestWeek: { from: null, n: 0 },
+    setOn: null, dayCelebrated: null, weekCelebrated: null, ...(r || {}),
+  };
+  if (x.day.on !== day) {
+    if (x.day.on && x.day.n > x.bestDay.n) x.bestDay = { on: x.day.on, n: x.day.n };
+    x.day = { on: day, n: 0 };
+  }
+  if (x.week.from !== weekStart) {
+    if (x.week.from && x.week.n > x.bestWeek.n) x.bestWeek = { from: x.week.from, n: x.week.n };
+    x.week = { from: weekStart, n: 0 };
+  }
+  return x;
+}
+
+/**
+ * A sale (by +1) or an undone sale (by -1) for promotion `group` on `day`: the counter document's records changed in
+ * place. Returns what a sale newly set, week first: [{group, name, period 'week' | 'day', count, best}] — only when
+ * there was an earlier best of at least 1 to beat, and only once per promotion per day (or week), even after an undo.
+ */
+function recordSale(c, group, day, weekStart, by) {
+  if (!group) return [];
+  c.records = c.records || {};
+  const r = rollRecord(c.records[group], day, weekStart);
+  r.day.n = Math.max(0, r.day.n + by);
+  r.week.n = Math.max(0, r.week.n + by);
+  const set = [];
+  if (by > 0) {
+    const name = (RECORD_GROUPS.find((g) => g.id === group) || {}).name || group;
+    if (r.bestWeek.n > 0 && r.week.n > r.bestWeek.n && r.weekCelebrated !== weekStart) {
+      r.weekCelebrated = weekStart;
+      set.push({ group, name, period: "week", count: r.week.n, best: r.bestWeek.n });
+    }
+    if (r.bestDay.n > 0 && r.day.n > r.bestDay.n && r.dayCelebrated !== day) {
+      r.dayCelebrated = day;
+      set.push({ group, name, period: "day", count: r.day.n, best: r.bestDay.n });
+    }
+    if (set.length) r.setOn = day;
+  }
+  c.records[group] = r;
+  return set;
+}
+
+/** The streak after a tap on `day`: {from, last}. Logging on the day after `last` carries it on; a gap starts again. */
+function streakAfterTap(streak, day) {
+  if (streak && streak.last === day) return streak;
+  if (streak && streak.last && addDays(streak.last, 1) === day) return { from: streak.from, last: day };
+  return { from: day, last: day };
+}
+
+/** Whether anything (an enquiry or a sale, for any item) is logged on `day` in this counter document. */
+function anyOn(c, day) {
+  return Object.values((c.days || {})[day] || {}).some((m) => (m.enquiry || 0) + (m.sale || 0) > 0);
+}
+
+/** A counter document with no stored streak yet (taps before item 40): the run of days with taps up to `day`, read
+ *  from the day maps (so at most DAYS_KEPT days). */
+function derivedStreak(c, day) {
+  let last = anyOn(c, day) ? day : anyOn(c, addDays(day, -1)) ? addDays(day, -1) : null;
+  if (!last) return null;
+  let from = last;
+  while (anyOn(c, addDays(from, -1))) from = addDays(from, -1);
+  return { from, last };
+}
+
+/** Days in a row, counting today if something is logged today, else up to yesterday; 0 once a day is missed. */
+function streakDays(streak, today) {
+  if (!streak || !streak.last || (streak.last !== today && streak.last !== addDays(today, -1))) return 0;
+  return daysBetween(streak.from, streak.last) + 1;
 }
 
 // ── the service ─────────────────────────────────────────────────────────
@@ -439,22 +553,30 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
         const featured = [];
         for (const id of input.featuredIn) {
           const p = await tx.get("promotions", id);
-          if (p) featured.push({ id, name: p.name });
+          if (p) featured.push({ id, name: p.name, ...(p.promoId ? { promoId: p.promoId } : {}) });
         }
         if (!featured.length) throw bad("featuredIn names no promotion");
         input.featuredIn = featured;
-        snap = { name: input.name, featuredIn: featured };
+        snap = { name: input.name, featuredIn: featured.map(({ id, name }) => ({ id, name })) };
       }
-      const c = freshCounts(await tx.get("promoTapCounts", input.storeCode), input.storeCode, day);
+      const stored = await tx.get("promoTapCounts", input.storeCode);
+      const c = freshCounts(stored, input.storeCode, day);
       if (ITEM_KINDS.includes(input.promoKind) && !c.total[key]) {
         const items = Object.keys(c.total).filter((k) => /^(svc|pbrand):/.test(k)).length;
         if (items >= ITEMS_PER_STORE_MAX) throw new ApiError(409, "too-many-items", `This pharmacy already has counts for ${ITEMS_PER_STORE_MAX} services and brands`);
       }
       const id = `${input.storeCode}-${at.replace(/[^0-9]/g, "")}-${store.newId().slice(0, 8)}`;
-      const event = { ...input, at, userId: actor.uid, day };
+      const weekStart = sydneyWeekStart(at);
+      const group = recordGroupOf(input.promoKind, input.featuredIn, at);
+      if (input.featuredIn) input.featuredIn = input.featuredIn.map(({ id: fid, name }) => ({ id: fid, name }));
+      const event = { ...input, at, userId: actor.uid, day, ...(group ? { group } : {}) };
+      // The streak: a counter document from before item 40 starts from its day maps, so a run in progress carries on.
+      const streak = streakAfterTap(c.streak || (stored ? derivedStreak(stored, day) : null), day);
       bump(c.total, key, input.kind, 1);
       c.days[day] = c.days[day] || {};
       bump(c.days[day], key, input.kind, 1);
+      c.streak = streak;
+      const records = input.kind === "sale" ? recordSale(c, group, day, weekStart, 1) : [];
       const stacks = c.today.stacks[key] || { enquiry: [], sale: [] };
       stacks[input.kind] = [...(stacks[input.kind] || []), id].slice(-STACK_MAX);
       c.today.stacks[key] = stacks;
@@ -462,7 +584,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       c.updatedAt = at;
       tx.set("promoTaps", id, event);
       tx.set("promoTapCounts", input.storeCode, c);
-      return { event: { id, ...event }, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
+      return { event: { id, ...event }, counts: countsFor(c, key, day, weekStart), records, streak: { days: streakDays(c.streak, day) } };
     });
   }
 
@@ -480,10 +602,17 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       const stack = (c.today.stacks[key] || {})[input.kind] || [];
       if (!doc || !stack.length) return { undone: null, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
       const id = stack[stack.length - 1];
+      const event = input.kind === "sale" ? await tx.get("promoTaps", id) : null;
       c.today.stacks[key] = { enquiry: [], sale: [], ...c.today.stacks[key], [input.kind]: stack.slice(0, -1) };
       bump(c.total, key, input.kind, -1);
       c.days[day] = c.days[day] || {};
       bump(c.days[day], key, input.kind, -1);
+      // The undone sale comes off its promotion's day and week (a record it set stays celebrated).
+      if (event && event.group) recordSale(c, event.group, day, sydneyWeekStart(at), -1);
+      // Nothing left logged today: today no longer counts towards the streak.
+      if (c.streak && c.streak.last === day && !anyOn(c, day)) {
+        c.streak = c.streak.from === day ? null : { from: c.streak.from, last: addDays(day, -1) };
+      }
       c.updatedAt = at;
       tx.delete("promoTaps", id);
       tx.set("promoTapCounts", input.storeCode, c);
@@ -680,7 +809,43 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     };
   }
 
-  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series };
+  // One store's records and logging streak (the Results tab's Your records, item 40). A store user only their own
+  // store; head office may read any (its own Results show neither). For each promotion in RECORD_GROUPS:
+  //   bestDay / bestWeek   the best day and week (Monday to Sunday, Sydney) of sales, today and this week included
+  //   today / week         sales today and this week
+  //   recordThisWeek       a record (day or week) was set this week: the tile's trophy
+  async function records(actor, query = {}) {
+    const at = now();
+    const today = sydneyDay(at);
+    const weekStart = sydneyWeekStart(at);
+    const asked = String(query.storeCode || "").trim().toUpperCase();
+    if (!asked || !STORE_CODE_RE.test(asked)) throw bad("storeCode is required");
+    assertStore(actor, asked);
+    const doc = (await store.get("promoTapCounts", asked)) || null;
+    const streak = doc ? doc.streak || derivedStreak(doc, today) : null;
+    const out = RECORD_GROUPS.map((g) => {
+      const r = rollRecord(((doc && doc.records) || {})[g.id], today, weekStart);
+      return {
+        group: g.id,
+        name: g.name,
+        today: r.day.n,
+        week: r.week.n,
+        bestDay: Math.max(r.bestDay.n, r.day.n),
+        bestWeek: Math.max(r.bestWeek.n, r.week.n),
+        recordThisWeek: !!(r.setOn && r.setOn >= weekStart),
+      };
+    });
+    return {
+      storeCode: asked,
+      timeZone: TIME_ZONE,
+      today,
+      weekStart,
+      streak: { days: streakDays(streak, today), from: streak && streakDays(streak, today) ? streak.from : null, loggedToday: !!(streak && streak.last === today) },
+      records: out,
+    };
+  }
+
+  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series, records };
 }
 
-module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS };
+module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS, RECORD_GROUPS };

@@ -1842,7 +1842,8 @@ async function main() {
     hideGate();
     // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
     // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
-    await startPerformance(mine);
+    // Records and the streak (item 40) are the store's own: an administrator's ?store= link shows neither.
+    await startPerformance(mine, { records: mineOnly });
     return;
   }
   // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
@@ -1878,7 +1879,7 @@ function startPreview() {
 let perf = null, perfPharmacyId = null;
 const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
 
-async function startPerformance(pharmacy) {
+async function startPerformance(pharmacy, { records = false } = {}) {
   perfPharmacyId = pharmacy.id;
   perf = createPerformance({
     api,
@@ -1892,6 +1893,7 @@ async function startPerformance(pharmacy) {
     iconOf: tabIcon,
     onManage: () => openEditor(null),
     onEdit: (id) => openEditor(id),
+    records,
   });
   showPerformance();
   await perf.refresh();

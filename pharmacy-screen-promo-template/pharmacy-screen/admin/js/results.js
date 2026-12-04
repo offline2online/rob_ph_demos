@@ -11,7 +11,11 @@
 //              promotion featuring a brand or service: Sales Promos, Morning, Afternoon and any clone) or Total. With
 //              compare on, each line has a dashed, lighter twin for the previous range, day for day. Legend chips
 //              (aria-pressed) hide and show lines.
-//   Records    space left for the celebrations work (#pfRecords).
+//   Records    Your records (item 40, a store user only: `records`): beside the heading, the logging streak ("Logged N
+//              days in a row"); a tile per promotion (Brand campaigns, Sales Promos, Morning, Afternoon) with its best
+//              week of sales, "Best week · best day N" and a trophy when a record was set this week. From
+//              GET /api/admin/promo-records?storeCode= (config-api → records), loaded with the series. Head office's
+//              Results never show it.
 //   Table      Brand or service, Promotion, Last N days, Previous period, Change, by this period, most first.
 //
 // One call per range and measure: GET /api/admin/promo-series?storeCode=&from=&to=&metric= (config-api/src/
@@ -22,6 +26,7 @@
 // up to more than Total; the chart's info tooltip says so.
 
 import { esc } from '../../js/tokens.js';
+import { streakText } from './celebrate.js';
 
 const TIME_ZONE = 'Australia/Sydney';
 const RANGES = [7, 14, 28];
@@ -100,10 +105,11 @@ export function linesFor(series, show, promotions = [], days = 0) {
  * @param {object} o.api           the editor's API client (api.js: promoSeries)
  * @param {string} o.storeCode     the store (the store user's own)
  * @param {() => object[]} o.promotions  the pharmacy's promotions in tab order
+ * @param {boolean} [o.records]    show Your records and the streak (a store user; never head office)
  */
-export function createResults({ api, storeCode, promotions = () => [] }) {
+export function createResults({ api, storeCode, promotions = () => [], records = false }) {
   const $ = (id) => document.getElementById(id);
-  const R = { range: 14, compare: true, metric: 'sale', show: 'items', hidden: new Set(), data: null, seq: 0, loading: false, error: '' };
+  const R = { range: 14, compare: true, metric: 'sale', show: 'items', hidden: new Set(), data: null, records: null, seq: 0, loading: false, error: '' };
 
   function info(id, label, text) {
     return `<span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="${esc(label)}" aria-describedby="${id}">info</span><span class="infotip" id="${id}" role="tooltip">${esc(text)}</span></span>`;
@@ -118,9 +124,14 @@ export function createResults({ api, storeCode, promotions = () => [] }) {
     R.loading = true;
     $('pfResults').setAttribute('aria-busy', 'true');
     try {
-      const data = await api.promoSeries(storeCode, { from, to, metric: R.metric });
+      const [data, recs] = await Promise.all([
+        api.promoSeries(storeCode, { from, to, metric: R.metric }),
+        // Records are not worth failing the chart for: without them the section stays hidden.
+        records && api.promoRecords ? api.promoRecords(storeCode).catch(() => null) : null,
+      ]);
       if (seq !== R.seq) return; // a newer choice was made meanwhile
       R.data = data;
+      R.records = recs;
       R.error = '';
     } catch (e) {
       if (seq !== R.seq) return;
@@ -205,6 +216,26 @@ export function createResults({ api, storeCode, promotions = () => [] }) {
       : `<tr><td colspan="5" class="pf-empty">Nothing logged in the last ${R.range} days or the ${R.range} before.</td></tr>`;
   }
 
+  /** Your records: the streak beside the heading and one tile per promotion (best week, best day, trophy this week). */
+  function renderRecords() {
+    const box = $('pfRecords');
+    if (!box) return;
+    const d = records && R.records;
+    box.hidden = !d;
+    if (!d) { box.innerHTML = ''; return; }
+    const days = (d.streak && d.streak.days) || 0;
+    const streak = days > 0
+      ? `<span class="pf-streak" id="pfStreak" title="Days in a row your pharmacy has logged at least one enquiry or sale."><span class="ms" aria-hidden="true">local_fire_department</span>${esc(streakText(days))}</span>`
+      : '';
+    const tip = "Each promotion's best week (Monday to Sunday) and best day of sales logged here. A service in both Morning and Afternoon counts towards the one running when it's logged: Morning before 12:00, Afternoon after. The trophy shows a record set this week.";
+    const tiles = (d.records || []).map((g) => {
+      const trophy = g.recordThisWeek ? '<span class="ms pf-trophy" role="img" aria-label="New record this week" title="New record this week">emoji_events</span>' : '';
+      return `<div class="pf-tile pf-rec" data-group="${esc(g.group)}"><div class="lbl">${esc(g.name)}${trophy}</div><div class="pf-tv"><span class="v" data-v>${Number(g.bestWeek) || 0}</span></div><div class="pf-rsub">Best week · best day <b data-d>${Number(g.bestDay) || 0}</b></div></div>`;
+    }).join('');
+    box.innerHTML = `<div class="pf-rech"><h2 class="sect pf-h" id="pfRecH">Your records <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your records" aria-describedby="pfRecTip">info</span><span class="infotip" id="pfRecTip" role="tooltip">${esc(tip)}</span></span></h2>${streak}</div>
+      <div class="pf-tiles pf-rtiles" role="group" aria-labelledby="pfRecH">${tiles}</div>`;
+  }
+
   function render() {
     renderControls();
     const e = $('pfResErr');
@@ -212,6 +243,7 @@ export function createResults({ api, storeCode, promotions = () => [] }) {
     e.hidden = !R.error;
     renderTiles();
     renderChart();
+    renderRecords();
     renderTable();
   }
 

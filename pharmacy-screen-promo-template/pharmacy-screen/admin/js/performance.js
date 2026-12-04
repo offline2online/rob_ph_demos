@@ -28,10 +28,17 @@
 //
 // The page re-renders its lists only when the data is loaded; a tap or an undo changes the numbers in place, so the
 // button that was tapped keeps focus.
+//
+// Celebrations (item 40, js/celebrate.js): every tap floats a "+1" beside that row's counts and drops a short burst of
+// confetti (nothing moves with prefers-reduced-motion). For a store user (`records`), a sale that sets a record for its
+// promotion (the tap's answer says so: config-api → recordSale) shows a dismissible banner at the top of On your
+// screens, "New daily record for Morning!", with a bigger burst; Results shows Your records and the logging streak.
+// Head office (an administrator's ?store= link) sees neither.
 
 import { esc } from '../../js/tokens.js';
 import { promotionState, promotedItems, featuredText, hasActiveSwitch } from './model.js';
 import { createResults } from './results.js';
+import { plusOne, confetti, recordText } from './celebrate.js';
 
 /** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
 export function brandThumb(c) {
@@ -80,13 +87,15 @@ const ITEM_KINDS = ['service', 'brand'];
  * @param {(p: object) => string} o.iconOf  the Material Symbol the editor's tab shows for a promotion
  * @param {() => void} o.onManage  open the promotion editor
  * @param {(promotionId: string) => void} o.onEdit  open the promotion editor on one promotion
+ * @param {boolean} [o.records]    a store user: record banners here, Your records and the streak on Results (head office:
+ *                                 neither)
  */
-export function createPerformance({ api, storeCode, promotions, pharmacy, templates = () => [], services = () => [], onSetState, iconOf, onManage, onEdit }) {
+export function createPerformance({ api, storeCode, promotions, pharmacy, templates = () => [], services = () => [], onSetState, iconOf, onManage, onEdit, records = false }) {
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
   // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
-  const P = { tab: 'screens', period: 'today', campaigns: [], counts: new Map(), content: null, ready: false, states: new Map() };
-  const results = createResults({ api, storeCode, promotions });
+  const P = { tab: 'screens', period: 'today', campaigns: [], counts: new Map(), content: null, ready: false, states: new Map(), record: null };
+  const results = createResults({ api, storeCode, promotions, records });
 
   const countsOf = (key) => {
     if (!P.counts.has(key)) P.counts.set(key, zeros());
@@ -268,12 +277,15 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   async function logTap(el, kind) {
     const promoKind = el.dataset.kind, itemId = el.dataset.id, key = el.dataset.key, name = el.dataset.name;
     bump(promoKind, key, kind, 1); paint(); pulse(el, kind);
+    plusOne(el.querySelector('.bc-counts, .pi-counts'));
+    confetti(root);
     // A service or brand carries its name and the active promotions featuring it at the moment of the tap.
     const item = ITEM_KINDS.includes(promoKind) ? { name, featuredIn: (el.dataset.featured || '').split(' ').filter(Boolean) } : {};
     try {
-      await api.logTap({ storeCode, promoKind, itemId, ...item, kind });
+      const r = await api.logTap({ storeCode, promoKind, itemId, ...item, kind });
       showErr('');
       announce(`${kind === 'sale' ? 'Sale' : 'Enquiry'} logged for ${name}.`);
+      if (records && r && Array.isArray(r.records) && r.records.length) showRecord(r.records[0]);
     } catch (e) {
       bump(promoKind, key, kind, -1); paint();
       showErr(`That ${kind} was not logged. ${e.message || ''}`.trim());
@@ -293,6 +305,25 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
       bump(promoKind, key, kind, 1); paint();
       showErr(`The last ${kind} was not undone. ${e.message || ''}`.trim());
     }
+  }
+
+  // ── record banner ────────────────────────────────────────────────────
+
+  /** A record set by a sale (the weekly one when both were set): the banner at the top of On your screens, read out
+   *  politely, and a bigger burst of confetti. Shown until dismissed or the next record. */
+  function showRecord(rec) {
+    const t = recordText(rec);
+    P.record = rec;
+    $('pfCele').innerHTML = `<div class="pf-cele" data-group="${esc(rec.group)}" data-period="${esc(rec.period)}">
+        <span class="ms" aria-hidden="true">emoji_events</span>
+        <div class="pf-cele-t"><b>${esc(t.title)}</b><span>${esc(t.text)}</span></div>
+        <button type="button" class="pf-cele-x" aria-label="Dismiss" title="Dismiss"><span class="ms" aria-hidden="true">close</span></button>
+      </div>`;
+    confetti(root, { big: true });
+  }
+  function dismissRecord() {
+    P.record = null;
+    $('pfCele').innerHTML = '';
   }
 
   function pulse(el, kind) {
@@ -398,6 +429,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     const tab = e.target.closest('#pfPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (e.target.closest('#pfManage')) { onManage(); return; }
+    if (e.target.closest('.pf-cele-x')) { dismissRecord(); return; }
     const el = e.target.closest('[data-key], [data-pid]');
     if (!el) return;
     const sw = e.target.closest('.pr-switch');

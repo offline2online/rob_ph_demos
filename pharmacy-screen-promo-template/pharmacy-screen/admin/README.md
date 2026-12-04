@@ -31,7 +31,10 @@ Spec: the project's requirements 7, 9-19 and 25 (the pharmacy view).
 here instead of the editor (`startPerformance` in `editor.js`). It has two tabs (REQUIREMENTS.md item 39): **On your
 screens** (`#pfScreens`, everything below) and **Results** (`#pfResults`, `js/results.js`: range, compare and Sales /
 Enquiries controls, the four tiles, a per-day SVG line chart with dashed previous-period lines and legend chips, and
-the table, from `api.promoSeries` → `GET /api/admin/promo-series`, reloaded each time the tab is shown). It reads the brand campaigns and this store's totals
+the table, from `api.promoSeries` → `GET /api/admin/promo-series`, reloaded each time the tab is shown; for a store user also
+**Your records** under the chart and the logging streak, `#pfRecords`, from `api.promoRecords` → `GET /api/admin/promo-records`).
+Every tap floats a "+1" and drops confetti, and a sale that sets a record shows the banner `#pfCele` (`js/celebrate.js`,
+REQUIREMENTS.md item 40; nothing moves with reduced motion; an administrator's `?store=` link has no records). It reads the brand campaigns and this store's totals
 (`api.listBrandCampaigns`, `api.promoTotals`) and logs or undoes one tap per click (`api.logTap`, `api.undoTap`;
 `config-api/src/promo-performance.js`), counting it at once and taking it back if the server refuses. Undo is enabled
 only while that item has a tap of that kind today. Taps go against the brand campaigns and **What your screens are
@@ -198,6 +201,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
 | `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and what the screens are promoting (each service and brand of the Active promotions; tap to log an enquiry or a sale, undo) and the pharmacy's promotions (an Active switch on Sales Promos, Morning, Afternoon and clones; Edit promotion), totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
+| `js/celebrate.js` | Promo Performance celebrations (item 40): the "+1" beside a row's counts, confetti inside the page frame (bigger for a record), the record banner's and streak badge's words; nothing with prefers-reduced-motion. |
 | `js/brand-campaigns.js` | Brand Campaigns, head office's page: the brand campaign cards as pharmacies see them, inline editing, the thumbnail photo cropped and resized to 330 × 400 in the browser, Remove from pharmacies, tiles and per-brand numbers for all pharmacies or one, and the pharmacy promotions table (with Status and Active only). |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |

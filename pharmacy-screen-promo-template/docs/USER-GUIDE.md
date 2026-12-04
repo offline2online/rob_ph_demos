@@ -342,6 +342,21 @@ for a few weeks, then look here to fine-tune what you run in the morning, the af
 
 Results always shows the latest numbers: an enquiry or sale you have just logged is in today's point.
 
+### Celebrations and records
+
+- **Every tap** you log floats a small **+1** beside that row's numbers and drops a short burst of confetti. It never
+  gets in the way: tap again straight away. If your device is set to reduce motion, only the number changes.
+- **Records**: each promotion keeps its best day and best week (Monday to Sunday) of sales: **Brand campaigns**,
+  **Sales Promos**, **Morning** and **Afternoon**. A sale counts towards the promotion it belongs to; a service that is
+  in both Morning and Afternoon counts towards Morning before 12:00 and Afternoon after. When a sale beats a best day
+  or best week, a banner says so at the top of On your screens ("New daily record for Morning! 6 sales today, beating
+  your best day of 5"), with more confetti. Close it with ×; each record is celebrated once that day or week.
+- **Your records** on Results, under the chart: a tile per promotion with its best week (the big number), its best
+  day, and a trophy if a record was set this week. Beside the heading, **Logged N days in a row** counts the days in a
+  row your pharmacy has logged at least one enquiry or sale; a day with none starts it again.
+
+Records and the streak are your pharmacy's own: head office does not see them.
+
 ## Brand Campaigns
 
 For head office (administrators only): the brand campaigns pharmacies see at the top of their

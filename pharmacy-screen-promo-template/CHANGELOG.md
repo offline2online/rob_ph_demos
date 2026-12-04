@@ -10,6 +10,16 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Promo Performance celebrations, logging streak and records per promotion.** Every Log an enquiry / Log a sale
+  tap floats a "+1" beside that row's counts and drops a short burst of confetti (about 2 s, never in the way of the
+  next tap; nothing moves with reduced motion). A sale that beats a promotion's best day or best week (Monday to
+  Sunday) shows a dismissible banner on On your screens ("New daily record for Morning!", once per record per day or
+  week) with a bigger burst. Results has **Your records** under the chart: a tile per promotion (Brand campaigns,
+  Sales Promos, Morning, Afternoon) with its best week, best day and a trophy for a record set this week, and the
+  streak "Logged N days in a row" beside the heading. A service in both Morning and Afternoon counts towards Morning
+  before 12:00 Sydney time and Afternoon after. Store users only; head office sees no records or streak. New
+  `GET /api/admin/promo-records`; a tap's answer carries `records` and `streak`, and its event the promotion it counted
+  towards (`group`) (REQUIREMENTS.md item 40; admin/js/celebrate.js; config-api/src/promo-performance.js).
 - **Promo Performance: On your screens and Results tabs.** Promo Performance now has two tabs. **On your screens**
   (the default) is the logging page as before; the four tiles move to **Results**, which shows the tiles for Last 7 /
   14 / 28 days with ▲ / ▼ % against the previous period, a "Sales per day" / "Enquiries per day" line chart (Show:
