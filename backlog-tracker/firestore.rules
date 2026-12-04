@@ -872,6 +872,9 @@ service cloud.firestore {
         && d.company.get("countries", []) is list && d.company.get("countries", []).size() <= 60
         && (d.company.get("storeCount", null) == null || d.company.get("storeCount", null) is number)
         && d.company.get("awsAccountId", "") is string && (d.company.get("awsAccountId", "") == "" || d.company.get("awsAccountId", "").matches("^[0-9]{12}$"))
+        // Other names it goes by and its staff's email domains, for the walkthrough logo lookup (leads-core.js).
+        && d.company.get("altNames", []) is list && d.company.get("altNames", []).size() <= 20
+        && d.company.get("emailDomains", []) is list && d.company.get("emailDomains", []).size() <= 20
         && d.get("contacts", []) is list && d.get("contacts", []).size() <= 25 && awsAcctFirstTen(d.get("contacts", []))
         && ((d.get("leadType", "company") == "company" && d.stage in ["lead", "hot-lead", "demo", "post-demo", "closed-won", "closed-lost"])
           || (d.get("leadType", "company") == "operator" && d.stage in ["applied", "screening", "intro-call", "approved", "not-a-fit"]))
@@ -900,7 +903,7 @@ service cloud.firestore {
       return d.keys().hasOnly(["name", "country", "website", "industry", "subIndustry", "hqCountry", "markets", "awsRegion", "storeCount", "sizeBand",
           "priority", "storePresence", "ownership", "insights", "decisionMakers", "linkedinUrl", "linkedinOrgId", "linkedinVerified", "contacts",
           "vendors", "campaigns", "status", "leadId", "source", "notes", "awsAccountId", "enrichment", "awsMapping", "jointPlanning",
-          "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+          "altNames", "emailDomains", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
         && isNonEmptyBoundedString(d.get("name", null), 120)
         && d.get("country", "") is string && d.get("country", "").size() <= 60
         && d.get("priority", "") in ["", "high", "medium", "low"]
@@ -916,6 +919,9 @@ service cloud.firestore {
         && d.get("awsAccountId", "") is string && (d.get("awsAccountId", "") == "" || d.get("awsAccountId", "").matches("^[0-9]{12}$"))
         && d.get("contacts", []) is list && d.get("contacts", []).size() <= 30
         && d.get("website", "") is string && d.get("website", "").size() <= 300
+        // Other names it goes by and its staff's email domains, for the walkthrough logo lookup (prospects-core.js).
+        && d.get("altNames", []) is list && d.get("altNames", []).size() <= 20
+        && d.get("emailDomains", []) is list && d.get("emailDomains", []).size() <= 20
         && d.get("industry", "") is string && d.get("industry", "").size() <= 120
         && d.get("subIndustry", "") is string && d.get("subIndustry", "").size() <= 120
         && d.get("hqCountry", "") is string && d.get("hqCountry", "").size() <= 60

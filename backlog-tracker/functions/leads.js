@@ -28,6 +28,8 @@ function view(id, data) {
     countries: l.company.countries,
     storeCount: l.company.storeCount,
     awsAccountId: l.company.awsAccountId || null,
+    altNames: l.company.altNames,
+    emailDomains: l.company.emailDomains,
     stage: l.stage,
     stageLabel: core.stageLabel(l.stage),
     source: l.source || null,
@@ -138,6 +140,8 @@ function leadsTools(h) {
     countries: { type: "array", items: { type: "string" }, description: "Countries it operates in." },
     storeCount: { type: ["number", "null"] },
     awsAccountId: { type: "string", description: "Exactly 12 digits (dashes and spaces are tidied)." },
+    altNames: { type: "array", maxItems: core.LIMITS.altNames, items: { type: "string", maxLength: core.LIMITS.altName }, description: `Other names the company goes by, up to ${core.LIMITS.altNames} of up to ${core.LIMITS.altName} characters (trading names, the short brand name, a nickname, the parent group). The walkthrough logo lookup matches a typed company name against them. Replaces the stored list; [] clears it.` },
+    emailDomains: { type: "array", maxItems: core.LIMITS.emailDomains, items: { type: "string" }, description: `Every domain the company's staff email from, beside the website's, up to ${core.LIMITS.emailDomains} (e.g. woolworthsgroup.com.au and woolworths.com.au). A host only, never a free mail provider. Replaces the stored list; [] clears it.` },
     leadType: { type: "string", enum: core.LEAD_TYPE_KEYS, description: `company (default, a retail/company lead) or operator (a Network operator inquiry: an individual, no company needed; give the person as the first contact). Set when creating; it can't be changed later.` },
     region: { type: "string", description: "Network operator inquiries: where they plan to operate." },
     background: { type: "string", enum: ["", ...core.BACKGROUNDS.map((b) => b.key)], description: `Network operator inquiries: ${core.BACKGROUNDS.map((b) => `${b.key} (${b.label})`).join(", ")}.` },
@@ -161,7 +165,7 @@ function leadsTools(h) {
   const formOf = (a) => ({
     leadType: a.leadType, region: a.region, background: a.background, audience: a.audience, networkIndustry: a.networkIndustry, message: a.message,
     name: a.company, website: a.website, industry: a.industry, countries: a.countries, storeCount: a.storeCount,
-    awsAccountId: a.awsAccountId, stage: a.stage, source: a.source, assignee: a.assignee, contacts: a.contacts || [],
+    awsAccountId: a.awsAccountId, altNames: a.altNames, emailDomains: a.emailDomains, stage: a.stage, source: a.source, assignee: a.assignee, contacts: a.contacts || [],
   });
 
   async function createOne(a, session, seen) {
@@ -229,7 +233,7 @@ function leadsTools(h) {
           if (src && !norm(`${v.source} ${v.sourceLabel} ${v.sourceDetail}`).includes(src)) return;
           if (ind && !norm(v.industry).includes(ind)) return;
           if (a.logoStatus && !logoStd.logoStatusMatches(v.logoStatus, a.logoStatus)) return;
-          if (q && !norm([v.company, v.region || "", v.backgroundLabel || "", v.audienceLabel || "", v.networkIndustry || "", v.message || "", v.website, v.industry, v.countries.join(" "), v.source, v.sourceLabel, v.sourceDetail, v.assignee, v.contacts.map((c) => `${c.name} ${c.email || ""} ${c.jobTitle || ""}`).join(" ")].join(" ")).includes(q)) return;
+          if (q && !norm([v.company, v.region || "", v.backgroundLabel || "", v.audienceLabel || "", v.networkIndustry || "", v.message || "", v.website, ...v.altNames, ...v.emailDomains, v.industry, v.countries.join(" "), v.source, v.sourceLabel, v.sourceDetail, v.assignee, v.contacts.map((c) => `${c.name} ${c.email || ""} ${c.jobTitle || ""}`).join(" ")].join(" ")).includes(q)) return;
           leads.push(v);
         });
         leads.sort((x, y) => core.ALL_STAGE_KEYS.indexOf(x.stage) - core.ALL_STAGE_KEYS.indexOf(y.stage) || x.name.localeCompare(y.name));
@@ -293,7 +297,7 @@ function leadsTools(h) {
     },
     {
       name: "update_lead",
-      description: "Edit a lead's own fields: company name, website, industry, countries, store count, AWS account ID, source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
+      description: "Edit a lead's own fields: company name, website, alternative names, email domains, industry, countries, store count, AWS account ID, source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
       scope: "board.write",
       inputSchema: { type: "object", properties: { ...REF_PROPS, ...LEAD_PROPS, newCompany: { type: "string", description: "Rename the company to this." } }, additionalProperties: false },
       async run(args, session) {
@@ -318,6 +322,8 @@ function leadsTools(h) {
           countries: has("countries") ? a.countries : before.company.countries,
           storeCount: has("storeCount") ? a.storeCount : before.company.storeCount,
           awsAccountId: has("awsAccountId") ? a.awsAccountId : before.company.awsAccountId,
+          altNames: has("altNames") ? a.altNames : before.company.altNames,
+          emailDomains: has("emailDomains") ? a.emailDomains : before.company.emailDomains,
           stage: has("stage") ? a.stage : before.stage,
           source: has("source") ? a.source : before.source,
           assignee: has("assignee") ? a.assignee : before.assignee,
@@ -337,6 +343,8 @@ function leadsTools(h) {
         const was = r.snap.data() || {};
         for (const k of ["name", "website", "industry", "storeCount", "awsAccountId"]) if (JSON.stringify(v.fields.company[k]) !== JSON.stringify(k === "name" ? before.company.name : before.company[k])) changed.push(k === "name" ? "company name" : k);
         if (JSON.stringify(v.fields.company.countries) !== JSON.stringify(before.company.countries)) changed.push("countries");
+        if (JSON.stringify(v.fields.company.altNames || []) !== JSON.stringify(before.company.altNames)) changed.push("alternative names");
+        if (JSON.stringify(v.fields.company.emailDomains || []) !== JSON.stringify(before.company.emailDomains)) changed.push("email domains");
         if (v.fields.operator && v.fields.operator.region !== fr.region) changed.push("region");
         if (v.fields.operator && v.fields.operator.background !== fr.background) changed.push("background");
         if (v.fields.operator && v.fields.operator.audience !== fr.audience) changed.push("audience");

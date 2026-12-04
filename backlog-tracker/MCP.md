@@ -1129,7 +1129,10 @@ Separate from this authenticated server: **`https://personalisationhub.com/mcp`*
 (ALDI · Australia and ALDI · Netherlands are two records). `upsert_prospects`
 (up to 50 per call) matches on `name` + `country`, or on an `id` from
 `list_prospects`; adding a record needs a `country`; only the fields sent
-change; nothing is deleted. It accepts `country`, `priority` (high, medium,
+change; nothing is deleted. It accepts `country`, `altNames` and
+`emailDomains` (up to 20 each: other names the company goes by, and every domain
+its staff email from; the walkthrough logo lookup matches on both; a free mail
+provider or a non-host is refused; `[]` clears), `priority` (high, medium,
 low), `storePresence` (the count as written; `storeCount` is parsed from it),
 `ownership`, `insights` (2000 characters), `decisionMakers`, `linkedinUrl`
 (a linkedin.com `/company/` or `/showcase/` page, normalised to
@@ -1158,7 +1161,7 @@ Each lead has a `leadType`: `company` (a retail/company lead, the default) or `o
 
 - Read: `list_leads` (filters `leadType` (`company` or `operator`), `audience` (`individual`, `team` or `retailer`: only network operator inquiries with that "I am"), `networkIndustry` (case-insensitive text: only network operator inquiries whose industry they want to run contains it), `stage`, `company`, `assignee` (an email or `unassigned`), `source`, `industry`, `logoStatus` (`complete`, `partial`, `missing`, `unchecked` or `incomplete`: the Company logo standard; every lead carries `logoStatus {status, missing, notes}`), free text `q`; `limit`/`offset` paging; archived leads only with `includeArchived`) and `get_lead` (contacts and buying roles, website activity, tech stack, customer account, linked prospect, history).
 - Create: `create_lead`, `create_leads` (up to 50). For a company lead the stage is any of `lead`, `hot-lead`, `demo`, `post-demo`, `closed-won`, `closed-lost` (default `lead`); a company name that already exists (case-insensitive, archived included) is refused and the existing lead returned. For a network operator inquiry pass `leadType: "operator"` with the person as the only contact, plus `region` (where they plan to operate), `background`, `audience`, `networkIndustry` and `message`; no company is needed, and the stage is any of `applied` (the default), `screening`, `intro-call`, `approved`, `not-a-fit`. The type is set on create and can't be changed later.
-- Edit: `update_lead` (any company field, source, source detail, assignee, stage; on an `operator` lead also `region`, `background`, `audience`, `networkIndustry` and `message`), `update_lead_stage` (only the lead's own pipeline's stages), `add_lead_contact` / `update_lead_contact` / `remove_lead_contact` (with buying role), `add_lead_note`.
+- Edit: `update_lead` (any company field, including `altNames` and `emailDomains`, source, source detail, assignee, stage; on an `operator` lead also `region`, `background`, `audience`, `networkIndustry` and `message`), `update_lead_stage` (only the lead's own pipeline's stages), `add_lead_contact` / `update_lead_contact` / `remove_lead_contact` (with buying role), `add_lead_note`.
 - Links (company leads only; both refuse an `operator` lead): `link_lead_customer_account` records the customer account and moves the lead to Closed Won (the board's convert; `moveToClosedWon: false` skips the move), `unlink_lead_customer_account`, `link_lead_prospect` / `unlink_lead_prospect` (both sides; one lead per prospect).
 - Remove: `archive_lead` / `restore_lead` (recoverable; the board hides archived leads) and `delete_lead` (admin only, permanent, needs `confirm: true`).
 

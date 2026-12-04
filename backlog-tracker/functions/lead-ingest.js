@@ -19,7 +19,12 @@
 // darkFromLight is true only when there is no dark logo and the light one is a
 // single colour, so the demo can show it in white (CSS filter: brightness(0)
 // invert(1)); a multi-colour light logo with no dark one gives false. Nothing else about the record is returned, and a company
-// that is not listed answers {found: false}. Called server-to-server like
+// that is not listed answers {found: false}. The company is found by its
+// email's business domain (the record's website or any of its emailDomains),
+// else by name: exactly, by one of its altNames, or without legal suffixes and
+// a trailing country ("Coles Supermarkets Pty Ltd", "7-Eleven"); a name that
+// fits two companies the visitor's country can't separate finds nothing
+// (prospects-core.js matchBrand). Nothing about the lookup is logged. Called server-to-server like
 // /submit, so the key and the list of companies never reach a browser.
 // Anyone from AWS is added as a contact on the AWS record instead of a lead.
 // A submission with test=true is stored as a test lead: it is never matched
@@ -178,11 +183,15 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
     if (!name && !email) return [400, { error: "company or email is required" }];
     const [pSnap, lSnap] = await Promise.all([db.collection("prospects").get(), db.collection("leads").get()]);
     const raw = new Map(pSnap.docs.map((d) => [d.id, d.data() || {}]));
-    const prospects = pSnap.docs.map((d) => tam.normaliseProspect(d.id, d.data()));
-    const m = tam.matchProspect(prospects, { name, email, country: String(body.country || "") });
+    const country = String(body.country || "");
+    const prospects = pSnap.docs.map((d) => tam.normaliseProspect(d.id, d.data())).filter((p) => !tam.isAwsProspect(p));
+    // matchBrand: an email domain (website or emailDomains) beats a name; then the
+    // exact name, an alternative name, the name without legal suffixes. A name
+    // that fits two companies the visitor's country can't separate finds nothing.
+    const m = tam.matchBrand(prospects, { name, email, country, countryFilter: true });
     let out = null;
-    if (m && m.prospect) {
-      const p = m.prospect, data = raw.get(p.id) || {};
+    if (m) {
+      const p = m.record, data = raw.get(p.id) || {};
       const got = logosOf(data.enrichment);
       out = { name: p.name, industry: p.industry || "", logos: got.logos, lightSingle: got.lightSingle };
       // The lead it became may hold logos the TAM record lacks.
@@ -192,10 +201,15 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
         if (!out.logos.light && more.logos.light) out.lightSingle = more.lightSingle;
         for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more.logos[k];
       }
-    } else if (name) {
-      // A lead that is not in the TAM yet, by company name.
-      const hit = lSnap.docs.find((d) => (d.data() || {}).test !== true && (d.data() || {}).leadType !== "operator" && (d.data() || {}).archived !== true && tam.companyKey(((d.data() || {}).company || {}).name) === tam.companyKey(name));
-      if (hit) { const d = hit.data() || {}; const got = logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
+    } else {
+      // A lead that is not in the TAM yet, by the same rules (its company's name,
+      // alternative names, website and email domains). Never a test lead, a
+      // network operator inquiry or an archived lead.
+      const live = lSnap.docs.filter((d) => { const x = d.data() || {}; return x.test !== true && x.leadType !== "operator" && x.archived !== true && !x.archivedAt; })
+        .map((d) => { const l = core.normaliseLead(d.id, d.data()); return { id: d.id, name: l.company.name, altNames: l.company.altNames, website: l.company.website, emailDomains: l.company.emailDomains, countries: l.company.countries, leadId: d.id, createdAtMs: l.createdAtMs || 0, data: d.data() || {} }; })
+        .filter((l) => l.name);
+      const hit = tam.matchBrand(live, { name, email, country });
+      if (hit) { const d = hit.record.data; const got = logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
     }
     if (!out) return [200, { found: false }];
     const { lightSingle, ...rest } = out;

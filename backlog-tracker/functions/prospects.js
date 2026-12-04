@@ -10,14 +10,14 @@ const logoStd = require("./logo-standard");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "prospects";
-const WRITABLE = ["name", "country", "website", "priority", "storePresence", "ownership", "insights", "decisionMakers", "linkedinUrl", "linkedinOrgId", "linkedinVerified", "awsAccountId", "contacts", "industry", "subIndustry", "hqCountry", "markets", "awsRegion", "storeCount", "sizeBand", "vendors", "campaigns", "status", "source", "notes"];
+const WRITABLE = ["name", "country", "website", "altNames", "emailDomains", "priority", "storePresence", "ownership", "insights", "decisionMakers", "linkedinUrl", "linkedinOrgId", "linkedinVerified", "awsAccountId", "contacts", "industry", "subIndustry", "hqCountry", "markets", "awsRegion", "storeCount", "sizeBand", "vendors", "campaigns", "status", "source", "notes"];
 
 function view(id, data) {
   const p = core.normaliseProspect(id, data);
   return {
     id, company: p.name, country: p.country || null, priority: p.priority || null, storePresence: p.storePresence || null, ownership: p.ownership || null,
     insights: p.insights || null, decisionMakers: p.decisionMakers || null, linkedinUrl: p.linkedinUrl || null, linkedinOrgId: p.linkedinOrgId || null,
-    linkedinVerified: p.linkedinVerified, awsAccountId: p.awsAccountId || null, contacts: p.contacts, website: p.website || null, industry: p.industry || null, subIndustry: p.subIndustry || null,
+    linkedinVerified: p.linkedinVerified, awsAccountId: p.awsAccountId || null, contacts: p.contacts, website: p.website || null, altNames: p.altNames, emailDomains: p.emailDomains, industry: p.industry || null, subIndustry: p.subIndustry || null,
     hqCountry: p.hqCountry || null, markets: p.markets, awsRegion: p.awsRegion || null, storeCount: p.storeCount,
     sizeBand: p.sizeBand, vendors: p.vendors, campaigns: p.campaigns, status: p.status, statusLabel: core.statusLabel(p.status),
     leadId: p.leadId || null, source: p.source || null, notes: p.notes || null,
@@ -47,7 +47,10 @@ const PROP = {
   linkedinOrgId: { type: "string", description: "Digits only." }, linkedinVerified: { type: "boolean" },
   awsAccountId: { type: "string", description: "The company's AWS account ID, if known: exactly 12 digits (dashes and spaces are tidied). \"\" clears it. Anything else is rejected." },
   contacts: { type: "array", maxItems: core.LIMITS.contacts, items: { type: "object", properties: { name: { type: "string" }, role: { type: "string" }, lastContact: { type: "string" }, awsAccountId: { type: "string", description: "The person's AWS account ID if known: exactly 12 digits." } }, additionalProperties: false }, description: "Replaces the stored contacts (text only)." },
-  website: { type: "string" }, industry: { type: "string", description: "One of the nine industries on personalisationhub.com/industries/, by display name. Older wording is mapped (Supermarket -> Grocery & Supermarkets, Fuel -> Fuel & Convenience, Pub -> Pubs & Hospitality, Telecommunications -> Telco Retail, Fast food -> Quick Service Restaurants, Bank -> Banking). Anything that fits none is stored blank (Unassigned); \"\" clears it." },
+  website: { type: "string" },
+  altNames: { type: "array", maxItems: core.LIMITS.altNames, items: { type: "string", maxLength: core.LIMITS.altName }, description: `Other names the company goes by, up to ${core.LIMITS.altNames} of up to ${core.LIMITS.altName} characters: trading names, the short brand name, a well-known nickname, the parent group (e.g. Coles and Coles Group for Coles Supermarkets). The walkthrough logo lookup matches a typed company name against them. Replaces the stored list; [] clears it.` },
+  emailDomains: { type: "array", maxItems: core.LIMITS.emailDomains, items: { type: "string" }, description: `Every domain the company's staff email from, beside the website's, up to ${core.LIMITS.emailDomains} (e.g. coles.com.au and colesgroup.com.au). Matched like the website (subdomains included) by the walkthrough logo lookup and by inbound lead matching. A host only: no free mail provider. Replaces the stored list; [] clears it.` },
+  industry: { type: "string", description: "One of the nine industries on personalisationhub.com/industries/, by display name. Older wording is mapped (Supermarket -> Grocery & Supermarkets, Fuel -> Fuel & Convenience, Pub -> Pubs & Hospitality, Telecommunications -> Telco Retail, Fast food -> Quick Service Restaurants, Bank -> Banking). Anything that fits none is stored blank (Unassigned); \"\" clears it." },
   subIndustry: { type: "string" }, hqCountry: { type: "string", description: "Head-office country, e.g. United Kingdom (not the record's country)." },
   markets: { type: "array", items: { type: "string" }, description: "Other countries it operates in." },
   awsRegion: { type: "string", description: "e.g. eu-west-2. Defaults from country (else hqCountry) when blank." },
@@ -68,7 +71,7 @@ function prospectsTools(h) {
       inputSchema: {
         type: "object",
         properties: {
-          q: { type: "string", description: "Text to find in the name, website, industry, countries, vendors or campaigns." },
+          q: { type: "string", description: "Text to find in the name, alternative names, website, email domains, industry, countries, vendors or campaigns." },
           industry: { type: "string", description: "One of: " + core.INDUSTRY_LABELS.join("; ") + ", or Unassigned for records with none. Older wording is mapped." }, country: { type: "string", description: "The record's country." }, priority: { type: "string", enum: core.PRIORITY_KEYS },
           market: { type: "string", description: "A country: matches the record's country, HQ country or any market." },
           awsRegion: { type: "string" }, campaign: { type: "string" },

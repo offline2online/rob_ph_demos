@@ -2983,7 +2983,15 @@ every destination already existed.
   existing logo and searches again for hot leads and high-priority records (it queues
   `logoBackfills/{runId}`, worked by `logoBackfillOnWrite`). `POST /leadIngest/v1/brand`
   (the website's key) returns a listed company's passing logos for a branded
-  walkthrough demo. `.github/workflows/lead-enrich-probe.yml`
+  walkthrough demo. It finds the company by the work email's domain (the
+  record's website or any of its **email domains**), else by name: exactly, by one of
+  its **alternative names**, or without legal suffixes and a trailing country ("Coles
+  Supermarkets Pty Ltd", "7-Eleven"); a name that fits two companies the visitor's
+  country can't separate finds nothing (`matchBrand` in `public/js/prospects-core.js`,
+  4 Dec 2026). Both lists are edited with the company's name (Prospects drawer → Edit,
+  the lead form), over MCP (`upsert_prospects`, `create_lead`, `update_lead`) and
+  suggested by the research run; inbound leads match on email domains but never on
+  the looser names. `.github/workflows/lead-enrich-probe.yml`
   (`scripts/lead-enrich-probe.js`) runs the real agent for one company on a runner
   to check it. The page side is
   `public/js/enrichment-view.js`. **Convert and link

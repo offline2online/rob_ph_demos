@@ -6181,8 +6181,9 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
     never stored as a link to someone else's server.
     **`POST /leadIngest/v1/brand`** (the website's `X-Lead-Key`, body
     `{company, email?, country?}`) is how a walkthrough demo gets them: it
-    matches the company as an inbound lead is matched (name, or the work
-    email's domain, in the TAM; else a lead by name) and answers `{found,
+    finds the company in the TAM, else among the leads not yet in it, with
+    the rules in "Walkthrough logo lookup: looser names, alternative names,
+    several email domains" below, and answers `{found,
     name, industry, logos: {light, dark, icon}, darkFromLight}`, or
     `{found: false}`. Since 4 Dec 2026 it returns only logos that passed the
     Company logo standard and are in the console's storage (rule 7; a
@@ -6198,6 +6199,48 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
     matched, and the call is server-to-server so the list of companies never
     reaches a browser. The tour on personalisationhub.com does not call it
     yet (a PH Website ticket).
+  - **Walkthrough logo lookup: looser names, alternative names, several
+    email domains (4 Dec 2026, ticket 5P5gRTqU6Sw8FchFaClj).** Measured on the
+    hot leads, the lookup missed "Coles Supermarkets Pty Ltd", "Coles Group",
+    "7-Eleven", "Woolworths Group Limited" and any address at a second
+    company domain. Now (`matchBrand` in `public/js/prospects-core.js`):
+    - **Alternative names** (`altNames`, up to 20 of up to 80 characters) and
+      **email domains** (`emailDomains`, up to 20 hosts; never a free mail
+      provider or a bare suffix such as com.au) are optional lists on a
+      Prospects (TAM) record and on a lead's company (left out when empty).
+      They are edited where the name is (Prospects drawer → Edit, as comma
+      separated text; the lead form's Alternative names and Email domains),
+      over MCP (`upsert_prospects`, `create_lead`, `update_lead`; shown by
+      `list_prospects`, `list_leads`, `get_lead`; `[]` clears one), and the
+      research run suggests both (trading names, the short brand, a
+      nickname, the parent group; the domains staff email from), only ever
+      adding to what a record has. Nothing is seeded otherwise. A lead and
+      its TAM record fill each other's empty lists.
+    - **Email domain first**: the work email's business domain matching the
+      website's host or any email domain (subdomains included, free mail
+      never) beats any name.
+    - **Names**, in order: the exact name (`companyKey`), an alternative name,
+      then the name without legal suffixes (`companyMatchKey`: trailing Pty,
+      Ltd, Limited, Inc, LLC, PLC, Corp, Co, Company, GmbH, AG, SA, NV, BV, AB,
+      Holdings, Group and a trailing country known to `canonicalCountry`,
+      whole words, repeatedly; never after "of"/"and", never leaving one
+      generic word such as "Air", and a name that strips to nothing keeps its
+      strict key). `companyKey` is unchanged for ids and de-duplication.
+    - **Ambiguity**: when the best name rule fits more than one company, the
+      visitor's country (sent, else the email's country-code domain) is
+      preferred; still more than one answers `{found: false}`: a wrong logo
+      in front of a prospect is worse than none. Matching on the first word
+      alone is deliberately not done.
+    - Then the existing tie-breaks: a record with a lead, the visitor's
+      country, the record in its HQ country, the oldest. In the TAM the
+      country sent still limits the search, as before. Leads not in the TAM
+      are matched by the same rules (their company's name, alternative names,
+      website and email domains), never a test lead, a network operator
+      inquiry or an archived lead. The response is unchanged and never says
+      which rule matched; nothing about the lookup is logged.
+    - **Inbound leads** (`matchProspect`, `/v1/submit` and + New lead) match
+      email domains like the website, but not the looser names, so a typed
+      "Coles" never merges a new lead into the wrong company.
   - **A missing website is worked out (13 Nov 2026)**: with no website on
     the record, the run finds one in this order: the contacts' business email
     domain when its home page answers (free; 90), the check's own answer
@@ -7062,8 +7105,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   or **+ New lead** on the Leads page) is matched to a Prospects (TAM) record using
   both the company name (`companyKey`, ignoring case and punctuation) and the
   contact's **business** email domain (personal mailboxes such as gmail.com are
-  ignored), against the record's name and website host (a subdomain counts:
-  `uk.acme.com` matches `acme.com`). A name and domain match beats a domain-only
+  ignored), against the record's name and website host or any of its email
+  domains (`emailDomains`, 4 Dec 2026; a subdomain counts:
+  `uk.acme.com` matches `acme.com`). Alternative names and names without legal
+  suffixes are for the walkthrough logo lookup only, never here. A name and domain match beats a domain-only
   match, which beats a name-only match. The lead's country (its first country) picks
   that country's record; with no country, the best match in any country is used
   (a record that already has a lead first, then the head-office country's record).

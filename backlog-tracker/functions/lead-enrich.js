@@ -343,10 +343,12 @@ const AGENT_SYSTEM = [
   "Check the news for brands, sites or businesses it has sold or closed in the last twelve months and do not describe those as current. Where two sources disagree on a figure or a date, use the company's own and keep it the same in every field.",
   "Keep each text field complete and within its length: summary 900 characters; retailMedia, personalisation, inStoreDigital, estate, fit 800; strategy 1,000; loyalty 500; each talking point 300; each person's note 300; each fact's value 250. Never end a field mid-sentence.",
   "Put any other useful fact you find (ownership, parent company, founded, CEO, stock ticker) in facts.",
+  "altNames are the other names people use for this company: its trading names, the short brand name, a well-known nickname and its parent group (for example Coles and Coles Group for Coles Supermarkets, Woolies for Woolworths). Up to 10, each a short name; never a competitor's or another company's name, and never the name you were given.",
+  "emailDomains are the domains its staff's work email addresses use, as found in public sources such as press releases, investor relations and careers pages (for example both woolworthsgroup.com.au and woolworths.com.au). Up to 10 bare domains such as example.com; never a free mail provider and never a person's address.",
   "Leave a field empty, or the list empty, when you cannot find it. Write in British English.",
   "When you are done, reply with ONE JSON object in a ```json code block, and nothing after it, with exactly these keys:",
   '{"name":"","website":"","industry":"","sector":"","countries":[],"hqCity":"","hqCountry":"","storeCount":null,"storeCountBreakdown":"","storeCountSource":{"title":"","url":"","date":"YYYY-MM-DD"},"employees":"","revenue":"",',
-  '"techStack":[],"vendors":[],"linkedinCompany":"","summary":"","logoUrl":"","logoLight":"","logoDark":"","websiteConfidence":100,',
+  '"altNames":[],"emailDomains":[],"techStack":[],"vendors":[],"linkedinCompany":"","summary":"","logoUrl":"","logoLight":"","logoDark":"","websiteConfidence":100,',
   "websiteConfidence is how sure you are, from 0 to 100, that website is this company's own official site (100 when it was given to you).",
   '"retailMedia":"","personalisation":"","inStoreDigital":"","loyalty":"","primaryCloud":"","estate":"","strategy":"","fit":"",',
   '"talkingPoints":[""],',
@@ -402,6 +404,9 @@ function cleanFindings(raw) {
     techStack: uniq((Array.isArray(o.techStack) ? o.techStack : []).map((x) => clip(x, 120)), 40, 120),
     vendors: uniq((Array.isArray(o.vendors) ? o.vendors : []).map((x) => clip(x, 120)), 40, 120),
     linkedinCompany: li || "",
+    // Suggested names and email domains for the walkthrough logo lookup; bad entries are dropped, not stored.
+    altNames: prospectsCore.parseAltNames(Array.isArray(o.altNames) ? o.altNames.slice(0, 10) : [], null, o.name),
+    emailDomains: prospectsCore.parseEmailDomains(Array.isArray(o.emailDomains) ? o.emailDomains.slice(0, 10) : [], null),
     summary: clip(o.summary, 1000),
     logoUrl: httpUrl(o.logoUrl),
     websiteConfidence: Number.isFinite(Number(o.websiteConfidence)) ? Math.max(0, Math.min(100, Math.round(Number(o.websiteConfidence)))) : 0,
@@ -601,7 +606,7 @@ async function claudeResearch({ apiKey, workspaceId, Anthropic, company, website
 const ESTATE_KEYS = ["name", "website", "websiteConfidence", "industry", "sector", "countries", "hqCity", "hqCountry", "storeCount", "storeCountBreakdown", "storeCountSource", "estate", "people"];
 const RESEARCH_HALVES = [
   { name: "estate", searches: 10, fetches: 5, focus: "This run covers only part of the brief, and another run covers the rest at the same time. Find: how many physical sites it trades from (first, and most important) with storeCountBreakdown, storeCountSource and estate; its industry, sector, countries and head office; and the people. Leave every other field empty." },
-  { name: "market", searches: 14, fetches: 6, focus: "This run covers only part of the brief, and another run covers the site count, the estate and the people at the same time. Find: summary, employees, revenue, its LinkedIn page, its logo files, retailMedia (with the competitors' networks), personalisation, inStoreDigital, loyalty, primaryCloud, strategy, techStack, vendors, news, financials, facts, fit and talkingPoints. Leave storeCount null and people empty." },
+  { name: "market", searches: 14, fetches: 6, focus: "This run covers only part of the brief, and another run covers the site count, the estate and the people at the same time. Find: summary, employees, revenue, altNames, emailDomains, its LinkedIn page, its logo files, retailMedia (with the competitors' networks), personalisation, inStoreDigital, loyalty, primaryCloud, strategy, techStack, vendors, news, financials, facts, fit and talkingPoints. Leave storeCount null and people empty." },
 ];
 function mergeHalves(estate, market) {
   if (!estate) return market; if (!market) return estate;
@@ -727,6 +732,15 @@ function enrichmentMap(prev, f, logoUrl, sources, meta) {
   };
 }
 
+// The research's suggested altNames and emailDomains are added to what the
+// record has (never replacing or removing one a person typed), up to 20 each.
+function addNames(name, had, into, f, changed) {
+  const alts = prospectsCore.parseAltNames([...(had.altNames || []), ...(f.altNames || [])], null, name);
+  if (alts.length > (had.altNames || []).length) { into.altNames = alts; changed.push("altNames"); }
+  const doms = prospectsCore.parseEmailDomains([...(had.emailDomains || []), ...(f.emailDomains || [])], null);
+  if (doms.length > (had.emailDomains || []).length) { into.emailDomains = doms; changed.push("emailDomains"); }
+}
+
 function applyToLead(data, f, logoUrl, sources, meta) {
   const lead = leadsCore.normaliseLead("x", data);
   const prev = lead.enrichment || {};
@@ -737,6 +751,7 @@ function applyToLead(data, f, logoUrl, sources, meta) {
   set("industry", f.sector || str(f.industry, 120));
   set("storeCount", newerCount(f, prev).storeCount);
   if (!company.website && f.website && f.website.length <= 300) { company.website = f.website; changed.push("website"); }
+  addNames(lead.company.name, lead.company, company, f, changed);
   const countries = uniq([...(lead.company.countries || []), ...[f.hqCountry, ...f.countries].filter(Boolean)], 60, 60);
   if (countries.length > (lead.company.countries || []).length) { company.countries = countries; changed.push("countries"); }
   const enrichment = { ...enrichmentMap(prev, f, logoUrl, sources, meta), filled, companyFieldsAdded: changed };
@@ -758,6 +773,7 @@ function applyToProspect(data, f, logoUrl, sources, meta) {
   set("storeCount", newerCount(f, prev).storeCount);
   set("linkedinUrl", f.linkedinCompany);
   if (!stored("website") && f.website && f.website.length <= 300) { fields.website = f.website; changed.push("website"); }
+  addNames(p.name, p, fields, f, changed);
   const markets = uniq([...p.markets, ...f.countries], 60, 60);
   if (markets.length > p.markets.length) { fields.markets = markets; changed.push("markets"); }
   const vendors = uniq([...p.vendors, ...f.vendors, ...f.techStack], 60, 80);
@@ -833,6 +849,8 @@ function linkMerge(leadData, prospectData) {
   let companyChanged = false;
   const fillLead = (k, v) => { if (blank(company[k]) && !blank(v)) { company[k] = v; companyChanged = true; } };
   fillLead("website", p.website); fillLead("industry", p.industry); fillLead("storeCount", p.storeCount); fillLead("awsAccountId", p.awsAccountId);
+  if (blank(company.altNames) && p.altNames.length) { company.altNames = p.altNames.slice(); companyChanged = true; }
+  if (blank(company.emailDomains) && p.emailDomains.length) { company.emailDomains = p.emailDomains.slice(); companyChanged = true; }
   if (blank(company.countries)) { const c = uniq([p.country, ...p.markets].filter(Boolean), 60, 60); if (c.length) { company.countries = c; companyChanged = true; } }
   if (companyChanged) leadPatch.company = company;
   const lc = lead.company;
@@ -840,6 +858,8 @@ function linkMerge(leadData, prospectData) {
   if (blank(pd.industry) && lc.industry) { const ind = prospectsCore.normaliseIndustry(lc.industry); if (ind && ind !== prospectsCore.UNASSIGNED_INDUSTRY) prospectPatch.industry = ind; }
   if (pd.storeCount == null && typeof lc.storeCount === "number") prospectPatch.storeCount = lc.storeCount;
   if (blank(pd.awsAccountId) && lc.awsAccountId) prospectPatch.awsAccountId = lc.awsAccountId;
+  if (blank(pd.altNames) && lc.altNames.length) prospectPatch.altNames = lc.altNames.slice();
+  if (blank(pd.emailDomains) && lc.emailDomains.length) prospectPatch.emailDomains = lc.emailDomains.slice();
 
   // Contacts: anyone on one side and not the other is added (matched on email, else name).
   const key = (c) => (c.email ? `e:${String(c.email).toLowerCase()}` : `n:${String(c.name || "").trim().toLowerCase()}`);

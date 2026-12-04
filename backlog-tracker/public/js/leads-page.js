@@ -688,6 +688,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       ${group("Company", [
         row("Name", esc(l.company.name)),
         row("Website", l.company.website ? linkOf(l.company.website) : ""),
+        row("Alternative names", esc(l.company.altNames.join(", "))),
+        row("Email domains", esc(l.company.emailDomains.join(", "))),
         row("Industry", l.company.industry ? esc(l.company.industry) : ""),
         row("Countries", l.company.countries.length ? esc(l.company.countries.join(", ")) : ""),
         row("AWS account ID", esc(l.company.awsAccountId || "")),
@@ -881,6 +883,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     draft.operator = { message: (l.operator && l.operator.message) || "", form: (l.operator && l.operator.form) || "" };
     $("lead-name").value = l.company.name;
     $("lead-website").value = l.company.website;
+    $("lead-alt-names").value = (l.company.altNames || []).join(", ");
+    $("lead-email-domains").value = (l.company.emailDomains || []).join(", ");
     $("lead-industry").value = l.company.industry;
     $("lead-countries").value = l.company.countries.join(", ");
     $("lead-stores").value = l.company.storeCount == null ? "" : String(l.company.storeCount);
@@ -918,6 +922,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       leadType: formType, region: fr ? $("lead-region").value : "", background: fr ? $("lead-background").value : "", audience: fr ? $("lead-audience").value : "",
       networkIndustry: fr ? $("lead-network-industry").value : "", message: fr && draft.operator ? draft.operator.message : "", form: fr && draft.operator ? draft.operator.form : "",
       name: fr ? "" : $("lead-name").value, website: $("lead-website").value, industry: $("lead-industry").value,
+      altNames: fr ? "" : $("lead-alt-names").value, emailDomains: fr ? "" : $("lead-email-domains").value,
       countries: $("lead-countries").value, storeCount: $("lead-stores").value, awsAccountId: $("lead-aws-account").value,
       contacts: draft.contacts, stage: $("lead-stage").value, source: $("lead-source").value, assignee: $("lead-assignee").value,
     });

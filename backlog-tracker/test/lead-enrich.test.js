@@ -954,5 +954,18 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.deepEqual(icoPng(ico([16, bmp], [64, png])), png); assert.equal(icoPng(ico([16, bmp])), null);
     assert.equal(icoPng(png), null); assert.equal(icoPng(Buffer.alloc(4)), null);
   });
+  await test("research suggests altNames and emailDomains: bad ones are dropped, good ones are added to what a record has, never replacing it", () => {
+    assert.ok(AGENT_SYSTEM.includes('"altNames":[]') && AGENT_SYSTEM.includes('"emailDomains":[]'), "the agent is asked for both");
+    const f = cleanFindings({ name: "Coles Supermarkets", altNames: ["Coles", "Coles Supermarkets", "Coles Group", "z".repeat(90)], emailDomains: ["colesgroup.com.au", "gmail.com", "nope", "@coles.com.au"] });
+    assert.deepEqual(f.altNames, ["Coles", "Coles Group"]); assert.deepEqual(f.emailDomains, ["colesgroup.com.au", "coles.com.au"]);
+    const meta = { at: new Date(), by: "a" };
+    const p = applyToProspect({ name: "Coles Supermarkets", country: "Australia", altNames: ["Coles Express"], emailDomains: ["coles.com.au"] }, f, "", [], meta);
+    assert.deepEqual(p.fields.altNames, ["Coles Express", "Coles", "Coles Group"]); assert.deepEqual(p.fields.emailDomains, ["coles.com.au", "colesgroup.com.au"]);
+    assert.ok(p.changed.includes("altNames") && p.changed.includes("emailDomains"));
+    const same = applyToProspect({ name: "Coles Supermarkets", country: "Australia", altNames: ["Coles", "Coles Group"], emailDomains: ["coles.com.au", "colesgroup.com.au"] }, f, "", [], meta);
+    assert.ok(!("altNames" in same.fields) && !("emailDomains" in same.fields), "nothing new, nothing written");
+    const l = applyToLead({ company: { name: "Coles Supermarkets" } }, f, "", [], meta);
+    assert.deepEqual(l.company.altNames, ["Coles", "Coles Group"]); assert.deepEqual(l.company.emailDomains, ["colesgroup.com.au", "coles.com.au"]);
+  });
   console.log(`${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

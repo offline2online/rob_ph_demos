@@ -5649,6 +5649,73 @@ const scenarios = [
       if (w.some((x) => /^docArticles\//.test(x.path))) throw new Error("reading wrote to the document");
     },
   },
+  {
+    // 5P5gRTqU6Sw8FchFaClj: alternative names and email domains, for the walkthrough logo lookup,
+    // added and removed on a prospect (the drawer's Edit) and on a lead (the lead form), read back from the store.
+    name: "Promote: alternative names and email domains on a prospect and on a lead - add, remove, refuse a free mail domain",
+    seed: () => seed({
+      prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", hqCountry: "United Kingdom", industry: "Grocery", website: "https://alpha.example", contacts: [], vendors: [], campaigns: [], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+      leads: { lx: { company: { name: "Beta Foods", website: "https://beta.example", industry: "", countries: ["UK"], storeCount: 40 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      const prospect = () => c.page.evaluate(() => globalThis.__fbStub.col("prospects").get("pa"));
+      const openDrawer = async () => {
+        await until(async () => c.page.evaluate(() => !!document.querySelector('button[data-prospect-open="pa"]')), "the grid to show the prospect", 8000);
+        await c.page.evaluate(() => document.querySelector('button[data-prospect-open="pa"]').click());
+        await c.visible("#prospect-detail .pd-name", "the company's detail view");
+        await c.page.click('#prospect-detail [data-act="allfields"]');
+        await c.visible("#prospect-drawer", "All fields opens the drawer");
+      };
+      await openDrawer();
+      await c.click("#prospect-drawer-edit", "Edit in the drawer");
+      await c.page.fill("#pf-altNames", "Alpha, Alpha Group");
+      await c.page.fill("#pf-emailDomains", "alpha.example, gmail.com");
+      await c.click("#prospect-drawer-save", "Save");
+      assert.ok((await c.text("#prospect-drawer-status")).includes("free mail"), "a free mail domain is refused");
+      await c.page.fill("#pf-emailDomains", "alpha.example, @alphagroup.example");
+      await c.click("#prospect-drawer-save", "Save");
+      await until(async () => JSON.stringify((await prospect()).emailDomains) === JSON.stringify(["alpha.example", "alphagroup.example"]), "the email domains to save", 5000);
+      assert.deepStrictEqual((await prospect()).altNames, ["Alpha", "Alpha Group"]);
+      const shown = await c.text("#prospect-drawer");
+      assert.ok(shown.includes("Alpha Group") && shown.includes("alphagroup.example"), "the drawer shows both lists");
+      await c.click("#prospect-drawer-edit", "Edit again");
+      assert.strictEqual(await c.page.inputValue("#pf-altNames"), "Alpha, Alpha Group", "the form reads the stored list back");
+      await c.page.fill("#pf-altNames", "Alpha Group");
+      await c.page.fill("#pf-emailDomains", "");
+      await c.click("#prospect-drawer-save", "Save");
+      await until(async () => (await prospect()).emailDomains.length === 0, "the email domains to be removed", 5000);
+      assert.deepStrictEqual((await prospect()).altNames, ["Alpha Group"], "one alternative name removed");
+      await c.page.keyboard.press("Escape");
+      await c.page.waitForSelector("#prospect-drawer", { state: "hidden" });
+
+      // A lead's company: the same two lists in the lead form, shown in its summary.
+      await c.page.evaluate(() => { location.hash = "#promote/leads"; });
+      const lead = () => c.page.evaluate(() => globalThis.__fbStub.col("leads").get("lx"));
+      await c.visible('.lead-card[data-lead-id="lx"]', "the lead is on the board");
+      await c.page.click('.lead-card[data-lead-id="lx"] .lead-card-name');
+      await c.visible("#lead-sum-edit", "the summary opens");
+      await c.page.click("#lead-sum-edit");
+      await c.visible("#lead-alt-names", "the lead form has Alternative names");
+      await c.page.fill("#lead-alt-names", "Beta, Beta Group");
+      await c.page.fill("#lead-email-domains", "beta.example betagroup.example");
+      await c.page.click("#lead-save");
+      await until(async () => JSON.stringify(((await lead()).company || {}).emailDomains) === JSON.stringify(["beta.example", "betagroup.example"]), "the lead's email domains to save", 5000);
+      assert.deepStrictEqual((await lead()).company.altNames, ["Beta", "Beta Group"]);
+      await c.page.click('.lead-card[data-lead-id="lx"] .lead-card-name');
+      await c.visible("#lead-sum-company", "the summary's company group");
+      const sum = await c.text("#lead-sum-company");
+      assert.ok(sum.includes("Beta Group") && sum.includes("betagroup.example"), "the summary shows both lists");
+      await c.page.click("#lead-sum-edit");
+      assert.strictEqual(await c.page.inputValue("#lead-email-domains"), "beta.example, betagroup.example", "the form reads them back");
+      await c.page.fill("#lead-alt-names", "");
+      await c.page.fill("#lead-email-domains", "beta.example");
+      await c.page.click("#lead-save");
+      await until(async () => JSON.stringify(((await lead()).company || {}).emailDomains) === JSON.stringify(["beta.example"]), "one domain removed", 5000);
+      assert.strictEqual((await lead()).company.altNames, undefined, "clearing the field removes the list");
+    },
+  },
 ];
 
 // ── Self-checks ────────────────────────────────────────────────────────────

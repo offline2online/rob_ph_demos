@@ -65,6 +65,9 @@ async function main() {
   await check("A signed-out visitor can't read a lead's AWS funding check", "deny", () => getDoc(doc(as(null), "leadFunding/l4")));
   await check("A viewer can't reorder a lane", "deny", () => updateDoc(doc(as(VIEWER), "leads/l1"), { rank: 1 }));
   await check("A signed-out visitor can't reorder a lane", "deny", () => updateDoc(doc(as(null), "leads/l1"), { rank: 1 }));
+  // 5P5gRTqU6Sw8FchFaClj: a lead's company may carry alternative names and email domains (up to 20 each).
+  await check("A lead's company may carry altNames and emailDomains", "allow", () => updateDoc(doc(as(MEMBER), "leads/l1"), { company: { ...LEAD.company, altNames: ["Acme"], emailDomains: ["acme.example"] } }));
+  await check("A lead's emailDomains must be a list of at most 20", "deny", () => updateDoc(doc(as(MEMBER), "leads/l1"), { company: { ...LEAD.company, emailDomains: Array.from({ length: 21 }, (_, i) => `d${i}.example`) } }));
 
   // The Company logo standard's backfill (scripts/logo-backfill.js): an admin or the automation user queues a run; only the function writes its report.
   const RUN = { apply: false, status: "queued", requestedAt: new Date(), requestedByEmail: "board-automation" };

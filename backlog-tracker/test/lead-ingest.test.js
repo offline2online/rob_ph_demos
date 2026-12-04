@@ -453,6 +453,140 @@ const FORM = { company: "Acme Telco", website: "acme.example", email: "jo@acme.e
     const made = await tool("create_lead").run({ leadType: "operator", contacts: [{ name: "Pat Op" }], networkIndustry: "Golf clubs", message: "Hi" }, session);
     assert.equal(made.created, true); assert.equal(made.lead.networkIndustry, "Golf clubs"); assert.equal(made.lead.message, "Hi");
   });
+  // ── Walkthrough logo lookup: names without legal suffixes, alternative names, several email domains (5P5gRTqU6Sw8FchFaClj) ──
+  // The hot leads' public company names and domains are company data; every address is a role mailbox.
+  const BRAND = "/leadIngest/v1/brand";
+  const hot = (lists) => {
+    const { db, api } = mkApi();
+    const L = (k) => (lists ? k : {});
+    db.prospects.set("coles-supermarkets-australia", { name: "Coles Supermarkets", country: "Australia", website: "https://www.coles.com.au", industry: "Grocery & Supermarkets",
+      ...L({ altNames: ["Coles", "Coles Group"], emailDomains: ["coles.com.au", "colesgroup.com.au"] }), enrichment: { logos: { light: "https://brand.example/coles.svg" } } });
+    db.prospects.set("7eleven-australia-australia", { name: "7-Eleven Australia", country: "Australia", website: "https://7eleven.com.au", industry: "Fuel & Convenience",
+      ...L({ altNames: ["Seven Eleven"], emailDomains: ["7eleven.com.au", "7-eleven.com"] }), enrichment: { logos: { light: "https://brand.example/7e.svg" } } });
+    db.prospects.set("woolworths-group-australia", { name: "Woolworths Group", country: "Australia", website: "https://www.woolworthsgroup.com.au", industry: "Grocery & Supermarkets",
+      ...L({ altNames: ["Woolies", "Woolworths"], emailDomains: ["woolworthsgroup.com.au", "woolworths.com.au"] }), enrichment: { logos: { light: "https://brand.example/ww.svg" } } });
+    const look = async (body) => { const r = res(); await api.handle(req(body, "k", "POST", BRAND), r); assert.equal(r.code, 200); return r.body; };
+    return { db, api, look };
+  };
+  const FOUND_BEFORE = [["Coles Supermarkets", "", "Coles Supermarkets"], ["coles supermarkets", "", "Coles Supermarkets"], ["7 Eleven Australia", "", "7-Eleven Australia"], ["7Eleven Australia", "", "7-Eleven Australia"],
+    ["Anyone", "team@coles.com.au", "Coles Supermarkets"], ["Anyone", "team@mail.coles.com.au", "Coles Supermarkets"]];
+  const NOT_FOUND_BEFORE = [["Coles Supermarkets Pty Ltd", "", "Coles Supermarkets"], ["Coles", "", "Coles Supermarkets"], ["Coles Group", "", "Coles Supermarkets"], ["Coles Group", "team@colesgroup.com.au", "Coles Supermarkets"],
+    ["7-Eleven", "", "7-Eleven Australia"], ["Seven Eleven", "", "7-Eleven Australia"], ["7-Eleven", "hello@7-eleven.com", "7-Eleven Australia"],
+    ["Woolworths", "", "Woolworths Group"], ["Woolworths Group Limited", "", "Woolworths Group"], ["Woolies", "info@woolworths.com.au", "Woolworths Group"]];
+  await test("brand lookup: every case found on 4 Dec 2026 is still found, and every one that wasn't now is, with the right company", async () => {
+    const { look } = hot(true);
+    for (const [company, email, want] of [...FOUND_BEFORE, ...NOT_FOUND_BEFORE]) {
+      const b = await look({ company, ...(email ? { email } : {}) });
+      assert.equal(b.found, true, `${company} ${email}`); assert.equal(b.name, want, `${company} ${email}`);
+      assert.deepEqual(Object.keys(b).sort(), ["darkFromLight", "found", "industry", "logos", "name"], "nothing new reaches the browser, not even which rule matched");
+    }
+  });
+  await test("brand lookup: names without legal suffixes or a trailing country match with no lists set; the rest need the lists", async () => {
+    const { look } = hot(false);
+    for (const [company, email, want] of FOUND_BEFORE) assert.equal((await look({ company, email })).name, want, company);
+    for (const company of ["Coles Supermarkets Pty Ltd", "7-Eleven", "Woolworths", "Woolworths Group Limited"]) assert.equal((await look({ company })).found, true, company);
+    for (const [company, email] of [["Coles", ""], ["Coles Group", ""], ["Seven Eleven", ""], ["Coles Group", "team@colesgroup.com.au"], ["Woolies", ""]]) {
+      assert.deepEqual(await look({ company, email }), { found: false }, `${company} ${email}: no alternative name or email domain on the record yet`);
+    }
+  });
+  await test("brand lookup: \"Coles\" alone is found only when it is an alternative name on exactly one company", async () => {
+    const { db, look } = hot(true);
+    assert.equal((await look({ company: "Coles" })).name, "Coles Supermarkets");
+    db.prospects.set("coles-express-australia", { name: "Coles Express", country: "Australia", altNames: ["Coles"], enrichment: { logos: { light: "https://brand.example/ce.svg" } } });
+    assert.deepEqual(await look({ company: "Coles" }), { found: false }, "two companies call themselves Coles: no logo rather than a wrong one");
+    assert.equal((await look({ company: "Coles", email: "team@colesgroup.com.au" })).name, "Coles Supermarkets", "the email domain settles it");
+    assert.equal((await look({ company: "Coles Supermarkets" })).name, "Coles Supermarkets", "an exact name still wins");
+  });
+  await test("brand lookup: a name that strips to two companies answers found: false unless the country or the email domain settles it", async () => {
+    const { db, api } = mkApi();
+    db.prospects.set("acme-retail-ltd-australia", { name: "Acme Retail Ltd", country: "Australia", enrichment: { logos: { light: "https://brand.example/au.svg" } } });
+    db.prospects.set("acme-retail-new-zealand", { name: "Acme Retail New Zealand", country: "New Zealand", website: "https://acme-retail.example", enrichment: { logos: { light: "https://brand.example/nz.svg" } } });
+    const look = async (body) => { const r = res(); await api.handle(req(body, "k", "POST", BRAND), r); return r.body; };
+    assert.deepEqual(await look({ company: "Acme Retail Pty Ltd" }), { found: false });
+    assert.equal((await look({ company: "Acme Retail Pty Ltd", email: "team@acme.com.au" })).name, "Acme Retail Ltd", "the email's country-code domain picks the Australian company");
+    assert.equal((await look({ company: "Acme Retail Pty Ltd", country: "New Zealand" })).name, "Acme Retail New Zealand", "the country sent picks the New Zealand one");
+    assert.equal((await look({ company: "Acme Retail Pty Ltd", email: "team@acme-retail.example" })).name, "Acme Retail New Zealand", "an email-domain match beats any name");
+  });
+  await test("brand lookup: an email domain beats a name, exact name beats alternative name beats a stripped name; a free-mail address never matches by domain", async () => {
+    const { db, api } = mkApi();
+    db.prospects.set("a", { name: "Northwind", country: "United Kingdom", website: "https://northwind.example", enrichment: { logos: { light: "https://brand.example/a.svg" } } });
+    db.prospects.set("b", { name: "Northwind Trading Ltd", country: "United Kingdom", altNames: ["Northwind Group"], enrichment: { logos: { light: "https://brand.example/b.svg" } } });
+    db.prospects.set("c", { name: "Fabrikam", country: "United Kingdom", emailDomains: ["northwind-staff.example", "gmail.com"], enrichment: { logos: { light: "https://brand.example/c.svg" } } });
+    const look = async (body) => { const r = res(); await api.handle(req(body, "k", "POST", BRAND), r); return r.body; };
+    assert.equal((await look({ company: "Northwind" })).name, "Northwind", "exact name");
+    assert.equal((await look({ company: "Northwind Group" })).name, "Northwind Trading Ltd", "an alternative name beats Northwind's stripped key (Group dropped)");
+    assert.equal((await look({ company: "Northwind", email: "team@northwind-staff.example" })).name, "Fabrikam", "an email domain beats an exact name");
+    assert.deepEqual(await look({ company: "Somebody", email: "x@gmail.com" }), { found: false }, "free mail never identifies a company, even when a record lists it");
+    assert.deepEqual(await look({ company: "Air France" }), { found: false });
+    db.prospects.set("d", { name: "Air New Zealand", country: "New Zealand", enrichment: { logos: { light: "https://brand.example/d.svg" } } });
+    assert.deepEqual(await look({ company: "Air France" }), { found: false }, "a trailing country is never stripped down to a generic word");
+  });
+  await test("brand lookup: a lead not in the TAM matches the same way; test leads, operator inquiries and archived leads stay excluded", async () => {
+    const { db, api } = mkApi();
+    const look = async (body) => { const r = res(); await api.handle(req(body, "k", "POST", BRAND), r); return r.body; };
+    const logo = (u) => ({ logos: { light: u } });
+    db.docs.set("l1", { company: { name: "Contoso Foods Pty Ltd", website: "https://contoso.example", altNames: ["Contoso"], emailDomains: ["contoso-mail.example"] }, enrichment: logo("https://brand.example/l1.svg") });
+    db.docs.set("l2", { test: true, company: { name: "Testco", altNames: ["Test Brand"] }, enrichment: logo("https://brand.example/l2.svg") });
+    db.docs.set("l3", { leadType: "operator", company: { name: "Opco", emailDomains: ["opco.example"] }, enrichment: logo("https://brand.example/l3.svg") });
+    db.docs.set("l4", { archivedAt: "2026-12-01", company: { name: "Gone Ltd", emailDomains: ["gone.example"] }, enrichment: logo("https://brand.example/l4.svg") });
+    for (const body of [{ company: "Contoso Foods" }, { company: "Contoso" }, { company: "Someone", email: "team@contoso-mail.example" }, { company: "X", email: "team@shop.contoso.example" }]) {
+      assert.equal((await look(body)).name, "Contoso Foods Pty Ltd", JSON.stringify(body));
+    }
+    for (const body of [{ company: "Test Brand" }, { company: "Testco" }, { company: "Opco" }, { company: "X", email: "team@opco.example" }, { company: "Gone" }, { company: "X", email: "team@gone.example" }]) {
+      assert.deepEqual(await look(body), { found: false }, JSON.stringify(body));
+    }
+  });
+  await test("inbound leads: email domains apply, the looser name rules don't (a typed \"Coles\" never joins Coles Supermarkets)", async () => {
+    const { db, api } = hot(true);
+    let r = res(); await api.handle(req({ ...FORM, company: "Coles Group", email: "team@colesgroup.com.au", website: "", country: "Australia" }), r);
+    assert.equal(r.body.prospectId, "coles-supermarkets-australia"); assert.equal(r.body.matchedBy, "email domain");
+    r = res(); await api.handle(req({ ...FORM, company: "Coles", email: "team@shop.example", website: "", country: "Australia" }), r);
+    assert.equal(r.body.prospectId, "coles-australia", "a new company, not merged by its alternative name"); assert.equal(r.body.prospectCreated, true);
+    assert.equal(db.prospects.get("coles-supermarkets-australia").leadId, "prospect-coles-supermarkets-australia");
+  });
+  await test("MCP: upsert_prospects and update_lead / create_lead take altNames and emailDomains, refuse bad values, and list_prospects / get_lead show them", async () => {
+    const db = fakeDb(); stubDb = db;
+    db.batch = () => { const ops = []; return { set: (ref, d) => ops.push(() => ref.set(d)), update: (ref, d) => ops.push(() => ref.update(d)), commit: async () => { for (const o of ops) await o(); } }; };
+    const h = { textResult: (x) => x, toolError: (m) => ({ error: m }), audit: async () => {} };
+    const ptools = require("../functions/prospects").prospectsTools(h);
+    const pt = (name) => ptools.find((t) => t.name === name);
+    const session = { email: "ed@example.com" };
+    for (const name of ["upsert_prospects"]) { const s = JSON.stringify(pt(name).inputSchema); assert.ok(s.includes('"altNames"') && s.includes('"emailDomains"'), name); }
+    const ok = await pt("upsert_prospects").run({ prospects: [{ name: "Coles Supermarkets", country: "Australia", altNames: ["Coles", "Coles Group", "coles"], emailDomains: ["@Coles.com.au", "https://www.colesgroup.com.au/"] }] }, session);
+    assert.equal(ok.created, 1);
+    const stored = db.prospects.get("colessupermarkets-australia");
+    assert.deepEqual(stored.altNames, ["Coles", "Coles Group"]); assert.deepEqual(stored.emailDomains, ["coles.com.au", "colesgroup.com.au"]);
+    const listed = (await pt("list_prospects").run({ q: "colesgroup" })).prospects[0];
+    assert.deepEqual(listed.altNames, ["Coles", "Coles Group"]); assert.deepEqual(listed.emailDomains, ["coles.com.au", "colesgroup.com.au"]);
+    const bad = [{ emailDomains: ["not a host"] }, { emailDomains: ["gmail.com"] }, { emailDomains: ["com.au"] }, { emailDomains: Array.from({ length: 21 }, (_, i) => `d${i}.example`) },
+      { altNames: Array.from({ length: 21 }, (_, i) => `Name ${i}`) }, { altNames: ["x".repeat(81)] }];
+    for (const b of bad) {
+      const r = await pt("upsert_prospects").run({ prospects: [{ name: "Coles Supermarkets", country: "Australia", ...b }] }, session);
+      assert.ok(r.error && /Nothing was written/.test(r.error), JSON.stringify(b).slice(0, 80));
+    }
+    assert.deepEqual(db.prospects.get("colessupermarkets-australia").emailDomains, ["coles.com.au", "colesgroup.com.au"], "a refused call changes nothing");
+    await pt("upsert_prospects").run({ prospects: [{ name: "Coles Supermarkets", country: "Australia", emailDomains: [] }] }, session);
+    assert.deepEqual(db.prospects.get("colessupermarkets-australia").emailDomains, [], "[] clears the list");
+    assert.deepEqual(db.prospects.get("colessupermarkets-australia").altNames, ["Coles", "Coles Group"], "a field not sent is kept");
+
+    const ltools = leadsTools(h);
+    const lt = (name) => ltools.find((t) => t.name === name);
+    for (const name of ["create_lead", "create_leads", "update_lead"]) { const s = JSON.stringify(lt(name).inputSchema); assert.ok(s.includes('"altNames"') && s.includes('"emailDomains"'), name); }
+    const made = await lt("create_lead").run({ company: "Woolworths Group", altNames: ["Woolies"], emailDomains: ["woolworths.com.au"] }, session);
+    assert.equal(made.created, true); assert.deepEqual(made.lead.altNames, ["Woolies"]); assert.deepEqual(made.lead.emailDomains, ["woolworths.com.au"]);
+    const id = made.lead.id;
+    const up = await lt("update_lead").run({ leadId: id, altNames: ["Woolies", "Woolworths"], emailDomains: ["woolworthsgroup.com.au", "woolworths.com.au"] }, session);
+    assert.deepEqual(up.changed, ["alternative names", "email domains"]);
+    const got = await lt("get_lead").run({ leadId: id });
+    assert.deepEqual(got.altNames, ["Woolies", "Woolworths"]); assert.deepEqual(got.emailDomains, ["woolworthsgroup.com.au", "woolworths.com.au"]);
+    for (const b of [{ emailDomains: ["woolworths"] }, { emailDomains: ["hotmail.com"] }, { altNames: ["y".repeat(81)] }]) {
+      const r = await lt("update_lead").run({ leadId: id, ...b }, session); assert.ok(r.error, JSON.stringify(b));
+    }
+    const kept = await lt("update_lead").run({ leadId: id, industry: "Grocery" }, session);
+    assert.deepEqual(kept.changed, ["industry"]); assert.deepEqual(db.docs.get(id).company.altNames, ["Woolies", "Woolworths"], "an edit of another field keeps the lists");
+    await lt("update_lead").run({ leadId: id, altNames: [] }, session);
+    assert.equal(db.docs.get(id).company.altNames, undefined, "[] removes the list");
+  });
   assert.ok(core.leadFromWebsite({ company: "X", test: "on" }).test);
   console.log(`${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
