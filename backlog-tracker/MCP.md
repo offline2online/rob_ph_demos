@@ -1153,6 +1153,17 @@ notes}` (the Company logo standard: `complete`, `partial`, `missing`, or
 logos). No MCP tool sets a logo: logos come from research, Find logos again or
 a checked upload on the board.
 
+**Walkthrough brand** (4 Dec 2026): `upsert_prospects` and `update_lead` take
+`walkthroughBrand`, the consumer brand whose logos the website walkthrough shows
+for the company instead of its own (e.g. `{name: "KFC", website:
+"https://www.kfc.com"}`): a name (up to 80 characters), `{name, website}`, or
+`null` / `""` to remove; anything else is refused. The linked record follows. A
+new name queues one logo capture to the Company logo standard; until a brand
+logo passes, the company's own are used. Reads and both writes return
+`walkthroughBrand {name, website, logos, logoSources, logoStatus,
+usedInWalkthrough, copiedFrom, capture, captureMessage, setAt, setBy}` or null.
+See REQUIREMENTS.md → "Walkthrough brand logo".
+
 ## Leads over MCP
 
 The Promote › Leads pipeline can be managed end to end, with the board's own permissions (an editor or admin writes, a viewer reads) and each write attributed to the member's email:

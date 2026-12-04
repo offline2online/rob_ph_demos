@@ -2991,7 +2991,18 @@ every destination already existed.
   4 Dec 2026). Both lists are edited with the company's name (Prospects drawer → Edit,
   the lead form), over MCP (`upsert_prospects`, `create_lead`, `update_lead`) and
   suggested by the research run; inbound leads match on email domains but never on
-  the looser names. `.github/workflows/lead-enrich-probe.yml`
+  the looser names. A company can be given a **walkthrough brand**
+  (`walkthroughBrand` on the lead and its TAM record, `functions/walkthrough-brand.js`;
+  REQUIREMENTS.md → "Walkthrough brand logo"): the consumer brand whose logos the
+  walkthrough shows instead of its own (Yum! Brands -> KFC, CP Group -> 7-Eleven), its
+  name kept. Its logos meet the same standard: **Find logos**, **Upload logo**, or
+  **Use <record>'s logos** to copy a complete set from the brand's own record, under
+  "Walkthrough brand logo" below the company's logos (`POST /leadEnrich/v1/brand`), or
+  `walkthroughBrand` on `update_lead` / `upsert_prospects`. The two requested brands are
+  set by `scripts/walkthrough-brands.js` at release, with "KFC" / kfc.com and "CP All" /
+  cpall.co.th added as the groups' alternative names and email domains (dry by default, `--apply`; it
+  queues `walkthroughBrandRuns/{runId}`, worked by `walkthroughBrandRunOnWrite`).
+  `.github/workflows/lead-enrich-probe.yml`
   (`scripts/lead-enrich-probe.js`) runs the real agent for one company on a runner
   to check it. The page side is
   `public/js/enrichment-view.js`. **Convert and link

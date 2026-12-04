@@ -6188,6 +6188,9 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
     `{found: false}`. Since 4 Dec 2026 it returns only logos that passed the
     Company logo standard and are in the console's storage (rule 7; a
     hotlinked, unchecked or failed logo is ""), with the same response shape.
+    A company with a **walkthrough brand** (Yum! Brands -> KFC, CP Group ->
+    7-Eleven) answers with the brand's logos instead, its own name kept (see
+    "Walkthrough brand logo" below); set on the lead or its TAM record.
     A separate dark-background file is rare (none was
     found for eight large retailers tested on 12 Nov 2026; a light one for
     five): when `dark` is empty and `light` is set, `darkFromLight` is true
@@ -6567,6 +6570,9 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
   section, `prospects` (User Management › Roles): No access hides the nav
   entry and blocks the route; View hides the checkboxes, **Convert to lead** and
   Set status; roles saved before it existed keep Edit.
+- **Walkthrough brand** (4 Dec 2026): a record (and its lead) may carry
+  `walkthroughBrand`, the consumer brand whose logos the website walkthrough
+  shows for the company instead of its own; see "Walkthrough brand logo".
 - **Data** (one record per company per country, 6 Nov 2026): `prospects/{id}` =
   `name` and `country` (both required; the country this record covers),
   `website`, `industry` (category), `subIndustry` (sub-category), `hqCountry`
@@ -6829,7 +6835,8 @@ logo** (pick the slot, then the file; SVG, PNG or WebP).
 
 **Brand route**: `POST /leadIngest/v1/brand` returns only passing assets in
 the console's storage, its response shape unchanged; `darkFromLight` is true
-only when rule 5 allows it.
+only when rule 5 allows it. A company with a walkthrough brand gets the brand's
+passing assets instead (next section); a brand's logos meet this same standard.
 
 **Backfill** (`scripts/logo-backfill.js`, dry by default; `--apply` for real):
 queues `logoBackfills/{runId}` (admin or the board automation user; members
@@ -6843,6 +6850,96 @@ target that is still not complete with why. Tests:
 `test/logo-standard.test.js`, `test/lead-enrich.test.js` (capture, Find logos
 again, upload, backfill), `test/lead-ingest.test.js` (brand route, MCP),
 `test/logo-backfill.test.js`, `test/leads-rules.test.js`.
+
+### Walkthrough brand logo (4 Dec 2026, ticket uZLpuqwUUL1EsMjiglyQ)
+
+A company whose own corporate logo is not what its people or customers
+recognise can be given a **walkthrough brand**: the consumer brand whose logos
+the guided walkthroughs on personalisationhub.com show for that company. Set at
+the account owner's request (4 Dec 2026): Yum! Brands shows the KFC logo, CP
+Group shows the 7-Eleven logo. Every other company is unchanged: its own logos
+are used. Code: `functions/walkthrough-brand.js` (pure: input, stored shape,
+which logos are used), `functions/lead-enrich.js` (capture, upload, copy, the
+runner), `functions/lead-ingest.js` (`brand()`).
+
+- **Stored** as a top-level field `walkthroughBrand` on both the Prospects
+  (TAM) record and its lead, the same on each side (null or absent when none):
+  `{name (1 to 80 characters), website ("" or an address), logoRule: 3,
+  logoCheck {light, dark, icon}, logoStatus {status, missing, notes, checkedAt},
+  logoLeads, copiedFrom {collection, id, name, at} | null, sameAs [{collection,
+  id, name, complete}], request | null, lastRun {status, message, at}, setAt,
+  setByEmail}`. Top-level rather than inside the lead's `company`, because the
+  lead form, `update_lead` and the website ingest rewrite `company` from a fixed
+  key list. Every write goes to the record and its linked record (not a test
+  lead or an operator inquiry); when the two are linked later, the side with
+  none takes the other's (`linkMerge`, the way website and industry fill
+  blanks). `firestore.rules` checks the name (1 to 80) and website (up to 300)
+  on both; an editor's save keeps the field.
+- **Logos to the Company logo standard**, exactly as a company's: the same
+  check (`acceptLogo`), three assets where available, copied into the
+  console's storage at `brand/<brand key>/<slot>-<hash>.png`, never hotlinked.
+  A slot that already passes is not replaced by a worse candidate. Three ways in:
+  - **Find logos**: a logo-only pass from the brand's name and its website when
+    one is given (the site's own header logo and icons, then Wikimedia Commons
+    by the brand's name, then links an earlier pass recorded). No paid research.
+    Setting or renaming the brand runs it straight away.
+  - **Upload logo**: one slot, the same validator; a refusal says why (422).
+  - **Use <record>'s logos**: when the brand is itself a company in the TAM or
+    Leads (same name; `sameAs`, worked out when the brand is set or Find logos
+    runs) with a **complete** logo set, its files are read from the console's
+    storage, re-checked and stored again under the brand, and `copiedFrom`
+    records which record and when. A later change on that record does not
+    change the brand's copy (re-run it to refresh). A record whose set is not
+    complete (or not checked yet) is refused with the reason.
+- **The logo lookup** (`POST /leadIngest/v1/brand`): when the matched company
+  (the TAM record's brand, else its real linked lead's; or a lead not in the
+  TAM) has a walkthrough brand with **at least one** logo that passed the
+  standard and is in storage, the answer carries the brand's logos in place of
+  the company's own (`darkFromLight` follows rule 5 on the brand's light logo);
+  otherwise the company's own, as before. The response shape is unchanged and
+  `name` stays the company's: the walkthrough keeps showing the company name
+  the visitor typed, only the logo changes. No website change is needed. A test
+  lead, an operator inquiry or an archived lead is still never matched.
+- **Matching**: a visitor from the group still matches the group's record
+  (by name, alternative names or email domain: "Walkthrough logo lookup",
+  ticket 5P5gRTqU6Sw8FchFaClj). The release runner below adds "KFC" and
+  kfc.com to Yum! Brands, and "CP All" and cpall.co.th to CP Group (on the TAM
+  record and its lead). "7-Eleven" is never an alternative name of CP Group:
+  7-Eleven has its own records, and a visitor typing 7-Eleven matches those.
+- **Where a person sets it**: on the lead (Promote › Leads, detail view and
+  form) and the TAM record (Promote › Prospects › Company research), below the
+  company's own logos, as **Walkthrough brand logo**: the brand's name and site,
+  its status, the three tiles on light and dark backgrounds, where each logo
+  came from and when, what is missing and why, and (editors) the name and
+  website fields with **Set brand** / **Save brand**, **Find logos**, **Use
+  <record>'s logos** (only for a complete record of the brand), **Upload logo**
+  and **Remove** (asks for a second click). Endpoint: `POST
+  /leadEnrich/v1/brand {leadId | prospectId, action: set {name, website} |
+  find | upload {slot, data} | copy {from: {collection, id}} | remove}`
+  (editors). A brand with the company's own name is refused.
+- **MCP**: `update_lead` and `upsert_prospects` take `walkthroughBrand` (a name,
+  `{name, website}`, or null / "" to remove; anything else, or a name over 80
+  characters, is refused and nothing is written); the linked record is kept in
+  step. A new name queues a capture (`request`), which the enrichment trigger
+  (`onEnrichWrite`) runs once and clears in the same write; until one of the
+  brand's logos passes, the company's own are used. `get_lead`, `list_leads`,
+  `list_prospects` and both write tools return `walkthroughBrand {name, website,
+  logos, logoSources, logoStatus, usedInWalkthrough, copiedFrom, capture
+  ("pending", "captured", "failed", "copied", "uploaded"), captureMessage, setAt,
+  setBy}` or null.
+- **The two requested brands** are set by a runner as part of the ticket's
+  release, dry run first: `BOARD_API_KEY=… node
+  backlog-tracker/scripts/walkthrough-brands.js` (then `--apply`). It queues
+  `walkthroughBrandRuns/{runId}` (admin or the board automation user; members
+  read the results), which `walkthroughBrandRunOnWrite` works: Yum! Brands ->
+  KFC captured from https://www.kfc.com, then public sources; CP Group ->
+  7-Eleven copied from the 7-Eleven lead, after capturing that record's own
+  logos to the standard when its set is not complete; and the matching
+  additions above. A brand with no compliant logo is left unset and the report
+  says so. The report names every file each ended up with and its source.
+- Tests: `test/walkthrough-brand.test.js` (lookup, input, capture, upload,
+  copy, the trigger, the runner, MCP), `test/leads-rules.test.js` (rules), the
+  "walkthrough brand logo" scenario in `test/ui/console-click.test.mjs`.
 
 ### Prospects (TAM): company detail view (6 Nov 2026)
 

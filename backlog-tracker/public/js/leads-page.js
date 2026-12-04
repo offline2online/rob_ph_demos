@@ -44,7 +44,7 @@ import { mountAceGrid } from "./ace-grid.js";
 import { mountAceDetail } from "./ace-detail.js";
 import { normaliseDetail, compactSummary, mailto, companyDocId, COMPANY_COLLECTION, AWS_ROLES, withAwsPerson, detailForSave, awsTeamWithAce, awsRoleLabel } from "./prospect-detail-core.js";
 import { leadIndustryEntry, industryChipText, industryStyle } from "./industry-palette.js";
-import { researchGroupsHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoHTML, wireLogoFallback, wireLogoActions } from "./enrichment-view.js";
+import { researchGroupsHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoHTML, wireLogoFallback, wireLogoActions, wireBrandActions } from "./enrichment-view.js";
 import { group, row, stackRow, lineRow, iconLink, linkedinLink, pill, tip } from "./ap-components.js";
 import { normaliseFunding, fundingSuggestion, programView, claimDue, fundingMoney, CLAIM_SKILL } from "./funding-core.js";
 import { aceGroupHTML } from "./ace-draft-view.js";
@@ -672,7 +672,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       ${partnerCentralHTML(l)}
       ${fundingHTML(l)}
       ${aceHTML(l)}
-      <div id="lead-sum-research">${researchGroupsHTML(e)}</div>
+      <div id="lead-sum-research">${researchGroupsHTML(e, l.leadType === "operator" || l.test ? undefined : l.walkthroughBrand || null)}</div>
       ${group("Lead", [
         row("Stage", `<select id="lead-sum-stage" class="lead-sum-stage" aria-label="Stage" data-editor-only>${stageOptions}</select><span class="lead-sum-stage-ro">${esc(stageLabel(l.stage))}</span>`),
         row("Priority", priorityHTML(l)),
@@ -859,7 +859,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
   function renderEnrichment(l) {
     const e = l && l.enrichment;
     const box = $("lead-enrichment");
-    box.innerHTML = researchGroupsHTML(e);
+    // The walkthrough brand needs a saved company lead (not a test lead or an operator inquiry).
+    box.innerHTML = researchGroupsHTML(e, l && l.id && l.leadType !== "operator" && !l.test ? l.walkthroughBrand || null : undefined);
     wireLogoFallback(box);
     setEnrichButton($("lead-enrich-btn"), e);
     const st = enrichmentStatus(e);
@@ -1037,6 +1038,9 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
   // Logos for the website walkthrough: Find logos again and a checked upload, in the drawer and the form.
   wireLogoActions($("lead-sum-body"), { target: () => ({ leadId: summaryId }), headers: () => apiHeaders(), canEdit });
   wireLogoActions($("lead-enrichment"), { target: () => ({ leadId: openId }), headers: () => apiHeaders(), canEdit });
+  // The walkthrough brand: set, Find logos, upload, use a record's logos, remove (functions/lead-enrich.js /v1/brand).
+  wireBrandActions($("lead-sum-body"), { target: () => ({ leadId: summaryId }), headers: () => apiHeaders(), canEdit });
+  wireBrandActions($("lead-enrichment"), { target: () => ({ leadId: openId }), headers: () => apiHeaders(), canEdit });
   $("lead-enrich-btn").addEventListener("click", async () => {
     if (!canEdit() || !openId) return;
     const status = $("lead-enrich-status");

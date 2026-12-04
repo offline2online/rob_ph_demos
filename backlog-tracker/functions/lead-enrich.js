@@ -69,6 +69,9 @@ const COMPANY_COLLECTION = "prospectCompanies";
 // kept on the record (enrichment.logoCheck). A file is read up to 1.5 MB so an
 // oversized one can be turned down with its size; the standard allows 512 KB.
 const std = require("./logo-standard");
+// The walkthrough brand (walkthrough-brand.js): a consumer brand whose logos the
+// walkthrough shows for a company instead of its own, captured to the same standard.
+const wbrand = require("./walkthrough-brand");
 const LOGO_BUCKET = "backlog-tracker-e4ed2.firebasestorage.app";
 const MAX_LOGO_BYTES = 1536 * 1024;
 const LOGO_TYPES = { "image/svg+xml": "svg", "image/png": "png", "image/webp": "webp", "image/jpeg": "jpg", "image/gif": "gif", "image/avif": "avif", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico" };
@@ -860,6 +863,10 @@ function linkMerge(leadData, prospectData) {
   if (blank(pd.awsAccountId) && lc.awsAccountId) prospectPatch.awsAccountId = lc.awsAccountId;
   if (blank(pd.altNames) && lc.altNames.length) prospectPatch.altNames = lc.altNames.slice();
   if (blank(pd.emailDomains) && lc.emailDomains.length) prospectPatch.emailDomains = lc.emailDomains.slice();
+  // The walkthrough brand: the side with none takes the other's (never a queued capture: that runs once, where it was asked for).
+  const lb = wbrand.brandOf(ld), pb = wbrand.brandOf(pd);
+  if (!lb && pb) leadPatch.walkthroughBrand = { ...pb, request: null };
+  if (!pb && lb) prospectPatch.walkthroughBrand = { ...lb, request: null };
 
   // Contacts: anyone on one side and not the other is added (matched on email, else name).
   const key = (c) => (c.email ? `e:${String(c.email).toLowerCase()}` : `n:${String(c.name || "").trim().toLowerCase()}`);
@@ -1376,6 +1383,10 @@ function createLeadEnrich({
     const queued = ra && ra.status === "queued" && (!rb || rb.id !== ra.id);
     // A lead and its TAM record are brought into step whenever they are linked.
     const synced = await syncOnWrite(collection, String(id), before, after);
+    // A walkthrough brand capture queued by an MCP tool (walkthrough-brand.js planBrandWrite).
+    const bq = after.walkthroughBrand && after.walkthroughBrand.request;
+    const bqBefore = before && before.walkthroughBrand && before.walkthroughBrand.request;
+    if (bq && bq.status === "queued" && bq.id && !(bqBefore && bqBefore.id === bq.id)) await runBrandRequest(collection, String(id));
     if (!created && !queued) return null;
     if (collection === "leads" && after.test === true) return null;
     // A network operator inquiry is a person, not a company: nothing to research.
@@ -1568,9 +1579,278 @@ function createLeadEnrich({
     }
   }
 
+  // ── The walkthrough brand (walkthrough-brand.js; REQUIREMENTS.md → "Walkthrough brand logo") ──
+  // A brand's logos go through exactly the same capture as a company's
+  // (captureLogos / acceptLogo above): checked against the Company logo
+  // standard, copied into the console's storage (brand/<brand>/...), never
+  // hotlinked. The field is kept the same on the record and its linked record.
+  const brandStatusOf = (checks) => { const st = std.logoStatusOf(checks); return { ...st, notes: std.missingText(checks, st.missing), checkedAt: dayTime() }; };
+  const passedCount = (checks) => std.SLOTS.filter((k) => checks && checks[k] && checks[k].ok).length;
+  // Writes the brand (or null) to the record and to its linked record.
+  async function writeBrand(collection, id, value) {
+    const ref = db.collection(collection).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return;
+    const data = snap.data() || {};
+    await ref.update({ walkthroughBrand: value, updatedAt: stamp() });
+    const otherCol = collection === "leads" ? "prospects" : "leads";
+    const otherId = str(collection === "leads" ? data.prospectId : data.leadId, 120);
+    if (!otherId) return;
+    const oref = db.collection(otherCol).doc(otherId);
+    const os = await oref.get();
+    const od = os.exists ? os.data() || {} : null;
+    if (od && od.test !== true && od.leadType !== "operator") await oref.update({ walkthroughBrand: value ? { ...value, request: null } : null, updatedAt: stamp() });
+  }
+  // Records in the TAM and Leads that ARE the brand (same name), with whether
+  // their logo set is complete: "Use this company's logos" is offered for those.
+  async function sameCompanies(name, self) {
+    const key = prospectsCore.companyKey(name);
+    if (!key) return [];
+    const [ps, ls] = await Promise.all([db.collection("prospects").get(), db.collection("leads").get()]);
+    const out = [];
+    for (const d of ps.docs) {
+      const x = d.data() || {};
+      if (prospectsCore.companyKey(x.name) === key) out.push({ collection: "prospects", id: d.id, name: str(x.name, 120), complete: std.recordLogoStatus(x.enrichment).status === "complete" });
+    }
+    for (const d of ls.docs) {
+      const x = d.data() || {};
+      if (x.test === true || x.leadType === "operator" || x.archived === true || x.archivedAt) continue;
+      if (prospectsCore.companyKey(x.company && x.company.name) === key) out.push({ collection: "leads", id: d.id, name: str(x.company && x.company.name, 120), complete: std.recordLogoStatus(x.enrichment).status === "complete" });
+    }
+    return out.filter((o) => !(self && o.collection === self.collection && o.id === self.id))
+      .sort((a, b) => Number(b.complete) - Number(a.complete) || (a.collection === b.collection ? 0 : a.collection === "leads" ? -1 : 1)).slice(0, 6);
+  }
+  // The record a brand action is for (refuses test leads and operator inquiries, as logoRecord does).
+  async function brandRecord(collection, id) {
+    const r = await logoRecord(collection, id);
+    if (r.error) return r;
+    return { ...r, w: wbrand.brandOf(r.data) };
+  }
+  // The brand's three slots from its own site (when it has one), Wikimedia
+  // Commons by its name, and the links an earlier capture recorded. A slot that
+  // already passes is kept (never replaced by a worse candidate).
+  async function captureBrand(w, store) {
+    const web = await websiteSource(w.website || "");
+    const leads = w.logoLeads && typeof w.logoLeads === "object" ? w.logoLeads : null;
+    const cands = await logoCandidates(w.name, web.page || {}, {}, { website: web.status === "ok" ? w.website : "", leads });
+    const cap = await captureLogos(w.name, cands, { logoRule: w.logoRule, logoCheck: w.logoCheck }, { store });
+    return { cap, cands };
+  }
+  const lastRun = (status, message) => ({ status, message: str(message, 400), at: dayTime() });
+  const capMessage = (w, checks, status) => {
+    const n = passedCount(checks);
+    return n ? `${n} of 3 logos for ${w.name} passed the Company logo standard (${status.status}).${status.notes.length ? ` ${status.notes.join(" ")}` : ""}`
+      : `No logo for ${w.name} passed the Company logo standard, so the company's own logos are still used.${status.notes.length ? ` ${status.notes.join(" ")}` : ""}`;
+  };
+  // Find logos (the brand's): a logo-only pass from the brand's name and site.
+  async function findBrandLogos(collection, id, { store = true } = {}) {
+    const r = await brandRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    if (!r.w) return { ok: false, status: 400, error: "Name the walkthrough brand first." };
+    const { cap, cands } = await captureBrand(r.w, store);
+    if (!store) return { ok: true, brand: r.w.name, checks: cap.checks, status: cap.status };
+    const sameAs = await sameCompanies(r.w.name, { collection, id });
+    const next = { ...r.w, logoRule: LOGO_RULE, logoCheck: cap.checks, logoStatus: cap.status, logoLeads: cands, sameAs, request: null, lastRun: lastRun(passedCount(cap.checks) ? "captured" : "failed", capMessage(r.w, cap.checks, cap.status)) };
+    await writeBrand(collection, id, next);
+    return { ok: true, brand: next.name, checks: cap.checks, status: cap.status, sameAs };
+  }
+  // A capture queued over MCP: run it, and always clear the request (one write), so it never loops.
+  async function runBrandRequest(collection, id) {
+    try {
+      const out = await findBrandLogos(collection, id);
+      if (out.ok) return out;
+      const snap = await db.collection(collection).doc(id).get();
+      const w = snap.exists ? wbrand.brandOf(snap.data()) : null;
+      if (w) await db.collection(collection).doc(id).update({ walkthroughBrand: { ...w, request: null, lastRun: lastRun("failed", out.error) }, updatedAt: stamp() });
+      return out;
+    } catch (err) {
+      logger.warn("walkthrough brand capture failed", { collection, id, error: String(err && err.message ? err.message : err).slice(0, 300) });
+      try {
+        const snap = await db.collection(collection).doc(id).get();
+        const w = snap.exists ? wbrand.brandOf(snap.data()) : null;
+        if (w) await db.collection(collection).doc(id).update({ walkthroughBrand: { ...w, request: null, lastRun: lastRun("failed", `The capture didn't finish: ${String(err && err.message ? err.message : err).slice(0, 200)}`) }, updatedAt: stamp() });
+      } catch { /* nothing more to do */ }
+      return { ok: false, error: String(err && err.message ? err.message : err) };
+    }
+  }
+  // Set (or rename) the brand from the board. A new name starts with no logos
+  // and the capture runs straight away (`find`), as Find logos does.
+  async function setBrand(collection, id, input, by, { find = true } = {}) {
+    const r = await brandRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    const bi = wbrand.brandInput(input);
+    if (bi.error) return { ok: false, status: 400, error: bi.error };
+    if (!bi.value) { await writeBrand(collection, id, null); return { ok: true, removed: true }; }
+    if (prospectsCore.companyKey(bi.value.name) === prospectsCore.companyKey(r.name)) return { ok: false, status: 400, error: "The walkthrough brand is a different brand from the company itself; its own logos are used already." };
+    const plan = wbrand.planBrandWrite(r.w, bi.value, by, now(), null);
+    if (!plan.changed && r.w && passedCount(r.w.logoCheck)) return { ok: true, brand: r.w.name, unchanged: true, checks: r.w.logoCheck, status: { ...wbrand.brandStatus(r.w), notes: wbrand.brandStatus(r.w).notes } };
+    const value = { ...plan.value, request: null, sameAs: await sameCompanies(bi.value.name, { collection, id }) };
+    await writeBrand(collection, id, value);
+    if (!find) return { ok: true, brand: value.name, status: wbrand.brandStatus(value), sameAs: value.sameAs };
+    return findBrandLogos(collection, id);
+  }
+  // A person's upload for one of the brand's slots: the same validator as a company logo.
+  async function uploadBrandLogo(collection, id, slot, bytes, by) {
+    if (!std.SLOTS.includes(slot)) return { ok: false, status: 400, error: "slot must be light, dark or icon" };
+    const r = await brandRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    if (!r.w) return { ok: false, status: 400, error: "Name the walkthrough brand first." };
+    const got = await acceptLogo(r.w.name, slot, bytes, `Uploaded by ${str(by, 200)}`);
+    if (!got.ok) return { ok: false, status: 422, slot, reasons: got.reasons, error: `Not kept: ${got.reasons.join(" ")}` };
+    const prev = r.w.logoRule === LOGO_RULE && r.w.logoCheck && typeof r.w.logoCheck === "object" ? r.w.logoCheck : {};
+    const checks = Object.fromEntries(std.SLOTS.map((k) => [k, k === slot ? got : (prev[k] && prev[k].ok && isStored(prev[k].url) ? prev[k] : { ok: false, url: "" })]));
+    const status = brandStatusOf(checks);
+    await writeBrand(collection, id, { ...r.w, logoRule: LOGO_RULE, logoCheck: checks, logoStatus: status, request: null, lastRun: lastRun("uploaded", `${std.SLOT_LABEL[slot]} uploaded and kept.`) });
+    return { ok: true, slot, url: got.url, status };
+  }
+  // A stored logo's bytes, read back from the console's own storage.
+  async function readStored(url) {
+    if (!isStored(url)) throw new Error("not in the console's storage");
+    if (!bucket) throw new Error("logo storage isn't configured");
+    const m = /\/o\/([^?]+)/.exec(url);
+    const [buf] = await bucket().file(decodeURIComponent(m[1])).download();
+    return buf;
+  }
+  // "Use this company's logos": copies the complete logo set of a record that IS
+  // the brand (7-Eleven) into the brand's own storage, each file re-checked by
+  // the validator, and records which record it came from and when. A later
+  // change on that record does not change the brand's copy.
+  async function copyBrandLogos(collection, id, from, { store = true } = {}) {
+    const r = await brandRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    if (!r.w) return { ok: false, status: 400, error: "Name the walkthrough brand first." };
+    const fc = from && from.collection, fid = str(from && from.id, 120);
+    if (!["prospects", "leads"].includes(fc) || !fid) return { ok: false, status: 400, error: "Say which record's logos to use (a prospect or a lead)." };
+    if (fc === collection && fid === id) return { ok: false, status: 400, error: "A company's own logos are already used; choose the brand's record." };
+    const s = await logoRecord(fc, fid);
+    if (s.error) return { ok: false, status: s.status, error: `That record can't be used: ${s.error}.` };
+    const st = std.recordLogoStatus(s.e);
+    if (st.status !== "complete") return { ok: false, status: 409, error: `${s.name}'s logos are ${st.status === "unchecked" ? "not checked against the standard yet" : "not complete"}, so they can't be used yet. Run Find logos again on that record first.`, sourceStatus: st };
+    const checks = {};
+    for (const slot of std.SLOTS) {
+      const k = passing(s.e, slot);
+      if (!k) { checks[slot] = { ok: false, url: "", reason: `${s.name} has no ${std.SLOT_LABEL[slot]}.` }; continue; }
+      let bytes;
+      try { bytes = await readStored(k.url); } catch (err) { checks[slot] = { ok: false, url: "", rejected: [{ url: k.url, reason: `It couldn't be read from storage (${String(err && err.message ? err.message : err).slice(0, 80)}).` }] }; continue; }
+      const got = await acceptLogo(r.w.name, slot, bytes, `Copied from ${s.name} (${fc}/${fid}); first captured from ${k.source || "an unknown source"}`, store);
+      checks[slot] = got.ok ? got : { ok: false, url: "", rejected: [{ url: k.url, reason: got.reasons.join(" ") }] };
+    }
+    const status = brandStatusOf(checks);
+    const copiedFrom = { collection: fc, id: fid, name: s.name, at: dayTime() };
+    if (!store) return { ok: true, brand: r.w.name, checks, status, copiedFrom };
+    if (!passedCount(checks)) return { ok: false, status: 422, error: `None of ${s.name}'s logos could be copied: ${std.SLOTS.map((k) => (checks[k].rejected && checks[k].rejected[0] ? checks[k].rejected[0].reason : checks[k].reason || "")).filter(Boolean).join(" ")}`, checks };
+    await writeBrand(collection, id, { ...r.w, logoRule: LOGO_RULE, logoCheck: checks, logoStatus: status, copiedFrom, request: null, lastRun: lastRun("copied", `${passedCount(checks)} logos copied from ${s.name}.`) });
+    return { ok: true, brand: r.w.name, checks, status, copiedFrom };
+  }
+
+  // The release runner (scripts/walkthrough-brands.js queues walkthroughBrandRuns/{runId};
+  // the walkthroughBrandRunOnWrite trigger runs it here, where the image library and the
+  // storage are). Each item is {collection, id, brand: {name, website}, copyFrom?:
+  // {collection, id} | {name}}. Dry by default: a dry run checks and reports, and
+  // writes nothing (no brand, no file). For real: a capture item sets the brand and
+  // captures its logos, and leaves it unset when none passes; a copy item first
+  // captures the source record's own logos to the standard when its set is not
+  // complete, then copies them, and leaves the brand unset when it still is not.
+  const fileList = (checks) => Object.fromEntries(std.SLOTS.map((k) => [k, checks && checks[k] && checks[k].ok ? { url: checks[k].url, source: checks[k].source || "" } : { url: "", why: (checks && checks[k] && ((checks[k].rejected && checks[k].rejected[0] && checks[k].rejected[0].reason) || checks[k].reason)) || "Not found." }]));
+  // The item's matching additions (ticket 5P5gRTqU6Sw8FchFaClj's fields): alternative
+  // names and email domains added to the record and its linked lead's company, so a
+  // visitor giving the brand's name or email still matches the group. Dry: said, not written.
+  async function addMatching(collection, id, match, apply) {
+    const m = match && typeof match === "object" ? match : null;
+    if (!m) return null;
+    const snap = await db.collection(collection).doc(id).get();
+    const data = snap.data() || {};
+    const ownName = collection === "prospects" ? data.name : data.company && data.company.name;
+    const cur = collection === "prospects" ? data : (data.company || {});
+    const errors = [];
+    const altNames = prospectsCore.parseAltNames([...(Array.isArray(cur.altNames) ? cur.altNames : []), ...(m.altNames || [])], errors, ownName);
+    const emailDomains = prospectsCore.parseEmailDomains([...(Array.isArray(cur.emailDomains) ? cur.emailDomains : []), ...(m.emailDomains || [])], errors);
+    if (errors.length) return { error: errors.join(" ") };
+    const added = { altNames: altNames.filter((x) => !(cur.altNames || []).includes(x)), emailDomains: emailDomains.filter((x) => !(cur.emailDomains || []).includes(x)) };
+    if (apply && (added.altNames.length || added.emailDomains.length)) {
+      const write = async (col, docId, d) => {
+        if (col === "prospects") await db.collection(col).doc(docId).update({ altNames, emailDomains, updatedAt: stamp() });
+        else if (d && d.test !== true && d.leadType !== "operator") await db.collection(col).doc(docId).update({ company: { ...(d.company || {}), altNames, emailDomains }, updatedAt: stamp() });
+      };
+      await write(collection, id, data);
+      const otherCol = collection === "leads" ? "prospects" : "leads";
+      const otherId = str(collection === "leads" ? data.prospectId : data.leadId, 120);
+      if (otherId) { const os = await db.collection(otherCol).doc(otherId).get(); if (os.exists) await write(otherCol, otherId, os.data() || {}); }
+    }
+    return added;
+  }
+  async function runBrandItem(item, apply) {
+    const collection = item && item.collection, id = str(item && item.id, 120);
+    const out = { collection, id, brand: str(item && item.brand && item.brand.name, 80), action: item && item.copyFrom ? "copy" : "capture" };
+    if (!["prospects", "leads"].includes(collection) || !id) return { ...out, result: "error", message: "collection must be prospects or leads, with an id." };
+    const r = await brandRecord(collection, id);
+    if (r.error) return { ...out, result: "error", message: r.error };
+    out.company = r.name;
+    if (item.matching) {
+      const added = await addMatching(collection, id, item.matching, apply);
+      if (added && added.error) return { ...out, result: "error", message: `Alternative names or email domains: ${added.error}` };
+      out.matching = { ...added, applied: Boolean(apply) };
+    }
+    const bi = wbrand.brandInput(item.brand);
+    if (bi.error || !bi.value) return { ...out, result: "error", message: bi.error || "No brand name." };
+    if (out.action === "capture") {
+      if (!apply) {
+        const { cap } = await captureBrand({ ...bi.value, logoRule: LOGO_RULE, logoCheck: {} }, false);
+        const n = passedCount(cap.checks);
+        return { ...out, result: n ? "would-set" : "would-leave-unset", status: cap.status.status, files: fileList(cap.checks), message: capMessage(bi.value, cap.checks, cap.status) };
+      }
+      const set = await setBrand(collection, id, bi.value, "walkthrough-brands runner");
+      if (!set.ok) return { ...out, result: "error", message: set.error };
+      if (!passedCount(set.checks)) { await writeBrand(collection, id, null); return { ...out, result: "left-unset", status: set.status.status, files: fileList(set.checks), message: `No logo for ${bi.value.name} passed the Company logo standard, so the walkthrough brand was left unset.` }; }
+      return { ...out, result: "set", status: set.status.status, files: fileList(set.checks), message: capMessage(bi.value, set.checks, set.status) };
+    }
+    // Copy: the source record, by id or as the best record with the brand's name.
+    let src = item.copyFrom && item.copyFrom.id ? { collection: item.copyFrom.collection, id: str(item.copyFrom.id, 120) } : null;
+    if (!src) { const same = await sameCompanies((item.copyFrom && item.copyFrom.name) || bi.value.name, { collection, id }); src = same[0] || null; }
+    if (!src) return { ...out, result: apply ? "left-unset" : "would-leave-unset", message: `No record in the TAM or Leads is called ${bi.value.name}, so there is nothing to copy.` };
+    const sr = await logoRecord(src.collection, src.id);
+    if (sr.error) return { ...out, result: "error", message: `${src.collection}/${src.id}: ${sr.error}` };
+    out.source = { collection: src.collection, id: src.id, name: sr.name };
+    let srcStatus = std.recordLogoStatus(sr.e).status;
+    out.sourceStatusBefore = srcStatus;
+    if (srcStatus !== "complete") {
+      const found = await findLogos(src.collection, src.id, { store: apply });
+      if (!found.ok) return { ...out, result: "error", message: `Capturing ${sr.name}'s logos failed: ${found.error}` };
+      srcStatus = found.status.status;
+      out.sourceCapture = { status: srcStatus, files: fileList(found.checks), notes: found.status.notes };
+    }
+    out.sourceStatus = srcStatus;
+    if (srcStatus !== "complete") return { ...out, result: apply ? "left-unset" : "would-leave-unset", message: `${sr.name}'s logo set is ${srcStatus}, not complete, so ${bi.value.name}'s logos were not copied and the walkthrough brand was left unset.` };
+    if (!apply) {
+      const files = std.SLOTS.filter((k) => passing(sr.e, k) || (out.sourceCapture && out.sourceCapture.files[k].url));
+      return { ...out, result: "would-set", message: `Would copy ${files.length} logos (${files.join(", ")}) from ${sr.name} (${src.collection}/${src.id}), each re-checked against the standard.` };
+    }
+    const set = await setBrand(collection, id, bi.value, "walkthrough-brands runner", { find: false });
+    if (!set.ok) return { ...out, result: "error", message: set.error };
+    const cp = await copyBrandLogos(collection, id, src);
+    if (!cp.ok) { await writeBrand(collection, id, null); return { ...out, result: "left-unset", message: cp.error }; }
+    return { ...out, result: "set", status: cp.status.status, files: fileList(cp.checks), copiedFrom: cp.copiedFrom, message: `${passedCount(cp.checks)} logos copied from ${sr.name}.` };
+  }
+  async function onWalkthroughBrandRunWrite(event) {
+    const before = event && event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+    const after = event && event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    if (!after || after.status !== "queued" || (before && before.status === "queued")) return null;
+    const ref = db.collection("walkthroughBrandRuns").doc(String(event.params && event.params.runId));
+    await ref.update({ status: "running", startedAt: now() });
+    try {
+      const results = [];
+      for (const item of (Array.isArray(after.items) ? after.items : []).slice(0, 10)) results.push(await runBrandItem(item, after.apply === true));
+      await ref.update({ status: "done", results, finishedAt: now() });
+      return results;
+    } catch (err) {
+      await ref.update({ status: "error", error: String(err && err.message ? err.message : err).slice(0, 300), finishedAt: now() });
+      return null;
+    }
+  }
+
   async function handle(req, res) {
     const path = String((req.path || req.url || "/").split("?")[0]).replace(/^\/leadEnrich(?=\/|$)/, "").replace(/\/+$/, "") || "/";
-    if (!["/v1/enrich", "/v1/logos", "/v1/logo-upload"].includes(path)) return send(res, 404, { error: "not found" });
+    if (!["/v1/enrich", "/v1/logos", "/v1/logo-upload", "/v1/brand"].includes(path)) return send(res, 404, { error: "not found" });
     if (req.method !== "POST") return send(res, 405, { error: "POST only" });
     const who = await requireEditor(req);
     if (!who.ok) return send(res, who.status, { error: who.error });
@@ -1595,6 +1875,29 @@ function createLeadEnrich({
       if (!out.ok) return send(res, out.status || 400, { ok: false, error: out.error, ...(out.reasons ? { reasons: out.reasons } : {}) });
       return send(res, 200, out);
     }
+    // POST /v1/brand {action, leadId | prospectId, ...}: the walkthrough brand.
+    //   set {name, website}  name (or rename) it; its logos are captured straight away
+    //   find                 Find logos (the brand's own site, then Wikimedia Commons)
+    //   upload {slot, data}  a person's file for one slot, through the same check
+    //   copy {from: {collection, id}}  "Use this company's logos" from the brand's own record
+    //   remove               the company's own logos are used again
+    if (path === "/v1/brand") {
+      const action = String(body.action || "");
+      let out;
+      if (action === "set") out = await setBrand(collection, id, { name: body.name, website: body.website || "" }, who.user.email);
+      else if (action === "find") out = await findBrandLogos(collection, id);
+      else if (action === "copy") out = await copyBrandLogos(collection, id, body.from || {});
+      else if (action === "remove") out = await setBrand(collection, id, null, who.user.email);
+      else if (action === "upload") {
+        const data = String(body.data || "").replace(/^data:[^,]*,/, "");
+        if (!data) return send(res, 400, { error: "Choose a file to upload." });
+        if (data.length > Math.ceil(MAX_LOGO_BYTES * 4 / 3) + 8) return send(res, 422, { ok: false, error: "Not kept: the file is over 1.5 MB; a logo file can be 512 KB at most.", reasons: ["The file is over 1.5 MB; a logo file can be 512 KB at most."] });
+        out = await uploadBrandLogo(collection, id, String(body.slot || ""), Buffer.from(data, "base64"), who.user.email);
+      } else return send(res, 400, { error: "action must be set, find, upload, copy or remove" });
+      if (!out.ok) return send(res, out.status || 400, { ok: false, error: out.error, ...(out.reasons ? { reasons: out.reasons } : {}) });
+      const { checks, ...rest } = out;
+      return send(res, 200, { ...rest, ...(checks ? { logos: Object.fromEntries(std.SLOTS.map((k) => [k, checks[k] && checks[k].ok ? checks[k].url : ""])) } : {}) });
+    }
     const ref = db.collection(collection).doc(id);
     const snap = await ref.get();
     if (!snap.exists) return send(res, 404, { error: leadId ? "no such lead" : "no such prospect" });
@@ -1614,7 +1917,8 @@ function createLeadEnrich({
     return send(res, 202, { ok: true, queued: true, requestId: request.id, collection, id });
   }
 
-  return { handle, onEnrichWrite, enrichRecord, syncLinked, logosFor, websiteSource, findLogos, uploadLogo, backfillLogos, onLogoBackfillWrite, captureLogos, logoTarget };
+  return { handle, onEnrichWrite, enrichRecord, syncLinked, logosFor, websiteSource, findLogos, uploadLogo, backfillLogos, onLogoBackfillWrite, captureLogos, logoTarget,
+    setBrand, findBrandLogos, uploadBrandLogo, copyBrandLogos, runBrandRequest, runBrandItem, onWalkthroughBrandRunWrite, sameCompanies };
 }
 
 module.exports = {
