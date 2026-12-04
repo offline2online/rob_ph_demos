@@ -206,6 +206,8 @@ copy `public/js/release-groups.js`).
   notes?: [{ author: "claude" | "viewer", text: string, at: timestamp, key?: string, firstAt?: string }], // append-only: every writer adds entries (arrayUnion / appendMissingElements), none resends the array; only a keyed backlog-automation note is ever replaced (one note per event, "Comments and notes")
   attachments?: [{ type: "image" | "video" | "file", contentType?: string, url: string, path: string, name: string, size: number, uploadedAt: timestamp }], // see "Attachments" below
   previewUrl?: string,          // a Ready for Testing card's own "Test this" link
+  previewPath?: string,         // 4 Dec 2026 (CymrwmmCMCRjgkQ1adWb) — the card's own test page, repo-relative with any ?query/#fragment ("ph-website/review/index.html?ind=banking"). Handed back by a build session with its patch, or written by the automation when it finds a link set by hand; every landing pins it to the commit instead of guessing. See "Test/preview link"
+  previewLinkedPath?: string | null, // 4 Dec 2026 — the page (path and query after the sha) the automation last wrote into this card's githack link, guessed or from previewPath; a link whose page differs from it was changed since (Set test link, dsp-board.yml) and wins over previewPath. Automation only
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
@@ -2890,6 +2892,46 @@ REST API is reachable with a plain `curl`, no service account needed.
   human set by hand through "Set test link" (anything that isn't one of
   this pipeline's own two auto-generated shapes) is left untouched rather
   than overwritten.
+
+  **A card's own test page survives every landing (`previewPath`, 4 Dec
+  2026, `CymrwmmCMCRjgkQ1adWb`).** `guessPreviewUrl` can only name a changed
+  page; when that page is shared — a walkthrough that shows Telco unless it
+  is given `?ind=<industry>`, a review page, a prototype with a route — the
+  guess opens the right file in the wrong state. On 4 Dec 2026 eight PH
+  Website voiceover tickets all got `.../tour/tour.html` with no query and
+  every one showed Telco. So:
+  - A build session hands back `previewPath` (repo-relative, with any
+    `?query`/`#fragment`, taken from the ticket's Test steps) in the same
+    PATCH as its patch. `processApplyPatch` (and the no-diff path) pins it
+    to the commit: `https://rawcdn.githack.com/<repo>/<sha>/<previewPath>`.
+  - A link set by hand or by a build session is never replaced by a guess
+    on a later landing; only its commit is re-pointed
+    (`explicitPreviewPath` / `previewForLanding` in
+    `run-backlog-automation.js`). Every link the automation writes records
+    its page as `previewLinkedPath`. At a landing, in order: (1) a githack
+    link whose page differs from `previewLinkedPath` was changed since —
+    by "Set test link", `dsp-board.yml`'s `preview` input or an agent — and
+    wins, even over an older `previewPath` (the newest deliberate choice is
+    the link); (2) otherwise the card's `previewPath`; (3) otherwise a
+    githack link with a `?query` or `#fragment` (a guess never has one;
+    this covers links corrected by hand before `previewLinkedPath`
+    existed). Whatever wins is written onto the card as `previewPath`, so
+    the verdict sticks. A non-githack link a person typed is kept as it
+    is, as before.
+  - `repointTrainPreviewUrls` changes only the sha of each card's link and
+    keeps its own path and query, whoever set them; it never writes
+    `previewPath` or `previewLinkedPath`, so a hand edit is still
+    recognised at the card's own next landing. The revert-PR path records
+    `previewLinkedPath` for its guessed link too.
+  - Still re-guessed, as before: a card with no explicit page, a hand-set
+    githack link with no query whose page equals the recorded one, and an
+    older hand-set githack link with no query and no page on record. A
+    `previewPath` outlives a person clearing the link; set a new link (or a
+    build session a new `previewPath`) to change it. If a build hands back
+    a new `previewPath` in the same round a person changed the link, the
+    person's link wins.
+  - Tests: `test/preview-url-pin.test.js` (`npm run test:preview-url-pin`)
+    and `test/preview-build-state.test.js`.
 
   **"Rebuilding test link…" — a link into a checked-in build says whether
   the build includes the ticket (`lmdwsP5ElY5Oh12N9Fex`).** When a link
@@ -5825,6 +5867,49 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
   scenario in `test/ui/console-click.test.mjs` and a page in
   `test/ui/mobile-shell.test.mjs`.
 
+## Brand Guidelines as a promotion kit, with retail media (4 Dec 2026)
+
+- **The page is a kit** (bqnq0hn5knZGk9HJVg4R): `public/js/brand-kit.js` draws the
+  team-facing part of `promote/brand-guidelines.md` as one section per `## `
+  heading under a **sticky section nav** (buttons; a click scrolls to the
+  section). It opens with **Build a promotion in five steps** and the
+  **Touchpoint matrix**. Fenced blocks in the file draw the kit's parts:
+  `copy` (a message block with a one-click **Copy** button: headline,
+  benefit, three proof points, CTA as plain lines), `dodont` (a Do beside a
+  Don't, drawn for logo, colour, aws, screens, wording; the AWS logo is a
+  labelled slot, never drawn), `checklist` (tick boxes, nothing saved),
+  `asset` (a Reference assets card with tags; https links only) and
+  `templates retail-media`. Over MCP the same blocks are plain text.
+- **Two mirrors.** The file outgrew the 20,000-character board document
+  cap, so `board-docs.json` mirrors it in two slices: `brand-guidelines`
+  (to "## Messaging rules") and `brand-guidelines-2` (from there to the
+  end). `promoteDocsFor` joins the parts in order; the page shows nothing
+  until part 1 has arrived.
+- **Team view widened.** Messaging rules, audiences, front doors, funnel
+  stages, reusable templates and AWS co-branding are now shown; the content
+  model, messaging architecture, distribution, LinkedIn pipeline, build
+  method, asset IDs, partners note, self-optimising loop and work in
+  progress stay between the agent-only markers.
+- **Retail media** in every section: a fifth pillar (retail media network,
+  advertiser self-service, insights with transaction-level attribution),
+  "Outcomes, not data" on the foundation, the "Two ways your screens pay
+  back" business case, a Retail media front door, a retail media line per
+  funnel stage, new messaging rules, the AWS closing CTA set and logo size,
+  and the Thailand retail media deck as the first reference asset.
+- **Retail media templates**: five slides drawn on the page in deck 16:9,
+  hero slide 16:9 and 9:16 and LinkedIn carousel 4:5, light and dark (Format
+  and Surface switches), every text slot a named `data-field`. They scale
+  with their frame (container query units), so they stay legible at any
+  width. The Brand templates page itself is a separate Claude artifact, not a
+  repo file; adding them there is listed in the guidelines' work in progress.
+- **`ph-brand`**: the rules and message blocks are mirrored in the repo copy
+  `skill-sources/ph-brand.md`; the live skill is applied from it with the
+  Skills page or `update_skill`.
+- Tests: `test/brand-kit.test.mjs` (including the guidelines' own rules: no
+  DSP or client names, no percentages, no pilot wording),
+  `test/promote-section.test.mjs` and a scenario in
+  `test/ui/console-click.test.mjs`.
+
 ## Brand Guidelines › Partners: one co-branding page per partner (19 Nov 2026)
 
 - Brand Guidelines has a **Partners** subsection: one page per retail network
@@ -6079,36 +6164,86 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
     inverse is the dark-background one), then Wikimedia Commons' file search
     (`commonsLogos`: a file counts only when its title has every word of the
     company's name and "logo"; SVG first). `lead-enrich-probe.yml`'s `logos`
-    input tries this on named companies with no model call. An address is kept only when it
-    answers as an image (public addresses only); a later run that finds none
-    keeps the earlier ones. They are saved on the lead and on its TAM
+    input tries this on named companies with no model call. Since 4 Dec 2026
+    every candidate is checked against the **Company logo standard** (below)
+    and only a pass is kept; the home page's own logo is tried before the
+    agent's links, and a later run never replaces a passing logo. They are saved on the lead and on its TAM
     record, shown on both ("Logos for the walkthrough demo", one on a light
     tile and one on a dark tile) and returned by `get_lead`. **Copied into
-    the console's storage** (`keepLogos` / `storeLogo`): each logo and the
-    icon is downloaded (public addresses only, image types only, 1.5 MB at
-    most) and saved to Firebase Storage at `brand/<company>/<light|dark|
-    icon>-<hash of the bytes>.<ext>` with a download token, and that address
-    is what the record and the brand lookup carry, so a demo keeps working
-    when the company moves its file. `enrichment.logoSources {light, dark,
-    icon}` records where each came from. The same image is copied once: a
-    refresh that finds the same source keeps the stored address. An SVG that
-    carries script or event handlers is not copied, and when a copy fails
-    (storage down, too big) the original address is kept instead.
+    the console's storage** (`captureLogos` / `acceptLogo`): each logo and the
+    icon is downloaded (public addresses only), checked, and saved to Firebase
+    Storage as a static PNG at `brand/<company>/<light|dark|icon>-<hash of the
+    bytes>.png` with a download token, and that address is what the record
+    and the brand lookup carry, so a demo keeps working when the company
+    moves its file. `enrichment.logoSources {light, dark, icon}` records where
+    each came from. An SVG that carries script or event handlers is not
+    copied, and when a copy fails (storage down) nothing is kept: a logo is
+    never stored as a link to someone else's server.
     **`POST /leadIngest/v1/brand`** (the website's `X-Lead-Key`, body
     `{company, email?, country?}`) is how a walkthrough demo gets them: it
-    matches the company as an inbound lead is matched (name, or the work
-    email's domain, in the TAM; else a lead by name) and answers `{found,
+    finds the company in the TAM, else among the leads not yet in it, with
+    the rules in "Walkthrough logo lookup: looser names, alternative names,
+    several email domains" below, and answers `{found,
     name, industry, logos: {light, dark, icon}, darkFromLight}`, or
-    `{found: false}`. A separate dark-background file is rare (none was
+    `{found: false}`. Since 4 Dec 2026 it returns only logos that passed the
+    Company logo standard and are in the console's storage (rule 7; a
+    hotlinked, unchecked or failed logo is ""), with the same response shape.
+    A company with a **walkthrough brand** (Yum! Brands -> KFC, CP Group ->
+    7-Eleven) answers with the brand's logos instead, its own name kept (see
+    "Walkthrough brand logo" below); set on the lead or its TAM record.
+    A separate dark-background file is rare (none was
     found for eight large retailers tested on 12 Nov 2026; a light one for
     five): when `dark` is empty and `light` is set, `darkFromLight` is true
-    and the demo shows the light logo in white (CSS `filter: brightness(0)
-    invert(1)`) or on a white tile, as the console's own dark tile does.
-    A logo a person set on the company profile is used as `light`. Nothing
+    only when the light logo is a single colour (rule 5), and the demo shows
+    it in white (CSS `filter: brightness(0) invert(1)`), as the console's own
+    dark tile does. A logo a person sets goes through Upload logo (below),
+    not the company profile's text fields. Nothing
     else about the record is returned, test and archived leads are never
     matched, and the call is server-to-server so the list of companies never
     reaches a browser. The tour on personalisationhub.com does not call it
     yet (a PH Website ticket).
+  - **Walkthrough logo lookup: looser names, alternative names, several
+    email domains (4 Dec 2026, ticket 5P5gRTqU6Sw8FchFaClj).** Measured on the
+    hot leads, the lookup missed "Coles Supermarkets Pty Ltd", "Coles Group",
+    "7-Eleven", "Woolworths Group Limited" and any address at a second
+    company domain. Now (`matchBrand` in `public/js/prospects-core.js`):
+    - **Alternative names** (`altNames`, up to 20 of up to 80 characters) and
+      **email domains** (`emailDomains`, up to 20 hosts; never a free mail
+      provider or a bare suffix such as com.au) are optional lists on a
+      Prospects (TAM) record and on a lead's company (left out when empty).
+      They are edited where the name is (Prospects drawer → Edit, as comma
+      separated text; the lead form's Alternative names and Email domains),
+      over MCP (`upsert_prospects`, `create_lead`, `update_lead`; shown by
+      `list_prospects`, `list_leads`, `get_lead`; `[]` clears one), and the
+      research run suggests both (trading names, the short brand, a
+      nickname, the parent group; the domains staff email from), only ever
+      adding to what a record has. Nothing is seeded otherwise. A lead and
+      its TAM record fill each other's empty lists.
+    - **Email domain first**: the work email's business domain matching the
+      website's host or any email domain (subdomains included, free mail
+      never) beats any name.
+    - **Names**, in order: the exact name (`companyKey`), an alternative name,
+      then the name without legal suffixes (`companyMatchKey`: trailing Pty,
+      Ltd, Limited, Inc, LLC, PLC, Corp, Co, Company, GmbH, AG, SA, NV, BV, AB,
+      Holdings, Group and a trailing country known to `canonicalCountry`,
+      whole words, repeatedly; never after "of"/"and", never leaving one
+      generic word such as "Air", and a name that strips to nothing keeps its
+      strict key). `companyKey` is unchanged for ids and de-duplication.
+    - **Ambiguity**: when the best name rule fits more than one company, the
+      visitor's country (sent, else the email's country-code domain) is
+      preferred; still more than one answers `{found: false}`: a wrong logo
+      in front of a prospect is worse than none. Matching on the first word
+      alone is deliberately not done.
+    - Then the existing tie-breaks: a record with a lead, the visitor's
+      country, the record in its HQ country, the oldest. In the TAM the
+      country sent still limits the search, as before. Leads not in the TAM
+      are matched by the same rules (their company's name, alternative names,
+      website and email domains), never a test lead, a network operator
+      inquiry or an archived lead. The response is unchanged and never says
+      which rule matched; nothing about the lookup is logged.
+    - **Inbound leads** (`matchProspect`, `/v1/submit` and + New lead) match
+      email domains like the website, but not the looser names, so a typed
+      "Coles" never merges a new lead into the wrong company.
   - **A missing website is worked out (13 Nov 2026)**: with no website on
     the record, the run finds one in this order: the contacts' business email
     domain when its home page answers (free; 90), the check's own answer
@@ -6435,6 +6570,9 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
   section, `prospects` (User Management › Roles): No access hides the nav
   entry and blocks the route; View hides the checkboxes, **Convert to lead** and
   Set status; roles saved before it existed keep Edit.
+- **Walkthrough brand** (4 Dec 2026): a record (and its lead) may carry
+  `walkthroughBrand`, the consumer brand whose logos the website walkthrough
+  shows for the company instead of its own; see "Walkthrough brand logo".
 - **Data** (one record per company per country, 6 Nov 2026): `prospects/{id}` =
   `name` and `country` (both required; the country this record covers),
   `website`, `industry` (category), `subIndustry` (sub-category), `hqCountry`
@@ -6612,6 +6750,205 @@ submits, accepts or rejects). The IAM role needs the `LeadEnrichmentAndProspecti
   reuses the engagement and starts a new prospecting task.
 - Tests: `node test/pc-lead-enrich.test.js`, `node test/leads.test.mjs` (the score), and the
   console-click scenario "Promote: Leads - AWS Partner Central enrichment".
+
+### Company logo standard (4 Dec 2026, ticket xNX4mjO3ARjxkPLwyDj0)
+
+Every logo the console captures for a prospect or a lead must be good enough
+to show on personalisationhub.com in a guided walkthrough, and the console
+says plainly when a company's logos fall short. (Trigger: a test played the
+Grocery walkthrough as a hot lead whose record held only a small square icon,
+so the walkthrough could never show the company's real logo.)
+
+Where the walkthrough uses them (ph-website `tour.html`, `brandImg` /
+`logoPick`): a light-background logo in the HQ Admin header, store logo,
+loyalty app and login card; a dark-background logo in the dark sidebar and
+over screenshots; with no dark logo, the light one forced to white
+(`darkFromLight`); then the icon; then initials. Slots are about 20 to 44 px
+high and at most about twice as wide as high, shown at up to 2x.
+
+**The standard** (enforced by `functions/logo-standard.js` `checkLogo`):
+
+1. **Three assets per company**: light (full logo, for a white or light
+   background), dark (full logo, for a dark background) and icon (square mark).
+2. **Format**: SVG preferred; otherwise PNG or WebP with a transparent
+   background. No JPEG (nor GIF, ICO, AVIF), no screenshot or photo (an opaque
+   image with many colours), no full logo on a solid rectangle. An icon may be
+   an opaque square tile (an apple-touch-icon is a self-contained mark).
+3. **Size for raster files**: full logos at least 96 px high and 240 px wide;
+   the icon at least 128 x 128 and square within 5%. At most 512 KB per file
+   (any format). Pixel minimums do not apply to SVG.
+4. **Shape**: full logos trimmed to their artwork (no more than 8% empty
+   margin on either axis) with a width to height ratio between 1:1 and 6:1; a
+   wider wordmark is turned down for the full slot. Capture and upload cut
+   fully transparent margins (alpha only, never a colour) before checking; the
+   check itself still turns down an untrimmed file.
+5. **Legibility**: at least 75% of the visible pixels (alpha 0.5 or more) at
+   WCAG contrast 3:1 or more against the slot's background: white for light,
+   `#1c2026` (the walkthrough's sidebar) for dark, both for a transparent icon
+   (an opaque tile is exempt). The measured share is kept (`measured`). A dark
+   asset may be omitted only when the light one is a **single colour** (90% of
+   its visible pixels within Delta-E 12, CIE Lab, of its dominant colour), so
+   forcing it to white reads correctly; a multi-colour light logo with no dark
+   one is incomplete.
+6. **Source**: the company's own site first (the logo its home page declares
+   in schema.org data or shows in its header, its icons), then the research
+   agent's links (files it saw on the company's site, brand or press kit),
+   then Wikimedia Commons; links earlier research recorded
+   (`enrichment.logoLeads`) are tried again by a logo-only pass. Each kept
+   asset records its source URL and the date captured.
+7. **Storage**: every accepted asset is copied into the console's own storage
+   (`brand/<company key>/<slot>-<hash>.png`, a static PNG; an SVG is drawn and
+   stored as PNG with `sourceFormat: "svg"`). A logo is never stored as a link
+   to someone else's server.
+
+**Where it is enforced**: every way a logo enters the console runs the same
+check (`lead-enrich.js` `acceptLogo`): the research run and its free basics
+(`captureLogos`), **Find logos again** (`POST /leadEnrich/v1/logos`, a
+logo-only pass with no paid research), **Upload logo** (`POST
+/leadEnrich/v1/logo-upload {leadId | prospectId, slot, data}`; editors; a
+refusal answers 422 with the reasons in plain words) and the backfill. The
+company profile no longer takes a typed logo address. No MCP tool sets a logo.
+A candidate that fails is not stored; its reason is kept on the record. A
+slot that already passes is never replaced by a worse candidate. Partner
+Central enrichment (`pc-lead-enrich.js`) captures no logos.
+
+**On the record** (`enrichment`, on the lead and its linked TAM record; the
+TAM record's company profile shows the light logo, else the icon):
+`logoRule: 3`; `logoCheck {light, dark, icon}`, each `{ok: true, url, source,
+capturedAt, sourceFormat, singleColour, measured}` or `{ok: false, url: "",
+rejected: [{url, reason}]}`; `logoStatus {status, missing[], notes[],
+checkedAt}`, where status is **complete** (light and dark, or a single-colour
+light, plus icon), **partial** (something usable but not the full set) or
+**missing**. A record at an older `logoRule` reads as **unchecked**.
+
+**Shown** on the lead (Promote › Leads, detail view and form) and the TAM
+record (Promote › Prospects › Company research) as "Logos for the website
+walkthrough": the status, the tiles (light, dark or the light one in white,
+icon), what is missing and why a candidate was turned down, where each kept
+logo came from and when, and (editors) **Find logos again** and **Upload
+logo** (pick the slot, then the file; SVG, PNG or WebP).
+
+**MCP**: `list_leads`, `get_lead` and `list_prospects` return `logoStatus
+{status, missing, notes}`; `list_leads` and `list_prospects` take a
+`logoStatus` filter (`complete`, `partial`, `missing`, `unchecked`, or
+`incomplete` for every company that still needs logos).
+
+**Brand route**: `POST /leadIngest/v1/brand` returns only passing assets in
+the console's storage, its response shape unchanged; `darkFromLight` is true
+only when rule 5 allows it. A company with a walkthrough brand gets the brand's
+passing assets instead (next section); a brand's logos meet this same standard.
+
+**Backfill** (`scripts/logo-backfill.js`, dry by default; `--apply` for real):
+queues `logoBackfills/{runId}` (admin or the board automation user; members
+read the report), which `logoBackfillOnWrite` works in passes of about 400 s:
+every record's existing logos re-checked (a hotlinked logo that passes is
+copied into storage; one that fails is dropped with its reason), the status
+set, and the logo-only pass run for hot leads (Hot Lead stage or a hot lead
+score), leads at Demo or later (not Lost) and high-priority TAM records that
+are not complete. It reports counts by status before and after and each
+target that is still not complete with why. Tests:
+`test/logo-standard.test.js`, `test/lead-enrich.test.js` (capture, Find logos
+again, upload, backfill), `test/lead-ingest.test.js` (brand route, MCP),
+`test/logo-backfill.test.js`, `test/leads-rules.test.js`.
+
+### Walkthrough brand logo (4 Dec 2026, ticket uZLpuqwUUL1EsMjiglyQ)
+
+A company whose own corporate logo is not what its people or customers
+recognise can be given a **walkthrough brand**: the consumer brand whose logos
+the guided walkthroughs on personalisationhub.com show for that company. Set at
+the account owner's request (4 Dec 2026): Yum! Brands shows the KFC logo, CP
+Group shows the 7-Eleven logo. Every other company is unchanged: its own logos
+are used. Code: `functions/walkthrough-brand.js` (pure: input, stored shape,
+which logos are used), `functions/lead-enrich.js` (capture, upload, copy, the
+runner), `functions/lead-ingest.js` (`brand()`).
+
+- **Stored** as a top-level field `walkthroughBrand` on both the Prospects
+  (TAM) record and its lead, the same on each side (null or absent when none):
+  `{name (1 to 80 characters), website ("" or an address), logoRule: 3,
+  logoCheck {light, dark, icon}, logoStatus {status, missing, notes, checkedAt},
+  logoLeads, copiedFrom {collection, id, name, at} | null, sameAs [{collection,
+  id, name, complete}], request | null, lastRun {status, message, at}, setAt,
+  setByEmail}`. Top-level rather than inside the lead's `company`, because the
+  lead form, `update_lead` and the website ingest rewrite `company` from a fixed
+  key list. Every write goes to the record and its linked record (not a test
+  lead or an operator inquiry); when the two are linked later, the side with
+  none takes the other's (`linkMerge`, the way website and industry fill
+  blanks). `firestore.rules` checks the name (1 to 80) and website (up to 300)
+  on both; an editor's save keeps the field.
+- **Logos to the Company logo standard**, exactly as a company's: the same
+  check (`acceptLogo`), three assets where available, copied into the
+  console's storage at `brand/wb-<brand key>/<slot>-<hash>.png`, never hotlinked.
+  The `wb-` directory is the brand's own: a company key has no hyphen, so a
+  brand's files can never land on a company's (`brand/<company key>/...`), even
+  when the brand is itself a company in the TAM or Leads (7-Eleven). Two
+  companies with the same brand share its files. A file already in storage at
+  its content-hashed path keeps its download token when it is stored again
+  (`storeChecked`), so no existing URL is ever invalidated by a later capture.
+  A slot that already passes is not replaced by a worse candidate. Three ways in:
+  - **Find logos**: a logo-only pass from the brand's name and its website when
+    one is given (the site's own header logo and icons, then Wikimedia Commons
+    by the brand's name, then links an earlier pass recorded). No paid research.
+    Setting or renaming the brand runs it straight away.
+  - **Upload logo**: one slot, the same validator; a refusal says why (422).
+  - **Use <record>'s logos**: when the brand is itself a company in the TAM or
+    Leads (same name; `sameAs`, worked out when the brand is set or Find logos
+    runs) with a **complete** logo set, its files are read from the console's
+    storage, re-checked and stored again under the brand's own directory
+    (`brand/wb-<brand key>/`; the source record's files and URLs are left
+    untouched), and `copiedFrom`
+    records which record and when. A later change on that record does not
+    change the brand's copy (re-run it to refresh). A record whose set is not
+    complete (or not checked yet) is refused with the reason.
+- **The logo lookup** (`POST /leadIngest/v1/brand`): when the matched company
+  (the TAM record's brand, else its real linked lead's; or a lead not in the
+  TAM) has a walkthrough brand with **at least one** logo that passed the
+  standard and is in storage, the answer carries the brand's logos in place of
+  the company's own (`darkFromLight` follows rule 5 on the brand's light logo);
+  otherwise the company's own, as before. The response shape is unchanged and
+  `name` stays the company's: the walkthrough keeps showing the company name
+  the visitor typed, only the logo changes. No website change is needed. A test
+  lead, an operator inquiry or an archived lead is still never matched.
+- **Matching**: a visitor from the group still matches the group's record
+  (by name, alternative names or email domain: "Walkthrough logo lookup",
+  ticket 5P5gRTqU6Sw8FchFaClj). The release runner below adds "KFC" and
+  kfc.com to Yum! Brands, and "CP All" and cpall.co.th to CP Group (on the TAM
+  record and its lead). "7-Eleven" is never an alternative name of CP Group:
+  7-Eleven has its own records, and a visitor typing 7-Eleven matches those.
+- **Where a person sets it**: on the lead (Promote › Leads, detail view and
+  form) and the TAM record (Promote › Prospects › Company research), below the
+  company's own logos, as **Walkthrough brand logo**: the brand's name and site,
+  its status, the three tiles on light and dark backgrounds, where each logo
+  came from and when, what is missing and why, and (editors) the name and
+  website fields with **Set brand** / **Save brand**, **Find logos**, **Use
+  <record>'s logos** (only for a complete record of the brand), **Upload logo**
+  and **Remove** (asks for a second click). Endpoint: `POST
+  /leadEnrich/v1/brand {leadId | prospectId, action: set {name, website} |
+  find | upload {slot, data} | copy {from: {collection, id}} | remove}`
+  (editors). A brand with the company's own name is refused (here and over
+  MCP alike, `ownBrandError`).
+- **MCP**: `update_lead` and `upsert_prospects` take `walkthroughBrand` (a name,
+  `{name, website}`, or null / "" to remove; anything else, or a name over 80
+  characters, is refused and nothing is written); the linked record is kept in
+  step. A new name queues a capture (`request`), which the enrichment trigger
+  (`onEnrichWrite`) runs once and clears in the same write; until one of the
+  brand's logos passes, the company's own are used. `get_lead`, `list_leads`,
+  `list_prospects` and both write tools return `walkthroughBrand {name, website,
+  logos, logoSources, logoStatus, usedInWalkthrough, copiedFrom, capture
+  ("pending", "captured", "failed", "copied", "uploaded"), captureMessage, setAt,
+  setBy}` or null.
+- **The two requested brands** are set by a runner as part of the ticket's
+  release, dry run first: `BOARD_API_KEY=… node
+  backlog-tracker/scripts/walkthrough-brands.js` (then `--apply`). It queues
+  `walkthroughBrandRuns/{runId}` (admin or the board automation user; members
+  read the results), which `walkthroughBrandRunOnWrite` works: Yum! Brands ->
+  KFC captured from https://www.kfc.com, then public sources; CP Group ->
+  7-Eleven copied from the 7-Eleven lead, after capturing that record's own
+  logos to the standard when its set is not complete; and the matching
+  additions above. A brand with no compliant logo is left unset and the report
+  says so. The report names every file each ended up with and its source.
+- Tests: `test/walkthrough-brand.test.js` (lookup, input, capture, upload,
+  copy, the trigger, the runner, MCP), `test/leads-rules.test.js` (rules), the
+  "walkthrough brand logo" scenario in `test/ui/console-click.test.mjs`.
 
 ### Prospects (TAM): company detail view (6 Nov 2026)
 
@@ -6874,8 +7211,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   or **+ New lead** on the Leads page) is matched to a Prospects (TAM) record using
   both the company name (`companyKey`, ignoring case and punctuation) and the
   contact's **business** email domain (personal mailboxes such as gmail.com are
-  ignored), against the record's name and website host (a subdomain counts:
-  `uk.acme.com` matches `acme.com`). A name and domain match beats a domain-only
+  ignored), against the record's name and website host or any of its email
+  domains (`emailDomains`, 4 Dec 2026; a subdomain counts:
+  `uk.acme.com` matches `acme.com`). Alternative names and names without legal
+  suffixes are for the walkthrough logo lookup only, never here. A name and domain match beats a domain-only
   match, which beats a name-only match. The lead's country (its first country) picks
   that country's record; with no country, the best match in any country is used
   (a record that already has a lead first, then the head-office country's record).

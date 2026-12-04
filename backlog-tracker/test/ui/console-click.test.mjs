@@ -2377,6 +2377,52 @@ const scenarios = [
     },
   },
   {
+    // bqnq0hn5knZGk9HJVg4R: the guidelines read as a promotion kit: sticky section nav, copy-ready message
+    // blocks that copy with one click, do / don't examples, the pre-publish checklist, the retail media
+    // templates (format and surface switches, named slots) and the reference assets gallery.
+    name: "Promote: Brand Guidelines kit copies a message block, switches the retail media templates and lists reference assets",
+    seed: () => seed({ projectDocs: {
+      bg: { projectId: PID, name: "6 — Brand Guidelines (Promote)", mirrorKey: "brand-guidelines", sourcePath: "backlog-tracker/promote/brand-guidelines.md",
+        sourcePrefix: "", contentMd: [
+          "# Brand Guidelines", "", "The kit.", "",
+          "## Build a promotion in five steps", "", "1. Pick the touchpoint.", "",
+          "## Message library", "", "```copy Run your own retail media network", "Headline: Sell every screen slot, your way", "Benefit: A new revenue line.", "Proof: Deals.", "Proof: Self-service.", "Proof: Transaction-level results.", "CTA: Try free on AWS Marketplace →", "```", "",
+          "## Retail media templates", "", "```templates retail-media", "```", "",
+          "## Do and don't", "", "```dodont logo", "title: Logo", "do: White logo on dark.", "dont: A white chip.", "```", "",
+          "## Pre-publish checklist", "", "```checklist", "No DSP names.", "CTA present.", "```", "",
+          "## Reference assets", "", "```asset", "title: PH and AWS Thailand Retail Media", "url: https://claude.ai/artifact/RwMWs176Y4VNbPcVHm8hXg", "kind: Deck", "tags: deck · retail media · AWS co-brand · Thailand", "summary: The finalised deck.", "```",
+        ].join("\n"), createdAt: t(T0), updatedAt: t(T0) },
+    } }),
+    async run(c) {
+      await c.boardReady();
+      await c.page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+      await openFromNav(c, "promote", "promote-brand-btn", "promote-page");
+      await c.visible("#promote-guidelines .bk-nav", "the sticky section nav shows");
+      assert.deepStrictEqual(await c.page.locator("#promote-guidelines .bk-nav-btn").allTextContents(), ["Build a promotion in five steps", "Message library", "Retail media templates", "Do and don't", "Pre-publish checklist", "Reference assets"], "one nav button per section, quick start first");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-nav").evaluate((n) => getComputedStyle(n).position), "sticky", "the nav sticks");
+      await c.click('#promote-guidelines .bk-nav-btn[data-bk-target="bk-reference-assets"]', "jump to Reference assets");
+      await c.page.waitForFunction(() => document.getElementById("bk-reference-assets").getBoundingClientRect().top < window.innerHeight, null, { timeout: 5000 });
+      await c.click("#promote-guidelines .bk-copy-btn", "copy the retail media message block");
+      await c.waitText("#promote-guidelines .bk-copy-btn", "Copied", "the button says Copied");
+      const clip = await c.page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+      if (clip !== null) assert.strictEqual(clip, "Sell every screen slot, your way\nA new revenue line.\n· Deals.\n· Self-service.\n· Transaction-level results.\nTry free on AWS Marketplace →", "the block is on the clipboard as plain lines");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .rmt-slide").count(), 5, "five retail media slides");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide[data-format="deck"].rmt-dark').count(), 5, "deck format, dark, by default");
+      await c.click('#promote-guidelines [data-rm-format="linkedin"]', "switch to the LinkedIn carousel format");
+      await c.click('#promote-guidelines [data-rm-surface="light"]', "switch to the light surface");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide[data-format="linkedin"].rmt-light').count(), 5, "LinkedIn 4:5, light");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .rmt-slide [data-field="headline"]').count(), 5, "every slide has a named headline slot");
+      assert.ok((await c.text("#promote-guidelines .bk-rm")).includes("Transaction-level") || (await c.text("#promote-guidelines .bk-rm")).includes("transaction level"), "the insights slide carries transaction-level attribution");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-dd .bk-do").count(), 1, "a Do example");
+      assert.strictEqual(await c.page.locator("#promote-guidelines .bk-dd .bk-dont").count(), 1, "beside a Don't example");
+      const box = c.page.locator("#promote-guidelines .bk-checklist input[type=checkbox]").first();
+      await box.check();
+      assert.ok(await box.isChecked(), "a checklist item ticks");
+      assert.strictEqual(await c.page.locator('#promote-guidelines .bk-asset a[href="https://claude.ai/artifact/RwMWs176Y4VNbPcVHm8hXg"]').count(), 1, "the Thailand deck is in the gallery");
+      assert.ok((await c.text("#promote-guidelines .bk-asset")).includes("AWS co-brand"), "with its tags");
+    },
+  },
+  {
     // ZvkZpVZBXCDHb34MQegP: Brand Guidelines › Partners, one page per partner, listed from the brand-partner-* mirrors.
     // ssPtNYI8TSv2vzVSAFPk: picked from the Partners dropdown at the top of the page; no list at the bottom.
     name: "Promote: Brand Guidelines Partners dropdown opens the miPharmacy co-branding page and returns to PH",
@@ -4211,6 +4257,107 @@ const scenarios = [
     },
   },
   {
+    // The Company logo standard (xNX4mjO3ARjxkPLwyDj0): a lead and a TAM record show their logo
+    // status, what is missing and why, and offer Find logos again and a checked upload.
+    name: "Promote: logos for the website walkthrough - status, what is missing and why, Find logos again and Upload logo on a lead and a TAM record",
+    seed: () => seed({
+      leads: { co: { company: { name: "Coles Supermarkets", website: "https://www.coles.example", industry: "Grocery", countries: ["Australia"], storeCount: 840 }, contacts: [], stage: "hot-lead", source: "Manual", assignee: "", customerAccount: null, prospectId: "co-au", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), by: "auto", summary: "An Australian supermarket chain.", logoUrl: "/img/ph-mark-64.png", logos: { light: "", dark: "" }, logoRule: 3,
+          logoCheck: { icon: { ok: true, url: "/img/ph-mark-64.png", source: "https://www.coles.example/apple-touch-icon.png", capturedAt: "2026-12-04T05:00:00Z" }, light: { ok: false, url: "", rejected: [{ url: "https://www.coles.example/logo.jpg", reason: "It's a JPEG." }] }, dark: { ok: false, url: "" } },
+          logoStatus: { status: "partial", missing: ["light", "dark"], notes: ["No logo for light backgrounds. Turned down: It's a JPEG.", "No logo for dark backgrounds."] }, request: { id: "r0", status: "done" } } } },
+      prospects: { "co-au": { name: "Coles Supermarkets", country: "Australia", priority: "high", leadId: "co", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), summary: "An Australian supermarket chain." } } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.page.click('.lead-card[data-lead-id="co"]');
+      await c.visible("#lead-sum-research .enrich-logos", "the lead shows its logos for the website walkthrough");
+      const box = await c.text("#lead-sum-research .enrich-logos");
+      for (const want of ["Incomplete", "No logo for light backgrounds. Turned down: It's a JPEG.", "No logo for dark backgrounds.", "Icon: coles.example", "Find logos again", "Upload logo"]) assert.ok(box.includes(want), `the logo card shows ${want}`);
+      // Find logos again: a logo-only pass, and what it found is said.
+      await c.click('#lead-sum-body [data-logo-act="find"]', "Find logos again");
+      await until(async () => c.enrichCalls.some((x) => x.path === "logos" && x.leadId === "co"), "the logo-only pass to be requested", 5000);
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Logos incomplete: No logo for dark backgrounds."), "the result to show", 5000);
+      // Upload logo: a JPEG is refused with the reason (the browser logs the 422); a PNG is kept.
+      await c.page.setInputFiles("#lead-sum-body [data-logo-file]", { name: "coles.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) });
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Not kept: It's a JPEG."), "the refusal and its reason to show", 5000);
+      c.expectProblem(/status of 422/);
+      await c.page.selectOption("#lead-sum-body [data-logo-slot]", "dark");
+      await c.page.setInputFiles("#lead-sum-body [data-logo-file]", { name: "coles-white.png", mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Kept. Logos complete."), "the kept upload to show", 5000);
+      const up = c.enrichCalls.filter((x) => x.path === "logo-upload");
+      assert.deepStrictEqual(up.map((x) => [x.leadId, x.slot]), [["co", "light"], ["co", "dark"]], "each upload names its lead and slot");
+      await c.click("#lead-sum-close", "close the lead drawer"); await c.hidden("#lead-summary-panel");
+      // The TAM record: logos captured before the standard read as not checked yet.
+      await c.page.evaluate(() => globalThis.__fbStub.commit([{ op: "update", ref: { type: "doc", id: "co-au", path: "prospects/co-au", parentPath: "prospects" }, data: { enrichment: { ...globalThis.__fbStub.col("prospects").get("co-au").enrichment, logos: { light: `${location.origin}/img/ph-mark-64.png`, dark: "" } } } }]));
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      await c.visible('#prospects-grid .ag-row[row-id="co-au"] [col-id="name"] button.prospect-name-btn', "the TAM record is listed");
+      await c.page.click('#prospects-grid .ag-row[row-id="co-au"] [col-id="name"] button.prospect-name-btn');
+      await c.visible("#pd-research .enrich-logos", "the TAM record shows its logos for the website walkthrough");
+      assert.ok((await c.text("#pd-research .enrich-logos")).includes("Not checked yet"), "an unchecked logo says so");
+      await c.click('#pd-research [data-logo-act="find"]', "Find logos again on the TAM record");
+      await until(async () => c.enrichCalls.some((x) => x.path === "logos" && x.prospectId === "co-au"), "the TAM record's logo-only pass to be requested", 5000);
+      assert.strictEqual(await c.page.locator('#prospect-detail form[data-form="profile"] [name="logoUrl"]').count(), 0, "a logo is never typed in as an address");
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+    },
+  },
+  {
+    // The walkthrough brand (uZLpuqwUUL1EsMjiglyQ): a lead and a TAM record show "Walkthrough brand logo" next to
+    // their own logos: the brand, its logos on light and dark tiles, where they came from, Find logos, upload,
+    // "Use <record>'s logos" and Remove; a record with none can be given one.
+    name: "Promote: walkthrough brand logo - a lead's brand with its tiles, Use a record's logos, upload, Remove; set one on a TAM record",
+    seed: () => seed({
+      leads: { grp: { company: { name: "Group Holdings", website: "https://group.example", industry: "Quick Service Restaurants", countries: ["Australia"], storeCount: 900 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, prospectId: "grp-au", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), by: "auto", summary: "A restaurant group.", logoRule: 3, logos: { light: "", dark: "" }, logoStatus: { status: "missing", missing: ["light", "dark", "icon"], notes: [] } },
+        walkthroughBrand: { name: "BrandCo", website: "https://brand.example", logoRule: 3,
+          logoCheck: { light: { ok: true, url: "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fbrandco%2Flight-1.png?alt=media&token=t", source: "https://brand.example/logo.svg", capturedAt: "2026-12-04T05:00:00Z", singleColour: true }, dark: { ok: false, url: "" }, icon: { ok: false, url: "", rejected: [{ url: "https://brand.example/favicon.ico", reason: "The icon is 32 × 32 px." }] } },
+          logoStatus: { status: "partial", missing: ["icon"], notes: ["No square icon. Turned down: The icon is 32 × 32 px."] },
+          sameAs: [{ collection: "leads", id: "bc", name: "BrandCo", complete: true }], copiedFrom: null, request: null, lastRun: { status: "captured", message: "1 of 3 logos for BrandCo passed the Company logo standard (partial).", at: "2026-12-04T05:00:00Z" } } } },
+      prospects: { "grp-au": { name: "Group Holdings", country: "Australia", priority: "high", leadId: "grp", createdAt: t(T0), updatedAt: t(T0), enrichment: { at: t(T0 + 10), summary: "A restaurant group." } },
+        "solo-au": { name: "Solo Retail", country: "Australia", priority: "medium", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.page.click('.lead-card[data-lead-id="grp"]');
+      await c.visible("#lead-sum-research .enrich-brand", "the lead shows its walkthrough brand logo");
+      const box = await c.text("#lead-sum-research .enrich-brand");
+      for (const want of ["Walkthrough brand logo", "BrandCo", "brand.example", "Incomplete", "Shown in the walkthrough instead of the company's own logos.", "No square icon. Turned down: The icon is 32 × 32 px.", "Light: brand.example", "Find logos", "Use BrandCo's logos", "Upload logo", "Remove"]) assert.ok(box.includes(want), `the brand card shows ${want}`);
+      assert.strictEqual(await c.page.locator("#lead-sum-research .enrich-brand .enrich-logo-tile-light img").count() >= 1, true, "the brand's logo on a light tile");
+      assert.strictEqual(await c.page.locator("#lead-sum-research .enrich-brand .enrich-logo-tile-dark").count(), 1, "and on a dark tile");
+      // Use the brand's own record's logos: the copy names the source record.
+      await c.click('#lead-sum-body [data-brand-act="copy"]', "Use BrandCo's logos");
+      await until(async () => c.enrichCalls.some((x) => x.path === "brand" && x.action === "copy" && x.leadId === "grp" && x.from && x.from.id === "bc" && x.from.collection === "leads"), "the copy to be requested from the named record", 5000);
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("BrandCo: logos complete."), "the result to show", 5000);
+      // Upload: a JPEG is refused with the reason.
+      await c.page.setInputFiles("#lead-sum-body [data-brand-file]", { name: "brand.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) });
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("Not kept: It's a JPEG."), "the refusal and its reason to show", 5000);
+      c.expectProblem(/status of 422/);
+      // Remove asks once more before it removes.
+      await c.click('#lead-sum-body [data-brand-act="remove"]', "Remove");
+      assert.ok((await c.text('#lead-sum-body [data-brand-act="remove"]')).includes("Click again to remove"), "Remove asks to be clicked again");
+      assert.ok(!c.enrichCalls.some((x) => x.action === "remove"), "nothing removed on the first click");
+      await c.click('#lead-sum-body [data-brand-act="remove"]', "Click again to remove");
+      await until(async () => (await c.text("#lead-sum-body [data-brand-msg]")).includes("company's own logos are used again"), "the removal to show", 5000);
+      await c.click("#lead-sum-close", "close the lead drawer"); await c.hidden("#lead-summary-panel");
+      // A TAM record with none: set one.
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      await c.visible('#prospects-grid .ag-row[row-id="solo-au"] [col-id="name"] button.prospect-name-btn', "the TAM record is listed");
+      await c.page.click('#prospects-grid .ag-row[row-id="solo-au"] [col-id="name"] button.prospect-name-btn');
+      await c.visible("#pd-research .enrich-brand", "the TAM record shows its walkthrough brand logo");
+      assert.ok((await c.text("#pd-research .enrich-brand")).includes("None: the company's own logos are used."), "none set says so");
+      await c.page.fill("#pd-research [data-brand-name]", "SoloBrand");
+      await c.page.fill("#pd-research [data-brand-website]", "solobrand.example");
+      await c.click('#pd-research [data-brand-act="set"]', "Set brand");
+      await until(async () => c.enrichCalls.some((x) => x.path === "brand" && x.action === "set" && x.prospectId === "solo-au" && x.name === "SoloBrand" && x.website === "solobrand.example"), "the brand to be set on the TAM record", 5000);
+      await until(async () => (await c.text("#pd-research [data-brand-msg]")).includes("SoloBrand: logos incomplete."), "the result to show", 5000);
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention
@@ -5554,6 +5701,73 @@ const scenarios = [
       await c.visible("#documentation-page", "back at the section");
       const w = await c.writes();
       if (w.some((x) => /^docArticles\//.test(x.path))) throw new Error("reading wrote to the document");
+    },
+  },
+  {
+    // 5P5gRTqU6Sw8FchFaClj: alternative names and email domains, for the walkthrough logo lookup,
+    // added and removed on a prospect (the drawer's Edit) and on a lead (the lead form), read back from the store.
+    name: "Promote: alternative names and email domains on a prospect and on a lead - add, remove, refuse a free mail domain",
+    seed: () => seed({
+      prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", hqCountry: "United Kingdom", industry: "Grocery", website: "https://alpha.example", contacts: [], vendors: [], campaigns: [], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+      leads: { lx: { company: { name: "Beta Foods", website: "https://beta.example", industry: "", countries: ["UK"], storeCount: 40 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      const prospect = () => c.page.evaluate(() => globalThis.__fbStub.col("prospects").get("pa"));
+      const openDrawer = async () => {
+        await until(async () => c.page.evaluate(() => !!document.querySelector('button[data-prospect-open="pa"]')), "the grid to show the prospect", 8000);
+        await c.page.evaluate(() => document.querySelector('button[data-prospect-open="pa"]').click());
+        await c.visible("#prospect-detail .pd-name", "the company's detail view");
+        await c.page.click('#prospect-detail [data-act="allfields"]');
+        await c.visible("#prospect-drawer", "All fields opens the drawer");
+      };
+      await openDrawer();
+      await c.click("#prospect-drawer-edit", "Edit in the drawer");
+      await c.page.fill("#pf-altNames", "Alpha, Alpha Group");
+      await c.page.fill("#pf-emailDomains", "alpha.example, gmail.com");
+      await c.click("#prospect-drawer-save", "Save");
+      assert.ok((await c.text("#prospect-drawer-status")).includes("free mail"), "a free mail domain is refused");
+      await c.page.fill("#pf-emailDomains", "alpha.example, @alphagroup.example");
+      await c.click("#prospect-drawer-save", "Save");
+      await until(async () => JSON.stringify((await prospect()).emailDomains) === JSON.stringify(["alpha.example", "alphagroup.example"]), "the email domains to save", 5000);
+      assert.deepStrictEqual((await prospect()).altNames, ["Alpha", "Alpha Group"]);
+      const shown = await c.text("#prospect-drawer");
+      assert.ok(shown.includes("Alpha Group") && shown.includes("alphagroup.example"), "the drawer shows both lists");
+      await c.click("#prospect-drawer-edit", "Edit again");
+      assert.strictEqual(await c.page.inputValue("#pf-altNames"), "Alpha, Alpha Group", "the form reads the stored list back");
+      await c.page.fill("#pf-altNames", "Alpha Group");
+      await c.page.fill("#pf-emailDomains", "");
+      await c.click("#prospect-drawer-save", "Save");
+      await until(async () => (await prospect()).emailDomains.length === 0, "the email domains to be removed", 5000);
+      assert.deepStrictEqual((await prospect()).altNames, ["Alpha Group"], "one alternative name removed");
+      await c.page.keyboard.press("Escape");
+      await c.page.waitForSelector("#prospect-drawer", { state: "hidden" });
+
+      // A lead's company: the same two lists in the lead form, shown in its summary.
+      await c.page.evaluate(() => { location.hash = "#promote/leads"; });
+      const lead = () => c.page.evaluate(() => globalThis.__fbStub.col("leads").get("lx"));
+      await c.visible('.lead-card[data-lead-id="lx"]', "the lead is on the board");
+      await c.page.click('.lead-card[data-lead-id="lx"] .lead-card-name');
+      await c.visible("#lead-sum-edit", "the summary opens");
+      await c.page.click("#lead-sum-edit");
+      await c.visible("#lead-alt-names", "the lead form has Alternative names");
+      await c.page.fill("#lead-alt-names", "Beta, Beta Group");
+      await c.page.fill("#lead-email-domains", "beta.example betagroup.example");
+      await c.page.click("#lead-save");
+      await until(async () => JSON.stringify(((await lead()).company || {}).emailDomains) === JSON.stringify(["beta.example", "betagroup.example"]), "the lead's email domains to save", 5000);
+      assert.deepStrictEqual((await lead()).company.altNames, ["Beta", "Beta Group"]);
+      await c.page.click('.lead-card[data-lead-id="lx"] .lead-card-name');
+      await c.visible("#lead-sum-company", "the summary's company group");
+      const sum = await c.text("#lead-sum-company");
+      assert.ok(sum.includes("Beta Group") && sum.includes("betagroup.example"), "the summary shows both lists");
+      await c.page.click("#lead-sum-edit");
+      assert.strictEqual(await c.page.inputValue("#lead-email-domains"), "beta.example, betagroup.example", "the form reads them back");
+      await c.page.fill("#lead-alt-names", "");
+      await c.page.fill("#lead-email-domains", "beta.example");
+      await c.page.click("#lead-save");
+      await until(async () => JSON.stringify(((await lead()).company || {}).emailDomains) === JSON.stringify(["beta.example"]), "one domain removed", 5000);
+      assert.strictEqual((await lead()).company.altNames, undefined, "clearing the field removes the list");
     },
   },
 ];

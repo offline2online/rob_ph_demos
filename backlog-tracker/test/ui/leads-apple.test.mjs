@@ -74,7 +74,7 @@ try {
       const order = await page.evaluate(() => [...document.querySelectorAll("#lead-sum-body .ap-group-title")].map((x) => x.firstChild.textContent.trim()));
       // AWS Partner Central lead enrichment (FoNADWojhgIQerONNXwb) shows under the AWS team, then AWS funding
       // (O37hnP69Cnn8N32HpHot): this lead is a Hot Lead, so a check is suggested.
-      assert.deepStrictEqual(order.slice(0, 6), ["Contacts", "AWS team", "AWS Partner Central", "AWS funding", "Company research", "Recent news"], "detail sections in order");
+      assert.deepStrictEqual(order.slice(0, 6), ["Contacts", "AWS team", "AWS Partner Central", "AWS funding", "Company research", "Logos for the website walkthrough"], "detail sections in order (the logos sit under the company research: Company logo standard)");
       assert.ok(await page.locator("#lead-sum-logo .enrich-logo").count(), "logo in the header");
       assert.strictEqual((await page.textContent("#lead-sum-contacts .lead-inbound")).trim(), "3 inbound", "inbound count beside Contacts");
       assert.ok((await page.textContent("#lead-sum-aws")).includes("Pat Lee"), "AWS team shown");

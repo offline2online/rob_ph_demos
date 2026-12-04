@@ -38,6 +38,11 @@ const d = promoteDocsFor("brand-guidelines", rows);
 assert.strictEqual(d.guidelines.body, "Body");
 assert.strictEqual(d.requirements, null, "a document not yet copied is null");
 assert.deepStrictEqual(promoteDocsFor("brand-guidelines", []), { guidelines: null, requirements: null });
+// The guidelines are mirrored in two parts (20,000-character board cap): joined in order; part 2 alone shows nothing.
+const two = [{ id: "b2", mirrorKey: "brand-guidelines-2", contentMd: "P2\n\n## Rules", sourcePrefix: "P2\n\n" }, { id: "b1", mirrorKey: "brand-guidelines", contentMd: "P1\n\n# G\n\n## Kit", sourcePrefix: "P1\n\n" }];
+assert.strictEqual(promoteDocsFor("brand-guidelines", two).guidelines.body, "# G\n\n## Kit\n\n## Rules");
+assert.strictEqual(promoteDocsFor("brand-guidelines", two).guidelines.id, "b1");
+assert.strictEqual(promoteDocsFor("brand-guidelines", [two[0]]).guidelines, null, "nothing until part 1 has arrived");
 
 // Team view strips agent-only sections; the header is the visual brand block.
 const full = "# T\n\n## Look\n\nShown.\n\n<!-- agent-only:start -->\n\n## Rules\n\nHidden.\n\n<!-- agent-only:end -->\n\n## Voice\n\nAlso shown.\n";
@@ -52,11 +57,16 @@ assert.ok(hdr.includes("#169BC2") && hdr.includes("Kantumruy Pro") && (hdr.match
 import { readFileSync } from "node:fs";
 const real = readFileSync(new URL("../promote/brand-guidelines.md", import.meta.url), "utf8");
 const realTeam = teamFacingMd(real);
-for (const h of ["## Messaging rules", "## Front doors", "## Audiences", "## Funnel stages", "## Reusable templates", "## Brand assets", "## Joint promotions with AWS", "## End goal: automated LinkedIn", "9fc093677d4c581658daa4f02bb7eb4b"]) {
+// Since bqnq0hn5knZGk9HJVg4R the team view is the promotion kit: the rules, front doors, funnel, templates and
+// AWS co-branding a team member needs are shown; the content model, distribution, LinkedIn pipeline, asset IDs and
+// work in progress stay for agents.
+for (const h of ["## The model: content and container", "## Distribution", "## Brand assets", "## End goal: automated LinkedIn", "## Work in progress", "9fc093677d4c581658daa4f02bb7eb4b"]) {
   assert.ok(real.includes(h), `the full file keeps ${h} for agents`);
   assert.ok(!realTeam.includes(h), `the team view hides ${h}`);
 }
-for (const h of ["Logo usage", "## Colour", "The infinity loop", "## Typography", "Imagery and icons", "The two-surface system", "Founder tone of voice", "Message house"]) assert.ok(realTeam.includes(h), `the team view shows ${h}`);
+for (const h of ["Logo usage", "## Colour", "The infinity loop", "## Typography", "Imagery and icons", "The two-surface system", "Founder tone of voice", "Message house",
+  "## Messaging rules", "## Front doors", "## Audiences", "## Funnel stages", "## Reusable templates", "## Joint promotions with AWS"]) assert.ok(realTeam.includes(h), `the team view shows ${h}`);
+assert.ok(realTeam.indexOf("## Build a promotion in five steps") < realTeam.indexOf("## Touchpoint matrix") && realTeam.indexOf("## Touchpoint matrix") < realTeam.indexOf("## Message library"), "the page opens with the quick start, then the touchpoint matrix");
 assert.ok(real.includes("Make every store visit worth more") && !/into revenue/i.test(real), "umbrella line updated in the guidelines");
 assert.ok(!/into revenue/i.test(readFileSync(new URL("../promote/brand-requirements.md", import.meta.url), "utf8")), "and in the requirements");
 

@@ -2906,7 +2906,9 @@ every destination already existed.
   piece, migrated from the PH Brand concept (README and Requirements as of
   5 Nov 2026). The text is two repo files, `promote/brand-guidelines.md` and
   `promote/brand-requirements.md`, declared in `board-docs.json` and copied to
-  `projectDocs` (mirror keys `brand-guidelines`, `brand-requirements`) after
+  `projectDocs` (mirror keys `brand-guidelines` and `brand-guidelines-2`, the
+  guidelines file in two slices under the 20,000-character cap, and
+  `brand-requirements`) after
   each merge to main; the page reads them and is read-only, so edit the files.
   Includes the founder tone of voice; industry content is not held here and
   links to personalisationhub.com/industries. Logos and templates are linked
@@ -2914,6 +2916,13 @@ every destination already existed.
   documents with `list_project_documents` / `get_project_document` on this
   project. Gated by the `promote` permission section. More pages go in
   `PROMOTE_PAGES` beneath Brand Guidelines.
+  **Promotion kit** (4 Dec 2026): `public/js/brand-kit.js` draws the page as
+  sections under a sticky nav, opening with the five-step quick start and
+  the touchpoint matrix; fenced `copy`, `dodont`, `checklist`, `asset` and
+  `templates retail-media` blocks in the file become copy buttons, do / don't
+  examples, tick boxes, reference asset cards and the retail media slide
+  templates (deck, hero 16:9 / 9:16, LinkedIn 4:5, light and dark). The
+  `ph-brand` skill's repo copy is `skill-sources/ph-brand.md`.
   **Partners** (19 Nov 2026): one co-branding page per partner under Brand
   Guidelines (`#promote/brand-guidelines/partners/<slug>`), each a file in
   `promote/partners/` declared in `board-docs.json` as mirror
@@ -2962,9 +2971,38 @@ every destination already existed.
   email domain, then the check, then the research) and shown with how sure the run
   is; a real company the check holds back still gets the free basics (website, logos,
   sector, a one-line description). Each run also keeps the company's full logo for
-  light and for dark backgrounds (`enrichment.logos`), and
-  `POST /leadIngest/v1/brand` (the website's key) returns a listed company's logos for
-  a branded walkthrough demo. `.github/workflows/lead-enrich-probe.yml`
+  light and for dark backgrounds (`enrichment.logos`) and its square icon, but only
+  files that meet the **Company logo standard** (`functions/logo-standard.js`;
+  REQUIREMENTS.md → "Company logo standard"), copied into the console's storage, with
+  each slot's source, date or reason it was turned down (`enrichment.logoCheck`) and the
+  company's status, complete / partial / missing (`enrichment.logoStatus`). The lead and
+  the TAM record show it under "Logos for the website walkthrough" with **Find logos
+  again** (`POST /leadEnrich/v1/logos`, a logo-only pass) and **Upload logo** (`POST
+  /leadEnrich/v1/logo-upload`, the same check); `list_leads` / `list_prospects` filter by
+  `logoStatus`. `scripts/logo-backfill.js` (dry by default, `--apply`) re-checks every
+  existing logo and searches again for hot leads and high-priority records (it queues
+  `logoBackfills/{runId}`, worked by `logoBackfillOnWrite`). `POST /leadIngest/v1/brand`
+  (the website's key) returns a listed company's passing logos for a branded
+  walkthrough demo. It finds the company by the work email's domain (the
+  record's website or any of its **email domains**), else by name: exactly, by one of
+  its **alternative names**, or without legal suffixes and a trailing country ("Coles
+  Supermarkets Pty Ltd", "7-Eleven"); a name that fits two companies the visitor's
+  country can't separate finds nothing (`matchBrand` in `public/js/prospects-core.js`,
+  4 Dec 2026). Both lists are edited with the company's name (Prospects drawer → Edit,
+  the lead form), over MCP (`upsert_prospects`, `create_lead`, `update_lead`) and
+  suggested by the research run; inbound leads match on email domains but never on
+  the looser names. A company can be given a **walkthrough brand**
+  (`walkthroughBrand` on the lead and its TAM record, `functions/walkthrough-brand.js`;
+  REQUIREMENTS.md → "Walkthrough brand logo"): the consumer brand whose logos the
+  walkthrough shows instead of its own (Yum! Brands -> KFC, CP Group -> 7-Eleven), its
+  name kept. Its logos meet the same standard: **Find logos**, **Upload logo**, or
+  **Use <record>'s logos** to copy a complete set from the brand's own record, under
+  "Walkthrough brand logo" below the company's logos (`POST /leadEnrich/v1/brand`), or
+  `walkthroughBrand` on `update_lead` / `upsert_prospects`. The two requested brands are
+  set by `scripts/walkthrough-brands.js` at release, with "KFC" / kfc.com and "CP All" /
+  cpall.co.th added as the groups' alternative names and email domains (dry by default, `--apply`; it
+  queues `walkthroughBrandRuns/{runId}`, worked by `walkthroughBrandRunOnWrite`).
+  `.github/workflows/lead-enrich-probe.yml`
   (`scripts/lead-enrich-probe.js`) runs the real agent for one company on a runner
   to check it. The page side is
   `public/js/enrichment-view.js`. **Convert and link

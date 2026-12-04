@@ -20,6 +20,8 @@ and it takes effect on the very next fire, with no manual step anywhere.
 Routine's own stored prompt** (which should only ever need to change if
 the bootstrap mechanism itself changes, e.g. this file's URL moves).
 
+All work for a console project goes through the PH Agent Console (root CLAUDE.md, section of that name). A request made in chat is raised and run on the board, never built around it.
+
 ---
 
 This routine fires when someone clicks "Notify Claude" on a project in the
@@ -873,6 +875,19 @@ ticket once automatically.
      and is cleared on landing, so a re-patch needs its own.
    - `patchCommitMessage`, `patchPrTitle`, `patchPrBody`: plain text for
      the eventual commit and PR.
+   - `previewPath` (string) **whenever the changed page is shared** (4 Dec
+     2026, `CymrwmmCMCRjgkQ1adWb`) — a tour or walkthrough, a review page, a
+     prototype with a route or tabs: the page and query a tester needs to
+     see THIS ticket's change, repo-relative, taken from the ticket's Test
+     steps, e.g. `"ph-website/review/index.html?ind=banking"`. Without it the
+     automation guesses the shortest changed `.html` with no query, which on
+     4 Dec 2026 opened the Telco walkthrough for eight different industries'
+     tickets. The automation pins it to the ticket's commit and keeps it
+     (path and query) on every later landing, changing only the sha. Leave
+     it out when the changed page alone shows the change. A test link a
+     person set by hand since the last landing wins over it (REQUIREMENTS.md
+     → "A card's own test page survives every landing"), so never write
+     `previewUrl` yourself to steer the page; hand back `previewPath`.
    - `patchAttemptId`: the build attempt id from your fire text's
      `HEARTBEAT` line, when it has one (see "Heartbeat and build attempt").
    - `builtByModel`: the exact model id that did the build (see

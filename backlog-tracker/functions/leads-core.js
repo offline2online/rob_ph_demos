@@ -9,7 +9,9 @@
 //   leadType       "company" (the default, a retail/company lead) or "operator" (an individual
 //                  asking about becoming a network operator, from the Run Your Own RMN page's
 //                  product tour gate; shown as "Network operator inquiry")
-//   company        { name, website, industry, countries[], storeCount|null, awsAccountId (12 digits or "") }
+//   company        { name, website, industry, countries[], storeCount|null, awsAccountId (12 digits or ""),
+//                    altNames[] (other names it goes by, up to 20), emailDomains[] (its staff's email domains,
+//                    up to 20); each list is left out when empty }
 //                  (name is required for a company lead; a network operator inquiry usually has none)
 //   operator       { region, background, audience, networkIndustry, message, form } on a network operator
 //                  inquiry: where they plan to operate, their background (a BACKGROUNDS key), who they are
@@ -105,7 +107,7 @@ const BUYING_ROLE_KEYS = BUYING_ROLES.map((r) => r.key);
 
 const HISTORY_LIMIT = 100;
 const NOTE_MAX = 2000;
-const LIMITS = { region: 200, networkIndustry: 120, message: 1000, name: 120, website: 300, industry: 120, source: 80, sourceLabel: 120, sourceDetail: 120, activity: 20, jobTitle: 120, email: 200, linkedin: 300, countries: 60, contacts: 25, country: 60 };
+const LIMITS = { region: 200, networkIndustry: 120, message: 1000, name: 120, website: 300, industry: 120, source: 80, sourceLabel: 120, sourceDetail: 120, activity: 20, jobTitle: 120, email: 200, linkedin: 300, countries: 60, contacts: 25, country: 60, altNames: 20, altName: 80, emailDomains: 20, emailDomain: 253 };
 
 const stageLabel = (key) => ([...STAGES, ...OPERATOR_STAGES].find((s) => s.key === key) || { label: String(key || "") }).label;
 const roleLabel = (key) => (BUYING_ROLES.find((r) => r.key === key) || { label: "" }).label;
@@ -147,6 +149,53 @@ function leadName(l) {
 }
 
 const str = (v, max) => String(v == null ? "" : v).trim().slice(0, max);
+
+// Alternative names and email domains on a lead's company (ticket
+// 5P5gRTqU6Sw8FchFaClj): the same rules as prospects-core.js parseAltNames /
+// parseEmailDomains (test/leads.test.mjs checks the two agree). The walkthrough
+// logo lookup matches on them; see prospects-core.js matchBrand.
+const keyOf = (name) => String(name == null ? "" : name).toLowerCase().replace(/[^a-z0-9]+/g, "");
+const FREE_MAIL = ["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "live.co.uk", "msn.com", "yahoo.com", "yahoo.co.uk", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "mail.com", "zoho.com", "btinternet.com", "sky.com", "virginmedia.com", "web.de", "orange.fr", "free.fr", "qq.com", "163.com"];
+function parseAltNames(v, errors, ownName) {
+  const parts = Array.isArray(v) ? v : String(v == null ? "" : v).split(/[,;\n]/);
+  const own = keyOf(ownName);
+  const seen = new Set();
+  const out = [];
+  for (const p of parts) {
+    const s = String(p == null ? "" : p).replace(/\s+/g, " ").trim();
+    const k = keyOf(s);
+    if (!k) continue;
+    if (s.length > LIMITS.altName) { if (errors) errors.push(`Alternative name "${s.slice(0, 40)}…" is longer than ${LIMITS.altName} characters.`); continue; }
+    if (k === own || seen.has(k)) continue;
+    seen.add(k); out.push(s);
+  }
+  if (out.length > LIMITS.altNames) { if (errors) errors.push(`At most ${LIMITS.altNames} alternative names per company.`); return out.slice(0, LIMITS.altNames); }
+  return out;
+}
+const HOST_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+function normaliseEmailDomain(v) {
+  let s = String(v == null ? "" : v).trim().toLowerCase().replace(/^@/, "");
+  if (!s) return "";
+  if (/[/:]/.test(s)) { try { s = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`).hostname.toLowerCase(); } catch { s = ""; } }
+  s = s.replace(/^www\./, "").replace(/\.$/, "");
+  if (!HOST_RE.test(s)) return null;
+  if (/^(com|co|org|net|gov|edu|ac|or|ne|go|ltd|plc|nom|id)\.[a-z]{2}$/.test(s)) return null;
+  return s;
+}
+function parseEmailDomains(v, errors) {
+  const parts = Array.isArray(v) ? v : String(v == null ? "" : v).split(/[,;\s]+/);
+  const out = [];
+  for (const p of parts) {
+    const raw = String(p == null ? "" : p).trim();
+    if (!raw) continue;
+    const d = normaliseEmailDomain(raw);
+    if (d === null) { if (errors) errors.push(`"${raw.slice(0, 60)}" isn't an email domain like example.com.`); continue; }
+    if (FREE_MAIL.includes(d)) { if (errors) errors.push(`${d} is a free mail provider, so it can't identify a company.`); continue; }
+    if (d && !out.includes(d)) out.push(d);
+  }
+  if (out.length > LIMITS.emailDomains) { if (errors) errors.push(`At most ${LIMITS.emailDomains} email domains per company.`); return out.slice(0, LIMITS.emailDomains); }
+  return out;
+}
 
 // "UK, France ; Germany" -> ["UK","France","Germany"] (no duplicates, in order).
 function parseCountries(v) {
@@ -223,6 +272,8 @@ function leadFromForm(form) {
   if (Number.isNaN(storeCount)) errors.push("Store count must be a number.");
   const companyAws = normaliseAwsAccountId(f.awsAccountId);
   if (companyAws === null) errors.push("Company AWS account ID must be exactly 12 digits.");
+  const altNames = parseAltNames(f.altNames, errors, name);
+  const emailDomains = parseEmailDomains(f.emailDomains, errors);
   const stage = f.stage == null || f.stage === "" ? defaultStageFor(leadType) : f.stage;
   if (!isStageFor(leadType, stage)) errors.push("Pick a stage from the list.");
   const contacts = [];
@@ -252,7 +303,7 @@ function leadFromForm(form) {
     errors: [],
     fields: {
       leadType,
-      company: { name, website: website || "", industry: str(f.industry, LIMITS.industry), countries: parseCountries(f.countries), storeCount, awsAccountId: companyAws || "" },
+      company: { name, website: website || "", industry: str(f.industry, LIMITS.industry), countries: parseCountries(f.countries), storeCount, awsAccountId: companyAws || "", ...(altNames.length ? { altNames } : {}), ...(emailDomains.length ? { emailDomains } : {}) },
       contacts,
       ...(operator ? { operator: operatorFields(f) } : {}),
       stage,
@@ -371,6 +422,8 @@ function normaliseLead(id, d) {
       countries: Array.isArray(c.countries) ? c.countries.map(String) : [],
       storeCount: typeof c.storeCount === "number" ? c.storeCount : null,
       awsAccountId: String(c.awsAccountId || ""),
+      altNames: Array.isArray(c.altNames) ? c.altNames.map(String).filter(Boolean).slice(0, LIMITS.altNames) : [],
+      emailDomains: Array.isArray(c.emailDomains) ? c.emailDomains.map((v) => String(v).toLowerCase()).filter(Boolean).slice(0, LIMITS.emailDomains) : [],
     },
     contacts: (Array.isArray(x.contacts) ? x.contacts : []).map((k) => ({
       id: String((k && k.id) || ""), name: String((k && k.name) || ""), jobTitle: String((k && k.jobTitle) || ""),
@@ -399,6 +452,8 @@ function normaliseLead(id, d) {
       .map((h) => ({ at: typeof h.at === "string" ? h.at : "", atMs: ms(h.at), by: String(h.by || ""), kind: String(h.kind || ""), text: String(h.text || "") })),
     customerAccount: x.customerAccount && typeof x.customerAccount === "object" ? { id: String(x.customerAccount.id || ""), name: String(x.customerAccount.name || "") } : null,
     enrichment: x.enrichment && typeof x.enrichment === "object" ? x.enrichment : null,
+    // The walkthrough brand (functions/walkthrough-brand.js), written by the functions; null when none.
+    walkthroughBrand: x.walkthroughBrand && typeof x.walkthroughBrand === "object" && !Array.isArray(x.walkthroughBrand) && x.walkthroughBrand.name ? x.walkthroughBrand : null,
     partnerCentral: normalisePartnerCentral(x.partnerCentral),
     tam: x.tam && typeof x.tam === "object" && !Array.isArray(x.tam) ? x.tam : null, // read-only: no TAM data model yet
     // Priority within its lane (lower is higher up); null until someone orders the lane by dragging.
@@ -663,4 +718,4 @@ function partnerCentralStatusText(pc) {
   return `Enrichment failed: ${p.reason || "no reason given"}`;
 }
 
-module.exports = { STAGES, STAGE_KEYS, DEFAULT_STAGE, LEAD_TYPES, LEAD_TYPE_KEYS, DEFAULT_LEAD_TYPE, OPERATOR_STAGES, OPERATOR_STAGE_KEYS, OPERATOR_DEFAULT_STAGE, ALL_STAGE_KEYS, BACKGROUNDS, AUDIENCES, OPERATOR_SOURCE_LABEL, OPERATOR_FORMS, operatorFormKey, BUYING_ROLES, BUYING_ROLE_KEYS, HISTORY_LIMIT, NOTE_MAX, LIMITS, stageLabel, roleLabel, isStage, isClosed, leadTypeOf, leadTypeLabel, stagesFor, defaultStageFor, isStageFor, backgroundKey, backgroundLabel, audienceKey, audienceLabel, leadName, parseCountries, parseStoreCount, normaliseUrl, normaliseAwsAccountId, newContactId, blankContact, blankLead, leadFromForm, gaEntryFromWebsite, mergeGaClientIds, truthy, leadFromWebsite, operatorFromWebsite, normaliseLead, groupByStage, compareInLane, RANK_STEP, planLaneOrder, topRank, historyEntry, appendHistory, conversionFields, mergeCompanyEnrichment, mergeInbound, inboundLabel, companyLine, HOT_LEAD_SCORE, PC_STATUSES, pcLevelLabel, pcLevelFraction, normalisePartnerCentral, leadScore, shouldAutoPromote, partnerCentralStatusText };
+module.exports = { STAGES, STAGE_KEYS, DEFAULT_STAGE, LEAD_TYPES, LEAD_TYPE_KEYS, DEFAULT_LEAD_TYPE, OPERATOR_STAGES, OPERATOR_STAGE_KEYS, OPERATOR_DEFAULT_STAGE, ALL_STAGE_KEYS, BACKGROUNDS, AUDIENCES, OPERATOR_SOURCE_LABEL, OPERATOR_FORMS, operatorFormKey, BUYING_ROLES, BUYING_ROLE_KEYS, HISTORY_LIMIT, NOTE_MAX, LIMITS, stageLabel, roleLabel, isStage, isClosed, leadTypeOf, leadTypeLabel, stagesFor, defaultStageFor, isStageFor, backgroundKey, backgroundLabel, audienceKey, audienceLabel, leadName, parseAltNames, normaliseEmailDomain, parseEmailDomains, parseCountries, parseStoreCount, normaliseUrl, normaliseAwsAccountId, newContactId, blankContact, blankLead, leadFromForm, gaEntryFromWebsite, mergeGaClientIds, truthy, leadFromWebsite, operatorFromWebsite, normaliseLead, groupByStage, compareInLane, RANK_STEP, planLaneOrder, topRank, historyEntry, appendHistory, conversionFields, mergeCompanyEnrichment, mergeInbound, inboundLabel, companyLine, HOT_LEAD_SCORE, PC_STATUSES, pcLevelLabel, pcLevelFraction, normalisePartnerCentral, leadScore, shouldAutoPromote, partnerCentralStatusText };

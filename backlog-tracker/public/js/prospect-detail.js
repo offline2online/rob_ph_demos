@@ -30,7 +30,7 @@ import {
   companyDocId, COMPANY_COLLECTION, normaliseDetail, normaliseAwsAccountId,
 } from "./prospect-detail-core.js";
 import { sizeBandLabel, statusLabel, propensityLabel, isHighPotential, isMappingStale, jointPlanningDraft, MAPPING_STALE_DAYS, MAPPING_LIMITS } from "./prospects-core.js";
-import { enrichmentHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus } from "./enrichment-view.js";
+import { enrichmentHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoBlockHTML, wireLogoActions, brandBlockHTML, wireBrandActions } from "./enrichment-view.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const TABS = [["profile", "Profile"], ["contacts", "Contacts"], ["org", "Org chart"], ["aws", "AWS account team"], ["docs", "Documents"]];
@@ -100,6 +100,8 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
       ${mappingHTML(r)}
       <div class="pd-card" id="pd-research"><div class="pd-card-head"><h3>Company research</h3></div>
         ${enrichmentHTML(r.enrichment) || '<p class="pd-none">Not enriched yet. Enrich researches the company on the web.</p>'}
+        ${logoBlockHTML(r.enrichment)}
+        ${brandBlockHTML(r.walkthroughBrand)}
       </div>`;
   }
   // ── AWS Partner Account Mapping (prospects-core.js) ───────────────────────
@@ -155,7 +157,7 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
     return `<form class="pd-form" data-form="profile" novalidate>
       <h3>Edit profile</h3>
       <label class="pd-label">Summary<textarea class="pd-input" name="summary" rows="4" maxlength="2000">${esc(p.summary)}</textarea></label>
-      ${inp("logoUrl", "Logo address (https)", p.logoUrl)}
+      <p class="field-hint">The company's logos are set under Company research → Logos for the website walkthrough (Find logos again, or Upload logo), where each file is checked against the logo standard.</p>
       ${inp("techStack", "Tech stack (comma separated)", p.techStack.join(", "))}
       ${inp("vendors", "Existing vendors (comma separated)", r.vendors.join(", "))}
       ${inp("awsAccountId", "AWS account ID (12 digits, if known)", r.awsAccountId || "", 'inputmode="numeric" maxlength="14"')}
@@ -379,10 +381,9 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
       return saveJoint({ status: "draft", text, draftedByEmail: me(), draftedAt: serverTimestamp() }, "Joint planning request drafted. Submit it from Partner Central.");
     }
     if (kind === "profile") {
-      if (!urlOk(form, "logoUrl", "The logo address")) return;
       const sellerEmail = val(form, "aceSellerEmail").trim();
       if (sellerEmail && !isEmail(sellerEmail)) return showError(form, "The seller email isn't a valid address.");
-      const profile = cleanProfile({ summary: val(form, "summary"), logoUrl: val(form, "logoUrl"), techStack: val(form, "techStack"), primaryCloud: val(form, "primaryCloud"), emailFormats: val(form, "emailFormats"), productsOfInterest: val(form, "productsOfInterest"), latestNews: val(form, "latestNews"), staffOwner: val(form, "staffOwner"), lastResearchedAt: val(form, "lastResearchedAt") });
+      const profile = cleanProfile({ summary: val(form, "summary"), logoUrl: (d.profile || {}).logoUrl || "", techStack: val(form, "techStack"), primaryCloud: val(form, "primaryCloud"), emailFormats: val(form, "emailFormats"), productsOfInterest: val(form, "productsOfInterest"), latestNews: val(form, "latestNews"), staffOwner: val(form, "staffOwner"), lastResearchedAt: val(form, "lastResearchedAt") });
       const ace = cleanAce({ id: (d.aceOpportunity || {}).id || "", sellerName: val(form, "aceSellerName"), sellerEmail });
       const vendors = val(form, "vendors").split(/[,;\n]/).map((s) => s.trim().slice(0, 80)).filter(Boolean).slice(0, 60);
       const awsAccountId = normaliseAwsAccountId(val(form, "awsAccountId"));
@@ -477,6 +478,9 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
       remove(form);
     }
   });
+  // Logos for the website walkthrough: Find logos again and a checked upload (functions/lead-enrich.js).
+  wireLogoActions(root, { target: () => ({ prospectId: id }), headers: async () => (apiHeaders ? apiHeaders() : {}), canEdit: () => Boolean(canEdit() && apiHeaders) });
+  wireBrandActions(root, { target: () => ({ prospectId: id }), headers: async () => (apiHeaders ? apiHeaders() : {}), canEdit: () => Boolean(canEdit() && apiHeaders) });
   // A photo that won't load becomes the person's initials.
   root.addEventListener("error", (e) => {
     const im = e.target;

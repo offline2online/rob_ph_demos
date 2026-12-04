@@ -1129,7 +1129,10 @@ Separate from this authenticated server: **`https://personalisationhub.com/mcp`*
 (ALDI · Australia and ALDI · Netherlands are two records). `upsert_prospects`
 (up to 50 per call) matches on `name` + `country`, or on an `id` from
 `list_prospects`; adding a record needs a `country`; only the fields sent
-change; nothing is deleted. It accepts `country`, `priority` (high, medium,
+change; nothing is deleted. It accepts `country`, `altNames` and
+`emailDomains` (up to 20 each: other names the company goes by, and every domain
+its staff email from; the walkthrough logo lookup matches on both; a free mail
+provider or a non-host is refused; `[]` clears), `priority` (high, medium,
 low), `storePresence` (the count as written; `storeCount` is parsed from it),
 `ownership`, `insights` (2000 characters), `decisionMakers`, `linkedinUrl`
 (a linkedin.com `/company/` or `/showcase/` page, normalised to
@@ -1143,7 +1146,24 @@ Motion eligibility and last-synced date, from the page's import), `highPotential
 and `awarenessRank` (the stage-1 awareness targeting order); `list_prospects`
 filters by `propensity` (high, medium, low, not-synced) and `greenfield` (yes,
 no, unknown) and sorts with `sort: "awareness"`. `upsert_prospects` does not
-write `awsMapping`.
+write `awsMapping`. Since 4 Dec 2026 each record also carries `logoStatus {status, missing,
+notes}` (the Company logo standard: `complete`, `partial`, `missing`, or
+`unchecked` for logos captured before it) and `list_prospects` filters by
+`logoStatus` (one of those, or `incomplete` for every company that still needs
+logos). No MCP tool sets a logo: logos come from research, Find logos again or
+a checked upload on the board.
+
+**Walkthrough brand** (4 Dec 2026): `upsert_prospects` and `update_lead` take
+`walkthroughBrand`, the consumer brand whose logos the website walkthrough shows
+for the company instead of its own (e.g. `{name: "KFC", website:
+"https://www.kfc.com"}`): a name (up to 80 characters), `{name, website}`, or
+`null` / `""` to remove; anything else, or a brand with the company's own name,
+is refused and nothing is written. The linked record follows. A
+new name queues one logo capture to the Company logo standard; until a brand
+logo passes, the company's own are used. Reads and both writes return
+`walkthroughBrand {name, website, logos, logoSources, logoStatus,
+usedInWalkthrough, copiedFrom, capture, captureMessage, setAt, setBy}` or null.
+See REQUIREMENTS.md → "Walkthrough brand logo".
 
 ## Leads over MCP
 
@@ -1151,9 +1171,9 @@ The Promote › Leads pipeline can be managed end to end, with the board's own p
 
 Each lead has a `leadType`: `company` (a retail/company lead, the default) or `operator` (a network operator inquiry from the Run Your Own RMN page: an individual, not a company). Both read tools return `leadType` and `leadTypeLabel` ("Retail / company" or "Network operator inquiry"), `name` (the company, or for an `operator` lead the person), and for an `operator` lead its `region`, `background` and `backgroundLabel`, and `audience` and `audienceLabel`: who they said they are under "I am" on the form (`individual` "An individual operator", `team` "Part of an operator team", `retailer` "A small to medium retailer"; both null when not given), plus `networkIndustry` (the industry they want to run their network in, free text), `message` (their message from the website's Request further information form, up to 1,000 characters) and `form` (`request` or `tour`: which website form sent it), each null when not given. The backgrounds are `agency`, `adtech`, `retail-media`, `creative-agency` (Creative agency), `retail-owner` (Retail business owner or manager), `marketing` and `other`.
 
-- Read: `list_leads` (filters `leadType` (`company` or `operator`), `audience` (`individual`, `team` or `retailer`: only network operator inquiries with that "I am"), `networkIndustry` (case-insensitive text: only network operator inquiries whose industry they want to run contains it), `stage`, `company`, `assignee` (an email or `unassigned`), `source`, `industry`, free text `q`; `limit`/`offset` paging; archived leads only with `includeArchived`) and `get_lead` (contacts and buying roles, website activity, tech stack, customer account, linked prospect, history).
+- Read: `list_leads` (filters `leadType` (`company` or `operator`), `audience` (`individual`, `team` or `retailer`: only network operator inquiries with that "I am"), `networkIndustry` (case-insensitive text: only network operator inquiries whose industry they want to run contains it), `stage`, `company`, `assignee` (an email or `unassigned`), `source`, `industry`, `logoStatus` (`complete`, `partial`, `missing`, `unchecked` or `incomplete`: the Company logo standard; every lead carries `logoStatus {status, missing, notes}`), free text `q`; `limit`/`offset` paging; archived leads only with `includeArchived`) and `get_lead` (contacts and buying roles, website activity, tech stack, customer account, linked prospect, history).
 - Create: `create_lead`, `create_leads` (up to 50). For a company lead the stage is any of `lead`, `hot-lead`, `demo`, `post-demo`, `closed-won`, `closed-lost` (default `lead`); a company name that already exists (case-insensitive, archived included) is refused and the existing lead returned. For a network operator inquiry pass `leadType: "operator"` with the person as the only contact, plus `region` (where they plan to operate), `background`, `audience`, `networkIndustry` and `message`; no company is needed, and the stage is any of `applied` (the default), `screening`, `intro-call`, `approved`, `not-a-fit`. The type is set on create and can't be changed later.
-- Edit: `update_lead` (any company field, source, source detail, assignee, stage; on an `operator` lead also `region`, `background`, `audience`, `networkIndustry` and `message`), `update_lead_stage` (only the lead's own pipeline's stages), `add_lead_contact` / `update_lead_contact` / `remove_lead_contact` (with buying role), `add_lead_note`.
+- Edit: `update_lead` (any company field, including `altNames` and `emailDomains`, source, source detail, assignee, stage; on an `operator` lead also `region`, `background`, `audience`, `networkIndustry` and `message`), `update_lead_stage` (only the lead's own pipeline's stages), `add_lead_contact` / `update_lead_contact` / `remove_lead_contact` (with buying role), `add_lead_note`.
 - Links (company leads only; both refuse an `operator` lead): `link_lead_customer_account` records the customer account and moves the lead to Closed Won (the board's convert; `moveToClosedWon: false` skips the move), `unlink_lead_customer_account`, `link_lead_prospect` / `unlink_lead_prospect` (both sides; one lead per prospect).
 - Remove: `archive_lead` / `restore_lead` (recoverable; the board hides archived leads) and `delete_lead` (admin only, permanent, needs `confirm: true`).
 

@@ -21,7 +21,9 @@
 
 export const PROMOTE_PAGES = [
   { key: "brand-guidelines", label: "Brand Guidelines", icon: "palette", navId: "promote-brand-btn",
-    docs: { guidelines: "brand-guidelines", requirements: "brand-requirements" } },
+    // The guidelines file is mirrored in two parts (each board document is capped at 20,000 characters;
+    // board-docs.json slices it at "## Messaging rules"); the page joins them in order.
+    docs: { guidelines: ["brand-guidelines", "brand-guidelines-2"], requirements: "brand-requirements" } },
   { key: "leads", label: "Leads", icon: "group", navId: "promote-leads-btn", docs: {} },
   { key: "prospects", label: "Prospects (TAM)", icon: "travel_explore", navId: "promote-prospects-btn", docs: {} },
   { key: "conversion-funnel", label: "Conversion Funnel", icon: "filter_alt", navId: "promote-funnel-btn", docs: {} },
@@ -61,13 +63,18 @@ export function mirrorBody(doc) {
 }
 
 // { guidelines, requirements } -> the matching document bodies from the
-// projectDocs rows (null for one not yet copied to the board).
+// projectDocs rows (null for one not yet copied to the board). A slot naming
+// several mirror keys is one file mirrored in parts: the bodies are joined in
+// that order (a part not yet copied is left out), and the slot is null until
+// the first part is there.
 export function promoteDocsFor(pageKey, projectDocs) {
   const page = PROMOTE_PAGES.find((p) => p.key === pageKey);
   const out = {};
-  for (const [slot, mirrorKey] of Object.entries(page ? page.docs : {})) {
-    const d = (projectDocs || []).find((x) => x && x.mirrorKey === mirrorKey);
-    out[slot] = d ? { id: d.id, name: d.name || "", body: mirrorBody(d), sourcePath: d.sourcePath || "" } : null;
+  const find = (k) => (projectDocs || []).find((x) => x && x.mirrorKey === k);
+  for (const [slot, keys] of Object.entries(page ? page.docs : {})) {
+    const parts = (Array.isArray(keys) ? keys : [keys]).map(find);
+    const d = parts[0];
+    out[slot] = d ? { id: d.id, name: d.name || "", body: parts.filter(Boolean).map(mirrorBody).join("\n\n"), sourcePath: d.sourcePath || "" } : null;
   }
   return out;
 }

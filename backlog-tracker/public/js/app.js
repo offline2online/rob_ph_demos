@@ -40,6 +40,7 @@ import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { promotePageFromHash, promoteHash, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
+import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
 import { createDocsList } from "./docs-grid.js";
 import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
@@ -12644,6 +12645,7 @@ function renderPromotePage() {
     header.hidden = true;
     lockups.hidden = true;
     g.innerHTML = market ? renderMarkdown(teamFacingMd(market.body)) : "";
+    g.classList.remove("brand-kit");
     r.innerHTML = "";
     const empty = document.getElementById("promote-empty");
     empty.hidden = !!market;
@@ -12659,6 +12661,7 @@ function renderPromotePage() {
     lockups.innerHTML = partner ? partnerLockupHtml(partner) : "";
     lockups.hidden = !partner;
     g.innerHTML = partner ? renderMarkdown(teamFacingMd(partner.body)) : "";
+    g.classList.remove("brand-kit");
     r.innerHTML = "";
     const empty = document.getElementById("promote-empty");
     empty.hidden = !!partner;
@@ -12669,9 +12672,12 @@ function renderPromotePage() {
   lockups.hidden = true;
   document.getElementById("promote-empty").textContent = "The brand guidelines are copied here from the repository after each merge to main, and haven't arrived yet. Check back in a few minutes.";
   document.getElementById("promote-title").textContent = page.label;
-  // Team view: look and feel only. Agent-only sections stay in the document
-  // for MCP but are stripped here; the Requirements section is not shown.
-  g.innerHTML = docs.guidelines ? renderMarkdown(teamFacingMd(docs.guidelines.body)) : "";
+  // Team view: the promotion kit (brand-kit.js: quick start, touchpoint matrix,
+  // copy-ready message blocks, do / don't, checklist, retail media templates,
+  // reference assets, sticky section nav). Agent-only sections stay in the
+  // document for MCP but are stripped here; the Requirements are not shown.
+  g.innerHTML = docs.guidelines ? brandKitHtml(teamFacingMd(docs.guidelines.body)) : "";
+  g.classList.add("brand-kit");
   r.innerHTML = "";
   header.innerHTML = brandHeaderHtml();
   header.hidden = false;
@@ -12695,6 +12701,7 @@ function renderBrandPickers(partners, markets) {
   document.getElementById("promote-market-field").hidden = !markets.length;
   box.hidden = promotePageKey !== "brand-guidelines" || (!partners.length && !markets.length);
 }
+bindBrandKit(document.getElementById("promote-guidelines"));
 document.getElementById("promote-partner-select").addEventListener("change", (e) => openPromotePage("brand-guidelines", e.target.value, ""));
 document.getElementById("promote-market-select").addEventListener("change", (e) => openPromotePage("brand-guidelines", "", e.target.value));
 function openPromotePage(key = PROMOTE_PAGES[0].key, partnerSlug = "", marketSlug = "") {

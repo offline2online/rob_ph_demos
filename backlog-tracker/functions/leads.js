@@ -8,6 +8,9 @@
 // drawer shows, so a change from an agent reads like one from the board.
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./leads-core");
+const logoStd = require("./logo-standard");
+const wbrand = require("./walkthrough-brand");
+const crypto = require("crypto");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "leads";
@@ -27,6 +30,8 @@ function view(id, data) {
     countries: l.company.countries,
     storeCount: l.company.storeCount,
     awsAccountId: l.company.awsAccountId || null,
+    altNames: l.company.altNames,
+    emailDomains: l.company.emailDomains,
     stage: l.stage,
     stageLabel: core.stageLabel(l.stage),
     source: l.source || null,
@@ -45,6 +50,11 @@ function view(id, data) {
     contacts: l.contacts.map((c) => ({ name: c.name, jobTitle: c.jobTitle || null, buyingRole: c.buyingRole || null, email: c.email || null, linkedin: c.linkedin || null, awsAccountId: c.awsAccountId || null })),
     techStack: l.enrichment && Array.isArray(l.enrichment.techStack) ? l.enrichment.techStack : [],
     enrichedAt: l.enrichment ? iso(l.enrichment.at) || l.enrichment.at || null : null,
+    // The Company logo standard (REQUIREMENTS.md): complete, partial, missing, or unchecked (captured before it), with what is missing and why.
+    logoStatus: logoStd.recordLogoStatus(l.enrichment),
+    // The walkthrough brand (walkthrough-brand.js): the consumer brand whose logos the
+    // website walkthrough shows for this company instead of its own; null when none.
+    walkthroughBrand: wbrand.brandView(data),
     updatedAt: iso((data || {}).updatedAt),
     archived: l.archived,
     historyCount: l.history.length,
@@ -135,6 +145,8 @@ function leadsTools(h) {
     countries: { type: "array", items: { type: "string" }, description: "Countries it operates in." },
     storeCount: { type: ["number", "null"] },
     awsAccountId: { type: "string", description: "Exactly 12 digits (dashes and spaces are tidied)." },
+    altNames: { type: "array", maxItems: core.LIMITS.altNames, items: { type: "string", maxLength: core.LIMITS.altName }, description: `Other names the company goes by, up to ${core.LIMITS.altNames} of up to ${core.LIMITS.altName} characters (trading names, the short brand name, a nickname, the parent group). The walkthrough logo lookup matches a typed company name against them. Replaces the stored list; [] clears it.` },
+    emailDomains: { type: "array", maxItems: core.LIMITS.emailDomains, items: { type: "string" }, description: `Every domain the company's staff email from, beside the website's, up to ${core.LIMITS.emailDomains} (e.g. woolworthsgroup.com.au and woolworths.com.au). A host only, never a free mail provider. Replaces the stored list; [] clears it.` },
     leadType: { type: "string", enum: core.LEAD_TYPE_KEYS, description: `company (default, a retail/company lead) or operator (a Network operator inquiry: an individual, no company needed; give the person as the first contact). Set when creating; it can't be changed later.` },
     region: { type: "string", description: "Network operator inquiries: where they plan to operate." },
     background: { type: "string", enum: ["", ...core.BACKGROUNDS.map((b) => b.key)], description: `Network operator inquiries: ${core.BACKGROUNDS.map((b) => `${b.key} (${b.label})`).join(", ")}.` },
@@ -145,6 +157,15 @@ function leadsTools(h) {
     source: { type: "string", description: 'Where it came from; "Manual" when blank.' },
     sourceDetail: { type: "string", description: "Which form or demo, up to 120 characters." },
     assignee: { type: "string", description: "A member's email, or \"\" for unassigned." },
+  };
+  // The walkthrough brand (update_lead only): see walkthrough-brand.js.
+  const BRAND_PROP = {
+    walkthroughBrand: {
+      type: ["object", "string", "null"],
+      properties: { name: { type: "string", maxLength: wbrand.LIMITS.name }, website: { type: "string" } },
+      additionalProperties: false,
+      description: `The walkthrough brand: the consumer brand whose logos the website walkthrough shows for this company instead of its own (e.g. {name: "KFC", website: "https://www.kfc.com"} for Yum! Brands). A name up to ${wbrand.LIMITS.name} characters, or {name, website}; null or "" removes it. Setting a new name starts a logo capture to the Company logo standard (walkthroughBrand.capture reads "pending" until it finishes); until one of the brand's logos passes, the company's own logos are used. The linked Prospects (TAM) record is kept in step.`,
+    },
   };
   const CONTACT_PROPS = {
     name: { type: "string" }, jobTitle: { type: "string" }, email: { type: "string" }, linkedin: { type: "string" },
@@ -158,7 +179,7 @@ function leadsTools(h) {
   const formOf = (a) => ({
     leadType: a.leadType, region: a.region, background: a.background, audience: a.audience, networkIndustry: a.networkIndustry, message: a.message,
     name: a.company, website: a.website, industry: a.industry, countries: a.countries, storeCount: a.storeCount,
-    awsAccountId: a.awsAccountId, stage: a.stage, source: a.source, assignee: a.assignee, contacts: a.contacts || [],
+    awsAccountId: a.awsAccountId, altNames: a.altNames, emailDomains: a.emailDomains, stage: a.stage, source: a.source, assignee: a.assignee, contacts: a.contacts || [],
   });
 
   async function createOne(a, session, seen) {
@@ -199,6 +220,7 @@ function leadsTools(h) {
           assignee: { type: "string", description: "A member's email, or \"unassigned\"." },
           source: { type: "string", description: "Only leads whose source contains this text." },
           industry: { type: "string", description: "Only leads whose industry contains this text." },
+          logoStatus: { type: "string", enum: logoStd.LOGO_FILTERS, description: "Only companies whose logos (for the website walkthrough) are complete, partial, missing or unchecked (captured before the Company logo standard); incomplete lists every company that still needs logos." },
           q: { type: "string", description: "Free text found in the company name, website, industry, countries, source, contacts or assignee." },
           includeArchived: { type: "boolean", description: "Also list archived leads (each says archived: true)." },
           limit: { type: "integer", minimum: 1, maximum: 200, description: "Page size (default 100)." },
@@ -224,7 +246,8 @@ function leadsTools(h) {
           if (who && (who === "unassigned" ? v.assignee : norm(v.assignee) !== who)) return;
           if (src && !norm(`${v.source} ${v.sourceLabel} ${v.sourceDetail}`).includes(src)) return;
           if (ind && !norm(v.industry).includes(ind)) return;
-          if (q && !norm([v.company, v.region || "", v.backgroundLabel || "", v.audienceLabel || "", v.networkIndustry || "", v.message || "", v.website, v.industry, v.countries.join(" "), v.source, v.sourceLabel, v.sourceDetail, v.assignee, v.contacts.map((c) => `${c.name} ${c.email || ""} ${c.jobTitle || ""}`).join(" ")].join(" ")).includes(q)) return;
+          if (a.logoStatus && !logoStd.logoStatusMatches(v.logoStatus, a.logoStatus)) return;
+          if (q && !norm([v.company, v.region || "", v.backgroundLabel || "", v.audienceLabel || "", v.networkIndustry || "", v.message || "", v.website, ...v.altNames, ...v.emailDomains, v.industry, v.countries.join(" "), v.source, v.sourceLabel, v.sourceDetail, v.assignee, v.contacts.map((c) => `${c.name} ${c.email || ""} ${c.jobTitle || ""}`).join(" ")].join(" ")).includes(q)) return;
           leads.push(v);
         });
         leads.sort((x, y) => core.ALL_STAGE_KEYS.indexOf(x.stage) - core.ALL_STAGE_KEYS.indexOf(y.stage) || x.name.localeCompare(y.name));
@@ -288,9 +311,9 @@ function leadsTools(h) {
     },
     {
       name: "update_lead",
-      description: "Edit a lead's own fields: company name, website, industry, countries, store count, AWS account ID, source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
+      description: "Edit a lead's own fields: company name, website, alternative names, email domains, industry, countries, store count, AWS account ID, walkthrough brand (walkthroughBrand), source, source detail, assignee and stage (and, on a network operator inquiry, region, background, audience, networkIndustry and message; its lead type can't change). Send only what changes; a field you omit is left alone (\"\" clears a text field). Contacts, notes, links and archiving have their own tools. Renaming to a name another lead already has is refused.",
       scope: "board.write",
-      inputSchema: { type: "object", properties: { ...REF_PROPS, ...LEAD_PROPS, newCompany: { type: "string", description: "Rename the company to this." } }, additionalProperties: false },
+      inputSchema: { type: "object", properties: { ...REF_PROPS, ...LEAD_PROPS, ...BRAND_PROP, newCompany: { type: "string", description: "Rename the company to this." } }, additionalProperties: false },
       async run(args, session) {
         const a = args || {};
         const r = await resolve(a);
@@ -313,6 +336,8 @@ function leadsTools(h) {
           countries: has("countries") ? a.countries : before.company.countries,
           storeCount: has("storeCount") ? a.storeCount : before.company.storeCount,
           awsAccountId: has("awsAccountId") ? a.awsAccountId : before.company.awsAccountId,
+          altNames: has("altNames") ? a.altNames : before.company.altNames,
+          emailDomains: has("emailDomains") ? a.emailDomains : before.company.emailDomains,
           stage: has("stage") ? a.stage : before.stage,
           source: has("source") ? a.source : before.source,
           assignee: has("assignee") ? a.assignee : before.assignee,
@@ -320,6 +345,16 @@ function leadsTools(h) {
         };
         const v = core.leadFromForm(form);
         if (v.errors.length) return toolError(v.errors.join(" "));
+        let brandPlan = null;
+        if (has("walkthroughBrand")) {
+          const raw = r.snap.data() || {};
+          if (before.leadType === "operator" || raw.test === true) return toolError("A walkthrough brand is for a company lead; a network operator inquiry or a test lead has none.");
+          const bi = wbrand.brandInput(a.walkthroughBrand);
+          if (bi.error) return toolError(bi.error);
+          const own = wbrand.ownBrandError(bi.value, v.fields.company.name || before.company.name);
+          if (own) return toolError(own);
+          brandPlan = wbrand.planBrandWrite(wbrand.brandOf(raw), bi.value, session.email, new Date(), crypto.randomBytes(8).toString("hex"));
+        }
         if (v.fields.company.name && norm(v.fields.company.name) !== norm(before.company.name)) {
           const dup = await findByName(v.fields.company.name);
           if (dup && dup.id !== r.snap.id) return toolError(`Another lead is already called "${v.fields.company.name}" (${dup.id}).`);
@@ -332,6 +367,8 @@ function leadsTools(h) {
         const was = r.snap.data() || {};
         for (const k of ["name", "website", "industry", "storeCount", "awsAccountId"]) if (JSON.stringify(v.fields.company[k]) !== JSON.stringify(k === "name" ? before.company.name : before.company[k])) changed.push(k === "name" ? "company name" : k);
         if (JSON.stringify(v.fields.company.countries) !== JSON.stringify(before.company.countries)) changed.push("countries");
+        if (JSON.stringify(v.fields.company.altNames || []) !== JSON.stringify(before.company.altNames)) changed.push("alternative names");
+        if (JSON.stringify(v.fields.company.emailDomains || []) !== JSON.stringify(before.company.emailDomains)) changed.push("email domains");
         if (v.fields.operator && v.fields.operator.region !== fr.region) changed.push("region");
         if (v.fields.operator && v.fields.operator.background !== fr.background) changed.push("background");
         if (v.fields.operator && v.fields.operator.audience !== fr.audience) changed.push("audience");
@@ -341,8 +378,15 @@ function leadsTools(h) {
         if (has("sourceDetail") && fields.sourceDetail !== String(was.sourceDetail || "")) changed.push("source detail");
         if (v.fields.assignee !== before.assignee) changed.push("assignee");
         if (v.fields.stage !== before.stage) changed.push(`stage ${before.stage} → ${v.fields.stage}`);
+        if (brandPlan && brandPlan.changed) { fields.walkthroughBrand = brandPlan.value; changed.push(brandPlan.value ? `walkthrough brand ${brandPlan.value.name}` : "walkthrough brand removed"); }
         if (!changed.length) return textResult({ updated: false, leadId: r.snap.id, company: core.leadName(before), note: "Nothing to change." });
         await change(session, r.snap, fields, v.fields.stage !== before.stage ? "stage" : "update", `Changed ${changed.join(", ")}.`);
+        // The linked TAM record carries the same brand (its capture runs once, on this lead).
+        if (brandPlan && brandPlan.changed && before.prospectId) {
+          const pref = db().collection("prospects").doc(before.prospectId);
+          const ps = await pref.get();
+          if (ps.exists) await pref.update({ walkthroughBrand: brandPlan.value ? { ...brandPlan.value, request: null } : null, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
+        }
         await audit(session, "update_lead", { leadId: r.snap.id, changed });
         const after = await r.snap.ref.get();
         return textResult({ updated: true, changed, lead: view(r.snap.id, after.data()) });

@@ -14,11 +14,23 @@
 // the Prospects (TAM) database or is a lead: {found, name, industry,
 // logos: {light, dark, icon}}. light is the logo for light backgrounds, dark
 // the one for dark backgrounds, icon the square site icon; each is an image
-// address or "". A separate dark-background file is rare: when dark is "" and
-// light is set, darkFromLight is true and the demo can show the light logo in
-// white (CSS filter: brightness(0) invert(1)) or on a white tile. Nothing else about the record is returned, and a company
-// that is not listed answers {found: false}. Called server-to-server like
+// address in the console's own storage, or "". Only logos that passed the
+// Company logo standard (REQUIREMENTS.md) are returned, never a hotlink.
+// darkFromLight is true only when there is no dark logo and the light one is a
+// single colour, so the demo can show it in white (CSS filter: brightness(0)
+// invert(1)); a multi-colour light logo with no dark one gives false. Nothing else about the record is returned, and a company
+// that is not listed answers {found: false}. The company is found by its
+// email's business domain (the record's website or any of its emailDomains),
+// else by name: exactly, by one of its altNames, or without legal suffixes and
+// a trailing country ("Coles Supermarkets Pty Ltd", "7-Eleven"); a name that
+// fits two companies the visitor's country can't separate finds nothing
+// (prospects-core.js matchBrand). Nothing about the lookup is logged. Called server-to-server like
 // /submit, so the key and the list of companies never reach a browser.
+// A company with a walkthrough brand (walkthrough-brand.js: Yum! Brands -> KFC,
+// CP Group -> 7-Eleven) answers with the BRAND's logos instead of its own when
+// at least one of the brand's logos passed the standard; otherwise with its own,
+// as before. The shape is the same and name stays the company's: the walkthrough
+// keeps showing the name the visitor typed, only the logo changes.
 // Anyone from AWS is added as a contact on the AWS record instead of a lead.
 // A submission with test=true is stored as a test lead: it is never matched
 // with a real lead or a TAM record, and is excluded from enrichment
@@ -40,6 +52,7 @@ const crypto = require("crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./leads-core");
 const tam = require("./prospects-core");
+const wb = require("./walkthrough-brand");
 
 const keyMatches = (given, want) => {
   const a = crypto.createHash("sha256").update(String(given || "")).digest();
@@ -156,38 +169,66 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
     return [200, { ok: true, leadId: existing.id, created: false, leadType: "operator", test: r.test }];
   }
 
-  const httpUrl = (v) => { try { const u = new URL(String(v || "")); return u.protocol === "https:" || u.protocol === "http:" ? u.href : ""; } catch { return ""; } };
-  // The logos one record carries: research's full logos and icon, and a logo a person set on the company profile.
-  const logosOf = (e, profileLogo) => {
+  // The logos one record carries that meet the Company logo standard
+  // (REQUIREMENTS.md → "Company logo standard"; functions/logo-standard.js):
+  // each slot's check passed and the file is in the console's own storage
+  // (rule 7). A logo that was never checked, failed, or points at someone
+  // else's server is never returned. lightSingle: the light logo is one colour,
+  // so showing it in white on a dark background reads correctly (rule 5).
+  const STORED = "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2F";
+  const LOGO_RULE = require("./logo-standard").RULE;
+  const logosOf = (e) => {
     const x = e && typeof e === "object" ? e : {};
-    const l = x.logos && typeof x.logos === "object" ? x.logos : {};
-    return { light: httpUrl(profileLogo) || httpUrl(l.light), dark: httpUrl(l.dark), icon: httpUrl(x.logoUrl) };
+    const checks = x.logoRule === LOGO_RULE && x.logoCheck && typeof x.logoCheck === "object" ? x.logoCheck : {};
+    const ok = (k) => { const c = checks[k]; return c && c.ok === true && typeof c.url === "string" && c.url.startsWith(STORED) ? c.url : ""; };
+    return { logos: { light: ok("light"), dark: ok("dark"), icon: ok("icon") }, lightSingle: Boolean(ok("light") && checks.light.singleColour === true) };
   };
+  // A record's walkthrough brand logos, when it has a brand with at least one
+  // logo that passed the standard and is in storage; null otherwise (the
+  // company's own logos are used).
+  const useBrand = (data) => { const w = wb.brandOf(data); if (!w) return null; const got = wb.brandLogosOf(w); return got.any ? got : null; };
   async function brand(body) {
     const name = String(body.company || "").trim().slice(0, 120);
     const email = String(body.email || "").trim().slice(0, 200);
     if (!name && !email) return [400, { error: "company or email is required" }];
     const [pSnap, lSnap] = await Promise.all([db.collection("prospects").get(), db.collection("leads").get()]);
     const raw = new Map(pSnap.docs.map((d) => [d.id, d.data() || {}]));
-    const prospects = pSnap.docs.map((d) => tam.normaliseProspect(d.id, d.data()));
-    const m = tam.matchProspect(prospects, { name, email, country: String(body.country || "") });
+    const country = String(body.country || "");
+    const prospects = pSnap.docs.map((d) => tam.normaliseProspect(d.id, d.data())).filter((p) => !tam.isAwsProspect(p));
+    // matchBrand: an email domain (website or emailDomains) beats a name; then the
+    // exact name, an alternative name, the name without legal suffixes. A name
+    // that fits two companies the visitor's country can't separate finds nothing.
+    const m = tam.matchBrand(prospects, { name, email, country, countryFilter: true });
     let out = null;
-    if (m && m.prospect) {
-      const p = m.prospect, data = raw.get(p.id) || {};
-      let profileLogo = "";
-      const ckey = tam.slugId(p.name);
-      if (ckey) { try { const c = await db.collection("prospectCompanies").doc(ckey).get(); profileLogo = c.exists ? (((c.data() || {}).profile || {}).logoUrl || "") : ""; } catch { /* none */ } }
-      out = { name: p.name, industry: p.industry || "", logos: logosOf(data.enrichment, profileLogo) };
+    if (m) {
+      const p = m.record, data = raw.get(p.id) || {};
+      const got = logosOf(data.enrichment);
+      out = { name: p.name, industry: p.industry || "", logos: got.logos, lightSingle: got.lightSingle };
       // The lead it became may hold logos the TAM record lacks.
       const ld = p.leadId && lSnap.docs.find((d) => d.id === p.leadId);
-      if (ld) { const more = logosOf((ld.data() || {}).enrichment); for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more[k]; }
-    } else if (name) {
-      // A lead that is not in the TAM yet, by company name.
-      const hit = lSnap.docs.find((d) => (d.data() || {}).test !== true && (d.data() || {}).leadType !== "operator" && (d.data() || {}).archived !== true && tam.companyKey(((d.data() || {}).company || {}).name) === tam.companyKey(name));
-      if (hit) { const d = hit.data() || {}; out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: logosOf(d.enrichment) }; }
+      const ldata = ld ? ld.data() || {} : null;
+      if (ldata) {
+        const more = logosOf(ldata.enrichment);
+        if (!out.logos.light && more.logos.light) out.lightSingle = more.lightSingle;
+        for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more.logos[k];
+      }
+      // The walkthrough brand: the TAM record's, else (a real lead) the lead's.
+      const brandLogos = useBrand(data) || (ldata && ldata.test !== true && ldata.leadType !== "operator" ? useBrand(ldata) : null);
+      if (brandLogos) { out.logos = brandLogos.logos; out.lightSingle = brandLogos.lightSingle; }
+    } else {
+      // A lead that is not in the TAM yet, by the same rules (its company's name,
+      // alternative names, website and email domains). Never a test lead, a
+      // network operator inquiry or an archived lead.
+      const live = lSnap.docs.filter((d) => { const x = d.data() || {}; return x.test !== true && x.leadType !== "operator" && x.archived !== true && !x.archivedAt; })
+        .map((d) => { const l = core.normaliseLead(d.id, d.data()); return { id: d.id, name: l.company.name, altNames: l.company.altNames, website: l.company.website, emailDomains: l.company.emailDomains, countries: l.company.countries, leadId: d.id, createdAtMs: l.createdAtMs || 0, data: d.data() || {} }; })
+        .filter((l) => l.name);
+      const hit = tam.matchBrand(live, { name, email, country });
+      if (hit) { const d = hit.record.data; const got = useBrand(d) || logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
     }
     if (!out) return [200, { found: false }];
-    return [200, { found: true, ...out, darkFromLight: Boolean(out.logos.light && !out.logos.dark) }];
+    const { lightSingle, ...rest } = out;
+    // darkFromLight only when rule 5 allows it: no dark logo, and a single-colour light one.
+    return [200, { found: true, ...rest, darkFromLight: Boolean(rest.logos.light && !rest.logos.dark && lightSingle) }];
   }
 
   async function handle(req, res) {

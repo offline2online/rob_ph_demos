@@ -251,6 +251,18 @@ Routine's `patchFiles` hand-back: that blocked six tickets at once on
   domain, a fictional fixture whose real domain is under test) goes in
   `.personal-email-allowlist` with a comment saying why — never a person's.
 
+## All work for a console project goes through the PH Agent Console — no exceptions (2 Dec 2026)
+
+**If the work belongs to a project on the PH Agent Console, it is managed through the console, even when a person asks for it directly in chat.** A chat request is a request to raise and run the work on the board, not permission to go around it. On 2 Dec 2026 a chat session built the industry pages work for PH Website on its own branch and merged it as PR #707; the board showed nothing, seven tickets filed afterwards never left Backlog, and the record had to be reconstructed by hand. This must never happen again.
+
+Before writing any code or content:
+1. Call `list_projects` and find the project the work belongs to (by its folder: `projects/{id}.repoFolder` / `ownedPaths`). If one exists, the rest of this section applies. If none does, say so and ask whether a project should be created first.
+2. File the work as tickets in that project's Backlog with `create_backlog_item`: one ticket per independently reviewable outcome, each with Outcome, Test steps, Dependencies and Spec reference. Tell the person the ticket ids.
+3. Build through the board: the tickets are sent to build (Ready for Dev, or `send_to_build` when the person asks you to), land on the project's deployment train, are tested in Ready for Testing and ship through Deploy to Main. Do not build the same work on a session branch, and do not open or merge a pull request for it outside the train.
+4. Keep the record on the board as you go: progress, decisions, links and anything the person decided in chat go on the ticket with `add_item_comment`; the project's Requirements and README follow the repo files (see "Keep the board's copies in step as you go"); anything with no repo file behind it goes in a project document.
+5. If the board cannot do what is needed (a credential, a blocked train, a tool you lack), stop and tell the person what is blocked. Never work around the board to get it done.
+6. A ticket is never filed after the fact as a substitute for this. If work is found to have happened outside the board, write a project document recording what was done, where the code is, what was tested and what remains, comment on any tickets, and tell the account owner.
+
 ## Common Workflows
 
 ### Publish changes
@@ -641,7 +653,12 @@ instant, so there's no excuse for the board drifting from reality.
   `index.html` above those assets (the page that renders them); a change
   with no page above it at all — `scripts/`, `functions/` — gets no test
   link (`guessPreviewUrl` returns null), since a branch link is never safe
-  and there is no single commit to pin a no-page change to. Note that a githack preview is a different
+  and there is no single commit to pin a no-page change to. When the changed
+  page is shared (a walkthrough, a review page, a route), the build session
+  hands back `previewPath` with its query (`ph-website/review/index.html?ind=banking`),
+  and a link set by hand or by a build session is never replaced by a guess
+  on a later landing, only re-pinned (`backlog-tracker/REQUIREMENTS.md` →
+  "A card's own test page survives every landing"). Note that a githack preview is a different
   origin from the deployed app, so for backlog-tracker's own UI, Firebase
   Auth sign-in may be refused there: what renders before the sign-in wall
   is testable, the rest needs the deployed board.
@@ -1009,10 +1026,14 @@ Two things in that skill are load-bearing and routinely got wrong:
 - **Material Symbols (Outlined) is the platform's only icon set**, and the
   font stack is Roboto — never a system stack, never another icon library.
 
-This applies to every route into development: a person asking in chat, a
-Routine-fired session working a Backlog card, or a Deploy run. If a change
-touches rendered output and the skill was not read, that is a defect in
-the change regardless of how the result looks.
+This applies to every route into development: a Routine-fired session
+working a Backlog card, a Deploy run, or a chat session working on something
+that is not a console project. A person asking in chat for work on a console
+project is not a route of its own: that work is raised and run on the board
+(see "All work for a console project goes through the PH Agent Console — no
+exceptions (2 Dec 2026)" above), and the session that builds it applies this
+skill. If a change touches rendered output and the skill was not read, that
+is a defect in the change regardless of how the result looks.
 
 ## Keep each project's README current
 

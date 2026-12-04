@@ -807,7 +807,8 @@ export function mountProspectsPage({ db, auth, canEdit, askName }) {
   const drow = (label, html) => `<div class="lead-sum-row"><dt>${esc(label)}</dt><dd>${html || dash}</dd></div>`;
   const dtext = (v) => (v ? esc(v) : "");
   const FORM = [
-    ["name", "Company", "text"], ["country", "Country", "text"], ["website", "Website", "text"], ["awsAccountId", "AWS account ID (12 digits, if known)", "text"], ["industry", "Industry", "text"], ["subIndustry", "Sub-industry", "text"],
+    ["name", "Company", "text"], ["country", "Country", "text"], ["website", "Website", "text"],
+    ["altNames", "Alternative names (comma separated)", "text"], ["emailDomains", "Email domains (comma separated)", "text"], ["awsAccountId", "AWS account ID (12 digits, if known)", "text"], ["industry", "Industry", "text"], ["subIndustry", "Sub-industry", "text"],
     ["hqCountry", "HQ country", "text"], ["markets", "Other markets (comma separated)", "text"], ["awsRegion", "AWS region", "text"],
     ["priority", "Priority", "select"], ["status", "Status", "select"], ["storePresence", "Store presence (as written)", "text"], ["storeCount", "Store count", "text"],
     ["ownership", "Ownership", "text"], ["decisionMakers", "Decision makers", "textarea"], ["linkedinUrl", "LinkedIn company page", "text"],
@@ -816,7 +817,7 @@ export function mountProspectsPage({ db, auth, canEdit, askName }) {
     ["campaigns", "Campaigns (comma separated)", "text"], ["source", "Source", "text"], ["notes", "Notes", "textarea"],
   ];
   const contactsText = (p) => p.contacts.map((c) => [c.name, c.role, c.lastContact, c.awsAccountId || "", c.email || ""].join(" | ").replace(/( \| )+$/, "")).join("\n");
-  const formValue = (p, k) => (k === "markets" || k === "vendors" || k === "campaigns" ? p[k].join(", ") : k === "contacts" ? contactsText(p) : k === "storeCount" ? (p.storeCount == null ? "" : String(p.storeCount)) : p[k]);
+  const formValue = (p, k) => (k === "markets" || k === "vendors" || k === "campaigns" || k === "altNames" || k === "emailDomains" ? (p[k] || []).join(", ") : k === "contacts" ? contactsText(p) : k === "storeCount" ? (p.storeCount == null ? "" : String(p.storeCount)) : p[k]);
   function drawerBody(p) {
     const stat = p.status === "converted" ? (p.leadId ? `${esc(statusLabel(p.status))} · <a href="#promote/leads">View lead</a>` : esc(statusLabel(p.status))) : esc(statusLabel(p.status));
     const prio = canEdit()
@@ -828,6 +829,7 @@ export function mountProspectsPage({ db, auth, canEdit, askName }) {
       <section class="lead-sum-section"><h3>Company</h3><dl class="lead-sum-dl">
         ${drow("Country", dtext(p.country))}
         ${drow("Website", site ? `<a href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(p.website)}</a>` : dtext(p.website))}
+        ${drow("Alternative names", dtext((p.altNames || []).join(", ")))}${drow("Email domains", dtext((p.emailDomains || []).join(", ")))}
         ${drow("Industry", dtext(p.industry))}${drow("Sub-industry", dtext(p.subIndustry))}
         ${drow("HQ country", dtext(p.hqCountry))}${drow("Other markets", dtext(p.markets.join(", ")))}${drow("AWS region", dtext(p.awsRegion))}
         ${drow("Ownership", dtext(p.ownership))}

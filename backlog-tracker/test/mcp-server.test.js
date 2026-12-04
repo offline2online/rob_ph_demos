@@ -1394,6 +1394,19 @@ async function rpc(token, method, params, id = 1) {
       assert.ok((await list({ propensity: "not-synced" })).every((p) => p.awsMapping === null && p.awarenessRank === null));
     } finally { col.delete("am1"); col.delete("am2"); }
   });
+  await test("list_prospects returns the logo status (Company logo standard) and filters by it", async () => {
+    const col = env.store.col("prospects");
+    col.set("lg1", { name: "Logo Complete", country: "Chile", status: "new", enrichment: { logoRule: 3, logoStatus: { status: "complete", missing: [], notes: [] } } });
+    col.set("lg2", { name: "Logo Partial", country: "Chile", status: "new", enrichment: { logoRule: 3, logoStatus: { status: "partial", missing: ["dark"], notes: ["No logo for dark backgrounds."] } } });
+    try {
+      const list = async (a) => JSON.parse((await prCall("list_prospects", a)).content[0].text).prospects;
+      const all = await list({ country: "Chile" });
+      assert.deepStrictEqual(all.map((p) => [p.id, p.logoStatus.status]), [["lg1", "complete"], ["lg2", "partial"]]);
+      assert.deepStrictEqual(all[1].logoStatus, { status: "partial", missing: ["dark"], notes: ["No logo for dark backgrounds."] });
+      assert.deepStrictEqual((await list({ country: "Chile", logoStatus: "incomplete" })).map((p) => p.id), ["lg2"]);
+      assert.deepStrictEqual((await list({ logoStatus: "complete" })).map((p) => p.id), ["lg1"]);
+    } finally { col.delete("lg1"); col.delete("lg2"); }
+  });
   await test("upsert_prospects creates new companies and merges into existing ones by name + country", async () => {
     const out = JSON.parse((await prCall("upsert_prospects", { prospects: [
       { name: "acme grocer", country: "United Kingdom", vendors: ["Signage Co"] },

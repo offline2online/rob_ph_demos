@@ -487,4 +487,51 @@ t("Account Mapping: a high-potential shared account is matched, High and eligibl
   assert.equal(written.length, 2);
   console.log("  ok  the daily Account Mapping check (functions/account-mapping.js)"); n++;
 }
+
+// ── Walkthrough logo lookup (5P5gRTqU6Sw8FchFaClj) ──────────────────────────
+t("companyMatchKey drops trailing legal words and a trailing country, whole-word and repeatedly; companyKey is unchanged", () => {
+  const cases = { "Coles Supermarkets Pty Ltd": "colessupermarkets", "7-Eleven Australia": "7eleven", "7-Eleven": "7eleven", "Woolworths Group Limited": "woolworths", "Woolworths Group": "woolworths",
+    "Acme Holdings PLC": "acme", "Acme GmbH": "acme", "Acme Corp.": "acme", "Acme Inc": "acme", "Acme UK Ltd": "acme", "Acme New Zealand": "acme", "Acme Co": "acme",
+    "Bank of Ireland": "bankofireland", "Air New Zealand": "airnewzealand", "Post Group": "postgroup", "Group": "group", "Ltd": "ltd", "Costco": "costco", "Coca-Cola Company": "cocacola" };
+  for (const [name, key] of Object.entries(cases)) assert.equal(C.companyMatchKey(name), key, name);
+  assert.equal(C.companyKey("Coles Supermarkets Pty Ltd"), "colessupermarketsptyltd", "ids and de-duplication keep the strict key");
+});
+t("alternative names and email domains: cleaned, de-duplicated, limited, and never a free mail provider or a bare suffix", () => {
+  const e = [];
+  assert.deepEqual(C.parseAltNames("Coles,  Coles  Group ; coles, Coles Supermarkets", e, "Coles Supermarkets"), ["Coles", "Coles Group"]); assert.deepEqual(e, []);
+  assert.deepEqual(C.parseEmailDomains(["@Coles.com.au", "https://www.colesgroup.com.au/about", "coles.com.au", "mail.coles.com.au."], e), ["coles.com.au", "colesgroup.com.au", "mail.coles.com.au"]); assert.deepEqual(e, []);
+  for (const bad of ["not a host", "localhost", "com.au", "co.uk", "gmail.com", "a@b"]) { const x = []; C.parseEmailDomains([bad], x); assert.equal(x.length, 1, bad); }
+  const many = []; assert.equal(C.parseAltNames(Array.from({ length: 25 }, (_, i) => `N${i}`), many).length, 20); assert.equal(many.length, 1);
+  const long = []; C.parseAltNames(["z".repeat(81)], long); assert.equal(long.length, 1);
+  assert.deepEqual(C.parseEmailDomains(["gmail.com", "nope"]), [], "without an errors list bad entries are dropped (the research agent)");
+  const r = C.prospectFromInput({ name: "Coles Supermarkets", country: "Australia", altNames: "Coles", emailDomains: "colesgroup.com.au" });
+  assert.deepEqual([r.fields.altNames, r.fields.emailDomains], [["Coles"], ["colesgroup.com.au"]]);
+  assert.deepEqual(C.prospectFromInput({ notes: "x" }, mk("p", { name: "A", country: "UK", altNames: ["B"], emailDomains: ["a.example"] })).fields.altNames, ["B"], "an edit that doesn't send them keeps them");
+  assert.deepEqual(C.prospectFromInput({ name: "A", country: "UK", emailDomains: "gmail.com" }).errors.length, 1);
+  assert.deepEqual([mk("x", {}).altNames, mk("x", {}).emailDomains], [[], []], "an older record reads empty lists");
+  assert.equal(C.filterProspects([mk("x", { name: "Coles Supermarkets", altNames: ["Coles Group"] })], { q: "coles group" }).length, 1, "the search finds an alternative name");
+});
+t("countryFromDomain reads a country-code domain; generic domains name no country", () => {
+  assert.deepEqual(["coles.com.au", "tesco.co.uk", "acme.de", "acme.com", "acme.io", ""].map(C.countryFromDomain), ["Australia", "United Kingdom", "Germany", "", "", ""]);
+});
+t("matchProspect (inbound) matches emailDomains like the website, but never a looser name", () => {
+  const rows = [mk("coles", { name: "Coles Supermarkets", country: "Australia", website: "https://www.coles.com.au", altNames: ["Coles"], emailDomains: ["colesgroup.com.au"] })];
+  assert.equal(C.matchProspect(rows, { name: "Anything", email: "team@colesgroup.com.au", country: "Australia" }).prospect.id, "coles");
+  assert.equal(C.matchProspect(rows, { name: "Anything", email: "team@stores.colesgroup.com.au", country: "Australia" }).prospect.id, "coles", "subdomains included");
+  assert.equal(C.matchProspect(rows, { name: "Coles", email: "", country: "Australia" }).prospect, null, "an alternative name never merges an inbound lead");
+  assert.equal(C.matchProspect(rows, { name: "Coles Supermarkets Pty Ltd", email: "", country: "Australia" }).prospect, null, "nor does a name without its suffixes");
+});
+t("matchBrand ranks email domain, then exact name, alternative name, stripped name; ambiguity answers nothing", () => {
+  const a = mk("a", { name: "Northwind", country: "United Kingdom", createdAt: 2 });
+  const b = mk("b", { name: "Northwind Ltd", country: "United Kingdom", altNames: ["NW"] });
+  assert.equal(C.matchBrand([a, b], { name: "Northwind" }).record.id, "a");
+  assert.equal(C.matchBrand([a, b], { name: "Northwind" }).how, "name");
+  assert.equal(C.matchBrand([b], { name: "Northwind PLC" }).how, "name without suffixes");
+  assert.equal(C.matchBrand([a, b], { name: "NW" }).how, "alternative name");
+  assert.equal(C.matchBrand([a, b], { name: "Northwind Holdings" }), null, "two companies strip to northwind");
+  const a2 = mk("a2", { name: "Northwind", country: "Australia" });
+  assert.equal(C.matchBrand([a, a2], { name: "Northwind Pty Ltd", email: "team@northwind.com.au" }).record.id, "a2", "the same company in two countries: the visitor's country first");
+  assert.equal(C.matchBrand([a, a2], { name: "Northwind", country: "France", countryFilter: true }), null, "the TAM lookup keeps to the country sent");
+  assert.equal(C.matchBrand([a], { name: "", email: "x@gmail.com" }), null);
+});
 console.log(`${n} passed (with inbound matching)`);

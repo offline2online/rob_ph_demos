@@ -270,6 +270,27 @@ export async function startHarness() {
         }
         // Company enrichment (functions/lead-enrich.js): the button only queues a run; the
         // test writes what the trigger would. Every call is returned as enrichCalls.
+        // Logos (Company logo standard): Find logos again answers a partial status; an upload of a JPEG
+        // is refused with the reason, anything else is kept. Each call is in enrichCalls with its path.
+        if (url.pathname === "/leadEnrich/v1/logos" || url.pathname === "/leadEnrich/v1/logo-upload") {
+          const body = JSON.parse(route.request().postData() || "{}");
+          const path = url.pathname.endsWith("logos") ? "logos" : "logo-upload";
+          enrichCalls.push({ ...body, path, data: body.data ? String(body.data).slice(0, 40) : undefined });
+          if (path === "logos") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, status: { status: "partial", missing: ["dark"], notes: ["No logo for dark backgrounds."] } }) });
+          if (/^data:image\/jpeg/.test(String(body.data || ""))) return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Not kept: It's a JPEG. A logo must be an SVG, or a PNG or WebP with a transparent background.", reasons: ["It's a JPEG."] }) });
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, slot: body.slot, url: `${origin}/img/ph-mark-64.png`, status: { status: "complete", missing: [], notes: [] } }) });
+        }
+        // The walkthrough brand (lead-enrich.js /v1/brand): set and find answer a partial status, copy a
+        // complete one, remove says removed, and an upload of a JPEG is refused with the reason.
+        if (url.pathname === "/leadEnrich/v1/brand") {
+          const body = JSON.parse(route.request().postData() || "{}");
+          enrichCalls.push({ ...body, path: "brand", data: body.data ? String(body.data).slice(0, 40) : undefined });
+          const json = (status, b) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+          if (body.action === "remove") return json(200, { ok: true, removed: true });
+          if (body.action === "copy") return json(200, { ok: true, brand: "BrandCo", status: { status: "complete", missing: [], notes: [] } });
+          if (body.action === "upload" && /^data:image\/jpeg/.test(String(body.data || ""))) return json(422, { ok: false, error: "Not kept: It's a JPEG. A logo must be an SVG, or a PNG or WebP with a transparent background.", reasons: ["It's a JPEG."] });
+          return json(200, { ok: true, brand: body.name || "BrandCo", status: { status: "partial", missing: ["dark"], notes: ["No logo for dark backgrounds."] } });
+        }
         if (url.pathname === "/leadEnrich/v1/enrich") {
           enrichCalls.push(JSON.parse(route.request().postData() || "{}"));
           return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ ok: true, queued: true }) });
