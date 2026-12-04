@@ -823,6 +823,13 @@ service cloud.firestore {
         && (L.size() <= 8 || L[8].get("awsAccountId", "") == "" || L[8].get("awsAccountId", "").matches("^[0-9]{12}$"))
         && (L.size() <= 9 || L[9].get("awsAccountId", "") == "" || L[9].get("awsAccountId", "").matches("^[0-9]{12}$"));
     }
+    // The walkthrough brand on a lead or a TAM record (functions/walkthrough-brand.js): null, or a map
+    // naming the brand (up to 80 characters) with its checked logos.
+    function validWalkthroughBrand(d) {
+      return d.get("walkthroughBrand", null) == null || (d.get("walkthroughBrand", null) is map
+        && d.walkthroughBrand.get("name", "") is string && d.walkthroughBrand.get("name", "").size() >= 1 && d.walkthroughBrand.get("name", "").size() <= 80
+        && d.walkthroughBrand.get("website", "") is string && d.walkthroughBrand.get("website", "").size() <= 300);
+    }
     // ── Promote › Leads (public/js/leads-page.js, functions/leads.js) ──────
     // One document per company: contacts live inside it (up to 25). Members
     // read; editors create, edit, drag between stages and delete. The
@@ -839,8 +846,11 @@ service cloud.firestore {
       // "tour" or "").
       return d.keys().hasOnly(["company", "contacts", "stage", "source", "assignee", "customerAccount", "prospectId", "enrichment", "test", "sourcePage", "sourceIndustry",
           "sourceLabel", "sourceDetail", "websiteActivity", "history", "archivedAt", "archivedByEmail", "inboundCount",
-          "leadType", "operator", "tam", "rank", "aiSessionIds", "aceOpportunityId", "gaClientIds", "partnerCentral",
+          "leadType", "operator", "tam", "rank", "aiSessionIds", "aceOpportunityId", "gaClientIds", "partnerCentral", "walkthroughBrand",
           "createdAt", "updatedAt", "stageChangedAt", "createdByEmail", "updatedByEmail"])
+        // `walkthroughBrand`: the consumer brand whose logos the website walkthrough shows instead of the
+        // company's (functions/walkthrough-brand.js), written by the functions; an editor's save keeps it.
+        && validWalkthroughBrand(d)
         // Written by the functions, kept by an editor's save: the Partner Central AI
         // session ids (partner-central.js), the linked ACE opportunity and the
         // website's GA4 client ids (lead-ingest.js).
@@ -872,6 +882,9 @@ service cloud.firestore {
         && d.company.get("countries", []) is list && d.company.get("countries", []).size() <= 60
         && (d.company.get("storeCount", null) == null || d.company.get("storeCount", null) is number)
         && d.company.get("awsAccountId", "") is string && (d.company.get("awsAccountId", "") == "" || d.company.get("awsAccountId", "").matches("^[0-9]{12}$"))
+        // Other names it goes by and its staff's email domains, for the walkthrough logo lookup (leads-core.js).
+        && d.company.get("altNames", []) is list && d.company.get("altNames", []).size() <= 20
+        && d.company.get("emailDomains", []) is list && d.company.get("emailDomains", []).size() <= 20
         && d.get("contacts", []) is list && d.get("contacts", []).size() <= 25 && awsAcctFirstTen(d.get("contacts", []))
         && ((d.get("leadType", "company") == "company" && d.stage in ["lead", "hot-lead", "demo", "post-demo", "closed-won", "closed-lost"])
           || (d.get("leadType", "company") == "operator" && d.stage in ["applied", "screening", "intro-call", "approved", "not-a-fit"]))
@@ -899,8 +912,9 @@ service cloud.firestore {
     function isProspect(d) {
       return d.keys().hasOnly(["name", "country", "website", "industry", "subIndustry", "hqCountry", "markets", "awsRegion", "storeCount", "sizeBand",
           "priority", "storePresence", "ownership", "insights", "decisionMakers", "linkedinUrl", "linkedinOrgId", "linkedinVerified", "contacts",
-          "vendors", "campaigns", "status", "leadId", "source", "notes", "awsAccountId", "enrichment", "awsMapping", "jointPlanning",
-          "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+          "vendors", "campaigns", "status", "leadId", "source", "notes", "awsAccountId", "enrichment", "awsMapping", "jointPlanning", "walkthroughBrand",
+          "altNames", "emailDomains", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+        && validWalkthroughBrand(d)
         && isNonEmptyBoundedString(d.get("name", null), 120)
         && d.get("country", "") is string && d.get("country", "").size() <= 60
         && d.get("priority", "") in ["", "high", "medium", "low"]
@@ -916,6 +930,9 @@ service cloud.firestore {
         && d.get("awsAccountId", "") is string && (d.get("awsAccountId", "") == "" || d.get("awsAccountId", "").matches("^[0-9]{12}$"))
         && d.get("contacts", []) is list && d.get("contacts", []).size() <= 30
         && d.get("website", "") is string && d.get("website", "").size() <= 300
+        // Other names it goes by and its staff's email domains, for the walkthrough logo lookup (prospects-core.js).
+        && d.get("altNames", []) is list && d.get("altNames", []).size() <= 20
+        && d.get("emailDomains", []) is list && d.get("emailDomains", []).size() <= 20
         && d.get("industry", "") is string && d.get("industry", "").size() <= 120
         && d.get("subIndustry", "") is string && d.get("subIndustry", "").size() <= 120
         && d.get("hqCountry", "") is string && d.get("hqCountry", "").size() <= 60
@@ -981,6 +998,31 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow create, update: if isEditor() && companyId.matches("^[a-z0-9]{1,60}$") && isProspectCompany(incoming());
       allow delete: if isEditor();
+    }
+
+    // The Company logo standard's backfill (scripts/logo-backfill.js, functions/lead-enrich.js
+    // backfillLogos): an admin or the board automation user queues a run; the logoBackfillOnWrite
+    // function works it and writes its report (as the service account). Members read the reports.
+    match /logoBackfills/{runId} {
+      allow read: if isBoardReader();
+      allow create: if (isAdmin() || isAutomationAccount())
+        && incoming().keys().hasOnly(["apply", "status", "requestedAt", "requestedByEmail"])
+        && incoming().get("apply", false) is bool && incoming().get("status", "") == "queued"
+        && incoming().get("requestedByEmail", "") is string && incoming().get("requestedByEmail", "").size() <= 200;
+      allow update, delete: if false;
+    }
+
+    // The walkthrough brand's release runner (scripts/walkthrough-brands.js, functions/lead-enrich.js
+    // onWalkthroughBrandRunWrite): an admin or the board automation user queues a run naming up to ten
+    // records and brands; the walkthroughBrandRunOnWrite function works it and writes its results.
+    match /walkthroughBrandRuns/{runId} {
+      allow read: if isBoardReader();
+      allow create: if (isAdmin() || isAutomationAccount())
+        && incoming().keys().hasOnly(["apply", "status", "items", "requestedAt", "requestedByEmail"])
+        && incoming().get("apply", false) is bool && incoming().get("status", "") == "queued"
+        && incoming().get("items", []) is list && incoming().get("items", []).size() <= 10
+        && incoming().get("requestedByEmail", "") is string && incoming().get("requestedByEmail", "").size() <= 200;
+      allow update, delete: if false;
     }
 
     // Prospects (TAM) › Contacts (public/js/prospect-contacts.js, rules in prospect-contacts-core.js): one person

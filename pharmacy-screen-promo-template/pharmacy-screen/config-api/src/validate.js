@@ -251,6 +251,8 @@ function normalisePharmacy(input, stored = {}) {
   const tokens = normaliseTokens(merged.tokens);
   const device = normaliseDevice(merged.device);
   const phFields = device ? normalisePhFields(merged.phFields) : [];
+  // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
+  const promotionStates = normalisePromotionStates(stored.promotionStates);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
     name: str(merged.name, "name"),
@@ -266,7 +268,30 @@ function normalisePharmacy(input, stored = {}) {
     ...(device ? { device } : {}),
     // Only with a device: the values Personalisation Hub supplies, kept read-only (lockPhFields).
     ...(phFields.length ? { phFields } : {}),
+    // Only once the pharmacy has marked a promotion Active or Inactive (Promo Performance, the editor's switch).
+    ...(Object.keys(promotionStates).length ? { promotionStates } : {}),
   };
+}
+
+// {<promotion id>: {active, since, by}}: which of its own promotions a pharmacy says are running on its screens
+// (Promo Performance, REQUIREMENTS.md item 37). A promotion with no entry is Active, unless it was created with
+// startsInactive (a promotion an administrator adds after this shipped starts Inactive until the pharmacy switches it
+// on). Nothing here is published to a screen: Personalisation Hub still schedules what plays.
+const RESERVED_KEYS = ["__proto__", "constructor", "prototype"];
+function normalisePromotionStates(value) {
+  if (value === undefined || value === null) return {};
+  if (!isPlainObject(value)) throw bad("promotionStates must be an object keyed by promotion id");
+  const out = {};
+  for (const [promotionId, st] of Object.entries(value)) {
+    if (RESERVED_KEYS.includes(promotionId) || !/^[A-Za-z0-9_-]{1,64}$/.test(promotionId)) throw bad(`promotionStates has an invalid promotion id "${promotionId}"`);
+    if (!isPlainObject(st) || typeof st.active !== "boolean") throw bad(`promotionStates.${promotionId}.active must be true or false`);
+    out[promotionId] = {
+      active: st.active,
+      since: typeof st.since === "string" ? st.since.slice(0, 40) : null,
+      by: typeof st.by === "string" ? st.by.slice(0, 128) : null,
+    };
+  }
+  return out;
 }
 
 // {<token name>: text}: token values the pharmacy sets by hand. Blank values
@@ -378,6 +403,10 @@ function normalisePromotion(input, stored = {}) {
     // The master template's content for this promotion (src/inherit.js);
     // left out until one is saved.
     ...(master ? { master } : {}),
+    // A promotion created after Active / Inactive shipped starts Inactive for every pharmacy (service.js
+    // createPromotion); the launch promotions don't carry it, so they stay Active.
+    // Taken only from what the service passes as stored, never from a request body.
+    ...(stored.startsInactive === true ? { startsInactive: true } : {}),
   };
 }
 
@@ -456,6 +485,7 @@ module.exports = {
   lockPhFields,
   PH_FIELDS,
   normalisePromotion,
+  normalisePromotionStates,
   normaliseTemplate,
   normaliseService,
   safeJson,

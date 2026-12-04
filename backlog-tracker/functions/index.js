@@ -3051,11 +3051,20 @@ function leadEnrichInstance() {
   }
   return leadEnrichApi;
 }
-exports.leadEnrich = onRequest({ secrets: LEAD_ENRICH_SECRETS, cors: false, timeoutSeconds: 60, maxInstances: 5 }, (req, res) => leadEnrichInstance().handle(req, res));
+// /v1/logos (Find logos again) answers when its logo-only pass is done, so it is given longer than a queued run needs.
+exports.leadEnrich = onRequest({ secrets: LEAD_ENRICH_SECRETS, cors: false, timeoutSeconds: 180, memory: "512MiB", maxInstances: 5 }, (req, res) => leadEnrichInstance().handle(req, res));
 exports.enrichLeadOnWrite = onDocumentWritten({ document: "leads/{leadId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "512MiB", maxInstances: 3 },
   (event) => leadEnrichInstance().onEnrichWrite("leads", event));
 exports.enrichProspectOnWrite = onDocumentWritten({ document: "prospects/{prospectId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "512MiB", maxInstances: 3 },
   (event) => leadEnrichInstance().onEnrichWrite("prospects", event));
+// The Company logo standard's backfill (scripts/logo-backfill.js queues a run in
+// logoBackfills/{runId}); each pass works for about 400 s and queues the next.
+exports.logoBackfillOnWrite = onDocumentWritten({ document: "logoBackfills/{runId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "1GiB", maxInstances: 1 },
+  (event) => leadEnrichInstance().onLogoBackfillWrite(event));
+// The walkthrough brand's release runner (scripts/walkthrough-brands.js queues a run in
+// walkthroughBrandRuns/{runId}): sets Yum! Brands -> KFC and CP Group -> 7-Eleven, dry run first.
+exports.walkthroughBrandRunOnWrite = onDocumentWritten({ document: "walkthroughBrandRuns/{runId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "1GiB", maxInstances: 1 },
+  (event) => leadEnrichInstance().onWalkthroughBrandRunWrite(event));
 
 // Promote › Leads: website form submissions (lead-ingest.js). Server-to-server,
 // guarded by the LEAD_INGEST_KEY secret the website holds.

@@ -8,7 +8,51 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Fixed
+
+- **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly
+  330 × 400 px, so a real phone or stock photo never worked. The editor now accepts any image the browser can
+  decode (PNG, JPEG, WebP, a GIF's first frame, HEIC/HEIF where the browser reads it, up to 20 MB), applies its
+  orientation, centre-crops it to 330:400, resizes it to exactly 330 × 400 and uploads it as a JPEG; the card shows
+  the crop at once and the picture can be dragged (or moved with the arrow keys) to choose what is kept. A format
+  the browser can't decode says so plainly. The info tooltip now reads "Any photo. It's cropped to 330 × 400 px (the
+  mobile store site / QR control banner ratio)." The API's exact-size check is unchanged; new tests send a real JPEG
+  through the Cloud Functions, plain HTTP and API Gateway (base64) paths (admin/js/brand-campaigns.js,
+  admin/test/brand-campaigns.e2e.mjs, config-api/test/promo-performance.test.js, aws/test/lambda.test.js).
+
 ### Added
+
+- **Pharmacies mark their own promotions Active or Inactive.** On Promo Performance, "Your pharmacy promotions" lists
+  the promotions the pharmacy says are running on its screens; a row's three dots → **Mark inactive** moves it to a
+  collapsed **Inactive (N)** group below, where **Mark active** brings it back with its counts. The launch promotions
+  start Active; a promotion an administrator adds later starts Inactive. The editor has the same **Active** switch
+  on each promotion. On Brand Campaigns, the Pharmacy promotions table gains a **Status** column (Active / Inactive,
+  "since <date>") and an **Active only** switch (on by default). Each change is audit-logged
+  (`PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/state`; a store user only for their own pharmacy).
+  Nothing is read from or published to screens (REQUIREMENTS.md item 37).
+
+### Changed
+
+- **Enquiries and sales are logged against what a promotion promotes, not the promotion.** Promo Performance's
+  "Your pharmacy promotions" is now two sections: **What your screens are promoting**, one row per service (from
+  Morning, Afternoon and any promotion on the promotion-scenes template) and per brand (from Sales Promos) featured in
+  the pharmacy's Active promotions, each once with "In: Morning, Afternoon", its counts, **Log an enquiry**, **Log a
+  sale** and Undo under the three dots; and **Promotions on your screens**, the promotions with Mark active / Mark
+  inactive and Edit promotion, without counts. A service or brand only an inactive promotion featured drops off and
+  comes back with its counts. The Pharmacy tiles count services and brands. Taps are now
+  `promoKind: brandCampaign | service | brand` with `itemId`, plus the item's `name` and `featuredIn` for a service or
+  brand; a tap against a promotion (`own`) is refused, and the earlier promotion-level counts are read back as
+  `legacyPromotion` history (brand campaign history is unchanged). Head office's **Pharmacy promotions** table becomes
+  **Pharmacy services & brands** (Item, Type, Pharmacy, Featured in, Enquiries, Sales; Totals across pharmacies groups
+  by item), with the old counts under **Logged against promotion (before services)** while any exist; the Status
+  column and Active only switch go with the old table. HQ's Pharmacy tiles start from the new taps only. The admin
+  page and the config API must be deployed together (REQUIREMENTS.md item 38; docs/DATA-CONTRACT.md → Promo
+  Performance; config-api/src/promo-performance.js, admin/js/performance.js, admin/js/brand-campaigns.js,
+  admin/js/model.js `promotedItems`).
+
+- **No Log buttons on a pharmacy's own promotions.** Logging is never at promotion level: the Log enquiry / Log sale
+  buttons and the Undo items are gone from "Your pharmacy promotions"; counts logged earlier stay on each row and in
+  the totals. Brand campaigns are logged as before.
 
 - **Everyone lands on the overview first.** Administrators opening the admin app land on **Brand Campaigns**, not
   the template editor; **Manage templates** (outlined teal, beside New Brand Campaign) opens the editor as before

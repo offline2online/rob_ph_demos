@@ -34,9 +34,37 @@ function png(width, height) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+// A real photo file made by the browser itself (canvas → toBlob): a two-colour picture, left half red and right half
+// blue (top half / bottom half when portrait), so the crop can be read back from the thumbnail's pixels.
+async function photo(page, width, height, type = 'image/jpeg') {
+  const b64 = await page.evaluate(async ({ width, height, type }) => {
+    const c = document.createElement('canvas'); c.width = width; c.height = height;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ff0000'; x.fillRect(0, 0, width, height);
+    x.fillStyle = '#0000ff';
+    if (width >= height) x.fillRect(width / 2, 0, width / 2, height); else x.fillRect(0, height / 2, width, height / 2);
+    const blob = await new Promise((r) => c.toBlob(r, type, 0.9));
+    const a = new Uint8Array(await blob.arrayBuffer());
+    let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000));
+    return { type: blob.type, data: btoa(s) };
+  }, { width, height, type });
+  assert.equal(b64.type, type, `this browser encodes ${type}`);
+  return Buffer.from(b64.data, 'base64');
+}
+// The card's thumbnail as the editor shows it: its size and the colour at (x, y) of 330 × 400.
+const thumbOf = (card, x = 165, y = 200) => card.locator('.bc-thumb img').evaluate(async (img, [x, y]) => {
+  await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const [r, , b] = g.getImageData(x, y, 1, 1).data;
+  return { width: img.naturalWidth, height: img.naturalHeight, colour: r > 128 && b < 128 ? 'red' : b > 128 && r < 128 ? 'blue' : 'mixed' };
+}, [x, y]);
+
 // Earlier taps, written straight into two stores' counters. VIC-MP-003: Lamisil 4 enquiries / 1 sale yesterday and
-// 10 / 5 nine days ago; Morning 2 / 1 nine days ago. VIC-MP-001: Lamisil 3 / 2 nine days ago; Sales Promos 1 / 3
-// nine days ago. Plus, through the API, one Lamisil enquiry today at VIC-MP-001.
+// 10 / 5 nine days ago; blood pressure checks (in Morning) 2 / 1 nine days ago. VIC-MP-001: Lamisil 3 / 2 nine days
+// ago; blood pressure checks 1 / 2 and the brand NATIO (in Sales Promos) 1 / 3, nine days ago. And from before item 38,
+// logged against the promotions themselves: Morning 2 / 1 at VIC-MP-003, Sales Promos 1 / 3 at VIC-MP-001. Plus,
+// through the API, one Lamisil enquiry today at VIC-MP-001.
 const now = new Date().toISOString();
 const today = sydneyDay(now), weekStart = sydneyWeekStart(now);
 const yesterday = addDays(today, -1), older = addDays(today, -9);
@@ -51,24 +79,25 @@ before(async () => {
   morning = promos.find((p) => p.name === 'Morning');
   sales = promos.find((p) => p.name === 'Sales Promos');
   assert.ok(lamisil.id && loreal.id && morning && sales);
-  const L = `brand:${lamisil.id}`, M = `own:${morning.id}`, S = `own:${sales.id}`;
+  const L = `brand:${lamisil.id}`, M = `own:${morning.id}`, S = `own:${sales.id}`, BP = 'svc:seed-service-bp', N = 'pbrand:natio';
+  const inMorning = [{ id: morning.id, name: 'Morning' }], inSales = [{ id: sales.id, name: 'Sales Promos' }];
   await dev.store.transaction(async (tx) => {
     tx.set('promoTapCounts', 'VIC-MP-003', {
       storeCode: 'VIC-MP-003',
-      total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 } },
-      days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 } } },
+      total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } },
+      days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } } },
       today: { day: yesterday, stacks: {} },
-      names: {},
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning } },
     });
     tx.set('promoTapCounts', 'VIC-MP-001', {
       storeCode: 'VIC-MP-001',
-      total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 } },
-      days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 } } },
+      total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } },
+      days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } } },
       today: { day: older, stacks: {} },
-      names: {},
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning }, [N]: { name: 'NATIO', featuredIn: inSales } },
     });
   });
-  assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brand', promoId: lamisil.id, kind: 'enquiry' } })).status, 201);
+  assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'enquiry' } })).status, 201);
 });
 after(async () => {
   if (browser) await browser.close();
@@ -96,6 +125,7 @@ const row = (page, name) => page.locator('.bcr', { has: page.locator('.bc-brand'
 const stats = (loc) => loc.evaluate((el) => ({ enquiry: +el.querySelector('.bcr-stats [data-n=enquiry]').textContent, sale: +el.querySelector('.bcr-stats [data-n=sale]').textContent }));
 const tiles = (page) => page.evaluate(() => Object.fromEntries(['bcTileBrandEnq', 'bcTileBrandSale', 'bcTileOwnEnq', 'bcTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
 const table = (page) => page.$$eval('#bcOwnBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+const legacy = (page) => page.$$eval('#bcLegacy:not([hidden]) #bcLegacyBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
 const settle = (page) => page.waitForFunction(() => !document.querySelector('#bcErr:not([hidden])'), null, { timeout: 5000 });
 // The store user's Promo Performance card for a brand, as text and with its thumbnail image (if any).
 async function storeCard(name) {
@@ -141,11 +171,22 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(await lam.locator('.pf-log').count(), 0, 'no Log buttons');
   assert.equal(await lam.locator('.bc-edit').getAttribute('aria-label'), 'More actions for Lamisil');
   assert.deepEqual(await lam.locator('.bcr-stats span').allTextContents(), ['Enquiries', 'Sales']);
-  // Not shown: status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
+  // Not shown: screen status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
   const text = await page.textContent('#bcView');
-  assert.doesNotMatch(text.replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
-  assert.match(await page.textContent('#bcOwnH'), /Pharmacy promotions/);
-  assert.deepEqual(await page.$$eval('.bcv-table th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
+  const declared = /Status|Active only|marked each one Active \(running on its screens\) or Inactive|\d+ of \d+ pharmac(y has|ies have) at least one active promotion\./g;
+  assert.doesNotMatch(text.replace(declared, '').replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
+  // Pharmacy services & brands (item 38) in place of the pharmacy promotions table; Totals across pharmacies off.
+  assert.match(await page.textContent('#bcOwnH'), /^Pharmacy services & brands/);
+  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcOwnH] th', (t) => t.map((x) => x.textContent)), ['Item', 'Type', 'Pharmacy', 'Featured in', 'Enquiries', 'Sales']);
+  assert.equal(await page.getAttribute('#bcGroup', 'role'), 'switch');
+  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'false');
+  assert.equal(await page.textContent('#bcGroupLbl'), 'Totals across pharmacies');
+  assert.equal(await page.locator('#bcActiveOnly').count(), 0);
+  // The earlier promotion-level counts, below it, as history.
+  assert.match(await page.textContent('#bcLegacyH'), /^Logged against promotion \(before services\)/);
+  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcLegacyH] th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
+  // The pharmacy tiles' tooltip: how many pharmacies run at least one active promotion (the seed's are all Active).
+  assert.match(await page.textContent('#bcTileOwnEnqTip'), /^Enquiries for the services and brands the pharmacies' own promotions feature\. (\d+) of \1 pharmacies have at least one active promotion\.$/);
   // Manage templates: the template editor, as it always opened (master template and pharmacies in Promo preview),
   // with ← Brand Campaigns in place of a toolbar button.
   await page.click('#bcManage');
@@ -223,7 +264,7 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal((await api('POST', '/api/admin/brand-campaigns', { token: 'dev-store', body: { brand: 'X', campaign: 'Y' } })).status, 403);
 });
 
-test('New Brand Campaign: a card in edit mode that follows every field; a 330 × 400 image; Done saves; stores see the same card', async () => {
+test('New Brand Campaign: a card in edit mode that follows every field; any photo, cropped to 330 × 400; Done saves; stores see the same card', async () => {
   const { ctx, page, errors } = await openBrands();
   await page.click('#bcNew');
   const card = page.locator('.bcr').first();
@@ -244,12 +285,17 @@ test('New Brand Campaign: a card in edit mode that follows every field; a 330 ×
   assert.equal(await card.locator('.bc-camp').textContent(), 'Whitening toothpaste');
   assert.deepEqual(await card.locator('.bc-thumb span').allTextContents(), ['Smile', 'Whiter in 1 week']);
   assert.equal(await page.evaluate(() => document.activeElement.dataset.f), 'thumbnailHeadline', 'typing keeps focus');
-  // A wrong-sized image is refused here; a 330 × 400 one shows on the card at once.
-  await card.locator('[data-f=file]').setInputFiles({ name: 'wrong.png', mimeType: 'image/png', buffer: png(400, 400) });
-  await page.waitForFunction(() => /330 × 400 px \(this one is 400 × 400\)/.test(document.querySelector('.bce-err').textContent));
-  assert.equal(await card.locator('.bc-thumb img').count(), 0);
-  await card.locator('[data-f=file]').setInputFiles({ name: 'colgate.png', mimeType: 'image/png', buffer: png(330, 400) });
+  // Any photo: a large landscape phone-sized JPEG is cropped to 330:400 at the centre and shown on the card at once.
+  assert.match(await card.locator('.bce-img .infotip').textContent(), /^Any photo\. It's cropped to 330 × 400 px \(the mobile store site \/ QR control banner ratio\)\.$/);
+  const big = await photo(page, 4032, 3024);
+  await card.locator('[data-f=file]').setInputFiles({ name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: big });
   await card.locator('.bc-thumb img').waitFor();
+  assert.equal(await card.locator('.bce-err').isHidden(), true, 'no message');
+  const shown = await thumbOf(card, 5, 200);
+  assert.deepEqual({ w: shown.width, h: shown.height }, { w: 330, h: 400 }, 'the card shows the 330 × 400 crop');
+  assert.equal(shown.colour, 'red', 'centre crop of a landscape photo: its left edge is left of the middle');
+  assert.equal((await thumbOf(card, 325, 200)).colour, 'blue');
+  assert.equal(await card.locator('.bce-crop').count(), 1, 'the crop frame to move it');
   assert.equal(await card.locator('.bce-clear').count(), 1, 'Use text thumbnail is offered');
   await card.locator('.bce-done').click();
   await page.waitForFunction(() => !document.querySelector('.bce'));
@@ -259,6 +305,10 @@ test('New Brand Campaign: a card in edit mode that follows every field; a 330 ×
   assert.ok(saved, 'saved on the server');
   assert.deepEqual({ campaign: saved.campaign, thumbnailLabel: saved.thumbnailLabel, thumbnailHeadline: saved.thumbnailHeadline }, { campaign: 'Whitening toothpaste', thumbnailLabel: 'Smile', thumbnailHeadline: 'Whiter in 1 week' });
   assert.equal(saved.thumbnail && saved.thumbnail.width, 330);
+  assert.equal(saved.thumbnail.contentType, 'image/jpeg', 'uploaded as the resized JPEG');
+  const media = await fetch(new URL(saved.thumbnail.url, dev.base));
+  assert.equal(media.status, 200);
+  assert.ok((await media.arrayBuffer()).byteLength < 2 * 1024 * 1024, 'a small file, not the 4032 × 3024 photo');
   assert.deepEqual(await stats(row(page, 'Colgate')), { enquiry: 0, sale: 0 });
   // The store's Promo Performance shows exactly the same card.
   const hq = await row(page, 'Colgate').evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, img: el.querySelector('.bc-thumb img').getAttribute('src') }));
@@ -277,6 +327,68 @@ test('New Brand Campaign: a card in edit mode that follows every field; a 330 ×
   assert.equal((await api('GET', `/api/admin/brand-campaigns/${saved.id}`)).body.thumbnail, null);
   assert.equal((await storeCard('Colgate')).img, null);
   await again.ctx.close();
+});
+
+test('thumbnail photos: portrait PNG, WebP, a tiny image, drag to move the crop, an unsupported format, a too-large file', async () => {
+  const { ctx, page, errors } = await openBrands();
+  const card = row(page, 'Lamisil');
+  await card.locator('.bc-edit').click();
+  // Pick a file and wait until the crop frame shows it (a new object URL) or a message shows.
+  const pick = async (name, mimeType, buffer) => {
+    const before = await page.evaluate(() => { const i = document.querySelector('.bce-crop img'); return i ? i.src : ''; });
+    await card.locator('[data-f=file]').setInputFiles({ name, mimeType, buffer });
+    await page.waitForFunction((was) => { const i = document.querySelector('.bce-crop img'); return (i && i.src !== was) || !document.querySelector('.bce-err').hidden; }, before);
+  };
+  // A portrait PNG (top red, bottom blue): centre crop keeps both halves.
+  await pick('portrait.png', 'image/png', await photo(page, 1200, 4800, 'image/png'));
+  assert.deepEqual([(await thumbOf(card, 165, 5)).colour, (await thumbOf(card, 165, 395)).colour], ['red', 'blue']);
+  // Drag the picture up as far as it goes: the crop moves to the bottom of the photo (all blue).
+  const frame = card.locator('.bce-crop');
+  const box = await frame.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 400, { steps: 4 });
+  await page.mouse.up();
+  await page.evaluate(() => window.pharmacyAdmin.brandCampaigns.cropping);
+  assert.equal((await thumbOf(card, 165, 5)).colour, 'blue', 'dragged to the bottom');
+  assert.ok(await frame.evaluate((el) => el === document.activeElement), 'the frame keeps focus');
+  // And back with the arrow keys (Shift = bigger steps).
+  for (let k = 0; k < 4; k++) await page.keyboard.press('Shift+ArrowUp');
+  await page.evaluate(() => window.pharmacyAdmin.brandCampaigns.cropping);
+  assert.equal((await thumbOf(card, 165, 395)).colour, 'red', 'moved to the top');
+  // A WebP, and a tiny 200 × 200 image (upscaled, accepted).
+  await pick('photo.webp', 'image/webp', await photo(page, 900, 600, 'image/webp'));
+  assert.equal(await card.locator('.bce-err').isHidden(), true);
+  await pick('tiny.png', 'image/png', png(200, 200));
+  assert.deepEqual(await thumbOf(card), { width: 330, height: 400, colour: 'mixed' });
+  assert.equal(await card.locator('.bce-err').isHidden(), true, 'a small image is accepted');
+  // A format this browser cannot decode (a HEIC in Chromium): the plain message, and the last good crop stays.
+  await card.locator('[data-f=file]').setInputFiles({ name: 'IMG_0002.HEIC', mimeType: 'image/heic', buffer: Buffer.from('....ftypheic not decodable here') });
+  await page.waitForFunction(() => !document.querySelector('.bce-err').hidden);
+  assert.equal(await card.locator('.bce-err').textContent(), "This image format isn't supported in this browser. Save it as JPEG or PNG and try again.");
+  assert.equal(await card.locator('.bc-thumb img').count(), 1);
+  // Over 20 MB: refused before decoding.
+  await card.locator('[data-f=file]').setInputFiles({ name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) });
+  await page.waitForFunction(() => /at most 20 MB/.test(document.querySelector('.bce-err').textContent));
+  // Done uploads the 330 × 400 crop (the tiny image's).
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  const saved = (await api('GET', `/api/admin/brand-campaigns/${lamisil.id}`)).body;
+  assert.deepEqual({ w: saved.thumbnail.width, h: saved.thumbnail.height, t: saved.thumbnail.contentType }, { w: 330, h: 400, t: 'image/jpeg' });
+  assert.equal(await card.locator('.bce-crop').count(), 0, 'no crop frame once saved');
+  // An upload the API refuses shows its message under the fields (not a silent failure).
+  await card.locator('.bc-edit').click();
+  await pick('tiny.png', 'image/png', png(200, 200));
+  await page.route('**/thumbnail', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'bad-request', message: 'The thumbnail must be 330 × 400 px (this one is 1 × 1)' } }) }));
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => /Not saved\. The thumbnail must be 330 × 400 px/.test(document.querySelector('.bce-err').textContent));
+  await page.unroute('**/thumbnail');
+  await card.locator('.bce-clear').click();
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  assert.equal((await api('GET', `/api/admin/brand-campaigns/${lamisil.id}`)).body.thumbnail, null, 'Use text thumbnail clears it');
+  assert.deepEqual(errors.filter((e) => !/400 \(Bad Request\)/.test(e)), []);
+  await ctx.close();
 });
 
 test('edit and remove an existing campaign; the store page follows', async () => {
@@ -316,7 +428,7 @@ test('edit and remove an existing campaign; the store page follows', async () =>
   await ctx.close();
 });
 
-test('the pharmacy drop-down filters the tiles, every brand and the pharmacy promotions table; periods change the numbers', async () => {
+test('the pharmacy drop-down filters the tiles, every brand and the services & brands table; Totals across pharmacies groups by item; periods change the numbers', async () => {
   const { ctx, page, errors } = await openBrands();
   await settle(page);
   const lam = row(page, 'Lamisil');
@@ -327,28 +439,47 @@ test('the pharmacy drop-down filters the tiles, every brand and the pharmacy pro
   // Totals to date: both stores summed.
   await page.click('#bcPeriod [data-p=toDate]');
   assert.deepEqual(await stats(lam), { enquiry: 14 + 3 + 1, sale: 6 + 2 });
-  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 3, bcTileOwnSale: 4 });
-  assert.equal(await page.textContent('#bcOwnSum'), '3 enquiries · 4 sales');
+  // The pharmacy tiles count services and brands only, not the promotion-level history.
+  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 4, bcTileOwnSale: 6 });
+  assert.equal(await page.textContent('#bcOwnSum'), '4 enquiries · 6 sales');
   assert.deepEqual(await table(page), [
+    ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
+    ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
+    ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1'],
+  ], 'sorted by sales');
+  assert.deepEqual(await legacy(page), [
     ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', '1', '3'],
     ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1'],
-  ], 'sorted by sales');
+  ]);
+  assert.equal(await page.textContent('#bcLegacySum'), '3 enquiries · 4 sales');
+  // Totals across pharmacies: one row per item.
+  await page.click('#bcGroup');
+  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'true');
+  assert.deepEqual(await table(page), [
+    ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
+    ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
+  ]);
+  const sw = await page.$eval('#bcGroup', (b) => b.getBoundingClientRect().height);
+  assert.ok(sw >= 44, `the switch is ${sw}px tall`);
+  await page.click('#bcGroup');
   // This week: yesterday's taps (when yesterday is in this week) plus today's.
   await page.click('#bcPeriod [data-p=week]');
   assert.deepEqual(await stats(lam), { enquiry: (inWeek ? 4 : 0) + 1, sale: inWeek ? 1 : 0 });
   assert.equal(await page.textContent('#bcOwnSum'), '0 enquiries · 0 sales');
-  assert.equal((await table(page)).length, 2, 'the same rows, with this week\'s zeros');
+  assert.equal((await table(page)).length, 3, 'the same rows, with this week\'s zeros');
   // One pharmacy.
   await page.click('#bcPeriod [data-p=toDate]');
   await page.selectOption('#bcStore', 'VIC-MP-003');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
   assert.deepEqual(await tiles(page), { bcTileBrandEnq: 14, bcTileBrandSale: 6, bcTileOwnEnq: 2, bcTileOwnSale: 1 });
   assert.deepEqual(await stats(lam), { enquiry: 14, sale: 6 });
-  assert.deepEqual(await table(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
+  assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1']]);
+  assert.deepEqual(await legacy(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
   await page.selectOption('#bcStore', 'VIC-MP-002');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '0');
   assert.deepEqual(await stats(lam), { enquiry: 0, sale: 0 });
   assert.match((await table(page))[0][0], /No enquiries or sales logged/);
+  assert.equal(await page.isHidden('#bcLegacy'), true, 'no history here: the section is hidden');
   // All pharmacies again sums them.
   await page.selectOption('#bcStore', 'all');
   await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '18');
@@ -383,3 +514,33 @@ for (const [label, width, beside] of [['desktop', 1210, true], ['HQ Admin sideba
     await ctx.close();
   });
 }
+
+test('Featured in: an item whose promotion the pharmacy marks inactive shows where it was; the Pharmacy drop-down still filters', async () => {
+  // Ocean Grove marks Morning inactive on Promo Performance (its own store only).
+  const ocean = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-003');
+  const beaumaris = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-001');
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${beaumaris.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 403, 'not another store\'s');
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 200);
+  try {
+    const { ctx, page, errors } = await openBrands();
+    await settle(page);
+    await page.click('#bcPeriod [data-p=toDate]');
+    assert.deepEqual(await table(page), [
+      ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
+      ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
+      ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1'],
+    ], 'its counts stay');
+    // Grouped, it is still featured somewhere.
+    await page.click('#bcGroup');
+    assert.deepEqual((await table(page))[0], ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3']);
+    await page.click('#bcGroup');
+    // The Pharmacy drop-down still filters it.
+    await page.selectOption('#bcStore', 'VIC-MP-003');
+    await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
+    assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1']]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally {
+    await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: true } });
+  }
+});

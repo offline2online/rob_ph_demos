@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import * as L from "../public/js/leads-core.js";
+import * as PC from "../public/js/prospects-core.js";
 import * as F from "../public/js/funding-core.js";
 import { buildCopy } from "./leads-core-copy.mjs";
 
@@ -192,5 +193,21 @@ t("funding: once the POC is approved the claim sign-off document is due", () => 
   assert.equal(F.claimDue(F.normaliseFunding({ pocApproved: null })), false);
   const f = F.normaliseFunding({ pocApproved: { at: "2026-11-24T02:00:00Z", by: "owner@example.com", amount: 25000, currency: "USD", reference: "FR-1" } });
   assert.equal(F.claimDue(f), true); assert.equal(f.pocApproved.reference, "FR-1"); assert.equal(F.CLAIM_SKILL, "aws-ace-poc-claim");
+});
+
+// ── Alternative names and email domains on a lead's company (5P5gRTqU6Sw8FchFaClj) ──
+t("a lead's company takes altNames and emailDomains with the same rules as Prospects (TAM); empty lists are left out", () => {
+  const inputs = [["Coles", "Coles Group", "coles", "x".repeat(81), ...Array.from({ length: 22 }, (_, i) => `Name ${i}`)], "Woolies; Woolworths"];
+  for (const v of inputs) { const a = [], b = []; assert.deepEqual(L.parseAltNames(v, a, "Coles Supermarkets"), PC.parseAltNames(v, b, "Coles Supermarkets")); assert.deepEqual(a, b); }
+  const doms = [["@Coles.com.au", "https://www.colesgroup.com.au/x", "gmail.com", "com.au", "nope", ...Array.from({ length: 22 }, (_, i) => `d${i}.example`)], "a.example b.example"];
+  for (const v of doms) { const a = [], b = []; assert.deepEqual(L.parseEmailDomains(v, a), PC.parseEmailDomains(v, b)); assert.deepEqual(a, b); }
+  const r = L.leadFromForm({ name: "Woolworths Group", altNames: "Woolies, Woolworths", emailDomains: "woolworths.com.au, @woolworthsgroup.com.au" });
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.fields.company.altNames, ["Woolies", "Woolworths"]); assert.deepEqual(r.fields.company.emailDomains, ["woolworths.com.au", "woolworthsgroup.com.au"]);
+  const plain = L.leadFromForm({ name: "Acme" }).fields.company;
+  assert.ok(!("altNames" in plain) && !("emailDomains" in plain), "no empty lists written");
+  assert.equal(L.leadFromForm({ name: "Acme", emailDomains: "hotmail.com" }).errors.length, 1);
+  const n0 = L.normaliseLead("x", { company: { name: "Acme" } });
+  assert.deepEqual([n0.company.altNames, n0.company.emailDomains], [[], []]);
 });
 console.log(`${n} passed (with inbound merge)`);

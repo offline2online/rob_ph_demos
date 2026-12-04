@@ -44,7 +44,7 @@ import { mountAceGrid } from "./ace-grid.js";
 import { mountAceDetail } from "./ace-detail.js";
 import { normaliseDetail, compactSummary, mailto, companyDocId, COMPANY_COLLECTION, AWS_ROLES, withAwsPerson, detailForSave, awsTeamWithAce, awsRoleLabel } from "./prospect-detail-core.js";
 import { leadIndustryEntry, industryChipText, industryStyle } from "./industry-palette.js";
-import { researchGroupsHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoHTML, wireLogoFallback } from "./enrichment-view.js";
+import { researchGroupsHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoHTML, wireLogoFallback, wireLogoActions, wireBrandActions } from "./enrichment-view.js";
 import { group, row, stackRow, lineRow, iconLink, linkedinLink, pill, tip } from "./ap-components.js";
 import { normaliseFunding, fundingSuggestion, programView, claimDue, fundingMoney, CLAIM_SKILL } from "./funding-core.js";
 import { aceGroupHTML } from "./ace-draft-view.js";
@@ -672,7 +672,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       ${partnerCentralHTML(l)}
       ${fundingHTML(l)}
       ${aceHTML(l)}
-      <div id="lead-sum-research">${researchGroupsHTML(e)}</div>
+      <div id="lead-sum-research">${researchGroupsHTML(e, l.leadType === "operator" || l.test ? undefined : l.walkthroughBrand || null)}</div>
       ${group("Lead", [
         row("Stage", `<select id="lead-sum-stage" class="lead-sum-stage" aria-label="Stage" data-editor-only>${stageOptions}</select><span class="lead-sum-stage-ro">${esc(stageLabel(l.stage))}</span>`),
         row("Priority", priorityHTML(l)),
@@ -688,6 +688,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       ${group("Company", [
         row("Name", esc(l.company.name)),
         row("Website", l.company.website ? linkOf(l.company.website) : ""),
+        row("Alternative names", esc(l.company.altNames.join(", "))),
+        row("Email domains", esc(l.company.emailDomains.join(", "))),
         row("Industry", l.company.industry ? esc(l.company.industry) : ""),
         row("Countries", l.company.countries.length ? esc(l.company.countries.join(", ")) : ""),
         row("AWS account ID", esc(l.company.awsAccountId || "")),
@@ -857,7 +859,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
   function renderEnrichment(l) {
     const e = l && l.enrichment;
     const box = $("lead-enrichment");
-    box.innerHTML = researchGroupsHTML(e);
+    // The walkthrough brand needs a saved company lead (not a test lead or an operator inquiry).
+    box.innerHTML = researchGroupsHTML(e, l && l.id && l.leadType !== "operator" && !l.test ? l.walkthroughBrand || null : undefined);
     wireLogoFallback(box);
     setEnrichButton($("lead-enrich-btn"), e);
     const st = enrichmentStatus(e);
@@ -881,6 +884,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     draft.operator = { message: (l.operator && l.operator.message) || "", form: (l.operator && l.operator.form) || "" };
     $("lead-name").value = l.company.name;
     $("lead-website").value = l.company.website;
+    $("lead-alt-names").value = (l.company.altNames || []).join(", ");
+    $("lead-email-domains").value = (l.company.emailDomains || []).join(", ");
     $("lead-industry").value = l.company.industry;
     $("lead-countries").value = l.company.countries.join(", ");
     $("lead-stores").value = l.company.storeCount == null ? "" : String(l.company.storeCount);
@@ -918,6 +923,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       leadType: formType, region: fr ? $("lead-region").value : "", background: fr ? $("lead-background").value : "", audience: fr ? $("lead-audience").value : "",
       networkIndustry: fr ? $("lead-network-industry").value : "", message: fr && draft.operator ? draft.operator.message : "", form: fr && draft.operator ? draft.operator.form : "",
       name: fr ? "" : $("lead-name").value, website: $("lead-website").value, industry: $("lead-industry").value,
+      altNames: fr ? "" : $("lead-alt-names").value, emailDomains: fr ? "" : $("lead-email-domains").value,
       countries: $("lead-countries").value, storeCount: $("lead-stores").value, awsAccountId: $("lead-aws-account").value,
       contacts: draft.contacts, stage: $("lead-stage").value, source: $("lead-source").value, assignee: $("lead-assignee").value,
     });
@@ -1029,6 +1035,12 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     return { ok: true, message: "Researching the company on the web… the findings appear here when it finishes (usually under two minutes)." };
   }
 
+  // Logos for the website walkthrough: Find logos again and a checked upload, in the drawer and the form.
+  wireLogoActions($("lead-sum-body"), { target: () => ({ leadId: summaryId }), headers: () => apiHeaders(), canEdit });
+  wireLogoActions($("lead-enrichment"), { target: () => ({ leadId: openId }), headers: () => apiHeaders(), canEdit });
+  // The walkthrough brand: set, Find logos, upload, use a record's logos, remove (functions/lead-enrich.js /v1/brand).
+  wireBrandActions($("lead-sum-body"), { target: () => ({ leadId: summaryId }), headers: () => apiHeaders(), canEdit });
+  wireBrandActions($("lead-enrichment"), { target: () => ({ leadId: openId }), headers: () => apiHeaders(), canEdit });
   $("lead-enrich-btn").addEventListener("click", async () => {
     if (!canEdit() || !openId) return;
     const status = $("lead-enrich-status");

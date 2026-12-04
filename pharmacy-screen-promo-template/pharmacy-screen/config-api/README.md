@@ -79,8 +79,8 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
 | `pharmacyScreen/config/services/{id}` | `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
 | `pharmacyScreen/config/brandCampaigns/{id}` | Promo Performance brand campaigns: `brand`, `campaign`, `thumbnailLabel`, `thumbnailHeadline`, `sortOrder`, `thumbnail {path, url, contentType, width, height} \| null` | none |
-| `pharmacyScreen/performance/taps/{id}` | one per enquiry or sale tap: `storeCode`, `promoKind` (`brand` \| `own`), `promoId`, `kind` (`enquiry` \| `sale`), `at`, `userId`, `day` (Sydney date) | none |
-| `pharmacyScreen/performance/counts/{storeCode}` | that store's tap counters, written with each tap: `total`, `days` (last 14 Sydney days), `today {day, stacks}` (the undo stacks, event ids newest last) and `names` (each promotion's name at its last tap), all keyed `"<promoKind>:<promoId>"` | none |
+| `pharmacyScreen/performance/taps/{id}` | one per enquiry or sale tap: `storeCode`, `promoKind` (`brandCampaign` \| `service` \| `brand`; `own` on taps from before item 38), `itemId` (`promoId` before item 38), `name` and `featuredIn [{id, name}]` (service or brand), `kind` (`enquiry` \| `sale`), `at`, `userId`, `day` (Sydney date) | none |
+| `pharmacyScreen/performance/counts/{storeCode}` | that store's tap counters, written with each tap: `total`, `days` (last 14 Sydney days), `today {day, stacks}` (the undo stacks, event ids newest last) `names` (each item's name, and a service's or brand's `featuredIn`, at its last tap), all keyed `"<prefix>:<itemId>"` (`brand:` brand campaign, `svc:` service, `pbrand:` brand, `own:` promotion-level history) | none |
 | `pharmacyScreen/audit/entries/{id}` | one per write: `at`, `actorUid`, `actorEmail`, `action`, `entity`, `entityId`, `changedFields`, `before`, `after` (+ `promotionId`, `media`, `clonedFrom`, `fallbackTemplateId`, `promotionsFellBack` where relevant) | none |
 | `pharmacyScreen/published/screens/{storeCode}` | the published screen config (below) | public read |
 | `pharmacyScreen/video/jobs/{id}` | Download MP4 jobs: `status` (`queued`, `rendering`, `done`, `failed`), `progress`, `pharmacyId`, `promotionId`, `orientation`, `occasion`, `pageUrl`, `fileName`, `seconds`, `url`, `error`, `createdBy`, `createdAt`, `finishedAt` | none |
@@ -156,7 +156,8 @@ content hash. A replaced or deleted object is removed once no record points
 at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
 up to 5 MB. Brand campaign thumbnails (`pharmacyScreen/media/brand-campaigns/{id}/…`):
-PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB; replaced, cleared or
+PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB (the editor crops and resizes any
+photo to a 330 × 400 JPEG before upload, so a real upload is ~50–100 KB); replaced, cleared or
 removed with the campaign, the old object is deleted. SVG is refused. The file's bytes must match its type.
 
 ### Published screen config
@@ -220,6 +221,7 @@ code.
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
 | GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete |
 | PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content |
+| PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | store users (their own pharmacy; 403 for another) and HQ: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
@@ -233,9 +235,9 @@ code.
 | GET, POST | `/api/admin/brand-campaigns` | Promo Performance: list (by `sortOrder`, then brand; store users too) / create `{brand, campaign, thumbnailLabel?, thumbnailHeadline?, sortOrder?}` (no `sortOrder`: after the last one) |
 | GET, PATCH, PUT, DELETE | `/api/admin/brand-campaigns/{id}` | read (store users too) / update / remove (its tap history is kept; its thumbnail is deleted) |
 | PUT, DELETE | `/api/admin/brand-campaigns/{id}/thumbnail` | upload (raw 330 × 400 PNG, JPEG or WebP body) / clear |
-| POST | `/api/admin/promo-taps` | store users and HQ: log a tap `{storeCode, promoKind: "brand"\|"own", promoId, kind: "enquiry"\|"sale"}` → `201 {event, counts}`. `promoId` is the brand campaign's id or the promotion's record id; `storeCode` may be left out by a store user with one store. 403 for another store, 404 for an unknown campaign, promotion or store code |
-| POST | `/api/admin/promo-taps/undo` | the same body: removes the store's most recent tap of that `kind` for that promotion, today (Sydney) only → `{undone: {id, …} \| null, counts}`; nothing to undo is a no-op (`undone: null`) |
-| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per promotion: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, promoId, name, detail, removed, today, week, toDate}], summary: {brand, own}}`, each count `{enquiry, sale}`. Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (HQ's Brand Campaigns page) |
+| POST | `/api/admin/promo-taps` | store users and HQ: log a tap `{storeCode, promoKind: "brandCampaign"\|"service"\|"brand", itemId, kind: "enquiry"\|"sale"}`, plus `name` and `featuredIn` (ids of the active promotions featuring it) for a service or brand → `201 {event, counts}` (REQUIREMENTS.md item 38; docs/DATA-CONTRACT.md → Promo Performance). Never against a promotion: `promoKind: "own"` is refused (400). `storeCode` may be left out by a store user with one store. 403 for another store, 404 for an unknown campaign or store code, 400 for a service or brand no promotion features, 409 past 300 services and brands per store |
+| POST | `/api/admin/promo-taps/undo` | `{storeCode, promoKind, itemId, kind}`: removes the store's most recent tap of that `kind` for that item, today (Sydney) only → `{undone: {id, …} \| null, counts}`; nothing to undo is a no-op (`undone: null`) |
+| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (HQ's Brand Campaigns page) |
 | POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}` → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 

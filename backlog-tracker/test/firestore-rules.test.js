@@ -519,6 +519,8 @@ async function main() {
   // Promote › Prospects (TAM)
   const PROSPECT = { name: "Acme Grocer", country: "United Kingdom", priority: "high", storePresence: "400 stores", ownership: "Private", insights: "Good fit", decisionMakers: "CMO", linkedinUrl: "https://www.linkedin.com/company/acme/", linkedinOrgId: "1234", linkedinVerified: true, contacts: [{ name: "Jo", role: "CMO", lastContact: "May" }], website: "https://acme.example", industry: "Grocery", subIndustry: "Supermarkets", hqCountry: "United Kingdom", markets: ["United Kingdom"], awsRegion: "eu-west-2", storeCount: 400, sizeBand: "large", vendors: [], campaigns: ["Spring"], status: "new", leadId: "", source: "Manual", notes: "" };
   await check("An editor can create a prospect", "allow", () => setDoc(doc(as(MEMBER), "prospects/p1"), PROSPECT));
+  await check("A prospect may carry altNames and emailDomains (5P5gRTqU6Sw8FchFaClj)", "allow", () => setDoc(doc(as(MEMBER), "prospects/p1"), { ...PROSPECT, altNames: ["Acme"], emailDomains: ["acme.example"] }));
+  await check("A prospect's altNames must be a list of at most 20", "deny", () => setDoc(doc(as(MEMBER), "prospects/p1"), { ...PROSPECT, altNames: Array.from({ length: 21 }, (_, i) => `N${i}`) }));
   await check("An editor can link a prospect to its lead", "allow", () => updateDoc(doc(as(MEMBER), "prospects/p1"), { leadId: "prospect-p1", status: "converted" }));
   await check("An editor can save a prospect that carries enrichment", "allow", () => updateDoc(doc(as(MEMBER), "prospects/p1"), { enrichment: { summary: "Grocer", news: [] }, priority: "high" }));
   await check("A prospect's enrichment must be a map", "deny", () => updateDoc(doc(as(MEMBER), "prospects/p1"), { enrichment: "found it" }));

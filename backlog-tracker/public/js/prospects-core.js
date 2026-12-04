@@ -10,7 +10,8 @@
 //   storePresence (the store count as written), sizeBand (derived from
 //   storeCount unless set), ownership, priority (high|medium|low|""),
 //   insights, decisionMakers, linkedinUrl, linkedinOrgId, linkedinVerified,
-//   awsAccountId (12 digits or ""),
+//   awsAccountId (12 digits or ""), altNames[] (other names the company goes by,
+//   up to 20), emailDomains[] (the domains its staff's email uses, up to 20),
 //   contacts[{name, role, lastContact, awsAccountId?, email?}], vendors[], campaigns[],
 //   status (one of STATUSES), leadId ("" until converted), source, notes,
 //   awsMapping (AWS Partner Account Mapping's match and signals, written by an
@@ -50,7 +51,7 @@ export function sizeBandFor(storeCount) {
   return key;
 }
 
-export const LIMITS = { name: 120, website: 300, industry: 120, subIndustry: 120, country: 60, region: 40, vendor: 80, campaign: 80, source: 80, notes: 2000, list: 60, batch: 50, storePresence: 80, ownership: 120, insights: 2000, decisionMakers: 500, linkedinUrl: 300, linkedinOrgId: 20, contacts: 30, contactName: 120, contactRole: 120, contactLast: 40, contactEmail: 200 };
+export const LIMITS = { name: 120, website: 300, industry: 120, subIndustry: 120, country: 60, region: 40, vendor: 80, campaign: 80, source: 80, notes: 2000, list: 60, batch: 50, storePresence: 80, ownership: 120, insights: 2000, decisionMakers: 500, linkedinUrl: 300, linkedinOrgId: 20, contacts: 30, contactName: 120, contactRole: 120, contactLast: 40, contactEmail: 200, altNames: 20, altName: 80, emailDomains: 20, emailDomain: 253 };
 
 export const PRIORITIES = [
   { key: "high", label: "High" },
@@ -322,6 +323,8 @@ export function prospectFromInput(input, existing) {
     const w = normaliseUrl(x.website);
     if (w === null) errors.push("Website isn't a valid address."); else out.website = w;
   } else out.website = e ? e.website : "";
+  out.altNames = has("altNames") ? parseAltNames(x.altNames, errors, out.name) : (e ? (e.altNames || []) : []);
+  out.emailDomains = has("emailDomains") ? parseEmailDomains(x.emailDomains, errors) : (e ? (e.emailDomains || []) : []);
   out.industry = has("industry") ? normaliseIndustry(str(x.industry, LIMITS.industry)) : (e ? normaliseIndustry(e.industry) : "");
   out.subIndustry = has("subIndustry") ? str(x.subIndustry, LIMITS.subIndustry) : (e ? e.subIndustry : "");
   out.hqCountry = has("hqCountry") ? str(x.hqCountry, LIMITS.country) : (e ? e.hqCountry : "");
@@ -399,6 +402,8 @@ export function normaliseProspect(id, d) {
     awsAccountId: String(x.awsAccountId || ""),
     contacts,
     website: String(x.website || ""),
+    altNames: list(x.altNames).slice(0, LIMITS.altNames),
+    emailDomains: list(x.emailDomains).map((v) => v.toLowerCase()).slice(0, LIMITS.emailDomains),
     industry: normaliseIndustry(x.industry),
     subIndustry: String(x.subIndustry || ""),
     hqCountry: hq,
@@ -413,6 +418,8 @@ export function normaliseProspect(id, d) {
     source: String(x.source || ""),
     notes: String(x.notes || ""),
     enrichment: x.enrichment && typeof x.enrichment === "object" && !Array.isArray(x.enrichment) ? x.enrichment : null, // written by functions/lead-enrich.js
+    // The walkthrough brand (functions/walkthrough-brand.js), written by the functions; null when none.
+    walkthroughBrand: x.walkthroughBrand && typeof x.walkthroughBrand === "object" && !Array.isArray(x.walkthroughBrand) && x.walkthroughBrand.name ? x.walkthroughBrand : null,
     awsMapping: normaliseAwsMapping(x.awsMapping),
     jointPlanning: normaliseJointPlanning(x.jointPlanning),
     updatedAtMs: ms(x.updatedAt), createdAtMs: ms(x.createdAt),
@@ -454,7 +461,7 @@ export function matchesFilter(p, f) {
   if (max != null && !Number.isNaN(max) && (p.storeCount == null || p.storeCount > max)) return false;
   const q = String(x.q || "").trim().toLowerCase();
   if (q) {
-    const hay = [p.name, p.website, p.industry, p.subIndustry, p.country, p.hqCountry, p.awsRegion, p.ownership, p.storePresence, p.decisionMakers, ...p.markets, ...p.vendors, ...p.campaigns].join(" ").toLowerCase();
+    const hay = [p.name, ...(p.altNames || []), p.website, ...(p.emailDomains || []), p.industry, p.subIndustry, p.country, p.hqCountry, p.awsRegion, p.ownership, p.storePresence, p.decisionMakers, ...p.markets, ...p.vendors, ...p.campaigns].join(" ").toLowerCase();
     if (!hay.includes(q)) return false;
   }
   return true;
@@ -556,6 +563,7 @@ export function leadFieldsFromProspect(p, email) {
       name: p.name, website: p.website, industry: p.industry,
       countries: (p.country ? [p.country] : p.markets.length ? p.markets : p.hqCountry ? [p.hqCountry] : []).slice(0, 60),
       storeCount: p.storeCount, awsAccountId: p.awsAccountId || "",
+      altNames: (p.altNames || []).slice(), emailDomains: (p.emailDomains || []).slice(),
     },
     contacts: [], stage: "lead", source: LEAD_SOURCE, assignee: String(email || "").toLowerCase(), customerAccount: null,
     prospectId: p.id,
@@ -596,7 +604,167 @@ export const isAwsProspect = (p) => Boolean(p) && (p.id === AWS_PROSPECT_ID || A
 export const INBOUND_SOURCE = "Inbound lead";
 const sameCountry = (a, b) => canonicalCountry(a).toLowerCase() === canonicalCountry(b).toLowerCase();
 
+// ── Alternative names and email domains, and the walkthrough logo lookup ───
+// (ticket 5P5gRTqU6Sw8FchFaClj, 4 Dec 2026). A company can carry altNames
+// (trading names, the short brand, a nickname, the parent group) and
+// emailDomains (every domain its staff's email uses, beside the website). The
+// logo lookup (matchBrand, POST /leadIngest/v1/brand) also compares names
+// without legal suffixes (companyMatchKey). Inbound lead matching
+// (matchProspect) uses emailDomains but never the looser name rules.
+
+// "Coles, Coles Group" or an array -> up to 20 short names, no duplicates (by
+// companyKey), never the company's own name. Problems go in `errors` when it is
+// given (a writer: MCP, the page); without it they are dropped (the research agent).
+export function parseAltNames(v, errors, ownName) {
+  const parts = Array.isArray(v) ? v : String(v == null ? "" : v).split(/[,;\n]/);
+  const own = companyKey(ownName);
+  const seen = new Set();
+  const out = [];
+  for (const p of parts) {
+    const s = String(p == null ? "" : p).replace(/\s+/g, " ").trim();
+    const k = companyKey(s);
+    if (!k) continue;
+    if (s.length > LIMITS.altName) { if (errors) errors.push(`Alternative name "${s.slice(0, 40)}…" is longer than ${LIMITS.altName} characters.`); continue; }
+    if (k === own || seen.has(k)) continue;
+    seen.add(k); out.push(s);
+  }
+  if (out.length > LIMITS.altNames) { if (errors) errors.push(`At most ${LIMITS.altNames} alternative names per company.`); return out.slice(0, LIMITS.altNames); }
+  return out;
+}
+
+// One email domain as typed ("@coles.com.au", "https://www.coles.com.au/",
+// "Coles.com.au") -> "coles.com.au"; "" when blank; null when it isn't a domain.
+// A bare public suffix (com.au, co.uk) is not one: it would match everyone.
+const HOST_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export function normaliseEmailDomain(v) {
+  let s = String(v == null ? "" : v).trim().toLowerCase().replace(/^@/, "");
+  if (!s) return "";
+  if (/[/:]/.test(s)) s = websiteHost(s);
+  s = s.replace(/^www\./, "").replace(/\.$/, "");
+  if (!HOST_RE.test(s)) return null;
+  if (/^(com|co|org|net|gov|edu|ac|or|ne|go|ltd|plc|nom|id)\.[a-z]{2}$/.test(s)) return null;
+  return s;
+}
+// A list of email domains -> up to 20 hosts. A free mail provider (gmail.com...)
+// never identifies a company, so it is refused like a non-domain.
+export function parseEmailDomains(v, errors) {
+  const parts = Array.isArray(v) ? v : String(v == null ? "" : v).split(/[,;\s]+/);
+  const out = [];
+  for (const p of parts) {
+    const raw = String(p == null ? "" : p).trim();
+    if (!raw) continue;
+    const d = normaliseEmailDomain(raw);
+    if (d === null) { if (errors) errors.push(`"${raw.slice(0, 60)}" isn't an email domain like example.com.`); continue; }
+    if (FREE_EMAIL_DOMAINS.includes(d)) { if (errors) errors.push(`${d} is a free mail provider, so it can't identify a company.`); continue; }
+    if (d && !out.includes(d)) out.push(d);
+  }
+  if (out.length > LIMITS.emailDomains) { if (errors) errors.push(`At most ${LIMITS.emailDomains} email domains per company.`); return out.slice(0, LIMITS.emailDomains); }
+  return out;
+}
+
+// Does a business email domain belong to this record: its website's host or one
+// of its emailDomains (subdomains included both ways, as sameDomain)?
+// r is a normalised prospect, or anything with { website, emailDomains }.
+export function hasDomain(r, dom) {
+  if (!r || !dom) return false;
+  return sameDomain(dom, websiteHost(r.website)) || (Array.isArray(r.emailDomains) ? r.emailDomains : []).some((d) => sameDomain(dom, String(d || "").toLowerCase()));
+}
+
+// The looser name key the logo lookup compares (companyKey stays as it is for
+// ids and de-duplication). Trailing legal and corporate words, and a trailing
+// country, are dropped whole-word and repeatedly: "Coles Supermarkets Pty Ltd"
+// -> colessupermarkets, "7-Eleven Australia" -> 7eleven, "Woolworths Group
+// Limited" -> woolworths. A country after "of", "and"... stays ("Bank of
+// Ireland"), and so does a name that would be left as one generic word ("Air
+// New Zealand", "Post Group"). A name that strips to nothing keeps its strict key.
+export const LEGAL_WORDS = "pty ltd limited proprietary inc incorporated llc plc corp corporation co company gmbh ag sa nv bv ab holdings holding group".split(" ");
+const CONNECTORS = "of and the for in de du des la le y et und".split(" ");
+// A word that names a kind of business, not a company: never left on its own ("Air New Zealand" stays whole).
+const GENERIC_WORDS = "air airways airlines airport bank post mail rail railways telecom national royal energy gas power water insurance radio tv television retail stores foods food the".split(" ");
+const keepsName = (rest) => rest.length > 0 && !(rest.length === 1 && GENERIC_WORDS.includes(rest[0]));
+let countryWords = null;
+const COUNTRY_PHRASES = () => countryWords || (countryWords = new Set([...COUNTRIES, ...Object.keys(COUNTRY_ALIASES)].map((c) => c.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(" "))));
+const nameTokens = (name) => String(name == null ? "" : name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export function companyMatchKey(name) {
+  const strict = companyKey(name);
+  const t = nameTokens(name);
+  for (let changed = true; changed && t.length;) {
+    changed = false;
+    if (LEGAL_WORDS.includes(t[t.length - 1]) && (t.length === 1 || keepsName(t.slice(0, -1)))) { t.pop(); changed = true; continue; }
+    for (let n = Math.min(4, t.length - 1); n >= 1; n--) {
+      if (COUNTRY_PHRASES().has(t.slice(-n).join(" ")) && !CONNECTORS.includes(t[t.length - n - 1]) && keepsName(t.slice(0, -n))) { t.splice(-n); changed = true; break; }
+    }
+  }
+  return t.join("") || strict;
+}
+
+// The country an email's country-code domain names (coles.com.au -> Australia), else "".
+const CC_TLD = { au: "Australia", nz: "New Zealand", uk: "United Kingdom", gb: "United Kingdom", ie: "Ireland", us: "United States", ca: "Canada", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", ch: "Switzerland", at: "Austria", se: "Sweden", no: "Norway", dk: "Denmark", fi: "Finland", pl: "Poland", pt: "Portugal", cz: "Czechia", hu: "Hungary", ro: "Romania", gr: "Greece", tr: "Turkey", il: "Israel", ae: "United Arab Emirates", sa: "Saudi Arabia", qa: "Qatar", za: "South Africa", in: "India", sg: "Singapore", my: "Malaysia", th: "Thailand", id: "Indonesia", ph: "Philippines", vn: "Vietnam", hk: "Hong Kong", tw: "Taiwan", jp: "Japan", kr: "South Korea", cn: "China", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", co: "Colombia" };
+export function countryFromDomain(dom) {
+  const d = String(dom == null ? "" : dom).toLowerCase();
+  const tld = d.slice(d.lastIndexOf(".") + 1);
+  return d.includes(".") ? CC_TLD[tld] || "" : "";
+}
+
+// How a typed name matches one record: 3 its exact name (companyKey), 2 one of
+// its altNames (compared with the loose key), 1 its name without suffixes, 0 not at all.
+export function nameMatchTier(r, name) {
+  const strict = companyKey(name);
+  if (!strict || !r) return 0;
+  if (companyKey(r.name) === strict) return 3;
+  const loose = companyMatchKey(name);
+  if ((Array.isArray(r.altNames) ? r.altNames : []).some((a) => companyKey(a) === strict || companyMatchKey(a) === loose)) return 2;
+  return companyMatchKey(r.name) === loose ? 1 : 0;
+}
+const HOW_NAME = { 3: "name", 2: "alternative name", 1: "name without suffixes" };
+
+// The record whose logo the walkthrough shows, or null. rows: normalised
+// prospects, or leads shaped { id, name, altNames, website, emailDomains,
+// countries[], leadId, createdAtMs }. Ranking: an email-domain match (website
+// or emailDomains) beats any name; then exact name > alternative name > name
+// without suffixes; then has a lead, the visitor's country, the record in its
+// HQ country, the oldest. When the best name rule matches more than one company
+// (by companyKey) and the visitor's country (sent, else the email's
+// country-code domain) doesn't settle it, nothing is returned: a wrong logo in
+// front of a prospect is worse than none. countryFilter: true keeps only
+// records in the country sent (the TAM, one record per company per country).
+// Returns { record, how } where how is for tests and logs, never the website.
+export function matchBrand(rows, { name, email, country, countryFilter = false } = {}) {
+  const dom = businessDomain(email);
+  const want = canonicalCountry(country);
+  const local = want || countryFromDomain(dom);
+  const inCountry = (r, c) => Boolean(c) && (Array.isArray(r.countries) && r.countries.length ? r.countries : [r.country]).some((x) => x && sameCountry(x, c));
+  let pool = [];
+  for (const r of rows || []) {
+    if (!r) continue;
+    const byDomain = hasDomain(r, dom);
+    const tier = nameMatchTier(r, name);
+    if (byDomain || tier) pool.push({ r, byDomain, tier });
+  }
+  if (countryFilter && want) pool = pool.filter((s) => inCountry(s.r, want));
+  if (!pool.length) return null;
+  const byDomain = pool.filter((s) => s.byDomain);
+  if (byDomain.length) pool = byDomain;
+  else {
+    const top = Math.max(...pool.map((s) => s.tier));
+    pool = pool.filter((s) => s.tier === top);
+    const companies = (list) => new Set(list.map((s) => companyKey(s.r.name))).size;
+    if (companies(pool) > 1 && local) { const here = pool.filter((s) => inCountry(s.r, local)); if (here.length) pool = here; }
+    if (companies(pool) > 1) return null;
+  }
+  const pick = pool.slice().sort((a, b) => (b.tier - a.tier)
+    || (Number(Boolean(b.r.leadId)) - Number(Boolean(a.r.leadId)))
+    || (Number(inCountry(b.r, local)) - Number(inCountry(a.r, local)))
+    || (Number(Boolean(b.r.hqCountry) && sameCountry(b.r.country, b.r.hqCountry)) - Number(Boolean(a.r.hqCountry) && sameCountry(a.r.country, a.r.hqCountry)))
+    || ((a.r.createdAtMs || 0) - (b.r.createdAtMs || 0)) || String(a.r.id).localeCompare(String(b.r.id)))[0];
+  return { record: pick.r, how: pick.byDomain ? "email domain" : HOW_NAME[pick.tier] };
+}
+
 // The TAM record an inbound lead belongs to. rows are normalised prospects.
+// A company matches by its name (companyKey, exactly) or by the email's
+// business domain against its website or any of its emailDomains. The looser
+// name rules (matchBrand) are for the walkthrough logo only: a typed "Coles"
+// must never merge a new lead into the wrong company.
 // Returns { prospect, how } ("name and email domain" | "email domain" | "name"),
 // or { prospect: null, sameCompany } where sameCompany is the best match in
 // another country (a template for that company's new country record), or null.
@@ -607,7 +775,7 @@ export function matchProspect(rows, { name, email, country } = {}) {
   for (const p of rows || []) {
     if (!p || isAwsProspect(p)) continue;
     const byName = Boolean(nk) && companyKey(p.name) === nk;
-    const byDomain = Boolean(dom) && sameDomain(dom, websiteHost(p.website));
+    const byDomain = Boolean(dom) && hasDomain(p, dom);
     if (byName || byDomain) scored.push({ p, score: (byDomain ? 2 : 0) + (byName ? 1 : 0) });
   }
   const best = (list) => list.slice().sort((a, b) => (b.score - a.score)
@@ -632,7 +800,7 @@ export function prospectForInbound(company, country, template) {
   const name = str(t ? t.name : c.name, LIMITS.name);
   if (!slugId(name)) return null;
   const input = { name, country: where || "-", website: (t && t.website) || c.website || "", industry: (t && t.industry) || c.industry || "", status: DEFAULT_STATUS, source: INBOUND_SOURCE };
-  if (t) { input.subIndustry = t.subIndustry; input.hqCountry = t.hqCountry; input.markets = t.markets; }
+  if (t) { input.subIndustry = t.subIndustry; input.hqCountry = t.hqCountry; input.markets = t.markets; input.altNames = t.altNames || []; input.emailDomains = t.emailDomains || []; }
   if (typeof c.storeCount === "number") input.storeCount = c.storeCount;
   const r = prospectFromInput(input);
   if (r.errors.length) return null;

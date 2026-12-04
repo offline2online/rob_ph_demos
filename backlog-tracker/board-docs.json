@@ -261,8 +261,24 @@
     {
       "key": "brand-guidelines",
       "path": "backlog-tracker/promote/brand-guidelines.md",
-      "name": "6 — Brand Guidelines (Promote): look, voice, messaging and AWS co-branding",
-      "prefix": "> Copy of `backlog-tracker/promote/brand-guidelines.md` from the rob_ph_demos repo, which wins. Rewritten from the file after each merge to main; edit the file, not this copy.\n\n"
+      "name": "6 — Brand Guidelines (1/2): kit, messages, templates",
+      "prefix": "> Copy of `backlog-tracker/promote/brand-guidelines.md` (part 1 of 2) from the rob_ph_demos repo, which wins. Rewritten from the file after each merge to main; edit the file, not this copy.\n\n",
+      "slices": [
+        {
+          "end": "## Messaging rules"
+        }
+      ]
+    },
+    {
+      "key": "brand-guidelines-2",
+      "path": "backlog-tracker/promote/brand-guidelines.md",
+      "name": "6 — Brand Guidelines (2/2): rules, AWS, look, voice",
+      "prefix": "> Copy of `backlog-tracker/promote/brand-guidelines.md` (part 2 of 2) from the rob_ph_demos repo, which wins. Rewritten from the file after each merge to main; edit the file, not this copy.\n\n",
+      "slices": [
+        {
+          "start": "## Messaging rules"
+        }
+      ]
     },
     {
       "key": "brand-requirements",
