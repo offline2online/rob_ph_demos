@@ -116,6 +116,7 @@ function do_action( $n, $p = null ) { $GLOBALS['fired'][] = array( $n, $p ); }
 function wp_mail( $to, $s, $b ) { $GLOBALS['mails'][] = array( $to, $s, $b ); }
 function get_option( $k, $d = false ) { return $GLOBALS['opts'][ $k ] ?? $d; }
 function wp_json_encode( $v ) { return json_encode( $v ); }
+function wp_salt( $s = '' ) { return 'test-salt-' . $s; } function update_option( $k, $v, $a = null ) { $GLOBALS['opts'][ $k ] = $v; $GLOBALS['autoload'][ $k ] = $a; }
 function register_rest_route( $ns, $r, $a ) { $GLOBALS['routes'][ $ns . $r ] = $a; }
 class WP_REST_Response { public $data; public $status; function __construct( $d, $s ) { $this->data = $d; $this->status = $s; } }
 class WP_REST_Request { private $b; function __construct( $b ) { $this->b = $b; } function get_json_params() { return $this->b; } }
@@ -258,7 +259,7 @@ ok( $broute && 'POST' === $broute['methods'], 'POST ph-site/v1/tour-brand is reg
 $bcall = function ( array $b, $ip = null ) use ( $broute, &$n_ip ) { $_SERVER['REMOTE_ADDR'] = $ip ?? '20.0.0.' . ( ++$n_ip ); return $broute['callback']( new WP_REST_Request( $b ) ); };
 $ns = '\\AngieSnippets\\PhIndustryEnhancements_10063\\';
 $GLOBALS['tr'] = array(); $GLOBALS['meta'] = array(); $GLOBALS['posts'] = array(); $GLOBALS['opts']['ph_lead_ingest_key'] = 'secret-lead-key';
-$console = array( 'found' => true, 'name' => 'Acme Test Mobile', 'industry' => 'Telco', 'logos' => array( 'light' => 'https://firebasestorage.googleapis.com/v0/b/x/o/brand%2Facme%2Flight.svg?alt=media', 'dark' => 'https://upload.wikimedia.org/acme-white.svg', 'icon' => 'https://acme.example/icon.png' ), 'darkFromLight' => false );
+$console = array( 'found' => true, 'name' => 'Acme Test Mobile', 'industry' => 'Telco', 'logos' => array( 'light' => 'https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Facme-test-mobile%2Flight.svg?alt=media&token=t0ken', 'dark' => 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Acme-white.png', 'icon' => 'https://acme.example/icon.png' ), 'darkFromLight' => false );
 $GLOBALS['brand_res'] = array( 'code' => 200, 'body' => json_encode( $console ) );
 $ab = array( 'company' => 'Acme Test Mobile', 'email' => 'sam@acmetest.example' );
 $r = $bcall( $ab );
@@ -269,20 +270,35 @@ ok( false === $r->data['found'] && ! $GLOBALS['brand_http'], 'a test lead grants
 call_user_func( $ns . 'tour_brand_grant', array( 'company' => 'Acme Test Mobile', 'email' => 'sam@acmetest.example', 'test' => false ) );
 $r = $bcall( array( 'company' => 'acme test mobile ', 'email' => 'SAM@acmetest.example' ) );
 ok( 200 === $r->status && true === $r->data['found'], 'after the visitor submitted it (ph_lead_captured): found, case and spaces ignored' );
-ok( array( 'found', 'logos', 'darkFromLight' ) === array_keys( $r->data ) && $console['logos'] === $r->data['logos'] && false === $r->data['darkFromLight'], 'answers only the logos: ' . json_encode( $r->data ) );
+ok( array( 'found', 'logos', 'darkFromLight' ) === array_keys( $r->data ) && false === $r->data['darkFromLight'], 'answers only the logos: ' . json_encode( $r->data ) );
+/* 4 Dec 2026: same-origin addresses with an opaque id; the source address, its token and the company never reach the browser. */
+$id_l = substr( hash_hmac( 'sha256', 'tour-brand|' . $console['logos']['light'], 'test-salt-auth' ), 0, 32 );
+$id_d = substr( hash_hmac( 'sha256', 'tour-brand|' . $console['logos']['dark'], 'test-salt-auth' ), 0, 32 );
+ok( array( 'light' => '/industries/tour/brand/' . $id_l . '/light.svg', 'dark' => '/industries/tour/brand/' . $id_d . '/dark.png', 'icon' => '' ) === $r->data['logos'], 'logos are same-origin /industries/tour/brand/<HMAC id>/<slot>.<ext>; a source off the allow-list (acme.example) is left out: ' . json_encode( $r->data['logos'] ) );
+ok( ! preg_match( '#https?:|firebasestorage|wikimedia|token|acme|test mobile#i', json_encode( $r->data ) ), 'the answer names no source host, token or company' );
+$bmap = $GLOBALS['opts']['ph_tour_brand_map'] ?? array();
+ok( array( $id_l, $id_d ) == array_keys( $bmap ) && $console['logos']['light'] === $bmap[ $id_l ]['src'] && 'image/svg+xml' === $bmap[ $id_l ]['type'] && 'image/png' === $bmap[ $id_d ]['type'] && abs( time() - $bmap[ $id_l ]['at'] ) < 5 && false === $GLOBALS['autoload']['ph_tour_brand_map'], 'the id => {source, type, time} mapping is saved when tour-brand answers (autoload off), for allow-listed sources only' );
+$r2 = $bcall( $ab );
+ok( $r2->data['logos'] === $r->data['logos'] && 2 === count( $GLOBALS['opts']['ph_tour_brand_map'] ), 'the same source keeps the same address; no duplicate mapping' );
+$tb = '\\AngieSnippets\\PhIndustryEnhancements_10063\\';
+foreach ( array( 'http://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/a.svg', 'https://firebasestorage.googleapis.com/v0/b/another-project.appspot.com/o/a.svg', 'https://firebasestorage.googleapis.com:8443/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/a.svg', 'https://u:p@upload.wikimedia.org/a.svg', 'https://upload.wikimedia.org.evil.example/a.svg', 'https://evil.example/upload.wikimedia.org/a.svg', 'https://upload.wikimedia.org/../a.svg', 'https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/../../b/x/o/a.svg', 'https://169.254.169.254/latest/meta-data' ) as $bad_src ) {
+	ok( ! call_user_func( $tb . 'tour_brand_source_ok', $bad_src ), "source refused: $bad_src" );
+}
+ok( call_user_func( $tb . 'tour_brand_source_ok', $console['logos']['light'] ) && call_user_func( $tb . 'tour_brand_source_ok', $console['logos']['dark'] ), 'the console storage bucket and upload.wikimedia.org are allowed' );
 ok( false === strpos( json_encode( $r->data ), 'secret-lead-key' ), 'the lead key is not in the answer' );
 list( $u, $a ) = $GLOBALS['brand_http'][0];
 ok( 'https://backlog-tracker-e4ed2.web.app/leadIngest/v1/brand' === $u && 'secret-lead-key' === $a['headers']['X-Lead-Key'] && 3 === $a['timeout'], 'server to server: the brand route, X-Lead-Key, 3 s timeout' );
 ok( array( 'company' => 'acme test mobile', 'email' => 'SAM@acmetest.example' ) === json_decode( $a['body'], true ), 'body is {company, email}' );
 $r = $bcall( array( 'company' => 'Other Corp', 'email' => 'sam@acmetest.example' ) );
-ok( false === $r->data['found'] && 1 === count( $GLOBALS['brand_http'] ), 'another company with the same email is not looked up' );
+ok( false === $r->data['found'] && 2 === count( $GLOBALS['brand_http'] ), 'another company with the same email is not looked up' );
 /* a lead captured before the grant existed: its stored company and email allow it */
 $GLOBALS['dedupe'] = true; $GLOBALS['meta'][77] = array( 'ph_lead_email' => 'kim@orbit.example', 'ph_lead_company' => 'Orbit Telecom' );
 $r = $bcall( array( 'company' => 'Orbit Telecom', 'email' => 'kim@orbit.example' ) );
 ok( true === $r->data['found'], 'an existing ph_lead with that email and company is allowed' );
 $GLOBALS['dedupe'] = false;
 $cases = array(
-	'dark empty, darkFromLight' => array( array( 'code' => 200, 'body' => json_encode( array( 'found' => true, 'logos' => array( 'light' => 'https://a.example/l.svg', 'dark' => '', 'icon' => '' ), 'darkFromLight' => true ) ) ), function ( $d ) { return true === $d['found'] && '' === $d['logos']['dark'] && true === $d['darkFromLight']; } ),
+	'dark empty, darkFromLight' => array( array( 'code' => 200, 'body' => json_encode( array( 'found' => true, 'logos' => array( 'light' => 'https://upload.wikimedia.org/wikipedia/commons/l.svg', 'dark' => '', 'icon' => '' ), 'darkFromLight' => true ) ) ), function ( $d ) { return true === $d['found'] && '' === $d['logos']['dark'] && true === $d['darkFromLight'] && 1 === preg_match( '#^/industries/tour/brand/[0-9a-f]{32}/light\.svg$#', $d['logos']['light'] ); } ),
+	'only sources off the allow-list' => array( array( 'code' => 200, 'body' => json_encode( array( 'found' => true, 'logos' => array( 'light' => 'https://a.example/l.svg', 'dark' => 'https://cdn.example/d.png', 'icon' => '' ) ) ) ), function ( $d ) { return array( 'found' => false ) === $d; } ),
 	'found false' => array( array( 'code' => 200, 'body' => '{"found":false}' ), function ( $d ) { return array( 'found' => false ) === $d; } ),
 	'500' => array( array( 'code' => 500, 'body' => '{"error":"x"}' ), function ( $d ) { return array( 'found' => false ) === $d; } ),
 	'timeout' => array( array( 'code' => 0, 'body' => '' ), function ( $d ) { return array( 'found' => false ) === $d; } ),
@@ -307,6 +323,58 @@ $r = $bcall( $ab, '21.1.1.2' ); ok( 200 === $r->status, 'another address is not 
 $src_t = (string) file_get_contents( $dir . '/tour/tour.html' ) . (string) file_get_contents( $dir . '/enhance.js' );
 ok( false === stripos( $src_t, 'X-Lead-Key' ) && false === strpos( $src_t, 'leadIngest' ), 'the browser code never names the console route or the key header' );
 $GLOBALS['tr'] = array();
+
+/* GET /industries/tour/brand/<id>/<slot>.<ext> (4 Dec 2026): the visitor logo, served from this site. A child process per request (the handler exits). */
+$brand = function ( $uri, $mode, $method = 'GET', $src = '' ) {
+	$env = 'BRAND_MODE=' . $mode . ( '' !== $src ? ' BRAND_SRC=' . escapeshellarg( $src ) : '' );
+	return json_decode( (string) shell_exec( $env . ' php ' . escapeshellarg( __DIR__ . '/tour-brand-serve.php' ) . ' ' . escapeshellarg( $uri ) . ' ' . $method . ' 2>/dev/null' ), true ) ?: array( 'status' => -1, 'hdr' => array(), 'http' => array(), 'logs' => array() );
+};
+$hdr = function ( $r, $name ) { foreach ( $r['hdr'] as $h ) { if ( 0 === stripos( $h, $name . ':' ) ) { return trim( substr( $h, strlen( $name ) + 1 ) ); } } return null; };
+$BU = '/industries/tour/brand/{id}/light.{ext}';
+$r = $brand( $BU, 'svg' );
+ok( 200 === $r['status'] && 1 === count( $r['http'] ) && 0 === strpos( $r['http'][0]['url'], 'https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/' ) && false !== strpos( base64_decode( $r['body'] ), '<svg' ), 'brand: absent from the cache, the source is fetched once, server side, and served' );
+ok( 5 === $r['http'][0]['timeout'] && 0 === $r['http'][0]['redirection'] && 524289 === $r['http'][0]['limit'], 'brand: the fetch has a 5 s timeout, follows no redirect and reads at most 512 KB (+1 to see an oversize file)' );
+ok( $r['cached'] && $r['cached_is_b64'] && base64_decode( $r['cached_bytes'] ) === base64_decode( $r['body'] ) && 1 === count( $r['files'] ) && 1 === preg_match( '#^/uploads/ph-tour/brand/[0-9a-f]{64}\.b64$#', $r['files'][0] ) && false === strpos( $r['files'][0], $r['id'] ), 'brand: stored under uploads/ph-tour/brand/ as base64 text, named by a second HMAC (not the public id), so the web server never serves it as an image' );
+ok( 'image/svg+xml' === $hdr( $r, 'Content-Type' ) && 'public, max-age=2592000' === $hdr( $r, 'Cache-Control' ) && 'noindex' === $hdr( $r, 'X-Robots-Tag' ) && 'nosniff' === $hdr( $r, 'X-Content-Type-Options' ) && "default-src 'none'; style-src 'unsafe-inline'; sandbox" === $hdr( $r, 'Content-Security-Policy' ) && (string) $r['len'] === $hdr( $r, 'Content-Length' ), 'brand: SVG served as image/svg+xml with the sandbox CSP, nosniff, noindex and a long public max-age' );
+ok( in_array( 'Set-Cookie', $r['removed'], true ) && null === $hdr( $r, 'Set-Cookie' ) && in_array( 'Pragma', $r['removed'], true ), 'brand: no cookies (Set-Cookie removed), no Pragma/Expires' );
+ok( 'image/svg+xml' === $r['map'][ $r['id'] ]['type'], 'brand: the mapping records the content type the bytes are' );
+$r = $brand( $BU, 'cached' );
+ok( 200 === $r['status'] && ! $r['http'] && false !== strpos( base64_decode( $r['body'] ), '<svg' ), 'brand: a cached copy is served with no fetch' );
+$r = $brand( $BU, 'oldcache' );
+ok( 200 === $r['status'] && 1 === count( $r['http'] ) && 'image/png' === $hdr( $r, 'Content-Type' ), 'brand: a cached copy older than 30 days is refetched on the next visit' );
+$r = $brand( $BU, 'png', 'GET', 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Acme.png' );
+ok( 200 === $r['status'] && 'image/png' === $hdr( $r, 'Content-Type' ) && 'png' === $r['ext'], 'brand: PNG from upload.wikimedia.org' );
+$r = $brand( $BU, 'webp', 'GET', 'https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fa%2Ficon.webp?alt=media' );
+ok( 200 === $r['status'] && 'image/webp' === $hdr( $r, 'Content-Type' ), 'brand: WebP' );
+$r = $brand( $BU, 'svg', 'HEAD' );
+ok( 200 === $r['status'] && 0 === $r['len'] && null !== $hdr( $r, 'Content-Length' ), 'brand: HEAD sends headers and no body' );
+foreach ( array( 'redirect' => 'a redirect (to another host) is not followed', 'big' => 'a file over 512 KB', 'headerlie' => 'HTML that says it is image/png', 'wrongtype' => 'a PNG sent as text/html', 'html' => 'text/html', '404' => 'a 404 from the source', 'error' => 'a failed connection' ) as $m => $label ) {
+	$r = $brand( $BU, $m );
+	ok( 404 === $r['status'] && 'Not found' === base64_decode( $r['body'] ) && 'no-store' === $hdr( $r, 'Cache-Control' ) && ! $r['cached'] && 300 === $r['backoff_ttl'] && 1 === count( $r['logs'] ) && 1 === preg_match( '/^ph tour brand [0-9a-f]{32}: /', $r['logs'][0] ) && false === strpos( $r['logs'][0], 'http' ), "brand: $label is refused: 404 with no detail, nothing stored, a 5-minute back-off, one log line with no address" );
+}
+$r = $brand( $BU, 'svgscript' );
+ok( 200 === $r['status'] && "default-src 'none'; style-src 'unsafe-inline'; sandbox" === $hdr( $r, 'Content-Security-Policy' ) && 'nosniff' === $hdr( $r, 'X-Content-Type-Options' ), 'brand: an SVG holding a script is only ever served under the sandbox CSP (the script cannot run)' );
+$r = $brand( $BU, 'backoff' );
+ok( 404 === $r['status'] && ! $r['http'], 'brand: during the back-off there is no fetch' );
+$r = $brand( $BU, 'unknown' );
+ok( 404 === $r['status'] && ! $r['http'] && ! $r['cached'], 'brand: an id this site did not issue answers 404 and fetches nothing' );
+$r = $brand( $BU, 'expired' );
+ok( 404 === $r['status'] && ! $r['http'], 'brand: a mapping older than 30 days answers 404 and fetches nothing' );
+$r = $brand( $BU, 'svg', 'GET', 'https://cdn.example/acme.svg' );
+ok( 404 === $r['status'] && ! $r['http'], 'brand: a mapping whose source is off the allow-list is never fetched' );
+foreach ( array( '/industries/tour/brand/', '/industries/tour/brand/{id}/', '/industries/tour/brand/{id}/light.png', '/industries/tour/brand/{id}/logo.{ext}', '/industries/tour/brand/{id}/light.{ext}x', '/industries/tour/brand/{id}x/light.{ext}', '/industries/tour/brand/' . str_repeat( '0', 32 ) . '/light.svg', '/industries/tour/brand/../tour.php', '/industries/tour/brand/{id}/light.{ext}/../x' ) as $bad ) {
+	$r = $brand( $bad, 'svg' );
+	ok( 404 === $r['status'] && ! $r['http'], "brand: $bad answers 404 with no fetch (no listing, no guessing)" );
+}
+$r = $brand( $BU, 'svg', 'POST' );
+ok( ! empty( $r['fellThrough'] ) && ! $r['http'], 'brand: POST is left to WordPress' );
+$r = $brand( '/industries/tour/brand/{id}/dark.{ext}', 'svg' );
+ok( 200 === $r['status'], 'brand: the same id answers on every slot name' );
+$r = $brand( '', 'cleanup' );
+ok( 1 === count( $r['map'] ) && isset( $r['map'][ $r['id'] ] ) && 1 === count( $r['files'] ) && $r['cached'] && false === $r['autoload'], 'brand: the daily clean-up drops mappings and copies older than 30 days and copies no mapping names: ' . json_encode( $r['files'] ) );
+$tsrc = (string) file_get_contents( $dir . '/tour.php' );
+ok( false !== strpos( $tsrc, "wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', TOUR_BRAND_CRON )" ) && false !== strpos( $tsrc, "add_action( TOUR_BRAND_CRON, __NAMESPACE__ . '\\\\tour_brand_cleanup' )" ), 'brand: the clean-up is a daily WP-Cron event' );
+ok( false === strpos( $tsrc, 'wp_insert_attachment' ) && false === strpos( $tsrc, 'media_handle_sideload' ), 'brand: nothing goes to the media library' );
 
 /* retail media assets: the same-origin route (allow-list, sha check, file cache, ranges, 404, 503). A child process per request, because the handler exits. */
 $asset = function ( $uri, $mode, $range = '', $method = 'GET' ) {

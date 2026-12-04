@@ -16,6 +16,8 @@
  * - POST ph-site/v1/tour-lead: the tour's gate form. Shaped like telco-model: honeypot, throttle, private ph_lead post, `ph_lead_captured`.
  *   No nonce: the page is edge-cached, so a stale wp_rest nonce would 403 anonymous callers (PH_TOUR.nonce is "").
  * - POST ph-site/v1/tour-brand: the visitor's company logos for the walkthrough, from the console (key stays on the server), see tour_brand_handle().
+ * - GET /industries/tour/brand/<id>/<light|dark|icon>.<ext> (4 Dec 2026): those logos served from this site (opaque HMAC id issued by tour-brand,
+ *   fetched once from an allow-listed source, cached in uploads/ph-tour/brand/, 30-day expiry by a daily WP-Cron event), see tour_brand_serve().
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -69,8 +71,11 @@ const TOUR_INDUSTRIES = array(
  */
 const TOUR_PAGE_OPTION  = 'ph_tour_page_html';
 const TOUR_PAGE_BACKOFF = 'ph_tour_page_backoff';
-const TOUR_PAGE_SHA256  = '2f4bf419a90f7ba8beedf01d74a33725e82b1bee75329c7a466875cff47b3d3a';
-const TOUR_PAGE_URL     = 'https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
+const TOUR_PAGE_SHA256  = '914e6f0a2568ba48dc4bb3c34d63030a32f81a7d9d0398a77f672a5cec788995';
+/** The tour page's policy (4 Dec 2026): framed only by this site; images only from this site, data: and blob: (the golf and voiceover loader), plus the
+ *  two hosts a preview path still loads screenshots from (the retail media tag on raw.githubusercontent.com, a githack preview). No third-party logo can load. */
+const TOUR_PAGE_CSP     = "frame-ancestors 'self'; img-src 'self' data: blob: https://raw.githubusercontent.com https://rawcdn.githack.com";
+const TOUR_PAGE_URL     ='https://raw.githubusercontent.com/offline2online/rob_ph_demos/main/ph-website/snippets/ph-industry-enhancements/tour/tour.html';
 
 /**
  * The tour page HTML. Returns array( html|null, reason ). Order: tour-page.php next to this file; the cached option when its sha
@@ -1681,7 +1686,213 @@ function tour_brand_url( $v ) {
 	return ( strlen( $v ) <= 2048 && 1 === preg_match( '#^https://[^\s"\'<>\\\\]+$#i', $v ) ) ? $v : '';
 }
 
-/** Returns array( status, body ): only found, logos {light, dark, icon} and darkFromLight. Pure of routing, so it is unit-tested. */
+/**
+ * Visitor logo, served from this site (4 Dec 2026): tour-brand no longer passes the console's addresses to the browser (they carry a storage
+ * access token, or point at a third party such as Wikimedia). For each logo it issues a same-origin address,
+ * TOUR_BRAND_PREFIX<id>/<slot>.<ext>, where <id> is an HMAC (wp_salt) of the source address: opaque, not guessable, no company name. The id's
+ * source, type and time are kept in one option (TOUR_BRAND_MAP, autoload off), written only when tour-brand answers, so the public route never
+ * takes an address from the browser and never fetches for an id this site did not issue. The route serves a cached copy, or fetches the source
+ * once (https, allow-listed host and path, no redirects, 5 s, at most 512 KB, PNG, WebP or SVG by header and by bytes) and caches it as base64
+ * text under a second, secret HMAC name in uploads/ph-tour/brand/, so the copy on disk is never served by the web server as an image.
+ * A failed fetch sets a 5-minute back-off for that id. Copies and mappings older than 30 days are removed by a daily WP-Cron event
+ * (TOUR_BRAND_CRON) and the route refetches a copy older than that on the next visit. No WordPress media item and no list of companies.
+ */
+const TOUR_BRAND_PREFIX  = '/industries/tour/brand/';
+const TOUR_BRAND_MAP     = 'ph_tour_brand_map';
+const TOUR_BRAND_BACKOFF = 'ph_tour_brand_backoff_';
+const TOUR_BRAND_CRON    = 'ph_tour_brand_cleanup';
+const TOUR_BRAND_MAX     = 524288;  // bytes
+const TOUR_BRAND_FETCH   = 5;       // seconds
+const TOUR_BRAND_TTL     = 2592000; // 30 days, for copies and mappings
+const TOUR_BRAND_KEEP    = 2000;    // most mappings kept (newest first)
+/** Where a logo may be fetched from: host => path prefix (https only). */
+const TOUR_BRAND_SOURCES = array(
+	'firebasestorage.googleapis.com' => '/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/', // the console's own storage
+	// Only while the console still returns Wikimedia addresses: remove once the console's logo standard ("Prospect and lead logos: a required standard") has landed.
+	'upload.wikimedia.org'           => '/',
+);
+const TOUR_BRAND_TYPES = array( 'svg' => 'image/svg+xml', 'png' => 'image/png', 'webp' => 'image/webp' );
+
+/** True when an address is one this site may fetch a logo from: https, an allow-listed host and path, no port, credentials or dot segments. */
+function tour_brand_source_ok( $src ) {
+	if ( '' === tour_brand_url( $src ) ) {
+		return false;
+	}
+	$p = parse_url( $src );
+	if ( ! is_array( $p ) || 'https' !== strtolower( $p['scheme'] ?? '' ) || isset( $p['port'] ) || isset( $p['user'] ) || isset( $p['pass'] ) || isset( $p['fragment'] ) ) {
+		return false;
+	}
+	$host = strtolower( (string) ( $p['host'] ?? '' ) );
+	$path = (string) ( $p['path'] ?? '' );
+	if ( ! isset( TOUR_BRAND_SOURCES[ $host ] ) || 0 !== strpos( $path, TOUR_BRAND_SOURCES[ $host ] ) ) {
+		return false;
+	}
+	return 1 !== preg_match( '#(^|/)\.\.?(/|$)|%2e%2e|\\\\#i', $path );
+}
+
+/** The public id of a source address: 32 hex characters of an HMAC with the site's salt. */
+function tour_brand_id( $src ) {
+	return substr( hash_hmac( 'sha256', 'tour-brand|' . $src, wp_salt( 'auth' ) ), 0, 32 );
+}
+
+/** svg, png or webp from the source's file name (a console storage name is URL-encoded), else img. Only the address; the bytes decide the type served. */
+function tour_brand_ext( $src ) {
+	$ext = strtolower( pathinfo( rawurldecode( (string) parse_url( $src, PHP_URL_PATH ) ), PATHINFO_EXTENSION ) );
+	return isset( TOUR_BRAND_TYPES[ $ext ] ) ? $ext : 'img';
+}
+
+/** The image type the bytes really are (image/png, image/webp, image/svg+xml) or ''. An SVG may not declare entities. */
+function tour_brand_sniff( $bytes ) {
+	$bytes = (string) $bytes;
+	if ( 0 === strncmp( $bytes, "\x89PNG\r\n\x1a\n", 8 ) ) {
+		return 'image/png';
+	}
+	if ( strlen( $bytes ) >= 16 && 'RIFF' === substr( $bytes, 0, 4 ) && 'WEBP' === substr( $bytes, 8, 4 ) ) {
+		return 'image/webp';
+	}
+	$head = (string) preg_replace( '/^\xEF\xBB\xBF/', '', substr( $bytes, 0, 8192 ) );
+	$head = (string) preg_replace( '/^(?:\s+|<\?xml[^>]*\?>|<!--.*?-->|<!DOCTYPE\s+svg[^>\[]*>)*/is', '', $head );
+	return ( 1 === preg_match( '/^<svg[\s>]/i', $head ) && false === stripos( $bytes, '<!ENTITY' ) ) ? 'image/svg+xml' : '';
+}
+
+/** The id => {src, ext, type, at} mappings younger than 30 days. */
+function tour_brand_map() {
+	$map = get_option( TOUR_BRAND_MAP, array() );
+	$old = time() - TOUR_BRAND_TTL;
+	return is_array( $map ) ? array_filter( $map, function ( $e ) use ( $old ) { return is_array( $e ) && isset( $e['src'], $e['ext'], $e['at'] ) && (int) $e['at'] > $old; } ) : array();
+}
+
+function tour_brand_map_save( array $map ) {
+	if ( count( $map ) > TOUR_BRAND_KEEP ) {
+		uasort( $map, function ( $a, $b ) { return (int) $b['at'] - (int) $a['at']; } );
+		$map = array_slice( $map, 0, TOUR_BRAND_KEEP, true );
+	}
+	update_option( TOUR_BRAND_MAP, $map, false );
+}
+
+/** The cache folder, and one id's file in it: named by a second HMAC, never published, so knowing a logo address does not give its file. */
+function tour_brand_dir() {
+	$up = wp_upload_dir();
+	return rtrim( (string) $up['basedir'], '/' ) . '/ph-tour/brand';
+}
+
+function tour_brand_file( $id ) {
+	return tour_brand_dir() . '/' . hash_hmac( 'sha256', 'tour-brand-file|' . $id, wp_salt( 'auth' ) ) . '.b64';
+}
+
+/**
+ * The bytes of one issued logo, or null (unknown or expired id, source off the allow-list, back-off, failed or refused fetch). Order: the
+ * cached copy when it is younger than 30 days and still a valid image; then one fetch of the source. Never fetches for an id not in the map.
+ */
+function tour_brand_bytes( $id ) {
+	$map = tour_brand_map();
+	$e   = $map[ $id ] ?? null;
+	if ( ! $e ) {
+		return null;
+	}
+	$file = tour_brand_file( $id );
+	if ( is_file( $file ) && (int) filemtime( $file ) > time() - TOUR_BRAND_TTL ) {
+		$have = base64_decode( (string) file_get_contents( $file ), true );
+		if ( false !== $have && strlen( $have ) <= TOUR_BRAND_MAX && '' !== tour_brand_sniff( $have ) ) {
+			return $have;
+		}
+	}
+	if ( ! tour_brand_source_ok( $e['src'] ) || false !== get_transient( TOUR_BRAND_BACKOFF . $id ) ) {
+		return null;
+	}
+	$res  = wp_safe_remote_get( $e['src'], array(
+		'timeout'             => TOUR_BRAND_FETCH,
+		'redirection'         => 0,
+		'limit_response_size' => TOUR_BRAND_MAX + 1,
+		'headers'             => array( 'Accept' => 'image/svg+xml, image/png, image/webp' ),
+	) );
+	$why  = '';
+	$body = '';
+	if ( is_wp_error( $res ) ) {
+		$why = 'fetch failed';
+	} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+		$why = 'fetch answered ' . (int) wp_remote_retrieve_response_code( $res ); // a redirect too: none is followed
+	} else {
+		$body = (string) wp_remote_retrieve_body( $res );
+		$ct   = strtolower( trim( explode( ';', (string) wp_remote_retrieve_header( $res, 'content-type' ) )[0] ) );
+		if ( '' === $body || strlen( $body ) > TOUR_BRAND_MAX ) {
+			$why = 'size ' . strlen( $body );
+		} elseif ( ! in_array( $ct, TOUR_BRAND_TYPES, true ) || tour_brand_sniff( $body ) !== $ct ) {
+			$why = 'type refused';
+		}
+	}
+	if ( '' !== $why ) {
+		set_transient( TOUR_BRAND_BACKOFF . $id, 1, 5 * MINUTE_IN_SECONDS );
+		error_log( 'ph tour brand ' . $id . ': ' . $why ); // the id only: no address, no company
+		return null;
+	}
+	wp_mkdir_p( tour_brand_dir() );
+	file_put_contents( $file, base64_encode( $body ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- a checked image, stored as base64 text.
+	$map[ $id ]['type'] = $ct;
+	tour_brand_map_save( $map );
+	return $body;
+}
+
+/** GET or HEAD TOUR_BRAND_PREFIX<id>/<slot>.<ext>: the logo with image headers, or a 404 with no detail. Then exits. */
+function tour_brand_serve( $path, $method ) {
+	$bytes = null;
+	if ( 1 === preg_match( '#^' . preg_quote( TOUR_BRAND_PREFIX, '#' ) . '([0-9a-f]{32})/(light|dark|icon)\.(svg|png|webp|img)$#', (string) $path, $m ) ) {
+		$e = tour_brand_map()[ $m[1] ] ?? null;
+		if ( $e && $e['ext'] === $m[3] ) {
+			$bytes = tour_brand_bytes( $m[1] );
+		}
+	}
+	$type = null === $bytes ? '' : tour_brand_sniff( $bytes );
+	header_remove( 'Set-Cookie' );
+	header( 'X-Robots-Tag: noindex' );
+	header( 'X-Content-Type-Options: nosniff' );
+	if ( '' === $type ) {
+		status_header( 404 );
+		header( 'Content-Type: text/plain; charset=utf-8' );
+		header( 'Cache-Control: no-store' );
+		echo 'Not found';
+		exit;
+	}
+	header_remove( 'Pragma' );
+	header_remove( 'Expires' );
+	status_header( 200 );
+	header( 'Content-Type: ' . $type );
+	header( 'Cache-Control: public, max-age=' . TOUR_BRAND_TTL );
+	header( "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox" );
+	header( 'Cross-Origin-Resource-Policy: same-origin' );
+	header( 'Content-Length: ' . strlen( $bytes ) );
+	if ( 'HEAD' !== $method ) {
+		echo $bytes; // phpcs:ignore WordPress.Security.EscapeOutput -- a checked image, served with nosniff and a sandbox CSP.
+	}
+	exit;
+}
+
+/** Daily: drops mappings and cached copies older than 30 days, and any copy whose id is no longer mapped. */
+function tour_brand_cleanup() {
+	$all  = get_option( TOUR_BRAND_MAP, array() );
+	$map  = tour_brand_map();
+	if ( ! is_array( $all ) || count( $all ) !== count( $map ) ) {
+		update_option( TOUR_BRAND_MAP, $map, false );
+	}
+	$keep = array();
+	foreach ( array_keys( $map ) as $id ) {
+		$keep[ tour_brand_file( $id ) ] = true;
+	}
+	foreach ( (array) glob( tour_brand_dir() . '/*.b64' ) as $f ) {
+		if ( is_string( $f ) && ( empty( $keep[ $f ] ) || (int) filemtime( $f ) <= time() - TOUR_BRAND_TTL ) ) {
+			unlink( $f ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		}
+	}
+}
+
+add_action( TOUR_BRAND_CRON, __NAMESPACE__ . '\\tour_brand_cleanup' );
+add_action( 'init', function () {
+	if ( function_exists( 'wp_next_scheduled' ) && ! wp_next_scheduled( TOUR_BRAND_CRON ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', TOUR_BRAND_CRON );
+	}
+} );
+
+/** Returns array( status, body ): only found, logos {light, dark, icon} (same-origin addresses) and darkFromLight. Pure of routing, so it is unit-tested. */
 function tour_brand_handle( array $b ) {
 	$none = array( 'found' => false );
 	if ( tour_brand_throttled() ) {
@@ -1711,13 +1922,22 @@ function tour_brand_handle( array $b ) {
 	if ( ! is_array( $j ) || true !== ( $j['found'] ?? null ) || ! is_array( $j['logos'] ?? null ) ) {
 		return array( 200, $none );
 	}
-	$logos = array();
+	$logos  = array();
+	$issued = array();
 	foreach ( array( 'light', 'dark', 'icon' ) as $k ) {
-		$logos[ $k ] = tour_brand_url( $j['logos'][ $k ] ?? '' );
+		$src         = tour_brand_url( $j['logos'][ $k ] ?? '' );
+		$logos[ $k ] = '';
+		if ( '' !== $src && tour_brand_source_ok( $src ) ) { // a source off the allow-list is left out, as if the console had none
+			$id            = tour_brand_id( $src );
+			$ext           = tour_brand_ext( $src );
+			$issued[ $id ] = array( 'src' => $src, 'ext' => $ext, 'type' => TOUR_BRAND_TYPES[ $ext ] ?? '', 'at' => time() );
+			$logos[ $k ]   = TOUR_BRAND_PREFIX . $id . '/' . $k . '.' . $ext;
+		}
 	}
-	if ( '' === implode( '', $logos ) ) {
+	if ( ! $issued ) {
 		return array( 200, $none );
 	}
+	tour_brand_map_save( $issued + tour_brand_map() );
 	return array( 200, array( 'found' => true, 'logos' => $logos, 'darkFromLight' => true === ( $j['darkFromLight'] ?? false ) && '' === $logos['dark'] && '' !== $logos['light'] ) );
 }
 
@@ -1725,6 +1945,10 @@ add_action( 'template_redirect', function () {
 	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET';
 	$uri    = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
 	$upath  = wp_parse_url( $uri, PHP_URL_PATH );
+	if ( ( 'GET' === $method || 'HEAD' === $method ) && 0 === strpos( (string) $upath, TOUR_BRAND_PREFIX ) ) {
+		tour_brand_serve( $upath, $method );
+		return;
+	}
 	if ( ( 'GET' === $method || 'HEAD' === $method ) && tour_asset_is_request( $upath ) ) {
 		$range = isset( $_SERVER['HTTP_RANGE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) ) : '';
 		tour_asset_serve( $upath, $method, $range );
@@ -1750,7 +1974,7 @@ add_action( 'template_redirect', function () {
 	header( 'Content-Type: text/html; charset=utf-8' );
 	header( 'X-Robots-Tag: noindex' );
 	header( 'X-Frame-Options: SAMEORIGIN' );
-	header( "Content-Security-Policy: frame-ancestors 'self'" );
+	header( 'Content-Security-Policy: ' . TOUR_PAGE_CSP );
 	header( 'Cache-Control: public, max-age=3600' );
 	echo $html; // phpcs:ignore WordPress.Security.EscapeOutput -- a fixed page, sha256-pinned when fetched.
 	exit;

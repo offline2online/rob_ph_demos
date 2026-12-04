@@ -1165,16 +1165,22 @@ try {
   // Visitor brand: the company's real logo replaces the initials (sidebar on dark, header and store logo on light), never delays the tour,
   // and falls back to the initials on found:false, an error, a slow answer or an image that does not load. No call in test mode.
   { const brandSrc = fs.readFileSync(path.join(dir, "tour", "tour.html"), "utf8");
-    const L = "https://logos.test/acme-light.svg", Dk = "https://logos.test/acme-dark.svg", I = "https://logos.test/acme-icon.png";
+    // 4 Dec 2026: logos come from this site's own route (tour.php issues /industries/tour/brand/<id>/<slot>.<ext>); the page is served with tour.php's CSP.
+    const BR = "/industries/tour/brand/", ID1 = "0123456789abcdef0123456789abcdef", ID2 = "fedcba9876543210fedcba9876543210", ID3 = "00112233445566778899aabbccddeeff";
+    const L = BR + ID1 + "/light.svg", Dk = BR + ID2 + "/dark.svg", I = BR + ID3 + "/icon.png";
+    const CSP = fs.readFileSync(path.join(dir, "tour.php"), "utf8").match(/const TOUR_PAGE_CSP\s*=\s*"([^"]+)"/)[1];
+    const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
     const svgOf = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="${fill}"/></svg>`;
     const brandOpen = async ({ answer, status = 200, delay = 0, badImg = false, search = "", ind = "telco" }) => {
       const t = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
-      const seen = { brand: [], other: [] };
+      const seen = { brand: [], other: [], img: [] };
       await t.route("**/*", async (r) => {
         const u = r.request().url();
         if (/\/wp-json\/ph-site\/v1\/tour-brand$/.test(u)) { seen.brand.push(JSON.parse(r.request().postData())); if (delay) await new Promise((res) => setTimeout(res, delay)); return r.fulfill({ status, contentType: "application/json", body: JSON.stringify(answer) }).catch(() => {}); }
-        if (u.startsWith("https://logos.test/")) return badImg ? r.fulfill({ status: 404, body: "" }) : r.fulfill({ contentType: "image/svg+xml", body: svgOf(/dark/.test(u) ? "#fff" : "#123") });
-        if (u.startsWith("http://x.test/")) return r.fulfill({ contentType: "text/html", body: brandSrc });
+        if (r.request().resourceType() === "image") seen.img.push(u);
+        if (u.startsWith("http://x.test" + BR)) return badImg ? r.fulfill({ status: 404, contentType: "text/plain", body: "Not found" }) : /\.png$/.test(u) ? r.fulfill({ contentType: "image/png", body: PNG1 }) : r.fulfill({ contentType: "image/svg+xml", headers: { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "X-Content-Type-Options": "nosniff" }, body: svgOf(/dark/.test(u) ? "#fff" : "#123") });
+        if (u.startsWith("https://logos.test/")) return r.fulfill({ contentType: "image/svg+xml", body: svgOf("#123") });
+        if (u.startsWith("http://x.test/")) return r.fulfill({ contentType: "text/html", headers: { "Content-Security-Policy": CSP }, body: brandSrc });
         seen.other.push(u); return r.abort();
       });
       await t.addInitScript(() => { window.PH_TOUR = { endpoint: "/wp-json/ph-site/v1/tour-lead", nonce: "", brandEndpoint: "/wp-json/ph-site/v1/tour-brand" }; localStorage.setItem("ph_lead", JSON.stringify({ name: "Sam", company: "Acme Test Mobile", email: "sam@acmetest.example" })); });
@@ -1198,6 +1204,8 @@ try {
       assert.deepStrictEqual(m.hdr, { img: L, inv: "0", filter: "", ok: true }, "light header shows the light logo: " + JSON.stringify(m));
       assert.deepStrictEqual(seen.brand, [{ company: "Acme Test Mobile", email: "sam@acmetest.example" }], "one lookup with {company, email}");
       assert.ok(!seen.other.some((u) => /leadIngest|backlog-tracker/.test(u)), "the browser never calls the console");
+      assert.ok(seen.img.length > 0 && seen.img.every((u) => u.startsWith("http://x.test/") || u.startsWith("data:") || u.startsWith("blob:")), "only same-origin image addresses: " + JSON.stringify(seen.img));
+      assert.ok(!seen.img.concat(seen.other).some((u) => /firebasestorage|wikimedia|logos\.test/.test(u)), "no request to the console's storage or a third party");
       const page = await t.content();
       assert.ok(!/X-Lead-Key|leadIngest/i.test(page), "no lead key or console route in the page");
       // Steps rendered later keep the logo (here the next flow's shell).
@@ -1221,6 +1229,20 @@ try {
       assert.ok(m.side.initials && m.hdr.initials, `${label}: initials stay: ` + JSON.stringify(m));
       await t.close();
     }
+    // 2b. Only an icon: the icon on both surfaces.
+    { const { t } = await brandOpen({ answer: { found: true, logos: { light: "", dark: "", icon: I }, darkFromLight: false } });
+      await t.waitForSelector("#stage .side .logo img.blogo");
+      await t.waitForFunction(() => [...document.querySelectorAll("#stage img.blogo")].every((i) => i.complete && i.naturalWidth > 0));
+      const m = await marks(t);
+      assert.ok(m.side.img === I && m.hdr.img === I && m.side.ok && m.hdr.ok && m.side.filter === "", "the icon is shown on dark and light: " + JSON.stringify(m));
+      await t.close(); }
+    // 2c. Any address that is not this site's logo route (third-party, the console's storage, another path) is dropped: initials, no image request.
+    { const { t, seen } = await brandOpen({ answer: { found: true, logos: { light: "https://logos.test/acme-light.svg", dark: "https://firebasestorage.googleapis.com/v0/b/x/o/a.svg?alt=media", icon: "/wp-content/uploads/acme.png" }, darkFromLight: false } });
+      await t.waitForTimeout(800);
+      const m = await marks(t);
+      assert.ok(m.side.initials && m.hdr.initials, "addresses off the logo route keep the initials: " + JSON.stringify(m));
+      assert.ok(!seen.img.concat(seen.other).some((u) => /logos\.test|firebasestorage|acme\.png/.test(u)), "no request to them: " + JSON.stringify(seen.img.concat(seen.other)));
+      await t.close(); }
     // 4. The logo address fails to load: the initials come back.
     { const { t } = await brandOpen({ answer: { found: true, logos: { light: L, dark: Dk, icon: "" }, darkFromLight: false }, badImg: true });
       await t.waitForTimeout(800);

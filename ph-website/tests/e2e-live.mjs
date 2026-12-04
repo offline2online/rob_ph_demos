@@ -229,6 +229,25 @@ add("security", "help API: CORS, nosniff, CSP, no stack traces", async () => {
   noConsole(r.text + e.text + m.text, "help API answers");
   const q = await get(`${HELP}/search?q[]=a&q[]=b&limit=%27%20OR%201=1`); ok(q.status < 500 && !LEAKS.test(q.text), `odd query answered ${q.status}`);
 });
+/* ---- walkthrough visitor logo (4 Dec 2026): /industries/tour/brand/<id>/<slot>.<ext> answers only ids tour-brand issued; the tour page allows images from this site only ---- */
+add("security", "visitor logo route: no listing, no guessed id, 404 with no detail, nosniff, no cookies", async () => {
+  for (const p of ["/industries/tour/brand/", `/industries/tour/brand/${"0".repeat(32)}/light.svg`, "/industries/tour/brand/acme/light.svg", `/industries/tour/brand/${"ab".repeat(16)}/icon.png`]) {
+    const r = await get(SITE + p);
+    ok(r.status === 404, `${p} answered ${r.status}`);
+    ok(r.text.trim().length < 200 && !LEAKS.test(r.text), `${p} 404 carries detail: ${r.text.slice(0, 80)}`);
+    ok(!r.headers.get("set-cookie"), `${p} sets a cookie`);
+    if (r.text.trim() === "Not found") ok(/no-store/.test(r.headers.get("cache-control") || "") && r.headers.get("x-content-type-options") === "nosniff", `${p} 404 is cacheable or sniffable`);
+  }
+});
+add("security", "walkthrough page: Content-Security-Policy limits images to this site, data: and blob: (plus the preview asset hosts)", async () => {
+  const r = await get(`${SITE}/industries/telco/tour/?embed=1`);
+  ok(r.status === 200, `tour answered ${r.status}`);
+  const csp = r.headers.get("content-security-policy") || "";
+  const img = (csp.match(/img-src([^;]*)/) || [])[1] || "";
+  ok(/frame-ancestors 'self'/.test(csp), `no frame-ancestors: ${csp}`);
+  ok(/'self'/.test(img) && /\bdata:/.test(img) && /\bblob:/.test(img), `img-src missing or incomplete: ${csp}`);
+  ok(!/firebasestorage|wikimedia|\*/.test(img), `img-src allows the console's storage, Wikimedia or a wildcard: ${img}`);
+});
 add("security", "help API article: unknown id is 404, json and markdown do not share a cache entry", async () => {
   const s = (await get(`${HELP}/search?q=store&limit=1`)).json(); ok(s.results && s.results.length, "search found nothing");
   const id = s.results[0].id;

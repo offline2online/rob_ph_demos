@@ -3048,13 +3048,14 @@ function renderGate() {
     saveLead(lead); sendLead(lead); unlock(lead, true); };
 }
 /* After unlock: ask the site (ph-site/v1/tour-brand, which asks the console server to server) for the company's logos. Never awaited: the tour
-   starts at once with the initials, and a logo that arrives (3.5 s at most) replaces them. Not in test mode (ph_test=1). */
+   starts at once with the initials, and a logo that arrives (3.5 s at most) replaces them. Not in test mode (ph_test=1). Only this site's own logo
+   route (/industries/tour/brand/...) is accepted: any other address, third-party or not, is dropped, so the page never loads a logo from elsewhere. */
 let BRAND_RUN = 0;
 function fetchBrand(lead) {
   const id = ++BRAND_RUN, cfg = PCFG(), want = S.brand; S.logo = null;
   if (!cfg.brandEndpoint || !want || !lead || !lead.company || !lead.email || /[?&]ph_test=1/.test(location.search)) return;
   const ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(() => { if (ctl) ctl.abort(); }, 3500);
-  const u = v => (typeof v === "string" && /^https:\/\//i.test(v)) ? v : "";
+  const u = v => { if (typeof v !== "string" || !v) return ""; try { const x = new URL(v, location.href); return x.origin === location.origin && /^\/industries\/tour\/brand\/[0-9a-f]{32}\/(light|dark|icon)\.(svg|png|webp|img)$/.test(x.pathname) ? x.pathname : ""; } catch (e) { return ""; } };
   try {
     fetch(cfg.brandEndpoint, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ company: lead.company, email: lead.email }), signal: ctl ? ctl.signal : undefined })
       .then(r => r.ok ? r.json() : null)
