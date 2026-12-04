@@ -55,7 +55,17 @@ foreach ( array( 'telco', 'pharmacy' ) as $k ) {
 	ok( false !== strpos( $twin2, 'A different outcome sentence for the test.' ) && false !== strpos( $twin2, 'Only input' ) && $twin2 !== $twin, "$k: changing the calculators() entry changes the twin" );
 }
 ok( false === strpos( industry_twin( 'telco' ), 'average customer lifetime' ) && false === strpos( industry_twin( 'telco' ), 'visits per store per day' ) && false === strpos( industry_twin( 'telco' ), '24 months' ), 'telco twin no longer describes the old 24-month model' );
+/* 4 Dec 2026: every industry page has a calculators() entry (the per-industry release switch is gone), so every one of the nine twins
+   with an entry carries the generated section, with the business model download described. */
+ok( array( 'telco', 'pharmacy', 'pubs', 'convenience', 'retail-media', 'grocery', 'fashion', 'qsr', 'banking' ) === array_keys( $cals ), 'calculators(): nine, one per industry page (pubs is Pubs & Hospitality, whose twin keeps its own calculator text)' );
 foreach ( array_diff( array_keys( $md ), array( 'telco', 'pharmacy' ) ) as $k ) {
+	if ( isset( $cals[ $k ] ) ) {
+		$twin = industry_twin( $k );
+		$sec  = ai_calc_section( $k );
+		ok( '' !== $sec && false !== strpos( $twin, $sec ) && 1 === substr_count( $twin, '## Benefits calculator' ), "$k twin carries its one generated calculator section" );
+		ok( false !== strpos( $sec, 'Workbook: ' ) && false !== strpos( $sec, '.xlsx' ), "$k twin describes the business model download" );
+		continue;
+	}
 	if ( false === strpos( $md[ $k ], '## Benefits calculator' ) ) {
 		ok( false === strpos( industry_twin( $k ), '## Benefits calculator' ), "$k has no calculator section and gets none" );
 		continue;
@@ -68,14 +78,12 @@ foreach ( array_diff( array_keys( $md ), array( 'telco', 'pharmacy' ) ) as $k ) 
 ok( isset( $TOURS['telco'], $TOURS['pharmacy'], $TOURS['retail-media'], $TOURS['convenience'], $TOURS['rmn'] ), 'TOUR_INDUSTRIES holds telco, pharmacy, retail-media, convenience and rmn' );
 /* the Run Your Own RMN tour is the hidden page's: out of llms.txt and the twins until that page is live */
 ok( '/run-your-own-rmn/tour' === $TOURS['rmn']['path'] && '/run-your-own-rmn/' === $TOURS['rmn']['page'] && 'Interactive product tour – Run Your Own RMN' === $TOURS['rmn']['label'] && true === $TOURS['rmn']['operator'], 'rmn: path /run-your-own-rmn/tour, page /run-your-own-rmn/, label "Interactive product tour – Run Your Own RMN", marked operator' );
-ok( ! isset( \AngieSnippets\PhIndustryEnhancements_10063\ai_tours()['rmn'] ) && 4 === count( \AngieSnippets\PhIndustryEnhancements_10063\ai_tours() ), 'ai_tours() leaves the rmn tour out while the Run Your Own RMN page is hidden' );
+ok( ! isset( \AngieSnippets\PhIndustryEnhancements_10063\ai_tours()['rmn'] ) && 9 === count( \AngieSnippets\PhIndustryEnhancements_10063\ai_tours() ), 'ai_tours() leaves the rmn tour out while the Run Your Own RMN page is hidden' );
 ok( false === strpos( ai_tours_llms_md(), 'run-your-own-rmn' ) && false === strpos( ai_tours_llms_md(), 'Run Your Own RMN' ) && '' === ai_tour_section( 'rmn' ), 'hidden: no Run Your Own RMN tour in llms.txt or a twin section' );
 foreach ( $md as $k => $text ) {
 	$twin = industry_twin( $k );
 	$tn   = substr_count( $twin, '## Interactive product tour' );
-	if ( isset( $TOURS[ $k ] ) && ! \AngieSnippets\PhIndustryEnhancements_10063\release_live( $k, 'tour' ) ) {
-		ok( 0 === $tn, "$k twin has no tour section while its walkthrough is under review" ); // releases.php: listed once the industry is published (tests/releases.test.php)
-	} elseif ( isset( $TOURS[ $k ] ) ) {
+	if ( isset( $TOURS[ $k ] ) ) {
 		ok( 1 === $tn, "$k twin has one Interactive product tour section" );
 		foreach ( $TOURS[ $k ]['demos'] as $demo ) {
 			ok( false !== strpos( $twin, '**' . $demo[0] . ':** ' . $demo[1] ), "$k twin lists the demo " . $demo[0] );
@@ -87,7 +95,8 @@ foreach ( $md as $k => $text ) {
 		ok( 0 === $tn, "$k twin has no tour section" );
 	}
 }
-ok( '' === ai_tour_section( 'grocery' ), 'no tour text for an industry without a tour' );
+ok( '' === ai_tour_section( 'industries' ), 'no tour text for a page without a tour (the hub)' );
+ok( array( 'telco', 'pharmacy', 'retail-media', 'convenience', 'hospitality', 'grocery', 'fashion', 'qsr', 'banking' ) === array_keys( \AngieSnippets\PhIndustryEnhancements_10063\ai_tours() ), 'ai_tours(): the nine industry walkthroughs, the five published on 4 Dec 2026 included' );
 
 /* ---- llms.txt ---- */
 $pages = array();
@@ -110,10 +119,6 @@ ok( false !== strpos( $llms, '[White Label Retail Media Platform](https://person
 foreach ( $TOURS as $k => $t ) {
 	if ( ! empty( $t['operator'] ) ) {
 		ok( false === strpos( $llms, $t['page'] ), "llms.txt does not list the hidden $k tour" );
-		continue;
-	}
-	if ( ! \AngieSnippets\PhIndustryEnhancements_10063\release_live( $k, 'tour' ) ) {
-		ok( false === strpos( $llms, '](https://personalisationhub.com' . $t['page'] . '?format=md): an interactive product tour' ) && false === strpos( ai_tours_llms_md(), $t['page'] ), "llms.txt does not list the $k tour while it is under review" );
 		continue;
 	}
 	preg_match( '/## Interactive product tours\n\n(.*?)\n\n## /s', $llms, $tm );
@@ -214,6 +219,9 @@ ok( array_keys( $og ) === array( '@type', '@id', 'name', 'legalName', 'url', 'lo
 $new_text = $llms . $full . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . robots_txt_text( $wp_default );
 ok( ! preg_match( '/personali[z]/i', $new_text ), 'no US spelling of personalisation' );
 ok( ! preg_match( '/\b(lindt|coca-cola|mipharmacy|australian-pork|webdemo|lego)\b/i', $new_text ), 'no client or demo names' );
-$mine = $llms . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . ai_tour_section( 'telco' ) . ai_calc_section( 'telco' ) . ai_calc_section( 'pharmacy' ) . ai_tours_llms_md();
+$mine = $llms . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . ai_tours_llms_md();
+foreach ( array_keys( $cals ) as $k ) {
+	$mine .= ai_tour_section( $k ) . ai_calc_section( $k );
+}
 ok( ! preg_match( '/\b(dsp|dsps|programmatic|demand[- ]side)\b/i', $mine ), 'no DSP or programmatic text in the new copy' );
 ok( ! preg_match( '/\b(price|pricing)\b[^.]*\$\d/i', $llms ), 'no invented pricing' );

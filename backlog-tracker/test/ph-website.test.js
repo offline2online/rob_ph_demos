@@ -74,8 +74,8 @@ if (FAST) console.log("tour.test.mjs: NOT RUN here (train-only for a build sessi
 const tj2 = FAST ? { status: 0, stdout: "", stderr: "" } : spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.mjs")], { encoding: "utf8" });
 process.stdout.write(tj2.stdout || "");
 process.stderr.write(tj2.stderr || "");
-// Dec 2026: the simple business models, the per-industry release switch and the five newer walkthroughs.
-const more = [["php", "simple-model.test.php"], ["php", "releases.test.php"], ["node", "industry-release.test.mjs"], ["node", "review-page.test.mjs"]].concat(FAST ? [] : [["node", "tour-industries.test.mjs"]]).map(([bin, f]) => {
+// Dec 2026: the simple business models, the seven industries published on 4 Dec 2026 (the release switch is removed), the preview page and the five newer walkthroughs.
+const more = [["php", "simple-model.test.php"], ["node", "industry-release.test.mjs"], ["node", "review-page.test.mjs"]].concat(FAST ? [] : [["node", "tour-industries.test.mjs"]]).map(([bin, f]) => {
   const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
   process.stdout.write(x.stdout || "");
   process.stderr.write(x.stderr || "");
