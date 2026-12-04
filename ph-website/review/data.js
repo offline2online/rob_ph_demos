@@ -5,6 +5,9 @@ window.PH_REVIEW = [
   "name": "Fuel & Convenience",
   "accent": "#FE9226",
   "title": "Your fuel and convenience case",
+  "pending": [
+   "model"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Fuel-Convenience-Business-Model.xlsx",
@@ -22,6 +25,9 @@ window.PH_REVIEW = [
   "name": "Pubs & Hospitality",
   "accent": "#FE9226",
   "title": "Your pubs and venues case",
+  "pending": [
+   "tour"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "",
@@ -39,6 +45,7 @@ window.PH_REVIEW = [
   "name": "Telco Retail",
   "accent": "#169BC2",
   "title": "Your telco store business case",
+  "pending": [],
   "hasModel": true,
   "hasTour": true,
   "model": "",
@@ -58,6 +65,7 @@ window.PH_REVIEW = [
   "name": "Pharmacy",
   "accent": "#60D838",
   "title": "Your pharmacy case",
+  "pending": [],
   "hasModel": true,
   "hasTour": true,
   "model": "",
@@ -76,6 +84,9 @@ window.PH_REVIEW = [
   "name": "Retail Media",
   "accent": "#EF60A7",
   "title": "Your retail media and personalisation case",
+  "pending": [
+   "model"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Retail-Media-Business-Model.xlsx",
@@ -97,6 +108,10 @@ window.PH_REVIEW = [
   "name": "Grocery & Supermarkets",
   "accent": "#60D838",
   "title": "Your grocery business case",
+  "pending": [
+   "model",
+   "tour"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Grocery-Business-Model.xlsx",
@@ -118,6 +133,10 @@ window.PH_REVIEW = [
   "name": "Fashion & Department Stores",
   "accent": "#EF60A7",
   "title": "Your fashion store case",
+  "pending": [
+   "model",
+   "tour"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Fashion-Business-Model.xlsx",
@@ -135,6 +154,10 @@ window.PH_REVIEW = [
   "name": "Quick Service Restaurants",
   "accent": "#EF60A7",
   "title": "Your restaurant case",
+  "pending": [
+   "model",
+   "tour"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Quick-Service-Restaurants-Business-Model.xlsx",
@@ -152,6 +175,10 @@ window.PH_REVIEW = [
   "name": "Banking",
   "accent": "#169BC2",
   "title": "Your branch business case",
+  "pending": [
+   "model",
+   "tour"
+  ],
   "hasModel": true,
   "hasTour": true,
   "model": "models/Personalisation-Hub-Banking-Business-Model.xlsx",

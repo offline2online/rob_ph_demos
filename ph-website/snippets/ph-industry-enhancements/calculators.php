@@ -27,6 +27,7 @@ require_once __DIR__ . '/telco-model.php';
 require_once __DIR__ . '/pharmacy-model.php';
 require_once __DIR__ . '/pubs-model.php';
 require_once __DIR__ . '/simple-model.php';
+require_once __DIR__ . '/releases.php';
 
 const PH_CALC_SITE = 'https://personalisationhub.com';
 
@@ -91,9 +92,11 @@ function calculators() {
 			),
 		),
 	);
-	/* Dec 2026: the six industries with a simple model (simple-model.php), all public since 4 Dec 2026. */
+	/* Dec 2026: the six industries with a simple model (simple-model.php). An industry joins the list only once it is published (releases.php). */
 	foreach ( simple_specs() as $key => $sp ) {
-		$list[ $key ] = simple_calculator( $key, $sp );
+		if ( release_live( $key, 'model' ) ) {
+			$list[ $key ] = simple_calculator( $key, $sp );
+		}
 	}
 	if ( function_exists( 'apply_filters' ) ) {
 		$list = apply_filters( 'ph_calculators', $list );

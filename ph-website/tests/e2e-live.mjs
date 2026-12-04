@@ -12,8 +12,7 @@
  *   --console <url>                                  the console's help API, checked only to show it still answers
  *                                                    (it is never advertised; nothing public may name it)
  *
- * Read-only: GET requests, one JSON-RPC POST, no writes (the "industries" group, 4 Dec 2026, checks the seven
- * industry pages published that day without sending a lead: the download route is asked with a bad signature). The only side effect
+ * Read-only: GET requests, one JSON-RPC POST, no writes. The only side effect
  * is that the CTA hop records one agent click per CTA (via=e2e) and that the
  * 429 checks use up this machine's rate-limit budget for a minute.
  * Exit code: 0 all passed (skips allowed), 1 a check failed, 2 could not run.
@@ -21,8 +20,6 @@
  * can be loaded and is reported SKIP otherwise.
  */
 import { createRequire } from "node:module";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
@@ -337,59 +334,6 @@ add("rate limit", "WordPress tool route answers 429 past 120 a minute (--stress 
   for (let i = 0; i < 160 && !seen; i++) { const r = await get(`${TOOLS}/book_demo?args=${encodeURIComponent(JSON.stringify({}))}&n=${i}`); if (r.status === 429) seen = r; }
   ok(seen && Number(seen.headers.get("retry-after")) >= 1, "no 429 with Retry-After within 160 requests");
 }, { last: true });
-
-/* ---- the seven industries published on 4 Dec 2026 (the per-industry release switch is removed): public with no query string ---- */
-// What each gained: "model" = the gated business model download beneath the calculator, "tour" = the walkthrough band.
-const PUBLISHED = { convenience: ["model"], "retail-media": ["model"], hospitality: ["tour"], grocery: ["model", "tour"], fashion: ["model", "tour"], qsr: ["model", "tour"], banking: ["model", "tour"] };
-// The tour pin from the repo's tour.php, so this stays right when the tour changes.
-const TOUR_SHA = (() => { try { return (readFileSync(new URL("../snippets/ph-industry-enhancements/tour.php", import.meta.url), "utf8").match(/const TOUR_PAGE_SHA256\s*=\s*'([0-9a-f]{64})'/) || [])[1] || ""; } catch { return ""; } })();
-add("industries", "the old release route is gone (ph-site/v1/industry-releases answers 404)", async () => {
-  const r = await get(`${SITE}/wp-json/ph-site/v1/industry-releases`);
-  ok(r.status === 404, `industry-releases answered ${r.status}`);
-});
-add("industries", "the business model download route answers (a bad signature is refused, nothing is written)", async () => {
-  for (const k of Object.keys(PUBLISHED).filter((x) => PUBLISHED[x].includes("model"))) {
-    const r = await get(`${SITE}/wp-json/ph-site/v1/industry-model/download?industry=${k}&exp=1&sig=e2e`);
-    ok(r.status === 403 && /expired/i.test(r.text) && !LEAKS.test(r.text), `${k}: download route answered ${r.status} ${r.text.slice(0, 80)}`);
-  }
-});
-for (const k of Object.keys(PUBLISHED).filter((x) => PUBLISHED[x].includes("tour"))) {
-  add("industries", `${k}: the walkthrough page is the pinned tour (sha256 = TOUR_PAGE_SHA256)`, async () => {
-    ok(TOUR_SHA, "TOUR_PAGE_SHA256 not found in tour.php");
-    const r = await fetch(`${SITE}/industries/${k}/tour/?embed=1`, { redirect: "manual", signal: AbortSignal.timeout(30000) });
-    ok(r.status === 200, `/industries/${k}/tour/ answered ${r.status}`);
-    const sha = createHash("sha256").update(Buffer.from(await r.arrayBuffer())).digest("hex");
-    ok(sha === TOUR_SHA, `/industries/${k}/tour/ sha256 ${sha.slice(0, 12)} is not TOUR_PAGE_SHA256 ${TOUR_SHA.slice(0, 12)}`);
-  });
-}
-add("industries", "llms.txt lists nine calculators and the five new walkthroughs", async () => {
-  const t = (await get(`${SITE}/llms.txt`)).text;
-  const calc = (t.match(/## Business model calculator\n\n([\s\S]*?)\n\n/) || [])[1] || "";
-  ok(calc.split("\n").filter((l) => l.startsWith("- [")).length === 9, "the calculator section does not list nine calculators");
-  const tours = (t.match(/## Interactive product tours\n\n([\s\S]*?)\n\n## /) || [])[1] || "";
-  for (const k of Object.keys(PUBLISHED)) {
-    if (PUBLISHED[k].includes("model")) ok(calc.includes(`](${SITE}/industries/${k}/`), `llms.txt calculator section lacks ${k}`);
-    if (PUBLISHED[k].includes("tour")) ok(tours.includes(`](${SITE}/industries/${k}/?format=md)`), `llms.txt tours lack ${k}`);
-  }
-});
-for (const k of Object.keys(PUBLISHED)) {
-  add("industries", `${k}: ${PUBLISHED[k].map((f) => f === "model" ? "download tile" : "walkthrough band").join(" and ")} shown with no query string, no release request`, async () => {
-    let chromium;
-    try { chromium = createRequire(import.meta.url)("playwright").chromium; } catch { throw new Skip("playwright not installed"); }
-    const b = await chromium.launch({ args: ["--no-sandbox"] });
-    try {
-      const ctx = await b.newContext(); const page = await ctx.newPage(); const asks = [];
-      page.on("request", (q) => { if (/industry-releases/.test(q.url())) asks.push(q.url()); });
-      await page.goto(`${SITE}/industries/${k}/`, { waitUntil: "networkidle", timeout: 45000 });
-      await page.waitForTimeout(1000);
-      const s = await page.evaluate(() => ({ gate: document.querySelectorAll("section.ph-ind-gate").length, band: document.querySelectorAll(".ph-ind-tour iframe.ph-ind-tour-frame").length, note: document.querySelectorAll(".ph-ind-review").length }));
-      if (PUBLISHED[k].includes("model")) ok(s.gate === 1, `${k}: no download tile`);
-      if (PUBLISHED[k].includes("tour")) ok(s.band === 1, `${k}: no walkthrough band`);
-      ok(s.note === 0 && !asks.length, `${k}: still a review note or a request to the release route`);
-      await ctx.close();
-    } finally { await b.close(); }
-  });
-}
 
 /* ---- browser: no console errors, WebMCP loader ---- */
 for (const [label, path] of [["home", "/"], ["feature page", "/digital-signage/"], ["industry page", "/industries/retail-media/"], ["blog", "/blog/"], ["support centre", "/support-centre/"]]) {

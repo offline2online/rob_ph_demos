@@ -1,8 +1,8 @@
 // node ph-website/tools/build-review.mjs [--check]
 // Builds what the review page (ph-website/review/index.html) needs from the snippet itself, so the page can never drift from it:
-//   review/data.js        the nine industries, what each page has, and each calculator's rows (from enhance.js CALC, TOUR_COPY)
+//   review/data.js        the nine industries, what is new on each, and each calculator's rows (from enhance.js CALC, PENDING, TOUR_COPY)
 //   review/models/*.xlsx  each new business model with its default figures (from simple-model.php), for the download button
-// The review page previews the repo's industry page code before it is deployed; it is not served by WordPress.
+// The review page is a stand-in for the live industry page while the snippet is not deployed; it is not served by WordPress.
 import { createRequire } from "module";
 import { execFileSync } from "child_process";
 import fs from "fs";
@@ -12,12 +12,12 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "..", "snippets", "ph-industry-enhancements");
 const out = path.join(here, "..", "review");
-const { CALC, TOUR_COPY } = require(path.join(dir, "enhance.js"));
+const { CALC, PENDING, TOUR_COPY } = require(path.join(dir, "enhance.js"));
 const NAMES = { convenience: "Fuel & Convenience", hospitality: "Pubs & Hospitality", telco: "Telco Retail", pharmacy: "Pharmacy", "retail-media": "Retail Media", grocery: "Grocery & Supermarkets", fashion: "Fashion & Department Stores", qsr: "Quick Service Restaurants", banking: "Banking" };
 const php = `define('PH_TELCO_MODEL_TEST',1); require ${JSON.stringify(path.join(dir, "simple-model.php"))}; $o=array(); foreach (AngieSnippets\\PhIndustryEnhancements_10063\\simple_specs() as $k=>$s) { $o[$k]=array('file'=>AngieSnippets\\PhIndustryEnhancements_10063\\simple_filename($k),'b64'=>base64_encode(AngieSnippets\\PhIndustryEnhancements_10063\\simple_xlsx($k, AngieSnippets\\PhIndustryEnhancements_10063\\simple_clean($k, array())))); } echo json_encode($o);`;
 const models = JSON.parse(execFileSync("php", ["-r", php], { encoding: "utf8", maxBuffer: 1 << 26 }));
 const data = Object.keys(NAMES).map((k) => ({
-  key: k, name: NAMES[k], accent: CALC[k].acc, title: CALC[k].title,
+  key: k, name: NAMES[k], accent: CALC[k].acc, title: CALC[k].title, pending: PENDING[k] || [],
   hasModel: !!CALC[k].gate, hasTour: !!TOUR_COPY[k], model: models[k] ? "models/" + models[k].file : "",
   rows: CALC[k].inputs.concat(CALC[k].assumptions).map((f) => f.label), inputs: CALC[k].inputs.length,
 }));

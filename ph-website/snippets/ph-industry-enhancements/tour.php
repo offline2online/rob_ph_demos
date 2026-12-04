@@ -43,6 +43,9 @@ const TOUR_DEMOS_RMN = array(
 	array( 'Advertiser creates by talking', 'A whole campaign from a spoken brief, run across the network.' ),
 	array( 'Member journey & outcome', 'One member at one club on the network, then the network\'s results.' ),
 );
+if ( file_exists( __DIR__ . '/releases.php' ) ) { // the per-industry release switch; without it nothing is held back.
+	require_once __DIR__ . '/releases.php';
+}
 
 /** Industries the tour serves: key = the `industry` the tour sends; path = where the page is served; page = the industry page the lead came from; demos = the three demos. */
 const TOUR_INDUSTRIES = array(
@@ -50,7 +53,7 @@ const TOUR_INDUSTRIES = array(
 	'pharmacy' => array( 'name' => 'Pharmacy', 'path' => '/industries/pharmacy/tour', 'page' => '/industries/pharmacy/', 'label' => 'Interactive product tour – Pharmacy', 'demos' => TOUR_DEMOS_STD ),
 	'retail-media' => array( 'name' => 'Retail Media', 'path' => '/industries/retail-media/tour', 'page' => '/industries/retail-media/', 'label' => 'Interactive product tour – Retail Media', 'demos' => TOUR_DEMOS_RM ),
 	'convenience' => array( 'name' => 'Fuel & Convenience', 'path' => '/industries/convenience/tour', 'page' => '/industries/convenience/', 'label' => 'Interactive product tour – Fuel & Convenience', 'demos' => TOUR_DEMOS_STD ),
-	/* Dec 2026: the same three demos for five more industries, all public since 4 Dec 2026 (the per-industry release switch was removed). */
+	/* Dec 2026: the same three demos for five more industries. Each is hidden on its page, and left out of the agent surfaces and the floating CTA, until the industry is published (releases.php, release_live()). */
 	'hospitality' => array( 'name' => 'Pubs & Hospitality', 'path' => '/industries/hospitality/tour', 'page' => '/industries/hospitality/', 'label' => 'Interactive product tour – Pubs & Hospitality', 'demos' => TOUR_DEMOS_STD ),
 	'grocery' => array( 'name' => 'Grocery & Supermarkets', 'path' => '/industries/grocery/tour', 'page' => '/industries/grocery/', 'label' => 'Interactive product tour – Grocery & Supermarkets', 'demos' => TOUR_DEMOS_STD ),
 	'fashion' => array( 'name' => 'Fashion & Department Stores', 'path' => '/industries/fashion/tour', 'page' => '/industries/fashion/', 'label' => 'Interactive product tour – Fashion & Department Stores', 'demos' => TOUR_DEMOS_STD ),

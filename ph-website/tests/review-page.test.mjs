@@ -1,7 +1,6 @@
-// node ph-website/tests/review-page.test.mjs : the preview page (ph-website/review/index.html), in Chromium, served from the repo files.
-// Since the seven industries were published (4 Dec 2026) it previews every industry page's calculator, download tile and walkthrough
-// from the repo's code, with no "Review preview" marking and no dependence on a release switch; the download is the sample workbook
-// where there is one; nothing is posted anywhere. SHOTS_DIR=<dir> saves screenshots.
+// node ph-website/tests/review-page.test.mjs : the review page (ph-website/review/index.html), in Chromium, served from the repo files.
+// Every pending industry shows its calculator, its download tile and (where new) its walkthrough, marked as a review preview; the
+// download is the sample workbook; nothing is posted anywhere; industries with nothing new say so. SHOTS_DIR=<dir> saves screenshots.
 // Skips (exit 0) when Playwright or Chromium is not available.
 import { createRequire } from "module";
 import { execFileSync } from "child_process";
@@ -14,7 +13,7 @@ let chromium;
 try { ({ chromium } = require("playwright")); } catch { console.log("review-page: playwright not installed here; skipping"); process.exit(0); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
-const { CALC } = require(path.join(root, "snippets", "ph-industry-enhancements", "enhance.js"));
+const { PENDING, CALC } = require(path.join(root, "snippets", "ph-industry-enhancements", "enhance.js"));
 execFileSync("node", [path.join(root, "tools", "build-review.mjs"), "--check"], { stdio: "inherit" }); // data.js and the workbooks are current
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 const SHOTS = process.env.SHOTS_DIR || "";
@@ -41,27 +40,24 @@ try {
     frame: (document.querySelector("iframe.ph-ind-tour-frame") || {}).src || "", notes: document.querySelectorAll(".ph-ind-review").length, total: (document.querySelector(".ph-ind-ctot-v") || {}).textContent || "",
     live: !!document.querySelector(".ph-ind-calc.ph-ind-live"), inputs: document.querySelectorAll(".ph-ind-cin input").length, wide: document.documentElement.scrollWidth > innerWidth + 1 }));
 
-  // What each of the seven gained in Dec 2026, now public ("model" = the gated download, "tour" = the walkthrough band).
-  const PUBLISHED = {"convenience":["model"],"retail-media":["model"],"hospitality":["tour"],"grocery":["model","tour"],"fashion":["model","tour"],"qsr":["model","tour"],"banking":["model","tour"]};
-  // The hub: nine industries, each with both features live.
+  // The hub: nine industries, each with its two statuses.
   { const { p, errs } = await open("");
     const s = await state(p);
     assert.ok(s.cards === 9 && !s.current && !s.gate && !s.wide, "hub lists nine industries");
-    const st = await p.evaluate(() => [...document.querySelectorAll(".rv-card")].map((c) => c.querySelector("b").textContent + ":" + [...c.querySelectorAll(".rv-st")].map((x) => /new$/.test(x.textContent) ? "N" : /: live$/.test(x.textContent) ? "L" : "?").join("")));
-    assert.deepStrictEqual(st, ["Fuel & Convenience:LL", "Pubs & Hospitality:LL", "Telco Retail:LL", "Pharmacy:LL", "Retail Media:LL", "Grocery & Supermarkets:LL", "Fashion & Department Stores:LL", "Quick Service Restaurants:LL", "Banking:LL"], "every industry: download and walkthrough live");
-    assert.ok(!/waiting for your review|PH industry releases|ph_review/.test(await p.textContent("body")), "hub: nothing about the old release switch");
+    const st = await p.evaluate(() => [...document.querySelectorAll(".rv-card")].map((c) => c.querySelector("b").textContent + ":" + [...c.querySelectorAll(".rv-st")].map((x) => /new$/.test(x.textContent) ? "N" : "L").join("")));
+    assert.deepStrictEqual(st, ["Fuel & Convenience:NL", "Pubs & Hospitality:LN", "Telco Retail:LL", "Pharmacy:LL", "Retail Media:NL", "Grocery & Supermarkets:NN", "Fashion & Department Stores:NN", "Quick Service Restaurants:NN", "Banking:NN"], "what is new on each industry");
     assert.deepStrictEqual(errs, []);
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, "review-hub.png"), fullPage: true }); }
     await p.close(); }
 
-  for (const ind of Object.keys(PUBLISHED)) {
-    const model = PUBLISHED[ind].includes("model"), tour = PUBLISHED[ind].includes("tour");
+  for (const ind of Object.keys(PENDING)) {
+    const model = PENDING[ind].includes("model"), tour = PENDING[ind].includes("tour");
     const { p, errs, outside } = await open(ind);
     const s = await state(p);
     assert.ok(s.live && /^\$[\d.,]+[KMB]?$/.test(s.total) && s.total !== "$0", `${ind}: the calculator runs (${s.total})`);
     assert.strictEqual(s.inputs, CALC[ind].inputs.length + CALC[ind].assumptions.length, `${ind}: every input`);
     assert.strictEqual(s.gate, model || ind === "hospitality" ? 1 : 0, `${ind}: download tile`);
-    assert.strictEqual(s.notes, 0, `${ind}: no "Review preview" banner`);
+    assert.strictEqual(s.notes, (model ? 1 : 0) + (tour ? 1 : 0), `${ind}: what is new is marked as a review preview`);
     assert.ok(!s.wide, `${ind}: no horizontal scroll`);
     // Changing a figure changes the estimate.
     await p.fill(".ph-ind-cin input[type=number]", "1"); assert.notStrictEqual((await state(p)).total, s.total, `${ind}: the estimate follows the figures`);
@@ -96,13 +92,11 @@ try {
     assert.deepStrictEqual(errs, [], `${ind}: no page errors`);
     await p.close();
   }
-  // The industries that were always public preview the same way (their own download routes answer with a preview message).
+  // Nothing new: says so, builds nothing.
   for (const ind of ["telco", "pharmacy"]) {
-    const { p, errs, outside } = await open(ind);
+    const { p } = await open(ind);
     const s = await state(p);
-    assert.ok(s.live && s.gate === 1 && s.notes === 0 && new RegExp("tour/tour\\.html\\?ind=" + ind + "&embed=1&ph_test=1$").test(s.frame), `${ind}: calculator, download tile and walkthrough preview: ${JSON.stringify(s)}`);
-    assert.deepStrictEqual(outside, [], `${ind}: nothing is sent anywhere from the preview page`);
-    assert.deepStrictEqual(errs, [], `${ind}: no page errors`);
+    assert.ok(!s.gate && !s.frame && /already has its business model download and its guided walkthrough live/.test(await p.textContent(".rv-none")), `${ind}: nothing new`);
     await p.close();
   }
   // Phone width.
