@@ -515,15 +515,16 @@ reads only their own (another store's code: 403).
 
 With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
 (same shape as `rows`; a service's or brand's `name` and `featuredIn` as at its last tap at that store), only those with
-an enquiry or sale to date. HQ's Brand Campaigns page builds its Pharmacy services & brands table (and the
-promotion-level history) from it in one call.
+an enquiry or sale to date. (Brand Campaigns read it until item 41; its Results tab now reads the series below.)
 
 Series (`GET /api/admin/promo-series?storeCode=<code>|all&from=YYYY-MM-DD&to=YYYY-MM-DD&metric=sale|enquiry`, the
 Results tab, REQUIREMENTS.md item 39): per-day counts of one `metric` (default `sale`) per item for `from`…`to` (at most
 28 Sydney days; default the last 14 days to today; `to` no later than today) and for the previous range of the same
 length (`previousDays`, aligned day for day). One series per current brand campaign (zeros until tapped) and per removed
 campaign, service and brand with an enquiry or sale in either range, named as at its last tap; promotion-level history
-is never a series. `summary` has enquiries and sales together for both ranges per kind (the Results tiles). The
+is never a series. Each series also has `storeCount`: how many of the stores read logged it (an enquiry or a sale) in
+either range, which Brand Campaigns' Results shows as "N of M" pharmacies (item 41). `summary` has enquiries and sales
+together for both ranges per kind (the Results tiles). The
 counters keep each store's last 56 days by day, so a day older than `keptFrom` reads 0. Store scope as for Totals.
 
 ```json
@@ -534,9 +535,9 @@ counters keep each store's last 56 days by day, so a day older than `keptFrom` r
   "days": ["2026-11-28", "…", "2026-12-04"], "previousDays": ["2026-11-21", "…", "2026-11-27"],
   "series": [
     { "promoKind": "brandCampaign", "itemId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
-      "current": [0, 1, 0, 2, 0, 0, 1], "previous": [0, 0, 1, 0, 0, 0, 0], "total": 4, "previousTotal": 1 },
+      "current": [0, 1, 0, 2, 0, 0, 1], "previous": [0, 0, 1, 0, 0, 0, 0], "total": 4, "previousTotal": 1, "storeCount": 1 },
     { "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks", "featuredIn": [{ "id": "…", "name": "Afternoon" }], "removed": false,
-      "current": […], "previous": […], "total": 3, "previousTotal": 3 }
+      "current": […], "previous": […], "total": 3, "previousTotal": 3, "storeCount": 1 }
   ],
   "summary": { "brandCampaign": { "current": { "enquiry": 5, "sale": 4 }, "previous": { "enquiry": 2, "sale": 1 } },
                "service": { … }, "brand": { … }, "pharmacy": { … } }

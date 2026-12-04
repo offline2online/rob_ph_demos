@@ -389,7 +389,7 @@ test('Results: range, compare to the previous period, Sales / Enquiries, Show an
   assert.equal(await page.inputValue('#pfShow'), 'items');
   assert.equal(await page.textContent('#pfChartT'), 'Sales per day');
   assert.equal(await page.textContent('#pfTableNow'), 'Last 14 days');
-  assert.deepEqual(await page.$$eval('.pf-table thead th', (t) => t.map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Last 14 days', 'Previous period', 'Change']);
+  assert.deepEqual(await page.$$eval('#pfResults .pf-table thead th', (t) => t.map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Last 14 days', 'Previous period', 'Change']);
   let r = await R();
   assert.equal(r.data.days.length, 14);
   assert.equal(r.data.days[13], today);
@@ -791,7 +791,7 @@ for (const f of FRAMES) {
         if (r.left < frame.left - 0.5 || r.right > frame.right + 0.5) out.problems.push(`${e.id || e.textContent.trim()} is outside the frame`);
       }
       for (const e of document.querySelectorAll('.pf-tile, #pfChart, .pf-table')) { const r = rect(e); if (r.right > frame.right + 0.5) out.problems.push(`${e.className || e.id} is wider than the frame`); }
-      const box = document.querySelector('.pf-table');
+      const box = document.querySelector('#pfResults .pf-table');
       out.tableScrolls = box.scrollWidth > box.clientWidth;
       out.plot = rect(document.getElementById('pfPlot')).width;
       return out;

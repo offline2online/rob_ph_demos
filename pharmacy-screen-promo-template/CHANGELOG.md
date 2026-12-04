@@ -20,6 +20,14 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   before 12:00 Sydney time and Afternoon after. Store users only; head office sees no records or streak. New
   `GET /api/admin/promo-records`; a tap's answer carries `records` and `streak`, and its event the promotion it counted
   towards (`group`) (REQUIREMENTS.md item 40; admin/js/celebrate.js; config-api/src/promo-performance.js).
+- **Brand Campaigns: Brand campaigns and Results tabs.** Head office's Brand Campaigns page now has two tabs.
+  **Brand campaigns** (the default) holds the editable cards as pharmacies see them and no numbers: the period
+  switch, the tiles, the per-card Enquiries / Sales, the pharmacy drop-down, the Pharmacy services & brands table
+  and the promotion-level history are gone from it. **Results** is the pharmacy Results tab for all pharmacies or
+  one, chosen in a **Pharmacy** drop-down at the front of its controls: range, compare, Sales / Enquiries, the four
+  tiles with ▲ / ▼ %, the chart, and a **Brands and services** table with a **Pharmacies** column ("3 of 5" across
+  all pharmacies, the pharmacy's name when one is chosen), brand campaigns first, then brands, then services.
+  `promo-series` rows carry `storeCount` (REQUIREMENTS.md item 41; admin/js/hq-results.js, admin/js/brand-campaigns.js).
 - **Promo Performance: On your screens and Results tabs.** Promo Performance now has two tabs. **On your screens**
   (the default) is the logging page as before; the four tiles move to **Results**, which shows the tiles for Last 7 /
   14 / 28 days with ▲ / ▼ % against the previous period, a "Sales per day" / "Enquiries per day" line chart (Show:

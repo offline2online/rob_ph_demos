@@ -490,6 +490,12 @@ test("promo-series: per-day counts per item for the range and the previous range
   r = await series({ storeCode: "all", from: "2026-11-28" });
   assert.deepEqual(r.body.stores, ["VIC-MP-001", "VIC-MP-003"]);
   assert.deepEqual(r.body.series.find((x) => x.itemId === "bp").current, [0, 0, 0, 2, 7, 0, 1]);
+  // storeCount (Brand Campaigns' Pharmacies column, item 41): how many stores logged it in either range.
+  assert.equal(r.body.series.find((x) => x.itemId === "bp").storeCount, 2, "both stores logged blood pressure checks");
+  assert.equal(r.body.series.find((x) => x.itemId === lamisil.id).storeCount, 1, "only Ocean Grove logged Lamisil");
+  r = await series({ storeCode: "VIC-MP-001", from: "2026-11-28" });
+  assert.equal(r.body.series.find((x) => x.itemId === "bp").storeCount, 1, "one store asked for: at most 1");
+  assert.equal(r.body.series.find((x) => x.itemId === lamisil.id).storeCount, 0, "a brand campaign no one logged here: 0");
 
   // Validation.
   for (const query of [{ metric: "value" }, { from: "2026-13-01" }, { to: "2026-12-05" }, { from: "2026-11-06", to: "2026-12-04" }, { from: "2026-12-04", to: "2026-12-01" }, { storeCode: "bad code" }]) {

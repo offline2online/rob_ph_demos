@@ -1,6 +1,7 @@
 // Brand Campaigns: head office's page for the brand campaigns pharmacies see on Promo Performance (REQUIREMENTS.md
-// item 35, docs/USER-GUIDE.md → "Brand Campaigns"). Administrators only: it is opened from the editor's toolbar,
-// which a store user never sees, and the config API refuses brand campaign writes from anyone but an administrator.
+// items 35 and 41, docs/USER-GUIDE.md → "Brand Campaigns"). Administrators only: it is opened from the editor's
+// toolbar, which a store user never sees, and the config API refuses brand campaign writes from anyone but an
+// administrator.
 //
 //   GET    /api/admin/brand-campaigns                      the campaigns, in their sort order
 //   POST   /api/admin/brand-campaigns                      New Brand Campaign (on Done)
@@ -9,25 +10,20 @@
 //                                                          can decode, cropped and resized here (cropThumbnail)
 //   DELETE /api/admin/brand-campaigns/{id}/thumbnail       Use text thumbnail (on Done)
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
-//   GET    /api/admin/promo-totals?storeCode=all|<code>&byStore=1   the tiles, each brand's numbers and the tables
-//   GET    /api/admin/pharmacies                           each pharmacy's Active / Inactive promotions (Featured in)
+//   GET    /api/admin/pharmacies                           the pharmacies, for the Results tab's Pharmacy drop-down
 //
-// Each card is drawn by the same code as the store's card on Promo Performance (performance.js → brandCardInner),
-// without the Log buttons, so what head office sees here is what pharmacies see. The three dots open the card's
-// fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and screens are
-// not shown: Personalisation Hub manages those. No enquiry-to-sale rate is shown anywhere.
-//
-// Pharmacy services & brands (REQUIREMENTS.md item 38): each pharmacy's services and brands with any enquiry or sale,
-// brands first, then services, each by sales.
-// Featured in is the promotions that featured it at its last tap there which the pharmacy still has Active; one no
-// longer featured by an active promotion shows where it was, muted. Totals across pharmacies groups them by item. The
-// earlier promotion-level counts show below it, as "Logged against promotion (before services)", while any exist.
+// Two tabs (item 41): **Brand campaigns** (the default) and **Results**. Brand campaigns holds the editable cards and
+// no numbers. Each card is drawn by the same code as the store's card on Promo Performance (performance.js →
+// brandCardInner), without the Log buttons, so what head office sees here is what pharmacies see. The three dots open
+// the card's fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and
+// screens are not shown: Personalisation Hub manages those. Results (js/hq-results.js) is the pharmacy Results tab for
+// all pharmacies or one, chosen in its Pharmacy drop-down. No enquiry-to-sale rate is shown anywhere.
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
-import { promotionState, hasActiveSwitch } from './model.js';
+import { createHqResults } from './hq-results.js';
 
-const PERIODS = ['today', 'week', 'toDate'];
+const TABS = ['campaigns', 'results'];
 const THUMB = { width: 330, height: 400 };
 // Any photo the browser can decode is accepted: it is centre-cropped (cover) to 330:400, resized to exactly 330 × 400
 // and re-encoded as JPEG on a canvas, so the upload is always a small 330 × 400 JPEG (the API still checks that).
@@ -35,10 +31,6 @@ const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const JPEG_QUALITY = 0.88;
 const UNSUPPORTED = "This image format isn't supported in this browser. Save it as JPEG or PNG and try again.";
 const isImageFile = (f) => /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/i.test(f.name || '');
-const zero = () => ({ enquiry: 0, sale: 0 });
-const zeros = () => ({ today: zero(), week: zero(), toDate: zero() });
-const counts = (r) => ({ today: { ...zero(), ...(r && r.today) }, week: { ...zero(), ...(r && r.week) }, toDate: { ...zero(), ...(r && r.toDate) } });
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Decode an image file: {img, url, width, height}, or null when this browser cannot decode it (HEIC outside Safari).
@@ -91,19 +83,15 @@ async function cropThumbnail(src, fx, fy) {
  * @param {object} o
  * @param {object} o.api                      the editor's API client (api.js)
  * @param {() => object[]} o.pharmacies       every pharmacy {id, storeCode, name}
- * @param {() => object[]} o.promotions       the promotions (shared by all pharmacies)
- * @param {() => object[]} o.templates        the templates, for each promotion's Type
+ * @param {() => object[]} o.promotions       the promotions (shared by all pharmacies), for Results' By promotion
  */
-export function createBrandCampaigns({ api, pharmacies, promotions, templates }) {
+export function createBrandCampaigns({ api, pharmacies, promotions }) {
   const $ = (id) => document.getElementById(id);
   const root = $('bcView');
   const P = {
-    period: 'today',
-    store: 'all',
+    tab: 'campaigns',
     campaigns: [],
-    totals: { rows: [], summary: { brandCampaign: zeros(), pharmacy: zeros(), legacyPromotion: zeros() }, byStore: [] },
-    group: false, // Pharmacy services & brands: Totals across pharmacies (one row per item) instead of per pharmacy
-    pharmacies: null, // fresh from the server on each refresh (their promotionStates), else the editor's list
+    pharmacies: null, // fresh from the server on each refresh (the Results drop-down), else the editor's list
     edit: null, // {id: string|null (null = new), draft, file, preview, src, fx, fy, clear, err, busy}
     ready: false,
     cropping: Promise.resolve(),
@@ -111,19 +99,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
 
   // ── loading ──────────────────────────────────────────────────────────
 
-  async function loadTotals() {
-    const t = await api.promoTotals(P.store, { byStore: true });
-    const s = (t && t.summary) || {};
-    P.totals = {
-      rows: (t && t.rows) || [],
-      summary: { brandCampaign: counts(s.brandCampaign), pharmacy: counts(s.pharmacy), legacyPromotion: counts(s.legacyPromotion) },
-      byStore: (t && t.byStore) || [],
-    };
-  }
-
   async function refresh() {
     try {
-      const [campaigns, phs] = await Promise.all([api.listBrandCampaigns(), api.listPharmacies(), loadTotals()]);
+      const [campaigns, phs] = await Promise.all([api.listBrandCampaigns(), api.listPharmacies()]);
       P.campaigns = Array.isArray(campaigns) ? campaigns : [];
       if (Array.isArray(phs)) P.pharmacies = phs;
       showErr('');
@@ -132,17 +110,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     }
     render();
     P.ready = true;
-  }
-
-  async function setStore(code) {
-    P.store = code || 'all';
-    try {
-      await loadTotals();
-      showErr('');
-    } catch (e) {
-      showErr(`The numbers could not load. ${e.message || ''}`.trim());
-    }
-    paint();
+    if (P.tab === 'results') await results.refresh();
   }
 
   // ── rendering ────────────────────────────────────────────────────────
@@ -152,6 +120,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
   }
 
   const pharmacyList = () => P.pharmacies || pharmacies() || [];
+  const results = createHqResults({ api, pharmacies: pharmacyList, promotions: () => promotions() || [] });
   const shown = () => (P.edit && P.edit.id === null ? [{ id: '', ...P.edit.draft }, ...P.campaigns] : P.campaigns);
 
   /** The campaign as the card should draw it now: saved fields, or the draft being edited. */
@@ -204,7 +173,6 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
           ${cardInner(c, i)}
           ${editing ? form(c, i) : ''}
         </article>
-        <div class="bcr-stats" aria-label="Enquiries and sales"><div><b data-n="enquiry">0</b><span>Enquiries</span></div><div><b data-n="sale">0</b><span>Sales</span></div></div>
       </div>`;
     }).join('');
   }
@@ -218,116 +186,30 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     row.querySelector('.bc-in').replaceWith(t.firstElementChild);
   }
 
-  function renderTiles() {
-    const t = (id, label, kind, tip) => `<div class="pf-tile" id="${id}"><div class="lbl">${esc(label)}${tip ? ` ${info(`${id}Tip`, `About ${label.toLowerCase()}`, tip)}` : ''}</div><div class="v${kind === 'sale' ? ' sale' : ''}" data-v>0</div></div>`;
-    $('bcTiles').innerHTML = [
-      t('bcTileBrandEnq', 'Brand enquiries logged', 'enquiry'),
-      t('bcTileBrandSale', 'Brand-driven sales', 'sale'),
-      t('bcTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', `Enquiries for the services and brands the pharmacies' own promotions feature. ${runningText()}`),
-      t('bcTileOwnSale', 'Pharmacy-driven sales', 'sale', `Sales of the services and brands the pharmacies' own promotions feature. ${runningText()}`),
-    ].join('');
-  }
-
-  /** "3 of 5 pharmacies have at least one active promotion." (the pharmacy tiles' tooltips). Only Sales Promos,
-   *  Morning, Afternoon and their clones count: Closed and Seasonal have no Active / Inactive state. */
-  function runningText() {
-    const phs = pharmacyList(), promos = (promotions() || []).filter((p) => hasActiveSwitch(p, templates() || []));
-    const n = phs.filter((ph) => promos.some((p) => promotionState(ph, p).active)).length;
-    return `${n} of ${phs.length} ${phs.length === 1 ? 'pharmacy has' : 'pharmacies have'} at least one active promotion.`;
-  }
-
-  function renderStores() {
-    const sel = $('bcStore');
-    const list = pharmacyList().filter((p) => p.storeCode).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-    sel.innerHTML = `<option value="all">All pharmacies</option>${list.map((p) => `<option value="${esc(p.storeCode)}">${esc(p.name || p.storeCode)}</option>`).join('')}`;
-    sel.value = list.some((p) => p.storeCode === P.store) ? P.store : 'all';
-    P.store = sel.value;
-  }
-
   function render() {
     const n = P.campaigns.length;
     $('bcCount').innerHTML = `<b>${n}</b> Brand campaign${n === 1 ? '' : 's'}`;
-    renderTiles();
-    renderStores();
     renderList();
-    paint();
   }
 
-  /** Each pharmacy's services and brands with any enquiry or sale to date, brands first, then by sales: Item, Type, Pharmacy, Featured in
-   *  (the promotions featuring it at its last tap that the pharmacy still has Active, by their current names; else,
-   *  muted, where it was). Totals across pharmacies: one row per item, its pharmacies counted and promotions joined. */
-  function itemRows() {
-    const p = P.period;
-    const phOf = new Map(pharmacyList().map((x) => [x.storeCode, x]));
-    const promos = new Map((promotions() || []).map((x) => [x.id, x]));
-    const out = [];
-    for (const s of P.totals.byStore) {
-      const ph = phOf.get(s.storeCode);
-      for (const r of s.rows || []) {
-        if (r.promoKind !== 'service' && r.promoKind !== 'brand') continue;
-        const was = (r.featuredIn || []).map((f) => ({ ...f, promo: promos.get(f.id) }));
-        const now = was.filter((f) => f.promo && ph && promotionState(ph, f.promo).active).map((f) => f.promo.name);
-        out.push({ key: `${r.promoKind}:${r.itemId}`, name: r.name || r.itemId, type: r.promoKind === 'brand' ? 'Brand' : 'Service', pharmacy: (ph && ph.name) || s.storeCode, featured: now, was: now.length ? [] : was.map((f) => (f.promo && f.promo.name) || f.name), ...counts(r)[p] });
-      }
-    }
-    let rows = out;
-    if (P.group) {
-      const by = new Map();
-      for (const r of out) {
-        const g = by.get(r.key) || { key: r.key, name: r.name, type: r.type, stores: 0, featured: new Set(), was: new Set(), enquiry: 0, sale: 0 };
-        g.stores += 1; g.enquiry += r.enquiry; g.sale += r.sale;
-        r.featured.forEach((n) => g.featured.add(n)); r.was.forEach((n) => g.was.add(n));
-        by.set(r.key, g);
-      }
-      rows = [...by.values()].map((g) => ({ ...g, pharmacy: plural(g.stores, 'pharmacy', 'pharmacies'), featured: [...g.featured], was: g.featured.size ? [] : [...g.was] }));
-    }
-    const typeRank = (r) => (r.type === 'Brand' ? 0 : 1);
-    return rows.sort((a, b) => typeRank(a) - typeRank(b) || b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
-  }
+  // ── the two tabs ─────────────────────────────────────────────────────
 
-  /** Enquiries and sales logged against a whole promotion before item 38, per pharmacy, by sales (history only). */
-  function legacyRows() {
-    const p = P.period;
-    const phOf = new Map(pharmacyList().map((x) => [x.storeCode, x]));
-    const promos = new Map((promotions() || []).map((x) => [x.id, x]));
-    const tpls = new Map((templates() || []).map((x) => [x.id, x]));
-    const out = [];
-    for (const s of P.totals.byStore) {
-      const ph = phOf.get(s.storeCode);
-      for (const r of s.rows || []) {
-        if (r.promoKind !== 'legacyPromotion') continue;
-        const promo = promos.get(r.itemId), tpl = promo && tpls.get(promo.templateId);
-        out.push({ name: (promo && promo.name) || r.name || 'Removed promotion', type: (tpl && tpl.name) || '–', pharmacy: (ph && ph.name) || s.storeCode, ...counts(r)[p] });
-      }
-    }
-    return out.sort((a, b) => b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
-  }
-
-  function paint() {
-    const p = P.period;
-    root.querySelectorAll('#bcPeriod [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
-    const set = (id, v) => { const e = $(id); if (e) e.querySelector('[data-v]').textContent = String(v); };
-    const sum = P.totals.summary;
-    set('bcTileBrandEnq', sum.brandCampaign[p].enquiry);
-    set('bcTileBrandSale', sum.brandCampaign[p].sale);
-    set('bcTileOwnEnq', sum.pharmacy[p].enquiry);
-    set('bcTileOwnSale', sum.pharmacy[p].sale);
-    const byId = new Map(P.totals.rows.filter((r) => r.promoKind === 'brandCampaign').map((r) => [r.itemId, counts(r)]));
-    root.querySelectorAll('.bcr').forEach((row) => {
-      const c = byId.get(row.dataset.id) || zeros();
-      for (const k of ['enquiry', 'sale']) row.querySelector(`.bcr-stats [data-n="${k}"]`).textContent = String(c[p][k]);
+  /** Show a tab. Leaving Brand campaigns saves a card left open first; if it can't be, the tab stays. */
+  async function showTab(tab, { focus = false } = {}) {
+    const next = TABS.includes(tab) ? tab : 'campaigns';
+    if (next !== 'campaigns' && P.edit && !(await done())) return false;
+    P.tab = next;
+    root.querySelectorAll('#bcTabs [role=tab]').forEach((b) => {
+      const on = b.dataset.tab === P.tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
     });
-    $('bcOwnSum').textContent = `${plural(sum.pharmacy[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.pharmacy[p].sale, 'sale', 'sales')}`;
-    $('bcGroup').setAttribute('aria-checked', String(P.group));
-    const rows = itemRows();
-    const featured = (r) => (r.featured.length ? esc(r.featured.join(', ')) : r.was.length ? `<span class="was">Not featured now<small>was: ${esc(r.was.join(', '))}</small></span>` : '<span class="was">Not featured now</span>');
-    $('bcOwnBody').innerHTML = rows.length
-      ? rows.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td>${featured(r)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('')
-      : '<tr><td colspan="6" class="hint pf-empty">No enquiries or sales logged for pharmacy services or brands yet.</td></tr>';
-    const legacy = legacyRows();
-    $('bcLegacy').hidden = !legacy.length;
-    $('bcLegacySum').textContent = `${plural(sum.legacyPromotion[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.legacyPromotion[p].sale, 'sale', 'sales')}`;
-    $('bcLegacyBody').innerHTML = legacy.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('');
+    $('bcCampaigns').hidden = P.tab !== 'campaigns';
+    $('hqResults').hidden = P.tab !== 'results';
+    // Fresh numbers each time Results is shown.
+    if (P.tab === 'results') await results.refresh();
+    return true;
   }
 
   // ── messages ─────────────────────────────────────────────────────────
@@ -362,14 +244,15 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     const c = P.campaigns.find((x) => x.id === id);
     if (!c) return;
     P.edit = { id, draft: draftOf(c), file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
-    renderList(); paint();
+    renderList();
     focusField('brand');
   }
 
   async function newCampaign() {
+    if (P.tab !== 'campaigns') await showTab('campaigns');
     if (P.edit && !(await done())) return;
     P.edit = { id: null, draft: { brand: '', campaign: '', thumbnailLabel: '', thumbnailHeadline: '' }, file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
-    renderList(); paint();
+    renderList();
     focusField('brand');
   }
 
@@ -403,10 +286,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     } catch {
       dropPreview(); e.file = null;
       refuse(UNSUPPORTED);
-      renderList(); paint();
+      renderList();
       return;
     }
-    renderList(); paint();
+    renderList();
     const again = rowEl(i, '.bce [data-f="file"]');
     if (again) again.focus();
   }
@@ -495,10 +378,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
       if (e.file) rec = await api.setBrandThumbnail(rec.id, e.file);
       else if (e.clear && rec.thumbnail) rec = await api.removeBrandThumbnail(rec.id);
       P.campaigns = P.campaigns.map((x) => (x.id === rec.id ? rec : x));
-      const isNew = !P.totals.rows.some((r) => r.promoKind === 'brandCampaign' && r.itemId === rec.id);
       dropPreview();
       P.edit = null;
-      if (isNew) P.totals.rows = [...P.totals.rows, { promoKind: 'brandCampaign', itemId: rec.id, ...zeros() }];
       render();
       announce(`${rec.brand} saved.`);
       const row = root.querySelector(`.bcr[data-id="${CSS.escape(rec.id)}"] .bc-edit`);
@@ -506,7 +387,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
       return true;
     } catch (err) {
       e.busy = false;
-      renderList(); paint();
+      renderList();
       setErr(`Not saved. ${err.message || ''}`.trim());
       return false;
     }
@@ -559,7 +440,6 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     if (row) redrawCard(row);
   });
   root.addEventListener('change', (ev) => {
-    if (ev.target.id === 'bcStore') { setStore(ev.target.value); return; }
     if (ev.target.dataset && ev.target.dataset.f === 'file') pickFile(ev.target);
   });
   root.addEventListener('keydown', (ev) => {
@@ -576,10 +456,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     }
   });
   root.addEventListener('click', (ev) => {
-    const tab = ev.target.closest('#bcPeriod [role=tab]');
-    if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
+    const tab = ev.target.closest('#bcTabs [role=tab]');
+    if (tab) { showTab(tab.dataset.tab); return; }
     if (ev.target.closest('#bcNew')) { newCampaign(); return; }
-    if (ev.target.closest('#bcGroup')) { P.group = !P.group; paint(); return; }
     const row = ev.target.closest('.bcr');
     if (!row) return;
     if (ev.target.closest('.bc-edit')) {
@@ -592,23 +471,26 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     if (ev.target.closest('.bce-clear') && P.edit) {
       dropPreview();
       P.edit.file = null; P.edit.clear = true;
-      renderList(); paint();
+      renderList();
       focusField('file');
     }
   });
-  $('bcPeriod').addEventListener('keydown', (ev) => {
-    if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft') return;
-    const i = PERIODS.indexOf(P.period), j = (i + (ev.key === 'ArrowRight' ? 1 : PERIODS.length - 1)) % PERIODS.length;
-    P.period = PERIODS[j]; paint();
-    const b = root.querySelector(`#bcPeriod [data-p="${PERIODS[j]}"]`); if (b) b.focus();
+  $('bcTabs').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft' && ev.key !== 'Home' && ev.key !== 'End') return;
+    ev.preventDefault();
+    const i = TABS.indexOf(P.tab);
+    const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? TABS.length - 1 : (i + (ev.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length;
+    showTab(TABS[j], { focus: true });
   });
 
   return {
     get ready() { return P.ready; },
     get state() { return P; },
+    get results() { return results.state; },
     get editing() { return !!P.edit; },
     refresh,
     done,
+    showTab,
     show() { root.hidden = false; },
     hide() { root.hidden = true; },
   };

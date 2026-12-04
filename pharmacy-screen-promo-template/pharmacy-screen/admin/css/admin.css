@@ -554,10 +554,10 @@ b.bump{animation:pfbump .35s ease-out}
 .pr-acts{grid-area:acts;display:flex;align-items:center;gap:6px;min-width:0}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 
-/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, opened from the editor's toolbar ----
-   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Each brand
-   campaign is the store's own card (.bc, without the Log buttons) with its Enquiries and Sales beside it; the stats
-   drop below the card only when the row is too narrow for both. */
+/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, where an administrator lands ----
+   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Two tabs:
+   Brand campaigns (each campaign is the store's own card, .bc, without the Log buttons, and no numbers) and Results
+   (js/hq-results.js, the pharmacy Results tab's .pf-* parts with a Pharmacy drop-down first). */
 .bcv-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
 .bcv-head .count{margin:0}
 /* Manage templates (outlined teal, the PH secondary action) beside New Brand Campaign; they wrap under the count. */
@@ -565,21 +565,11 @@ button.outline{border-color:var(--primary);color:var(--primary)}
 button.outline:hover{background:var(--primary-tint)}
 .bcv-acts{display:flex;gap:8px;flex-wrap:wrap}
 .bcv-head #bcNew,.bcv-head #bcManage{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
-.bcv-seeh{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:8px}
-.bcv-seeh h2.sect{margin:0}
-.bcv-store{flex:0 1 280px;min-width:min(200px,100%)}
-.bcv-store select{min-height:40px}
 .bcv-list{display:grid;gap:16px;min-width:0}
-.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,240px);gap:12px 16px;align-items:stretch;min-width:0}
-@container perf (max-width:620px){.bcr{grid-template-columns:minmax(0,1fr)}}
+.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
 .bc.bc-hq .bc-in{grid-template-columns:66px minmax(0,1fr) auto;grid-template-areas:"thumb info acts"}
 .bc.bc-hq .bc-acts{display:flex;align-self:start;justify-self:end}
 .bc.bc-hq .pf-dots{min-height:48px;height:48px}
-.bcr-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:center;text-align:center;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:16px;min-width:0}
-.bcr-stats>div{display:grid}
-.bcr-stats b{font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.bcr-stats [data-n=sale]{color:var(--primary)}
-.bcr-stats span{font-size:12px;color:var(--muted)}
 .bce{container:bce/inline-size;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--divider)}
 @container bc (max-width:460px){.bce{grid-template-columns:minmax(0,1fr)}}
 .bce input:not([type=file]){min-height:40px}
@@ -602,15 +592,8 @@ button.outline:hover{background:var(--primary-tint)}
 .bce-f button{min-height:40px}
 .bce button.bce-rm,.bce button.bce-rm:hover{color:var(--err)}
 .bce-done{padding:0 20px;font-weight:500}
-.bcv-sum{font-size:14px;white-space:nowrap}
-.bcv-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
-.bcv-table table{border-collapse:collapse;width:100%;min-width:560px}
-.bcv-table th{text-align:left;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--border);font-size:13px;font-weight:500;white-space:nowrap}
-.bcv-table td{padding:12px;border-bottom:1px solid var(--divider);font-variant-numeric:tabular-nums}
-.bcv-table tr:last-child td{border-bottom:0}
-.bcv-table .n{text-align:right}
-.bcv-table td.b{font-weight:700}
-.bcv-table td.nm{font-weight:500}
+/* Results: the Pharmacy drop-down leads the controls; a long pharmacy name narrows it rather than the row. */
+#hqStore{min-width:min(220px,100%)}
 #bcDelDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 #bcDelDlg::backdrop{background:rgba(0,0,0,.45)}
 button.primary.danger{background:var(--err);border-color:var(--err)}
@@ -630,14 +613,5 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .pm-state .infowrap{position:static}
 .pm-state{position:relative}
 .pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
-/* Brand Campaigns' Pharmacy services & brands: an item no promotion features now shows where it was, muted. */
-/* The promotion-level history (item 38), shown only while any exists; a grid like the page, so its table scrolls
-   inside its frame rather than widening the page. */
-#bcLegacy{display:grid;gap:16px;min-width:0}
-#bcLegacy[hidden]{display:none}
-.bcv-table td .was{color:var(--muted)}
-.bcv-table td small{display:block;color:var(--muted);font-size:12px}
-.bcv-ownr{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap}
-.bcv-only{display:inline-flex;align-items:center;gap:6px;color:var(--text);white-space:nowrap}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
 :root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}

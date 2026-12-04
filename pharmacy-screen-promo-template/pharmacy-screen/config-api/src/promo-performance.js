@@ -719,6 +719,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   //   series    every current brand campaign (zeros until tapped), and every removed one, service and brand with an
   //             enquiry or sale in either range, under its name (and featuredIn) as at its last tap; earlier
   //             promotion-level taps (history) are left out
+  //             with storeCount, how many of the stores read logged it in either range (HQ's Pharmacies column)
   //   summary   enquiries and sales together for both ranges per promoKind, plus "pharmacy" (services and brands):
   //             the Results tiles
   async function series(actor, query = {}) {
@@ -789,7 +790,9 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
         const s = name && summary[name];
         if (s) for (const p of ["current", "previous"]) s[p] = add(s[p], sums[p]);
       }
-      out.push({ ...row, current, previous, total: sums.current[metric], previousTotal: sums.previous[metric] });
+      // How many of the stores read logged it (an enquiry or a sale) in either range: Brand Campaigns' Pharmacies.
+      const storeCount = docs.filter((d) => [...days, ...previousDays].some((day) => { const c = (((d.days || {})[day] || {})[key]) || {}; return (c.enquiry || 0) + (c.sale || 0) > 0; })).length;
+      out.push({ ...row, current, previous, total: sums.current[metric], previousTotal: sums.previous[metric], storeCount });
     }
     return {
       storeCode: asked,
