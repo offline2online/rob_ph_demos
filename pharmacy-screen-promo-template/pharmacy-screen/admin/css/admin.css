@@ -36,8 +36,8 @@ h1{font-size:20px;font-weight:700;margin:0}
 .toolbar>button{flex:none;white-space:nowrap}
 .toolbar .pick{flex:1 1 220px;min-width:120px}
 /* a narrow editor column shows Reset and Settings as icons (the label stays for screen readers and the tooltip) */
-@container edcol (max-width:700px){.toolbar #resetBtn .tlb,.toolbar #setBtn[aria-pressed=false] .tlb,#pmHtml .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .toolbar #resetBtn,.toolbar #setBtn[aria-pressed=false],#pmHtml{padding:4px 8px}}
+@container edcol (max-width:700px){.toolbar #resetBtn .tlb,.toolbar #setBtn[aria-pressed=false] .tlb,.toolbar #bcBtn .tlb,#pmHtml .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .toolbar #resetBtn,.toolbar #setBtn[aria-pressed=false],.toolbar #bcBtn,#pmHtml{padding:4px 8px}}
 .toolbar.inSettings>:not(#setBtn){display:none!important}
 .toolbar.inSettings #setBtn{order:-1}
 .toolbar.phbar{margin-bottom:0}
@@ -441,11 +441,7 @@ b.bump{animation:pfbump .35s ease-out}
    drop below the card only when the row is too narrow for both. */
 .bcv-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
 .bcv-head .count{margin:0}
-/* Manage templates (outlined teal, the PH secondary action) beside New Brand Campaign; they wrap under the count. */
-button.outline{border-color:var(--primary);color:var(--primary)}
-button.outline:hover{background:var(--primary-tint)}
-.bcv-acts{display:flex;gap:8px;flex-wrap:wrap}
-.bcv-head #bcNew,.bcv-head #bcManage{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
+.bcv-head #bcNew{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
 .bcv-seeh{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:8px}
 .bcv-seeh h2.sect{margin:0}
 .bcv-store{flex:0 1 280px;min-width:min(200px,100%)}

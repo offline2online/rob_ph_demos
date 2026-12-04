@@ -86,9 +86,9 @@ async function open({ token = 'dev-admin', viewport = { width: 1210, height: 100
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   return { ctx, page, errors };
 }
-// An administrator lands on Brand Campaigns.
 async function openBrands(opts) {
   const o = await open(opts);
+  await o.page.click('#bcBtn');
   await o.page.waitForFunction(() => window.pharmacyAdmin.brandCampaigns && window.pharmacyAdmin.brandCampaigns.ready, null, { timeout: 10000 });
   return o;
 }
@@ -106,7 +106,7 @@ async function storeCard(name) {
   return out;
 }
 
-test('an HQ administrator lands on Brand Campaigns, and Manage templates opens the template editor; a store user never sees it', async () => {
+test('an HQ administrator opens Brand Campaigns from the editor; a store user never sees it', async () => {
   const { ctx, page, errors } = await openBrands();
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'brand-campaigns');
   assert.equal(await page.textContent('#pageTitle'), 'Brand Campaigns');
@@ -116,18 +116,6 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal((await page.textContent('#bcCount')).trim(), '2 Brand campaigns');
   assert.match(await page.textContent('#bcNew'), /New Brand Campaign/);
   assert.equal(await page.$eval('#bcNew', (b) => b.classList.contains('primary')), true, 'solid teal');
-  // Manage templates beside it: outlined teal, edit_square; no way back from here (this is where they land).
-  assert.equal((await page.textContent('#bcManage')).replace('edit_square', '').trim(), 'Manage templates');
-  assert.equal(await page.$eval('#bcManage .ms', (e) => e.textContent), 'edit_square');
-  assert.equal(await page.$eval('#bcManage', (b) => b.nextElementSibling && b.nextElementSibling.id), 'bcNew');
-  const look = await page.$eval('#bcManage', (b) => { const c = getComputedStyle(b); return { border: c.borderTopColor, color: c.color, bg: c.backgroundColor }; });
-  assert.equal(look.border, 'rgb(22, 155, 194)', 'teal outline');
-  assert.equal(look.color, 'rgb(22, 155, 194)', 'teal label');
-  assert.notEqual(look.bg, 'rgb(22, 155, 194)', 'not solid');
-  const top = await page.evaluate(() => [document.querySelector('#bcManage'), document.querySelector('#bcNew')].map((b) => Math.round(b.getBoundingClientRect().top)));
-  assert.equal(top[0], top[1], 'on one row');
-  assert.equal(await page.isHidden('#bcBack'), true);
-  assert.equal(await page.isHidden('#app'), true, 'the editor has not opened');
   assert.deepEqual(await page.$$eval('#bcPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
   assert.deepEqual(await page.$$eval('#bcTiles .pf-tile .lbl', (l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Brand enquiries logged', 'Brand-driven sales', 'Pharmacy enquiries logged', 'Pharmacy-driven sales']);
   assert.match(await page.textContent('#bcSeeH'), /As pharmacies see them/);
@@ -146,78 +134,21 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.doesNotMatch(text.replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
   assert.match(await page.textContent('#bcOwnH'), /Pharmacy promotions/);
   assert.deepEqual(await page.$$eval('.bcv-table th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
-  // Manage templates: the template editor, as it always opened (master template and pharmacies in Promo preview),
-  // with ← Brand Campaigns in place of a toolbar button.
-  await page.click('#bcManage');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
-  assert.equal(await page.textContent('#pageTitle'), 'Pharmacy Screen Template');
-  assert.equal(await page.title(), 'Pharmacy Screen Template');
-  assert.equal(await page.isVisible('#app'), true);
-  assert.equal(await page.isVisible('#toolbar'), true);
-  assert.equal(await page.$eval('#pvSel option', (o) => o.textContent), 'Master template');
-  assert.equal(await page.$('#bcBtn'), null, 'no Brand Campaigns toolbar button');
-  assert.equal(await page.isHidden('#bcInfo'), true);
-  assert.equal((await page.textContent('#bcBack')).replace('arrow_back', '').trim(), 'Brand Campaigns');
-  await page.selectOption('#pvSel', '__master');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.isMaster);
-  // ← Brand Campaigns returns to the overview; Manage templates again keeps the editor where it was.
+  // Back to the editor.
   await page.click('#bcBack');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'brand-campaigns');
-  assert.equal(await page.textContent('#pageTitle'), 'Brand Campaigns');
-  assert.equal(await page.isHidden('#app'), true);
-  assert.equal(await page.isHidden('#bcBack'), true);
-  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'bcManage', null, { timeout: 5000 });
-  await page.click('#bcManage');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.isMaster), true);
-  // A reload lands on Brand Campaigns again; the editor then opens on the master template, the last pick.
-  await page.reload();
-  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'brand-campaigns');
-  await page.click('#bcManage');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.isMaster), true);
-  assert.equal(await page.inputValue('#pvSel'), '__master');
-  await page.evaluate(() => localStorage.removeItem('ps-admin-pharmacy'));
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+  assert.equal(await page.textContent('#pageTitle'), 'Pharmacy Screen Template');
+  assert.equal(await page.isVisible('#app'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
-
-  // An administrator's ?store= link lands on that pharmacy's Promo Performance, as the store sees it; Manage
-  // promotions opens that pharmacy in the editor, and ← Promo Performance comes back.
-  {
-    const a = await browser.newContext({ viewport: { width: 1210, height: 1000 } });
-    const pg = await a.newPage();
-    const errs = [];
-    pg.on('pageerror', (e) => errs.push(e.message));
-    await pg.goto(dev.base + '/admin/?store=VIC-MP-001');
-    await pg.fill('#gateTokenIn', 'dev-admin');
-    await pg.click('#gateToken button[type=submit]');
-    await pg.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-    assert.equal(await pg.evaluate(() => window.pharmacyAdmin.view), 'performance');
-    assert.equal(await pg.textContent('#pageTitle'), 'Promo Performance');
-    assert.equal(await pg.isHidden('#bcView'), true);
-    assert.equal(await pg.isHidden('#bcBack'), true);
-    assert.ok(await pg.locator('#pfBrands .bc-brand', { hasText: 'Lamisil' }).count(), 'the brand campaigns the store sees');
-    await pg.click('#pfManage');
-    await pg.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
-    assert.equal(await pg.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-001');
-    assert.equal(await pg.textContent('#pageTitle'), 'Display Promotions');
-    assert.equal(await pg.isVisible('#perfBack'), true);
-    assert.equal(await pg.isHidden('#bcBack'), true);
-    assert.equal(await pg.isHidden('#toolbar'), true);
-    await pg.click('#perfBack');
-    await pg.waitForFunction(() => window.pharmacyAdmin.view === 'performance');
-    assert.deepEqual(errs, []);
-    await a.close();
-  }
 
   // A store user lands on Promo Performance with no way to Brand Campaigns, and the API refuses their writes.
   const s = await open({ token: 'dev-store' });
   assert.equal(await s.page.evaluate(() => window.pharmacyAdmin.view), 'performance');
-  assert.equal(await s.page.isVisible('#bcManage'), false);
+  assert.equal(await s.page.isVisible('#bcBtn'), false);
   await s.page.click('#pfManage');
   await s.page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
-  assert.equal(await s.page.isVisible('#bcBack'), false, 'not in the pharmacy view either');
+  assert.equal(await s.page.isVisible('#bcBtn'), false, 'not in the pharmacy view either');
   assert.equal(await s.page.isVisible('#bcView'), false);
   await s.ctx.close();
   assert.equal((await api('POST', '/api/admin/brand-campaigns', { token: 'dev-store', body: { brand: 'X', campaign: 'Y' } })).status, 403);

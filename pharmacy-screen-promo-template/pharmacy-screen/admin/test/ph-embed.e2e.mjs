@@ -16,9 +16,7 @@ let dev, browser;
 before(async () => { dev = await startDevServer({ quiet: true, phEmbed: true }); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-// An HQ Admin session lands on Brand Campaigns; unless told not to (editor: false), host() then opens the template
-// editor with Manage templates, as most of these tests are about the editor.
-async function host(query, { ready = true, editor = true } = {}) {
+async function host(query, { ready = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const page = await ctx.newPage();
   const requests = [];
@@ -26,10 +24,6 @@ async function host(query, { ready = true, editor = true } = {}) {
   await page.goto(`${dev.hostBase}/__ph-host.html?${query}`);
   const frame = page.frames().find((f) => f !== page.mainFrame()) || (await page.waitForEvent('frameattached'));
   if (ready) await frame.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'brand-campaigns') {
-    await frame.click('#bcManage');
-    await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
-  }
   return { ctx, page, frame, requests };
 }
 const blocked = async (frame) => {
@@ -37,13 +31,9 @@ const blocked = async (frame) => {
   return { title: await frame.$eval('#gateTitle', (e) => e.textContent), text: await frame.$eval('#gateBlockedTx', (e) => e.textContent), signIn: await frame.$eval('#gateFirebase', (e) => !e.hidden) };
 };
 
-test('HQ Admin: lands on Brand Campaigns with no sign-in prompt; Manage templates opens the editor with every pharmacy', async () => {
-  const { ctx, frame, requests } = await host('as=hq', { editor: false });
+test('HQ Admin: the editor opens with no sign-in prompt and every pharmacy', async () => {
+  const { ctx, frame, requests } = await host('as=hq');
   assert.equal(await frame.$eval('#gate', (e) => e.hidden), true);
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'brand-campaigns');
-  assert.equal(await frame.textContent('#pageTitle'), 'Brand Campaigns');
-  await frame.click('#bcManage');
-  await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal((await frame.$$eval('#storeSel option', (o) => o.length)), 5);
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), false);
   // The PH token went to the exchange endpoint in a request body only: never in a URL, a header or storage.

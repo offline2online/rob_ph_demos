@@ -31,17 +31,6 @@ after(async () => {
   if (dev) await dev.close();
 });
 
-// Everyone lands on an overview first: an administrator on Brand Campaigns (Manage templates opens the template editor),
-// an administrator's ?store= link on that pharmacy's Promo Performance (Manage promotions). These tests are about the
-// editor, so they click through to it.
-async function toEditor(page) {
-  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  const view = await page.evaluate(() => window.pharmacyAdmin.view);
-  if (view === 'brand-campaigns') await page.click('#bcManage');
-  else if (view === 'performance') await page.click('#pfManage');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
-}
-
 // date: pin the browser's date (the Currently active promotion drop-down opens on what plays today).
 // The editor opens on its first tab, Sales Promos; most tests here work on Morning, so open() selects it unless told
 // to stay (stay: true), and says which tab was selected when the editor opened (firstTab).
@@ -56,7 +45,7 @@ async function open(token = 'dev-admin', { viewport = { width: 1400, height: 100
   await page.click('#gateToken button[type=submit]');
   let firstTab = null;
   if (token === 'dev-admin') {
-    await toEditor(page);
+    await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
     firstTab = await page.$eval('#dpTabs [aria-selected="true"]', (b) => b.dataset.dp).catch(() => null);
     if (!stay && firstTab === 'seed-promotion-sale') await page.click('#dpTabs button:has-text("Morning")');
   }
@@ -154,7 +143,7 @@ test('the PH API token is write-only: saved encrypted, shown only as its last 4'
   assert.equal(await page.inputValue('#apiTok'), '');
   assert.equal(await page.isVisible('#apiRm'), true);
   await page.reload();
-  await toEditor(page);
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
   await page.click('#setBtn');
   await page.waitForSelector('#apiState:has-text("••••QRST")');
   assert.equal(await page.inputValue('#apiTok'), '');
@@ -287,7 +276,7 @@ test('Settings → Tokens: lists the tokens the pharmacy uses (master included);
   assert.deepEqual((await api('GET', '/api/screens/VIC-MP-001', { token: null })).body.tokens, { Suburb: 'Testville' });
   // Kept after a reload; clearing it shows the store's data again and removes it from the record.
   await page.reload();
-  await toEditor(page);
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
   await page.click('#setBtn');
   assert.equal(await page.inputValue('#tokList input[data-token="Suburb"]'), 'Testville');
@@ -917,7 +906,7 @@ test('layout follows the frame inside the PH shell: menu expanded or collapsed, 
     const fr = page.frame({ url: /\/admin\/$/ });
     await fr.fill('#gateTokenIn', 'dev-admin');
     await fr.click('#gateToken button[type=submit]');
-    await toEditor(fr);
+    await fr.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
     await fr.click(`#dpTabs button[data-dp="${made[5].id}"]`); // the last tab, selected
     const seen = {};
     for (const state of ['expanded', 'collapsed', 'expanded', 'collapsed']) {
@@ -1010,7 +999,7 @@ test('with the PH left menu expanded on a tablet or small laptop, the preview st
     const fr = page.frame({ url: /\/admin\/$/ });
     await fr.fill('#gateTokenIn', 'dev-admin');
     await fr.click('#gateToken button[type=submit]');
-    await toEditor(fr);
+    await fr.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
     for (const or of ['portrait', 'landscape']) {
       await fr.click(`#orTabs [data-or="${or}"]`);
       for (const state of ['expanded', 'collapsed', 'expanded']) {
@@ -1045,7 +1034,7 @@ test('pharmacy view: admin/?store=<code> shows only that pharmacy\'s promotions,
   };
   await page.clock.setFixedTime(new Date('2026-07-01T12:00:00')); // outside every season's dates
   await signInAt('/admin/?store=vic-mp-005');
-  await toEditor(page);
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   await page.click('#playBtn'); // pause
   // Locked to that pharmacy and titled Display Promotions; only the promotions show: no Promo preview drop-down,
   // no pharmacy-view pill, no Settings.
@@ -1166,7 +1155,7 @@ test('pharmacy view: admin/?store=<code> shows only that pharmacy\'s promotions,
   assert.equal(await page.isHidden('#promoMeta'), true);
   // Reload: the same pharmacy, still locked. The admin view's remembered pharmacy is untouched.
   await page.reload();
-  await toEditor(page);
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-005');
   assert.equal(await page.evaluate(() => localStorage.getItem('ps-admin-pharmacy')), null);
   // It opens on the first tab, Sales Promos (no promotion settings there either); back to Morning.
@@ -1740,7 +1729,7 @@ test('Screen device ID: a pasted ID is read from Personalisation Hub and shown u
   assert.deepEqual([kept.body.name, kept.body.storeCode, (kept.body.tokens || {}).Suburb], ['Beaumaris Pharmacy', 'VIC-MP-001', undefined]);
   // Test step 4: still read-only after a reload.
   await page.reload();
-  await toEditor(page);
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
   await page.click('#setBtn');
   await page.waitForSelector('#sDevInfo [data-dev="live"]');

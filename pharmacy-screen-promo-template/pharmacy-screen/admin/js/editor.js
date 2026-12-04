@@ -1786,19 +1786,15 @@ async function main() {
     S.lock = lock;
     applyLock();
     hideGate();
-    // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
-    // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
-    await startPerformance(mine);
+    // A store user (Retail Admin) lands on Promo Performance; Manage promotions opens the editor below, unchanged.
+    // An administrator's ?store= link opens the editor itself, as before.
+    if (mineOnly) { await startPerformance(mine); return; }
+    $('app').hidden = false;
+    await selectPharmacy(mine.id);
+    startPreview();
     return;
   }
-  // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
-  hideGate();
-  await openBrandCampaigns();
-}
-
-/** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
- *  the first pharmacy. */
-async function loadEditor() {
+  hideGate(); $('app').hidden = false;
   const want = pref.get('pharmacy');
   const first = S.pharmacies.find((p) => p.id === want) || S.pharmacies[0];
   if (want === MASTER_ID) await selectMaster();
@@ -1865,41 +1861,36 @@ $('perfBack').onclick = async () => {
 };
 
 // ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
-// js/brand-campaigns.js draws the page; here it is switched with the template editor. An administrator (not on a
-// ?store= link) lands here; Manage templates opens the editor, which loads its pharmacy the first time it is opened,
-// and the editor's ← Brand Campaigns comes back (as a store user's ← Promo Performance does).
+// js/brand-campaigns.js draws the page; here it is switched with the editor. Only an administrator's editor has the
+// toolbar it opens from (a store user, and an administrator's ?store= link, are locked to one pharmacy without it).
 
-let brands = null;
+let brands = null, editorTitle = '';
 
 async function openBrandCampaigns() {
   try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
   if (!brands) {
     brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
   }
+  editorTitle = $('pageTitle').textContent;
   $('app').hidden = true;
   document.title = $('pageTitle').textContent = 'Brand Campaigns';
-  $('bcInfo').hidden = false; $('bcBack').hidden = true;
+  $('bcInfo').hidden = false; $('bcBack').hidden = false;
   brands.show();
   scrollTo(0, 0);
   await brands.refresh();
 }
 
-async function openTemplates() {
+$('bcBtn').onclick = () => openBrandCampaigns();
+$('bcBack').onclick = async () => {
   // A card left open is saved first; if it can't be, the page stays with its message.
   if (brands && brands.editing && !(await brands.done())) return;
   if (brands) brands.hide();
-  document.title = $('pageTitle').textContent = 'Pharmacy Screen Template';
-  $('bcInfo').hidden = true; $('bcBack').hidden = false;
+  document.title = $('pageTitle').textContent = editorTitle || 'Pharmacy Screen Template';
+  $('bcInfo').hidden = true; $('bcBack').hidden = true;
   $('app').hidden = false;
-  if (!S.cur) await loadEditor();
-  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+  requestAnimationFrame(() => { fit(); lastKey = ''; });
   scrollTo(0, 0);
-}
-
-$('bcManage').onclick = () => openTemplates().catch(Save.fail);
-$('bcBack').onclick = async () => {
-  await openBrandCampaigns();
-  $('bcManage').focus();
+  $('bcBtn').focus();
 };
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
@@ -1919,9 +1910,8 @@ function applyLock() {
 
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
-  // Ready once the editor has a pharmacy, or once the overview it opened on (Promo Performance, or an administrator's
-  // Brand Campaigns) has loaded.
-  get ready() { return !!S.cur || !!(perf && perf.ready) || !!(brands && brands.ready); },
+  // Ready once the editor has a pharmacy, or (a store user) once Promo Performance has loaded.
+  get ready() { return !!S.cur || !!(perf && perf.ready); },
   get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
   get brandCampaigns() { return brands ? brands.state : null; },
   get performance() { return perf ? perf.state : null; },

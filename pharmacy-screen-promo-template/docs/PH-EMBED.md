@@ -65,7 +65,7 @@ as before. HQ Admin's **Pharmacy Promos** link is unchanged.
 
 | PH session | Editor role | May do |
 |---|---|---|
-| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Brand Campaigns** (the brand campaigns pharmacies see, with every pharmacy's enquiries and sales); **Manage templates** opens everything else: all pharmacies, the master template, promotions, templates and Settings (**← Brand Campaigns** comes back). With `?store=<code>`, lands on that pharmacy's Promo Performance, as the store sees it |
+| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Everything: all pharmacies, the master template, promotions, templates, Settings, and **Brand Campaigns** (the brand campaigns pharmacies see, with every pharmacy's enquiries and sales) |
 | Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | Promo Performance first: log enquiries and sales for that store, see its totals (brand campaigns read-only; no Brand Campaigns page). See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
