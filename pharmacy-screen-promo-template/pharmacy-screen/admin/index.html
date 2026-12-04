@@ -14,7 +14,43 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar"><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><button type="button" class="text perf-back" id="bcBack" hidden><span class="ms">arrow_back</span>Brand Campaigns</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a promotion on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="infowrap" id="bcInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Brand Campaigns" aria-describedby="bcTitleTip">info</span><span class="infotip" id="bcTitleTip" role="tooltip">Each card here is exactly what pharmacy staff see at the top of Promo Performance, where they add Log an enquiry and Log a sale. Status, schedules, pharmacies and screens are managed in Personalisation Hub.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+
+<!-- Brand Campaigns (js/brand-campaigns.js): head office's page for the brand campaigns pharmacies see, where an
+     administrator lands. Manage templates opens the template editor below (#app); ← Brand Campaigns comes back. -->
+<section id="bcView" class="perf bcv" hidden aria-labelledby="pageTitle">
+  <div class="bcv-head"><p class="count" id="bcCount"></p><div class="bcv-acts"><button type="button" class="outline" id="bcManage"><span class="ms">edit_square</span>Manage templates</button><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div></div>
+  <div class="pf-err" id="bcErr" role="alert" hidden></div>
+  <div class="pf-period" role="tablist" aria-label="Period" id="bcPeriod"><button type="button" role="tab" data-p="today" aria-selected="true">Today</button><button type="button" role="tab" data-p="week" aria-selected="false">This week</button><button type="button" role="tab" data-p="toDate" aria-selected="false">Totals to date</button></div>
+  <div class="pf-tiles" id="bcTiles"></div>
+  <div class="bcv-seeh"><h2 class="sect pf-h" id="bcSeeH">As pharmacies see them <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the brand campaign cards" aria-describedby="bcSeeTip">info</span><span class="infotip" id="bcSeeTip" role="tooltip">Each card is shown in store exactly as here. Use the three dots to edit or remove it. The numbers beside it are its enquiries and sales for the pharmacy chosen on the right.</span></span></h2>
+    <label class="bcv-store"><span class="pf-sr">Pharmacy</span><select id="bcStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select></label></div>
+  <div class="bcv-list" id="bcList" aria-labelledby="bcSeeH"></div>
+  <div class="pf-ownh"><h2 class="sect pf-h" id="bcOwnH">Pharmacy promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About pharmacy promotions" aria-describedby="bcOwnTip">info</span><span class="infotip" id="bcOwnTip" role="tooltip">Each pharmacy's own promotions that staff have logged an enquiry or sale for. View only: pharmacies edit their promotions in the promotion editor.</span></span></h2><span class="hint bcv-sum" id="bcOwnSum"></span></div>
+  <div class="bcv-table"><table aria-labelledby="bcOwnH"><thead><tr><th scope="col">Promotion</th><th scope="col">Type</th><th scope="col">Pharmacy</th><th scope="col" class="n">Enquiries</th><th scope="col" class="n">Sales</th></tr></thead><tbody id="bcOwnBody"></tbody></table></div>
+  <span class="pf-sr" id="bcLive" aria-live="polite"></span>
+</section>
+
+<dialog id="bcDelDlg" aria-labelledby="bcDelTitle">
+  <div class="dlg-h"><h2 id="bcDelTitle">Remove from pharmacies?</h2></div>
+  <div class="dlg-b"><span>Pharmacies stop seeing it on Promo Performance. Its enquiries and sales so far stay in the totals. This can't be undone.</span></div>
+  <span class="hint err dlg-err" id="bcDelErr" hidden></span>
+  <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="bcDelCancel">Cancel</button><button type="button" class="primary danger" id="bcDelOk">Remove</button></div>
+</dialog>
+
+<!-- Promo Performance (js/performance.js): where a store user from Retail Admin, and an administrator's ?store= link,
+     land. Manage promotions opens the promotion editor below (#app), unchanged. -->
+<section id="perfView" class="perf" hidden aria-labelledby="pageTitle">
+  <p class="count" id="pfCount"></p>
+  <div class="pf-err" id="pfErr" role="alert" hidden></div>
+  <div class="pf-period" role="tablist" aria-label="Period" id="pfPeriod"><button type="button" role="tab" data-p="today" aria-selected="true">Today</button><button type="button" role="tab" data-p="week" aria-selected="false">This week</button><button type="button" role="tab" data-p="toDate" aria-selected="false">Totals to date</button></div>
+  <div class="pf-tiles" id="pfTiles"></div>
+  <h2 class="sect pf-h" id="pfBrandsH">Brand campaigns <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brand campaigns" aria-describedby="pfBrandsTip">info</span><span class="infotip" id="pfBrandsTip" role="tooltip">Campaigns head office runs for partner brands on your screens. Head office sets them up; log the enquiries and sales they bring in.</span></span></h2>
+  <div class="pf-brands" id="pfBrands" aria-labelledby="pfBrandsH"></div>
+  <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Your pharmacy promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your pharmacy promotions" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Your pharmacy's own promotions. Edit one from its menu, or open them all with Manage promotions.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
+  <div class="pf-own" id="pfOwn" aria-labelledby="pfOwnH"></div>
+  <span class="pf-sr" id="pfLive" aria-live="polite"></span>
+</section>
 
 <section id="gate" class="gate">
   <div class="card gate-card">

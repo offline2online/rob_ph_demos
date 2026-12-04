@@ -1,0 +1,354 @@
+"use strict";
+
+// Promo Performance (src/promo-performance.js) over the HTTP surface, against the in-memory adapters (or, with
+// PS_TEST_STORE, another store with the same contract: aws/test/ runs this file against the DynamoDB store).
+// The ticket's test steps:
+//   1. HQ creates, edits and removes a brand campaign, uploads and clears its thumbnail; a store user gets 403
+//   2. a store user logs an enquiry and a sale for a brand campaign and an own promotion; totals go up by one
+//   3. undo last sale brings the sale total back down; undo with nothing to undo is a no-op
+//   4. a store user cannot write or read another store's events
+//   5. HQ totals for all pharmacies equal the sum across stores, for each period (and byStore breaks them down)
+// plus the Sydney day and week boundaries.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createConfigApi } = require("../src/api");
+const { createMemoryStore } = require("../src/adapters/memory-store");
+const { createMemoryBlobs } = require("../src/adapters/blobs");
+const { createStaticAuth } = require("../src/adapters/auth");
+const { imageSize, sydneyDay, sydneyWeekStart } = require("../src/promo-performance");
+
+const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
+
+// A PNG header saying width × height (enough for the size check; the body is never decoded).
+function png(width, height, extra = "") {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write("IHDR", 12, "ascii");
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return Buffer.concat([b, Buffer.from(extra)]);
+}
+
+// A minimal JPEG: SOI, an APP0 segment, then a baseline SOF0 saying height × width.
+function jpeg(width, height) {
+  const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+  const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
+}
+
+async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0) } = {}) {
+  const store = process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore();
+  const blobs = createMemoryBlobs();
+  const clock = { t: start };
+  const api = createConfigApi({
+    store,
+    blobs,
+    auth: createStaticAuth({
+      hq: { uid: "ph-hq-1", email: "hq@example.com", admin: true },
+      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-003"] },
+      beau: { uid: "ph-store-1", admin: false, stores: ["VIC-MP-001"] },
+      viewer: { uid: "u-viewer", admin: false },
+    }),
+    // Each call one second on, so every record's stamp differs.
+    now: () => new Date((clock.t += 1000)).toISOString(),
+  });
+  const call = (method, path, { as = "hq", body, headers = {}, query = {} } = {}) => {
+    const h = { ...headers };
+    if (as) h.authorization = `Bearer ${as}`;
+    let buf;
+    if (Buffer.isBuffer(body)) buf = body;
+    else if (body !== undefined) {
+      buf = Buffer.from(JSON.stringify(body));
+      h["content-type"] = h["content-type"] || "application/json";
+    }
+    return api.handle({ method, path, headers: h, query, body: buf });
+  };
+  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
+  const beau = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
+  const morning = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
+  const lamisil = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment", thumbnailLabel: "ASK US", thumbnailHeadline: "Treat tinea fast" } })).body;
+  return { api, store, blobs, call, clock, ocean, beau, morning, lamisil };
+}
+
+const row = (totals, promoKind, promoId) => totals.rows.find((r) => r.promoKind === promoKind && r.promoId === promoId);
+
+// ── 1. brand campaigns ──────────────────────────────────────────────────
+
+test("brand campaigns: HQ creates, edits, uploads and clears a thumbnail, removes; store users read only", async () => {
+  const { call, blobs, lamisil } = await setup();
+  assert.equal(lamisil.brand, "Lamisil");
+  assert.equal(lamisil.thumbnail, null);
+  assert.equal(lamisil.sortOrder, 0);
+  assert.equal(lamisil.version, 1);
+
+  const loreal = await call("POST", "/api/admin/brand-campaigns", { body: { brand: "L'Oréal", campaign: "Summer sun care range" } });
+  assert.equal(loreal.status, 201);
+  assert.equal(loreal.body.sortOrder, 1, "a new campaign goes after the last one");
+  assert.equal(loreal.body.thumbnailLabel, "");
+
+  // Sort order decides the list order.
+  const moved = await call("PATCH", `/api/admin/brand-campaigns/${loreal.body.id}`, { body: { sortOrder: 0, campaign: "Sun care", thumbnail: { url: "https://evil.example/x.png" } }, headers: { "if-match": '"1"' } });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.campaign, "Sun care");
+  assert.equal(moved.body.thumbnail, null, "a JSON body cannot set the thumbnail");
+  assert.equal(moved.body.version, 2);
+  assert.equal((await call("PATCH", `/api/admin/brand-campaigns/${loreal.body.id}`, { body: { brand: "x" }, headers: { "if-match": '"1"' } })).status, 409, "stale version");
+  await call("PATCH", `/api/admin/brand-campaigns/${lamisil.id}`, { body: { sortOrder: 5 } });
+  assert.deepEqual((await call("GET", "/api/admin/brand-campaigns")).body.map((c) => c.brand), ["L'Oréal", "Lamisil"]);
+
+  // Validation.
+  assert.equal((await call("POST", "/api/admin/brand-campaigns", { body: { campaign: "No brand" } })).status, 400);
+  assert.equal((await call("POST", "/api/admin/brand-campaigns", { body: { brand: "B", campaign: "C", thumbnailLabel: "x".repeat(25) } })).status, 400);
+  assert.equal((await call("POST", "/api/admin/brand-campaigns", { body: { brand: "<b>B</b>", campaign: "C" } })).status, 400);
+  assert.equal((await call("POST", "/api/admin/brand-campaigns", { body: { brand: "B", campaign: "C", sortOrder: -1 } })).status, 400);
+
+  // Thumbnail: 330 × 400 PNG, JPEG or WebP, to the media bucket; replacing removes the old object.
+  const thumbPath = `/api/admin/brand-campaigns/${lamisil.id}/thumbnail`;
+  const up = await call("PUT", thumbPath, { body: png(330, 400), headers: { "content-type": "image/png" } });
+  assert.equal(up.status, 200);
+  assert.match(up.body.thumbnail.path, new RegExp(`^pharmacyScreen/media/brand-campaigns/${lamisil.id}/[0-9a-f]+\\.png$`));
+  assert.equal(up.body.thumbnail.width, 330);
+  assert.ok(blobs.objects.has(up.body.thumbnail.path));
+  const up2 = await call("PUT", thumbPath, { body: jpeg(330, 400), headers: { "content-type": "image/jpeg" } });
+  assert.equal(up2.status, 200);
+  assert.ok(up2.body.thumbnail.path.endsWith(".jpg"));
+  assert.ok(!blobs.objects.has(up.body.thumbnail.path), "the replaced thumbnail is removed");
+  assert.equal((await call("PUT", thumbPath, { body: png(660, 800), headers: { "content-type": "image/png" } })).status, 400, "wrong size");
+  assert.equal((await call("PUT", thumbPath, { body: Buffer.from("not an image"), headers: { "content-type": "image/png" } })).status, 400);
+  assert.equal((await call("PUT", thumbPath, { body: png(330, 400), headers: { "content-type": "image/gif" } })).status, 415);
+  const cleared = await call("DELETE", thumbPath);
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.thumbnail, null);
+  assert.equal(blobs.objects.size, 0, "clearing removes the object");
+
+  // Store users and other non-admins: read only.
+  for (const as of ["ocean", "beau"]) {
+    assert.equal((await call("GET", "/api/admin/brand-campaigns", { as })).status, 200);
+    assert.equal((await call("GET", `/api/admin/brand-campaigns/${lamisil.id}`, { as })).body.brand, "Lamisil");
+  }
+  const refused = [
+    ["POST", "/api/admin/brand-campaigns", { brand: "B", campaign: "C" }],
+    ["PATCH", `/api/admin/brand-campaigns/${lamisil.id}`, { brand: "Hacked" }],
+    ["PUT", `/api/admin/brand-campaigns/${lamisil.id}`, { brand: "Hacked" }],
+    ["DELETE", `/api/admin/brand-campaigns/${lamisil.id}`],
+    ["DELETE", thumbPath],
+  ];
+  for (const [method, path, body] of refused) {
+    assert.equal((await call(method, path, { as: "ocean", body })).status, 403, `${method} ${path} as a store user`);
+    assert.equal((await call(method, path, { as: "viewer", body })).status, 403, `${method} ${path} as non-admin`);
+    assert.equal((await call(method, path, { as: null, body })).status, 401, `${method} ${path} without a token`);
+  }
+  assert.equal((await call("PUT", thumbPath, { as: "ocean", body: png(330, 400), headers: { "content-type": "image/png" } })).status, 403);
+  assert.equal((await call("GET", "/api/admin/brand-campaigns", { as: "viewer" })).status, 403, "a non-admin with no store reads nothing");
+  assert.equal((await call("GET", `/api/admin/brand-campaigns/${lamisil.id}`)).body.brand, "Lamisil", "nothing refused took effect");
+
+  // Remove: the record and its thumbnail go.
+  await call("PUT", thumbPath, { body: png(330, 400), headers: { "content-type": "image/png" } });
+  assert.equal(blobs.objects.size, 1);
+  const del = await call("DELETE", `/api/admin/brand-campaigns/${lamisil.id}`);
+  assert.equal(del.status, 200);
+  assert.equal(blobs.objects.size, 0);
+  assert.equal((await call("GET", `/api/admin/brand-campaigns/${lamisil.id}`)).status, 404);
+
+  // Every write is audit-logged.
+  const audit = (await call("GET", "/api/admin/audit", { query: { entity: "brandCampaign" } })).body;
+  assert.ok(audit.some((a) => a.action === "create") && audit.some((a) => a.action === "upload") && audit.some((a) => a.action === "remove-media") && audit.some((a) => a.action === "delete"));
+  assert.equal(audit.find((a) => a.action === "delete").actorEmail, "hq@example.com");
+});
+
+// ── 2 and 3. taps, totals and undo ──────────────────────────────────────
+
+test("a store user logs enquiries and sales for a brand campaign and an own promotion; totals go up by one each", async () => {
+  const { call, lamisil, morning } = await setup();
+  const before = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body;
+  assert.equal(before.timeZone, "Australia/Sydney");
+  assert.deepEqual(row(before, "brand", lamisil.id).today, { enquiry: 0, sale: 0 }, "a campaign has a row before its first tap");
+  assert.equal(row(before, "brand", lamisil.id).name, "Lamisil");
+  assert.equal(row(before, "own", morning.id).detail, "morning");
+
+  for (const [promoKind, promoId] of [["brand", lamisil.id], ["own", morning.id]]) {
+    for (const kind of ["enquiry", "sale"]) {
+      const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, promoId, kind } });
+      assert.equal(r.status, 201, `${promoKind} ${kind}`);
+      assert.equal(r.body.event.storeCode, "VIC-MP-003");
+      assert.equal(r.body.event.userId, "ph-store-7");
+      assert.equal(r.body.event.kind, kind);
+      assert.ok(r.body.event.at);
+      assert.equal(r.body.counts.today[kind], 1);
+    }
+  }
+  const after = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body;
+  for (const [k, id] of [["brand", lamisil.id], ["own", morning.id]]) {
+    for (const p of ["today", "week", "toDate"]) assert.deepEqual(row(after, k, id)[p], { enquiry: 1, sale: 1 }, `${k} ${p}`);
+  }
+  assert.deepEqual(after.summary.brand.today, { enquiry: 1, sale: 1 });
+  assert.deepEqual(after.summary.own.toDate, { enquiry: 1, sale: 1 });
+
+  // With one store, the store code may be left out.
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "brand", promoId: lamisil.id, kind: "sale" } })).status, 201);
+
+  // Bad input and unknown promotions.
+  for (const body of [
+    { promoKind: "brand", promoId: lamisil.id, kind: "refund" },
+    { promoKind: "other", promoId: lamisil.id, kind: "sale" },
+    { promoKind: "brand", kind: "sale" },
+    { promoKind: "brand", promoId: lamisil.id, kind: "sale", storeCode: 7 },
+  ]) {
+    assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body })).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "brand", promoId: "nope", kind: "sale" } })).status, 404);
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "own", promoId: lamisil.id, kind: "sale" } })).status, 404, "a brand id is not a promotion");
+  assert.equal((await call("POST", "/api/admin/promo-taps", { body: { storeCode: "VIC-MP-999", promoKind: "brand", promoId: lamisil.id, kind: "sale" } })).status, 404, "no pharmacy has that store code");
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "viewer", body: { storeCode: "VIC-MP-003", promoKind: "brand", promoId: lamisil.id, kind: "sale" } })).status, 403);
+});
+
+test("undo last: removes the most recent tap of that kind for that promotion today; nothing to undo is a no-op", async () => {
+  const { call, store, lamisil, morning } = await setup();
+  const tap = (kind, promoKind = "brand", promoId = lamisil.id) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, promoId, kind } });
+  const undo = (kind, promoKind = "brand", promoId = lamisil.id) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, promoId, kind } });
+  const totals = async () => (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
+
+  // Nothing yet.
+  const none = await undo("sale");
+  assert.equal(none.status, 200);
+  assert.equal(none.body.undone, null);
+
+  await tap("sale");
+  const second = (await tap("sale")).body.event;
+  await tap("enquiry");
+  await tap("sale", "own", morning.id);
+  assert.deepEqual(row(await totals(), "brand", lamisil.id).toDate, { enquiry: 1, sale: 2 });
+
+  const u = await undo("sale");
+  assert.equal(u.status, 200);
+  assert.equal(u.body.undone.id, second.id, "the most recent sale");
+  assert.equal(await store.get("promoTaps", second.id), null, "its event is removed");
+  const t = await totals();
+  assert.deepEqual(row(t, "brand", lamisil.id).today, { enquiry: 1, sale: 1 });
+  assert.deepEqual(row(t, "brand", lamisil.id).toDate, { enquiry: 1, sale: 1 });
+  assert.deepEqual(row(t, "own", morning.id).today, { enquiry: 0, sale: 1 }, "another promotion is untouched");
+
+  assert.ok((await undo("sale")).body.undone);
+  assert.equal((await undo("sale")).body.undone, null, "nothing left to undo");
+  assert.deepEqual(row(await totals(), "brand", lamisil.id).today, { enquiry: 1, sale: 0 }, "never below zero");
+});
+
+test("undo is today only (Sydney): yesterday's taps stay; a removed campaign's tap can still be undone", async () => {
+  // 3 Dec 2026 12:30 UTC = 23:30 on 3 Dec in Sydney (AEDT, UTC+11).
+  const { call, clock, lamisil } = await setup({ start: Date.UTC(2026, 11, 3, 12, 30, 0) });
+  const body = { storeCode: "VIC-MP-003", promoKind: "brand", promoId: lamisil.id, kind: "sale" };
+  const first = (await call("POST", "/api/admin/promo-taps", { as: "ocean", body })).body.event;
+  assert.equal(first.day, "2026-12-03");
+  clock.t = Date.UTC(2026, 11, 3, 13, 30, 0); // 00:30 on 4 Dec in Sydney
+  assert.equal((await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body })).body.undone, null, "yesterday's sale is not undone");
+  const t = (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
+  assert.equal(t.today, "2026-12-04");
+  assert.deepEqual(row(t, "brand", lamisil.id).today, { enquiry: 0, sale: 0 });
+  assert.deepEqual(row(t, "brand", lamisil.id).week, { enquiry: 0, sale: 1 }, "3 and 4 Dec are in the same week (from Monday 30 Nov)");
+
+  // Tap, then HQ removes the campaign: the tap can still be undone, and the history keeps its name.
+  await call("POST", "/api/admin/promo-taps", { as: "ocean", body });
+  await call("DELETE", `/api/admin/brand-campaigns/${lamisil.id}`);
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body })).status, 404, "no new taps on a removed campaign");
+  assert.ok((await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body })).body.undone);
+  const gone = row((await call("GET", "/api/admin/promo-totals")).body, "brand", lamisil.id);
+  assert.equal(gone.removed, true);
+  assert.equal(gone.name, "Lamisil");
+  assert.deepEqual(gone.toDate, { enquiry: 0, sale: 1 });
+});
+
+// ── 4. store users are held to their own store ──────────────────────────
+
+test("a store user cannot write or read another store's events", async () => {
+  const { call, lamisil } = await setup();
+  const other = { storeCode: "VIC-MP-001", promoKind: "brand", promoId: lamisil.id, kind: "sale" };
+  await call("POST", "/api/admin/promo-taps", { as: "beau", body: other });
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: other })).status, 403);
+  assert.equal((await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: other })).status, 403);
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { ...other, storeCode: "VIC-MP-999" } })).status, 403, "same answer for a store that does not exist");
+  assert.equal((await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-001" } })).status, 403);
+  // "All" for a store user is their own stores only.
+  const mine = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "all" } })).body;
+  assert.deepEqual(mine.stores, []);
+  assert.deepEqual(row(mine, "brand", lamisil.id).toDate, { enquiry: 0, sale: 0 });
+  // Beaumaris's sale is still there.
+  assert.deepEqual(row((await call("GET", "/api/admin/promo-totals", { as: "beau" })).body, "brand", lamisil.id).toDate, { enquiry: 0, sale: 1 });
+});
+
+// ── 5. all pharmacies = the sum across stores ───────────────────────────
+
+test("HQ totals for all pharmacies equal the sum across stores for each period", async () => {
+  // Thursday 3 Dec 2026, 10:00 in Sydney.
+  const { call, clock, lamisil, morning } = await setup({ start: Date.UTC(2026, 11, 2, 23, 0, 0) });
+  const tap = (as, storeCode, promoKind, promoId, kind) => call("POST", "/api/admin/promo-taps", { as, body: { storeCode, promoKind, promoId, kind } });
+  // Last week (Sunday 29 Nov, Sydney), this week (Monday 30 Nov) and today.
+  clock.t = Date.UTC(2026, 10, 28, 23, 0, 0);
+  await tap("ocean", "VIC-MP-003", "brand", lamisil.id, "sale");
+  clock.t = Date.UTC(2026, 10, 29, 23, 0, 0);
+  await tap("ocean", "VIC-MP-003", "brand", lamisil.id, "enquiry");
+  await tap("beau", "VIC-MP-001", "own", morning.id, "sale");
+  clock.t = Date.UTC(2026, 11, 2, 23, 0, 0);
+  await tap("ocean", "VIC-MP-003", "brand", lamisil.id, "sale");
+  await tap("beau", "VIC-MP-001", "brand", lamisil.id, "enquiry");
+  await tap("hq", "VIC-MP-001", "brand", lamisil.id, "sale");
+
+  const all = (await call("GET", "/api/admin/promo-totals", { query: { storeCode: "all" } })).body;
+  assert.equal(all.today, "2026-12-03");
+  assert.equal(all.weekStart, "2026-11-30");
+  assert.deepEqual(all.stores, ["VIC-MP-001", "VIC-MP-003"]);
+  const per = await Promise.all(["VIC-MP-001", "VIC-MP-003"].map(async (s) => (await call("GET", "/api/admin/promo-totals", { query: { storeCode: s } })).body));
+  for (const r of all.rows) {
+    for (const p of ["today", "week", "toDate"]) {
+      const sum = per.reduce((acc, t) => {
+        const x = row(t, r.promoKind, r.promoId)[p];
+        return { enquiry: acc.enquiry + x.enquiry, sale: acc.sale + x.sale };
+      }, { enquiry: 0, sale: 0 });
+      assert.deepEqual(r[p], sum, `${r.promoKind} ${r.promoId} ${p}`);
+    }
+  }
+  assert.deepEqual(row(all, "brand", lamisil.id).today, { enquiry: 1, sale: 2 });
+  assert.deepEqual(row(all, "brand", lamisil.id).week, { enquiry: 2, sale: 2 });
+  assert.deepEqual(row(all, "brand", lamisil.id).toDate, { enquiry: 2, sale: 3 });
+  assert.deepEqual(all.summary.own.week, { enquiry: 0, sale: 1 });
+  // No store code means all.
+  assert.deepEqual((await call("GET", "/api/admin/promo-totals")).body.rows, all.rows);
+  assert.equal((await call("GET", "/api/admin/promo-totals", { query: { storeCode: "not a code" } })).status, 400);
+
+  // byStore: each store's own rows with any activity to date, the same numbers as asking for that store alone.
+  assert.equal(all.byStore, undefined, "no breakdown unless asked");
+  const by = (await call("GET", "/api/admin/promo-totals", { query: { storeCode: "all", byStore: "1" } })).body;
+  assert.deepEqual(by.rows, all.rows);
+  assert.deepEqual(by.byStore.map((s) => s.storeCode), ["VIC-MP-001", "VIC-MP-003"]);
+  for (const s of by.byStore) {
+    const alone = per[s.storeCode === "VIC-MP-001" ? 0 : 1];
+    const active = alone.rows.filter((r) => r.toDate.enquiry > 0 || r.toDate.sale > 0);
+    assert.deepEqual(s.rows, active, s.storeCode);
+  }
+  assert.deepEqual(by.byStore[0].rows.map((r) => `${r.promoKind}:${r.promoId}`).sort(), [`brand:${lamisil.id}`, `own:${morning.id}`].sort());
+  // A store user's breakdown holds only their own store.
+  const mine = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { byStore: "true" } })).body;
+  assert.deepEqual(mine.byStore.map((s) => s.storeCode), ["VIC-MP-003"]);
+});
+
+// ── helpers ─────────────────────────────────────────────────────────────
+
+test("Sydney days and weeks follow daylight saving; image sizes are read from the file header", () => {
+  assert.equal(sydneyDay("2026-12-03T12:59:59Z"), "2026-12-03"); // 23:59:59 AEDT
+  assert.equal(sydneyDay("2026-12-03T13:00:00Z"), "2026-12-04");
+  assert.equal(sydneyDay("2026-06-03T13:59:59Z"), "2026-06-03"); // 23:59:59 AEST
+  assert.equal(sydneyDay("2026-06-03T14:00:00Z"), "2026-06-04");
+  assert.equal(sydneyWeekStart("2026-11-29T12:59:59Z"), "2026-11-23", "Sunday 23:59 is the end of the week");
+  assert.equal(sydneyWeekStart("2026-11-29T13:00:00Z"), "2026-11-30", "Monday 00:00 starts a new one");
+  assert.deepEqual(imageSize("image/png", png(330, 400)), { width: 330, height: 400 });
+  assert.deepEqual(imageSize("image/jpeg", jpeg(330, 400)), { width: 330, height: 400 });
+  const webp = Buffer.alloc(30);
+  webp.write("RIFF", 0, "ascii");
+  webp.write("WEBP", 8, "ascii");
+  webp.write("VP8X", 12, "ascii");
+  webp.writeUIntLE(329, 24, 3);
+  webp.writeUIntLE(399, 27, 3);
+  assert.deepEqual(imageSize("image/webp", webp), { width: 330, height: 400 });
+  assert.equal(imageSize("image/png", Buffer.from("nope")), null);
+});

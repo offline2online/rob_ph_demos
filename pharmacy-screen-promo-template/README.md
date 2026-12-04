@@ -62,7 +62,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app. The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's Promo Performance). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|
@@ -221,7 +221,7 @@ After the first deploy:
 
 1. Sign-in is from Personalisation Hub ([docs/PH-EMBED.md](docs/PH-EMBED.md)): give the functions' service
    account `roles/iam.serviceAccountTokenCreator` on itself once, and have the HQ Admin (Pharmacy Promos) and
-   Retail Admin (Display Promotions) pages hand their session to the editor ("What PH's iframe pages must do").
+   Retail Admin (Promo Performance, formerly Display Promotions) pages hand their session to the editor ("What PH's iframe pages must do").
    An HQ Admin user with role `ADMIN` is then an administrator, and a Retail Admin user is a store user for
    their own store; there is no role to grant by hand.
 2. The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase`, for opening the editor where the PH page hands no session over: turn on Google sign-in once if it is off (Firebase console → Authentication → Sign-in method → Google; the deploy warns when it is), sign in at the admin URL once (it shows "Admin role required"), grant yourself the admin role with `cd pharmacy-screen/config-api && npm install && node scripts/set-admin-claim.js --project rob-ph-demos --email <your sign-in address>`, then sign out and in again to pick it up.

@@ -8,6 +8,8 @@ import CONFIG from '../config.js';
 import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
+import { createPerformance } from './performance.js';
+import { createBrandCampaigns } from './brand-campaigns.js';
 import { rt, pt, bindRichText, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
@@ -1772,6 +1774,12 @@ async function main() {
   const asked = M.storeFromQuery(location.search);
   const mineOnly = !!me && me.admin !== true;
   const own = mineOnly ? (Array.isArray(me.stores) ? me.stores : []) : null;
+  // The Experience URL in PH CTA Settings is <site>?store=${StoreCode}; opened outside Personalisation Hub the
+  // placeholder arrives unresolved. That is no store at all: say so, for anyone, rather than open the editor.
+  if (asked && !M.isStoreCode(asked)) {
+    showBlocked('Pharmacy not found', `This link has no store code (it reads ${asked}). Open it from Personalisation Hub, which fills in the store code.`, session.ph ? {} : { signOut: session.signOut });
+    return;
+  }
   if (mineOnly && (!own.length || (asked && !own.includes(asked)))) {
     showBlocked('Access denied', asked ? `Your Personalisation Hub sign-in does not include the store ${asked}.` : 'Your Personalisation Hub sign-in has no store to edit.');
     return;
@@ -1780,26 +1788,125 @@ async function main() {
   if (lock) {
     const mine = S.pharmacies.find((p) => p.storeCode === lock);
     if (!mine && mineOnly) { showBlocked('Pharmacy not set up', `The store ${lock} has no display promotions yet. Ask your administrator to add it.`); return; }
-    if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the editor without a store code.`, { signOut: session.signOut }); return; }
+    if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the admin page without a store code.`, { signOut: session.signOut }); return; }
     S.lock = lock;
     applyLock();
-    hideGate(); $('app').hidden = false;
-    await selectPharmacy(mine.id);
-    setOrient(orient); fit();
-    requestAnimationFrame(loop);
-    try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
+    hideGate();
+    // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
+    // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
+    await startPerformance(mine);
     return;
   }
-  hideGate(); $('app').hidden = false;
+  // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
+  hideGate();
+  await openBrandCampaigns();
+}
+
+/** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
+ *  the first pharmacy. */
+async function loadEditor() {
   const want = pref.get('pharmacy');
   const first = S.pharmacies.find((p) => p.id === want) || S.pharmacies[0];
   if (want === MASTER_ID) await selectMaster();
   else if (first) await selectPharmacy(first.id);
   else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
+  startPreview();
+}
+
+let previewStarted = false;
+/** Size the preview and start its play loop (once). */
+function startPreview() {
   setOrient(orient); fit();
+  if (previewStarted) return;
+  previewStarted = true;
   requestAnimationFrame(loop);
   try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
 }
+
+// ───────────────────────── Promo Performance (store users) ─────────────────────────
+// js/performance.js draws the page; here it is switched with the promotion editor. The editor loads the pharmacy
+// the first time it is opened (Manage promotions, or Edit promotion on one of them), not before.
+
+let perf = null, perfPharmacyId = null;
+const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
+
+async function startPerformance(pharmacy) {
+  perfPharmacyId = pharmacy.id;
+  perf = createPerformance({
+    api,
+    storeCode: pharmacy.storeCode,
+    promotions: () => S.promotions,
+    iconOf: tabIcon,
+    onManage: () => openEditor(null),
+    onEdit: (id) => openEditor(id),
+  });
+  showPerformance();
+  await perf.refresh();
+}
+
+function showPerformance() {
+  $('app').hidden = true;
+  document.title = $('pageTitle').textContent = 'Promo Performance';
+  $('titleInfo').hidden = false; $('perfBack').hidden = true;
+  perf.show();
+}
+
+async function openEditor(promotionId) {
+  perf.hide();
+  document.title = $('pageTitle').textContent = 'Display Promotions';
+  $('titleInfo').hidden = true; $('perfBack').hidden = false;
+  $('app').hidden = false;
+  if (!S.cur) { await selectPharmacy(perfPharmacyId); startPreview(); }
+  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
+  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+  scrollTo(0, 0);
+}
+
+$('perfBack').onclick = async () => {
+  if (!perf) return;
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  showPerformance();
+  scrollTo(0, 0);
+  perf.refresh();
+};
+
+// ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
+// js/brand-campaigns.js draws the page; here it is switched with the template editor. An administrator (not on a
+// ?store= link) lands here; Manage templates opens the editor, which loads its pharmacy the first time it is opened,
+// and the editor's ← Brand Campaigns comes back (as a store user's ← Promo Performance does).
+
+let brands = null;
+
+async function openBrandCampaigns() {
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  if (!brands) {
+    brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
+  }
+  $('app').hidden = true;
+  document.title = $('pageTitle').textContent = 'Brand Campaigns';
+  $('bcInfo').hidden = false; $('bcBack').hidden = true;
+  brands.show();
+  scrollTo(0, 0);
+  await brands.refresh();
+}
+
+async function openTemplates() {
+  // A card left open is saved first; if it can't be, the page stays with its message.
+  if (brands && brands.editing && !(await brands.done())) return;
+  if (brands) brands.hide();
+  document.title = $('pageTitle').textContent = 'Pharmacy Screen Template';
+  $('bcInfo').hidden = true; $('bcBack').hidden = false;
+  $('app').hidden = false;
+  if (!S.cur) await loadEditor();
+  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+  scrollTo(0, 0);
+}
+
+$('bcManage').onclick = () => openTemplates().catch(Save.fail);
+$('bcBack').onclick = async () => {
+  await openBrandCampaigns();
+  $('bcManage').focus();
+};
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
  *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
@@ -1817,6 +1924,14 @@ function applyLock() {
 }
 
 // Hook for the editor's end-to-end tests.
-window.pharmacyAdmin = { get ready() { return !!S.cur; }, state: S, flush: () => Save.flush(), pending: () => Save.pending() };
+window.pharmacyAdmin = {
+  // Ready once the editor has a pharmacy, or once the overview it opened on (Promo Performance, or an administrator's
+  // Brand Campaigns) has loaded.
+  get ready() { return !!S.cur || !!(perf && perf.ready) || !!(brands && brands.ready); },
+  get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
+  get brandCampaigns() { return brands ? brands.state : null; },
+  get performance() { return perf ? perf.state : null; },
+  state: S, flush: () => Save.flush(), pending: () => Save.pending(),
+};
 
 main().catch((e) => showBlocked('The editor could not load', (e && e.message) || String(e), session ? { signOut: session.signOut } : {}));

@@ -5,7 +5,8 @@
 //                                                 with a local key standing in for KMS and a mock Location API
 //                                                 answering from fixtures/campaign-data.json
 //   /media/…                                      uploaded logos and backgrounds
-// Sign-in is a pasted access token: "dev-admin" (admin) or "dev-viewer" (signed in, not an admin).
+// Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
+// (a store user for VIC-MP-003, as from Retail Admin: Promo Performance first).
 //
 // startDevServer({ phEmbed: true }) (or `node admin/tools/dev-server.mjs 8790 ph`) runs the editor as it runs
 // inside Personalisation Hub instead (auth.mode 'ph', docs/PH-EMBED.md), with a stand-in for each outside part:
@@ -47,6 +48,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const USERS = {
   'dev-admin': { uid: 'dev-admin', email: 'admin@example.com', admin: true },
   'dev-viewer': { uid: 'dev-viewer', email: 'viewer@example.com', admin: false },
+  // A store user for one pharmacy, as a Retail Admin session makes one (lands on Promo Performance).
+  'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-003'] },
 };
 const DEV_CONFIG = `export default { apiBase: '', screenPage: '', auth: { mode: 'token' } };\n`;
 const phConfig = (port, fallback) => `export default { apiBase: '', screenPage: '', auth: { mode: 'ph', firebase: { apiKey: 'dev', projectId: 'dev' }, ph: { parentOrigins: ['http://localhost:${port}'], identityUrl: '/__identity'${fallback ? ", fallback: 'firebase'" : ''} } } };\n`;
@@ -229,7 +232,8 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
         res.setHeader('Cache-Control', 'no-store');
         return res.end(phEmbed ? phConfig(server.address().port, phFallback) : DEV_CONFIG);
       }
-      if (p === '/' || p === '/admin') { res.statusCode = 302; res.setHeader('Location', '/admin/'); return res.end(); }
+      // As Firebase Hosting's redirect and the CloudFront router do: the query string goes along (?store=<code>).
+      if (p === '/' || p === '/admin') { res.statusCode = 302; res.setHeader('Location', '/admin/' + url.search); return res.end(); }
       const rel = decodeURIComponent(p).replace(/^\/+/, '') + (p.endsWith('/') ? 'index.html' : '');
       const file = path.resolve(ROOT, rel);
       if (!file.startsWith(ROOT + path.sep) || /(^|[\\/])node_modules[\\/]/.test(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.statusCode = 404; return res.end('Not found'); }
@@ -249,5 +253,5 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await startDevServer({ port: +process.argv[2] || 8790, phEmbed: process.argv[3] === 'ph' });
   if (process.argv[3] === 'ph') console.log(`As HQ Admin: ${s.hostBase}/__ph-host.html?as=hq   As Retail Admin (VIC-MP-003): ${s.hostBase}/__ph-host.html?as=store&store=VIC-MP-003`);
-  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin)`);
+  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin; dev-store is a VIC-MP-003 store user)`);
 }

@@ -38,3 +38,4 @@ test.before(async () => {
 
 require("./dynamodb-store.test.js");
 require("../../pharmacy-screen/config-api/test/api.test.js");
+require("../../pharmacy-screen/config-api/test/promo-performance.test.js");

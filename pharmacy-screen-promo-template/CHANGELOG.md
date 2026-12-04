@@ -10,6 +10,47 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Everyone lands on the overview first.** Administrators opening the admin app land on **Brand Campaigns**, not
+  the template editor; **Manage templates** (outlined teal, beside New Brand Campaign) opens the editor as before
+  (master template and pharmacies), and **← Brand Campaigns** in the editor comes back. The editor's toolbar no
+  longer has a Brand Campaigns button. An administrator's `admin/?store=<code>` link lands on that pharmacy's
+  **Promo Performance**, as the store sees it, and Manage promotions opens that pharmacy in the editor. Store users
+  are unchanged. The site root with a store code (`<site>?store=${StoreCode}`, the Experience URL in PH CTA
+  Settings) keeps its query string through the redirect to `/admin/` (the AWS CloudFront router used to drop it) and
+  lands on that store's Promo Performance; an unresolved `${StoreCode}` or an unknown store code shows "Pharmacy not
+  found" rather than the editor.
+- **Brand Campaigns, head office's page.** Administrators open **Brand Campaigns** from the editor's toolbar to
+  manage the brand campaigns pharmacies see, exactly as they see them: each card is the store's own Promo
+  Performance card (without the Log buttons) with its Enquiries and Sales beside it; the three dots open its fields
+  (330 × 400 px thumbnail image or text thumbnail, brand, campaign, thumbnail label and headline), the card follows
+  every keystroke and Done saves; **New Brand Campaign** and **Remove from pharmacies** (asks first). A Today / This
+  week / Totals to date switch, four tiles (brand and pharmacy enquiries and sales), a pharmacy drop-down (All
+  pharmacies or one) that filters everything, and a view-only **Pharmacy promotions** table sorted by sales. No
+  status, schedule, screens or enquiry-to-sale rate. Container-query layout for HQ Admin's frame with its sidebar
+  open and on tablets (admin/js/brand-campaigns.js, admin/test/brand-campaigns.e2e.mjs). The config API's
+  `promo-totals` takes `byStore=1` for each store's own rows with activity to date.
+
+- **Promo Performance, the store user's landing page.** A store user opening the editor from Retail Admin (whose
+  link is now named **Promo Performance**, formerly Display Promotions: docs/PH-EMBED.md) lands on Promo
+  Performance: a Today / This week / Totals to date switch; four tiles (Brand enquiries logged, Brand-driven sales,
+  Pharmacy enquiries logged, Pharmacy-driven sales, the last two for this store's own promotions only); head
+  office's **brand campaigns** first, each exactly as set (thumbnail, brand, campaign line, "Managed by head
+  office"; no status or dates), with its counts, large **Log an enquiry** and **Log a sale** buttons and a menu to
+  undo the last enquiry or sale; then the pharmacy's own promotions in a compact list with Log enquiry, Log sale and
+  a menu to undo or **Edit promotion**. **Manage promotions** opens the promotion editor unchanged, and
+  **← Promo Performance** comes back. One tap is one event; Undo is greyed out with nothing logged today. Laid out
+  with container queries, so it fits the Retail Admin frame with the sidebar collapsed or expanded, on tablet and
+  phone, with touch targets of at least 44 px (admin/js/performance.js, admin/test/promo-performance.e2e.mjs). An
+  administrator's `admin/?store=` link still opens the editor directly. The dev server has a `dev-store` token
+  (a VIC-MP-003 store user) to try it.
+- **Promo Performance back end: brand campaigns and enquiry and sale taps.** The config API now keeps head
+  office's brand campaigns (brand, campaign line, text thumbnail label and headline, an optional 330 × 400 px
+  thumbnail image, sort order; HQ writes, store users read) and the taps pharmacy staff log against a brand campaign
+  or one of the pharmacy's own promotions: log an enquiry or a sale, undo the last one today, and read totals per
+  promotion for Today, This week and Totals to date (Australia/Sydney days) for one store or all. A store user is
+  held to their own store on the server. New endpoints `/api/admin/brand-campaigns…`, `/api/admin/promo-taps`,
+  `/api/admin/promo-taps/undo` and `/api/admin/promo-totals` (config-api/README.md → API; docs/DATA-CONTRACT.md →
+  Promo Performance), on Firebase and AWS alike. No screen or editor change yet.
 - **In-store wording for landscape Morning and Afternoon.** Landscape screens are inside the pharmacy, so in
   landscape the promotion scenes play landscape wording that never asks the viewer to walk in: intro "Our services"
   / "Speak to your pharmacist", close "Speak to your pharmacist" / "We're here to help" / "Ask us about any of these
