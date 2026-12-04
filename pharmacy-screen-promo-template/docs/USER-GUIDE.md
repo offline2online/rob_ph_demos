@@ -369,8 +369,9 @@ Administrators land here when they open the editor. **Manage templates** (top ri
 opens the template editor, with the master template and the pharmacies as before, and **← Brand Campaigns** at the
 top of the editor comes back. Store users never see it.
 
-Two tabs sit under the count line: **Brand campaigns** (the default) and **Results**. Manage templates and New
-Brand Campaign stay at the top on both (New Brand Campaign goes back to Brand campaigns with the new card open).
+Three tabs sit under the count line: **Brand campaigns** (the default), **Results** and **Activity log**. Manage
+templates and New Brand Campaign stay at the top on all three (New Brand Campaign goes back to Brand campaigns with
+the new card open).
 
 ### Brand campaigns tab
 
@@ -407,6 +408,23 @@ pharmacies see. Everything on the tab follows the **Pharmacy** drop-down.
   many logged it, as "3 of 5"; a brand campaign reads "All", since every pharmacy shows it; with one pharmacy chosen,
   its name), **Last N days**, **Previous period** and **Change**. Brand campaigns first, then brands, then services;
   within each, most this period first.
+
+### Activity log tab
+
+Every enquiry, sale and undo error staff logged, for every pharmacy or one, newest first.
+
+- **Showing N of M transactions** under the heading says how many rows this page shows of how many match.
+- **The filters**, left to right: **Pharmacy** (All pharmacies, or one), the **date range** (Today, Last 3 days,
+  Last 7 days, or **Custom range** with a start and end date, up to 92 days), **Event** (everything, sales only,
+  enquiries only or undo errors only) and **Campaign or promotion** (all, Brand campaigns, Sales Promos, Morning or
+  Afternoon).
+- **The table**: Date, Time (Sydney time), Store code, Pharmacy, Event (Enquiry, Sale or Undo (error)), Brand or
+  service, SKU, Category, Campaign or promotion and Logged by. 25 rows a page; the page numbers are under the table.
+- **Undo errors**: when staff log something by mistake and undo it, the original row stays and an **Undo (error)**
+  row is added after it, so you can see how many mistakes each pharmacy makes. The totals elsewhere don't count the
+  undone tap.
+- **Export to Excel** (the download icon at the right of the filters) saves an Excel file of every row for the
+  filters you have chosen, not just the page on screen, with the same columns.
 
 Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
 are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.

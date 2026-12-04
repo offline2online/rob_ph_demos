@@ -10,6 +10,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Brand Campaigns → Activity log.** A third tab on head office's Brand Campaigns page lists every enquiry, sale
+  and undo error staff logged, across all pharmacies or one, newest first and 25 a page: Date, Time (Sydney), Store
+  code, Pharmacy, Event, Brand or service, SKU, Category, Campaign or promotion and Logged by. Filter by pharmacy,
+  date range (Today, Last 3 days, Last 7 days or a custom range of up to 92 days), event and campaign or promotion;
+  the icon-only **Export to Excel** at the right of the filters downloads an .xlsx of every row for the filters.
+  Administrators only (`GET /api/admin/promo-activity`).
 - **SKU, optional RRP and category on brand campaigns, pharmacy brands and services.** Every brand and service
   staff can log against has exactly one SKU, so logged sales can be matched to campaign data. Brand campaigns get
   **SKU**, **RRP $ (optional)** and **Category** under the card's three dots, shown on the card as "SKU … · RRP $… ·
@@ -70,6 +76,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   Nothing is read from or published to screens (REQUIREMENTS.md item 37).
 
 ### Changed
+
+- **Undo last no longer deletes the tap.** The counters and records come down as before, but the tap stays in the
+  log marked undone and an "undo" event referencing it is added, so mistakes per store can be counted. New taps also
+  keep the sign-in's email and, for a brand campaign, its name.
 
 - **An Active switch only on Sales Promos, Morning and Afternoon.** On Promo Performance, **Your promotions**
   (formerly "Promotions on your screens") lists every promotion by its own name in the editor's order, with no

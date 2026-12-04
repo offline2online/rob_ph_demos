@@ -236,6 +236,14 @@ never typed by a person.
 | `to` | `GET /api/admin/promo-series` | Last day of the range, `YYYY-MM-DD` (Sydney), no later than today (the default) |
 | `metric` | `GET /api/admin/promo-series` | `sale` (the default) or `enquiry` |
 | `storeCode` | `GET /api/admin/promo-records` | The one store whose records and streak to read (required); a store user only their own |
+| `storeCode` | `GET /api/admin/promo-activity` | Activity log for one store code, or `all` (the default); administrators only |
+| `from` | `GET /api/admin/promo-activity` | First day, `YYYY-MM-DD` (Sydney); default 2 days before `to`; at most 92 days before `to` |
+| `to` | `GET /api/admin/promo-activity` | Last day, `YYYY-MM-DD` (Sydney), no later than today (the default) |
+| `event` | `GET /api/admin/promo-activity` | `all` (the default), `sale`, `enquiry` or `undo` |
+| `promo` | `GET /api/admin/promo-activity` | `all` (the default), `brandCampaigns`, `salesPromos`, `morning` or `afternoon` |
+| `offset` | `GET /api/admin/promo-activity` | Rows to skip, newest first (default 0) |
+| `limit` | `GET /api/admin/promo-activity` | Rows to return, 1–200 (default 25) |
+| `all` | `GET /api/admin/promo-activity` | `1` returns every matching row (the Excel export), ignoring `offset` and `limit` |
 
 ## Screen API servers
 

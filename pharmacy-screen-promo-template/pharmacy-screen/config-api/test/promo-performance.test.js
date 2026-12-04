@@ -10,6 +10,7 @@
 //   5. HQ totals for all pharmacies equal the sum across stores, for each period (and byStore breaks them down)
 // plus records per promotion and the logging streak (item 40),
 // plus SKU, RRP and category on brand campaigns, services and pharmacy brands, kept with each tap (item 42),
+// plus HQ's Activity log: every tap and undo, filtered and paged, administrators only (item 43),
 // plus the Sydney day and week boundaries.
 
 const test = require("node:test");
@@ -232,7 +233,17 @@ test("undo last: removes the most recent tap of that kind for that promotion tod
   const u = await undo("sale");
   assert.equal(u.status, 200);
   assert.equal(u.body.undone.id, second.id, "the most recent sale");
-  assert.equal(await store.get("promoTaps", second.id), null, "its event is removed");
+  // Item 43: the tap's event stays, marked undone, and an undo event referencing it is added.
+  const kept = await store.get("promoTaps", second.id);
+  assert.equal(kept.kind, "sale", "its event is kept");
+  assert.ok(kept.undoneAt, "and marked undone");
+  assert.equal(kept.undoneBy, "ph-store-7");
+  const undoEvent = await store.get("promoTaps", u.body.undoId);
+  assert.equal(undoEvent.kind, "undo");
+  assert.equal(undoEvent.undoes, second.id);
+  assert.equal(undoEvent.undoneKind, "sale");
+  assert.equal(undoEvent.storeCode, "VIC-MP-003");
+  assert.equal(undoEvent.name, "Lamisil");
   const t = await totals();
   assert.deepEqual(row(t, "brandCampaign", lamisil.id).today, { enquiry: 1, sale: 1 });
   assert.deepEqual(row(t, "brandCampaign", lamisil.id).toDate, { enquiry: 1, sale: 1 });
@@ -819,4 +830,87 @@ test("a real 330 × 400 JPEG reaches the thumbnail upload intact through the Clo
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test("activity log (item 43): every enquiry, sale and undo, newest first, filtered and paged; administrators only", async () => {
+  // 4 Dec 2026 00:00 UTC = 11:00 on 4 Dec in Sydney.
+  const { call, clock, store, lamisil, morning } = await setup({ start: Date.UTC(2026, 11, 4, 0, 0, 0) });
+  const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
+  const afternoon = (await call("POST", "/api/admin/promotions", { body: { name: "Afternoon", promoId: "afternoon", templateId: "builtin-promotion-scenes" } })).body;
+  const tap = (as, storeCode, kind, extra) => call("POST", "/api/admin/promo-taps", { as, body: { storeCode, kind, ...extra } });
+  const lam = { promoKind: "brandCampaign", itemId: lamisil.id };
+  const natio = { promoKind: "brand", itemId: "natio", name: "Natio", featuredIn: [sale.id], sku: "NAT-200", category: "Skincare" };
+  const bp = { promoKind: "service", itemId: "bp-1", name: "Blood pressure checks", featuredIn: [morning.id, afternoon.id] };
+  const log = async (query = {}, as = "hq") => call("GET", "/api/admin/promo-activity", { as, query });
+
+  // Two days ago (2 Dec, Sydney): one enquiry at Beaumaris, outside a "today" range.
+  clock.t = Date.UTC(2026, 11, 1, 22, 0, 0);
+  await tap("beau", "VIC-MP-001", "enquiry", lam);
+  // Today: Ocean Grove logs a Lamisil sale, a Natio enquiry, a blood pressure sale in the morning; then undoes the sale.
+  clock.t = Date.UTC(2026, 11, 3, 22, 0, 0); // 09:00 on 4 Dec, Sydney
+  const s1 = (await tap("ocean", "VIC-MP-003", "sale", lam)).body.event;
+  await tap("ocean", "VIC-MP-003", "enquiry", natio);
+  await tap("ocean", "VIC-MP-003", "sale", bp);
+  const u = await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", ...lam, kind: "sale" } });
+  assert.ok(u.body.undoId);
+  // The counters still say the sale was taken back.
+  const t = (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
+  assert.deepEqual(row(t, "brandCampaign", lamisil.id).today, { enquiry: 0, sale: 0 });
+
+  // Store users can't open it.
+  assert.equal((await log({}, "ocean")).status, 403);
+  assert.equal((await log({}, "viewer")).status, 403);
+
+  // Default: the last 3 days to today, every store, newest first.
+  let r = await log();
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.from, "2026-12-02");
+  assert.equal(r.body.to, "2026-12-04");
+  assert.equal(r.body.total, 5);
+  assert.deepEqual(r.body.rows.map((x) => x.event), ["undo", "sale", "enquiry", "sale", "enquiry"]);
+  const [undoRow, bpRow, natioRow, saleRow, beauRow] = r.body.rows;
+  assert.equal(undoRow.undoes, s1.id);
+  assert.equal(undoRow.name, "Lamisil");
+  assert.equal(undoRow.promotion, "Brand campaigns");
+  assert.equal(saleRow.id, s1.id);
+  assert.equal(saleRow.undone, true, "the undone sale keeps its own row");
+  assert.deepEqual([saleRow.date, saleRow.time, saleRow.storeCode, saleRow.pharmacy, saleRow.name], ["2026-12-04", "09:00", "VIC-MP-003", "Ocean Grove Terrace Pharmacy", "Lamisil"]);
+  assert.deepEqual([natioRow.name, natioRow.sku, natioRow.category, natioRow.promotion], ["Natio", "NAT-200", "Skincare", "Sales Promos"]);
+  assert.equal(bpRow.promotion, "Morning", "a service in Morning and Afternoon counts towards the one running at the tap");
+  assert.equal(beauRow.date, "2026-12-02");
+  assert.equal(beauRow.pharmacy, "Beaumaris Pharmacy");
+  assert.match(saleRow.loggedBy, /^User ph-store/, "no email on that sign-in: a shortened user id");
+
+  // Filters: store, event, campaign or promotion, date range.
+  assert.deepEqual((await log({ storeCode: "VIC-MP-001" })).body.rows.map((x) => x.storeCode), ["VIC-MP-001"]);
+  assert.deepEqual((await log({ event: "undo" })).body.rows.map((x) => x.id), [undoRow.id]);
+  assert.equal((await log({ event: "sale" })).body.total, 2);
+  assert.equal((await log({ event: "enquiry" })).body.total, 2);
+  assert.deepEqual((await log({ promo: "salesPromos" })).body.rows.map((x) => x.name), ["Natio"]);
+  assert.deepEqual((await log({ promo: "morning" })).body.rows.map((x) => x.name), ["Blood pressure checks"]);
+  assert.equal((await log({ promo: "afternoon" })).body.total, 0);
+  assert.equal((await log({ promo: "brandCampaigns" })).body.total, 3);
+  assert.equal((await log({ from: "2026-12-04", to: "2026-12-04" })).body.total, 4, "Today");
+
+  // Paging, and all=1 for the export.
+  r = await log({ limit: 2, offset: 2 });
+  assert.equal(r.body.total, 5);
+  assert.deepEqual(r.body.rows.map((x) => x.id), [natioRow.id, saleRow.id]);
+  assert.equal((await log({ all: 1, limit: 1 })).body.rows.length, 5);
+
+  // An administrator's email is shown as Logged by.
+  await tap("hq", "VIC-MP-003", "enquiry", lam);
+  assert.equal((await log()).body.rows[0].loggedBy, "hq@example.com");
+
+  // Bad input.
+  assert.equal((await log({ event: "refund" })).status, 400);
+  assert.equal((await log({ promo: "closed" })).status, 400);
+  assert.equal((await log({ from: "2026-08-01", to: "2026-12-04" })).status, 400, "at most 92 days");
+  assert.equal((await log({ to: "2026-12-05" })).status, 400, "not after today");
+  assert.equal((await log({ limit: 500 })).status, 400);
+
+  // Nothing was deleted: the log keeps both the tap and its undo.
+  const events = await store.list("promoTaps");
+  assert.equal(events.filter((e) => e.kind === "undo").length, 1);
+  assert.ok(events.find((e) => e.id === s1.id).undoneAt);
 });

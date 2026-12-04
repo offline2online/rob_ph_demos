@@ -19,7 +19,12 @@
 //                     library service's are read here from the stored record, a pharmacy brand's are sent by the
 //                     browser (its Sales Promos copy) and kept when they check out; none is null, and a tap is never
 //                     refused over them.
-//   Undo last         removes the store's most recent enquiry (or sale) for one item, today only.
+//   Undo last         takes back the store's most recent enquiry (or sale) for one item, today only: the counters go
+//                     down as before, but the tap's event is kept (marked undoneAt / undoneBy) and an undo event
+//                     {kind: "undo", undoes, undoneKind, ...the item's fields} is added, so HQ's Activity log can count
+//                     the mistakes per store (REQUIREMENTS.md item 43).
+//   Activity          every tap and undo event across the stores, newest first, filtered by store, Sydney days, event
+//                     and campaign or promotion, paged (HQ's Activity log tab and its Excel export; administrators only).
 //   Totals            enquiries and sales per item for Today, This week (from Monday) and Totals to date,
 //                     Australia/Sydney days, for one store or all stores.
 //   Series            per-day enquiries or sales per item over a range of up to 28 Sydney days and the previous range
@@ -30,7 +35,8 @@
 //
 // Storage, on the same five-method store contract as everything else (no queries):
 //   brandCampaigns/{id}             the campaign records (version, created/updated stamps, like other records)
-//   promoTaps/{eventId}             one document per tap: the log the counters can be rebuilt from
+//   promoTaps/{eventId}             one document per tap or undo: the log the counters can be rebuilt from (a tap
+//                                   marked undoneAt counts for nothing; an undo event counts for nothing either)
 //   promoTapCounts/{storeCode}      one counter document per store, written in the same transaction as the
 //                                   tap: total (to date), days (the last DAYS_KEPT Sydney days) and today's
 //                                   undo stacks (event ids, newest last), plus each item's name (and, for a
@@ -66,6 +72,15 @@ const ITEM_NAME_MAX = 80;
 const FEATURED_MAX = 12; // promotions listed as featuring one item
 const ITEMS_PER_STORE_MAX = 300; // distinct services and brands one store can have counts for
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
+// The Activity log (item 43): events per page, the longest custom range and how many events one request reads at most
+// (newest first; past it the answer says truncated).
+const ACTIVITY_PAGE_MAX = 200;
+const ACTIVITY_RANGE_MAX = 92;
+const ACTIVITY_SCAN_MAX = 50000;
+const ACTIVITY_EVENTS = ["all", "sale", "enquiry", "undo"];
+// Campaign or promotion: a tap's record group (recordGroupOf) and the label the log shows for it.
+const ACTIVITY_PROMOS = { brandCampaigns: "Brand campaigns", salesPromos: "Sales Promos", morning: "Morning", afternoon: "Afternoon" };
+const EMAIL_MAX = 254;
 // Records are kept per promotion (item 40), in this order: brand campaigns, Sales Promos (its brands), Morning and
 // Afternoon (their services). A service featured in both counts towards whichever runs at the tap: Morning before
 // 12:00 Sydney time, Afternoon from 12:00. A service only a clone of them features counts towards neither.
@@ -380,6 +395,11 @@ function streakDays(streak, today) {
 
 function createPromoPerformance({ store, blobs, now = () => new Date().toISOString(), log = () => {} }) {
   const narrowed = (actor) => !!actor && actor.admin !== true;
+  // Who logged a tap, as the Activity log shows it: the sign-in's email when there is one (runtime data only).
+  const emailOf = (actor) => {
+    const e = actor && typeof actor.email === "string" ? actor.email.trim().slice(0, EMAIL_MAX) : "";
+    return e ? { userEmail: e } : {};
+  };
 
   function audit(tx, actor, at, entry) {
     tx.set("audit", `${at.replace(/[^0-9]/g, "")}-${store.newId()}`, {
@@ -588,7 +608,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       const weekStart = sydneyWeekStart(at);
       const group = recordGroupOf(input.promoKind, input.featuredIn, at);
       if (input.featuredIn) input.featuredIn = input.featuredIn.map(({ id: fid, name }) => ({ id: fid, name }));
-      const event = { ...input, at, userId: actor.uid, day, sku: snap.sku, rrp: snap.rrp, category: snap.category, ...(group ? { group } : {}) };
+      // The brand campaign's name as at the tap, and who logged it (their sign-in email, for the Activity log).
+      const event = { ...input, ...(input.promoKind === "brandCampaign" ? { name: snap.name } : {}), at, userId: actor.uid, ...emailOf(actor), day, sku: snap.sku, rrp: snap.rrp, category: snap.category, ...(group ? { group } : {}) };
       // The streak: a counter document from before item 40 starts from its day maps, so a run in progress carries on.
       const streak = streakAfterTap(c.streak || (stored ? derivedStreak(stored, day) : null), day);
       bump(c.total, key, input.kind, 1);
@@ -607,8 +628,9 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     });
   }
 
-  // The store's most recent tap of this kind for this item today, removed. Works for an item no longer featured (or
+  // The store's most recent tap of this kind for this item today, taken back. Works for an item no longer featured (or
   // a removed brand campaign) too, so a mis-tap just before a change can still be taken back. Nothing to undo: no-op.
+  // The tap's event stays, marked undoneAt / undoneBy, and an undo event referencing it is added (item 43).
   async function undoLast(actor, body) {
     const input = tapInput(body, actor, { undo: true });
     assertStore(actor, input.storeCode);
@@ -621,21 +643,26 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       const stack = (c.today.stacks[key] || {})[input.kind] || [];
       if (!doc || !stack.length) return { undone: null, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
       const id = stack[stack.length - 1];
-      const event = input.kind === "sale" ? await tx.get("promoTaps", id) : null;
+      const event = await tx.get("promoTaps", id);
       c.today.stacks[key] = { enquiry: [], sale: [], ...c.today.stacks[key], [input.kind]: stack.slice(0, -1) };
       bump(c.total, key, input.kind, -1);
       c.days[day] = c.days[day] || {};
       bump(c.days[day], key, input.kind, -1);
       // The undone sale comes off its promotion's day and week (a record it set stays celebrated).
-      if (event && event.group) recordSale(c, event.group, day, sydneyWeekStart(at), -1);
+      if (event && event.group && input.kind === "sale") recordSale(c, event.group, day, sydneyWeekStart(at), -1);
       // Nothing left logged today: today no longer counts towards the streak.
       if (c.streak && c.streak.last === day && !anyOn(c, day)) {
         c.streak = c.streak.from === day ? null : { from: c.streak.from, last: addDays(day, -1) };
       }
       c.updatedAt = at;
-      tx.delete("promoTaps", id);
+      const undoId = `${input.storeCode}-${at.replace(/[^0-9]/g, "")}-${store.newId().slice(0, 8)}`;
+      if (event) {
+        tx.set("promoTaps", id, { ...event, undoneAt: at, undoneBy: actor.uid, undoId });
+        const copy = Object.fromEntries(["name", "featuredIn", "sku", "rrp", "category", "group"].filter((k) => event[k] !== undefined).map((k) => [k, event[k]]));
+        tx.set("promoTaps", undoId, { storeCode: input.storeCode, promoKind: input.promoKind, itemId: input.itemId, ...copy, kind: "undo", undoes: id, undoneKind: input.kind, at, userId: actor.uid, ...emailOf(actor), day });
+      }
       tx.set("promoTapCounts", input.storeCode, c);
-      return { undone: { id, ...input }, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
+      return { undone: { id, ...input }, undoId: event ? undoId : null, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
     });
   }
 
@@ -833,6 +860,113 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     };
   }
 
+  // The Activity log (HQ's Brand Campaigns → Activity log, REQUIREMENTS.md item 43). Administrators only. Every
+  // enquiry, sale and undo event (an undo is its own row, referencing the tap it took back, which stays), newest first:
+  //   storeCode   one store code, or "all" (the default)
+  //   from / to   Sydney days, YYYY-MM-DD; default the last 3 days to today; at most ACTIVITY_RANGE_MAX days
+  //   event       all (default) | sale | enquiry | undo
+  //   promo       all (default) | brandCampaigns | salesPromos | morning | afternoon (the tap's promotion group; a
+  //               service only a cloned promotion featured has none and shows under all only)
+  //   offset, limit   the page (limit 1-ACTIVITY_PAGE_MAX, default 25); all=1 returns every matching row (the export)
+  // Each row: {id, at, date, time (Sydney "YYYY-MM-DD" and "HH:MM"), storeCode, pharmacy, event, undoes?, undone?,
+  // promoKind, itemId, name, sku, category, promotion, group, loggedBy}. Reads the newest ACTIVITY_SCAN_MAX events at
+  // most; past that, truncated is true.
+  async function activity(actor, query = {}) {
+    if (!actor || actor.admin !== true) throw forbidden("The Activity log is for administrators only");
+    const at = now();
+    const today = sydneyDay(at);
+    const to = dayParam(query.to, "to", today);
+    if (to > today) throw bad("to cannot be after today");
+    const from = dayParam(query.from, "from", addDays(to, -2));
+    const span = daysBetween(from, to) + 1;
+    if (span < 1) throw bad("from must not be after to");
+    if (span > ACTIVITY_RANGE_MAX) throw bad(`A range is at most ${ACTIVITY_RANGE_MAX} days`);
+    const asked = query.storeCode === undefined || query.storeCode === null || query.storeCode === "" || String(query.storeCode).toLowerCase() === "all" ? null : String(query.storeCode).trim().toUpperCase();
+    if (asked && !STORE_CODE_RE.test(asked)) throw bad("storeCode must be a store code or all");
+    const event = query.event === undefined || query.event === null || query.event === "" ? "all" : String(query.event);
+    if (!ACTIVITY_EVENTS.includes(event)) throw bad(`event must be one of ${ACTIVITY_EVENTS.join(", ")}`);
+    const promo = query.promo === undefined || query.promo === null || query.promo === "" ? "all" : String(query.promo);
+    if (promo !== "all" && !ACTIVITY_PROMOS[promo]) throw bad(`promo must be one of all, ${Object.keys(ACTIVITY_PROMOS).join(", ")}`);
+    const all = ["1", "true"].includes(String(query.all || "").toLowerCase());
+    const limit = query.limit === undefined || query.limit === null || query.limit === "" ? 25 : Number(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > ACTIVITY_PAGE_MAX) throw bad(`limit must be a whole number from 1 to ${ACTIVITY_PAGE_MAX}`);
+    const offset = query.offset === undefined || query.offset === null || query.offset === "" ? 0 : Number(query.offset);
+    if (!Number.isInteger(offset) || offset < 0) throw bad("offset must be a whole number from 0");
+
+    const [events, pharmacies, campaigns, counts] = await Promise.all([
+      store.list("promoTaps", { orderBy: "at", desc: true, limit: ACTIVITY_SCAN_MAX }),
+      store.list("pharmacies"),
+      store.list("brandCampaigns"),
+      store.list("promoTapCounts"),
+    ]);
+    const pharmacyName = new Map(pharmacies.map((p) => [p.storeCode, p.name || null]));
+    const campaignName = new Map(campaigns.map((c) => [c.id, c.brand]));
+    const countsByStore = new Map(counts.map((c) => [c.id, c]));
+    // A brand campaign tap from before names were kept on the event: the campaign's name now, else as at its last tap.
+    const nameOf = (e) => {
+      if (e.name) return e.name;
+      if (e.promoKind === "brandCampaign") {
+        const snap = ((countsByStore.get(e.storeCode) || {}).names || {})[keyOf("brandCampaign", e.itemId)];
+        return campaignName.get(e.itemId) || (snap && snap.name) || null;
+      }
+      return null;
+    };
+    const promotionOf = (e) => {
+      if (e.group && ACTIVITY_PROMOS[e.group]) return ACTIVITY_PROMOS[e.group];
+      if (e.promoKind === "brandCampaign") return ACTIVITY_PROMOS.brandCampaigns;
+      if (e.promoKind === "brand") return ACTIVITY_PROMOS.salesPromos;
+      const f = Array.isArray(e.featuredIn) ? e.featuredIn.find((x) => x && x.name) : null;
+      return f ? f.name : "Other promotion";
+    };
+    const groupOf = (e) => e.group || (e.promoKind === "brandCampaign" ? "brandCampaigns" : e.promoKind === "brand" ? "salesPromos" : null);
+    const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const kindOk = (k) => ["enquiry", "sale", "undo"].includes(k);
+    const matched = [];
+    for (const e of events) {
+      if (!e || !kindOk(e.kind) || typeof e.at !== "string") continue;
+      const day = sydneyDay(e.at);
+      if (day < from || day > to) continue;
+      if (asked && e.storeCode !== asked) continue;
+      if (event !== "all" && e.kind !== event) continue;
+      if (promo !== "all" && groupOf(e) !== promo) continue;
+      matched.push(e);
+    }
+    matched.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : String(b.id).localeCompare(String(a.id))));
+    const page = all ? matched : matched.slice(offset, offset + limit);
+    const rows = page.map((e) => ({
+      id: e.id,
+      at: e.at,
+      date: sydneyDay(e.at),
+      time: timeFmt.format(new Date(e.at)),
+      storeCode: e.storeCode,
+      pharmacy: pharmacyName.get(e.storeCode) || null,
+      event: e.kind,
+      ...(e.kind === "undo" ? { undoes: e.undoes || null, undoneKind: e.undoneKind || null } : { undone: !!e.undoneAt }),
+      promoKind: e.promoKind,
+      itemId: e.itemId,
+      name: nameOf(e),
+      sku: e.sku || null,
+      category: e.category || null,
+      promotion: promotionOf(e),
+      group: groupOf(e),
+      loggedBy: e.userEmail || (e.userId ? `User ${String(e.userId).slice(0, 8)}` : null),
+    }));
+    return {
+      storeCode: asked,
+      timeZone: TIME_ZONE,
+      today,
+      from,
+      to,
+      event,
+      promo,
+      total: matched.length,
+      offset: all ? 0 : offset,
+      limit: all ? matched.length : limit,
+      truncated: events.length >= ACTIVITY_SCAN_MAX,
+      rows,
+    };
+  }
+
   // One store's records and logging streak (the Results tab's Your records, item 40). A store user only their own
   // store; head office may read any (its own Results show neither). For each promotion in RECORD_GROUPS:
   //   bestDay / bestWeek   the best day and week (Monday to Sunday, Sydney) of sales, today and this week included
@@ -869,7 +1003,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     };
   }
 
-  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series, records };
+  return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series, records, activity };
 }
 
-module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS, RECORD_GROUPS };
+module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS, RECORD_GROUPS, ACTIVITY_RANGE_MAX, ACTIVITY_PAGE_MAX };

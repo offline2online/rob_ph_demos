@@ -82,6 +82,8 @@ export function createClient({ apiBase = '', getToken }) {
     promoTotals: (storeCode, { byStore = false } = {}) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}${byStore ? '&byStore=1' : ''}`),
     // one store's records per promotion and its logging streak (item 40; store users' Results only)
     promoRecords: (storeCode) => req('GET', `/api/admin/promo-records?storeCode=${enc(storeCode)}`),
+    // HQ's Activity log (item 43; administrators only): {storeCode, from, to, event, promo, offset, limit, all}
+    promoActivity: (q = {}) => req('GET', `/api/admin/promo-activity?${Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&')}`),
     promoSeries: (storeCode, { from, to, metric = 'sale' } = {}) => req('GET', `/api/admin/promo-series?storeCode=${enc(storeCode)}&from=${enc(from)}&to=${enc(to)}&metric=${enc(metric)}`),
   };
 }

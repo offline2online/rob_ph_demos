@@ -1,5 +1,5 @@
 // End-to-end tests for Brand Campaigns, head office's page for the brand campaigns pharmacies see (REQUIREMENTS.md
-// items 35 and 41, admin/js/brand-campaigns.js and admin/js/hq-results.js): the real editor in Chromium against the real config API (in memory,
+// items 35, 41 and 43, admin/js/brand-campaigns.js, admin/js/hq-results.js and admin/js/activity-log.js): the real editor in Chromium against the real config API (in memory,
 // admin/tools/dev-server.mjs, loaded with the seed). "dev-admin" is an HQ administrator; "dev-store" is a store user
 // for VIC-MP-003, as a Retail Admin session makes one. No network, no cloud.
 //
@@ -167,7 +167,7 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(await page.isHidden('#bcBack'), true);
   assert.equal(await page.isHidden('#app'), true, 'the editor has not opened');
   // Two tabs (item 41), Brand campaigns first and selected; Results hidden until chosen.
-  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => [x.textContent.replace(/^(campaign|monitoring)/, ''), x.querySelector('.ms').textContent, x.getAttribute('aria-selected')])), [['Brand campaigns', 'campaign', 'true'], ['Results', 'monitoring', 'false']]);
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => [x.textContent.replace(/^(campaign|monitoring|receipt_long)/, ''), x.querySelector('.ms').textContent, x.getAttribute('aria-selected')])), [['Brand campaigns', 'campaign', 'true'], ['Results', 'monitoring', 'false'], ['Activity log', 'receipt_long', 'false']]);
   assert.equal(await page.isVisible('#bcCampaigns'), true);
   assert.equal(await page.isHidden('#hqResults'), true);
   // No numbers on Brand campaigns: no period switch, tiles, pharmacy drop-down, per-card stats or tables.
@@ -429,7 +429,7 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   const { ctx, page, errors } = await openBrands();
   await settle(page);
   await openResults(page);
-  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true']);
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true', 'false']);
   assert.equal(await page.isHidden('#bcCampaigns'), true);
   // The header keeps Manage templates and New Brand Campaign.
   assert.equal(await page.isVisible('#bcManage'), true);
@@ -590,6 +590,24 @@ for (const [label, width] of [['desktop', 1210], ['HQ Admin sidebar open', 950],
     }
     for (const c of q.chips) assert.ok(c.height >= 44, 'legend chips are at least 44 px');
     assert.ok(q.table.right <= q.client + 1, 'the table scrolls in its own box');
+    // Activity log (item 43): the filters wrap, the export stays 40 × 40 at the right, the table scrolls in its own box.
+    await page.click('#bcTabLog');
+    await page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+    const g = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      return {
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
+        controls: [...document.querySelectorAll('#hqLog .al-ctl > :not([hidden])')].map(box),
+        exp: box(document.querySelector('#alExport')), table: box(document.querySelector('#hqLog .pf-table')),
+      };
+    });
+    assert.ok(g.scroll <= g.client, `Activity log: no sideways scroll (${g.scroll} > ${g.client})`);
+    for (let i = 0; i < g.controls.length; i++) {
+      assert.ok(g.controls[i].right <= g.client + 1, 'activity log controls not clipped');
+      for (let j = i + 1; j < g.controls.length; j++) assert.equal(overlap(g.controls[i], g.controls[j]), false, 'activity log controls do not overlap');
+    }
+    assert.deepEqual([Math.round(g.exp.width), Math.round(g.exp.height)], [40, 40], 'Export to Excel is 40 × 40');
+    assert.ok(g.table.right <= g.client + 1, 'the activity log table scrolls in its own box');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
@@ -631,4 +649,129 @@ test('SKU, RRP and Category: set under the three dots, checked, shown on the car
   assert.deepEqual(errors, []);
   await ctx.close();
   await api('DELETE', `/api/admin/brand-campaigns/${swisse.id}`);
+});
+
+// The .xlsx is a zip with no compression (js/xlsx.js), so its parts can be read straight out of the file.
+function zipEntries(buf) {
+  const out = {};
+  for (let i = 0; i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50;) {
+    const size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28);
+    const name = buf.toString('utf8', i + 30, i + 30 + nameLen);
+    const start = i + 30 + nameLen + extra;
+    out[name] = buf.toString('utf8', start, start + size);
+    i = start + size;
+  }
+  return out;
+}
+const sheetRows = (xml) => [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>(.*?)<\/t>/g)].map((c) => c[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')));
+
+test('Activity log (item 43): every enquiry, sale and undo error, filtered, paged and exported to Excel; store users cannot open it', async () => {
+  const tap = (storeCode, itemId, kind) => api('POST', '/api/admin/promo-taps', { body: { storeCode, promoKind: 'brandCampaign', itemId, kind } });
+  // VIC-MP-005: two Lamisil sales and a L'Oréal enquiry, then the last Lamisil sale undone (a mistake).
+  assert.equal((await tap('VIC-MP-005', lamisil.id, 'sale')).status, 201);
+  assert.equal((await tap('VIC-MP-005', lamisil.id, 'sale')).status, 201);
+  assert.equal((await tap('VIC-MP-005', loreal.id, 'enquiry')).status, 201);
+  const u = await api('POST', '/api/admin/promo-taps/undo', { body: { storeCode: 'VIC-MP-005', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'sale' } });
+  assert.ok(u.body.undoId, 'the undo is kept as its own event');
+  // VIC-MP-004: 26 enquiries, a page and one more.
+  for (let i = 0; i < 26; i++) assert.equal((await tap('VIC-MP-004', loreal.id, 'enquiry')).status, 201);
+
+  // Store users can't open it.
+  assert.equal((await api('GET', '/api/admin/promo-activity', { token: 'dev-store' })).status, 403);
+
+  const { ctx, page, errors } = await openBrands();
+  await settle(page);
+  const idleLog = () => page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+  const rows = () => page.$$eval('#alBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+  const count = () => page.textContent('#alCount');
+  await page.click('#bcTabLog');
+  await idleLog();
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'false', 'true']);
+  assert.equal(await page.isHidden('#hqResults'), true);
+  // Heading with its tooltip and the count line above the filters; no section label between filters and table.
+  const order = await page.evaluate(() => ['alH', 'alCount', 'alStore', 'alBody'].map((id) => document.getElementById(id).getBoundingClientRect().top));
+  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], `heading, count, filters, table (${order})`);
+  assert.equal(await page.$$eval('#hqLog h2, #hqLog h3', (h) => h.length), 1);
+  assert.match(await page.textContent('#alTip'), /undo error/);
+  // Filters in order, the export icon-only at the right end.
+  assert.deepEqual(await page.$$eval('#hqLog .al-ctl > *', (c) => c.map((x) => x.id)), ['alStore', 'alRange', 'alCustom', 'alEvent', 'alPromo', 'alExport']);
+  assert.equal(await page.inputValue('#alRange'), '3');
+  assert.deepEqual(await page.$$eval('#alRange option', (o) => o.map((x) => x.textContent)), ['Today', 'Last 3 days', 'Last 7 days', 'Custom range']);
+  assert.deepEqual(await page.$$eval('#alEvent option', (o) => o.map((x) => x.textContent)), ['Enquiries, sales and undo errors', 'Sales only', 'Enquiries only', 'Undo errors only']);
+  assert.deepEqual(await page.$$eval('#alPromo option', (o) => o.map((x) => x.textContent)), ['All campaigns and promotions', 'Brand campaigns', 'Sales Promos', 'Morning', 'Afternoon']);
+  assert.equal(await page.getAttribute('#alExport', 'aria-label'), 'Export to Excel');
+  assert.equal(await page.getAttribute('#alExport', 'title'), 'Export to Excel');
+  assert.equal((await page.textContent('#alExport')).trim(), 'download');
+  const ctl = await page.evaluate(() => [document.querySelector('#hqLog .al-ctl').getBoundingClientRect().right, document.getElementById('alExport').getBoundingClientRect().right]);
+  assert.ok(Math.abs(ctl[0] - ctl[1]) <= 1, 'the export sits at the right end of the filters row');
+  assert.deepEqual(await page.$$eval('#hqLog thead th', (t) => t.map((x) => x.textContent)), ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by']);
+
+  // One pharmacy: its four rows, newest first; the undone sale keeps its row and the undo is its own.
+  await page.selectOption('#alStore', 'VIC-MP-005');
+  await idleLog();
+  let r = await rows();
+  assert.deepEqual(r.map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
+  assert.deepEqual(r.map((x) => x[5]), ['Lamisil', "L'Oréal", 'Lamisil', 'Lamisil']);
+  assert.ok(r.every((x) => x[2] === 'VIC-MP-005' && x[8] === 'Brand campaigns' && x[9] === 'admin@example.com'));
+  assert.match(r[0][1], /^\d{1,2}:\d{2} (am|pm)$/, 'time of day, Sydney');
+  assert.equal(await count(), 'Showing 4 of 4 transactions');
+  assert.equal(await page.$eval('#alBody tr .al-ev.undo', (e) => e.textContent), 'Undo (error)');
+  assert.equal(await page.isHidden('#alPager'), true);
+
+  // Event filter: undo errors only.
+  await page.selectOption('#alEvent', 'undo');
+  await idleLog();
+  assert.deepEqual((await rows()).map((x) => x[4]), ['Undo (error)']);
+  await page.selectOption('#alEvent', 'sale');
+  await idleLog();
+  assert.equal(await count(), 'Showing 2 of 2 transactions');
+  // Campaign or promotion: nothing from Sales Promos here.
+  await page.selectOption('#alEvent', 'all');
+  await page.selectOption('#alPromo', 'salesPromos');
+  await idleLog();
+  assert.equal(await count(), 'Showing 0 of 0 transactions');
+  await page.selectOption('#alPromo', 'all');
+  await idleLog();
+
+  // Export to Excel: an .xlsx with every row for the filters and the same columns.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#alExport')]);
+  assert.match(download.suggestedFilename(), /^activity-log-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const file = await download.path();
+  const { readFile } = await import('node:fs/promises');
+  const parts = zipEntries(await readFile(file));
+  assert.deepEqual(Object.keys(parts).sort(), ['[Content_Types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml']);
+  const sheet = sheetRows(parts['xl/worksheets/sheet1.xml']);
+  assert.deepEqual(sheet[0], ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by']);
+  assert.deepEqual(sheet.slice(1).map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
+  assert.match(sheet[1][0], /^\d{1,2} [A-Z][a-z]{2} \d{4}$/, 'the date with its year');
+
+  // Paging: 26 enquiries at VIC-MP-004 are two pages; the export still has all 26.
+  await page.selectOption('#alStore', 'VIC-MP-004');
+  await idleLog();
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  assert.equal(await page.isVisible('#alPager'), true);
+  assert.equal(await page.getAttribute('#alPager [aria-current=page]', 'aria-label'), 'Page 1');
+  await page.click('#alPager [aria-label="Page 2"]');
+  await idleLog();
+  assert.equal(await count(), 'Showing 1 of 26 transactions');
+  assert.equal((await rows()).length, 1);
+  const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#alExport')]);
+  assert.equal(sheetRows(zipEntries(await readFile(await d2.path()))['xl/worksheets/sheet1.xml']).length, 27, 'header and every one of the 26 rows');
+  // A new filter starts again at page 1.
+  await page.selectOption('#alRange', '1');
+  await idleLog();
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  // Custom range: two date fields; a start after the end is refused here, not sent.
+  await page.selectOption('#alRange', 'custom');
+  await idleLog();
+  assert.equal(await page.isVisible('#alFrom'), true);
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  await page.fill('#alFrom', '2026-01-10');
+  await page.fill('#alTo', '2026-01-01');
+  await page.dispatchEvent('#alTo', 'change');
+  await page.waitForSelector('#alErr:not([hidden])');
+  assert.match(await page.textContent('#alErr'), /start date/);
+  assert.equal(await page.isDisabled('#alExport'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
 });

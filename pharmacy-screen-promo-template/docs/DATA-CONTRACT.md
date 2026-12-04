@@ -478,8 +478,22 @@ promotions are stored with the event and, as at the item's last tap, in the stor
 longer featured item keeps its history. A store may have counts for at most 300 services and brands (409 beyond).
 `promoKind: "own"` (a tap against a promotion, before item 38) is refused (400); its earlier counts stay and are
 read back as history. A store user may write only for their own store codes. **Undo last**
-(`POST /api/admin/promo-taps/undo`, `{storeCode, promoKind, itemId, kind}`) removes that store's most recent tap of
-that `kind` for that item made today, or does nothing.
+(`POST /api/admin/promo-taps/undo`, `{storeCode, promoKind, itemId, kind}`) takes back that store's most recent tap
+of that `kind` for that item made today, or does nothing. Since item 43 nothing is deleted: the counters and records
+come down as before, the tap's event is kept with `undoneAt` and `undoneBy` (and `undoId`), and an undo event is
+added: `{storeCode, promoKind, itemId, name?, featuredIn?, sku, rrp, category, group?, kind: "undo", undoes: <the
+tap's id>, undoneKind: "enquiry" | "sale", at, day, userId, userEmail?}`. The answer carries `undoId`. Every new tap
+also keeps `userEmail` (the sign-in's email, when it has one) and a brand campaign tap its `name` (the brand).
+
+**Activity log** (`GET /api/admin/promo-activity?storeCode=<code>|all&from=&to=&event=all|sale|enquiry|undo&promo=all|brandCampaigns|salesPromos|morning|afternoon&offset=&limit=`,
+or `all=1` for every row; administrators only, 403 for anyone else): every tap and undo event, newest first, on
+Sydney days `from`…`to` (default the last 3 days to today, at most 92). `promo` matches the event's `group` (a brand
+campaign and a Sales Promos brand always match theirs). Answer: `{storeCode, timeZone, today, from, to, event, promo,
+total, offset, limit, truncated, rows}`, each row `{id, at, date: "YYYY-MM-DD", time: "HH:MM" (both Sydney),
+storeCode, pharmacy, event: "enquiry"|"sale"|"undo", undone (a tap) | undoes, undoneKind (an undo), promoKind,
+itemId, name, sku, category, promotion: "Brand campaigns"|"Sales Promos"|"Morning"|"Afternoon"|<a cloned
+promotion's name>, group, loggedBy}`. It reads the newest 50,000 events at most; `truncated` says when there were
+more.
 
 The answer to a tap is `{event, counts, records, streak}` (REQUIREMENTS.md item 40). The event also carries `group`,
 the promotion its sale counts towards for records: `brandCampaigns` (a brand campaign), `salesPromos` (a Sales Promos

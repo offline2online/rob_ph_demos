@@ -194,7 +194,7 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
   await settle(page);
   // One tap, one event: three taps are three events, each with this store, no product or value.
   assert.equal((await dev.store.list('promoTaps')).filter((e) => e.itemId === lamisil.id).length, 3);
-  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'category', 'day', 'group', 'id', 'itemId', 'kind', 'promoKind', 'rrp', 'sku', 'storeCode', 'userId']);
+  for (const e of await dev.store.list('promoTaps')) assert.deepEqual(Object.keys(e).sort(), ['at', 'category', 'day', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'rrp', 'sku', 'storeCode', 'userEmail', 'userId']);
 
   await page.click('#pfPeriod [data-p=week]');
   assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
@@ -315,7 +315,7 @@ test('what the screens are promoting: one row per service and brand of the activ
   assert.deepEqual((await waitServer('service', 'seed-service-review', 'today', { enquiry: 0, sale: 1 })).featuredIn.map((f) => f.name), ['Morning', 'Afternoon']);
   assert.equal((await tiles(page)).pfTileOwnSale, 3);
   const tap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'natio');
-  assert.deepEqual(Object.keys(tap).sort(), ['at', 'category', 'day', 'featuredIn', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'rrp', 'sku', 'storeCode', 'userId']);
+  assert.deepEqual(Object.keys(tap).sort(), ['at', 'category', 'day', 'featuredIn', 'group', 'id', 'itemId', 'kind', 'name', 'promoKind', 'rrp', 'sku', 'storeCode', 'userEmail', 'userId']);
   // Item 42: a library service's SKU and category are stored with the tap.
   const bpTap = (await dev.store.list('promoTaps')).find((e) => e.itemId === 'seed-service-bp');
   assert.deepEqual([bpTap.sku, bpTap.rrp], ['PHS-BP-CHECK', null]);

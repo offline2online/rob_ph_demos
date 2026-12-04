@@ -12,19 +12,21 @@
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
 //   GET    /api/admin/pharmacies                           the pharmacies, for the Results tab's Pharmacy drop-down
 //
-// Two tabs (item 41): **Brand campaigns** (the default) and **Results**. Brand campaigns holds the editable cards and
+// Three tabs (items 41 and 43): **Brand campaigns** (the default), **Results** and **Activity log**. Brand campaigns holds the editable cards and
 // no numbers. Each card is drawn by the same code as the store's card on Promo Performance (performance.js →
 // brandCardInner), without the Log buttons, so what head office sees here is what pharmacies see. The three dots open
 // the card's fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and
 // screens are not shown: Personalisation Hub manages those. Results (js/hq-results.js) is the pharmacy Results tab for
-// all pharmacies or one, chosen in its Pharmacy drop-down. No enquiry-to-sale rate is shown anywhere.
+// all pharmacies or one, chosen in its Pharmacy drop-down. No enquiry-to-sale rate is shown anywhere. Activity log
+// (js/activity-log.js) lists every enquiry, sale and undo error, with filters and Export to Excel.
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
 import { CATEGORIES, cleanSku, skuProblem, parseRrp, rrpText } from './model.js';
 import { createHqResults } from './hq-results.js';
+import { createActivityLog } from './activity-log.js';
 
-const TABS = ['campaigns', 'results'];
+const TABS = ['campaigns', 'results', 'log'];
 const THUMB = { width: 330, height: 400 };
 // Any photo the browser can decode is accepted: it is centre-cropped (cover) to 330:400, resized to exactly 330 × 400
 // and re-encoded as JPEG on a canvas, so the upload is always a small 330 × 400 JPEG (the API still checks that).
@@ -112,6 +114,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     render();
     P.ready = true;
     if (P.tab === 'results') await results.refresh();
+    if (P.tab === 'log') await activity.refresh();
   }
 
   // ── rendering ────────────────────────────────────────────────────────
@@ -122,6 +125,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
 
   const pharmacyList = () => P.pharmacies || pharmacies() || [];
   const results = createHqResults({ api, pharmacies: pharmacyList, promotions: () => promotions() || [] });
+  const activity = createActivityLog({ api, pharmacies: pharmacyList });
   const shown = () => (P.edit && P.edit.id === null ? [{ id: '', ...P.edit.draft }, ...P.campaigns] : P.campaigns);
 
   /** The campaign as the card should draw it now: saved fields, or the draft being edited. */
@@ -198,7 +202,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     renderList();
   }
 
-  // ── the two tabs ─────────────────────────────────────────────────────
+  // ── the three tabs ───────────────────────────────────────────────────
 
   /** Show a tab. Leaving Brand campaigns saves a card left open first; if it can't be, the tab stays. */
   async function showTab(tab, { focus = false } = {}) {
@@ -213,8 +217,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     });
     $('bcCampaigns').hidden = P.tab !== 'campaigns';
     $('hqResults').hidden = P.tab !== 'results';
-    // Fresh numbers each time Results is shown.
+    $('hqLog').hidden = P.tab !== 'log';
+    // Fresh numbers each time Results or the Activity log is shown.
     if (P.tab === 'results') await results.refresh();
+    if (P.tab === 'log') await activity.refresh();
     return true;
   }
 
@@ -496,6 +502,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     get ready() { return P.ready; },
     get state() { return P; },
     get results() { return results.state; },
+    get activity() { return activity.state; },
     get editing() { return !!P.edit; },
     refresh,
     done,
