@@ -156,7 +156,8 @@ content hash. A replaced or deleted object is removed once no record points
 at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
 up to 5 MB. Brand campaign thumbnails (`pharmacyScreen/media/brand-campaigns/{id}/…`):
-PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB; replaced, cleared or
+PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB (the editor crops and resizes any
+photo to a 330 × 400 JPEG before upload, so a real upload is ~50–100 KB); replaced, cleared or
 removed with the campaign, the old object is deleted. SVG is refused. The file's bytes must match its type.
 
 ### Published screen config
