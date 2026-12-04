@@ -1,28 +1,33 @@
 // Promo Performance: the page a store user lands on when they open the editor from Retail Admin
-// (REQUIREMENTS.md items 34 and 37, docs/USER-GUIDE.md → "Promo Performance"). Staff tap "Log an enquiry" or "Log a
-// sale" on a brand campaign whenever a customer asks about, or buys, what it is about. One tap is one event; no
-// product, quantity or value is asked. Logging is never at the level of the pharmacy's own promotions: "Your pharmacy
-// promotions" lists them with the counts logged so far, Active ones first and the rest in a collapsed "Inactive (N)"
-// group, and each one's three dots mark it Active or Inactive (the pharmacy's own declaration of what runs on its
-// screens; Personalisation Hub still schedules what plays). The numbers come from the config API
-// (config-api/src/promo-performance.js):
+// (REQUIREMENTS.md items 34, 37 and 38, docs/USER-GUIDE.md → "Promo Performance"). Staff tap "Log an enquiry" or "Log
+// a sale" whenever a customer asks about, or buys, something on the screens. One tap is one event; no product,
+// quantity or value is asked. Taps are logged against:
+//   - head office's brand campaigns (the cards at the top), and
+//   - "What your screens are promoting": each service (from the promotion-scenes slots: Morning, Afternoon and any
+//     promotion on that template) and each brand (from Sales Promos) featured in the pharmacy's Active promotions,
+//     one row each however many promotions show it ("In: Morning, Afternoon"; model.js → promotedItems).
+// Never against a promotion itself. "Promotions on your screens" lists the promotions with no counts, Active ones
+// first and the rest in a collapsed "Inactive (N)" group; each one's three dots mark it Active or Inactive (the
+// pharmacy's own declaration; Personalisation Hub still schedules what plays) or open it in the editor. An item only
+// an inactive promotion featured drops off the list; its counts are kept and it comes back with them. The numbers
+// come from the config API (config-api/src/promo-performance.js):
 //
 //   GET  /api/admin/brand-campaigns              head office's brand campaigns (read-only here)
-//   GET  /api/admin/promo-totals?storeCode=…     Today / This week / Totals to date, per promotion, this store only
-//   POST /api/admin/promo-taps                   one enquiry or sale
-//   POST /api/admin/promo-taps/undo              take back this store's last enquiry (or sale) for one promotion
+//   GET  /api/admin/promo-totals?storeCode=…     Today / This week / Totals to date, per item, this store only
+//   POST /api/admin/promo-taps                   one enquiry or sale {promoKind, itemId, name?, featuredIn?, kind}
+//   POST /api/admin/promo-taps/undo              take back this store's last enquiry (or sale) for one item
 //   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   Mark active / Mark inactive (via onSetState)
 //
 // A tap shows at once (the counts go up before the server answers) and is taken back with a message if the server
 // refuses it. Undo is possible only for today's taps (the server keeps today's undo stack only), so an Undo item is
-// greyed out while a promotion has no enquiry (or sale) logged today. No screen or display status is shown: screens
+// greyed out while an item has no enquiry (or sale) logged today. No screen or display status is shown: screens
 // and stores are managed in Personalisation Hub.
 //
 // The page re-renders its lists only when the data is loaded; a tap or an undo changes the numbers in place, so the
 // button that was tapped keeps focus.
 
 import { esc } from '../../js/tokens.js';
-import { promotionState } from './model.js';
+import { promotionState, promotedItems, featuredText } from './model.js';
 
 /** A brand campaign's thumbnail: its 330 × 400 image, or the text thumbnail (label and headline). */
 export function brandThumb(c) {
@@ -55,7 +60,8 @@ const PERIODS = ['today', 'week', 'toDate'];
 const KINDS = ['enquiry', 'sale'];
 const zero = () => ({ enquiry: 0, sale: 0 });
 const zeros = () => ({ today: zero(), week: zero(), toDate: zero() });
-const keyOf = (promoKind, promoId) => `${promoKind}:${promoId}`;
+const keyOf = (promoKind, itemId) => `${promoKind}:${itemId}`;
+const ITEM_KINDS = ['service', 'brand'];
 
 /**
  * @param {object} o
@@ -63,17 +69,19 @@ const keyOf = (promoKind, promoId) => `${promoKind}:${promoId}`;
  * @param {string} o.storeCode     the store this page logs for (the store user's own)
  * @param {() => object[]} o.promotions  the pharmacy's promotions, in the editor's tab order
  * @param {() => object} o.pharmacy  the pharmacy record (its promotionStates say which promotions are Active)
+ * @param {() => object[]} [o.templates]  the templates (which promotions are promotion scenes or Sales Promos)
+ * @param {() => object[]} [o.services]   the service library (a slot's service id and name)
  * @param {(promotionId: string, active: boolean) => Promise<object>} o.onSetState  save Active / Inactive; resolves
  *                                 to the pharmacy record as saved
  * @param {(p: object) => string} o.iconOf  the Material Symbol the editor's tab shows for a promotion
  * @param {() => void} o.onManage  open the promotion editor
  * @param {(promotionId: string) => void} o.onEdit  open the promotion editor on one promotion
  */
-export function createPerformance({ api, storeCode, promotions, pharmacy, onSetState, iconOf, onManage, onEdit }) {
+export function createPerformance({ api, storeCode, promotions, pharmacy, templates = () => [], services = () => [], onSetState, iconOf, onManage, onEdit }) {
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
   // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
-  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brand: zeros(), own: zeros() }, ready: false, inactiveOpen: false, states: new Map() };
+  const P = { period: 'today', campaigns: [], counts: new Map(), summary: { brandCampaign: zeros(), pharmacy: zeros() }, content: null, ready: false, inactiveOpen: false, states: new Map() };
 
   const countsOf = (key) => {
     if (!P.counts.has(key)) P.counts.set(key, zeros());
@@ -83,16 +91,26 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
   const stateOf = (p) => P.states.get(p.id) || promotionState(pharmacy(), p);
   const activeList = () => ownList().filter((p) => stateOf(p).active);
   const inactiveList = () => ownList().filter((p) => !stateOf(p).active);
+  /** The pharmacy as it is now shown: its content (the list of pharmacies has none, so the record read on load, or
+   *  the editor's copy once it is open) and any Active / Inactive change on its way applied. */
+  const shownPharmacy = () => {
+    const ph = pharmacy();
+    if (!ph) return ph;
+    return { ...ph, content: ph.content || P.content || {}, promotionStates: { ...(ph.promotionStates || {}), ...Object.fromEntries(P.states) } };
+  };
+  const itemList = () => promotedItems(shownPharmacy(), ownList(), templates() || [], services() || []);
 
   // ── loading ──────────────────────────────────────────────────────────
 
   async function load() {
-    const [campaigns, totals] = await Promise.all([api.listBrandCampaigns(), api.promoTotals(storeCode)]);
+    const ph = pharmacy();
+    const [campaigns, totals, rec] = await Promise.all([api.listBrandCampaigns(), api.promoTotals(storeCode), ph && ph.id ? api.getPharmacy(ph.id) : null]);
+    P.content = (rec && rec.content) || {};
     P.campaigns = Array.isArray(campaigns) ? campaigns : [];
     P.counts = new Map();
-    for (const r of (totals && totals.rows) || []) P.counts.set(keyOf(r.promoKind, r.promoId), { today: { ...zero(), ...r.today }, week: { ...zero(), ...r.week }, toDate: { ...zero(), ...r.toDate } });
+    for (const r of (totals && totals.rows) || []) P.counts.set(keyOf(r.promoKind, r.itemId), { today: { ...zero(), ...r.today }, week: { ...zero(), ...r.week }, toDate: { ...zero(), ...r.toDate } });
     const s = (totals && totals.summary) || {};
-    P.summary = { brand: { ...zeros(), ...s.brand }, own: { ...zeros(), ...s.own } };
+    P.summary = { brandCampaign: { ...zeros(), ...s.brandCampaign }, pharmacy: { ...zeros(), ...s.pharmacy } };
   }
 
   async function refresh() {
@@ -126,8 +144,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     const B = $('pfBrands');
     if (!P.campaigns.length) { B.innerHTML = '<span class="hint pf-empty">No brand campaigns yet.</span>'; return; }
     B.innerHTML = P.campaigns.map((c, i) => {
-      const key = keyOf('brand', c.id), nid = `pfb-${i}`;
-      return `<article class="bc" data-key="${esc(key)}" data-kind="brand" data-id="${esc(c.id)}" data-name="${esc(c.brand)}" aria-labelledby="${nid}">
+      const key = keyOf('brandCampaign', c.id), nid = `pfb-${i}`;
+      return `<article class="bc" data-key="${esc(key)}" data-kind="brandCampaign" data-id="${esc(c.id)}" data-name="${esc(c.brand)}" aria-labelledby="${nid}">
         ${brandCardInner(c, nid, {
           counts: '<div class="bc-counts"><div><b data-n="enquiry">0</b><span>Enquiries</span></div><div><b data-n="sale">0</b><span>Sales</span></div></div>',
           acts: `<button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
@@ -138,18 +156,41 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     }).join('');
   }
 
-  /** One of the pharmacy's own promotions: its icon, name and the counts logged so far (no Log buttons: logging is
-   *  never at promotion level), and three dots with Mark inactive (or Mark active) and Edit promotion. */
+  /** One thing the screens are promoting: a service or a brand, the promotions featuring it, its counts, the two Log
+   *  buttons and three dots with the Undo items. */
+  function itemRow(it, i) {
+    const key = keyOf(it.promoKind, it.itemId), nid = `pfi-${i}`, type = it.promoKind === 'brand' ? 'Brand' : 'Service';
+    return `<div class="pi" data-key="${esc(key)}" data-kind="${esc(it.promoKind)}" data-id="${esc(it.itemId)}" data-name="${esc(it.name)}" data-featured="${esc(it.featuredIn.map((f) => f.id).join(' '))}" role="group" aria-labelledby="${nid}">
+        <div class="pi-in">
+          <div class="pi-name"><span class="ms" aria-hidden="true">${esc(it.icon)}</span><span class="pi-t"><b id="${nid}">${esc(it.name)}</b><small>${type} · ${esc(featuredText(it.featuredIn))}</small></span></div>
+          <div class="pr-counts pi-counts"><b data-n="enquiry">0</b> <span data-l="enquiry">enquiries</span> · <b data-n="sale">0</b> <span data-l="sale">sales</span></div>
+          <div class="pi-acts">
+            <button type="button" class="pf-log" data-k="enquiry" aria-describedby="${nid}"><span class="ms">record_voice_over</span><span class="pf-lbl"><b>Log an enquiry</b><span>Customer asked about it</span></span></button>
+            <button type="button" class="pf-log primary" data-k="sale" aria-describedby="${nid}"><span class="ms">shopping_bag</span><span class="pf-lbl"><b>Log a sale</b><span>Customer bought it</span></span></button>
+            ${menu(key, it.name, UNDO_ITEMS)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderItems() {
+    const I = $('pfItems'), items = itemList();
+    I.innerHTML = items.length
+      ? items.map(itemRow).join('')
+      : '<span class="hint pf-empty">Nothing to log yet. Services in your Morning and Afternoon promotions and brands in your Sales Promos show here while those promotions are active.</span>';
+  }
+
+  /** One of the pharmacy's own promotions: its icon and name (no counts and no Log buttons: logging is never at
+   *  promotion level), and three dots with Mark inactive (or Mark active) and Edit promotion. */
   function ownRow(p, i, active) {
-    const key = keyOf('own', p.id), nid = `pfo-${active ? 'a' : 'i'}${i}`;
+    const key = `promotion:${p.id}`, nid = `pfo-${active ? 'a' : 'i'}${i}`;
     const items = `${active
       ? '<button type="button" role="menuitem" data-act="state" data-on="0"><span class="ms">pause_circle</span>Mark inactive</button>'
       : '<button type="button" role="menuitem" data-act="state" data-on="1"><span class="ms">play_circle</span>Mark active</button>'}
         <button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit promotion</button>`;
-    return `<div class="pr${active ? '' : ' off'}" data-key="${esc(key)}" data-kind="own" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-active="${active}" role="group" aria-labelledby="${nid}">
+    return `<div class="pr${active ? '' : ' off'}" data-pid="${esc(p.id)}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-active="${active}" role="group" aria-labelledby="${nid}">
         <div class="pr-in">
           <div class="pr-name"><span class="ms" aria-hidden="true">${esc(iconOf(p))}</span><span id="${nid}">${esc(p.name)}</span></div>
-          <div class="pr-counts"><b data-n="enquiry">0</b> <span data-l="enquiry">enquiries</span> · <b data-n="sale">0</b> <span data-l="sale">sales</span></div>
           <div class="pr-acts">
             ${menu(`${key}:${active ? 'a' : 'i'}`, p.name, items)}
           </div>
@@ -175,8 +216,8 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     $('pfTiles').innerHTML = [
       t('pfTileBrandEnq', 'Brand enquiries logged', 'enquiry'),
       t('pfTileBrandSale', 'Brand-driven sales', 'sale'),
-      t('pfTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', "Only this pharmacy's own promotions."),
-      t('pfTileOwnSale', 'Pharmacy-driven sales', 'sale', "Only this pharmacy's own promotions."),
+      t('pfTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', "Only the services and brands this pharmacy's own promotions feature."),
+      t('pfTileOwnSale', 'Pharmacy-driven sales', 'sale', "Only the services and brands this pharmacy's own promotions feature."),
     ].join('');
   }
 
@@ -184,6 +225,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     renderCount();
     renderTiles();
     renderBrands();
+    renderItems();
     renderOwn();
     paint();
   }
@@ -193,9 +235,10 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     $('pfCount').innerHTML = `<b>${P.campaigns.length}</b> brand campaign${P.campaigns.length === 1 ? '' : 's'} · <b>${n}</b> active pharmacy promotion${n === 1 ? '' : 's'}`;
   }
 
-  /** The own promotions moved between Active and Inactive: redraw that list and its numbers only. */
+  /** A promotion moved between Active and Inactive: redraw what the screens are promoting and the promotions. */
   function redrawOwn() {
     renderCount();
+    renderItems();
     renderOwn();
     paint();
   }
@@ -205,10 +248,10 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
     const p = P.period;
     root.querySelectorAll('#pfPeriod [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
     const set = (id, v) => { const e = $(id); if (e) e.querySelector('[data-v]').textContent = String(v); };
-    set('pfTileBrandEnq', P.summary.brand[p].enquiry);
-    set('pfTileBrandSale', P.summary.brand[p].sale);
-    set('pfTileOwnEnq', P.summary.own[p].enquiry);
-    set('pfTileOwnSale', P.summary.own[p].sale);
+    set('pfTileBrandEnq', P.summary.brandCampaign[p].enquiry);
+    set('pfTileBrandSale', P.summary.brandCampaign[p].sale);
+    set('pfTileOwnEnq', P.summary.pharmacy[p].enquiry);
+    set('pfTileOwnSale', P.summary.pharmacy[p].sale);
     root.querySelectorAll('[data-key]').forEach((el) => {
       const c = countsOf(el.dataset.key);
       for (const k of KINDS) {
@@ -236,7 +279,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
   // ── taps ─────────────────────────────────────────────────────────────
 
   function bump(promoKind, key, kind, by) {
-    const c = countsOf(key), s = P.summary[promoKind];
+    const c = countsOf(key), s = P.summary[ITEM_KINDS.includes(promoKind) ? 'pharmacy' : promoKind];
     for (const p of PERIODS) {
       c[p][kind] = Math.max(0, c[p][kind] + by);
       if (s) s[p][kind] = Math.max(0, s[p][kind] + by);
@@ -244,10 +287,12 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
   }
 
   async function logTap(el, kind) {
-    const promoKind = el.dataset.kind, promoId = el.dataset.id, key = el.dataset.key, name = el.dataset.name;
+    const promoKind = el.dataset.kind, itemId = el.dataset.id, key = el.dataset.key, name = el.dataset.name;
     bump(promoKind, key, kind, 1); paint(); pulse(el, kind);
+    // A service or brand carries its name and the active promotions featuring it at the moment of the tap.
+    const item = ITEM_KINDS.includes(promoKind) ? { name, featuredIn: (el.dataset.featured || '').split(' ').filter(Boolean) } : {};
     try {
-      await api.logTap({ storeCode, promoKind, promoId, kind });
+      await api.logTap({ storeCode, promoKind, itemId, ...item, kind });
       showErr('');
       announce(`${kind === 'sale' ? 'Sale' : 'Enquiry'} logged for ${name}.`);
     } catch (e) {
@@ -257,11 +302,11 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
   }
 
   async function undoTap(el, kind) {
-    const promoKind = el.dataset.kind, promoId = el.dataset.id, key = el.dataset.key, name = el.dataset.name;
+    const promoKind = el.dataset.kind, itemId = el.dataset.id, key = el.dataset.key, name = el.dataset.name;
     if (!(countsOf(key).today[kind] > 0)) return;
     bump(promoKind, key, kind, -1); paint();
     try {
-      const r = await api.undoTap({ storeCode, promoKind, promoId, kind });
+      const r = await api.undoTap({ storeCode, promoKind, itemId, kind });
       if (!r || !r.undone) { bump(promoKind, key, kind, 1); paint(); announce(`Nothing to undo for ${name}.`); return; }
       showErr('');
       announce(`Last ${kind} for ${name} undone.`);
@@ -357,7 +402,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, onSetS
       $('pfOffList').hidden = !P.inactiveOpen;
       return;
     }
-    const el = e.target.closest('[data-key]');
+    const el = e.target.closest('[data-key], [data-pid]');
     if (!el) return;
     const dots = e.target.closest('.pf-dots');
     if (dots) { toggleMenu(dots); return; }

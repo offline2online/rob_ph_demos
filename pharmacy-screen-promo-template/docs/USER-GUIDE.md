@@ -286,25 +286,32 @@ Deleting a custom template moves the promotions that used it back to the built-i
 ## Promo Performance
 
 Where a store user lands from Retail Admin (**Promo Performance** in its left-hand menu). Tap a button each time a
-customer asks about, or buys, something a brand campaign on your screens is about: one tap logs one event. You are
-never asked for a product or an amount.
+customer asks about, or buys, something your screens promote: a head-office brand campaign, or a service or brand
+your own promotions feature. One tap logs one event. You are never asked for a product or an amount. You log against
+what a promotion promotes, never against the promotion itself.
 
 - **Today / This week / Totals to date**, at the top, chooses the period every number on the page shows. A week
   starts on Monday; days are Sydney days.
 - **The four tiles** add up the period: **Brand enquiries logged** and **Brand-driven sales** for head office's
-  brand campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for your pharmacy's own promotions
-  (this store only).
+  brand campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for the services and brands your own
+  promotions feature (this store only).
 - **Brand campaigns** are listed first, exactly as head office set them up: the thumbnail, the brand, the campaign
   and "Managed by head office". You can't change them here, and their screens and dates are managed in
   Personalisation Hub. Each card shows its enquiries and sales for the period, and has two big buttons:
   **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought it).
 - **Mis-tapped?** A card's three dots → **Undo last enquiry** or **Undo last sale** takes back the most recent one
   logged today for that campaign at your store. It is greyed out when there is nothing logged today to undo.
-- **Your pharmacy promotions** follow: the promotions you say are running on your screens (**Active**), one line
-  each in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any other), with the enquiries
-  and sales logged for them so far. There are no Log buttons on your own promotions. When one stops running on your
-  screens, its three dots → **Mark inactive** moves it to **Inactive (N)** below the list (collapsed; tap to open),
-  where its three dots → **Mark active** brings it back. Its counts are kept while it is inactive. The launch
+- **What your screens are promoting** follows: one line for each service (from Morning, Afternoon and any promotion
+  built on the same template) and each brand (from your Sales Promos) that your **Active** promotions feature. A
+  service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon". Each line shows its enquiries
+  and sales for the period and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
+  it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
+  nothing to promote (Closed, Seasonal) adds nothing.
+- **Promotions on your screens** follow: your promotions, the ones you say are running (**Active**) first, one line
+  each in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any other). There are no counts
+  and no Log buttons on a promotion. When one stops running on your screens, its three dots → **Mark inactive** moves
+  it to **Inactive (N)** below the list (collapsed; tap to open), and the services and brands only it featured leave
+  **What your screens are promoting**; their counts are kept, and **Mark active** brings it and them back. The launch
   promotions start Active; a promotion head office adds later starts Inactive until you mark it active. This is your
   own record of what runs on your screens: Personalisation Hub still schedules what plays.
 - **Edit promotion** (in a promotion's three dots) opens the promotion editor on that promotion; **Manage
@@ -312,21 +319,22 @@ never asked for a product or an amount.
   **← Promo Performance** at the top of the editor comes back.
 
 The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
-narrow screen a card's buttons move onto their own line, and on a phone they stack.
+narrow screen a card's or a service's buttons move onto their own line, and on a phone they stack.
 
 ## Brand Campaigns
 
 For head office (administrators only): the brand campaigns pharmacies see at the top of their
-[Promo Performance](#promo-performance), and the enquiries and sales they and the pharmacies' own promotions bring in.
+[Promo Performance](#promo-performance), and the enquiries and sales logged for them and for the services and brands
+the pharmacies' own promotions feature.
 Administrators land here when they open the editor. **Manage templates** (top right, beside New Brand Campaign)
 opens the template editor, with the master template and the pharmacies as before, and **← Brand Campaigns** at the
 top of the editor comes back. Store users never see it.
 
 - **Today / This week / Totals to date** chooses the period every number shows.
 - **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
-  enquiries logged** and **Pharmacy-driven sales** for the pharmacies' own promotions.
+  enquiries logged** and **Pharmacy-driven sales** for the services and brands the pharmacies' own promotions feature.
 - **The pharmacy drop-down** on the right of **As pharmacies see them**: **All pharmacies** (the sum of every
-  pharmacy) or one pharmacy. The tiles, each brand's numbers and the pharmacy promotions table follow it.
+  pharmacy) or one pharmacy. The tiles, each brand's numbers and the tables below follow it.
 - **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons), with its
   **Enquiries** and **Sales** beside it.
 - **New Brand Campaign** adds a card with its fields open. Fill in **Brand** and **Campaign** (both required),
@@ -338,12 +346,15 @@ top of the editor comes back. Store users never see it.
 - **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
   thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
   Performance; its enquiries and sales so far stay in the totals.
-- **Pharmacy promotions** (view only): each pharmacy's own promotions that have had an enquiry or a sale, with the
-  promotion, its type (template), the pharmacy, its **Status** (Active or Inactive as the pharmacy marked it on Promo
-  Performance, with "since <date>" once it has changed it) and its enquiries and sales for the period, most sales
-  first. **Active only** (on by default) hides the inactive ones; switch it off to see every row. The section's
-  totals are beside its heading. The pharmacy tiles' info tooltips say how many pharmacies run at least one active
-  promotion.
+- **Pharmacy services & brands** (view only): each service and brand that has had an enquiry or a sale at a
+  pharmacy: **Item**, **Type** (Service or Brand), **Pharmacy**, **Featured in** (that pharmacy's active promotions
+  showing it; "Not featured now", with where it was, once none does) and its **Enquiries** and **Sales** for the
+  period, most sales first. **Totals across pharmacies** groups the rows by item (its pharmacies counted). The
+  section's totals are beside its heading. The pharmacy tiles' info tooltips say how many pharmacies run at least one
+  active promotion.
+- **Logged against promotion (before services)** (view only, shown only while there are any): the enquiries and sales
+  logged against a whole promotion before logging moved to services and brands. History only: nothing new is logged
+  there and they are not in the pharmacy tiles.
 
 Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
 are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.

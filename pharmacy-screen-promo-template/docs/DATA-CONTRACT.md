@@ -407,10 +407,11 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 
 ### Promo Performance (brand campaigns, enquiry and sale taps)
 
-Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something a brand campaign on
-the screens is about (the Promo Performance page no longer logs against a pharmacy's own promotions; their earlier
-`own` taps stay in the totals). Only counts are kept: no product, quantity or dollar value. Screens, stores and scheduling
-of brand campaigns stay in Personalisation Hub; nothing here is published to a screen.
+Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something the screens
+promote: a head-office brand campaign, or a service or brand the pharmacy's own active promotions feature
+(REQUIREMENTS.md item 38). Never a promotion itself: the promotion is only the vehicle. Only counts are kept: no
+product, quantity or dollar value. Screens, stores and scheduling stay in Personalisation Hub; nothing here is
+published to a screen.
 
 Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators only, read-only for store users):
 
@@ -434,35 +435,61 @@ an image is uploaded (`PUT …/thumbnail`, exactly 330 × 400 px).
 Tap event (`POST /api/admin/promo-taps`; the server adds `at`, `userId` and the Sydney `day`):
 
 ```json
-{ "storeCode": "VIC-MP-001", "promoKind": "brand", "promoId": "8f1c2a…", "kind": "sale", "at": "2026-12-04T01:15:00.000Z", "userId": "ph-store-1" }
+{ "storeCode": "VIC-MP-001", "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks",
+  "featuredIn": [{ "id": "seed-promotion-morning", "name": "Morning" }], "kind": "sale",
+  "at": "2026-12-04T01:15:00.000Z", "userId": "ph-store-1" }
 ```
 
-`promoKind` is `brand` (`promoId` = the brand campaign's id) or `own` (`promoId` = the pharmacy promotion's record
-id, not its `promo=` ID, so a renamed promo ID keeps its history). A store user may write only for their own store
-codes. **Undo last** (`POST /api/admin/promo-taps/undo`, same body) removes that store's most recent tap of that
-`kind` for that promotion made today, or does nothing.
+`promoKind` and `itemId`:
 
-Totals (`GET /api/admin/promo-totals?storeCode=<code>|all`): one row per current brand campaign and promotion
-(zeros until tapped) and per removed one that has taps (`removed: true`, under its name at its last tap):
+| `promoKind` | `itemId` | Sent with it |
+|---|---|---|
+| `brandCampaign` | the brand campaign's id | nothing else (404 if the campaign does not exist) |
+| `service` | the library service's id (a slot's `svc`, else the library service with the slot's label), else `custom-<label key>` | `name` (≤ 80, plain text) and `featuredIn` |
+| `brand` | the brand key: the Sales Promos brand name without accents, lower case, runs of other characters as one hyphen (`"Natio"` → `natio`) | `name` and `featuredIn` |
+
+`featuredIn` is sent as the ids (1–12) of the pharmacy's active promotions featuring the item at the moment of the
+tap; the server keeps those that are promotions, as `{id, name}`, and refuses a tap with none (400). The name and
+promotions are stored with the event and, as at the item's last tap, in the store's counters, so a renamed or no
+longer featured item keeps its history. A store may have counts for at most 300 services and brands (409 beyond).
+`promoKind: "own"` (a tap against a promotion, before item 38) is refused (400); its earlier counts stay and are
+read back as history. A store user may write only for their own store codes. **Undo last**
+(`POST /api/admin/promo-taps/undo`, `{storeCode, promoKind, itemId, kind}`) removes that store's most recent tap of
+that `kind` for that item made today, or does nothing.
+
+Counters (`promoTapCounts/{storeCode}`) are keyed `"<prefix>:<itemId>"`: `brand:` a brand campaign (its prefix
+before item 38, so its history keeps counting), `svc:` a service, `pbrand:` a brand, `own:` a promotion-level count
+from before item 38 (read only).
+
+Totals (`GET /api/admin/promo-totals?storeCode=<code>|all`): one row per current brand campaign (zeros until tapped)
+and per removed campaign, service, brand and earlier promotion-level count that has taps, under its name (and, for a
+service or brand, `featuredIn`) as at its last tap:
 
 ```json
 {
   "storeCode": null, "stores": ["VIC-MP-001", "VIC-MP-003"], "timeZone": "Australia/Sydney",
   "today": "2026-12-04", "weekStart": "2026-11-30",
   "rows": [
-    { "promoKind": "brand", "promoId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
-      "today": { "enquiry": 6, "sale": 3 }, "week": { "enquiry": 27, "sale": 14 }, "toDate": { "enquiry": 58, "sale": 31 } }
+    { "promoKind": "brandCampaign", "itemId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
+      "today": { "enquiry": 6, "sale": 3 }, "week": { "enquiry": 27, "sale": 14 }, "toDate": { "enquiry": 58, "sale": 31 } },
+    { "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks", "featuredIn": [{ "id": "…", "name": "Morning" }], "removed": false,
+      "today": {…}, "week": {…}, "toDate": {…} },
+    { "promoKind": "legacyPromotion", "itemId": "seed-promotion-morning", "name": "Morning", "detail": "morning", "removed": false,
+      "today": {…}, "week": {…}, "toDate": {…} }
   ],
-  "summary": { "brand": { "today": {…}, "week": {…}, "toDate": {…} }, "own": { … } }
+  "summary": { "brandCampaign": { "today": {…}, "week": {…}, "toDate": {…} }, "service": { … }, "brand": { … },
+               "pharmacy": { … }, "legacyPromotion": { … } }
 }
 ```
 
-All stores is the sum of each store's counts, period by period. HQ reads any store or all; a store user reads only
-their own (another store's code: 403).
+`summary.pharmacy` is services and brands together (the Pharmacy tiles); `legacyPromotion` is history only and in no
+other total. All stores is the sum of each store's counts, period by period. HQ reads any store or all; a store user
+reads only their own (another store's code: 403).
 
 With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
-(same shape as `rows`), only those with an enquiry or sale to date. HQ's Brand Campaigns page builds its pharmacy
-promotions table from it in one call.
+(same shape as `rows`; a service's or brand's `name` and `featuredIn` as at its last tap at that store), only those with
+an enquiry or sale to date. HQ's Brand Campaigns page builds its Pharmacy services & brands table (and the
+promotion-level history) from it in one call.
 
 ## 5. PH API token
 

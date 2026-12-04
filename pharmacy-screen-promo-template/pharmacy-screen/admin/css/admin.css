@@ -416,7 +416,33 @@ b.bump{animation:pfbump .35s ease-out}
 @container bc (min-width:900px){.bc-acts .pf-log{flex:none}}
 @container bc (max-width:470px){.bc-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
   .bc-acts .pf-log{grid-column:1;justify-content:flex-start}.bc-acts .pf-more{grid-column:2;grid-row:1/3}.bc-acts .pf-dots{height:100%}}
-/* A pharmacy promotion: one compact row; its buttons go below its name only when the row is too narrow. */
+/* What the screens are promoting (item 38): one row per service or brand, with its two Log buttons and the menu
+   beside it when the row is wide, on a line of their own (side by side) when it isn't, stacked only on a phone. */
+.pf-items{border:1px solid var(--border);border-radius:8px;min-width:0}
+.pf-items>.pf-empty{display:block;padding:12px}
+.pi{container:pi/inline-size;padding:10px 12px;min-width:0}
+.pi+.pi{border-top:1px solid var(--divider)}
+.pi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:8px 16px;align-items:center}
+@container pi (max-width:760px){.pi-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name counts" "acts acts"}}
+@container pi (max-width:400px){.pi-in{grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "counts" "acts"}}
+.pi-name{grid-area:name;display:flex;align-items:center;gap:10px;min-width:0}
+.pi-name>.ms{font-size:20px;color:var(--primary);flex:none}
+.pi-t{display:grid;min-width:0}
+.pi-t b{font-weight:500;overflow-wrap:anywhere}
+.pi-t small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.pi-acts{grid-area:acts;display:flex;gap:8px;min-width:0}
+.pi-acts .pf-log{flex:1 1 0;min-width:0;min-height:48px;padding:4px 14px;gap:8px;justify-content:center;text-align:left;border-color:var(--primary);color:var(--primary)}
+.pi-acts .pf-log.primary{color:#fff}
+.pi-acts .pf-log>.ms{font-size:20px}
+.pi-acts .pf-lbl{display:grid;min-width:0}
+.pi-acts .pf-lbl b{font-size:14px;font-weight:500;white-space:nowrap}
+.pi-acts .pf-lbl span{font-size:12px;color:var(--muted);white-space:nowrap}
+.pi-acts .pf-log.primary .pf-lbl span{color:rgba(255,255,255,.9)}
+.pi-acts .pf-dots{min-height:48px;width:44px}
+@container pi (min-width:761px){.pi-acts .pf-log{flex:none}}
+@container pi (max-width:400px){.pi-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
+  .pi-acts .pf-log{grid-column:1;justify-content:flex-start}.pi-acts .pf-more{grid-column:2;grid-row:1/3}.pi-acts .pf-dots{height:100%}}
+/* A pharmacy promotion: one compact row, its name and the three dots (no counts: logging is against what it promotes). */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
 /* Active / Inactive (item 37): the inactive promotions, collapsed under "Inactive (N)" below the active ones. */
 .pf-own>.pf-empty{display:block;padding:12px}
@@ -516,10 +542,12 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .pm-state .infowrap{position:static}
 .pm-state{position:relative}
 .pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
-/* Brand Campaigns' Pharmacy promotions: Status (dot, Active / Inactive, since) and the Active only switch. */
-.bc-st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.bc-st i{width:8px;height:8px;border-radius:50%;background:rgba(0,0,0,.25);flex:none}
-.bc-st.on i{background:#52c41a}
-.bc-st small{color:var(--muted);font-size:12px}
+/* Brand Campaigns' Pharmacy services & brands: an item no promotion features now shows where it was, muted. */
+/* The promotion-level history (item 38), shown only while any exists; a grid like the page, so its table scrolls
+   inside its frame rather than widening the page. */
+#bcLegacy{display:grid;gap:16px;min-width:0}
+#bcLegacy[hidden]{display:none}
+.bcv-table td .was{color:var(--muted)}
+.bcv-table td small{display:block;color:var(--muted);font-size:12px}
 .bcv-ownr{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap}
 .bcv-only{display:inline-flex;align-items:center;gap:6px;color:var(--text);white-space:nowrap}

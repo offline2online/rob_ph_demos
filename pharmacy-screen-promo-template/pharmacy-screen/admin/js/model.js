@@ -682,3 +682,66 @@ export function sinceText(iso) {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+// ── What a pharmacy's screens are promoting (REQUIREMENTS.md item 38) ──────────────────────────────────────────
+// Staff log enquiries and sales against what a promotion promotes, never against the promotion: the services in its
+// promotion-scenes slots (Morning, Afternoon and any promotion on that template) and the brands of its Sales Promos.
+
+/** A key made from a name: accents dropped, lower case, runs of anything else as one hyphen (at most 60). */
+export const itemKey = (v) => String(v || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+/**
+ * A promotion slot's service: {itemId, name, icon}, or null for a slot without a label. The id is the library
+ * service's (the slot's `svc`, else the library service with the same label, so a slot typed by hand and one added
+ * from the library are one service), else `custom-<label key>`. The name is the library service's headline when there
+ * is one (the same on every promotion), else the slot's own headline or label.
+ */
+export function slotService(slot, services = []) {
+  if (!slot || typeof slot !== 'object') return null;
+  const label = plainCopy(slot.label);
+  const lib = (slot.svc && services.find((s) => s.id === slot.svc)) || (label && services.find((s) => itemKey(s.label) === itemKey(label))) || null;
+  const itemId = slot.svc && /^[A-Za-z0-9_-]{1,80}$/.test(slot.svc) ? slot.svc : lib ? lib.id : label && itemKey(label) ? `custom-${itemKey(label)}` : '';
+  if (!itemId) return null;
+  const name = (lib && plainCopy(lib.headline || lib.label)) || plainCopy(slot.title) || label;
+  return { itemId, name, icon: slot.icon || (lib && lib.icon) || 'medical_services' };
+}
+
+/**
+ * The services and brands a pharmacy's promotions feature, one row each however many promotions show it:
+ * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}]}], services first, each in the order
+ * the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
+ * content is what its screen plays: the master's sections with the pharmacy's detached ones, the defaults where there
+ * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
+ */
+export function promotedItems(ph, promotions = [], templates = [], services = [], { all = false } = {}) {
+  const out = new Map();
+  const note = (promoKind, itemId, name, icon, p) => {
+    const key = `${promoKind}:${itemId}`;
+    if (!out.has(key)) out.set(key, { promoKind, itemId, name, icon, featuredIn: [] });
+    const row = out.get(key);
+    if (!row.featuredIn.some((f) => f.id === p.id)) row.featuredIn.push({ id: p.id, name: p.name });
+  };
+  for (const p of promotions || []) {
+    if (!ph || (!all && !promotionState(ph, p).active)) continue;
+    const base = baseOfTemplate(templates, p.templateId);
+    if (base !== 'scenes' && base !== 'sale') continue;
+    const d = effectiveContent(p.master, ph.content && ph.content[p.id], detachedOf(ph, p.id));
+    if (base === 'scenes') {
+      const slots = Array.isArray(d.slots) && d.slots.length ? d.slots : defaultContent('scenes').slots;
+      for (const slot of slots) {
+        const s = slotService(slot, services || []);
+        if (s) note('service', s.itemId, s.name, s.icon, p);
+      }
+    } else {
+      for (const b of saleCopy(d.sale).brands) {
+        const name = plainCopy(b), id = itemKey(name);
+        if (id) note('brand', id, name, 'sell', p);
+      }
+    }
+  }
+  const rows = [...out.values()];
+  return [...rows.filter((r) => r.promoKind === 'service'), ...rows.filter((r) => r.promoKind === 'brand')];
+}
+
+/** "In: Morning, Afternoon" for a row's featuredIn. */
+export const featuredText = (featuredIn) => ((featuredIn || []).length ? `In: ${featuredIn.map((f) => f.name).join(', ')}` : '');

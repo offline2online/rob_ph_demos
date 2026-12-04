@@ -9,17 +9,22 @@
 //                                                          can decode, cropped and resized here (cropThumbnail)
 //   DELETE /api/admin/brand-campaigns/{id}/thumbnail       Use text thumbnail (on Done)
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
-//   GET    /api/admin/promo-totals?storeCode=all|<code>&byStore=1   the tiles, each brand's numbers and the table
-//   GET    /api/admin/pharmacies                           each pharmacy's Active / Inactive promotions (Status column)
+//   GET    /api/admin/promo-totals?storeCode=all|<code>&byStore=1   the tiles, each brand's numbers and the tables
+//   GET    /api/admin/pharmacies                           each pharmacy's Active / Inactive promotions (Featured in)
 //
 // Each card is drawn by the same code as the store's card on Promo Performance (performance.js → brandCardInner),
 // without the Log buttons, so what head office sees here is what pharmacies see. The three dots open the card's
 // fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and screens are
 // not shown: Personalisation Hub manages those. No enquiry-to-sale rate is shown anywhere.
+//
+// Pharmacy services & brands (REQUIREMENTS.md item 38): each pharmacy's services and brands with any enquiry or sale.
+// Featured in is the promotions that featured it at its last tap there which the pharmacy still has Active; one no
+// longer featured by an active promotion shows where it was, muted. Totals across pharmacies groups them by item. The
+// earlier promotion-level counts show below it, as "Logged against promotion (before services)", while any exist.
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
-import { promotionState, sinceText } from './model.js';
+import { promotionState } from './model.js';
 
 const PERIODS = ['today', 'week', 'toDate'];
 const THUMB = { width: 330, height: 400 };
@@ -95,8 +100,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     period: 'today',
     store: 'all',
     campaigns: [],
-    totals: { rows: [], summary: { brand: zeros(), own: zeros() }, byStore: [] },
-    activeOnly: true, // the Pharmacy promotions table's Active only switch (default on)
+    totals: { rows: [], summary: { brandCampaign: zeros(), pharmacy: zeros(), legacyPromotion: zeros() }, byStore: [] },
+    group: false, // Pharmacy services & brands: Totals across pharmacies (one row per item) instead of per pharmacy
     pharmacies: null, // fresh from the server on each refresh (their promotionStates), else the editor's list
     edit: null, // {id: string|null (null = new), draft, file, preview, src, fx, fy, clear, err, busy}
     ready: false,
@@ -110,7 +115,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     const s = (t && t.summary) || {};
     P.totals = {
       rows: (t && t.rows) || [],
-      summary: { brand: counts(s.brand), own: counts(s.own) },
+      summary: { brandCampaign: counts(s.brandCampaign), pharmacy: counts(s.pharmacy), legacyPromotion: counts(s.legacyPromotion) },
       byStore: (t && t.byStore) || [],
     };
   }
@@ -217,8 +222,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     $('bcTiles').innerHTML = [
       t('bcTileBrandEnq', 'Brand enquiries logged', 'enquiry'),
       t('bcTileBrandSale', 'Brand-driven sales', 'sale'),
-      t('bcTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', `Enquiries from the pharmacies' own promotions. ${runningText()}`),
-      t('bcTileOwnSale', 'Pharmacy-driven sales', 'sale', `Sales from the pharmacies' own promotions. ${runningText()}`),
+      t('bcTileOwnEnq', 'Pharmacy enquiries logged', 'enquiry', `Enquiries for the services and brands the pharmacies' own promotions feature. ${runningText()}`),
+      t('bcTileOwnSale', 'Pharmacy-driven sales', 'sale', `Sales of the services and brands the pharmacies' own promotions feature. ${runningText()}`),
     ].join('');
   }
 
@@ -246,10 +251,39 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     paint();
   }
 
-  /** The pharmacy promotions table: each pharmacy's own promotions with any enquiry or sale to date, by sales, with
-   *  the Status the pharmacy set (Active / Inactive, since when). Active only (the default) leaves out the rest; a
-   *  removed promotion counts as inactive. */
-  function ownRows() {
+  /** Each pharmacy's services and brands with any enquiry or sale to date, by sales: Item, Type, Pharmacy, Featured in
+   *  (the promotions featuring it at its last tap that the pharmacy still has Active, by their current names; else,
+   *  muted, where it was). Totals across pharmacies: one row per item, its pharmacies counted and promotions joined. */
+  function itemRows() {
+    const p = P.period;
+    const phOf = new Map(pharmacyList().map((x) => [x.storeCode, x]));
+    const promos = new Map((promotions() || []).map((x) => [x.id, x]));
+    const out = [];
+    for (const s of P.totals.byStore) {
+      const ph = phOf.get(s.storeCode);
+      for (const r of s.rows || []) {
+        if (r.promoKind !== 'service' && r.promoKind !== 'brand') continue;
+        const was = (r.featuredIn || []).map((f) => ({ ...f, promo: promos.get(f.id) }));
+        const now = was.filter((f) => f.promo && ph && promotionState(ph, f.promo).active).map((f) => f.promo.name);
+        out.push({ key: `${r.promoKind}:${r.itemId}`, name: r.name || r.itemId, type: r.promoKind === 'brand' ? 'Brand' : 'Service', pharmacy: (ph && ph.name) || s.storeCode, featured: now, was: now.length ? [] : was.map((f) => (f.promo && f.promo.name) || f.name), ...counts(r)[p] });
+      }
+    }
+    let rows = out;
+    if (P.group) {
+      const by = new Map();
+      for (const r of out) {
+        const g = by.get(r.key) || { key: r.key, name: r.name, type: r.type, stores: 0, featured: new Set(), was: new Set(), enquiry: 0, sale: 0 };
+        g.stores += 1; g.enquiry += r.enquiry; g.sale += r.sale;
+        r.featured.forEach((n) => g.featured.add(n)); r.was.forEach((n) => g.was.add(n));
+        by.set(r.key, g);
+      }
+      rows = [...by.values()].map((g) => ({ ...g, pharmacy: plural(g.stores, 'pharmacy', 'pharmacies'), featured: [...g.featured], was: g.featured.size ? [] : [...g.was] }));
+    }
+    return rows.sort((a, b) => b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
+  }
+
+  /** Enquiries and sales logged against a whole promotion before item 38, per pharmacy, by sales (history only). */
+  function legacyRows() {
     const p = P.period;
     const phOf = new Map(pharmacyList().map((x) => [x.storeCode, x]));
     const promos = new Map((promotions() || []).map((x) => [x.id, x]));
@@ -258,11 +292,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     for (const s of P.totals.byStore) {
       const ph = phOf.get(s.storeCode);
       for (const r of s.rows || []) {
-        if (r.promoKind !== 'own') continue;
-        const promo = promos.get(r.promoId), tpl = promo && tpls.get(promo.templateId);
-        const st = promo ? promotionState(ph, promo) : { active: false, since: null, removed: true };
-        if (P.activeOnly && !st.active) continue;
-        out.push({ name: (promo && promo.name) || r.name || 'Removed promotion', type: (tpl && tpl.name) || '–', pharmacy: (ph && ph.name) || s.storeCode, state: st, ...counts(r)[p] });
+        if (r.promoKind !== 'legacyPromotion') continue;
+        const promo = promos.get(r.itemId), tpl = promo && tpls.get(promo.templateId);
+        out.push({ name: (promo && promo.name) || r.name || 'Removed promotion', type: (tpl && tpl.name) || '–', pharmacy: (ph && ph.name) || s.storeCode, ...counts(r)[p] });
       }
     }
     return out.sort((a, b) => b.sale - a.sale || b.enquiry - a.enquiry || a.name.localeCompare(b.name) || a.pharmacy.localeCompare(b.pharmacy));
@@ -273,25 +305,26 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     root.querySelectorAll('#bcPeriod [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
     const set = (id, v) => { const e = $(id); if (e) e.querySelector('[data-v]').textContent = String(v); };
     const sum = P.totals.summary;
-    set('bcTileBrandEnq', sum.brand[p].enquiry);
-    set('bcTileBrandSale', sum.brand[p].sale);
-    set('bcTileOwnEnq', sum.own[p].enquiry);
-    set('bcTileOwnSale', sum.own[p].sale);
-    const byId = new Map(P.totals.rows.filter((r) => r.promoKind === 'brand').map((r) => [r.promoId, counts(r)]));
+    set('bcTileBrandEnq', sum.brandCampaign[p].enquiry);
+    set('bcTileBrandSale', sum.brandCampaign[p].sale);
+    set('bcTileOwnEnq', sum.pharmacy[p].enquiry);
+    set('bcTileOwnSale', sum.pharmacy[p].sale);
+    const byId = new Map(P.totals.rows.filter((r) => r.promoKind === 'brandCampaign').map((r) => [r.itemId, counts(r)]));
     root.querySelectorAll('.bcr').forEach((row) => {
       const c = byId.get(row.dataset.id) || zeros();
       for (const k of ['enquiry', 'sale']) row.querySelector(`.bcr-stats [data-n="${k}"]`).textContent = String(c[p][k]);
     });
-    $('bcOwnSum').textContent = `${plural(sum.own[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.own[p].sale, 'sale', 'sales')}`;
-    const rows = ownRows();
-    $('bcActiveOnly').setAttribute('aria-checked', String(P.activeOnly));
-    const status = (st) => {
-      const since = sinceText(st.since);
-      return `<span class="bc-st${st.active ? ' on' : ''}"><i aria-hidden="true"></i>${st.removed ? 'Removed' : st.active ? 'Active' : 'Inactive'}${since ? ` <small>since ${esc(since)}</small>` : ''}</span>`;
-    };
+    $('bcOwnSum').textContent = `${plural(sum.pharmacy[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.pharmacy[p].sale, 'sale', 'sales')}`;
+    $('bcGroup').setAttribute('aria-checked', String(P.group));
+    const rows = itemRows();
+    const featured = (r) => (r.featured.length ? esc(r.featured.join(', ')) : r.was.length ? `<span class="was">Not featured now<small>was: ${esc(r.was.join(', '))}</small></span>` : '<span class="was">Not featured now</span>');
     $('bcOwnBody').innerHTML = rows.length
-      ? rows.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td>${status(r.state)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('')
-      : `<tr><td colspan="6" class="hint pf-empty">${P.activeOnly ? 'No enquiries or sales logged for active pharmacy promotions yet.' : 'No enquiries or sales logged for pharmacy promotions yet.'}</td></tr>`;
+      ? rows.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td>${featured(r)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="hint pf-empty">No enquiries or sales logged for pharmacy services or brands yet.</td></tr>';
+    const legacy = legacyRows();
+    $('bcLegacy').hidden = !legacy.length;
+    $('bcLegacySum').textContent = `${plural(sum.legacyPromotion[p].enquiry, 'enquiry', 'enquiries')} · ${plural(sum.legacyPromotion[p].sale, 'sale', 'sales')}`;
+    $('bcLegacyBody').innerHTML = legacy.map((r) => `<tr><td class="nm">${esc(r.name)}</td><td>${esc(r.type)}</td><td>${esc(r.pharmacy)}</td><td class="n">${r.enquiry}</td><td class="n b">${r.sale}</td></tr>`).join('');
   }
 
   // ── messages ─────────────────────────────────────────────────────────
@@ -459,10 +492,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
       if (e.file) rec = await api.setBrandThumbnail(rec.id, e.file);
       else if (e.clear && rec.thumbnail) rec = await api.removeBrandThumbnail(rec.id);
       P.campaigns = P.campaigns.map((x) => (x.id === rec.id ? rec : x));
-      const isNew = !P.totals.rows.some((r) => r.promoKind === 'brand' && r.promoId === rec.id);
+      const isNew = !P.totals.rows.some((r) => r.promoKind === 'brandCampaign' && r.itemId === rec.id);
       dropPreview();
       P.edit = null;
-      if (isNew) P.totals.rows = [...P.totals.rows, { promoKind: 'brand', promoId: rec.id, ...zeros() }];
+      if (isNew) P.totals.rows = [...P.totals.rows, { promoKind: 'brandCampaign', itemId: rec.id, ...zeros() }];
       render();
       announce(`${rec.brand} saved.`);
       const row = root.querySelector(`.bcr[data-id="${CSS.escape(rec.id)}"] .bc-edit`);
@@ -543,7 +576,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions, templates })
     const tab = ev.target.closest('#bcPeriod [role=tab]');
     if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (ev.target.closest('#bcNew')) { newCampaign(); return; }
-    if (ev.target.closest('#bcActiveOnly')) { P.activeOnly = !P.activeOnly; paint(); return; }
+    if (ev.target.closest('#bcGroup')) { P.group = !P.group; paint(); return; }
     const row = ev.target.closest('.bcr');
     if (!row) return;
     if (ev.target.closest('.bc-edit')) {

@@ -33,6 +33,23 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **Enquiries and sales are logged against what a promotion promotes, not the promotion.** Promo Performance's
+  "Your pharmacy promotions" is now two sections: **What your screens are promoting**, one row per service (from
+  Morning, Afternoon and any promotion on the promotion-scenes template) and per brand (from Sales Promos) featured in
+  the pharmacy's Active promotions, each once with "In: Morning, Afternoon", its counts, **Log an enquiry**, **Log a
+  sale** and Undo under the three dots; and **Promotions on your screens**, the promotions with Mark active / Mark
+  inactive and Edit promotion, without counts. A service or brand only an inactive promotion featured drops off and
+  comes back with its counts. The Pharmacy tiles count services and brands. Taps are now
+  `promoKind: brandCampaign | service | brand` with `itemId`, plus the item's `name` and `featuredIn` for a service or
+  brand; a tap against a promotion (`own`) is refused, and the earlier promotion-level counts are read back as
+  `legacyPromotion` history (brand campaign history is unchanged). Head office's **Pharmacy promotions** table becomes
+  **Pharmacy services & brands** (Item, Type, Pharmacy, Featured in, Enquiries, Sales; Totals across pharmacies groups
+  by item), with the old counts under **Logged against promotion (before services)** while any exist; the Status
+  column and Active only switch go with the old table. HQ's Pharmacy tiles start from the new taps only. The admin
+  page and the config API must be deployed together (REQUIREMENTS.md item 38; docs/DATA-CONTRACT.md → Promo
+  Performance; config-api/src/promo-performance.js, admin/js/performance.js, admin/js/brand-campaigns.js,
+  admin/js/model.js `promotedItems`).
+
 - **No Log buttons on a pharmacy's own promotions.** Logging is never at promotion level: the Log enquiry / Log sale
   buttons and the Undo items are gone from "Your pharmacy promotions"; counts logged earlier stay on each row and in
   the totals. Brand campaigns are logged as before.

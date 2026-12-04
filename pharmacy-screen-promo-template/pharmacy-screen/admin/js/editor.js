@@ -1884,6 +1884,8 @@ async function startPerformance(pharmacy) {
     promotions: () => S.promotions,
     // The editor's copy once it is open (it has the newest version), else the pharmacy as listed.
     pharmacy: () => (S.cur && S.cur.id === perfPharmacyId ? S.cur : S.pharmacies.find((p) => p.id === perfPharmacyId)),
+    templates: () => S.templates,
+    services: () => S.services,
     onSetState: (promotionId, active) => savePromotionState(perfPharmacyId, promotionId, active),
     iconOf: tabIcon,
     onManage: () => openEditor(null),

@@ -31,12 +31,17 @@ Spec: the project's requirements 7, 9-19 and 25 (the pharmacy view).
 here instead of the editor (`startPerformance` in `editor.js`). It reads the brand campaigns and this store's totals
 (`api.listBrandCampaigns`, `api.promoTotals`) and logs or undoes one tap per click (`api.logTap`, `api.undoTap`;
 `config-api/src/promo-performance.js`), counting it at once and taking it back if the server refuses. Undo is enabled
-only while that promotion has a tap of that kind today. **Manage promotions** and a promotion's **Edit promotion**
+only while that item has a tap of that kind today. Taps go against the brand campaigns and **What your screens are
+promoting** (REQUIREMENTS.md item 38): one row (`.pi`) per service and brand the pharmacy's Active promotions feature,
+worked out in `model.js` `promotedItems` (the promotion-scenes slots' services, Sales Promos' brands, from the full
+pharmacy record read with `api.getPharmacy`, as the screen plays them) and sent with its `name` and `featuredIn`;
+never against a promotion. **Manage promotions** and a promotion's **Edit promotion**
 call `openEditor` (which loads the pharmacy the first time, then shows `#app`, the pharmacy view below, on that
 promotion); **← Promo Performance** (`#perfBack`) goes back and refreshes the numbers. Its layout is container
-queries on the page (`perf`), each brand card (`bc`) and each promotion row (`pr`) in `css/admin.css`. An
-administrator's `?store=` link lands here too, for that pharmacy, as the store sees it. The pharmacy's own
-promotions have no Log buttons: Active ones are listed (`model.js` `promotionState`), the rest sit in a collapsed
+queries on the page (`perf`), each brand card (`bc`), each service or brand row (`pi`) and each promotion row (`pr`)
+in `css/admin.css`. An
+administrator's `?store=` link lands here too, for that pharmacy, as the store sees it. **Promotions on your
+screens** (the pharmacy's own promotions) have no counts and no Log buttons: Active ones are listed (`model.js` `promotionState`), the rest sit in a collapsed
 **Inactive (N)** group, and a row's three dots **Mark inactive** / **Mark active** through `onSetState`, which the
 editor queues on the pharmacy's save chain (`savePromotionState`, `api.setPromotionState`) so its version stays
 current. The editor's **Active** switch (`#pmActive`, `renderActiveSwitch`) does the same for the promotion on
@@ -55,8 +60,10 @@ resizes it to exactly 330 × 400 and re-encodes it as a JPEG (quality 0.88) befo
 picture (or use the arrow keys) in the crop frame beside the upload to move the crop;
 the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / `updateBrandCampaign`, then
 `setBrandThumbnail` or `removeBrandThumbnail`). **Remove from pharmacies** asks first (`#bcDelDlg`). The tiles, each
-brand's numbers and the **Pharmacy promotions** table come from one `api.promoTotals(<All or a store code>,
-{byStore: true})` call, filtered by the pharmacy drop-down.
+brand's numbers, the **Pharmacy services & brands** table (Featured in: the promotions featuring an item at its last
+tap that the pharmacy still has Active; **Totals across pharmacies**, `#bcGroup`, groups it by item) and the
+**Logged against promotion (before services)** history (`#bcLegacy`, shown while any exists) come from one
+`api.promoTotals(<All or a store code>, {byStore: true})` call, filtered by the pharmacy drop-down.
 Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
 
 **Pharmacy view** (`admin/?store=<store code>` or `?storeCode=`, read by `model.js` `storeFromQuery`; the site root
@@ -186,7 +193,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `config.js` | Deployment settings: `apiBase`, `screenPage`, `auth` (`mode: 'ph'` with Personalisation Hub's origins in `auth.ph.parentOrigins` on our Firebase environment, the Firebase web config, or OIDC endpoints on AWS). Non-secret. |
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
-| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns (tap to log an enquiry or a sale, undo) and the pharmacy's promotions (Active, and a collapsed Inactive group; Mark active / Mark inactive), totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
+| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and what the screens are promoting (each service and brand of the Active promotions; tap to log an enquiry or a sale, undo) and the pharmacy's promotions (Active, and a collapsed Inactive group; Mark active / Mark inactive), totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
 | `js/brand-campaigns.js` | Brand Campaigns, head office's page: the brand campaign cards as pharmacies see them, inline editing, the thumbnail photo cropped and resized to 330 × 400 in the browser, Remove from pharmacies, tiles and per-brand numbers for all pharmacies or one, and the pharmacy promotions table (with Status and Active only). |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |
@@ -197,8 +204,8 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `js/icons.js` | The Material Symbols names for the icon picker. |
 | `tools/dev-server.mjs` | Everything on one local origin, in memory, loaded with the seed (below). For tests it also returns `downHosts` (add a PH base URL's host and the mock Location API refuses it: failover) and `logLines` (every line the config API and the proxy logged). Used by `test/editor.e2e.mjs` and `../test/e2e/full-stack.test.mjs`. |
 | `test/editor.e2e.mjs` | End-to-end tests in Chromium against the dev server. |
-| `test/brand-campaigns.e2e.mjs` | Brand Campaigns end to end as an administrator: new, edit, thumbnail, remove (checked on the store's Promo Performance), the pharmacy drop-down, periods, and the layout at HQ Admin frame widths; a store user can't reach it. |
-| `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, periods, Mark inactive / Mark active and the Inactive group, a new promotion starting Inactive and the editor's Active switch, Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
+| `test/brand-campaigns.e2e.mjs` | Brand Campaigns end to end as an administrator: new, edit, thumbnail, remove (checked on the store's Promo Performance), the pharmacy drop-down, periods, Pharmacy services & brands (Featured in, Totals across pharmacies) and the promotion-level history, and the layout at HQ Admin frame widths; a store user can't reach it. |
+| `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, periods, what the screens are promoting (one row per service and brand, In: …, an inactive promotion's items dropping off and coming back with their counts), Mark inactive / Mark active and the Inactive group, a new promotion starting Inactive and the editor's Active switch, Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
 
 ## Run it locally
 
