@@ -3061,10 +3061,6 @@ exports.enrichProspectOnWrite = onDocumentWritten({ document: "prospects/{prospe
 // logoBackfills/{runId}); each pass works for about 400 s and queues the next.
 exports.logoBackfillOnWrite = onDocumentWritten({ document: "logoBackfills/{runId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "1GiB", maxInstances: 1 },
   (event) => leadEnrichInstance().onLogoBackfillWrite(event));
-// The walkthrough brand's release runner (scripts/walkthrough-brands.js queues a run in
-// walkthroughBrandRuns/{runId}): sets Yum! Brands -> KFC and CP Group -> 7-Eleven, dry run first.
-exports.walkthroughBrandRunOnWrite = onDocumentWritten({ document: "walkthroughBrandRuns/{runId}", secrets: LEAD_ENRICH_SECRETS, timeoutSeconds: 540, memory: "1GiB", maxInstances: 1 },
-  (event) => leadEnrichInstance().onWalkthroughBrandRunWrite(event));
 
 // Promote › Leads: website form submissions (lead-ingest.js). Server-to-server,
 // guarded by the LEAD_INGEST_KEY secret the website holds.

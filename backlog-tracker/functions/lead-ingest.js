@@ -26,11 +26,6 @@
 // fits two companies the visitor's country can't separate finds nothing
 // (prospects-core.js matchBrand). Nothing about the lookup is logged. Called server-to-server like
 // /submit, so the key and the list of companies never reach a browser.
-// A company with a walkthrough brand (walkthrough-brand.js: Yum! Brands -> KFC,
-// CP Group -> 7-Eleven) answers with the BRAND's logos instead of its own when
-// at least one of the brand's logos passed the standard; otherwise with its own,
-// as before. The shape is the same and name stays the company's: the walkthrough
-// keeps showing the name the visitor typed, only the logo changes.
 // Anyone from AWS is added as a contact on the AWS record instead of a lead.
 // A submission with test=true is stored as a test lead: it is never matched
 // with a real lead or a TAM record, and is excluded from enrichment
@@ -52,7 +47,6 @@ const crypto = require("crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./leads-core");
 const tam = require("./prospects-core");
-const wb = require("./walkthrough-brand");
 
 const keyMatches = (given, want) => {
   const a = crypto.createHash("sha256").update(String(given || "")).digest();
@@ -183,10 +177,6 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
     const ok = (k) => { const c = checks[k]; return c && c.ok === true && typeof c.url === "string" && c.url.startsWith(STORED) ? c.url : ""; };
     return { logos: { light: ok("light"), dark: ok("dark"), icon: ok("icon") }, lightSingle: Boolean(ok("light") && checks.light.singleColour === true) };
   };
-  // A record's walkthrough brand logos, when it has a brand with at least one
-  // logo that passed the standard and is in storage; null otherwise (the
-  // company's own logos are used).
-  const useBrand = (data) => { const w = wb.brandOf(data); if (!w) return null; const got = wb.brandLogosOf(w); return got.any ? got : null; };
   async function brand(body) {
     const name = String(body.company || "").trim().slice(0, 120);
     const email = String(body.email || "").trim().slice(0, 200);
@@ -206,15 +196,11 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
       out = { name: p.name, industry: p.industry || "", logos: got.logos, lightSingle: got.lightSingle };
       // The lead it became may hold logos the TAM record lacks.
       const ld = p.leadId && lSnap.docs.find((d) => d.id === p.leadId);
-      const ldata = ld ? ld.data() || {} : null;
-      if (ldata) {
-        const more = logosOf(ldata.enrichment);
+      if (ld) {
+        const more = logosOf((ld.data() || {}).enrichment);
         if (!out.logos.light && more.logos.light) out.lightSingle = more.lightSingle;
         for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more.logos[k];
       }
-      // The walkthrough brand: the TAM record's, else (a real lead) the lead's.
-      const brandLogos = useBrand(data) || (ldata && ldata.test !== true && ldata.leadType !== "operator" ? useBrand(ldata) : null);
-      if (brandLogos) { out.logos = brandLogos.logos; out.lightSingle = brandLogos.lightSingle; }
     } else {
       // A lead that is not in the TAM yet, by the same rules (its company's name,
       // alternative names, website and email domains). Never a test lead, a
@@ -223,7 +209,7 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
         .map((d) => { const l = core.normaliseLead(d.id, d.data()); return { id: d.id, name: l.company.name, altNames: l.company.altNames, website: l.company.website, emailDomains: l.company.emailDomains, countries: l.company.countries, leadId: d.id, createdAtMs: l.createdAtMs || 0, data: d.data() || {} }; })
         .filter((l) => l.name);
       const hit = tam.matchBrand(live, { name, email, country });
-      if (hit) { const d = hit.record.data; const got = useBrand(d) || logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
+      if (hit) { const d = hit.record.data; const got = logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
     }
     if (!out) return [200, { found: false }];
     const { lightSingle, ...rest } = out;

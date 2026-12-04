@@ -79,21 +79,6 @@ async function main() {
   await check("No browser can change a logo backfill's report", "deny", () => updateDoc(doc(as(ADMIN), "logoBackfills/done1"), { status: "queued" }));
   await check("A member can read a logo backfill's report", "allow", () => getDoc(doc(as(VIEWER), "logoBackfills/done1")));
 
-  // The walkthrough brand (functions/walkthrough-brand.js): kept on a lead and a TAM record through an editor's save; a release runner queues a run.
-  const BRAND = { name: "KFC", website: "https://www.kfc.com", logoRule: 3, logoCheck: {}, logoStatus: { status: "missing", missing: ["light", "dark", "icon"], notes: [] } };
-  await check("A lead can carry a walkthrough brand, and an editor's save keeps it", "allow", () => setDoc(doc(as(MEMBER), "leads/l1"), { ...LEAD, walkthroughBrand: BRAND }));
-  await check("A lead's walkthrough brand can be removed (null)", "allow", () => updateDoc(doc(as(MEMBER), "leads/l1"), { walkthroughBrand: null }));
-  await check("A walkthrough brand's name can be 80 characters at most", "deny", () => updateDoc(doc(as(MEMBER), "leads/l1"), { walkthroughBrand: { ...BRAND, name: "x".repeat(81) } }));
-  await check("A walkthrough brand needs a name", "deny", () => updateDoc(doc(as(MEMBER), "leads/l1"), { walkthroughBrand: { ...BRAND, name: "" } }));
-  await check("A walkthrough brand is a map, not text", "deny", () => updateDoc(doc(as(MEMBER), "leads/l1"), { walkthroughBrand: "KFC" }));
-  await check("A TAM record can carry a walkthrough brand", "allow", () => setDoc(doc(as(MEMBER), "prospects/p1"), { name: "Yum! Brands", country: "United States", walkthroughBrand: BRAND }));
-  await check("A TAM record's walkthrough brand name is checked too", "deny", () => setDoc(doc(as(MEMBER), "prospects/p1"), { name: "Yum! Brands", country: "United States", walkthroughBrand: { ...BRAND, name: "y".repeat(81) } }));
-  const BRUN = { apply: false, status: "queued", items: [{ collection: "prospects", id: "yumbrands", brand: { name: "KFC" } }], requestedAt: new Date(), requestedByEmail: "board-automation" };
-  await check("The board automation user can queue a walkthrough brands run", "allow", () => setDoc(doc(as(AUTOMATION), "walkthroughBrandRuns/r1"), BRUN));
-  await check("An editor can't queue a walkthrough brands run", "deny", () => setDoc(doc(as(MEMBER), "walkthroughBrandRuns/r1"), BRUN));
-  await check("A walkthrough brands run can't be queued with its own results", "deny", () => setDoc(doc(as(AUTOMATION), "walkthroughBrandRuns/r1"), { ...BRUN, results: [] }));
-  await check("A walkthrough brands run can't be queued as done", "deny", () => setDoc(doc(as(ADMIN), "walkthroughBrandRuns/r1"), { ...BRUN, status: "done" }));
-
   await env.cleanup();
   const failed = results.filter((r) => !r.ok);
   for (const r of results) {

@@ -452,8 +452,6 @@ function normaliseLead(id, d) {
       .map((h) => ({ at: typeof h.at === "string" ? h.at : "", atMs: ms(h.at), by: String(h.by || ""), kind: String(h.kind || ""), text: String(h.text || "") })),
     customerAccount: x.customerAccount && typeof x.customerAccount === "object" ? { id: String(x.customerAccount.id || ""), name: String(x.customerAccount.name || "") } : null,
     enrichment: x.enrichment && typeof x.enrichment === "object" ? x.enrichment : null,
-    // The walkthrough brand (functions/walkthrough-brand.js), written by the functions; null when none.
-    walkthroughBrand: x.walkthroughBrand && typeof x.walkthroughBrand === "object" && !Array.isArray(x.walkthroughBrand) && x.walkthroughBrand.name ? x.walkthroughBrand : null,
     partnerCentral: normalisePartnerCentral(x.partnerCentral),
     tam: x.tam && typeof x.tam === "object" && !Array.isArray(x.tam) ? x.tam : null, // read-only: no TAM data model yet
     // Priority within its lane (lower is higher up); null until someone orders the lane by dragging.

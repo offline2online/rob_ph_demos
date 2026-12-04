@@ -418,8 +418,6 @@ export function normaliseProspect(id, d) {
     source: String(x.source || ""),
     notes: String(x.notes || ""),
     enrichment: x.enrichment && typeof x.enrichment === "object" && !Array.isArray(x.enrichment) ? x.enrichment : null, // written by functions/lead-enrich.js
-    // The walkthrough brand (functions/walkthrough-brand.js), written by the functions; null when none.
-    walkthroughBrand: x.walkthroughBrand && typeof x.walkthroughBrand === "object" && !Array.isArray(x.walkthroughBrand) && x.walkthroughBrand.name ? x.walkthroughBrand : null,
     awsMapping: normaliseAwsMapping(x.awsMapping),
     jointPlanning: normaliseJointPlanning(x.jointPlanning),
     updatedAtMs: ms(x.updatedAt), createdAtMs: ms(x.createdAt),

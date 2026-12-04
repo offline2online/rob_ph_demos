@@ -185,122 +185,6 @@ export function wireLogoActions(root, { target, headers, canEdit = () => true })
     } catch (err) { msg(box, `The upload failed: ${err && err.message ? err.message : err}`); }
   });
 }
-// ── The walkthrough brand (functions/walkthrough-brand.js) ──
-// A company whose own logo isn't the one its customers know can be given a
-// consumer brand whose logos the website walkthrough shows instead. Shown next to
-// the company's own logo status as "Walkthrough brand logo": the brand's name, its
-// three logos on light and dark tiles, where they came from, and (editors) set or
-// rename, Find logos, upload, "Use <record>'s logos" and Remove. The stored field:
-//   walkthroughBrand { name, website, logoRule, logoCheck{light, dark, icon}, logoStatus,
-//     copiedFrom{collection, id, name, at}, sameAs[{collection, id, name, complete}],
-//     request{status}, lastRun{status, message, at} } | null
-const brandAsEnrichment = (w) => {
-  const c = w && w.logoRule === 3 && w.logoCheck && typeof w.logoCheck === "object" ? w.logoCheck : {};
-  const u = (k) => (c[k] && c[k].ok ? c[k].url : "");
-  return { logoRule: 3, logoCheck: c, logoStatus: w && w.logoStatus, logos: { light: u("light"), dark: u("dark") }, logoUrl: u("icon") };
-};
-export const brandOf = (w) => (w && typeof w === "object" && String(w.name || "").trim() ? w : null);
-// Is the brand's set in use by the walkthrough (at least one of its logos passed)?
-export const brandInUse = (w) => { const e = brandAsEnrichment(w); return Boolean(e.logos.light || e.logos.dark || e.logoUrl); };
-const BRAND_TIP = "Use this when people know the company by one of its consumer brands rather than by its own logo. The website walkthrough then shows that brand's logos for the company, while still showing the company name the visitor typed. Until one of the brand's logos passes the logo standard, the company's own logos are used.";
-const brandRunning = (w) => Boolean(w && w.request && (w.request.status === "queued" || w.request.status === "running"));
-function brandBodyHTML(w) {
-  const b = brandOf(w);
-  const controls = (inner) => `<div class="enrich-logo-actions" data-editor-only>${inner}</div>`;
-  const nameForm = controls(`<input type="text" class="enrich-brand-input" data-brand-name maxlength="80" placeholder="Brand name" aria-label="Brand name" value="${esc(b ? b.name : "")}">
-    <input type="url" class="enrich-brand-input" data-brand-website maxlength="300" placeholder="Brand website (optional)" aria-label="Brand website" value="${esc(b ? b.website || "" : "")}">
-    <button type="button" class="btn-ghost" data-brand-act="set"><span class="material-symbols-outlined" aria-hidden="true">label</span>${b ? "Save brand" : "Set brand"}</button>`);
-  const msg = `<p class="enrich-meta enrich-logo-msg" data-brand-msg role="status" aria-live="polite"></p>`;
-  if (!b) return { rows: [`<p class="enrich-meta">None: the company's own logos are used.</p>`, nameForm, msg] };
-  const e = brandAsEnrichment(b);
-  const st = logoStatusOf(e);
-  const site = safeUrl(b.website);
-  const copied = b.copiedFrom && b.copiedFrom.name ? `Copied from ${esc(b.copiedFrom.name)}${b.copiedFrom.at ? ` · ${esc(fmtDay(String(b.copiedFrom.at).slice(0, 10)))}` : ""}` : "";
-  const same = (Array.isArray(b.sameAs) ? b.sameAs : []).filter((x) => x && x.complete && x.id && (x.collection === "leads" || x.collection === "prospects"));
-  const useBtns = same.map((x) => `<button type="button" class="btn-ghost" data-brand-act="copy" data-from-collection="${esc(x.collection)}" data-from-id="${esc(x.id)}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span>Use ${esc(x.name)}'s logos</button>`).join("");
-  const last = b.lastRun && b.lastRun.message ? b.lastRun.message : "";
-  return {
-    status: st,
-    rows: [
-      `<p class="enrich-line"><strong>${esc(b.name)}</strong>${site ? ` · ${link(site, (() => { try { return new URL(site).hostname.replace(/^www\./, ""); } catch { return site; } })())}` : ""}</p>`,
-      `<p class="enrich-line">${logoStatusPill(st)}${brandInUse(b) ? '<span class="enrich-meta"> Shown in the walkthrough instead of the company\'s own logos.</span>' : '<span class="enrich-meta"> Not in use yet: the company\'s own logos are shown.</span>'}</p>`,
-      brandRunning(b) ? `<p class="enrich-meta">Looking for ${esc(b.name)}'s logos…</p>` : "",
-      logoTiles(e),
-      ...(st.status === "complete" ? [] : st.notes.map((t) => `<p class="enrich-insight enrich-logo-note">${esc(t)}</p>`)),
-      ...logoSourceRows(e).map((t) => `<span class="enrich-meta">${t}</span>`),
-      copied ? `<span class="enrich-meta">${copied}</span>` : "",
-      last && !brandRunning(b) ? `<span class="enrich-meta">${esc(last)}</span>` : "",
-      nameForm,
-      controls(`<button type="button" class="btn-ghost" data-brand-act="find"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>Find logos</button>${useBtns}
-        <select class="enrich-logo-slot" data-brand-slot aria-label="Which brand logo to upload"><option value="light">Logo for light backgrounds</option><option value="dark">Logo for dark backgrounds</option><option value="icon">Square icon</option></select>
-        <button type="button" class="btn-ghost" data-brand-act="upload"><span class="material-symbols-outlined" aria-hidden="true">upload</span>Upload logo</button>
-        <input type="file" accept="image/svg+xml,image/png,image/webp" data-brand-file hidden>
-        <button type="button" class="btn-ghost" data-brand-act="remove"><span class="material-symbols-outlined" aria-hidden="true">delete</span>Remove</button>`),
-      msg,
-    ].filter(Boolean),
-  };
-}
-// The walkthrough brand for the Leads detail view and form (inset grouped card).
-export function brandGroupHTML(w) {
-  const body = brandBodyHTML(w);
-  return group("Walkthrough brand logo", body.rows.map((r) => stackRow(r)).join(""), { cls: "enrich-brand", tipText: BRAND_TIP });
-}
-// The walkthrough brand for the Prospects (TAM) record (enrich-label style).
-export function brandBlockHTML(w) {
-  const body = brandBodyHTML(w);
-  return `<div class="enrich-brand"><p class="enrich-label">Walkthrough brand logo${tip(BRAND_TIP, "About the walkthrough brand")}</p>${body.rows.join("")}</div>`;
-}
-// Wires the brand's controls inside `root` (once): target() gives {leadId} or
-// {prospectId}; headers() the signed-in request headers. The result arrives
-// through the page's own snapshot; the message line says what happened.
-export function wireBrandActions(root, { target, headers, canEdit = () => true }) {
-  if (!root || root.dataset.brandWired) return;
-  root.dataset.brandWired = "1";
-  const msg = (box, text) => { const m = box && box.querySelector("[data-brand-msg]"); if (m) m.textContent = text; };
-  const post = async (body) => {
-    const resp = await fetch("/leadEnrich/v1/brand", { method: "POST", headers: await headers(), body: JSON.stringify({ ...target(), ...body }) });
-    return { resp, body: await resp.json().catch(() => ({})) };
-  };
-  const said = (b) => (b && b.status && b.status.status ? `${b.brand ? `${b.brand}: ` : ""}logos ${b.status.status === "complete" ? "complete" : b.status.status === "partial" ? "incomplete" : "missing"}.${b.status.notes && b.status.notes.length && b.status.status !== "complete" ? ` ${b.status.notes.join(" ")}` : ""}` : "Done.");
-  root.addEventListener("click", async (ev) => {
-    const btn = ev.target && ev.target.closest && ev.target.closest("[data-brand-act]");
-    if (!btn || !root.contains(btn) || !canEdit()) return;
-    const box = btn.closest(".enrich-brand");
-    const act = btn.dataset.brandAct;
-    if (act === "upload") { const f = box && box.querySelector("[data-brand-file]"); if (f) { f.value = ""; f.click(); } return; }
-    if (act === "remove" && !btn.dataset.armed) { btn.dataset.armed = "1"; btn.lastChild.textContent = "Click again to remove"; return; }
-    let body;
-    if (act === "set") {
-      const name = ((box && box.querySelector("[data-brand-name]")) || {}).value || "";
-      if (!name.trim()) { msg(box, "Type the brand's name first."); return; }
-      body = { action: "set", name, website: ((box && box.querySelector("[data-brand-website]")) || {}).value || "" };
-      msg(box, "Saving the brand and looking for its logos…");
-    } else if (act === "find") { body = { action: "find" }; msg(box, "Looking for the brand's logos on its own site and in public sources…"); }
-    else if (act === "copy") { body = { action: "copy", from: { collection: btn.dataset.fromCollection, id: btn.dataset.fromId } }; msg(box, "Copying and checking the logos…"); }
-    else if (act === "remove") { body = { action: "remove" }; msg(box, "Removing the brand…"); }
-    else return;
-    btn.disabled = true;
-    try {
-      const { resp, body: out } = await post(body);
-      msg(box, resp.ok ? (out.removed ? "Removed: the company's own logos are used again." : said(out)) : (out.error || `That didn't work (HTTP ${resp.status}).`));
-    } catch (err) { msg(box, `That didn't work: ${err && err.message ? err.message : err}`); }
-    btn.disabled = false;
-  });
-  root.addEventListener("change", async (ev) => {
-    const input = ev.target;
-    if (!input || !input.matches || !input.matches("[data-brand-file]") || !input.files || !input.files[0]) return;
-    const box = input.closest(".enrich-brand");
-    const slotSel = box && box.querySelector("[data-brand-slot]");
-    const file = input.files[0];
-    if (file.size > 512 * 1024) { msg(box, `Not kept: the file is ${Math.round(file.size / 1024)} KB; a logo file can be 512 KB at most.`); return; }
-    msg(box, "Checking the file…");
-    try {
-      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result || "")); r.onerror = () => no(new Error("the file couldn't be read")); r.readAsDataURL(file); });
-      const { resp, body } = await post({ action: "upload", slot: slotSel ? slotSel.value : "light", data });
-      msg(box, resp.ok ? `Kept. ${said(body)}` : (body.error || `The upload failed (HTTP ${resp.status}).`));
-    } catch (err) { msg(box, `The upload failed: ${err && err.message ? err.message : err}`); }
-  });
-}
 // A website the run worked out for itself: the address, how sure it is, and where it came from.
 const websiteGuessOf = (e) => {
   const g = e && e.websiteGuess;
@@ -345,11 +229,8 @@ export function wireLogoFallback(root, cls = "enrich-logo") {
 // Leads detail view and lead form: Company research (summary, facts, LinkedIn,
 // tech stack, when it was updated, with the sources in its (i)), Recent news
 // and Recent financials. Nothing known is left out; an empty group is not drawn.
-// `brand` (the record's walkthroughBrand, or null) adds the Walkthrough brand logo
-// card after the logos; left out (undefined) for a lead that isn't saved yet.
-export function researchGroupsHTML(e, brand) {
-  const brandCard = brand === undefined ? "" : brandGroupHTML(brand);
-  if (!e || !e.at) return group("Company research", lineRow("Not enriched yet", "enrich-none")) + logoGroupHTML(e) + brandCard;
+export function researchGroupsHTML(e) {
+  if (!e || !e.at) return group("Company research", lineRow("Not enriched yet", "enrich-none")) + logoGroupHTML(e);
   const at = enrichedAt(e);
   const facts = [
     ["Head office", e.hq], ["Employees", e.employees], ["Revenue", e.revenue], ["Primary cloud", e.primaryCloud],
@@ -383,7 +264,6 @@ export function researchGroupsHTML(e, brand) {
   const pointRows = pointsOf(e).map((t) => stackRow(`<p class="enrich-insight">${esc(t)}</p>`)).join("");
   return group("Company research", research || lineRow("Nothing found yet"))
     + logoGroupHTML(e)
-    + brandCard
     + group("Talking points", pointRows, { tipText: "Openers for a first meeting or email, each tied to something the research found. Check the source before you quote one." })
     + group("Retail media and personalisation", insightRows)
     + group("Key people", peopleRows, { tipText: "Found in public sources by the research. Add the ones you are talking to as contacts." })

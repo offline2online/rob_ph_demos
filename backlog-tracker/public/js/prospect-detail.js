@@ -30,7 +30,7 @@ import {
   companyDocId, COMPANY_COLLECTION, normaliseDetail, normaliseAwsAccountId,
 } from "./prospect-detail-core.js";
 import { sizeBandLabel, statusLabel, propensityLabel, isHighPotential, isMappingStale, jointPlanningDraft, MAPPING_STALE_DAYS, MAPPING_LIMITS } from "./prospects-core.js";
-import { enrichmentHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoBlockHTML, wireLogoActions, brandBlockHTML, wireBrandActions } from "./enrichment-view.js";
+import { enrichmentHTML, enrichmentRunning, enrichmentSkipped, enrichButtonLabel, enrichmentStatus, logoBlockHTML, wireLogoActions } from "./enrichment-view.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const TABS = [["profile", "Profile"], ["contacts", "Contacts"], ["org", "Org chart"], ["aws", "AWS account team"], ["docs", "Documents"]];
@@ -101,7 +101,6 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
       <div class="pd-card" id="pd-research"><div class="pd-card-head"><h3>Company research</h3></div>
         ${enrichmentHTML(r.enrichment) || '<p class="pd-none">Not enriched yet. Enrich researches the company on the web.</p>'}
         ${logoBlockHTML(r.enrichment)}
-        ${brandBlockHTML(r.walkthroughBrand)}
       </div>`;
   }
   // ── AWS Partner Account Mapping (prospects-core.js) ───────────────────────
@@ -480,7 +479,6 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
   });
   // Logos for the website walkthrough: Find logos again and a checked upload (functions/lead-enrich.js).
   wireLogoActions(root, { target: () => ({ prospectId: id }), headers: async () => (apiHeaders ? apiHeaders() : {}), canEdit: () => Boolean(canEdit() && apiHeaders) });
-  wireBrandActions(root, { target: () => ({ prospectId: id }), headers: async () => (apiHeaders ? apiHeaders() : {}), canEdit: () => Boolean(canEdit() && apiHeaders) });
   // A photo that won't load becomes the person's initials.
   root.addEventListener("error", (e) => {
     const im = e.target;
