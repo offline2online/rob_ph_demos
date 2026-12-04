@@ -1,5 +1,5 @@
 // End-to-end tests for Brand Campaigns, head office's page for the brand campaigns pharmacies see (REQUIREMENTS.md
-// item 35, admin/js/brand-campaigns.js): the real editor in Chromium against the real config API (in memory,
+// items 35 and 41, admin/js/brand-campaigns.js and admin/js/hq-results.js): the real editor in Chromium against the real config API (in memory,
 // admin/tools/dev-server.mjs, loaded with the seed). "dev-admin" is an HQ administrator; "dev-store" is a store user
 // for VIC-MP-003, as a Retail Admin session makes one. No network, no cloud.
 //
@@ -122,10 +122,16 @@ async function openBrands(opts) {
   return o;
 }
 const row = (page, name) => page.locator('.bcr', { has: page.locator('.bc-brand', { hasText: name }) });
-const stats = (loc) => loc.evaluate((el) => ({ enquiry: +el.querySelector('.bcr-stats [data-n=enquiry]').textContent, sale: +el.querySelector('.bcr-stats [data-n=sale]').textContent }));
-const tiles = (page) => page.evaluate(() => Object.fromEntries(['bcTileBrandEnq', 'bcTileBrandSale', 'bcTileOwnEnq', 'bcTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
-const table = (page) => page.$$eval('#bcOwnBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
-const legacy = (page) => page.$$eval('#bcLegacy:not([hidden]) #bcLegacyBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+// The Results tab (item 41): its tiles (value and change), its table's cells, and waiting for a load to finish.
+const tiles = (page) => page.evaluate(() => Object.fromEntries(['hqTileBrandEnq', 'hqTileBrandSale', 'hqTileOwnEnq', 'hqTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
+const deltas = (page) => page.$$eval('#hqTiles [data-delta]', (d) => d.map((x) => x.childNodes[0].textContent));
+const table = (page) => page.$$eval('#hqTableBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+const legend = (page) => page.$$eval('#hqLegend .pf-chip', (c) => c.map((x) => x.textContent.trim()));
+const idle = (page) => page.waitForSelector('#hqResults[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+async function openResults(page) {
+  await page.click('#bcTabResults');
+  await idle(page);
+}
 const settle = (page) => page.waitForFunction(() => !document.querySelector('#bcErr:not([hidden])'), null, { timeout: 5000 });
 // The store user's Promo Performance card for a brand, as text and with its thumbnail image (if any).
 async function storeCard(name) {
@@ -158,11 +164,13 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(top[0], top[1], 'on one row');
   assert.equal(await page.isHidden('#bcBack'), true);
   assert.equal(await page.isHidden('#app'), true, 'the editor has not opened');
-  assert.deepEqual(await page.$$eval('#bcPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
-  assert.deepEqual(await page.$$eval('#bcTiles .pf-tile .lbl', (l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Brand enquiries logged', 'Brand-driven sales', 'Pharmacy enquiries logged', 'Pharmacy-driven sales']);
+  // Two tabs (item 41), Brand campaigns first and selected; Results hidden until chosen.
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => [x.textContent.replace(/^(campaign|monitoring)/, ''), x.querySelector('.ms').textContent, x.getAttribute('aria-selected')])), [['Brand campaigns', 'campaign', 'true'], ['Results', 'monitoring', 'false']]);
+  assert.equal(await page.isVisible('#bcCampaigns'), true);
+  assert.equal(await page.isHidden('#hqResults'), true);
+  // No numbers on Brand campaigns: no period switch, tiles, pharmacy drop-down, per-card stats or tables.
+  for (const sel of ['#bcPeriod', '#bcTiles', '#bcStore', '.bcr-stats', '#bcOwnBody', '#bcLegacy', '#bcGroup', '#bcCampaigns table']) assert.equal(await page.locator(sel).count(), 0, `${sel} is gone`);
   assert.match(await page.textContent('#bcSeeH'), /As pharmacies see them/);
-  assert.equal((await page.$$eval('#bcStore option', (o) => o.map((x) => x.textContent)))[0], 'All pharmacies');
-  assert.equal(await page.inputValue('#bcStore'), 'all');
   assert.deepEqual(await page.$$eval('#bcList .bc-brand', (b) => b.map((x) => x.textContent)), ['Lamisil', "L'Oréal"]);
   // The store's card, minus the Log buttons: thumbnail, brand, campaign, "Managed by head office", three dots.
   const lam = row(page, 'Lamisil');
@@ -170,23 +178,9 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.match(await lam.locator('.bc-lock').textContent(), /Managed by head office/);
   assert.equal(await lam.locator('.pf-log').count(), 0, 'no Log buttons');
   assert.equal(await lam.locator('.bc-edit').getAttribute('aria-label'), 'More actions for Lamisil');
-  assert.deepEqual(await lam.locator('.bcr-stats span').allTextContents(), ['Enquiries', 'Sales']);
-  // Not shown: screen status, schedule, number of pharmacies, screens, and no enquiry-to-sale rate.
-  const text = await page.textContent('#bcView');
-  const declared = /Status|Active only|marked each one Active \(running on its screens\) or Inactive|\d+ of \d+ pharmac(y has|ies have) at least one active promotion\./g;
-  assert.doesNotMatch(text.replace(declared, '').replace(/All pharmacies|Pharmacy promotions|pharmacies see|pharmacy chosen|pharmacies' own|Remove from pharmacies|pharmacies edit|Pharmacies stop/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate/i);
-  // Pharmacy services & brands (item 38) in place of the pharmacy promotions table; Totals across pharmacies off.
-  assert.match(await page.textContent('#bcOwnH'), /^Pharmacy services & brands/);
-  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcOwnH] th', (t) => t.map((x) => x.textContent)), ['Item', 'Type', 'Pharmacy', 'Featured in', 'Enquiries', 'Sales']);
-  assert.equal(await page.getAttribute('#bcGroup', 'role'), 'switch');
-  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'false');
-  assert.equal(await page.textContent('#bcGroupLbl'), 'Totals across pharmacies');
-  assert.equal(await page.locator('#bcActiveOnly').count(), 0);
-  // The earlier promotion-level counts, below it, as history.
-  assert.match(await page.textContent('#bcLegacyH'), /^Logged against promotion \(before services\)/);
-  assert.deepEqual(await page.$$eval('table[aria-labelledby=bcLegacyH] th', (t) => t.map((x) => x.textContent)), ['Promotion', 'Type', 'Pharmacy', 'Enquiries', 'Sales']);
-  // The pharmacy tiles' tooltip: how many pharmacies run at least one active promotion (the seed's are all Active).
-  assert.match(await page.textContent('#bcTileOwnEnqTip'), /^Enquiries for the services and brands the pharmacies' own promotions feature\. (\d+) of \1 pharmacies have at least one active promotion\.$/);
+  // Not shown on the cards tab: numbers, screen status, schedule, number of pharmacies, screens, or any rate.
+  const text = await page.textContent('#bcCampaigns');
+  assert.doesNotMatch(text.replace(/Their enquiries and sales are on the Results tab\./, '').replace(/pharmacies see|Remove from pharmacies/gi, ''), /status|schedul|\d+ pharmacies|screens?\b|display|%|conversion|rate|enquir|sales?\b/i);
   // Manage templates: the template editor, as it always opened (master template and pharmacies in Promo preview),
   // with ← Brand Campaigns in place of a toolbar button.
   await page.click('#bcManage');
@@ -309,7 +303,6 @@ test('New Brand Campaign: a card in edit mode that follows every field; any phot
   const media = await fetch(new URL(saved.thumbnail.url, dev.base));
   assert.equal(media.status, 200);
   assert.ok((await media.arrayBuffer()).byteLength < 2 * 1024 * 1024, 'a small file, not the 4032 × 3024 photo');
-  assert.deepEqual(await stats(row(page, 'Colgate')), { enquiry: 0, sale: 0 });
   // The store's Promo Performance shows exactly the same card.
   const hq = await row(page, 'Colgate').evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, img: el.querySelector('.bc-thumb img').getAttribute('src') }));
   const store = await storeCard('Colgate');
@@ -428,127 +421,174 @@ test('edit and remove an existing campaign; the store page follows', async () =>
   await ctx.close();
 });
 
-test('the pharmacy drop-down filters the tiles, every brand and the services & brands table; Totals across pharmacies groups by item; periods change the numbers', async () => {
+test('Results: All pharmacies shows network totals; one pharmacy switches the tiles, chart and table; Pharmacies counts vs the name', async () => {
+  const pharmacies = (await api('GET', '/api/admin/pharmacies')).body.filter((p) => p.storeCode);
+  const N = pharmacies.length;
   const { ctx, page, errors } = await openBrands();
   await settle(page);
-  const lam = row(page, 'Lamisil');
-  // All pharmacies, Today: one Lamisil enquiry at VIC-MP-001.
-  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 1, bcTileBrandSale: 0, bcTileOwnEnq: 0, bcTileOwnSale: 0 });
-  assert.deepEqual(await stats(lam), { enquiry: 1, sale: 0 });
-  assert.deepEqual(await stats(row(page, "L'Oréal")), { enquiry: 0, sale: 0 });
-  // Totals to date: both stores summed.
-  await page.click('#bcPeriod [data-p=toDate]');
-  assert.deepEqual(await stats(lam), { enquiry: 14 + 3 + 1, sale: 6 + 2 });
-  // The pharmacy tiles count services and brands only, not the promotion-level history.
-  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 18, bcTileBrandSale: 8, bcTileOwnEnq: 4, bcTileOwnSale: 6 });
-  assert.equal(await page.textContent('#bcOwnSum'), '4 enquiries · 6 sales');
-  assert.deepEqual(await table(page), [
-    ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
-    ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
-    ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1'],
-  ], 'brands first, then by sales');
-  assert.deepEqual(await legacy(page), [
-    ['Sales Promos', 'Sales promo', 'Beaumaris Pharmacy', '1', '3'],
-    ['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1'],
-  ]);
-  assert.equal(await page.textContent('#bcLegacySum'), '3 enquiries · 4 sales');
-  // Totals across pharmacies: one row per item, brands first (NATIO above Blood pressure checks, which has more
-  // enquiries for the same sales).
-  await page.click('#bcGroup');
-  assert.equal(await page.getAttribute('#bcGroup', 'aria-checked'), 'true');
-  assert.deepEqual(await table(page), [
-    ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
-    ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
-  ]);
-  const sw = await page.$eval('#bcGroup', (b) => b.getBoundingClientRect().height);
-  assert.ok(sw >= 44, `the switch is ${sw}px tall`);
-  await page.click('#bcGroup');
-  // This week: yesterday's taps (when yesterday is in this week) plus today's.
-  await page.click('#bcPeriod [data-p=week]');
-  assert.deepEqual(await stats(lam), { enquiry: (inWeek ? 4 : 0) + 1, sale: inWeek ? 1 : 0 });
-  assert.equal(await page.textContent('#bcOwnSum'), '0 enquiries · 0 sales');
-  assert.deepEqual((await table(page)).map((r) => [r[0], r[1], r[4], r[5]]), [
-    ['NATIO', 'Brand', '0', '0'],
-    ['Blood pressure checks', 'Service', '0', '0'],
-    ['Blood pressure checks', 'Service', '0', '0'],
-  ], 'the same rows, with this week\'s zeros, brands still first');
-  // One pharmacy.
-  await page.click('#bcPeriod [data-p=toDate]');
-  await page.selectOption('#bcStore', 'VIC-MP-003');
-  await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
-  assert.deepEqual(await tiles(page), { bcTileBrandEnq: 14, bcTileBrandSale: 6, bcTileOwnEnq: 2, bcTileOwnSale: 1 });
-  assert.deepEqual(await stats(lam), { enquiry: 14, sale: 6 });
-  assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Morning', '2', '1']]);
-  assert.deepEqual(await legacy(page), [['Morning', 'Promotion scenes', 'Ocean Grove Terrace Pharmacy', '2', '1']]);
-  await page.selectOption('#bcStore', 'VIC-MP-002');
-  await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '0');
-  assert.deepEqual(await stats(lam), { enquiry: 0, sale: 0 });
-  assert.match((await table(page))[0][0], /No enquiries or sales logged/);
-  assert.equal(await page.isHidden('#bcLegacy'), true, 'no history here: the section is hidden');
-  // All pharmacies again sums them.
-  await page.selectOption('#bcStore', 'all');
-  await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '18');
-  assert.deepEqual(await stats(lam), { enquiry: 18, sale: 8 });
+  await openResults(page);
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true']);
+  assert.equal(await page.isHidden('#bcCampaigns'), true);
+  // The header keeps Manage templates and New Brand Campaign.
+  assert.equal(await page.isVisible('#bcManage'), true);
+  assert.equal(await page.isVisible('#bcNew'), true);
+  // Controls, in order: Pharmacy (All pharmacies, then each pharmacy by name), date range, compare, Sales / Enquiries.
+  assert.deepEqual(await page.$$eval('#hqResults .pf-rctl > *', (c) => c.map((x) => x.id)), ['hqStore', 'hqRange', 'hqCompare', 'hqMetric']);
+  const opts = await page.$$eval('#hqStore option', (o) => o.map((x) => [x.value, x.textContent]));
+  assert.deepEqual(opts[0], ['all', 'All pharmacies']);
+  assert.deepEqual(opts.slice(1).map((o) => o[1]), pharmacies.map((p) => p.name || p.storeCode).sort((a, b) => a.localeCompare(b)));
+  assert.equal(await page.inputValue('#hqStore'), 'all');
+  assert.equal(await page.inputValue('#hqRange'), '14');
+  assert.equal(await page.getAttribute('#hqCompare', 'aria-checked'), 'true');
+  assert.deepEqual(await page.$$eval('#hqMetric [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Sales', 'true'], ['Enquiries', 'false']]);
+  // All pharmacies, last 14 days: both stores added together; nothing in the 14 days before, so ▲ New.
+  assert.deepEqual(await page.$$eval('#hqTiles .pf-tile .lbl', (l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Brand enquiries logged', 'Brand-driven sales', 'Pharmacy enquiries logged', 'Pharmacy-driven sales']);
+  assert.deepEqual(await tiles(page), { hqTileBrandEnq: 4 + 10 + 3 + 1, hqTileBrandSale: 1 + 5 + 2, hqTileOwnEnq: 2 + 1 + 1, hqTileOwnSale: 1 + 2 + 3 });
+  assert.deepEqual(await deltas(page), ['▲ New', '▲ New', '▲ New', '▲ New']);
+  assert.match(await page.textContent('#hqTileOwnEnqTip'), /pharmacies' own promotions/);
+  // The table: Brand or service, Promotion, Pharmacies, Last 14 days, Previous period, Change. Brand campaigns, then
+  // brands, then services; within each, this period most first. "N of M" for all pharmacies; a brand campaign is All.
+  assert.deepEqual(await page.$eval('#hqTableBody', (b) => [...b.closest('table').querySelectorAll('thead th')].map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Pharmacies', 'Last 14 days', 'Previous period', 'Change']);
+  const all = await table(page);
+  const names = all.map((r) => r[0]);
+  assert.equal(names[0], 'Lamisil', 'the brand campaign with most sales first');
+  assert.ok(names.indexOf('NATIO') > names.indexOf("L'Oréal"), 'brands after brand campaigns');
+  assert.ok(names.indexOf('Blood pressure checks') > names.indexOf('NATIO'), 'services after brands, even with the same sales');
+  assert.deepEqual(all[0], ['Lamisil', 'Brand campaign', 'All', '8', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === "L'Oréal"), ["L'Oréal", 'Brand campaign', 'All', '0', '0', '0%']);
+  assert.deepEqual(all.find((r) => r[0] === 'NATIO'), ['NATIO', 'Sales Promos', `1 of ${N}`, '3', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', `2 of ${N}`, '3', '0', '▲ New']);
+  assert.equal(all.some((r) => /^(Morning|Sales Promos)$/.test(r[0])), false, 'promotion-level history is not a row');
+  // No records and no streak here.
+  for (const sel of ['#hqResults .pf-records', '#hqRecords', '#hqStreak', '#hqResults [class*=streak]', '#hqResults [class*=record]']) assert.equal(await page.locator(sel).count(), 0, sel);
+  // The chart: a line per brand campaign, brand and service, brand campaigns first.
+  assert.equal(await page.textContent('#hqChartT'), 'Sales per day');
+  assert.equal((await legend(page))[0], 'Lamisil');
+  assert.equal(await page.locator('#hqPlot svg path.pf-prev').count() > 0, true, 'dashed previous-period lines');
+  assert.equal(await page.locator('#hqPlot svg path.pf-cur').count(), (await legend(page)).length);
+
+  // One pharmacy: Ocean Grove. The tiles, chart and table switch to it; Pharmacies shows its name.
+  const ocean = pharmacies.find((p) => p.storeCode === 'VIC-MP-003');
+  await page.selectOption('#hqStore', 'VIC-MP-003');
+  await idle(page);
+  assert.deepEqual(await tiles(page), { hqTileBrandEnq: 14, hqTileBrandSale: 6, hqTileOwnEnq: 2, hqTileOwnSale: 1 });
+  const one = await table(page);
+  assert.deepEqual(one[0], ['Lamisil', 'Brand campaign', ocean.name, '6', '0', '▲ New']);
+  assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', ocean.name, '1', '0', '▲ New']);
+  assert.equal(one.some((r) => r[0] === 'NATIO'), false, 'NATIO was only logged at Beaumaris');
+  assert.ok(one.every((r) => r[2] === ocean.name));
+  assert.equal(await page.inputValue('#hqStore'), 'VIC-MP-003');
+  // A pharmacy with nothing logged: zeros, brand campaigns still listed.
+  await page.selectOption('#hqStore', 'VIC-MP-002');
+  await idle(page);
+  assert.deepEqual(await tiles(page), { hqTileBrandEnq: 0, hqTileBrandSale: 0, hqTileOwnEnq: 0, hqTileOwnSale: 0 });
+  assert.equal((await table(page)).some((r) => r[0] === 'Blood pressure checks'), false);
+  // All pharmacies again.
+  await page.selectOption('#hqStore', 'all');
+  await idle(page);
+  assert.equal((await tiles(page)).hqTileBrandSale, 8);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Results: range, compare, Sales / Enquiries and Show work as on the pharmacy Results tab', async () => {
+  const { ctx, page, errors } = await openBrands();
+  await settle(page);
+  await openResults(page);
+  // Last 7 days: yesterday's and today's taps now; nine days ago is the previous period.
+  await page.selectOption('#hqRange', '7');
+  await idle(page);
+  assert.equal(await page.textContent('#hqTableNow'), 'Last 7 days');
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '1', '7', '▼ 86%']);
+  assert.deepEqual(await tiles(page), { hqTileBrandEnq: 4 + 1, hqTileBrandSale: 1, hqTileOwnEnq: 0, hqTileOwnSale: 0 });
+  assert.deepEqual(await deltas(page), ['▼ 62%', '▼ 86%', '▼ 100%', '▼ 100%']);
+  // Compare off: no ▲ / ▼ on the tiles and no dashed lines.
+  await page.click('#hqCompare');
+  assert.equal(await page.getAttribute('#hqCompare', 'aria-checked'), 'false');
+  assert.equal(await page.locator('#hqTiles [data-delta]').count(), 0);
+  assert.equal(await page.locator('#hqPlot path.pf-prev').count(), 0);
+  await page.click('#hqCompare');
+  assert.equal(await page.locator('#hqTiles [data-delta]').count(), 4);
+  // Enquiries.
+  await page.click('#hqMetric [data-m=enquiry]');
+  await idle(page);
+  assert.equal(await page.textContent('#hqChartT'), 'Enquiries per day');
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '5', '13', '▼ 62%']);
+  // Show: By promotion (Brand campaigns first) and Total.
+  await page.click('#hqMetric [data-m=sale]');
+  await idle(page);
+  await page.selectOption('#hqRange', '14');
+  await idle(page);
+  await page.selectOption('#hqShow', 'promos');
+  const promos = await legend(page);
+  assert.equal(promos[0], 'Brand campaigns');
+  assert.ok(promos.includes('Morning') && promos.includes('Sales Promos'), promos.join(', '));
+  await page.selectOption('#hqShow', 'total');
+  assert.deepEqual(await legend(page), ['Total']);
+  // A legend chip hides and shows its line.
+  await page.click('#hqLegend .pf-chip');
+  assert.equal(await page.getAttribute('#hqLegend .pf-chip', 'aria-pressed'), 'false');
+  assert.equal(await page.locator('#hqPlot path.pf-cur').count(), 0);
+  await page.click('#hqLegend .pf-chip');
+  assert.equal(await page.locator('#hqPlot path.pf-cur').count(), 1);
+  // New Brand Campaign from Results goes back to the cards with the new one open; arrow keys move between tabs.
+  await page.click('#bcNew');
+  await page.waitForSelector('.bce');
+  assert.equal(await page.isVisible('#bcCampaigns'), true);
+  assert.equal(await page.isHidden('#hqResults'), true);
+  await page.click('.bce-rm');
+  await page.focus('#bcTabCampaigns');
+  await page.keyboard.press('ArrowRight');
+  await idle(page);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'bcTabResults');
+  assert.equal(await page.isVisible('#hqResults'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
 // The frame is narrower than the window when HQ Admin's sidebar is open (256 px), and narrower again on a tablet.
-for (const [label, width, beside] of [['desktop', 1210, true], ['HQ Admin sidebar open', 950, true], ['tablet', 768, true], ['tablet, sidebar open', 560, false], ['phone', 390, false]]) {
-  test(`layout at ${width} px (${label}): no clipping or overlap; stats ${beside ? 'beside' : 'below'} the card`, async () => {
+for (const [label, width] of [['desktop', 1210], ['HQ Admin sidebar open', 950], ['tablet', 768], ['tablet, sidebar open', 560], ['phone', 390]]) {
+  test(`layout at ${width} px (${label}): no clipping or overlap on either tab`, async () => {
     const { ctx, page, errors } = await openBrands({ viewport: { width, height: 1000 } });
+    const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
     await row(page, 'Lamisil').locator('.bc-edit').click();
     const r = await page.evaluate(() => {
       const box = (el) => el.getBoundingClientRect().toJSON();
-      const rows = [...document.querySelectorAll('.bcr')].map((x) => ({ card: box(x.querySelector('.bc')), stats: box(x.querySelector('.bcr-stats')), dots: box(x.querySelector('.bc-edit')) }));
-      const tiles = [...document.querySelectorAll('#bcTiles .pf-tile')].map(box);
+      const rows = [...document.querySelectorAll('.bcr')].map((x) => ({ card: box(x.querySelector('.bc')), dots: box(x.querySelector('.bc-edit')) }));
       const fields = [...document.querySelectorAll('.bce input, .bce button')].map(box);
-      return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, rows, tiles, fields, card: box(document.querySelector('.bcr .bc')) };
+      const tabs = [...document.querySelectorAll('#bcTabs [role=tab]')].map(box);
+      return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, rows, fields, tabs, card: box(document.querySelector('.bcr .bc')) };
     });
     assert.ok(r.scroll <= r.client, `no sideways scroll (${r.scroll} > ${r.client})`);
-    const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
     for (const x of r.rows) {
-      assert.equal(overlap(x.card, x.stats), false, 'card and stats do not overlap');
-      assert.equal(beside ? x.stats.left >= x.card.right - 1 : x.stats.top >= x.card.bottom - 1, true, `stats ${beside ? 'beside' : 'below'}`);
       assert.ok(x.dots.right <= x.card.right && x.dots.left >= x.card.left, 'three dots inside the card');
-      assert.ok(x.stats.right <= r.client, 'stats not clipped');
+      assert.ok(x.card.right <= r.client, 'card not clipped');
     }
-    for (let i = 0; i < r.tiles.length; i++) for (let j = i + 1; j < r.tiles.length; j++) assert.equal(overlap(r.tiles[i], r.tiles[j]), false, 'tiles do not overlap');
     for (const f of r.fields) assert.ok(f.left >= r.card.left - 1 && f.right <= r.card.right + 1, 'edit fields inside the card');
+    for (const t of r.tabs) assert.ok(t.height >= 44, 'tab targets are at least 44 px');
+    await page.click('.bce-done');
+    await page.waitForFunction(() => !document.querySelector('.bce'));
+    await openResults(page);
+    const q = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      return {
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
+        tiles: [...document.querySelectorAll('#hqTiles .pf-tile')].map(box),
+        controls: [...document.querySelectorAll('#hqResults .pf-rctl > *')].map(box),
+        chips: [...document.querySelectorAll('#hqLegend .pf-chip')].map(box),
+        table: box(document.querySelector('#hqResults .pf-table')),
+      };
+    });
+    assert.ok(q.scroll <= q.client, `Results: no sideways scroll (${q.scroll} > ${q.client})`);
+    for (let i = 0; i < q.tiles.length; i++) for (let j = i + 1; j < q.tiles.length; j++) assert.equal(overlap(q.tiles[i], q.tiles[j]), false, 'tiles do not overlap');
+    for (let i = 0; i < q.controls.length; i++) {
+      assert.ok(q.controls[i].right <= q.client + 1, 'controls not clipped');
+      assert.ok(q.controls[i].height >= 40, 'controls are tall enough to tap');
+      for (let j = i + 1; j < q.controls.length; j++) assert.equal(overlap(q.controls[i], q.controls[j]), false, 'controls do not overlap');
+    }
+    for (const c of q.chips) assert.ok(c.height >= 44, 'legend chips are at least 44 px');
+    assert.ok(q.table.right <= q.client + 1, 'the table scrolls in its own box');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
-
-test('Featured in: an item whose promotion the pharmacy marks inactive shows where it was; the Pharmacy drop-down still filters', async () => {
-  // Ocean Grove marks Morning inactive on Promo Performance (its own store only).
-  const ocean = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-003');
-  const beaumaris = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-001');
-  assert.equal((await api('PUT', `/api/admin/pharmacies/${beaumaris.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 403, 'not another store\'s');
-  assert.equal((await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: false } })).status, 200);
-  try {
-    const { ctx, page, errors } = await openBrands();
-    await settle(page);
-    await page.click('#bcPeriod [data-p=toDate]');
-    assert.deepEqual(await table(page), [
-      ['NATIO', 'Brand', 'Beaumaris Pharmacy', 'Sales Promos', '1', '3'],
-      ['Blood pressure checks', 'Service', 'Beaumaris Pharmacy', 'Morning', '1', '2'],
-      ['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1'],
-    ], 'its counts stay');
-    // Grouped, it is still featured somewhere.
-    await page.click('#bcGroup');
-    assert.deepEqual(await table(page), [
-      ['NATIO', 'Brand', '1 pharmacy', 'Sales Promos', '1', '3'],
-      ['Blood pressure checks', 'Service', '2 pharmacies', 'Morning', '3', '3'],
-    ]);
-    await page.click('#bcGroup');
-    // The Pharmacy drop-down still filters it.
-    await page.selectOption('#bcStore', 'VIC-MP-003');
-    await page.waitForFunction(() => document.querySelector('#bcTileBrandEnq [data-v]').textContent === '14');
-    assert.deepEqual(await table(page), [['Blood pressure checks', 'Service', 'Ocean Grove Terrace Pharmacy', 'Not featured nowwas: Morning', '2', '1']]);
-    assert.deepEqual(errors, []);
-    await ctx.close();
-  } finally {
-    await api('PUT', `/api/admin/pharmacies/${ocean.id}/promotions/${morning.id}/state`, { token: 'dev-store', body: { active: true } });
-  }
-});

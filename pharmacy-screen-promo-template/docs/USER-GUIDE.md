@@ -290,11 +290,11 @@ customer asks about, or buys, something your screens promote: a head-office bran
 your own promotions feature. One tap logs one event. You are never asked for a product or an amount. You log against
 what a promotion promotes, never against the promotion itself.
 
-- **Today / This week / Totals to date**, at the top, chooses the period every number on the page shows. A week
-  starts on Monday; days are Sydney days.
-- **The four tiles** add up the period: **Brand enquiries logged** and **Brand-driven sales** for head office's
-  brand campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for the services and brands your own
-  promotions feature (this store only).
+The page has two tabs: **On your screens** (where it opens: logging, described below) and [**Results**](#results)
+(how it has gone over a period).
+
+- **Today / This week / Totals to date**, at the top of On your screens, chooses the period the counts on the page
+  show. A week starts on Monday; days are Sydney days.
 - **Brand campaigns** are listed first, exactly as head office set them up: the thumbnail, the brand, the campaign
   and "Managed by head office". You can't change them here, and their screens and dates are managed in
   Personalisation Hub. Each card shows its enquiries and sales for the period, and has two big buttons:
@@ -322,22 +322,57 @@ what a promotion promotes, never against the promotion itself.
 The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
 narrow screen a card's or a service's buttons move onto their own line, and on a phone they stack.
 
+### Results
+
+Which brands and services bring in enquiries and sales, and how that compares with the period before. Run something
+for a few weeks, then look here to fine-tune what you run in the morning, the afternoon and in your brand sales.
+
+- **Controls**: the date range (**Last 7 days**, **Last 14 days** (the default) or **Last 28 days**), **Compare to
+  previous period** (on by default: the period of the same length just before) and **Sales / Enquiries**.
+- **The four tiles** add up the range: **Brand enquiries logged** and **Brand-driven sales** for head office's brand
+  campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for the services and brands your own
+  promotions feature (this store only). With compare on, each shows ▲ (green) or ▼ (red) and the change in percent.
+- **The chart** shows sales (or enquiries) per day. **Show** picks the lines: **Brands and services** (one per brand
+  campaign, brand and service), **By promotion** (Brand campaigns, Sales Promos, Morning, Afternoon and any other
+  promotion featuring them) or **Total**. A service in both Morning and Afternoon counts in both, so those lines can
+  add up to more than Total. Tap a name under the chart to hide or show its line. With compare on, each line has a
+  dashed, lighter line for the previous period, day for day.
+- **The table** lists each brand or service, the promotions featuring it, this period, the previous period and the
+  change, most first. On a phone it scrolls sideways in its own box.
+
+Results always shows the latest numbers: an enquiry or sale you have just logged is in today's point.
+
+### Celebrations and records
+
+- **Every tap** you log floats a small **+1** beside that row's numbers and drops a short burst of confetti. It never
+  gets in the way: tap again straight away. If your device is set to reduce motion, only the number changes.
+- **Records**: each promotion keeps its best day and best week (Monday to Sunday) of sales: **Brand campaigns**,
+  **Sales Promos**, **Morning** and **Afternoon**. A sale counts towards the promotion it belongs to; a service that is
+  in both Morning and Afternoon counts towards Morning before 12:00 and Afternoon after. When a sale beats a best day
+  or best week, a banner says so at the top of On your screens ("New daily record for Morning! 6 sales today, beating
+  your best day of 5"), with more confetti. Close it with ×; each record is celebrated once that day or week.
+- **Your records** on Results, under the chart: a tile per promotion with its best week (the big number), its best
+  day, and a trophy if a record was set this week. Beside the heading, **Logged N days in a row** counts the days in a
+  row your pharmacy has logged at least one enquiry or sale; a day with none starts it again.
+
+Records and the streak are your pharmacy's own: head office does not see them.
+
 ## Brand Campaigns
 
 For head office (administrators only): the brand campaigns pharmacies see at the top of their
-[Promo Performance](#promo-performance), and the enquiries and sales logged for them and for the services and brands
-the pharmacies' own promotions feature.
+[Promo Performance](#promo-performance) on one tab, and on another the enquiries and sales logged for them and for the
+services and brands the pharmacies' own promotions feature, across all pharmacies or for one.
 Administrators land here when they open the editor. **Manage templates** (top right, beside New Brand Campaign)
 opens the template editor, with the master template and the pharmacies as before, and **← Brand Campaigns** at the
 top of the editor comes back. Store users never see it.
 
-- **Today / This week / Totals to date** chooses the period every number shows.
-- **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
-  enquiries logged** and **Pharmacy-driven sales** for the services and brands the pharmacies' own promotions feature.
-- **The pharmacy drop-down** on the right of **As pharmacies see them**: **All pharmacies** (the sum of every
-  pharmacy) or one pharmacy. The tiles, each brand's numbers and the tables below follow it.
-- **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons), with its
-  **Enquiries** and **Sales** beside it.
+Two tabs sit under the count line: **Brand campaigns** (the default) and **Results**. Manage templates and New
+Brand Campaign stay at the top on both (New Brand Campaign goes back to Brand campaigns with the new card open).
+
+### Brand campaigns tab
+
+- **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons). No numbers are
+  shown here; they are on the Results tab.
 - **New Brand Campaign** adds a card with its fields open. Fill in **Brand** and **Campaign** (both required),
   **Thumbnail label** and **Thumbnail headline** (the text thumbnail), or upload a **Thumbnail image**: any photo
   (JPEG, PNG, WebP, a GIF's first frame, or an iPhone HEIC photo in Safari; up to 20 MB). It is cropped to
@@ -347,15 +382,24 @@ top of the editor comes back. Store users never see it.
 - **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
   thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
   Performance; its enquiries and sales so far stay in the totals.
-- **Pharmacy services & brands** (view only): each service and brand that has had an enquiry or a sale at a
-  pharmacy: **Item**, **Type** (Service or Brand), **Pharmacy**, **Featured in** (that pharmacy's active promotions
-  showing it; "Not featured now", with where it was, once none does) and its **Enquiries** and **Sales** for the
-  period, brands first, then services, each most sales first. **Totals across pharmacies** groups the rows by item (its pharmacies counted). The
-  section's totals are beside its heading. The pharmacy tiles' info tooltips say how many pharmacies run at least one
-  active promotion.
-- **Logged against promotion (before services)** (view only, shown only while there are any): the enquiries and sales
-  logged against a whole promotion before logging moved to services and brands. History only: nothing new is logged
-  there and they are not in the pharmacy tiles.
+
+### Results tab
+
+The same layout as a pharmacy's [Results](#results) tab, for every pharmacy or one, so head office sees what
+pharmacies see. Everything on the tab follows the **Pharmacy** drop-down.
+
+- **The controls**, left to right: **Pharmacy** (**All pharmacies**, the default, adds every pharmacy together; or
+  pick one pharmacy), the **date range** (Last 7, 14 or 28 days), **Compare to previous period** and **Sales /
+  Enquiries**.
+- **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
+  enquiries logged** and **Pharmacy-driven sales** for the services and brands the pharmacies' own promotions
+  feature, each with ▲ / ▼ % against the previous period while compare is on.
+- **The chart**: sales (or enquiries) per day, with **Show** (Brands and services, By promotion or Total), the
+  buttons under it to hide or show each line, and dashed lines for the previous period.
+- **Brands and services** (view only): **Brand or service**, **Promotion**, **Pharmacies** (for All pharmacies, how
+  many logged it, as "3 of 5"; a brand campaign reads "All", since every pharmacy shows it; with one pharmacy chosen,
+  its name), **Last N days**, **Previous period** and **Change**. Brand campaigns first, then brands, then services;
+  within each, most this period first.
 
 Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
 are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.

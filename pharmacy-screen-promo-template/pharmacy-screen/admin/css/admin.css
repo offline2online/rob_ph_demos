@@ -357,6 +357,56 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-period::-webkit-scrollbar{display:none}
 .pf-period button{flex:none;min-height:44px;border:0;background:none;padding:0 16px;white-space:nowrap;color:var(--text)}
 .pf-period button[aria-selected=true]{background:var(--bg);color:var(--primary);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+/* The two tabs (item 39): PH underline tabs, Material icons. */
+.pf-tabs{display:flex;gap:4px;border-bottom:1px solid var(--divider);overflow-x:auto;scrollbar-width:none;min-width:0}
+.pf-tabs::-webkit-scrollbar{display:none}
+.pf-tabs [role=tab]{flex:none;min-height:46px;padding:0 16px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:none;color:var(--text);white-space:nowrap;gap:6px}
+.pf-tabs [role=tab] .ms{font-size:18px}
+.pf-tabs [role=tab][aria-selected=true]{color:var(--primary);font-weight:500;border-bottom-color:var(--primary);background:var(--primary-tint)}
+.pf-panel{display:grid;gap:16px;min-width:0}
+.pf-panel[hidden]{display:none}
+/* Results: controls wrap; the Sales / Enquiries switch goes right when there is room. */
+.pf-rctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0}
+.pf-rctl select,.pf-show select{width:auto;flex:none;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font:14px var(--ui);color:var(--text);background:var(--field);max-width:100%}
+.pf-rctl .pf-switch{white-space:normal;text-align:left}
+.pf-metric{margin-left:auto}
+@container perf (max-width:560px){.pf-metric{margin-left:0}}
+.pf-tv{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:4px}
+.pf-tv .v{margin-top:0}
+.pf-delta{font-size:13px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pf-delta.up{color:#237804}.pf-delta.down{color:#cf1322}.pf-delta.flat{color:var(--muted)}
+/* The chart, styled as Insights & Analytics' chart panels: a bordered 8px card, faint gridlines, 11px muted axes. */
+.pf-chart{border:1px solid var(--divider);border-radius:8px;padding:16px;display:grid;gap:12px;min-width:0;background:var(--bg)}
+.pf-chart-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.pf-chart-t{margin:0;font-size:16px;font-weight:500;display:flex;align-items:center;gap:6px;position:relative}
+.pf-chart-t .infowrap{position:static}
+.pf-chart-t .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,80cqi);font-weight:400}
+.pf-show{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.pf-graph{display:flex;gap:8px;min-width:0}
+.pf-yaxis{display:flex;flex-direction:column;justify-content:space-between;height:254px;margin:-7px 0;font-size:11px;line-height:14px;color:var(--muted);text-align:right;min-width:20px;font-variant-numeric:tabular-nums}
+.pf-plotcol{flex:1 1 auto;min-width:0;display:grid;gap:6px}
+.pf-plot{position:relative;height:240px;border-left:1px solid var(--divider);border-bottom:1px solid var(--divider)}
+.pf-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pf-plot .pf-grid{stroke:var(--divider);stroke-width:1}
+.pf-plot .pf-cur{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.pf-plot .pf-prev{fill:none;stroke-width:2;stroke-dasharray:6 5;opacity:.5}
+.pf-xaxis{position:relative;height:16px;font-size:11px;color:var(--muted)}
+.pf-xaxis span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.pf-xaxis span:first-child{transform:none}
+.pf-xaxis span:last-child{transform:translateX(-100%)}
+.pf-legend{display:flex;flex-wrap:wrap;gap:8px}
+.pf-chip{min-height:44px;padding:0 14px;border-radius:9999px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;gap:8px}
+.pf-chip[aria-pressed=false]{background:var(--panel);border-color:var(--divider);color:var(--muted)}
+.pf-dot{width:10px;height:10px;border-radius:50%;border:2px solid;flex:none}
+/* The table: scrolls in its own box when the frame is narrow (a phone). */
+.pf-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
+.pf-table table{border-collapse:collapse;width:100%;min-width:560px}
+.pf-table th,.pf-table td{padding:10px 16px;text-align:left;border-top:1px solid var(--divider);vertical-align:top}
+.pf-table thead th{border-top:0;background:var(--panel);font-weight:500;color:var(--text);white-space:nowrap}
+.pf-table tbody th{font-weight:500}
+.pf-table td{color:var(--muted)}
+.pf-table .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pf-table td.n b{color:var(--text)}
 .pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
 @container perf (max-width:720px){.pf-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pf-tile{position:relative;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:12px 16px;min-width:0}
@@ -384,6 +434,41 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 b.bump{animation:pfbump .35s ease-out}
 @keyframes pfbump{40%{color:var(--primary);transform:scale(1.15)}}
 @media (prefers-reduced-motion:reduce){b.bump{animation:none}}
+/* Celebrations (item 40, js/celebrate.js): "+1" beside a row's counts and confetti inside the page's own frame (never
+   position: fixed: the editor is iframed). Decoration only: no pointer events, gone in about 2 s, none with reduced
+   motion. */
+.perf{position:relative}
+.bc-counts,.pi-counts{position:relative}
+.pf-plus{position:absolute;right:0;top:-8px;font-weight:700;font-size:14px;color:#237804;pointer-events:none;animation:pfup 1s ease-out forwards}
+@keyframes pfup{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-30px)}}
+.pf-confetti{position:absolute;left:0;right:0;top:0;height:min(560px,100%);overflow:hidden;pointer-events:none;z-index:30}
+.pf-confetti.big{height:min(900px,100%)}
+.pf-confetti i{position:absolute;top:-20px;border-radius:2px;opacity:0;animation-name:pffall;animation-timing-function:ease-in;animation-fill-mode:forwards}
+@keyframes pffall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(520px) rotate(600deg)}}
+.pf-confetti.big i{animation-name:pffallbig}
+@keyframes pffallbig{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(860px) rotate(720deg)}}
+.pf-celes:empty{display:none}
+.pf-cele{display:flex;align-items:center;gap:12px;background:rgba(250,173,20,.10);border:1px solid rgba(250,173,20,.5);border-radius:8px;padding:12px 8px 12px 16px;animation:pfin .35s ease-out}
+.pf-cele>.ms{font-size:32px;color:#d48806;flex:none}
+.pf-cele-t{flex:1 1 auto;min-width:0;display:grid;gap:2px}
+.pf-cele-t b{font-size:16px;font-weight:700;color:var(--text)}
+.pf-cele-t span{color:var(--muted)}
+.pf-cele-x{flex:none;justify-content:center;width:44px;min-height:44px;padding:0;border-color:transparent;background:none;color:var(--muted)}
+@keyframes pfin{0%{transform:scale(.96);opacity:0}100%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.pf-plus,.pf-confetti{display:none}.pf-cele{animation:none}}
+/* Results → Your records: the streak beside the heading, a tile per promotion (best week, best day, trophy). */
+.pf-records{display:grid;gap:12px;min-width:0}
+.pf-records[hidden]{display:none}
+.pf-rech{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.perf .pf-rech h2.sect{margin:0}
+.pf-streak{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:9999px;background:rgba(232,131,58,.14);color:#a8461b;font-weight:500;white-space:nowrap}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-streak{color:#ffb27a}}
+:root[data-theme="dark"] .pf-streak{color:#ffb27a}
+.pf-streak .ms{font-size:18px}
+.pf-rec .lbl{flex-wrap:nowrap}
+.pf-trophy{margin-left:auto;font-size:18px;color:#d48806}
+.pf-rsub{font-size:13px;color:var(--muted)}
+.pf-rsub b{font-weight:400}
 /* A brand card: thumbnail · brand and campaign · counts · the two big buttons and the menu, on one line when the card
    is wide enough; otherwise the buttons go on a line of their own (still side by side), and only on a phone-sized
    card do they stack. */
@@ -448,12 +533,12 @@ b.bump{animation:pfbump .35s ease-out}
 /* Active / Inactive (item 37): a switch on the row of Sales Promos, Morning, Afternoon and their clones, with its
    state as text beside it; the whole button is the 44 px target. Closed and Seasonal have none. */
 .pf-own>.pf-empty{display:block;padding:12px}
-.pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
-.pr-switch:hover{color:var(--text)}
-.pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
-.pr-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
-.pr-switch[aria-checked="true"] .ph-switch::after{left:24px}
-.pr-switch:hover .ph-switch::before{opacity:.85}
+.pr-switch,.pf-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
+.pr-switch:hover,.pf-switch:hover{color:var(--text)}
+.pr-switch .ph-switch,.pf-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
+.pr-switch[aria-checked="true"] .ph-switch::before,.pf-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
+.pr-switch[aria-checked="true"] .ph-switch::after,.pf-switch[aria-checked="true"] .ph-switch::after{left:24px}
+.pr-switch:hover .ph-switch::before,.pf-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
 .pr{container:pr/inline-size;padding:8px 12px;min-width:0}
 .pr+.pr{border-top:1px solid var(--divider)}
@@ -469,10 +554,10 @@ b.bump{animation:pfbump .35s ease-out}
 .pr-acts{grid-area:acts;display:flex;align-items:center;gap:6px;min-width:0}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 
-/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, opened from the editor's toolbar ----
-   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Each brand
-   campaign is the store's own card (.bc, without the Log buttons) with its Enquiries and Sales beside it; the stats
-   drop below the card only when the row is too narrow for both. */
+/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, where an administrator lands ----
+   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Two tabs:
+   Brand campaigns (each campaign is the store's own card, .bc, without the Log buttons, and no numbers) and Results
+   (js/hq-results.js, the pharmacy Results tab's .pf-* parts with a Pharmacy drop-down first). */
 .bcv-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
 .bcv-head .count{margin:0}
 /* Manage templates (outlined teal, the PH secondary action) beside New Brand Campaign; they wrap under the count. */
@@ -480,21 +565,11 @@ button.outline{border-color:var(--primary);color:var(--primary)}
 button.outline:hover{background:var(--primary-tint)}
 .bcv-acts{display:flex;gap:8px;flex-wrap:wrap}
 .bcv-head #bcNew,.bcv-head #bcManage{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
-.bcv-seeh{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:8px}
-.bcv-seeh h2.sect{margin:0}
-.bcv-store{flex:0 1 280px;min-width:min(200px,100%)}
-.bcv-store select{min-height:40px}
 .bcv-list{display:grid;gap:16px;min-width:0}
-.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,240px);gap:12px 16px;align-items:stretch;min-width:0}
-@container perf (max-width:620px){.bcr{grid-template-columns:minmax(0,1fr)}}
+.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
 .bc.bc-hq .bc-in{grid-template-columns:66px minmax(0,1fr) auto;grid-template-areas:"thumb info acts"}
 .bc.bc-hq .bc-acts{display:flex;align-self:start;justify-self:end}
 .bc.bc-hq .pf-dots{min-height:48px;height:48px}
-.bcr-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:center;text-align:center;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:16px;min-width:0}
-.bcr-stats>div{display:grid}
-.bcr-stats b{font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.bcr-stats [data-n=sale]{color:var(--primary)}
-.bcr-stats span{font-size:12px;color:var(--muted)}
 .bce{container:bce/inline-size;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--divider)}
 @container bc (max-width:460px){.bce{grid-template-columns:minmax(0,1fr)}}
 .bce input:not([type=file]){min-height:40px}
@@ -517,15 +592,8 @@ button.outline:hover{background:var(--primary-tint)}
 .bce-f button{min-height:40px}
 .bce button.bce-rm,.bce button.bce-rm:hover{color:var(--err)}
 .bce-done{padding:0 20px;font-weight:500}
-.bcv-sum{font-size:14px;white-space:nowrap}
-.bcv-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
-.bcv-table table{border-collapse:collapse;width:100%;min-width:560px}
-.bcv-table th{text-align:left;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--border);font-size:13px;font-weight:500;white-space:nowrap}
-.bcv-table td{padding:12px;border-bottom:1px solid var(--divider);font-variant-numeric:tabular-nums}
-.bcv-table tr:last-child td{border-bottom:0}
-.bcv-table .n{text-align:right}
-.bcv-table td.b{font-weight:700}
-.bcv-table td.nm{font-weight:500}
+/* Results: the Pharmacy drop-down leads the controls; a long pharmacy name narrows it rather than the row. */
+#hqStore{min-width:min(220px,100%)}
 #bcDelDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 #bcDelDlg::backdrop{background:rgba(0,0,0,.45)}
 button.primary.danger{background:var(--err);border-color:var(--err)}
@@ -545,12 +613,5 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .pm-state .infowrap{position:static}
 .pm-state{position:relative}
 .pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
-/* Brand Campaigns' Pharmacy services & brands: an item no promotion features now shows where it was, muted. */
-/* The promotion-level history (item 38), shown only while any exists; a grid like the page, so its table scrolls
-   inside its frame rather than widening the page. */
-#bcLegacy{display:grid;gap:16px;min-width:0}
-#bcLegacy[hidden]{display:none}
-.bcv-table td .was{color:var(--muted)}
-.bcv-table td small{display:block;color:var(--muted);font-size:12px}
-.bcv-ownr{display:inline-flex;align-items:center;gap:16px;flex-wrap:wrap}
-.bcv-only{display:inline-flex;align-items:center;gap:6px;color:var(--text);white-space:nowrap}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
+:root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}

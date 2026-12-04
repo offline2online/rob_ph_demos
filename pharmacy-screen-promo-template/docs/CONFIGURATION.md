@@ -47,7 +47,7 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again, or a season changes at midnight; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
 | Public config cache | 5 s (`Cache-Control: public, max-age=5`, with an `ETag`) | `config-api/src/api.js` |
 | Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); brand campaign thumbnails PNG/JPEG/WebP, exactly 330 × 400 px, ≤ 2 MB (the editor accepts any photo up to 20 MB and uploads it cropped and resized to that) | `config-api/src/service.js`, `config-api/src/promo-performance.js` |
-| Promo Performance day and week | Today and This week are Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00. Undo last reaches back to today's taps only; counters keep the last 14 days by day and everything to date | `config-api/src/promo-performance.js` |
+| Promo Performance day and week | Today and This week are Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00. Undo last reaches back to today's taps only; counters keep the last 56 days by day (Results' 28-day range and the 28 before it) and everything to date | `config-api/src/promo-performance.js` |
 
 ## AWS deploy options
 
@@ -231,6 +231,11 @@ never typed by a person.
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Promo Performance totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`), for HQ's Brand Campaigns page |
+| `storeCode` | `GET /api/admin/promo-series` | Results series for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
+| `from` | `GET /api/admin/promo-series` | First day of the range, `YYYY-MM-DD` (Sydney), at most 28 days before `to` (default 13 days before it); the previous range is the same length just before |
+| `to` | `GET /api/admin/promo-series` | Last day of the range, `YYYY-MM-DD` (Sydney), no later than today (the default) |
+| `metric` | `GET /api/admin/promo-series` | `sale` (the default) or `enquiry` |
+| `storeCode` | `GET /api/admin/promo-records` | The one store whose records and streak to read (required); a store user only their own |
 
 ## Screen API servers
 

@@ -18,7 +18,7 @@
 //     services, services/{id}
 //     audit
 //     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
-//     promo-taps, promo-taps/undo, promo-totals                                 Promo Performance (store users: own store)
+//     promo-taps, promo-taps/undo, promo-totals, promo-series, promo-records    Promo Performance (store users: own store)
 
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
@@ -183,6 +183,8 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("POST", "/api/admin/promo-taps", ({ actor, json }) => created(perf.logTap(actor, json())), STORE);
   route("POST", "/api/admin/promo-taps/undo", ({ actor, json }) => perf.undoLast(actor, json()), STORE);
   route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode, byStore: ["1", "true"].includes(String(query.byStore || "").toLowerCase()) }), STORE);
+  route("GET", "/api/admin/promo-series", ({ actor, query }) => perf.series(actor, { storeCode: query.storeCode, from: query.from, to: query.to, metric: query.metric }), STORE);
+  route("GET", "/api/admin/promo-records", ({ actor, query }) => perf.records(actor, { storeCode: query.storeCode }), STORE);
 
   // Download MP4: admin only (the default), one render at a time (src/video/jobs.js).
   route("POST", "/api/admin/videos", ({ actor, json }) => created(videos.start(actor, json())));

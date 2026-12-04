@@ -8,6 +8,34 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Added
+
+- **Promo Performance celebrations, logging streak and records per promotion.** Every Log an enquiry / Log a sale
+  tap floats a "+1" beside that row's counts and drops a short burst of confetti (about 2 s, never in the way of the
+  next tap; nothing moves with reduced motion). A sale that beats a promotion's best day or best week (Monday to
+  Sunday) shows a dismissible banner on On your screens ("New daily record for Morning!", once per record per day or
+  week) with a bigger burst. Results has **Your records** under the chart: a tile per promotion (Brand campaigns,
+  Sales Promos, Morning, Afternoon) with its best week, best day and a trophy for a record set this week, and the
+  streak "Logged N days in a row" beside the heading. A service in both Morning and Afternoon counts towards Morning
+  before 12:00 Sydney time and Afternoon after. Store users only; head office sees no records or streak. New
+  `GET /api/admin/promo-records`; a tap's answer carries `records` and `streak`, and its event the promotion it counted
+  towards (`group`) (REQUIREMENTS.md item 40; admin/js/celebrate.js; config-api/src/promo-performance.js).
+- **Brand Campaigns: Brand campaigns and Results tabs.** Head office's Brand Campaigns page now has two tabs.
+  **Brand campaigns** (the default) holds the editable cards as pharmacies see them and no numbers: the period
+  switch, the tiles, the per-card Enquiries / Sales, the pharmacy drop-down, the Pharmacy services & brands table
+  and the promotion-level history are gone from it. **Results** is the pharmacy Results tab for all pharmacies or
+  one, chosen in a **Pharmacy** drop-down at the front of its controls: range, compare, Sales / Enquiries, the four
+  tiles with ▲ / ▼ %, the chart, and a **Brands and services** table with a **Pharmacies** column ("3 of 5" across
+  all pharmacies, the pharmacy's name when one is chosen), brand campaigns first, then brands, then services.
+  `promo-series` rows carry `storeCount` (REQUIREMENTS.md item 41; admin/js/hq-results.js, admin/js/brand-campaigns.js).
+- **Promo Performance: On your screens and Results tabs.** Promo Performance now has two tabs. **On your screens**
+  (the default) is the logging page as before; the four tiles move to **Results**, which shows the tiles for Last 7 /
+  14 / 28 days with ▲ / ▼ % against the previous period, a "Sales per day" / "Enquiries per day" line chart (Show:
+  Brands and services, By promotion or Total; legend chips hide lines; dashed lines for the previous period) and a
+  table of each brand or service this period against the last. New `GET /api/admin/promo-series` (per-day counts per
+  item for a range and the previous one, Sydney days; a store user only their own store); the tap counters keep 56
+  days by day instead of 14 (REQUIREMENTS.md item 39; admin/js/results.js; config-api/src/promo-performance.js).
+
 ### Fixed
 
 - **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly

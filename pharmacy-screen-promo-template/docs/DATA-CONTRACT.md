@@ -459,6 +459,31 @@ read back as history. A store user may write only for their own store codes. **U
 (`POST /api/admin/promo-taps/undo`, `{storeCode, promoKind, itemId, kind}`) removes that store's most recent tap of
 that `kind` for that item made today, or does nothing.
 
+The answer to a tap is `{event, counts, records, streak}` (REQUIREMENTS.md item 40). The event also carries `group`,
+the promotion its sale counts towards for records: `brandCampaigns` (a brand campaign), `salesPromos` (a Sales Promos
+brand), `morning` or `afternoon` (a service: the one of the two featuring it, or the one running at the tap when both
+do, Morning before 12:00 Sydney time), or none (a service only another promotion features). `records` lists what a
+sale newly set, the week first: `[{ "group": "morning", "name": "Morning", "period": "day", "count": 3, "best": 2 }]`
+(only against an earlier best of at least 1, once per promotion per day or week); `streak` is `{ "days": 5 }`.
+
+Records (`GET /api/admin/promo-records?storeCode=<code>`, the Results tab's Your records; a store user only their own
+store): per promotion in that order, the best day and best week (Monday to Sunday, Sydney) of sales, today and this
+week included, and whether a record was set this week; and the logging streak, days in a row with an enquiry or sale
+(today counts once something is logged today; 0 once a whole day is missed).
+
+```json
+{
+  "storeCode": "VIC-MP-003", "timeZone": "Australia/Sydney", "today": "2026-12-04", "weekStart": "2026-11-30",
+  "streak": { "days": 5, "from": "2026-11-30", "loggedToday": true },
+  "records": [
+    { "group": "brandCampaigns", "name": "Brand campaigns", "today": 2, "week": 9, "bestDay": 4, "bestWeek": 18, "recordThisWeek": false },
+    { "group": "salesPromos", "name": "Sales Promos", "today": 0, "week": 3, "bestDay": 3, "bestWeek": 9, "recordThisWeek": false },
+    { "group": "morning", "name": "Morning", "today": 6, "week": 27, "bestDay": 6, "bestWeek": 27, "recordThisWeek": true },
+    { "group": "afternoon", "name": "Afternoon", "today": 1, "week": 5, "bestDay": 3, "bestWeek": 14, "recordThisWeek": false }
+  ]
+}
+```
+
 Counters (`promoTapCounts/{storeCode}`) are keyed `"<prefix>:<itemId>"`: `brand:` a brand campaign (its prefix
 before item 38, so its history keeps counting), `svc:` a service, `pbrand:` a brand, `own:` a promotion-level count
 from before item 38 (read only).
@@ -490,8 +515,34 @@ reads only their own (another store's code: 403).
 
 With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
 (same shape as `rows`; a service's or brand's `name` and `featuredIn` as at its last tap at that store), only those with
-an enquiry or sale to date. HQ's Brand Campaigns page builds its Pharmacy services & brands table (and the
-promotion-level history) from it in one call.
+an enquiry or sale to date. (Brand Campaigns read it until item 41; its Results tab now reads the series below.)
+
+Series (`GET /api/admin/promo-series?storeCode=<code>|all&from=YYYY-MM-DD&to=YYYY-MM-DD&metric=sale|enquiry`, the
+Results tab, REQUIREMENTS.md item 39): per-day counts of one `metric` (default `sale`) per item for `from`…`to` (at most
+28 Sydney days; default the last 14 days to today; `to` no later than today) and for the previous range of the same
+length (`previousDays`, aligned day for day). One series per current brand campaign (zeros until tapped) and per removed
+campaign, service and brand with an enquiry or sale in either range, named as at its last tap; promotion-level history
+is never a series. Each series also has `storeCount`: how many of the stores read logged it (an enquiry or a sale) in
+either range, which Brand Campaigns' Results shows as "N of M" pharmacies (item 41). `summary` has enquiries and sales
+together for both ranges per kind (the Results tiles). The
+counters keep each store's last 56 days by day, so a day older than `keptFrom` reads 0. Store scope as for Totals.
+
+```json
+{
+  "storeCode": "VIC-MP-003", "stores": ["VIC-MP-003"], "timeZone": "Australia/Sydney", "today": "2026-12-04",
+  "metric": "sale", "from": "2026-11-28", "to": "2026-12-04", "previousFrom": "2026-11-21", "previousTo": "2026-11-27",
+  "keptFrom": "2026-10-10",
+  "days": ["2026-11-28", "…", "2026-12-04"], "previousDays": ["2026-11-21", "…", "2026-11-27"],
+  "series": [
+    { "promoKind": "brandCampaign", "itemId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
+      "current": [0, 1, 0, 2, 0, 0, 1], "previous": [0, 0, 1, 0, 0, 0, 0], "total": 4, "previousTotal": 1, "storeCount": 1 },
+    { "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks", "featuredIn": [{ "id": "…", "name": "Afternoon" }], "removed": false,
+      "current": […], "previous": […], "total": 3, "previousTotal": 3, "storeCount": 1 }
+  ],
+  "summary": { "brandCampaign": { "current": { "enquiry": 5, "sale": 4 }, "previous": { "enquiry": 2, "sale": 1 } },
+               "service": { … }, "brand": { … }, "pharmacy": { … } }
+}
+```
 
 ## 5. PH API token
 
