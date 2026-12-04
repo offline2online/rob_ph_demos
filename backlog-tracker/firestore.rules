@@ -983,6 +983,18 @@ service cloud.firestore {
       allow delete: if isEditor();
     }
 
+    // The Company logo standard's backfill (scripts/logo-backfill.js, functions/lead-enrich.js
+    // backfillLogos): an admin or the board automation user queues a run; the logoBackfillOnWrite
+    // function works it and writes its report (as the service account). Members read the reports.
+    match /logoBackfills/{runId} {
+      allow read: if isBoardReader();
+      allow create: if (isAdmin() || isAutomationAccount())
+        && incoming().keys().hasOnly(["apply", "status", "requestedAt", "requestedByEmail"])
+        && incoming().get("apply", false) is bool && incoming().get("status", "") == "queued"
+        && incoming().get("requestedByEmail", "") is string && incoming().get("requestedByEmail", "").size() <= 200;
+      allow update, delete: if false;
+    }
+
     // Prospects (TAM) › Contacts (public/js/prospect-contacts.js, rules in prospect-contacts-core.js): one person
     // per document, linked to a TAM company (prospectId, companyKey) or unmatched (both empty). A contact with a
     // LinkedIn profile is stored under "li-<slug>" so the same profile is one document. Members read; editors write.

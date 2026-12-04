@@ -8,7 +8,8 @@
 //     people[{name, title, linkedin, note}],
 //     news[{title, url, date, source}],
 //     financials{summary, period, sources[{title, url, date}]}, facts[{label, value}],
-//     sources[{source, status, message}], request{id, status, at, startedAt, finishedAt, message} }
+//     sources[{source, status, message}], request{id, status, at, startedAt, finishedAt, message},
+//     logoRule, logoCheck{light, dark, icon}, logoStatus{status, missing[], notes[]} (the Company logo standard) }
 // Used by leads-page.js (the lead drawer and form) and prospect-detail.js (the
 // TAM record). Everything here is escaped and every address is http(s) only:
 // an agent writes these fields.
@@ -72,16 +73,118 @@ const sitesOf = (e) => {
   return { count: Math.round(n).toLocaleString("en-GB"), breakdown: e.storeCountBreakdown || "", src };
 };
 const sitesHTML = (s) => `<span class="enrich-sites-count">${esc(s.count)}</span>${s.breakdown ? `<p class="enrich-insight">${esc(s.breakdown)}</p>` : ""}${s.src ? `<span class="enrich-meta">${link(s.src.url, s.src.title || "Source")}${s.src.date ? ` · ${esc(fmtDay(s.src.date))}` : ""}</span>` : ""}`;
-// The full logos for the branded walkthrough demo: one on a light tile, one on a dark tile.
+// The full logos for the branded walkthrough demo: one on a light tile, one on a
+// dark tile, and the square icon. Only logos that met the Company logo standard
+// are stored (functions/logo-standard.js); a dark logo is shown as the light one
+// in white only when the light one is a single colour (rule 5).
+const logoChecks = (e) => (e && e.logoRule === 3 && e.logoCheck && typeof e.logoCheck === "object" ? e.logoCheck : null);
 const logoTiles = (e) => {
   const l = e && e.logos && typeof e.logos === "object" ? e.logos : {};
-  const light = safeUrl(l.light), dark = safeUrl(l.dark);
-  if (!light && !dark) return "";
-  const tile = (u, cls, label) => (u ? `<a class="enrich-logo-tile ${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)}"><img src="${esc(u)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer"></a>` : `<span class="enrich-logo-tile ${cls} enrich-logo-tile-none">${esc(label)}: not found</span>`);
-  // No separate dark-background file (companies rarely publish one): the light logo shown in white.
-  const derived = !dark && light ? `<span class="enrich-logo-tile enrich-logo-tile-dark enrich-logo-tile-derived" title="No dark-background file was found. This is the light logo shown in white, as the walkthrough demo can do."><img src="${esc(light)}" alt="Logo shown in white for dark backgrounds" loading="lazy" referrerpolicy="no-referrer"></span>` : "";
-  return `<div class="enrich-logo-tiles">${tile(light, "enrich-logo-tile-light", "Logo for light backgrounds")}${derived || tile(dark, "enrich-logo-tile-dark", "Logo for dark backgrounds")}</div>${derived ? '<span class="enrich-meta">Dark background: no separate file found, so the light logo is shown in white.</span>' : ""}`;
+  const light = safeUrl(l.light), dark = safeUrl(l.dark), icon = safeUrl(e && e.logoUrl);
+  if (!light && !dark && !icon) return "";
+  const checks = logoChecks(e);
+  const single = Boolean(checks && checks.light && checks.light.singleColour);
+  const tile = (u, cls, label) => (u ? `<a class="enrich-logo-tile ${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)}"><img src="${esc(u)}" alt="${esc(label)}" loading="lazy" referrerpolicy="no-referrer"></a>` : `<span class="enrich-logo-tile ${cls} enrich-logo-tile-none">${esc(label)}: none</span>`);
+  // No separate dark-background file, and a one-colour light logo: the light logo shown in white.
+  const derived = !dark && light && (single || !checks) ? `<span class="enrich-logo-tile enrich-logo-tile-dark enrich-logo-tile-derived" title="No dark-background file. The light logo is one colour, so it is shown in white."><img src="${esc(light)}" alt="Logo shown in white for dark backgrounds" loading="lazy" referrerpolicy="no-referrer"></span>` : "";
+  return `<div class="enrich-logo-tiles">${tile(light, "enrich-logo-tile-light", "Logo for light backgrounds")}${derived || tile(dark, "enrich-logo-tile-dark", "Logo for dark backgrounds")}${tile(icon, "enrich-logo-tile-light enrich-logo-tile-icon", "Square icon")}</div>${derived ? '<span class="enrich-meta">Dark background: no separate file, so the light logo is shown in white.</span>' : ""}`;
 };
+// The company's logo status (Company logo standard): what it reads as, and why.
+const LOGO_STATUS = {
+  complete: { label: "Complete", icon: "check_circle", cls: "is-complete" },
+  partial: { label: "Incomplete", icon: "error", cls: "is-partial" },
+  missing: { label: "Missing", icon: "cancel", cls: "is-missing" },
+  unchecked: { label: "Not checked yet", icon: "help", cls: "is-unchecked" },
+};
+export function logoStatusOf(e) {
+  const x = e && typeof e === "object" ? e : {};
+  if (x.logoRule === 3 && x.logoStatus && LOGO_STATUS[x.logoStatus.status]) return { status: x.logoStatus.status, notes: Array.isArray(x.logoStatus.notes) ? x.logoStatus.notes : [] };
+  const has = Boolean(x.logoUrl || (x.logos && (x.logos.light || x.logos.dark)));
+  return has ? { status: "unchecked", notes: ["These logos were found before the logo standard and haven't been checked. Find logos again checks them."] } : { status: "missing", notes: ["No logos yet."] };
+}
+// Where each kept logo came from, and when.
+const logoSourceRows = (e) => {
+  const c = logoChecks(e);
+  if (!c) return [];
+  const names = { light: "Light", dark: "Dark", icon: "Icon" };
+  return ["light", "dark", "icon"].filter((k) => c[k] && c[k].ok).map((k) => {
+    const src = safeUrl(c[k].source) ? link(c[k].source, (() => { try { return new URL(c[k].source).hostname.replace(/^www\./, ""); } catch { return c[k].source; } })()) : esc(c[k].source || "");
+    const when = c[k].capturedAt ? fmtDay(String(c[k].capturedAt).slice(0, 10)) : "";
+    return `${esc(names[k])}: ${src}${when ? ` · ${esc(when)}` : ""}`;
+  });
+};
+// The controls: Find logos again, and a manual upload for one slot. Editors only.
+const logoControls = () => `<div class="enrich-logo-actions" data-editor-only>
+  <button type="button" class="btn-ghost" data-logo-act="find"><span class="material-symbols-outlined" aria-hidden="true">travel_explore</span>Find logos again</button>
+  <select class="enrich-logo-slot" data-logo-slot aria-label="Which logo to upload"><option value="light">Logo for light backgrounds</option><option value="dark">Logo for dark backgrounds</option><option value="icon">Square icon</option></select>
+  <button type="button" class="btn-ghost" data-logo-act="upload"><span class="material-symbols-outlined" aria-hidden="true">upload</span>Upload logo</button>
+  <input type="file" accept="image/svg+xml,image/png,image/webp" data-logo-file hidden>
+</div>
+<p class="enrich-meta enrich-logo-msg" data-logo-msg role="status" aria-live="polite"></p>`;
+const logoStatusPill = (st) => { const m = LOGO_STATUS[st.status]; return `<span class="enrich-logo-status ${m.cls}"><span class="material-symbols-outlined" aria-hidden="true">${m.icon}</span>${esc(m.label)}</span>`; };
+const LOGO_TIP = "The website walkthrough shows the company's logo on light and dark backgrounds, and its square icon. Each logo must be an SVG, or a PNG or WebP with a transparent background, trimmed to the artwork and readable on its background.";
+// Logos for the Leads detail view and form (inset grouped card).
+export function logoGroupHTML(e) {
+  const st = logoStatusOf(e);
+  const rows = [
+    row("Status", logoStatusPill(st)),
+    logoTiles(e) ? stackRow(logoTiles(e)) : "",
+    ...st.notes.filter((t) => st.status !== "complete").map((t) => stackRow(`<p class="enrich-insight enrich-logo-note">${esc(t)}</p>`)),
+    ...logoSourceRows(e).map((t) => stackRow(`<span class="enrich-meta">${t}</span>`)),
+    stackRow(logoControls()),
+  ].join("");
+  return group("Logos for the website walkthrough", rows, { cls: "enrich-logos", tipText: LOGO_TIP });
+}
+// Logos for the Prospects (TAM) record (enrich-label style).
+export function logoBlockHTML(e) {
+  const st = logoStatusOf(e);
+  return `<div class="enrich-logos"><p class="enrich-label">Logos for the website walkthrough</p>
+    <p class="enrich-line">${logoStatusPill(st)}</p>
+    ${logoTiles(e)}
+    ${st.status === "complete" ? "" : st.notes.map((t) => `<p class="enrich-insight enrich-logo-note">${esc(t)}</p>`).join("")}
+    ${logoSourceRows(e).map((t) => `<span class="enrich-meta">${t}</span>`).join("")}
+    ${logoControls()}</div>`;
+}
+// Wires Find logos again and the upload inside `root` (once): target() gives
+// {leadId} or {prospectId}; headers() the signed-in request headers. The new
+// logos arrive through the page's own snapshot.
+export function wireLogoActions(root, { target, headers, canEdit = () => true }) {
+  if (!root || root.dataset.logoWired) return;
+  root.dataset.logoWired = "1";
+  const msg = (box, text) => { const m = box && box.querySelector("[data-logo-msg]"); if (m) m.textContent = text; };
+  const post = async (path, body) => {
+    const resp = await fetch(path, { method: "POST", headers: await headers(), body: JSON.stringify({ ...target(), ...body }) });
+    return { resp, body: await resp.json().catch(() => ({})) };
+  };
+  const statusText = (s) => (s && s.status === "complete" ? "Logos complete." : `Logos ${s && s.status === "partial" ? "incomplete" : "missing"}: ${((s && s.notes) || []).join(" ")}`);
+  root.addEventListener("click", async (ev) => {
+    const b = ev.target && ev.target.closest && ev.target.closest("[data-logo-act]");
+    if (!b || !root.contains(b) || !canEdit()) return;
+    const box = b.closest(".enrich-logos");
+    if (b.dataset.logoAct === "upload") { const f = box && box.querySelector("[data-logo-file]"); if (f) { f.value = ""; f.click(); } return; }
+    b.disabled = true;
+    msg(box, "Looking for the company's logos on its own site and in public sources…");
+    try {
+      const { resp, body } = await post("/leadEnrich/v1/logos", {});
+      msg(box, resp.ok ? statusText(body.status) : (body.error || `Find logos again failed (HTTP ${resp.status}).`));
+    } catch (err) { msg(box, `Find logos again failed: ${err && err.message ? err.message : err}`); }
+    b.disabled = false;
+  });
+  root.addEventListener("change", async (ev) => {
+    const input = ev.target;
+    if (!input || !input.matches || !input.matches("[data-logo-file]") || !input.files || !input.files[0]) return;
+    const box = input.closest(".enrich-logos");
+    const slotSel = box && box.querySelector("[data-logo-slot]");
+    const file = input.files[0];
+    if (file.size > 512 * 1024) { msg(box, `Not kept: the file is ${Math.round(file.size / 1024)} KB; a logo file can be 512 KB at most.`); return; }
+    msg(box, "Checking the file…");
+    try {
+      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result || "")); r.onerror = () => no(new Error("the file couldn't be read")); r.readAsDataURL(file); });
+      const { resp, body } = await post("/leadEnrich/v1/logo-upload", { slot: slotSel ? slotSel.value : "light", data });
+      msg(box, resp.ok ? `Kept. ${statusText(body.status)}` : (body.error || `The upload failed (HTTP ${resp.status}).`));
+    } catch (err) { msg(box, `The upload failed: ${err && err.message ? err.message : err}`); }
+  });
+}
 // A website the run worked out for itself: the address, how sure it is, and where it came from.
 const websiteGuessOf = (e) => {
   const g = e && e.websiteGuess;
@@ -127,7 +230,7 @@ export function wireLogoFallback(root, cls = "enrich-logo") {
 // tech stack, when it was updated, with the sources in its (i)), Recent news
 // and Recent financials. Nothing known is left out; an empty group is not drawn.
 export function researchGroupsHTML(e) {
-  if (!e || !e.at) return group("Company research", lineRow("Not enriched yet", "enrich-none"));
+  if (!e || !e.at) return group("Company research", lineRow("Not enriched yet", "enrich-none")) + logoGroupHTML(e);
   const at = enrichedAt(e);
   const facts = [
     ["Head office", e.hq], ["Employees", e.employees], ["Revenue", e.revenue], ["Primary cloud", e.primaryCloud],
@@ -147,7 +250,6 @@ export function researchGroupsHTML(e) {
     e.summary ? stackRow(`<p class="enrich-summary">${esc(e.summary)}</p>`) : "",
     ...facts.map(([k, v]) => row(k, esc(v))),
     li ? row("LinkedIn", link(li, "Company page")) : "",
-    logoTiles(e) ? stackRow(`<span class="ap-row-label">Logos for the walkthrough demo</span>${logoTiles(e)}`) : "",
     stack.length ? stackRow(`<span class="ap-row-label">Tech stack and vendors</span><ul class="lead-stack">${stack.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`) : "",
     ...failed.map((s) => `<div class="ap-row ap-row-line lead-source-error">${esc(s.message)}</div>`),
     at ? `<div class="ap-row enrich-updated"><span class="ap-row-label">Updated</span><span class="ap-row-value">${esc(at.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }))}${tip(sources.map((s) => s.message).filter(Boolean).join(" · "), "Sources checked")}</span></div>` : "",
@@ -161,6 +263,7 @@ export function researchGroupsHTML(e) {
   const peopleRows = peopleOf(e).map((p) => { const li2 = linkedinOf(p.linkedin); return stackRow(`${li2 ? link(li2, p.name) : esc(p.name)}<span class="enrich-meta">${esc(personMeta(p))}</span>`, "", "enrich-news-row"); }).join("");
   const pointRows = pointsOf(e).map((t) => stackRow(`<p class="enrich-insight">${esc(t)}</p>`)).join("");
   return group("Company research", research || lineRow("Nothing found yet"))
+    + logoGroupHTML(e)
     + group("Talking points", pointRows, { tipText: "Openers for a first meeting or email, each tied to something the research found. Check the source before you quote one." })
     + group("Retail media and personalisation", insightRows)
     + group("Key people", peopleRows, { tipText: "Found in public sources by the research. Add the ones you are talking to as contacts." })
@@ -189,7 +292,6 @@ export function enrichmentHTML(e) {
     ${e.summary ? `<p class="enrich-summary">${esc(e.summary)}</p>` : ""}
     ${facts.length ? `<dl class="enrich-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
     ${li ? `<p class="enrich-line">${link(li, "Company LinkedIn page")}</p>` : ""}
-    ${logoTiles(e) ? `<p class="enrich-label">Logos for the walkthrough demo</p>${logoTiles(e)}` : ""}
     ${stack.length ? `<p class="enrich-label">Tech stack and vendors</p><ul class="lead-stack">${stack.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
     ${pointsOf(e).length ? `<p class="enrich-label">Talking points</p><ul class="enrich-news">${pointsOf(e).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
     ${insightsOf(e).map(([k, v]) => `<p class="enrich-label">${esc(k)}</p><p class="enrich-insight">${esc(v)}</p>`).join("")}

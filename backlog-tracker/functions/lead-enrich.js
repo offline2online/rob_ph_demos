@@ -63,7 +63,12 @@ const RESEARCH_WINDOW_MS = 380000;
 const REPAIR_TIMEOUT_MS = 70000;
 const COMPANY_COLLECTION = "prospectCompanies";
 // Logos are copied into the console's own storage (brand/<company>/...), so a
-// demo keeps working when a company moves its file. One file is 1.5 MB at most.
+// demo keeps working when a company moves its file, and only a logo that meets
+// the Company logo standard (logo-standard.js, REQUIREMENTS.md → "Company logo
+// standard") is kept: a candidate that fails is not stored and its reason is
+// kept on the record (enrichment.logoCheck). A file is read up to 1.5 MB so an
+// oversized one can be turned down with its size; the standard allows 512 KB.
+const std = require("./logo-standard");
 const LOGO_BUCKET = "backlog-tracker-e4ed2.firebasestorage.app";
 const MAX_LOGO_BYTES = 1536 * 1024;
 const LOGO_TYPES = { "image/svg+xml": "svg", "image/png": "png", "image/webp": "webp", "image/jpeg": "jpg", "image/gif": "gif", "image/avif": "avif", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico" };
@@ -71,11 +76,44 @@ const LOGO_TYPES = { "image/svg+xml": "svg", "image/png": "png", "image/webp": "
 // useful size, and an animated file (a site's animated favicon, an animated
 // SVG) is never kept as it is. Uses sharp, which the functions already ship.
 const LOGO_PX = 800;
-const LOGO_RULE = 2; // 2 (14 Nov 2026): the company's own logo only, see chooseLogos
-async function toStaticPng(bytes, ext) {
+// 2 (14 Nov 2026): the company's own logo only, see chooseLogos.
+// 3 (4 Dec 2026): every logo checked against the Company logo standard; a record
+// at an older rule has unchecked logos (the backfill checks them).
+const LOGO_RULE = std.RULE;
+// How an SVG is drawn for checking and for storing: at most 1200 x 600.
+const SVG_RENDER = { density: 300, width: 1200, height: 600 };
+// crop {x0, y0, x1, y1}: fractions of the drawn image to keep (the artwork, once
+// fully transparent margins are cut off: logo-standard.js trimCandidate).
+async function toStaticPng(bytes, ext, crop) {
   const sharp = require("sharp");
-  const img = ext === "svg" ? sharp(bytes, { density: 600 }) : sharp(bytes, { pages: 1 });
-  return img.resize({ width: LOGO_PX, height: LOGO_PX, fit: "inside", withoutEnlargement: ext !== "svg" }).png().toBuffer();
+  let buf = ext === "svg"
+    ? await sharp(bytes, { density: SVG_RENDER.density }).resize({ width: SVG_RENDER.width, height: SVG_RENDER.height, fit: "inside" }).png().toBuffer()
+    : await sharp(bytes, { pages: 1 }).png().toBuffer();
+  if (crop) {
+    const m = await sharp(buf).metadata();
+    const left = Math.floor(crop.x0 * m.width), top = Math.floor(crop.y0 * m.height);
+    const width = Math.max(1, Math.min(m.width - left, Math.ceil(crop.x1 * m.width) - left)), height = Math.max(1, Math.min(m.height - top, Math.ceil(crop.y1 * m.height) - top));
+    buf = await sharp(buf).extract({ left, top, width, height }).png().toBuffer();
+  }
+  return sharp(buf).resize({ width: LOGO_PX, height: LOGO_PX, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+}
+// A file as the standard's check takes it (logo-standard.js checkLogo): its real
+// format (read from its bytes), its size, its own pixel size and its pixels (an
+// SVG drawn as it would be stored; a large raster read at up to 2000 px).
+async function inspectImage(bytes) {
+  const format = std.sniffFormat(bytes);
+  const size = bytes ? bytes.length : 0;
+  if (!["svg", "png", "webp"].includes(format)) return { format, size };
+  const sharp = require("sharp");
+  try {
+    if (format === "svg") {
+      const { data, info } = await sharp(bytes, { density: SVG_RENDER.density }).resize({ width: SVG_RENDER.width, height: SVG_RENDER.height, fit: "inside" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { format, size, width: info.width, height: info.height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.length), rw: info.width, rh: info.height };
+    }
+    const meta = await sharp(bytes, { pages: 1 }).metadata();
+    const { data, info } = await sharp(bytes, { pages: 1 }).resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { format, size, width: meta.width, height: meta.pageHeight || meta.height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.length), rw: info.width, rh: info.height, animated: (meta.pages || 1) > 1 };
+  } catch { return { format, size }; }
 }
 // The largest image inside an .ico file when it is stored as a PNG (most
 // modern icons are); null when the file is not an .ico or holds only bitmaps.
@@ -101,7 +139,6 @@ function isAnimated(bytes, ext) {
   for (let i = 0; i < bytes.length - 8 && frames < 2; i++) if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 0x04) frames++;
   return frames > 1;
 }
-const isStoredPng = (u) => isStored(u) && /\.png\?/.test(u);
 const isStored = (u) => typeof u === "string" && u.startsWith(`https://firebasestorage.googleapis.com/v0/b/${LOGO_BUCKET}/o/brand%2F`);
 // The screen that runs before any research is paid for: a cheaper model with
 // three searches at most decides whether this is a real company that runs
@@ -183,7 +220,7 @@ function readPage(html, base) {
     if (!icons.touch && /apple-touch-icon/.test(rel)) icons.touch = abs(href);
     else if (!icons.icon && /(^|\s)icon(\s|$)/.test(rel)) icons.icon = abs(href);
   }
-  return { title: title.slice(0, 200), description: description.slice(0, 400), linkedinCompany: li, iconUrl: icons.touch || icons.icon, logos: pageLogos(h, abs) };
+  return { title: title.slice(0, 200), description: description.slice(0, 400), linkedinCompany: li, iconUrl: icons.touch || icons.icon, icons: [icons.touch, icons.icon].filter(Boolean), logos: pageLogos(h, abs) };
 }
 
 // The logo images a home page shows: <img> tags whose address, alt text, class
@@ -640,21 +677,29 @@ function enrichmentMap(prev, f, logoUrl, sources, meta) {
   // the first rule took any image on the page that said "logo".
   const was = p.logoRule === LOGO_RULE && p.logos && typeof p.logos === "object" ? p.logos : {};
   const got = f.logos && typeof f.logos === "object" ? f.logos : {};
+  // A run that checked its logos against the standard (captureLogos) says what
+  // is kept, passing assets from before included: nothing else is carried.
+  const checked = f.logoCheck && typeof f.logoCheck === "object";
   const hq = [f.hqCity, f.hqCountry].filter(Boolean).join(", ");
   return {
     at: meta.at, by: meta.by,
     summary: f.summary || p.summary || f.siteDescription || "",
-    logoUrl: keep(logoUrl, p.logoUrl),
+    logoUrl: checked ? (logoUrl || "") : keep(logoUrl, p.logoUrl),
     // A website nobody typed: the address, how sure the run is (0-100) and where it came from.
     websiteGuess: f.websiteGuess || p.websiteGuess || null,
     // "light": the free basics only (the check held the full research back). "full" once research has run.
     level: f.level === "full" || p.level === "full" ? "full" : (f.level || p.level || "full"),
     // The full logo for light and for dark backgrounds (checked image files),
     // for the branded walkthrough demo; "" when none was found.
-    logos: { light: got.light || was.light || "", dark: got.dark || was.dark || "" },
-    logoRule: LOGO_RULE,
+    logos: checked ? { light: got.light || "", dark: got.dark || "" } : { light: got.light || was.light || "", dark: got.dark || was.dark || "" },
+    logoRule: checked ? LOGO_RULE : (p.logoRule === LOGO_RULE ? LOGO_RULE : 2),
     // Where each stored logo was copied from (the company's own file or Wikimedia Commons).
-    logoSources: { ...(p.logoRule === LOGO_RULE && p.logoSources && typeof p.logoSources === "object" ? p.logoSources : {}), ...(f.logoSources && typeof f.logoSources === "object" ? f.logoSources : {}) },
+    logoSources: checked ? { ...(f.logoSources || {}) } : { ...(p.logoRule === LOGO_RULE && p.logoSources && typeof p.logoSources === "object" ? p.logoSources : {}), ...(f.logoSources && typeof f.logoSources === "object" ? f.logoSources : {}) },
+    // The Company logo standard: each slot's check (the kept file with its source
+    // and date, or why candidates were turned down), the company's status, and
+    // the logo links the research found, for a later logo-only pass.
+    ...(checked ? { logoCheck: f.logoCheck, logoStatus: f.logoStatus || null, logoLeads: f.logoLeads || p.logoLeads || null }
+      : (p.logoCheck ? { logoCheck: p.logoCheck, logoStatus: p.logoStatus || null, logoLeads: p.logoLeads || null } : {})),
     // The number of sites is the finding that matters most: kept here as well
     // as on the company's own field, with what it is made of and its source.
     ...newerCount(f, p),
@@ -821,7 +866,7 @@ function linkMerge(leadData, prospectData) {
 
 function createLeadEnrich({
   db, verifyIdToken, resolveConsoleUser, anthropicKey = () => "", anthropicWorkspace = () => "", Anthropic,
-  research, screen, bucket, toPng = toStaticPng, fetch: fetchImpl = globalThis.fetch, lookup = (h) => dns.lookup(h, { all: true }),
+  research, screen, bucket, toPng = toStaticPng, inspect = inspectImage, fetch: fetchImpl = globalThis.fetch, lookup = (h) => dns.lookup(h, { all: true }),
   logger = console, now = () => new Date(), serverTimestamp,
 }) {
   const send = (res, status, body) => res.status(status).set("Cache-Control", "no-store").json(body);
@@ -887,113 +932,157 @@ function createLeadEnrich({
     } catch { return ""; }
   }
 
-  // The first of these addresses that answers as an image (public addresses only).
-  async function firstImage(urls) {
-    for (const u of urls) {
-      const url = httpUrl(u);
-      if (!url) continue;
-      try {
-        const r = await safeGet(url);
-        const type = String((r.headers && r.headers.get && r.headers.get("content-type")) || "");
-        if (r.ok && /^image\/(svg\+xml|png|webp|jpeg|gif|avif)/i.test(type)) return httpUrl(r.url);
-      } catch { /* next */ }
-    }
-    return "";
+  // ── The Company logo standard at capture (logo-standard.js) ──
+  // Every logo that enters the console passes through here: research, the
+  // logo-only pass (Find logos again), a person's upload and the backfill. A
+  // candidate is read, cut to its artwork (fully transparent margins only),
+  // checked for its slot, and only a pass is copied into storage
+  // (brand/<company>/<slot>-<hash>.png). Returns the slot's check:
+  //   pass {ok: true, url, source, capturedAt, sourceFormat, singleColour, measured}
+  //   fail {ok: false, url: "", source, reasons}
+  const dayTime = () => now().toISOString();
+  async function checkBytes(bytes, slot) {
+    const real = std.sniffFormat(bytes);
+    // An .ico is a container: the PNG inside it is what is checked and kept.
+    const inner = real === "ico" ? icoPng(bytes) : null;
+    const file = inner || bytes;
+    let cand;
+    try { cand = await inspect(file); } catch { cand = { format: std.sniffFormat(file), size: file.length }; }
+    if (inner) cand = { ...cand, size: bytes.length };
+    const { candidate, crop } = std.trimCandidate(cand);
+    const check = std.checkLogo(candidate, slot);
+    return { check, file, ext: candidate.format === "svg" ? "svg" : candidate.format, crop, sourceFormat: cand.format };
   }
-
-  // Copies one logo into the console's storage and returns its address there,
-  // or "" when it can't be copied (not an image, too big, an SVG that carries
-  // script). The file name carries a hash of its bytes, so the same image is
-  // stored once.
-  async function storeLogo(company, kind, url) {
-    if (!bucket || !url) return "";
+  async function storeChecked(company, slot, file, ext, crop) {
+    if (!bucket) throw new Error("logo storage isn't configured");
+    const png = await toPng(file, ext, crop);
+    if (!png || !png.length) throw new Error("the file couldn't be converted");
+    const hash = crypto.createHash("sha256").update(png).digest("hex").slice(0, 12);
+    const path = `brand/${prospectsCore.slugId(company) || "company"}/${slot}-${hash}.png`;
+    const token = crypto.randomUUID();
+    await bucket().file(path).save(png, { contentType: "image/png", resumable: false, metadata: { cacheControl: "public, max-age=86400", metadata: { firebaseStorageDownloadTokens: token } } });
+    return `https://firebasestorage.googleapis.com/v0/b/${LOGO_BUCKET}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+  }
+  // One candidate file (bytes in hand: a download or an upload), checked and, when it passes and `store`, kept.
+  async function acceptLogo(company, slot, bytes, source, store = true) {
+    const fail = (reasons) => ({ ok: false, url: "", source, reasons });
+    if (!bytes || !bytes.length) return fail(["The file is empty."]);
+    if (std.sniffFormat(bytes) === "svg" && /<script|\son[a-z]+\s*=|javascript:|<foreignObject/i.test(bytes.toString("utf8"))) return fail(["The SVG carries a script, so it isn't kept."]);
+    const r = await checkBytes(bytes, slot);
+    if (!r.check.ok) return { ...fail(r.check.reasons), measured: r.check.measured };
+    const base = { ok: true, source, capturedAt: dayTime(), sourceFormat: r.sourceFormat, singleColour: r.check.singleColour === true, measured: r.check.measured };
+    if (!store) return { ...base, url: "(not stored: dry run)" };
+    try { return { ...base, url: await storeChecked(company, slot, r.file, r.ext, r.crop) }; } catch (err) {
+      logger.warn("logo not copied", { slot, error: String(err && err.message ? err.message : err).slice(0, 200) });
+      return fail([`It passed the standard but couldn't be copied into the console's storage (${String(err && err.message ? err.message : err).slice(0, 80)}).`]);
+    }
+  }
+  // One candidate address: downloaded (public addresses only), then acceptLogo.
+  async function captureLogo(company, slot, url, store = true) {
+    const src = httpUrl(url);
+    if (!src) return { ok: false, url: "", source: String(url || "").slice(0, 300), reasons: ["It isn't a web address."] };
     try {
-      const r = await safeGet(url);
-      const type = String((r.headers && r.headers.get && r.headers.get("content-type")) || "").split(";")[0].trim().toLowerCase();
-      const ext = LOGO_TYPES[type];
-      if (!r.ok || !ext || typeof r.bytes !== "function") return "";
+      const r = await safeGet(src);
+      if (!r.ok || typeof r.bytes !== "function") return { ok: false, url: "", source: src, reasons: [`The address answered HTTP ${r.status}.`] };
       const bytes = await r.bytes();
-      if (!bytes.length || bytes.length > MAX_LOGO_BYTES) return "";
-      if (ext === "svg" && /<script|\son[a-z]+\s*=|javascript:|<foreignObject/i.test(bytes.toString("utf8"))) return "";
-      // A file that says it is one type and is another (a GIF served as an icon) is read for what it is.
-      const real = bytes.slice(0, 3).toString("latin1") === "GIF" ? "gif" : ext;
-      // An .ico is a container: the image library reads the PNG inside it, not the file.
-      const inner = real === "ico" ? icoPng(bytes) : null;
-      if (real === "ico" && !inner) return "";
-      const png = await toPng(inner || bytes, inner ? "png" : real);
-      if (!png || !png.length || png.length > MAX_LOGO_BYTES) return "";
-      const hash = crypto.createHash("sha256").update(png).digest("hex").slice(0, 12);
-      const path = `brand/${prospectsCore.slugId(company) || "company"}/${kind}-${hash}.png`;
-      const token = crypto.randomUUID();
-      await bucket().file(path).save(png, { contentType: "image/png", resumable: false, metadata: { cacheControl: "public, max-age=86400", metadata: { firebaseStorageDownloadTokens: token, source: url.slice(0, 500) } } });
-      return `https://firebasestorage.googleapis.com/v0/b/${LOGO_BUCKET}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+      if (bytes.length > MAX_LOGO_BYTES) return { ok: false, url: "", source: src, reasons: [`The file is ${Math.round(bytes.length / 1024)} KB; a logo file can be 512 KB at most.`] };
+      return await acceptLogo(company, slot, bytes, src, store);
     } catch (err) {
-      logger.warn("logo not copied", { kind, error: String(err && err.message ? err.message : err).slice(0, 200) });
-      return "";
+      return { ok: false, url: "", source: src, reasons: [`It couldn't be downloaded (${String(err && err.message ? err.message : err).slice(0, 80)}).`] };
     }
   }
-  // Is the image at this address animated? (Unreachable counts as not.)
-  async function animatedAt(url) {
-    try {
-      const r = await safeGet(url);
-      const type = String((r.headers && r.headers.get && r.headers.get("content-type")) || "").split(";")[0].trim().toLowerCase();
-      if (!r.ok || typeof r.bytes !== "function") return false;
-      return isAnimated(await r.bytes(), LOGO_TYPES[type] || "");
-    } catch { return false; }
-  }
-  // The run's logos, copied into storage. A logo whose source is the one already
-  // copied is left as it is; one that can't be copied keeps its original address.
-  async function keepLogos(company, result, prevEnrichment) {
+  // The check a record already holds for a slot, when it passed and is in storage.
+  const passing = (e, slot) => {
+    const k = e && e.logoRule === LOGO_RULE && e.logoCheck && e.logoCheck[slot];
+    return k && k.ok && isStored(k.url) ? k : null;
+  };
+  // The company's three slots from candidate addresses, the company's own site
+  // first. A slot that already passes is kept as it is (never replaced by a
+  // worse candidate); the record's older, unchecked logos are tried last, so a
+  // usable file (a hotlinked one included) is checked and copied rather than lost.
+  async function captureLogos(company, cands, prevEnrichment, { store = true, maxTries = 5 } = {}) {
     const prev = prevEnrichment && typeof prevEnrichment === "object" ? prevEnrichment : {};
-    const current = prev.logoRule === LOGO_RULE;
-    const was = { ...(current ? prev.logos || {} : {}), icon: prev.logoUrl };
-    const wasFrom = current && prev.logoSources && typeof prev.logoSources === "object" ? prev.logoSources : {};
-    const found = { light: result.f.logos.light, dark: result.f.logos.dark, icon: result.logoUrl };
-    const out = {}, from = {};
-    for (const kind of ["light", "dark", "icon"]) {
-      const src = found[kind];
-      if (!src) { out[kind] = ""; continue; }
-      if (isStored(src)) { out[kind] = src; from[kind] = wasFrom[kind] || ""; continue; }
-      if (wasFrom[kind] === src && isStoredPng(was[kind])) { out[kind] = was[kind]; from[kind] = src; continue; }
-      // A copy is a static PNG. A file that can't be copied keeps its own address, unless it is animated: then there is none.
-      out[kind] = (await storeLogo(company, kind, src)) || ((await animatedAt(src)) ? "" : src);
-      from[kind] = out[kind] ? src : "";
+    // Logos from before rule 2 (any image on the page that said "logo") are not the company's own for sure: never tried.
+    const own = prev.logoRule >= 2;
+    const old = { light: own && prev.logos && prev.logos.light, dark: own && prev.logos && prev.logos.dark, icon: prev.logoUrl };
+    const checks = {};
+    for (const slot of std.SLOTS) {
+      const kept = passing(prev, slot);
+      if (kept) { checks[slot] = kept; continue; }
+      const list = uniq([...((cands && cands[slot]) || []), old[slot]].map(httpUrl).filter(Boolean), maxTries, 500);
+      const rejected = [];
+      let got = null;
+      for (const u of list) {
+        const r = await captureLogo(company, slot, u, store);
+        if (r.ok) { got = r; break; }
+        rejected.push({ url: r.source, reason: r.reasons.join(" ") });
+      }
+      checks[slot] = got ? { ...got, ...(rejected.length ? { rejected: rejected.slice(0, 3) } : {}) } : { ok: false, url: "", rejected: rejected.slice(0, 3), ...(list.length ? {} : { reason: "No candidate file was found." }) };
     }
-    result.f.logos = { light: out.light, dark: out.dark };
-    result.f.logoSources = from;
-    result.logoUrl = out.icon;
+    const st = std.logoStatusOf(checks);
+    return { checks, status: { ...st, notes: std.missingText(checks, st.missing), checkedAt: dayTime() } };
+  }
+  // A capture written onto a run's findings (research_ / basics_).
+  async function captureInto(company, result, prevEnrichment, cands) {
+    const cap = await captureLogos(company, cands, prevEnrichment);
+    const c = cap.checks;
+    result.f.logos = { light: c.light.ok ? c.light.url : "", dark: c.dark.ok ? c.dark.url : "" };
+    result.logoUrl = c.icon.ok ? c.icon.url : "";
+    result.f.logoSources = Object.fromEntries(std.SLOTS.filter((k) => c[k].ok).map((k) => [k, c[k].source || ""]));
+    result.f.logoCheck = c;
+    result.f.logoStatus = cap.status;
+    result.f.logoLeads = cands;
   }
 
-  // The company's full logos, each from the first source that answers as an
-  // image: the agent's link, the home page's own logo images, then Wikimedia Commons.
-  async function logosFor(company, pageSeen, f) {
-    const seen = chooseLogos(pageSeen, company);
+  // Candidate addresses for each slot, the company's own site first: the
+  // logo its home page declares (schema.org) or shows in its header, then the
+  // research agent's links (each a file it saw), then Wikimedia Commons; for
+  // the icon, the site's apple-touch-icon, its icon, the agent's link and
+  // /favicon.ico. `leads` are links an earlier run recorded (logoLeads).
+  async function logoCandidates(company, page, f, { website = "", leads = null, commons = true } = {}) {
+    const pg = page || {};
+    const seen = chooseLogos(pg.logos, company);
     const got = f || {};
-    let commons = { light: "", dark: "" };
-    const need = { light: !(await firstImage([got.logoLight, seen.light])), dark: !(await firstImage([got.logoDark, seen.dark])) };
-    if ((need.light || need.dark) && company) {
-      try {
-        // Files whose title has the company's name and "logo" first; then a plain
-        // search, which also finds names a title search misses (hyphens, "The").
-        // The name as given, then without where it trades ("7-Eleven Australia" -> "7-Eleven"):
-        // a country arm usually has no logo file of its own.
-        const clean = String(company).replace(/"/g, "");
-        const short = String(company).split(/\s+/).filter((w) => !NAME_NOISE.includes(w.toLowerCase().replace(/[^a-z]/g, ""))).join(" ").replace(/"/g, "");
-        const names = uniq([clean, short], 2, 120);
-        const queries = names.flatMap((nm) => [[`intitle:"${nm}" intitle:logo filetype:drawing|bitmap`, nm], [`${nm} logo`, nm]]);
-        for (const [query, nm] of queries) {
-          // One search failing (a timeout, a rate limit) does not stop the others.
-          try {
-            const r = await safeGet(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(query)}&prop=imageinfo&iiprop=url%7Cmime`);
-            if (!r.ok) continue;
-            const found = commonsLogos(JSON.parse(await r.text()), nm);
-            commons = { light: commons.light || found.light, dark: commons.dark || found.dark };
-            if (commons.light) break;
-          } catch { /* next search */ }
-        }
-      } catch { /* none */ }
+    const before = leads && typeof leads === "object" ? leads : {};
+    const c = { light: [seen.light, got.logoLight], dark: [seen.dark, got.logoDark], icon: [...(pg.icons || [pg.iconUrl]), got.logoUrl] };
+    if (commons && company) {
+      const cm = await commonsFor(company);
+      c.light.push(cm.light); c.dark.push(cm.dark);
     }
-    return { light: await firstImage([got.logoLight, seen.light, commons.light]), dark: await firstImage([got.logoDark, seen.dark, commons.dark]) };
+    if (website && !c.icon.some(Boolean)) c.icon.push(await faviconOf(website));
+    const out = {};
+    for (const k of std.SLOTS) out[k] = uniq([...c[k], ...(Array.isArray(before[k]) ? before[k] : [])].map(httpUrl).filter(Boolean), 6, 500);
+    return out;
+  }
+  // Wikimedia Commons' logo files for a company (a public, established source).
+  async function commonsFor(company) {
+    let commons = { light: "", dark: "" };
+    try {
+      // Files whose title has the company's name and "logo" first; then a plain
+      // search, which also finds names a title search misses (hyphens, "The").
+      // The name as given, then without where it trades ("7-Eleven Australia" -> "7-Eleven"):
+      // a country arm usually has no logo file of its own.
+      const clean = String(company).replace(/"/g, "");
+      const short = String(company).split(/\s+/).filter((w) => !NAME_NOISE.includes(w.toLowerCase().replace(/[^a-z]/g, ""))).join(" ").replace(/"/g, "");
+      const names = uniq([clean, short], 2, 120);
+      const queries = names.flatMap((nm) => [[`intitle:"${nm}" intitle:logo filetype:drawing|bitmap`, nm], [`${nm} logo`, nm]]);
+      for (const [query, nm] of queries) {
+        // One search failing (a timeout, a rate limit) does not stop the others.
+        try {
+          const r = await safeGet(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(query)}&prop=imageinfo&iiprop=url%7Cmime`);
+          if (!r.ok) continue;
+          const found = commonsLogos(JSON.parse(await r.text()), nm);
+          commons = { light: commons.light || found.light, dark: commons.dark || found.dark };
+          if (commons.light && commons.dark) break;
+        } catch { /* next search */ }
+      }
+    } catch { /* none */ }
+    return commons;
+  }
+  // The first candidate for each full logo (used by scripts/lead-enrich-probe.js's logo mode).
+  async function logosFor(company, pageSeen, f) {
+    const c = await logoCandidates(company, { logos: pageSeen }, f || {});
+    return { light: c.light[0] || "", dark: c.dark[0] || "" };
   }
 
   async function agentSource(company, website, country, deadline) {
@@ -1027,12 +1116,10 @@ function createLeadEnrich({
     f.siteDescription = str(page.description, 1000);
     if (!f.linkedinCompany && page.linkedinCompany) f.linkedinCompany = prospectsCore.normaliseLinkedinUrl(page.linkedinCompany) || "";
     if (!f.website && site) f.website = site;
-    const logoUrl = page.iconUrl || f.logoUrl || (web.status === "ok" ? await faviconOf(site) : "");
-    // The full logos: the agent's links first, then the home page's own logo
-    // images; each is kept only when it really answers as an image.
-    f.logos = await logosFor(company, page.logos, f);
+    // The logos: candidates for each slot, checked against the standard when the run is saved (captureInto).
+    const logoCands = await logoCandidates(company, page, f, { website: web.status === "ok" ? site : "" });
     const sources = [agent, web].map((r) => ({ source: r.source, status: r.status, message: r.message }));
-    return { f, logoUrl, sources };
+    return { f, logoUrl: logoCands.icon[0] || "", sources, logoCands };
   }
 
   // A website from the contacts' business email addresses: the first domain
@@ -1056,10 +1143,9 @@ function createLeadEnrich({
     const f = cleanFindings({ website: site, summary: verdict.summary, sector: verdict.sector, industry: verdict.sector });
     f.siteDescription = str(page.description, 1000);
     if (page.linkedinCompany) f.linkedinCompany = prospectsCore.normaliseLinkedinUrl(page.linkedinCompany) || "";
-    const logoUrl = page.iconUrl || (web.status === "ok" ? await faviconOf(site) : "");
-    f.logos = await logosFor(company, page.logos, f);
+    const logoCands = await logoCandidates(company, page, f, { website: web.status === "ok" ? site : "" });
     const sources = [{ source: "check", status: "ok", message: verdict.message }, { source: web.source, status: web.status, message: web.message }];
-    return { f, logoUrl, sources };
+    return { f, logoUrl: logoCands.icon[0] || "", sources, logoCands };
   }
 
   // The screen for one record: the free checks, then the screening model.
@@ -1148,7 +1234,7 @@ function createLeadEnrich({
       // The address the run worked from is the one kept, so the record and its note agree.
       if (guess) { result.f.website = guess.url; result.f.websiteGuess = { url: guess.url, confidence: guess.confidence, from: guess.from, at: now() }; }
     }
-    await keepLogos(name, result, data.enrichment);
+    await captureInto(name, result, data.enrichment, result.logoCands);
     // The research gave no site count but the check found one: use it, and say where it came from.
     if (!result.f.storeCount && screened && screened.siteCount) {
       result.f.storeCount = screened.siteCount;
@@ -1290,9 +1376,181 @@ function createLeadEnrich({
     }
   }
 
+  // ── Logos outside a research run: Find logos again, an upload, the backfill ──
+  // The logo fields a check writes onto a record's enrichment (and its linked record's).
+  const logoPatch = (enrichment, checks, status, leads) => ({
+    ...(enrichment && typeof enrichment === "object" ? enrichment : {}),
+    logos: { light: checks.light && checks.light.ok ? checks.light.url : "", dark: checks.dark && checks.dark.ok ? checks.dark.url : "" },
+    logoUrl: checks.icon && checks.icon.ok ? checks.icon.url : "",
+    logoSources: Object.fromEntries(std.SLOTS.filter((k) => checks[k] && checks[k].ok).map((k) => [k, checks[k].source || ""])),
+    logoCheck: checks, logoStatus: status, logoRule: LOGO_RULE,
+    ...(leads ? { logoLeads: leads } : {}),
+  });
+  // Writes a company's checked logos to the record, the record it is linked to,
+  // and (for a TAM record) the company's shared profile.
+  async function writeLogos(collection, id, checks, status, leads) {
+    const ref = db.collection(collection).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return;
+    const data = snap.data() || {};
+    await ref.update({ enrichment: logoPatch(data.enrichment, checks, status, leads), updatedAt: stamp() });
+    const otherCol = collection === "leads" ? "prospects" : "leads";
+    const otherId = str(collection === "leads" ? data.prospectId : data.leadId, 120);
+    let prospectName = collection === "prospects" ? data.name : "";
+    if (otherId) {
+      const oref = db.collection(otherCol).doc(otherId);
+      const os = await oref.get();
+      if (os.exists && (os.data() || {}).test !== true) {
+        await oref.update({ enrichment: logoPatch((os.data() || {}).enrichment, checks, status, leads), updatedAt: stamp() });
+        if (otherCol === "prospects") prospectName = (os.data() || {}).name;
+      }
+    }
+    const ckey = prospectsCore.slugId(prospectName || "");
+    if (ckey) {
+      const logo = (checks.light && checks.light.ok && checks.light.url) || (checks.icon && checks.icon.ok && checks.icon.url) || "";
+      if (logo) await db.collection(COMPANY_COLLECTION).doc(ckey).set({ name: str(prospectName, 120), profile: { logoUrl: logo }, updatedAt: stamp(), updatedByEmail: "enrichment" }, { merge: true });
+    }
+  }
+  // The record a logo action is for: its company name, website and enrichment.
+  async function logoRecord(collection, id) {
+    const snap = await db.collection(collection).doc(id).get();
+    if (!snap.exists) return { error: collection === "leads" ? "no such lead" : "no such prospect", status: 404 };
+    const data = snap.data() || {};
+    if (collection === "leads" && data.test === true) return { error: "test leads have no logos", status: 400 };
+    if (collection === "leads" && data.leadType === "operator") return { error: "network operator inquiries are people, not companies, and have no logos", status: 400 };
+    const e = data.enrichment && typeof data.enrichment === "object" ? data.enrichment : {};
+    const name = collection === "leads" ? str(data.company && data.company.name, 120) : str(data.name, 120);
+    const website = (collection === "leads" ? leadsCore.normaliseUrl(data.company && data.company.website) : prospectsCore.normaliseUrl(data.website)) || httpUrl(e.websiteGuess && e.websiteGuess.url) || "";
+    return { data, e, name, website };
+  }
+  // Find logos again: a logo-only pass (no paid research). The home page's own
+  // logo and icons, Wikimedia Commons, and the links earlier research recorded.
+  async function findLogos(collection, id, { store = true } = {}) {
+    const r = await logoRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    if (!r.name) return { ok: false, status: 400, error: "Name the company first." };
+    const web = await websiteSource(r.website);
+    const prevLinks = { light: [r.e.logoSources && r.e.logoSources.light], dark: [r.e.logoSources && r.e.logoSources.dark], icon: [r.e.logoSources && r.e.logoSources.icon] };
+    const leads = r.e.logoLeads && typeof r.e.logoLeads === "object" ? r.e.logoLeads : {};
+    const both = Object.fromEntries(std.SLOTS.map((k) => [k, [...(Array.isArray(leads[k]) ? leads[k] : []), ...prevLinks[k]]]));
+    const cands = await logoCandidates(r.name, web.page || {}, {}, { website: web.status === "ok" ? r.website : "", leads: both });
+    const cap = await captureLogos(r.name, cands, r.e, { store });
+    if (store) await writeLogos(collection, id, cap.checks, cap.status, cands);
+    return { ok: true, collection, id, name: r.name, ...cap };
+  }
+  // A person's upload for one slot: the same check, explained in plain words when it fails.
+  async function uploadLogo(collection, id, slot, bytes, by) {
+    if (!std.SLOTS.includes(slot)) return { ok: false, status: 400, error: "slot must be light, dark or icon" };
+    const r = await logoRecord(collection, id);
+    if (r.error) return { ok: false, status: r.status, error: r.error };
+    if (!r.name) return { ok: false, status: 400, error: "Name the company first." };
+    const got = await acceptLogo(r.name, slot, bytes, `Uploaded by ${str(by, 200)}`);
+    if (!got.ok) return { ok: false, status: 422, slot, reasons: got.reasons, error: `Not kept: ${got.reasons.join(" ")}` };
+    const prev = r.e.logoRule === LOGO_RULE && r.e.logoCheck && typeof r.e.logoCheck === "object" ? r.e.logoCheck : {};
+    const checks = Object.fromEntries(std.SLOTS.map((k) => [k, k === slot ? got : (prev[k] && prev[k].ok && isStored(prev[k].url) ? prev[k] : { ok: false, url: "", ...(prev[k] && prev[k].rejected ? { rejected: prev[k].rejected } : {}) })]));
+    const st = std.logoStatusOf(checks);
+    const status = { ...st, notes: std.missingText(checks, st.missing), checkedAt: dayTime() };
+    await writeLogos(collection, id, checks, status, null);
+    return { ok: true, slot, url: got.url, status };
+  }
+
+  // The backfill (scripts/logo-backfill.js queues it; the logoBackfills trigger
+  // runs it): every company's logos re-checked against the standard, a
+  // hotlinked logo copied into storage when it passes, the status set, and the
+  // logo-only pass run again for hot leads, leads at Demo or later, and
+  // high-priority TAM records that are not complete. Dry by default: a dry run
+  // checks the existing files and stores and writes nothing. Works through the
+  // records in id order until `deadline`, then returns where it stopped.
+  const LATE_STAGES = ["hot-lead", "demo", "post-demo", "closed-won"];
+  const statusOf = (e) => std.recordLogoStatus(e).status;
+  function logoTarget(collection, data) {
+    if (collection === "prospects") return data.priority === "high";
+    if (data.archived === true || data.archivedAt || data.stage === "closed-lost") return false;
+    if (LATE_STAGES.includes(data.stage)) return true;
+    try { return leadsCore.leadScore(leadsCore.normaliseLead("x", data)).hot === true; } catch { return false; }
+  }
+  async function backfillLogos({ apply = false, cursor = null, deadline = Date.now() + 400000 } = {}) {
+    const report = { before: {}, after: {}, checked: 0, copied: 0, searched: 0, targets: [], done: false, cursor: null };
+    const bump = (m, k) => { m[k] = (m[k] || 0) + 1; };
+    const order = ["leads", "prospects"];
+    const startCol = cursor ? order.indexOf(cursor.collection) : 0;
+    for (let ci = Math.max(0, startCol); ci < order.length; ci++) {
+      const collection = order[ci];
+      const snap = await db.collection(collection).get();
+      const docs = snap.docs.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      // Where this collection's work stands: the last record done (resumed from the cursor).
+      report.lastId = cursor && ci === startCol ? cursor.id : "";
+      for (const d of docs) {
+        if (cursor && ci === startCol && d.id <= cursor.id) continue;
+        if (Date.now() > deadline) { report.cursor = { collection, id: report.lastId }; delete report.lastId; return report; }
+        const data = d.data() || {};
+        if (collection === "leads" && (data.test === true || data.leadType === "operator")) { report.lastId = d.id; continue; }
+        const e = data.enrichment && typeof data.enrichment === "object" ? data.enrichment : {};
+        const was = statusOf(e);
+        bump(report.before, was);
+        let now_ = was;
+        const name = collection === "leads" ? str(data.company && data.company.name, 120) : str(data.name, 120);
+        // Re-check what the record holds (a hotlink is copied into storage if it passes).
+        if (was === "unchecked" || (e.logoRule !== LOGO_RULE && was !== "missing")) {
+          const cap = await captureLogos(name, {}, e, { store: apply });
+          report.checked++;
+          report.copied += std.SLOTS.filter((k) => cap.checks[k].ok).length;
+          if (apply) await writeLogos(collection, d.id, cap.checks, cap.status, null);
+          now_ = cap.status.status;
+        }
+        const target = logoTarget(collection, data);
+        if (target && now_ !== "complete") {
+          if (apply) {
+            const found = await findLogos(collection, d.id);
+            report.searched++;
+            if (found.ok) now_ = found.status.status;
+          }
+        }
+        if (target) {
+          const fresh = apply ? (((await db.collection(collection).doc(d.id).get()).data() || {}).enrichment || {}) : e;
+          const st = fresh.logoStatus && fresh.logoRule === LOGO_RULE ? fresh.logoStatus : null;
+          report.targets.push({ collection, id: d.id, name, status: now_, missing: st ? st.missing : [], notes: st && Array.isArray(st.notes) ? st.notes : [], ...(apply ? {} : { wouldSearch: now_ !== "complete" }) });
+        }
+        bump(report.after, now_);
+        report.lastId = d.id;
+      }
+    }
+    report.done = true;
+    delete report.lastId;
+    return report;
+  }
+  // The trigger on logoBackfills/{runId}: a newly queued run (or the next pass of
+  // one) is worked on until the time is nearly up, then queued again from where
+  // it stopped, so a large database finishes over several runs.
+  const addCounts = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) o[k] = (o[k] || 0) + v; return o; };
+  async function onLogoBackfillWrite(event) {
+    const before = event && event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+    const after = event && event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    if (!after || after.status !== "queued") return null;
+    if (before && before.status === "queued" && (before.pass || 0) === (after.pass || 0)) return null;
+    const id = event.params && event.params.runId;
+    const ref = db.collection("logoBackfills").doc(String(id));
+    await ref.update({ status: "running", startedAt: after.startedAt || now() });
+    try {
+      const r = await backfillLogos({ apply: after.apply === true, cursor: after.cursor || null, deadline: Date.now() + 400000 });
+      const total = after.report || {};
+      const report = {
+        before: addCounts(total.before, r.before), after: addCounts(total.after, r.after),
+        checked: (total.checked || 0) + r.checked, copied: (total.copied || 0) + r.copied, searched: (total.searched || 0) + r.searched,
+        targets: [...(Array.isArray(total.targets) ? total.targets : []), ...r.targets].slice(0, 400),
+      };
+      if (r.done) await ref.update({ status: "done", report, cursor: null, finishedAt: now() });
+      else await ref.update({ status: "queued", report, cursor: r.cursor, pass: (after.pass || 0) + 1 });
+      return report;
+    } catch (err) {
+      await ref.update({ status: "error", error: String(err && err.message ? err.message : err).slice(0, 300), finishedAt: now() });
+      return null;
+    }
+  }
+
   async function handle(req, res) {
     const path = String((req.path || req.url || "/").split("?")[0]).replace(/^\/leadEnrich(?=\/|$)/, "").replace(/\/+$/, "") || "/";
-    if (path !== "/v1/enrich") return send(res, 404, { error: "not found" });
+    if (!["/v1/enrich", "/v1/logos", "/v1/logo-upload"].includes(path)) return send(res, 404, { error: "not found" });
     if (req.method !== "POST") return send(res, 405, { error: "POST only" });
     const who = await requireEditor(req);
     if (!who.ok) return send(res, who.status, { error: who.error });
@@ -1302,6 +1560,21 @@ function createLeadEnrich({
     if (!leadId && !prospectId) return send(res, 400, { error: "leadId or prospectId is required" });
     const collection = leadId ? "leads" : "prospects";
     const id = leadId || prospectId;
+    // POST /v1/logos: Find logos again (a logo-only pass, answered when done).
+    if (path === "/v1/logos") {
+      const out = await findLogos(collection, id);
+      if (!out.ok) return send(res, out.status || 400, { error: out.error });
+      return send(res, 200, { ok: true, status: out.status, logos: Object.fromEntries(std.SLOTS.map((k) => [k, out.checks[k].ok ? out.checks[k].url : ""])) });
+    }
+    // POST /v1/logo-upload {slot, data (base64), leadId | prospectId}: a person's file, through the same check.
+    if (path === "/v1/logo-upload") {
+      const data = String(body.data || "").replace(/^data:[^,]*,/, "");
+      if (!data) return send(res, 400, { error: "Choose a file to upload." });
+      if (data.length > Math.ceil(MAX_LOGO_BYTES * 4 / 3) + 8) return send(res, 422, { ok: false, error: "Not kept: the file is over 1.5 MB; a logo file can be 512 KB at most.", reasons: ["The file is over 1.5 MB; a logo file can be 512 KB at most."] });
+      const out = await uploadLogo(collection, id, String(body.slot || ""), Buffer.from(data, "base64"), who.user.email);
+      if (!out.ok) return send(res, out.status || 400, { ok: false, error: out.error, ...(out.reasons ? { reasons: out.reasons } : {}) });
+      return send(res, 200, out);
+    }
     const ref = db.collection(collection).doc(id);
     const snap = await ref.get();
     if (!snap.exists) return send(res, 404, { error: leadId ? "no such lead" : "no such prospect" });
@@ -1321,10 +1594,10 @@ function createLeadEnrich({
     return send(res, 202, { ok: true, queued: true, requestId: request.id, collection, id });
   }
 
-  return { handle, onEnrichWrite, enrichRecord, syncLinked, logosFor, websiteSource };
+  return { handle, onEnrichWrite, enrichRecord, syncLinked, logosFor, websiteSource, findLogos, uploadLogo, backfillLogos, onLogoBackfillWrite, captureLogos, logoTarget };
 }
 
 module.exports = {
   createLeadEnrich, readPage, isPrivateAddress, hostOf, parseAgentJson, cleanFindings,
-  notesOf, send, RESEARCH_WINDOW_MS, mergeHalves, claudeResearchSplit, RESEARCH_HALVES, applyToLead, applyToProspect, applyToProfile, chooseLogos, coreName, icoPng, LOGO_RULE, personKey, mergePeople, newerCount, linkMerge, tamSnapshot, isAnimated, toStaticPng, pageLogos, commonsLogos, clip, claudeResearch, claudeScreen, obviousSpam, SCREEN_SYSTEM, SCREEN_MODEL, agentError, workspaceHeaders, AGENT_SYSTEM, AGENT_MODEL,
+  notesOf, send, RESEARCH_WINDOW_MS, mergeHalves, claudeResearchSplit, RESEARCH_HALVES, applyToLead, applyToProspect, applyToProfile, chooseLogos, coreName, icoPng, LOGO_RULE, inspectImage, personKey, mergePeople, newerCount, linkMerge, tamSnapshot, isAnimated, toStaticPng, pageLogos, commonsLogos, clip, claudeResearch, claudeScreen, obviousSpam, SCREEN_SYSTEM, SCREEN_MODEL, agentError, workspaceHeaders, AGENT_SYSTEM, AGENT_MODEL,
 };

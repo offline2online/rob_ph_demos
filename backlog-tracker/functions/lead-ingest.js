@@ -14,9 +14,11 @@
 // the Prospects (TAM) database or is a lead: {found, name, industry,
 // logos: {light, dark, icon}}. light is the logo for light backgrounds, dark
 // the one for dark backgrounds, icon the square site icon; each is an image
-// address or "". A separate dark-background file is rare: when dark is "" and
-// light is set, darkFromLight is true and the demo can show the light logo in
-// white (CSS filter: brightness(0) invert(1)) or on a white tile. Nothing else about the record is returned, and a company
+// address in the console's own storage, or "". Only logos that passed the
+// Company logo standard (REQUIREMENTS.md) are returned, never a hotlink.
+// darkFromLight is true only when there is no dark logo and the light one is a
+// single colour, so the demo can show it in white (CSS filter: brightness(0)
+// invert(1)); a multi-colour light logo with no dark one gives false. Nothing else about the record is returned, and a company
 // that is not listed answers {found: false}. Called server-to-server like
 // /submit, so the key and the list of companies never reach a browser.
 // Anyone from AWS is added as a contact on the AWS record instead of a lead.
@@ -156,12 +158,19 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
     return [200, { ok: true, leadId: existing.id, created: false, leadType: "operator", test: r.test }];
   }
 
-  const httpUrl = (v) => { try { const u = new URL(String(v || "")); return u.protocol === "https:" || u.protocol === "http:" ? u.href : ""; } catch { return ""; } };
-  // The logos one record carries: research's full logos and icon, and a logo a person set on the company profile.
-  const logosOf = (e, profileLogo) => {
+  // The logos one record carries that meet the Company logo standard
+  // (REQUIREMENTS.md → "Company logo standard"; functions/logo-standard.js):
+  // each slot's check passed and the file is in the console's own storage
+  // (rule 7). A logo that was never checked, failed, or points at someone
+  // else's server is never returned. lightSingle: the light logo is one colour,
+  // so showing it in white on a dark background reads correctly (rule 5).
+  const STORED = "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2F";
+  const LOGO_RULE = require("./logo-standard").RULE;
+  const logosOf = (e) => {
     const x = e && typeof e === "object" ? e : {};
-    const l = x.logos && typeof x.logos === "object" ? x.logos : {};
-    return { light: httpUrl(profileLogo) || httpUrl(l.light), dark: httpUrl(l.dark), icon: httpUrl(x.logoUrl) };
+    const checks = x.logoRule === LOGO_RULE && x.logoCheck && typeof x.logoCheck === "object" ? x.logoCheck : {};
+    const ok = (k) => { const c = checks[k]; return c && c.ok === true && typeof c.url === "string" && c.url.startsWith(STORED) ? c.url : ""; };
+    return { logos: { light: ok("light"), dark: ok("dark"), icon: ok("icon") }, lightSingle: Boolean(ok("light") && checks.light.singleColour === true) };
   };
   async function brand(body) {
     const name = String(body.company || "").trim().slice(0, 120);
@@ -174,20 +183,24 @@ function createLeadIngest({ db, key, logger, now = () => new Date() }) {
     let out = null;
     if (m && m.prospect) {
       const p = m.prospect, data = raw.get(p.id) || {};
-      let profileLogo = "";
-      const ckey = tam.slugId(p.name);
-      if (ckey) { try { const c = await db.collection("prospectCompanies").doc(ckey).get(); profileLogo = c.exists ? (((c.data() || {}).profile || {}).logoUrl || "") : ""; } catch { /* none */ } }
-      out = { name: p.name, industry: p.industry || "", logos: logosOf(data.enrichment, profileLogo) };
+      const got = logosOf(data.enrichment);
+      out = { name: p.name, industry: p.industry || "", logos: got.logos, lightSingle: got.lightSingle };
       // The lead it became may hold logos the TAM record lacks.
       const ld = p.leadId && lSnap.docs.find((d) => d.id === p.leadId);
-      if (ld) { const more = logosOf((ld.data() || {}).enrichment); for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more[k]; }
+      if (ld) {
+        const more = logosOf((ld.data() || {}).enrichment);
+        if (!out.logos.light && more.logos.light) out.lightSingle = more.lightSingle;
+        for (const k of ["light", "dark", "icon"]) if (!out.logos[k]) out.logos[k] = more.logos[k];
+      }
     } else if (name) {
       // A lead that is not in the TAM yet, by company name.
       const hit = lSnap.docs.find((d) => (d.data() || {}).test !== true && (d.data() || {}).leadType !== "operator" && (d.data() || {}).archived !== true && tam.companyKey(((d.data() || {}).company || {}).name) === tam.companyKey(name));
-      if (hit) { const d = hit.data() || {}; out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: logosOf(d.enrichment) }; }
+      if (hit) { const d = hit.data() || {}; const got = logosOf(d.enrichment); out = { name: String((d.company || {}).name || ""), industry: String((d.company || {}).industry || ""), logos: got.logos, lightSingle: got.lightSingle }; }
     }
     if (!out) return [200, { found: false }];
-    return [200, { found: true, ...out, darkFromLight: Boolean(out.logos.light && !out.logos.dark) }];
+    const { lightSingle, ...rest } = out;
+    // darkFromLight only when rule 5 allows it: no dark logo, and a single-colour light one.
+    return [200, { found: true, ...rest, darkFromLight: Boolean(rest.logos.light && !rest.logos.dark && lightSingle) }];
   }
 
   async function handle(req, res) {

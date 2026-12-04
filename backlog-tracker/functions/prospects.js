@@ -6,6 +6,7 @@
 // no way to set leadId or the converted status: converting stays a board action.
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./prospects-core");
+const logoStd = require("./logo-standard");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "prospects";
@@ -21,6 +22,8 @@ function view(id, data) {
     sizeBand: p.sizeBand, vendors: p.vendors, campaigns: p.campaigns, status: p.status, statusLabel: core.statusLabel(p.status),
     leadId: p.leadId || null, source: p.source || null, notes: p.notes || null,
     awsMapping: awsMappingView(p), highPotential: core.isHighPotential(p),
+    // The Company logo standard (REQUIREMENTS.md): complete, partial, missing, or unchecked, with what is missing and why.
+    logoStatus: logoStd.recordLogoStatus(data && data.enrichment),
   };
 }
 // AWS Partner Account Mapping's match and signals (prospects-core.js), null until an import.
@@ -73,6 +76,7 @@ function prospectsTools(h) {
           minStores: { type: "number" }, maxStores: { type: "number" },
           propensity: { type: "string", enum: [...core.PROPENSITY_KEYS, core.NOT_SYNCED], description: "AWS Partner Account Mapping's propensity to buy, or not-synced for records with no import yet." },
           greenfield: { type: "string", enum: core.ELIGIBILITY_OPTIONS.map((o) => o.key), description: "Partner Greenfield Program eligibility from Account Mapping." },
+          logoStatus: { type: "string", enum: logoStd.LOGO_FILTERS, description: "Only companies whose logos (for the website walkthrough) are complete, partial, missing or unchecked (captured before the Company logo standard); incomplete lists every company that still needs logos." },
           sort: { type: "string", enum: ["name", "awareness"], description: "awareness: the stage-1 awareness targeting order (AWS propensity, then priority, then store count); each record carries awarenessRank (1 gets spend first; null when it has no propensity). Default name." },
           limit: { type: "number", description: "At most this many (default 200, max 1000)." },
         },
@@ -88,7 +92,7 @@ function prospectsTools(h) {
         const keep = new Set(core.filterProspects(rows, f).map((p) => p.id));
         const limit = Math.min(Math.max(Number(a.limit) || 200, 1), 1000);
         const ranks = core.awarenessRanks(rows);
-        const out = all.filter((v) => keep.has(v.id)).map((v) => ({ ...v, awarenessRank: ranks.get(v.id) || null }))
+        const out = all.filter((v) => keep.has(v.id) && logoStd.logoStatusMatches(v.logoStatus, a.logoStatus)).map((v) => ({ ...v, awarenessRank: ranks.get(v.id) || null }))
           .sort(a.sort === "awareness" ? (x, y) => (x.awarenessRank || Infinity) - (y.awarenessRank || Infinity) || x.company.localeCompare(y.company) : (x, y) => x.company.localeCompare(y.company));
         return textResult({ total: all.length, count: out.length, prospects: out.slice(0, limit) });
       },

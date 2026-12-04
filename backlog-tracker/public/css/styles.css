@@ -3108,7 +3108,20 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .enrich-logo-tile img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .enrich-logo-tile-light { background: #fff; color: rgba(0, 0, 0, .45); }
 .enrich-logo-tile-derived img { filter: brightness(0) invert(1); }
-.enrich-logo-tile-dark { background: #1f1f1f; color: rgba(255, 255, 255, .65); border-color: #1f1f1f; }
+/* The walkthrough's dark sidebar colour, which a dark logo must read against (Company logo standard, rule 5). */
+.enrich-logo-tile-dark { background: #1c2026; color: rgba(255, 255, 255, .65); border-color: #1c2026; }
+.enrich-logo-tile-icon { width: 72px; }
+/* Logos for the website walkthrough: status, why, and Find logos again / Upload logo (enrichment-view.js). */
+.enrich-logo-status { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
+.enrich-logo-status .material-symbols-outlined { font-size: 18px; }
+.enrich-logo-status.is-complete { color: var(--success); }
+.enrich-logo-status.is-partial, .enrich-logo-status.is-unchecked { color: var(--warning); }
+.enrich-logo-status.is-missing { color: var(--danger); }
+.enrich-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.enrich-logo-actions .btn-ghost { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.enrich-logo-actions .btn-ghost .material-symbols-outlined { font-size: 18px; }
+.enrich-logo-slot { min-height: 36px; max-width: 100%; font: inherit; font-size: 13px; }
+.enrich-logo-msg:empty { display: none; }
 .enrich-updated { margin: 8px 0 2px; }
 .pd-enrich-status { margin: 4px 0 8px; }
 @media (max-width: 640px) {

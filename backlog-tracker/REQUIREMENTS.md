@@ -6164,32 +6164,36 @@ dir `console-dist`) is correct and the gap was that nothing proved it.
     inverse is the dark-background one), then Wikimedia Commons' file search
     (`commonsLogos`: a file counts only when its title has every word of the
     company's name and "logo"; SVG first). `lead-enrich-probe.yml`'s `logos`
-    input tries this on named companies with no model call. An address is kept only when it
-    answers as an image (public addresses only); a later run that finds none
-    keeps the earlier ones. They are saved on the lead and on its TAM
+    input tries this on named companies with no model call. Since 4 Dec 2026
+    every candidate is checked against the **Company logo standard** (below)
+    and only a pass is kept; the home page's own logo is tried before the
+    agent's links, and a later run never replaces a passing logo. They are saved on the lead and on its TAM
     record, shown on both ("Logos for the walkthrough demo", one on a light
     tile and one on a dark tile) and returned by `get_lead`. **Copied into
-    the console's storage** (`keepLogos` / `storeLogo`): each logo and the
-    icon is downloaded (public addresses only, image types only, 1.5 MB at
-    most) and saved to Firebase Storage at `brand/<company>/<light|dark|
-    icon>-<hash of the bytes>.<ext>` with a download token, and that address
-    is what the record and the brand lookup carry, so a demo keeps working
-    when the company moves its file. `enrichment.logoSources {light, dark,
-    icon}` records where each came from. The same image is copied once: a
-    refresh that finds the same source keeps the stored address. An SVG that
-    carries script or event handlers is not copied, and when a copy fails
-    (storage down, too big) the original address is kept instead.
+    the console's storage** (`captureLogos` / `acceptLogo`): each logo and the
+    icon is downloaded (public addresses only), checked, and saved to Firebase
+    Storage as a static PNG at `brand/<company>/<light|dark|icon>-<hash of the
+    bytes>.png` with a download token, and that address is what the record
+    and the brand lookup carry, so a demo keeps working when the company
+    moves its file. `enrichment.logoSources {light, dark, icon}` records where
+    each came from. An SVG that carries script or event handlers is not
+    copied, and when a copy fails (storage down) nothing is kept: a logo is
+    never stored as a link to someone else's server.
     **`POST /leadIngest/v1/brand`** (the website's `X-Lead-Key`, body
     `{company, email?, country?}`) is how a walkthrough demo gets them: it
     matches the company as an inbound lead is matched (name, or the work
     email's domain, in the TAM; else a lead by name) and answers `{found,
     name, industry, logos: {light, dark, icon}, darkFromLight}`, or
-    `{found: false}`. A separate dark-background file is rare (none was
+    `{found: false}`. Since 4 Dec 2026 it returns only logos that passed the
+    Company logo standard and are in the console's storage (rule 7; a
+    hotlinked, unchecked or failed logo is ""), with the same response shape.
+    A separate dark-background file is rare (none was
     found for eight large retailers tested on 12 Nov 2026; a light one for
     five): when `dark` is empty and `light` is set, `darkFromLight` is true
-    and the demo shows the light logo in white (CSS `filter: brightness(0)
-    invert(1)`) or on a white tile, as the console's own dark tile does.
-    A logo a person set on the company profile is used as `light`. Nothing
+    only when the light logo is a single colour (rule 5), and the demo shows
+    it in white (CSS `filter: brightness(0) invert(1)`), as the console's own
+    dark tile does. A logo a person sets goes through Upload logo (below),
+    not the company profile's text fields. Nothing
     else about the record is returned, test and archived leads are never
     matched, and the call is server-to-server so the list of companies never
     reaches a browser. The tour on personalisationhub.com does not call it
@@ -6697,6 +6701,105 @@ submits, accepts or rejects). The IAM role needs the `LeadEnrichmentAndProspecti
   reuses the engagement and starts a new prospecting task.
 - Tests: `node test/pc-lead-enrich.test.js`, `node test/leads.test.mjs` (the score), and the
   console-click scenario "Promote: Leads - AWS Partner Central enrichment".
+
+### Company logo standard (4 Dec 2026, ticket xNX4mjO3ARjxkPLwyDj0)
+
+Every logo the console captures for a prospect or a lead must be good enough
+to show on personalisationhub.com in a guided walkthrough, and the console
+says plainly when a company's logos fall short. (Trigger: a test played the
+Grocery walkthrough as a hot lead whose record held only a small square icon,
+so the walkthrough could never show the company's real logo.)
+
+Where the walkthrough uses them (ph-website `tour.html`, `brandImg` /
+`logoPick`): a light-background logo in the HQ Admin header, store logo,
+loyalty app and login card; a dark-background logo in the dark sidebar and
+over screenshots; with no dark logo, the light one forced to white
+(`darkFromLight`); then the icon; then initials. Slots are about 20 to 44 px
+high and at most about twice as wide as high, shown at up to 2x.
+
+**The standard** (enforced by `functions/logo-standard.js` `checkLogo`):
+
+1. **Three assets per company**: light (full logo, for a white or light
+   background), dark (full logo, for a dark background) and icon (square mark).
+2. **Format**: SVG preferred; otherwise PNG or WebP with a transparent
+   background. No JPEG (nor GIF, ICO, AVIF), no screenshot or photo (an opaque
+   image with many colours), no full logo on a solid rectangle. An icon may be
+   an opaque square tile (an apple-touch-icon is a self-contained mark).
+3. **Size for raster files**: full logos at least 96 px high and 240 px wide;
+   the icon at least 128 x 128 and square within 5%. At most 512 KB per file
+   (any format). Pixel minimums do not apply to SVG.
+4. **Shape**: full logos trimmed to their artwork (no more than 8% empty
+   margin on either axis) with a width to height ratio between 1:1 and 6:1; a
+   wider wordmark is turned down for the full slot. Capture and upload cut
+   fully transparent margins (alpha only, never a colour) before checking; the
+   check itself still turns down an untrimmed file.
+5. **Legibility**: at least 75% of the visible pixels (alpha 0.5 or more) at
+   WCAG contrast 3:1 or more against the slot's background: white for light,
+   `#1c2026` (the walkthrough's sidebar) for dark, both for a transparent icon
+   (an opaque tile is exempt). The measured share is kept (`measured`). A dark
+   asset may be omitted only when the light one is a **single colour** (90% of
+   its visible pixels within Delta-E 12, CIE Lab, of its dominant colour), so
+   forcing it to white reads correctly; a multi-colour light logo with no dark
+   one is incomplete.
+6. **Source**: the company's own site first (the logo its home page declares
+   in schema.org data or shows in its header, its icons), then the research
+   agent's links (files it saw on the company's site, brand or press kit),
+   then Wikimedia Commons; links earlier research recorded
+   (`enrichment.logoLeads`) are tried again by a logo-only pass. Each kept
+   asset records its source URL and the date captured.
+7. **Storage**: every accepted asset is copied into the console's own storage
+   (`brand/<company key>/<slot>-<hash>.png`, a static PNG; an SVG is drawn and
+   stored as PNG with `sourceFormat: "svg"`). A logo is never stored as a link
+   to someone else's server.
+
+**Where it is enforced**: every way a logo enters the console runs the same
+check (`lead-enrich.js` `acceptLogo`): the research run and its free basics
+(`captureLogos`), **Find logos again** (`POST /leadEnrich/v1/logos`, a
+logo-only pass with no paid research), **Upload logo** (`POST
+/leadEnrich/v1/logo-upload {leadId | prospectId, slot, data}`; editors; a
+refusal answers 422 with the reasons in plain words) and the backfill. The
+company profile no longer takes a typed logo address. No MCP tool sets a logo.
+A candidate that fails is not stored; its reason is kept on the record. A
+slot that already passes is never replaced by a worse candidate. Partner
+Central enrichment (`pc-lead-enrich.js`) captures no logos.
+
+**On the record** (`enrichment`, on the lead and its linked TAM record; the
+TAM record's company profile shows the light logo, else the icon):
+`logoRule: 3`; `logoCheck {light, dark, icon}`, each `{ok: true, url, source,
+capturedAt, sourceFormat, singleColour, measured}` or `{ok: false, url: "",
+rejected: [{url, reason}]}`; `logoStatus {status, missing[], notes[],
+checkedAt}`, where status is **complete** (light and dark, or a single-colour
+light, plus icon), **partial** (something usable but not the full set) or
+**missing**. A record at an older `logoRule` reads as **unchecked**.
+
+**Shown** on the lead (Promote › Leads, detail view and form) and the TAM
+record (Promote › Prospects › Company research) as "Logos for the website
+walkthrough": the status, the tiles (light, dark or the light one in white,
+icon), what is missing and why a candidate was turned down, where each kept
+logo came from and when, and (editors) **Find logos again** and **Upload
+logo** (pick the slot, then the file; SVG, PNG or WebP).
+
+**MCP**: `list_leads`, `get_lead` and `list_prospects` return `logoStatus
+{status, missing, notes}`; `list_leads` and `list_prospects` take a
+`logoStatus` filter (`complete`, `partial`, `missing`, `unchecked`, or
+`incomplete` for every company that still needs logos).
+
+**Brand route**: `POST /leadIngest/v1/brand` returns only passing assets in
+the console's storage, its response shape unchanged; `darkFromLight` is true
+only when rule 5 allows it.
+
+**Backfill** (`scripts/logo-backfill.js`, dry by default; `--apply` for real):
+queues `logoBackfills/{runId}` (admin or the board automation user; members
+read the report), which `logoBackfillOnWrite` works in passes of about 400 s:
+every record's existing logos re-checked (a hotlinked logo that passes is
+copied into storage; one that fails is dropped with its reason), the status
+set, and the logo-only pass run for hot leads (Hot Lead stage or a hot lead
+score), leads at Demo or later (not Lost) and high-priority TAM records that
+are not complete. It reports counts by status before and after and each
+target that is still not complete with why. Tests:
+`test/logo-standard.test.js`, `test/lead-enrich.test.js` (capture, Find logos
+again, upload, backfill), `test/lead-ingest.test.js` (brand route, MCP),
+`test/logo-backfill.test.js`, `test/leads-rules.test.js`.
 
 ### Prospects (TAM): company detail view (6 Nov 2026)
 

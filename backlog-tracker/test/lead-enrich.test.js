@@ -5,6 +5,8 @@
 // No network, no Firebase, no Anthropic key: the agent is a stub.
 "use strict";
 const assert = require("assert");
+const std = require("../functions/logo-standard");
+const fx = require("./logo-fixtures");
 const {
   createLeadEnrich, readPage, isPrivateAddress, parseAgentJson, cleanFindings, applyToLead, AGENT_SYSTEM,
   pageLogos, chooseLogos, coreName, icoPng, commonsLogos, claudeResearch, claudeResearchSplit, agentError, workspaceHeaders, clip, applyToProspect, claudeScreen, obviousSpam, SCREEN_SYSTEM, SCREEN_MODEL,
@@ -31,6 +33,7 @@ function fakeDb(seed) {
   return {
     state, writes,
     collection: (c) => ({
+      get: async () => ({ docs: Object.keys(state[c] || {}).map((id) => ({ id, data: () => state[c][id] })) }),
       doc: (id) => ({
         get: async () => ({ exists: !!(state[c] && state[c][id]), id, data: () => state[c][id] }),
         update: async (patch) => {
@@ -84,6 +87,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     resolveConsoleUser: async (e) => (e === "sam@ph.com" ? { email: e, role } : null),
     anthropicKey: () => key,
     research: async (a) => { asked.push(a); return typeof agent === "function" ? agent(a) : agent; },
+    inspect: async (b) => std.inspectPure(b),
     ...(store ? { toPng: async (bytes, ext) => { if (String(bytes).includes("BROKEN")) throw new Error("not an image"); return Buffer.concat([Buffer.from(`PNG(${ext}):`), bytes.slice(0, 40)]); }, bucket: () => ({ file: (path) => ({ save: async (bytes, opts) => { if (store === "broken") throw new Error("storage down"); saved.push({ path, size: bytes.length, type: opts.contentType, token: opts.metadata.metadata.firebaseStorageDownloadTokens }); } }) }) } : {}),
     screen: async (a) => { screened.push(a); if (verdict instanceof Error) throw verdict; return typeof verdict === "function" ? verdict(a) : verdict; },
     lookup: async (h) => (h === "internal.test" ? [{ address: "10.0.0.5" }] : [{ address: "93.184.216.34" }]),
@@ -100,7 +104,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) assert.ok(!isPrivateAddress(ip), ip);
   });
   await test("readPage takes the title, description, LinkedIn page and the apple-touch-icon over the plain icon", () => {
-    assert.deepEqual(readPage(HOME, "https://www.greeneking.co.uk/"), { title: "Greene King", description: "Pubs, restaurants and hotels", linkedinCompany: "https://www.linkedin.com/company/greene-king", iconUrl: "https://www.greeneking.co.uk/apple-touch-icon.png", logos: { declared: { light: "", dark: "" }, images: [] } });
+    assert.deepEqual(readPage(HOME, "https://www.greeneking.co.uk/"), { title: "Greene King", description: "Pubs, restaurants and hotels", linkedinCompany: "https://www.linkedin.com/company/greene-king", iconUrl: "https://www.greeneking.co.uk/apple-touch-icon.png", icons: ["https://www.greeneking.co.uk/apple-touch-icon.png", "https://www.greeneking.co.uk/favicon-32.png"], logos: { declared: { light: "", dark: "" }, images: [] } });
   });
   await test("the agent is told to research without paid providers and to answer with news and financials", () => {
     assert.match(AGENT_SYSTEM, /web search/); assert.match(AGENT_SYSTEM, /news/); assert.match(AGENT_SYSTEM, /financials/); assert.match(AGENT_SYSTEM, /logo/);
@@ -150,7 +154,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.equal(l.company.storeCount, 2600);
     assert.deepEqual(l.company.countries, ["United Kingdom"]);
     assert.equal(l.company.website, "https://www.greeneking.co.uk");
-    assert.equal(l.enrichment.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+    assert.equal(l.enrichment.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
     assert.equal(l.enrichment.hq, "Bury St Edmunds, United Kingdom");
     assert.equal(l.enrichment.summary, "A UK pub retailer and brewer.");
     assert.equal(l.enrichment.news[0].url, "https://news.example/a");
@@ -166,10 +170,10 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.equal(p.storeCount, 2600);
     assert.equal(p.linkedinUrl, "https://www.linkedin.com/company/greene-king/");
     assert.deepEqual(p.vendors, ["Fourth", "Zonal", "Microsoft Azure"]);
-    assert.equal(p.enrichment.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+    assert.equal(p.enrichment.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
     assert.equal(p.enrichment.request, undefined, "the linked record gets the findings, not a run of its own");
     const prof = db.state.prospectCompanies.greeneking.profile;
-    assert.equal(prof.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+    assert.equal(prof.logoUrl || "", "" /* no storage in this harness: an unchecked hotlink is never kept */);
     assert.equal(prof.summary, "A UK pub retailer and brewer.");
     assert.equal(prof.lastResearchedAt, "2026-11-10");
     assert.match(prof.latestNews, /Greene King opens new pubs/);
@@ -214,7 +218,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.equal(l.enrichment.summary, "A UK pub retailer and brewer.", "an empty answer keeps the summary");
     assert.equal(l.enrichment.news.length, 1, "and the news");
     assert.ok(l.enrichment.financials, "and the financials");
-    assert.equal(l.enrichment.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+    assert.equal(l.enrichment.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
     assert.equal(l.company.website, "https://www.greeneking.co.uk");
     // A store count a person typed over enrichment's stays on the next run.
     l.company.storeCount = 3000;
@@ -247,7 +251,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     const l = db.state.leads.l1;
     assert.deepEqual(l.enrichment.sources.map((s) => s.status), ["not-configured", "ok"]);
     assert.equal(l.enrichment.summary, "Pubs, restaurants and hotels");
-    assert.equal(l.enrichment.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+    assert.equal(l.enrichment.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
   });
   await test("a website on a private address, or redirecting to one, is not fetched", async () => {
     const a = make({ key: "unset" }); a.db.state.leads.l1.company.website = "https://internal.test";
@@ -420,7 +424,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.equal(out.ok, false);
     assert.equal(e.request.status, "error");
     assert.match(e.request.message, /^The research agent failed: the ANTHROPIC_API_KEY isn't tied to a workspace/);
-    assert.equal(e.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png", "what the home page gave is still kept");
+    assert.equal(e.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
     const empty = make({ agent: {} });
     await empty.api.onEnrichWrite("leads", created("leads", "l1", empty.db.state));
     assert.equal(empty.db.state.leads.l1.enrichment.request.status, "error");
@@ -517,7 +521,7 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
       const e = db.state.leads.l1.enrichment;
       assert.equal(e.request.status, "skipped"); assert.equal(e.level, "light");
       assert.match(e.request.message, /^Full research was held back: An online-only software firm\. The website, logo and a short description were filled in at no cost\. Press Research anyway/);
-      assert.equal(e.summary, "Acme makes till software."); assert.equal(e.logoUrl, "https://www.greeneking.co.uk/apple-touch-icon.png");
+      assert.equal(e.summary, "Acme makes till software."); assert.equal(e.logoUrl, "" /* no storage in this harness: an unchecked hotlink is never kept */);
       assert.equal(db.state.leads.l1.company.industry, "Retail Media");
       assert.ok(e.at, "the basics are dated"); assert.ok(calls.some((u) => u.startsWith("https://www.greeneking.co.uk")), "the home page is read");
       assert.equal(db.state.prospects.p1.enrichment.summary, "Acme makes till software."); assert.equal(db.state.prospects.p1.website, "https://www.greeneking.co.uk");
@@ -583,31 +587,63 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.match(c.db.state.leads.l1.enrichment.storeCountBreakdown, /from the first check/);
     assert.equal(cleanFindings({ storeCountSource: { url: "javascript:x" } }).storeCountSource, null);
   });
-  // ── Logos for the branded walkthrough demo (12 Nov 2026) ──
-  await test("the full logo for light and for dark backgrounds is found, checked as an image and kept", async () => {
+  // ── Logos for the branded walkthrough demo (12 Nov 2026), checked against the Company logo standard (4 Dec 2026) ──
+  const STORE = "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fgreeneking%2F";
+  const bin = (buf, type = "image/png") => ({ status: 200, ok: true, headers: { get: (k) => (k.toLowerCase() === "content-type" ? type : null) }, text: async () => buf.toString("latin1"), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
+  const RED = [200, 16, 46], BLUE = [0, 120, 215], WHITE = [255, 255, 255];
+  const IMG = {
+    light: fx.png({ w: 600, h: 200, colours: [RED] }),
+    lightMulti: fx.png({ w: 600, h: 200, colours: [RED, [0, 128, 80], [20, 20, 20]] }),
+    dark: fx.png({ w: 600, h: 200, colours: [WHITE] }),
+    icon: fx.png({ w: 180, h: 180, colours: [BLUE], bg: BLUE }),
+    small: fx.png({ w: 240, h: 60 }),
+    onWhite: fx.png({ w: 600, h: 200, colours: [RED], bg: WHITE, margin: 0.2 }),
+  };
+  const GKPAGE = `<html><head><title>Greene King</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head><body><header><img class="site-logo" src="/img/gk-logo.jpg" alt="Greene King"><img alt="Greene King logo" data-src="/img/gk-logo-white.png"></header></body></html>`;
+  await test("the full logo for light and for dark backgrounds is found; only files that meet the standard are kept, with source and date", async () => {
     const page = `<header><img class="site-logo" src="/img/gk-logo.svg" alt="Greene King"><img src="/img/hero.jpg" alt="A pub"><img alt="Greene King logo" data-src="/img/gk-logo-white.svg"></header>`;
     assert.deepEqual(chooseLogos(readPage(page, "https://www.greeneking.co.uk/").logos, "Greene King"), { light: "https://www.greeneking.co.uk/img/gk-logo.svg", dark: "https://www.greeneking.co.uk/img/gk-logo-white.svg" });
     assert.deepEqual(pageLogos(`<img class="logo" src="data:image/png;base64,AAAA">`, (x) => x).images, []);
     for (const k of ["logoLight", "logoDark"]) assert.ok(AGENT_SYSTEM.includes(`"${k}"`), k);
     assert.match(AGENT_SYSTEM, /never build or guess an address/);
-    const types = { "https://brand.example/gk-full.svg": "image/svg+xml", "https://brand.example/gk-white.png": "image/png", "https://www.greeneking.co.uk/img/gk-logo.svg": "image/svg+xml", "https://brand.example/not-an-image": "text/html" };
-    const fetchImpl = async (url) => (types[url] ? resp(200, "x", { "content-type": types[url] }) : resp(200, page, { "content-type": "text/html" }));
-    // The agent's links win when they are images; a link that is not an image falls back to the home page's own logo.
-    const a = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk-full.svg", logoDark: "https://brand.example/gk-white.png" }, fetchImpl });
+    // The site's own header logo is a JPEG: turned down with its reason; the agent's PNG passes.
+    const files = { "https://www.greeneking.co.uk/img/gk-logo.jpg": fx.JPEG, "https://www.greeneking.co.uk/img/gk-logo-white.png": IMG.dark, "https://brand.example/gk-full.png": IMG.light, "https://www.greeneking.co.uk/apple-touch-icon.png": IMG.icon };
+    const fetchImpl = async (url) => (files[url] ? bin(files[url]) : url.startsWith("https://brand.example/not-an-image") ? resp(200, "<html></html>", { "content-type": "text/html" }) : resp(200, GKPAGE, { "content-type": "text/html" }));
+    const a = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk-full.png", logoDark: "javascript:alert(1)" }, fetchImpl, store: true });
     a.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
     await a.api.onEnrichWrite("leads", created("leads", "l1", a.db.state));
-    assert.deepEqual(a.db.state.leads.l1.enrichment.logos, { light: "https://brand.example/gk-full.svg", dark: "https://brand.example/gk-white.png" });
-    assert.deepEqual(a.db.state.prospects.p1.enrichment.logos, a.db.state.leads.l1.enrichment.logos, "the TAM record gets them too");
-    const b = make({ agent: { ...AGENT, logoLight: "https://brand.example/not-an-image", logoDark: "javascript:alert(1)" }, fetchImpl });
-    b.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
-    await b.api.onEnrichWrite("leads", created("leads", "l1", b.db.state));
-    assert.deepEqual(b.db.state.leads.l1.enrichment.logos, { light: "https://www.greeneking.co.uk/img/gk-logo.svg", dark: "" });
-    // A later run that finds none keeps the earlier ones.
-    const c = make({ agent: AGENT, seed: a.db.state });
-    await c.api.enrichRecord("leads", "l1", "sam@ph.com", "requested");
-    assert.equal(c.db.state.leads.l1.enrichment.logos.dark, "https://brand.example/gk-white.png");
+    const e = a.db.state.leads.l1.enrichment;
+    assert.ok(e.logos.light.startsWith(`${STORE}light-`) && e.logos.light.includes("?alt=media&token="), e.logos.light);
+    assert.ok(e.logos.dark.startsWith(`${STORE}dark-`)); assert.ok(e.logoUrl.startsWith(`${STORE}icon-`));
+    assert.equal(e.logoRule, 3);
+    assert.deepEqual(e.logoSources, { light: "https://brand.example/gk-full.png", dark: "https://www.greeneking.co.uk/img/gk-logo-white.png", icon: "https://www.greeneking.co.uk/apple-touch-icon.png" });
+    assert.equal(e.logoCheck.light.capturedAt, "2026-11-10T10:00:00.000Z"); assert.equal(e.logoCheck.light.sourceFormat, "png");
+    assert.equal(e.logoCheck.light.rejected[0].url, "https://www.greeneking.co.uk/img/gk-logo.jpg");
+    assert.match(e.logoCheck.light.rejected[0].reason, /It's a JPEG/);
+    assert.deepEqual(e.logoStatus.status, "complete"); assert.deepEqual(e.logoStatus.missing, []);
+    assert.deepEqual(a.saved.map((x) => [x.path.replace(/-[0-9a-f]{12}\./, "-HASH."), x.type]), [["brand/greeneking/light-HASH.png", "image/png"], ["brand/greeneking/dark-HASH.png", "image/png"], ["brand/greeneking/icon-HASH.png", "image/png"]], "every copy is a PNG");
+    assert.deepEqual(a.db.state.prospects.p1.enrichment.logos, e.logos, "the TAM record gets them too");
+    assert.equal(a.db.state.prospects.p1.enrichment.logoStatus.status, "complete");
+    assert.equal(a.db.state.prospectCompanies.greeneking.profile.logoUrl, e.logos.light, "the company profile shows the checked light logo");
+    // A refresh keeps passing logos as they are: nothing is copied again, never replaced by a worse candidate.
+    const b = make({ agent: { ...AGENT, logoLight: "https://brand.example/not-an-image" }, fetchImpl, store: true, seed: a.db.state });
+    await b.api.enrichRecord("leads", "l1", "sam@ph.com", "requested");
+    assert.equal(b.saved.length, 0); assert.equal(b.db.state.leads.l1.enrichment.logos.light, e.logos.light); assert.equal(b.db.state.leads.l1.enrichment.logoStatus.status, "complete");
   });
-  await test("a logo is also taken from the site's structured data and from Wikimedia Commons, only for the right company", async () => {
+  await test("research with only an icon available sets partial and lists what is missing, with why candidates were turned down", async () => {
+    const page = `<html><head><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head><body><header><img class="site-logo" src="/logo-small.png" alt="Greene King"></header></body></html>`;
+    const files = { "https://www.greeneking.co.uk/apple-touch-icon.png": IMG.icon, "https://www.greeneking.co.uk/logo-small.png": IMG.small };
+    const fetchImpl = async (url) => (files[url] ? bin(files[url]) : resp(200, page, { "content-type": "text/html" }));
+    const a = make({ fetchImpl, store: true });
+    a.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
+    await a.api.onEnrichWrite("leads", created("leads", "l1", a.db.state));
+    const e = a.db.state.leads.l1.enrichment;
+    assert.equal(e.logoStatus.status, "partial"); assert.deepEqual(e.logoStatus.missing, ["light", "dark"]);
+    assert.equal(e.logos.light, ""); assert.ok(e.logoUrl.startsWith(`${STORE}icon-`));
+    assert.match(e.logoStatus.notes[0], /^No logo for light backgrounds\. Turned down: It's only 60 px high; a full logo needs at least 96 px/);
+    assert.equal(a.saved.length, 1, "a failed candidate is never stored");
+  });
+  await test("a logo is also taken from the site's structured data and from Wikimedia Commons, only for the right company, and copied", async () => {
     const ld = `<script type="application/ld+json">{"@graph":[{"@type":"WebSite"},{"@type":"Organization","logo":{"@type":"ImageObject","url":"/assets/brand.svg"}}]}</script>`;
     assert.equal(readPage(ld, "https://acme.example/").logos.declared.light, "https://acme.example/assets/brand.svg");
     assert.equal(readPage(`<script type="application/ld+json">{not json</script>`, "https://acme.example/").logos.declared.light, "");
@@ -621,41 +657,111 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.deepEqual(commonsLogos(commons, "Greene King"), { light: "https://upload.wikimedia.org/gk.svg", dark: "https://upload.wikimedia.org/gk-white.svg" });
     assert.deepEqual(commonsLogos(commons, "Acme Stores"), { light: "", dark: "" });
     assert.deepEqual(commonsLogos({}, "Greene King"), { light: "", dark: "" });
-    // In a run: nothing on the home page, so Commons supplies them.
+    // In a run: nothing on the home page, so Commons supplies them, and they are copied, never linked (rule 7).
     const fetchImpl = async (url) => {
       if (url.startsWith("https://commons.wikimedia.org/w/api.php")) return resp(200, commons, { "content-type": "application/json" });
-      if (url.startsWith("https://upload.wikimedia.org/")) return resp(200, "x", { "content-type": url.endsWith(".png") ? "image/png" : "image/svg+xml" });
+      if (url === "https://upload.wikimedia.org/gk.svg") return bin(IMG.light, "image/svg+xml");
+      if (url === "https://upload.wikimedia.org/gk-white.svg") return bin(IMG.dark, "image/svg+xml");
       return resp(200, HOME, { "content-type": "text/html" });
     };
-    const a = make({ fetchImpl });
-    a.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
-    await a.api.onEnrichWrite("leads", created("leads", "l1", a.db.state));
-    assert.deepEqual(a.db.state.leads.l1.enrichment.logos, { light: "https://upload.wikimedia.org/gk.svg", dark: "https://upload.wikimedia.org/gk-white.svg" });
-  });
-  await test("logos are copied into the console's own storage, once per image, and the original link is the fallback", async () => {
-    const STORE = "https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2Fgreeneking%2F";
-    const files = { "https://brand.example/gk.svg": ["image/svg+xml", "<svg><path d='M0 0'/></svg>"], "https://brand.example/gk-white.png": ["image/png", "PNGDATA"], "https://brand.example/evil.svg": ["image/svg+xml", "<svg onload='x()'><script>1</script></svg>"], "https://www.greeneking.co.uk/apple-touch-icon.png": ["image/png", "ICON"] };
-    const fetchImpl = async (url) => (files[url] ? resp(200, files[url][1], { "content-type": files[url][0] }) : resp(200, HOME, { "content-type": "text/html" }));
-    const a = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk.svg", logoDark: "https://brand.example/gk-white.png" }, fetchImpl, store: true });
+    const a = make({ fetchImpl, store: true });
     a.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
     await a.api.onEnrichWrite("leads", created("leads", "l1", a.db.state));
     const e = a.db.state.leads.l1.enrichment;
-    assert.deepEqual(a.saved.map((x) => [x.path.replace(/-[0-9a-f]{12}\./, "-HASH."), x.type]), [["brand/greeneking/light-HASH.png", "image/png"], ["brand/greeneking/dark-HASH.png", "image/png"], ["brand/greeneking/icon-HASH.png", "image/png"]], "every copy is a PNG");
-    assert.ok(e.logos.light.startsWith(`${STORE}light-`) && e.logos.light.includes("?alt=media&token="), e.logos.light);
-    assert.ok(e.logos.dark.startsWith(`${STORE}dark-`)); assert.ok(e.logoUrl.startsWith(`${STORE}icon-`));
-    assert.deepEqual(e.logoSources, { light: "https://brand.example/gk.svg", dark: "https://brand.example/gk-white.png", icon: "https://www.greeneking.co.uk/apple-touch-icon.png" });
-    assert.equal(a.db.state.prospects.p1.enrichment.logos.light, e.logos.light, "the TAM record points at the same copy");
-    // A refresh that finds the same files copies nothing again and keeps the same addresses.
-    const b = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk.svg", logoDark: "https://brand.example/gk-white.png" }, fetchImpl, store: true, seed: a.db.state });
-    await b.api.enrichRecord("leads", "l1", "sam@ph.com", "requested");
-    assert.equal(b.saved.length, 0); assert.equal(b.db.state.leads.l1.enrichment.logos.light, e.logos.light);
-    // An SVG that carries script is not copied; storage being down is not fatal. Both keep the original link.
-    const c = make({ agent: { ...AGENT, logoLight: "https://brand.example/evil.svg" }, fetchImpl, store: true });
+    assert.ok(e.logos.light.startsWith(`${STORE}light-`) && e.logos.dark.startsWith(`${STORE}dark-`), JSON.stringify(e.logos));
+    assert.deepEqual([e.logoCheck.light.source, e.logoCheck.dark.source], ["https://upload.wikimedia.org/gk.svg", "https://upload.wikimedia.org/gk-white.svg"]);
+    assert.ok(!JSON.stringify(e.logos).includes("upload.wikimedia.org"), "never a link to someone else's server");
+  });
+  await test("a file that fails is not stored, a script SVG is refused, and storage being down keeps nothing but is not fatal", async () => {
+    const files = { "https://brand.example/evil.svg": Buffer.from("<svg onload='x()'><script>1</script></svg>"), "https://brand.example/onwhite.png": IMG.onWhite, "https://brand.example/gk.png": IMG.light };
+    const fetchImpl = async (url) => (files[url] ? bin(files[url]) : resp(200, HOME, { "content-type": "text/html" }));
+    const c = make({ agent: { ...AGENT, logoLight: "https://brand.example/evil.svg", logoDark: "https://brand.example/onwhite.png" }, fetchImpl, store: true });
     await c.api.onEnrichWrite("leads", created("leads", "l1", c.db.state));
-    assert.equal(c.db.state.leads.l1.enrichment.logos.light, "https://brand.example/evil.svg"); assert.ok(!c.saved.some((x) => x.path.includes("light-")));
-    const d = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk.svg" }, fetchImpl, store: "broken" });
+    const e = c.db.state.leads.l1.enrichment;
+    assert.equal(e.logos.light, ""); assert.equal(e.logos.dark, ""); assert.ok(!c.saved.some((x) => /light-|dark-/.test(x.path)));
+    assert.match(e.logoCheck.light.rejected[0].reason, /carries a script/);
+    assert.match(e.logoCheck.dark.rejected[0].reason, /solid background/);
+    const d = make({ agent: { ...AGENT, logoLight: "https://brand.example/gk.png" }, fetchImpl, store: "broken" });
     await d.api.onEnrichWrite("leads", created("leads", "l1", d.db.state));
-    assert.equal(d.db.state.leads.l1.enrichment.logos.light, "https://brand.example/gk.svg"); assert.equal(d.db.state.leads.l1.enrichment.request.status, "done");
+    assert.equal(d.db.state.leads.l1.enrichment.logos.light, ""); assert.equal(d.db.state.leads.l1.enrichment.request.status, "done");
+    assert.match(d.db.state.leads.l1.enrichment.logoCheck.light.rejected[0].reason, /couldn't be copied into the console's storage/);
+  });
+  await test("Find logos again: a logo-only pass, no research, the reason kept for each slot", async () => {
+    const files = { "https://www.greeneking.co.uk/img/gk-logo.jpg": fx.JPEG, "https://www.greeneking.co.uk/img/gk-logo-white.png": IMG.dark, "https://www.greeneking.co.uk/apple-touch-icon.png": IMG.icon, "https://brand.example/earlier.png": IMG.lightMulti };
+    const fetchImpl = async (url) => (files[url] ? bin(files[url]) : resp(200, GKPAGE, { "content-type": "text/html" }));
+    const a = make({ fetchImpl, store: true });
+    a.db.state.leads.l1.company.website = "https://www.greeneking.co.uk";
+    a.db.state.leads.l1.enrichment = { at: "2026-11-01", logoLeads: { light: ["https://brand.example/earlier.png"] } };
+    let r = res(); await a.api.handle(req({ leadId: "l1" }, "nope", "POST", "/leadEnrich/v1/logos"), r); assert.equal(r.code, 401);
+    r = res(); await a.api.handle(req({ leadId: "l1" }, "tok", "POST", "/leadEnrich/v1/logos"), r);
+    assert.equal(r.code, 200, JSON.stringify(r.body)); assert.equal(a.asked.length, 0, "no research is paid for");
+    assert.equal(r.body.status.status, "complete", "light (multi-colour) + dark + icon");
+    const e = a.db.state.leads.l1.enrichment;
+    assert.equal(e.logoCheck.light.source, "https://brand.example/earlier.png", "a link earlier research recorded is tried");
+    assert.equal(e.logoCheck.light.singleColour, false);
+    assert.equal(a.db.state.prospects.p1.enrichment.logoStatus.status, "complete", "the linked TAM record follows");
+    assert.equal(e.at, "2026-11-01", "the rest of the research is untouched");
+  });
+  await test("a manual upload runs the same check: a bad file is refused with the reason, a good one is stored and the status updates", async () => {
+    const a = make({ store: true });
+    a.db.state.prospects.p1.enrichment = { logoRule: 3, logoCheck: { icon: { ok: true, url: `${STORE}icon-aaaaaaaaaaaa.png?alt=media&token=t`, source: "https://x/icon.png" } }, logos: { light: "", dark: "" }, logoUrl: `${STORE}icon-aaaaaaaaaaaa.png?alt=media&token=t` };
+    const up = (body, token = "tok") => { const r = res(); return a.api.handle(req({ prospectId: "p1", ...body }, token, "POST", "/leadEnrich/v1/logo-upload"), r).then(() => r); };
+    let r = await up({ slot: "light", data: fx.JPEG.toString("base64") });
+    assert.equal(r.code, 422); assert.match(r.body.error, /^Not kept: It's a JPEG\. A logo must be an SVG, or a PNG or WebP with a transparent background\./);
+    r = await up({ slot: "light", data: IMG.small.toString("base64") });
+    assert.equal(r.code, 422); assert.match(r.body.reasons[0], /only 60 px high/);
+    assert.equal(a.saved.length, 0, "a refused file is never stored");
+    r = await up({ slot: "sideways", data: IMG.light.toString("base64") }); assert.equal(r.code, 400);
+    r = await up({ slot: "light", data: `data:image/png;base64,${IMG.light.toString("base64")}` });
+    assert.equal(r.code, 200, JSON.stringify(r.body)); assert.ok(r.body.url.startsWith(`${STORE}light-`));
+    assert.equal(r.body.status.status, "complete", "a single-colour light logo plus the icon is complete");
+    const e = a.db.state.prospects.p1.enrichment;
+    assert.equal(e.logoCheck.light.source, "Uploaded by sam@ph.com"); assert.equal(e.logos.light, r.body.url); assert.ok(e.logoUrl.endsWith("token=t"), "the icon already kept stays");
+    assert.equal(a.db.state.leads.l1.enrichment.logos.light, r.body.url, "the linked lead follows");
+    assert.equal(a.db.state.prospectCompanies.greeneking.profile.logoUrl, r.body.url);
+    const viewer = make({ role: "viewer", store: true });
+    const rv = res(); await viewer.api.handle(req({ prospectId: "p1", slot: "light", data: IMG.light.toString("base64") }, "tok", "POST", "/leadEnrich/v1/logo-upload"), rv); assert.equal(rv.code, 403);
+  });
+  await test("the backfill: dry by default; then re-checks, copies a passing hotlink, searches for hot leads and high-priority records, and reports counts", async () => {
+    const files = { "https://upload.wikimedia.org/coles.png": IMG.light, "https://www.coles.example/apple-touch-icon.png": IMG.icon, "https://upload.wikimedia.org/bad.jpg": fx.JPEG };
+    const page = `<html><head><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head><body></body></html>`;
+    const fetchImpl = async (url) => (files[url] ? bin(files[url]) : resp(200, page, { "content-type": "text/html" }));
+    const seed = {
+      leads: {
+        // A hot lead with only a hotlinked light logo: copied (it passes), and its icon found by the logo-only pass.
+        coles: { company: { name: "Coles Supermarkets", website: "https://www.coles.example" }, contacts: [], stage: "hot-lead", enrichment: { at: "2026-11-01", logos: { light: "https://upload.wikimedia.org/coles.png", dark: "" }, logoUrl: "", logoRule: 2 } },
+        // An ordinary lead with a failing logo: re-checked, not searched.
+        quiet: { company: { name: "Quiet Co" }, contacts: [], stage: "lead", enrichment: { at: "2026-11-01", logos: { light: "https://upload.wikimedia.org/bad.jpg", dark: "" }, logoRule: 2 } },
+        t: { test: true, company: { name: "Test" }, contacts: [], stage: "demo" },
+      },
+      prospects: { hp: { name: "High Co", country: "Australia", priority: "high", website: "", enrichment: null } },
+      prospectCompanies: {}, logoBackfills: {},
+    };
+    const dry = make({ fetchImpl, store: true, seed });
+    const d = await dry.api.backfillLogos({});
+    assert.equal(dry.saved.length, 0, "a dry run stores nothing"); assert.deepEqual(dry.db.writes, [], "and writes nothing");
+    assert.deepEqual(d.before, { unchecked: 2, missing: 1 }); assert.deepEqual(d.after, { partial: 1, missing: 2 });
+    assert.deepEqual(d.targets.map((t) => [t.id, t.status, t.wouldSearch]), [["coles", "partial", true], ["hp", "missing", true]]);
+    const live = make({ fetchImpl, store: true, seed });
+    // Queued through logoBackfills/{runId}, as scripts/logo-backfill.js does.
+    live.db.state.logoBackfills.run1 = { apply: true, status: "queued", requestedByEmail: "board-automation" };
+    const ev = (before, after) => ({ params: { runId: "run1" }, data: { before: before ? { exists: true, data: () => before } : { exists: false }, after: { exists: true, data: () => after } } });
+    const rep = await live.api.onLogoBackfillWrite(ev(null, live.db.state.logoBackfills.run1));
+    const run = live.db.state.logoBackfills.run1;
+    assert.equal(run.status, "done", JSON.stringify(run)); assert.deepEqual(rep.before, { unchecked: 2, missing: 1 });
+    assert.deepEqual(rep.after, { complete: 1, missing: 2 }, JSON.stringify(rep));
+    assert.equal(rep.copied, 1); assert.equal(rep.searched, 2);
+    const coles = live.db.state.leads.coles.enrichment;
+    assert.equal(coles.logoStatus.status, "complete"); assert.ok(coles.logos.light.includes("o/brand%2Fcolessupermarkets%2Flight-"), coles.logos.light);
+    assert.equal(coles.logoCheck.light.source, "https://upload.wikimedia.org/coles.png");
+    assert.equal(live.db.state.leads.quiet.enrichment.logoStatus.status, "missing"); assert.match(live.db.state.leads.quiet.enrichment.logoCheck.light.rejected[0].reason, /JPEG/);
+    assert.equal(live.db.state.leads.t.enrichment, undefined, "test leads are left alone");
+    assert.deepEqual(rep.targets.map((t) => [t.name, t.status]), [["Coles Supermarkets", "complete"], ["High Co", "missing"]]);
+    // A pass that runs out of time is queued again from where it stopped, and carries its counts.
+    const slow = make({ fetchImpl, store: true, seed });
+    const part = await slow.api.backfillLogos({ apply: false, deadline: 0 });
+    assert.equal(part.done, false); assert.deepEqual(part.cursor, { collection: "leads", id: "" });
+    assert.equal(await slow.api.onLogoBackfillWrite(ev({ status: "done" }, { status: "done" })), null, "only a queued run is worked");
   });
   // ── A missing website is worked out, with how sure the run is (13 Nov 2026) ──
   await test("with no website the run finds one: the contact's email domain first, then the check, then the research", async () => {
@@ -702,29 +808,24 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     assert.equal(isAnimated(Buffer.from("<svg><animate attributeName='x'/></svg>"), "svg"), true);
     assert.equal(isAnimated(Buffer.from("<svg><style>@keyframes spin{}</style></svg>"), "svg"), true);
     assert.equal(isAnimated(Buffer.from("<svg><path d='M0 0'/></svg>"), "svg"), false);
-    // The site's only icon is an animated GIF labelled as an icon. Stored: its first frame as a PNG.
-    const page = `<html><head><title>7</title><link rel="icon" href="/favicon.ico"></head><body><header><img class="logo" src="/logo.svg"></header></body></html>`;
-    const files = { "https://seven.example/favicon.ico": ["image/x-icon", gif(10).toString("latin1")], "https://seven.example/logo.svg": ["image/svg+xml", "<svg><path d='M0 0'/></svg>"] };
-    const bin = (type, body) => ({ ...resp(200, body, { "content-type": type }), arrayBuffer: async () => { const b = Buffer.from(body, "latin1"); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } });
-    const fetchImpl = async (url) => (files[url] ? bin(files[url][0], files[url][1]) : resp(200, page, { "content-type": "text/html" }));
+    // The site's only icon is an animated GIF labelled as an icon: a GIF is not a logo format, so it is turned down.
+    const page = `<html><head><title>7</title><link rel="icon" href="/favicon.ico"></head><body><header><img class="logo" src="/logo.png"></header></body></html>`;
+    const files = { "https://seven.example/favicon.ico": gif(10), "https://seven.example/logo.png": fx.png({ w: 600, h: 200 }) };
+    const binr = (buf) => ({ status: 200, ok: true, headers: { get: () => "image/x-icon" }, text: async () => "", arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
+    const fetchImpl = async (url) => (files[url] ? binr(files[url]) : resp(200, page, { "content-type": "text/html" }));
     const a = make({ fetchImpl, store: true });
     a.db.state.leads.l1.company.website = "https://seven.example";
     await a.api.onEnrichWrite("leads", created("leads", "l1", a.db.state));
     const e = a.db.state.leads.l1.enrichment;
     assert.ok(a.saved.every((x) => x.type === "image/png" && x.path.endsWith(".png")), JSON.stringify(a.saved));
-    assert.ok(/icon-[0-9a-f]{12}\.png\?/.test(e.logoUrl) && /light-[0-9a-f]{12}\.png\?/.test(e.logos.light));
-    // Storage is down: the static SVG keeps its own address, the animated icon is dropped rather than linked.
-    const b = make({ fetchImpl, store: "broken" });
-    b.db.state.leads.l1.company.website = "https://seven.example";
-    await b.api.onEnrichWrite("leads", created("leads", "l1", b.db.state));
-    assert.equal(b.db.state.leads.l1.enrichment.logos.light, "https://seven.example/logo.svg");
-    assert.equal(b.db.state.leads.l1.enrichment.logoUrl, "", "an animated file is never the logo");
-    // A copy made before this change (an .svg or .ico in storage) is redone as a PNG on the next run.
+    assert.equal(e.logoUrl, "", "an animated file is never the logo"); assert.match(e.logoCheck.icon.rejected[0].reason, /It's a GIF/);
+    assert.ok(/light-[0-9a-f]{12}\.png\?/.test(e.logos.light));
+    // A record from before the standard (rule 2) has its old logos re-checked on the next run.
     const old = JSON.parse(JSON.stringify(a.db.state));
-    old.leads.l1.enrichment.logos.light = e.logos.light.replace(".png?", ".svg?"); old.leads.l1.enrichment.logoUrl = e.logoUrl.replace(".png?", ".ico?");
+    old.leads.l1.enrichment.logoRule = 2; old.leads.l1.enrichment.logos.light = "https://seven.example/logo.png";
     const c = make({ fetchImpl, store: true, seed: old });
     await c.api.enrichRecord("leads", "l1", "sam@ph.com", "requested");
-    assert.equal(c.saved.length, 2); assert.ok(/light-[0-9a-f]{12}\.png\?/.test(c.db.state.leads.l1.enrichment.logos.light));
+    assert.equal(c.saved.length, 1); assert.ok(/light-[0-9a-f]{12}\.png\?/.test(c.db.state.leads.l1.enrichment.logos.light));
   });
   // ── A lead and its TAM record carry the same information (14 Nov 2026) ──
   await test("converting a TAM record to a lead carries everything across, and the lead is not researched again", async () => {
@@ -829,15 +930,16 @@ function make({ key = "sk-test", role = "editor", agent = AGENT, fetchImpl, seed
     const commons = { query: { pages: { 1: { index: 0, title: "File:7-eleven logo.svg", imageinfo: [{ url: "https://upload.wikimedia.org/7.svg", mime: "image/svg+xml" }] } } } };
     const fetchImpl = async (url) => {
       if (url.startsWith("https://commons.wikimedia.org/")) { asked.push(decodeURIComponent(url)); return resp(200, decodeURIComponent(url).includes("Australia") ? { query: { pages: {} } } : commons, { "content-type": "application/json" }); }
-      if (url === "https://upload.wikimedia.org/7.svg") return resp(200, "<svg/>", { "content-type": "image/svg+xml" });
+      if (url === "https://upload.wikimedia.org/7.svg") { const buf = fx.png({ w: 600, h: 200 }); return { status: 200, ok: true, headers: { get: () => "image/svg+xml" }, text: async () => "", arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) }; }
       return resp(200, campaign, { "content-type": "text/html" });
     };
     // The record carries the campaign graphic from the old rule: it is dropped, not kept.
     const seed = { leads: { l1: { ...LEAD, company: { ...LEAD.company, name: "7-Eleven Australia", website: "https://www.7eleven.com.au" }, enrichment: { at: new Date("2026-11-14T06:28:00Z"), logos: { light: "https://old.example/cup-rescue.png", dark: "" }, logoSources: { light: "https://www.7eleven.com.au/content/cup-rescue-logo.png" }, screen: { ok: true } } } }, prospects: {}, prospectCompanies: {} };
-    const a = make({ fetchImpl, seed });
+    const a = make({ fetchImpl, seed, store: true });
     await a.api.enrichRecord("leads", "l1", "sam@ph.com", "requested");
     const e = a.db.state.leads.l1.enrichment;
-    assert.equal(e.logos.light, "https://upload.wikimedia.org/7.svg"); assert.equal(e.logoRule, 2);
+    assert.ok(e.logos.light.includes("o/brand%2F7elevenaustralia%2Flight-"), e.logos.light); assert.equal(e.logoCheck.light.source, "https://upload.wikimedia.org/7.svg"); assert.equal(e.logoRule, 3);
+    assert.ok(!JSON.stringify(e.logoCheck).includes("cup-rescue"), "the old rule's campaign graphic is not even tried");
     assert.ok(asked.some((u) => u.includes('intitle:"7-Eleven"') && !u.includes("Australia")), asked.join(" | "));
     // With nothing found at all, the old rule's logo still goes.
     const b = make({ fetchImpl: async (url) => (url.startsWith("https://commons.wikimedia.org/") ? resp(200, { query: { pages: {} } }, { "content-type": "application/json" }) : resp(200, campaign, { "content-type": "text/html" })), seed });

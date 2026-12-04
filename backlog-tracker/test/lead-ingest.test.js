@@ -61,21 +61,32 @@ const FORM = { company: "Acme Telco", website: "acme.example", email: "jo@acme.e
   await test("the brand lookup returns a listed company's logos and nothing else, with the same key", async () => {
     const { db, api } = mkApi();
     const BRAND = "/leadIngest/v1/brand";
+    // Only logos that passed the Company logo standard and are in the console's storage (rule 7).
+    const S = (f) => `https://firebasestorage.googleapis.com/v0/b/backlog-tracker-e4ed2.firebasestorage.app/o/brand%2F${f}?alt=media&token=t`;
+    const ok = (url, extra) => ({ ok: true, url, source: "https://brand.example/x.svg", capturedAt: "2026-12-04T00:00:00Z", ...extra });
     db.prospects.set("greene-king-united-kingdom", { name: "Greene King", country: "United Kingdom", website: "https://www.greeneking.co.uk", industry: "Pubs & Hospitality", leadId: "lead1", notes: "private",
-      enrichment: { logoUrl: "https://www.greeneking.co.uk/icon.png", logos: { light: "https://brand.example/gk.svg", dark: "" }, summary: "private research" } });
-    db.docs.set("lead1", { company: { name: "Greene King" }, contacts: [{ name: "Private Person", email: "p@greeneking.co.uk" }], enrichment: { logos: { light: "", dark: "https://brand.example/gk-white.svg" } } });
-    db.docs.set("lead2", { company: { name: "Corner Shop Co", industry: "Fuel & Convenience" }, enrichment: { logoUrl: "https://cornershop.example/icon.png", logos: { light: "https://cornershop.example/logo.png", dark: "javascript:x" } } });
+      enrichment: { logoRule: 3, logoUrl: S("greeneking%2Ficon.png"), logos: { light: S("greeneking%2Flight.png"), dark: "" }, logoCheck: { light: ok(S("greeneking%2Flight.png"), { singleColour: false }), dark: { ok: false, url: "" }, icon: ok(S("greeneking%2Ficon.png")) }, summary: "private research" } });
+    db.docs.set("lead1", { company: { name: "Greene King" }, contacts: [{ name: "Private Person", email: "p@greeneking.co.uk" }], enrichment: { logoRule: 3, logos: { light: "", dark: S("greeneking%2Fdark.png") }, logoCheck: { dark: ok(S("greeneking%2Fdark.png")) } } });
+    db.docs.set("lead2", { company: { name: "Corner Shop Co", industry: "Fuel & Convenience" }, enrichment: { logoRule: 3, logoUrl: S("cornershopco%2Ficon.png"), logos: { light: S("cornershopco%2Flight.png"), dark: "" }, logoCheck: { light: ok(S("cornershopco%2Flight.png"), { singleColour: true }), icon: ok(S("cornershopco%2Ficon.png")) } } });
     db.docs.set("lead3", { test: true, company: { name: "Test Co" }, enrichment: { logos: { light: "https://t.example/l.png" } } });
+    // Never a hotlink, never an unchecked logo, never one that failed.
+    db.docs.set("lead4", { company: { name: "Hotlink Co" }, enrichment: { logoUrl: "https://upload.wikimedia.org/hl.png", logos: { light: "https://upload.wikimedia.org/hl.svg", dark: "" } } });
+    db.docs.set("lead5", { company: { name: "Multi Co" }, enrichment: { logoRule: 3, logos: { light: S("multico%2Flight.png") }, logoCheck: { light: ok(S("multico%2Flight.png"), { singleColour: false }), icon: ok("https://upload.wikimedia.org/x.png"), dark: { ok: false, url: S("multico%2Fdark.png") } } } });
     let r = res(); await api.handle(req({ company: "Greene King" }, "nope", "POST", BRAND), r); assert.equal(r.code, 401);
     r = res(); await api.handle(req({}, "k", "POST", BRAND), r); assert.equal(r.code, 400);
     r = res(); await api.handle(req({ company: "greene king" }, "k", "POST", BRAND), r);
-    assert.deepEqual(r.body, { found: true, name: "Greene King", industry: "Pubs & Hospitality", logos: { light: "https://brand.example/gk.svg", dark: "https://brand.example/gk-white.svg", icon: "https://www.greeneking.co.uk/icon.png" }, darkFromLight: false });
+    assert.deepEqual(r.body, { found: true, name: "Greene King", industry: "Pubs & Hospitality", logos: { light: S("greeneking%2Flight.png"), dark: S("greeneking%2Fdark.png"), icon: S("greeneking%2Ficon.png") }, darkFromLight: false });
     r = res(); await api.handle(req({ company: "Someone Else", email: "jo@greeneking.co.uk" }, "k", "POST", BRAND), r);
     assert.equal(r.body.name, "Greene King", "matched by the work email's domain");
     r = res(); await api.handle(req({ company: "Corner Shop Co" }, "k", "POST", BRAND), r);
-    assert.deepEqual(r.body, { found: true, name: "Corner Shop Co", industry: "Fuel & Convenience", logos: { light: "https://cornershop.example/logo.png", dark: "", icon: "https://cornershop.example/icon.png" }, darkFromLight: true });
+    assert.deepEqual(r.body, { found: true, name: "Corner Shop Co", industry: "Fuel & Convenience", logos: { light: S("cornershopco%2Flight.png"), dark: "", icon: S("cornershopco%2Ficon.png") }, darkFromLight: true }, "a single-colour light logo may stand in for dark");
+    r = res(); await api.handle(req({ company: "Hotlink Co" }, "k", "POST", BRAND), r);
+    assert.deepEqual(r.body, { found: true, name: "Hotlink Co", industry: "", logos: { light: "", dark: "", icon: "" }, darkFromLight: false }, "a hotlinked or unchecked logo is never returned");
+    r = res(); await api.handle(req({ company: "Multi Co" }, "k", "POST", BRAND), r);
+    assert.deepEqual(r.body.logos, { light: S("multico%2Flight.png"), dark: "", icon: "" }, "a failed or hotlinked check is never returned");
+    assert.equal(r.body.darkFromLight, false, "a multi-colour light logo with no dark one is not shown in white");
     for (const company of ["Unknown Ltd", "Test Co"]) { r = res(); await api.handle(req({ company }, "k", "POST", BRAND), r); assert.deepEqual(r.body, { found: false }, company); }
-    assert.equal(db.docs.size, 3, "a lookup stores nothing"); assert.ok(!JSON.stringify(r.body).includes("private"));
+    assert.equal(db.docs.size, 5, "a lookup stores nothing"); assert.ok(!JSON.stringify(r.body).includes("private"));
   });
   await test("a real submission becomes a Lead-lane website lead with page and industry", async () => {
     const { db, api } = mkApi(); const r = res();
@@ -142,6 +153,23 @@ const FORM = { company: "Acme Telco", website: "acme.example", email: "jo@acme.e
     stubDb = db;
     const out = await tool.run({});
     assert.deepEqual(out.leads.map((l) => l.company), ["Acme Telco"]);
+  });
+  await test("list_leads and get_lead return the logo status (Company logo standard), and list_leads filters by it", async () => {
+    const db = fakeDb(); stubDb = db;
+    const tools = leadsTools({ textResult: (x) => x, toolError: (m) => ({ error: m }), audit: async () => {} });
+    const tool = (name) => tools.find((t) => t.name === name);
+    const st = (status, missing, notes = []) => ({ logoRule: 3, logoStatus: { status, missing, notes } });
+    db.docs.set("a", { company: { name: "All Set" }, contacts: [], stage: "lead", enrichment: st("complete", []) });
+    db.docs.set("b", { company: { name: "Icon Only" }, contacts: [], stage: "hot-lead", enrichment: { ...st("partial", ["light", "dark"], ["No logo for light backgrounds."]) } });
+    db.docs.set("c", { company: { name: "Old Logos" }, contacts: [], stage: "lead", enrichment: { logos: { light: "https://upload.wikimedia.org/x.svg" } } });
+    db.docs.set("d", { company: { name: "Nothing" }, contacts: [], stage: "lead" });
+    const list = async (a) => (await tool("list_leads").run(a)).leads.map((l) => [l.company, l.logoStatus.status]);
+    assert.deepEqual((await list({})).sort(), [["All Set", "complete"], ["Icon Only", "partial"], ["Nothing", "missing"], ["Old Logos", "unchecked"]]);
+    assert.deepEqual((await list({ logoStatus: "incomplete" })).map((x) => x[0]).sort(), ["Icon Only", "Nothing", "Old Logos"]);
+    assert.deepEqual(await list({ logoStatus: "partial" }), [["Icon Only", "partial"]]);
+    const one = await tool("get_lead").run({ leadId: "b" });
+    assert.deepEqual(one.lead ? one.lead.logoStatus : one.logoStatus, { status: "partial", missing: ["light", "dark"], notes: ["No logo for light backgrounds."] });
+    assert.ok(JSON.stringify(tool("list_leads").inputSchema).includes('"logoStatus"'));
   });
   // ── Matching to Prospects (TAM) (10 Nov 2026) ──
   const UK = { name: "Acme Telco", country: "United Kingdom", website: "https://www.acme.example", status: "targeted", hqCountry: "United Kingdom", industry: "Telco Retail" };

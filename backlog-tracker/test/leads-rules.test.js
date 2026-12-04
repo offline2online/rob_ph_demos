@@ -10,6 +10,8 @@ const { doc, getDoc, setDoc, updateDoc, writeBatch, deleteField } = require("fir
 const RULES = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 const MEMBER = { uid: "member", claims: { email: "sam@ph.example", email_verified: true } };
 const VIEWER = { uid: "viewer", claims: { email: "kit@ph.example", email_verified: true } };
+const ADMIN = { uid: "admin", claims: { email: "ada@ph.example", email_verified: true } };
+const AUTOMATION = { uid: "automation", claims: { email: "board-automation@backlog-tracker-e4ed2.firebaseapp.com", email_verified: true } };
 const LEAD = { company: { name: "Acme Retail", website: "https://acme.example", industry: "Grocery", countries: ["UK"], storeCount: 120 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null };
 
 let env;
@@ -22,6 +24,8 @@ async function reset() {
     const db = ctx.firestore();
     await setDoc(doc(db, "consoleUsers/sam@ph.example"), { email: "sam@ph.example", role: "editor" });
     await setDoc(doc(db, "consoleUsers/kit@ph.example"), { email: "kit@ph.example", role: "viewer" });
+    await setDoc(doc(db, "consoleUsers/ada@ph.example"), { email: "ada@ph.example", role: "admin" });
+    await setDoc(doc(db, "logoBackfills/done1"), { apply: false, status: "done", report: { before: { missing: 1 } } });
     await setDoc(doc(db, "leads/l1"), LEAD);
     await setDoc(doc(db, "leads/l2"), { ...LEAD, rank: 1024 });
     // What the functions add: an agent session logged on the lead, its ACE opportunity, GA4 ids, its funding check.
@@ -61,6 +65,16 @@ async function main() {
   await check("A signed-out visitor can't read a lead's AWS funding check", "deny", () => getDoc(doc(as(null), "leadFunding/l4")));
   await check("A viewer can't reorder a lane", "deny", () => updateDoc(doc(as(VIEWER), "leads/l1"), { rank: 1 }));
   await check("A signed-out visitor can't reorder a lane", "deny", () => updateDoc(doc(as(null), "leads/l1"), { rank: 1 }));
+
+  // The Company logo standard's backfill (scripts/logo-backfill.js): an admin or the automation user queues a run; only the function writes its report.
+  const RUN = { apply: false, status: "queued", requestedAt: new Date(), requestedByEmail: "board-automation" };
+  await check("The board automation user can queue a logo backfill", "allow", () => setDoc(doc(as(AUTOMATION), "logoBackfills/r1"), RUN));
+  await check("An admin can queue a logo backfill", "allow", () => setDoc(doc(as(ADMIN), "logoBackfills/r1"), { ...RUN, apply: true }));
+  await check("An editor can't queue a logo backfill", "deny", () => setDoc(doc(as(MEMBER), "logoBackfills/r1"), RUN));
+  await check("A logo backfill can't be queued with its own report", "deny", () => setDoc(doc(as(AUTOMATION), "logoBackfills/r1"), { ...RUN, report: { after: { complete: 99 } } }));
+  await check("A logo backfill can't be queued as done", "deny", () => setDoc(doc(as(AUTOMATION), "logoBackfills/r1"), { ...RUN, status: "done" }));
+  await check("No browser can change a logo backfill's report", "deny", () => updateDoc(doc(as(ADMIN), "logoBackfills/done1"), { status: "queued" }));
+  await check("A member can read a logo backfill's report", "allow", () => getDoc(doc(as(VIEWER), "logoBackfills/done1")));
 
   await env.cleanup();
   const failed = results.filter((r) => !r.ok);

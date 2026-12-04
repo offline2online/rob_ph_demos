@@ -2971,9 +2971,19 @@ every destination already existed.
   email domain, then the check, then the research) and shown with how sure the run
   is; a real company the check holds back still gets the free basics (website, logos,
   sector, a one-line description). Each run also keeps the company's full logo for
-  light and for dark backgrounds (`enrichment.logos`), and
-  `POST /leadIngest/v1/brand` (the website's key) returns a listed company's logos for
-  a branded walkthrough demo. `.github/workflows/lead-enrich-probe.yml`
+  light and for dark backgrounds (`enrichment.logos`) and its square icon, but only
+  files that meet the **Company logo standard** (`functions/logo-standard.js`;
+  REQUIREMENTS.md → "Company logo standard"), copied into the console's storage, with
+  each slot's source, date or reason it was turned down (`enrichment.logoCheck`) and the
+  company's status, complete / partial / missing (`enrichment.logoStatus`). The lead and
+  the TAM record show it under "Logos for the website walkthrough" with **Find logos
+  again** (`POST /leadEnrich/v1/logos`, a logo-only pass) and **Upload logo** (`POST
+  /leadEnrich/v1/logo-upload`, the same check); `list_leads` / `list_prospects` filter by
+  `logoStatus`. `scripts/logo-backfill.js` (dry by default, `--apply`) re-checks every
+  existing logo and searches again for hot leads and high-priority records (it queues
+  `logoBackfills/{runId}`, worked by `logoBackfillOnWrite`). `POST /leadIngest/v1/brand`
+  (the website's key) returns a listed company's passing logos for a branded
+  walkthrough demo. `.github/workflows/lead-enrich-probe.yml`
   (`scripts/lead-enrich-probe.js`) runs the real agent for one company on a runner
   to check it. The page side is
   `public/js/enrichment-view.js`. **Convert and link

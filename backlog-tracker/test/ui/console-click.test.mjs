@@ -4257,6 +4257,53 @@ const scenarios = [
     },
   },
   {
+    // The Company logo standard (xNX4mjO3ARjxkPLwyDj0): a lead and a TAM record show their logo
+    // status, what is missing and why, and offer Find logos again and a checked upload.
+    name: "Promote: logos for the website walkthrough - status, what is missing and why, Find logos again and Upload logo on a lead and a TAM record",
+    seed: () => seed({
+      leads: { co: { company: { name: "Coles Supermarkets", website: "https://www.coles.example", industry: "Grocery", countries: ["Australia"], storeCount: 840 }, contacts: [], stage: "hot-lead", source: "Manual", assignee: "", customerAccount: null, prospectId: "co-au", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), by: "auto", summary: "An Australian supermarket chain.", logoUrl: "/img/ph-mark-64.png", logos: { light: "", dark: "" }, logoRule: 3,
+          logoCheck: { icon: { ok: true, url: "/img/ph-mark-64.png", source: "https://www.coles.example/apple-touch-icon.png", capturedAt: "2026-12-04T05:00:00Z" }, light: { ok: false, url: "", rejected: [{ url: "https://www.coles.example/logo.jpg", reason: "It's a JPEG." }] }, dark: { ok: false, url: "" } },
+          logoStatus: { status: "partial", missing: ["light", "dark"], notes: ["No logo for light backgrounds. Turned down: It's a JPEG.", "No logo for dark backgrounds."] }, request: { id: "r0", status: "done" } } } },
+      prospects: { "co-au": { name: "Coles Supermarkets", country: "Australia", priority: "high", leadId: "co", createdAt: t(T0), updatedAt: t(T0),
+        enrichment: { at: t(T0 + 10), summary: "An Australian supermarket chain." } } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.page.click('.lead-card[data-lead-id="co"]');
+      await c.visible("#lead-sum-research .enrich-logos", "the lead shows its logos for the website walkthrough");
+      const box = await c.text("#lead-sum-research .enrich-logos");
+      for (const want of ["Incomplete", "No logo for light backgrounds. Turned down: It's a JPEG.", "No logo for dark backgrounds.", "Icon: coles.example", "Find logos again", "Upload logo"]) assert.ok(box.includes(want), `the logo card shows ${want}`);
+      // Find logos again: a logo-only pass, and what it found is said.
+      await c.click('#lead-sum-body [data-logo-act="find"]', "Find logos again");
+      await until(async () => c.enrichCalls.some((x) => x.path === "logos" && x.leadId === "co"), "the logo-only pass to be requested", 5000);
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Logos incomplete: No logo for dark backgrounds."), "the result to show", 5000);
+      // Upload logo: a JPEG is refused with the reason (the browser logs the 422); a PNG is kept.
+      await c.page.setInputFiles("#lead-sum-body [data-logo-file]", { name: "coles.jpg", mimeType: "image/jpeg", buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) });
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Not kept: It's a JPEG."), "the refusal and its reason to show", 5000);
+      c.expectProblem(/status of 422/);
+      await c.page.selectOption("#lead-sum-body [data-logo-slot]", "dark");
+      await c.page.setInputFiles("#lead-sum-body [data-logo-file]", { name: "coles-white.png", mimeType: "image/png", buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+      await until(async () => (await c.text("#lead-sum-body [data-logo-msg]")).includes("Kept. Logos complete."), "the kept upload to show", 5000);
+      const up = c.enrichCalls.filter((x) => x.path === "logo-upload");
+      assert.deepStrictEqual(up.map((x) => [x.leadId, x.slot]), [["co", "light"], ["co", "dark"]], "each upload names its lead and slot");
+      await c.click("#lead-sum-close", "close the lead drawer"); await c.hidden("#lead-summary-panel");
+      // The TAM record: logos captured before the standard read as not checked yet.
+      await c.page.evaluate(() => globalThis.__fbStub.commit([{ op: "update", ref: { type: "doc", id: "co-au", path: "prospects/co-au", parentPath: "prospects" }, data: { enrichment: { ...globalThis.__fbStub.col("prospects").get("co-au").enrichment, logos: { light: `${location.origin}/img/ph-mark-64.png`, dark: "" } } } }]));
+      await openFromNav(c, "promote", "promote-prospects-btn", "prospects-page");
+      await c.visible('#prospects-grid .ag-row[row-id="co-au"] [col-id="name"] button.prospect-name-btn', "the TAM record is listed");
+      await c.page.click('#prospects-grid .ag-row[row-id="co-au"] [col-id="name"] button.prospect-name-btn');
+      await c.visible("#pd-research .enrich-logos", "the TAM record shows its logos for the website walkthrough");
+      assert.ok((await c.text("#pd-research .enrich-logos")).includes("Not checked yet"), "an unchecked logo says so");
+      await c.click('#pd-research [data-logo-act="find"]', "Find logos again on the TAM record");
+      await until(async () => c.enrichCalls.some((x) => x.path === "logos" && x.prospectId === "co-au"), "the TAM record's logo-only pass to be requested", 5000);
+      assert.strictEqual(await c.page.locator('#prospect-detail form[data-form="profile"] [name="logoUrl"]').count(), 0, "a logo is never typed in as an address");
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention

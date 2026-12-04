@@ -8,6 +8,7 @@
 // drawer shows, so a change from an agent reads like one from the board.
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./leads-core");
+const logoStd = require("./logo-standard");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "leads";
@@ -45,6 +46,8 @@ function view(id, data) {
     contacts: l.contacts.map((c) => ({ name: c.name, jobTitle: c.jobTitle || null, buyingRole: c.buyingRole || null, email: c.email || null, linkedin: c.linkedin || null, awsAccountId: c.awsAccountId || null })),
     techStack: l.enrichment && Array.isArray(l.enrichment.techStack) ? l.enrichment.techStack : [],
     enrichedAt: l.enrichment ? iso(l.enrichment.at) || l.enrichment.at || null : null,
+    // The Company logo standard (REQUIREMENTS.md): complete, partial, missing, or unchecked (captured before it), with what is missing and why.
+    logoStatus: logoStd.recordLogoStatus(l.enrichment),
     updatedAt: iso((data || {}).updatedAt),
     archived: l.archived,
     historyCount: l.history.length,
@@ -199,6 +202,7 @@ function leadsTools(h) {
           assignee: { type: "string", description: "A member's email, or \"unassigned\"." },
           source: { type: "string", description: "Only leads whose source contains this text." },
           industry: { type: "string", description: "Only leads whose industry contains this text." },
+          logoStatus: { type: "string", enum: logoStd.LOGO_FILTERS, description: "Only companies whose logos (for the website walkthrough) are complete, partial, missing or unchecked (captured before the Company logo standard); incomplete lists every company that still needs logos." },
           q: { type: "string", description: "Free text found in the company name, website, industry, countries, source, contacts or assignee." },
           includeArchived: { type: "boolean", description: "Also list archived leads (each says archived: true)." },
           limit: { type: "integer", minimum: 1, maximum: 200, description: "Page size (default 100)." },
@@ -224,6 +228,7 @@ function leadsTools(h) {
           if (who && (who === "unassigned" ? v.assignee : norm(v.assignee) !== who)) return;
           if (src && !norm(`${v.source} ${v.sourceLabel} ${v.sourceDetail}`).includes(src)) return;
           if (ind && !norm(v.industry).includes(ind)) return;
+          if (a.logoStatus && !logoStd.logoStatusMatches(v.logoStatus, a.logoStatus)) return;
           if (q && !norm([v.company, v.region || "", v.backgroundLabel || "", v.audienceLabel || "", v.networkIndustry || "", v.message || "", v.website, v.industry, v.countries.join(" "), v.source, v.sourceLabel, v.sourceDetail, v.assignee, v.contacts.map((c) => `${c.name} ${c.email || ""} ${c.jobTitle || ""}`).join(" ")].join(" ")).includes(q)) return;
           leads.push(v);
         });
