@@ -212,10 +212,10 @@
    "cue": "Variable Store Segments"
   },
   {
-   "file": "f2-04-3-6eb1df8987.mp3",
-   "hash": "6eb1df8987",
-   "text": "Store managers switch them on and off.",
-   "duration": 2.13,
+   "file": "f2-04-3-316628a0f7.mp3",
+   "hash": "316628a0f7",
+   "text": "Store staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.12,
    "cue": null
   },
   {
@@ -249,10 +249,10 @@
    "cue": "Fixed Store Segments"
   },
   {
-   "file": "f2-05-3-3bce0ae948.mp3",
-   "hash": "3bce0ae948",
-   "text": "Variable segments stay empty until they apply. If the linen range sells out, the store manager switches one on.",
-   "duration": 6.95,
+   "file": "f2-05-3-27ffabd60d.mp3",
+   "hash": "27ffabd60d",
+   "text": "If the linen range sells out, store staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 6.89,
    "cue": "Store Segments"
   },
   {
@@ -281,10 +281,10 @@
  ],
  "f2-07": [
   {
-   "file": "f2-07-1-c3970cfc2d.mp3",
-   "hash": "c3970cfc2d",
-   "text": "A Variable Store Segments rule puts store staff in control.",
-   "duration": 3.61,
+   "file": "f2-07-1-1493e18b7d.mp3",
+   "hash": "1493e18b7d",
+   "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control.",
+   "duration": 5.55,
    "cue": null
   },
   {
@@ -295,10 +295,10 @@
    "cue": null
   },
   {
-   "file": "f2-07-3-42b00c64b7.mp3",
-   "hash": "42b00c64b7",
-   "text": "If staff switch one on, the campaign stops playing in that store until they switch it off.",
-   "duration": 4.67,
+   "file": "f2-07-3-013168be84.mp3",
+   "hash": "013168be84",
+   "text": "When one is switched on, the campaign stops playing in that store until it's switched off.",
+   "duration": 4.42,
    "cue": "Variable Store Segments"
   }
  ],

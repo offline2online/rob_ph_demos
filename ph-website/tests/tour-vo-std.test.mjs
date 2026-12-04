@@ -141,6 +141,19 @@ if (CLIPS_STD.banking) {
   ok(!bl.some((l) => /\d/.test(l.text)), "banking: numbers are written as they are spoken");
   ok(CLIPS_STD.banking.clips["f3-05"].some((l) => l.cue === "Service desk display") && CLIPS_STD.banking.clips["f2-08"].some((l) => l.cue === "Reason for Visit (Aggregate)"), "banking: the service desk display and the home loan enquiry rule are cued to this tour's own tips");
 }
+// Variable Store Segments (4 Dec 2026): set by store staff, or automatically by the retailer's own internal agents. In every narrated industry the
+// Store Segments, Store Details and "Suppress when ..." steps (f2-04, f2-05, f2-07) say both; so do the tour's own tips and captions, while the
+// product's own Company Settings > Store Segments text is unchanged. No product, model or vendor is named.
+for (const [ind, set] of lines) {
+  for (const k of ["f2-04", "f2-05", "f2-07"]) {
+    const t = (set.clips[k] || []).map((l) => l.text).join(" ");
+    ok(/\b(store|venue|restaurant|branch) staff\b/i.test(t) && /\binternal agents?\b/.test(t), `${ind} ${k}: the variable segment narration says both store staff and internal agents: ${t}`);
+  }
+}
+{ const seg = src.slice(src.indexOf('{ t:"Create your store segments"'), src.indexOf('{ t:"Respond to who\'s in store"'));
+  ok(seg.length > 0 && (seg.match(/internal agents?/g) || []).length >= 5 && !/store managers? (control|switch)/i.test(seg), "tour.html: the Variable Store Segments tips and captions say store staff or internal agents, never store managers alone");
+  ok(!/\b(Claude|Anthropic|OpenAI|GPT|Gemini|Copilot|Agentforce)\b/.test(seg), "tour.html: the internal agents are not named as a product, model or vendor");
+  ok(src.includes("<b>Variable Store Segments</b> can be controlled by Store Managers whereas <b>Fixed Store Segments</b> can only be viewed and updated by HQ Admin."), "tour.html: the product's own Company Settings > Store Segments text is unchanged"); }
 console.log(`tour-vo-std: ${checks} static checks passed`);
 
 // Browser checks.

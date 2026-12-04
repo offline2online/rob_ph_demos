@@ -226,10 +226,10 @@
    "cue": "Variable Store Segments"
   },
   {
-   "file": "f2-04-3-6eb1df8987.mp3",
-   "hash": "6eb1df8987",
-   "text": "Store managers switch them on and off.",
-   "duration": 2.13,
+   "file": "f2-04-3-316628a0f7.mp3",
+   "hash": "316628a0f7",
+   "text": "Store staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.12,
    "cue": null
   },
   {
@@ -263,10 +263,10 @@
    "cue": "Fixed Store Segments"
   },
   {
-   "file": "f2-05-3-f3a8d94021.mp3",
-   "hash": "f3a8d94021",
-   "text": "Variable segments stay empty until they apply. If the store runs out of pastries, its manager switches one on.",
-   "duration": 7.13,
+   "file": "f2-05-3-5739385985.mp3",
+   "hash": "5739385985",
+   "text": "If the store runs out of pastries, store staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 7.21,
    "cue": "Store Segments"
   },
   {
@@ -295,10 +295,10 @@
  ],
  "f2-07": [
   {
-   "file": "f2-07-1-c3970cfc2d.mp3",
-   "hash": "c3970cfc2d",
-   "text": "A Variable Store Segments rule puts store staff in control.",
-   "duration": 3.61,
+   "file": "f2-07-1-1493e18b7d.mp3",
+   "hash": "1493e18b7d",
+   "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control.",
+   "duration": 5.55,
    "cue": null
   },
   {
@@ -309,10 +309,10 @@
    "cue": null
   },
   {
-   "file": "f2-07-3-18fc8ab0f4.mp3",
-   "hash": "18fc8ab0f4",
-   "text": "If staff switch on pastry out of stock, the campaign stops playing in that store until they switch it off.",
-   "duration": 5.74,
+   "file": "f2-07-3-7ab773212c.mp3",
+   "hash": "7ab773212c",
+   "text": "When pastry out of stock is switched on, the campaign stops playing in that store until it's switched off.",
+   "duration": 5.48,
    "cue": "Variable Store Segments"
   }
  ],

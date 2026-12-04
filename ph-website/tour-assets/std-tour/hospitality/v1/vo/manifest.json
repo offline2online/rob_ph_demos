@@ -212,10 +212,10 @@
    "cue": "Variable Store Segments"
   },
   {
-   "file": "f2-04-3-6c9d3eca3d.mp3",
-   "hash": "6c9d3eca3d",
-   "text": "Venue managers switch them on and off.",
-   "duration": 2.3,
+   "file": "f2-04-3-633acab80b.mp3",
+   "hash": "633acab80b",
+   "text": "Venue staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.27,
    "cue": null
   },
   {
@@ -249,10 +249,10 @@
    "cue": "Fixed Store Segments"
   },
   {
-   "file": "f2-05-3-770ec31747.mp3",
-   "hash": "770ec31747",
-   "text": "Variable segments stay empty until they apply. If the kitchen closes, the venue manager switches one on.",
-   "duration": 6.68,
+   "file": "f2-05-3-01069d0251.mp3",
+   "hash": "01069d0251",
+   "text": "If the kitchen closes, venue staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 6.61,
    "cue": "Store Segments"
   },
   {
@@ -281,10 +281,10 @@
  ],
  "f2-07": [
   {
-   "file": "f2-07-1-ff7cf7b568.mp3",
-   "hash": "ff7cf7b568",
-   "text": "A variable segments rule puts venue staff in control.",
-   "duration": 3.31,
+   "file": "f2-07-1-70270a7a74.mp3",
+   "hash": "70270a7a74",
+   "text": "A variable segments rule puts venue staff, or your own internal agents, in control.",
+   "duration": 5.31,
    "cue": null
   },
   {
@@ -295,10 +295,10 @@
    "cue": null
   },
   {
-   "file": "f2-07-3-625d8774c1.mp3",
-   "hash": "625d8774c1",
-   "text": "If staff switch one on, the campaign stops playing in that venue until they switch it off.",
-   "duration": 4.86,
+   "file": "f2-07-3-27f9b2d7f6.mp3",
+   "hash": "27f9b2d7f6",
+   "text": "When one is switched on, the campaign stops playing in that venue until it's switched off.",
+   "duration": 4.52,
    "cue": "Variable Store Segments"
   }
  ],

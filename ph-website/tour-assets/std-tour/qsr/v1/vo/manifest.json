@@ -212,10 +212,10 @@
    "cue": "Variable Store Segments"
   },
   {
-   "file": "f2-04-3-1744c70c00.mp3",
-   "hash": "1744c70c00",
-   "text": "Restaurant managers switch them on and off.",
-   "duration": 2.39,
+   "file": "f2-04-3-9791e428dd.mp3",
+   "hash": "9791e428dd",
+   "text": "Restaurant staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.38,
    "cue": null
   },
   {
@@ -249,10 +249,10 @@
    "cue": "Fixed Store Segments"
   },
   {
-   "file": "f2-05-3-85056e5233.mp3",
-   "hash": "85056e5233",
-   "text": "Variable segments stay empty until they apply. If the fries run out, the restaurant manager switches one on.",
-   "duration": 6.81,
+   "file": "f2-05-3-7d27c9d077.mp3",
+   "hash": "7d27c9d077",
+   "text": "If the fries run out, restaurant staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 6.59,
    "cue": "Store Segments"
   },
   {
@@ -281,10 +281,10 @@
  ],
  "f2-07": [
   {
-   "file": "f2-07-1-35a39dd27e.mp3",
-   "hash": "35a39dd27e",
-   "text": "A variable segments rule puts restaurant staff in control.",
-   "duration": 3.5,
+   "file": "f2-07-1-a52c772b45.mp3",
+   "hash": "a52c772b45",
+   "text": "A variable segments rule puts restaurant staff, or your own internal agents, in control.",
+   "duration": 5.48,
    "cue": null
   },
   {
@@ -295,10 +295,10 @@
    "cue": null
   },
   {
-   "file": "f2-07-3-24fc90ed8b.mp3",
-   "hash": "24fc90ed8b",
-   "text": "If staff switch one on, the campaign stops playing in that restaurant until they switch it off.",
-   "duration": 4.93,
+   "file": "f2-07-3-5dba13d71e.mp3",
+   "hash": "5dba13d71e",
+   "text": "When one is switched on, the campaign stops playing in that restaurant until it's switched off.",
+   "duration": 4.71,
    "cue": "Variable Store Segments"
   }
  ],

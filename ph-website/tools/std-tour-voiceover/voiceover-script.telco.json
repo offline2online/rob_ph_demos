@@ -170,7 +170,7 @@
      "cue": "Variable Store Segments"
     },
     {
-     "text": "Store managers switch them on and off."
+     "text": "Store staff switch them on and off, or your own internal agents set them automatically."
     },
     {
      "text": "Fixed segments, like Metro, Regional and Airport, are set only by head office. Store staff never see them.",
@@ -194,7 +194,7 @@
      "cue": "Fixed Store Segments"
     },
     {
-     "text": "Variable segments stay empty until they apply. If the store runs out of stock, its manager switches one on.",
+     "text": "If the store runs out of stock, store staff switch a variable segment on, or internal agents do it automatically.",
      "cue": "Store Segments"
     },
     {
@@ -221,13 +221,13 @@
    "title": "Suppress when stock runs out",
    "lines": [
     {
-     "text": "A Variable Store Segments rule puts store staff in control."
+     "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control."
     },
     {
      "text": "Its value is the out of stock segment, and it excludes any store where that segment is on."
     },
     {
-     "text": "If staff switch on out of stock, the campaign stops playing in that store until they switch it off.",
+     "text": "When out of stock is switched on, the campaign stops playing in that store until it's switched off.",
      "cue": "Variable Store Segments"
     }
    ]

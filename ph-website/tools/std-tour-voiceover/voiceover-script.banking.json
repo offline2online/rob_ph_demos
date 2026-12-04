@@ -170,7 +170,7 @@
      "cue": "Variable Store Segments"
     },
     {
-     "text": "Branch managers switch them on and off."
+     "text": "Branch staff switch them on and off, or your own internal agents set them automatically."
     },
     {
      "text": "Fixed segments, like Metro, Suburban and Regional, are set only by head office. Branch staff never see them.",
@@ -194,7 +194,7 @@
      "cue": "Fixed Store Segments"
     },
     {
-     "text": "Variable segments stay empty until they apply. If no lending specialist is in, the branch manager switches one on.",
+     "text": "If no lending specialist is in, branch staff switch a variable segment on, or internal agents do it automatically.",
      "cue": "Store Segments"
     },
     {
@@ -221,13 +221,13 @@
    "title": "Suppress when stock runs out",
    "lines": [
     {
-     "text": "A variable segments rule puts branch staff in control."
+     "text": "A variable segments rule puts branch staff, or your own internal agents, in control."
     },
     {
      "text": "It excludes any branch where No lending specialist today or Closing early is switched on."
     },
     {
-     "text": "If staff switch one on, the campaign stops playing in that branch until they switch it off.",
+     "text": "When one is switched on, the campaign stops playing in that branch until it's switched off.",
      "cue": "Variable Store Segments"
     }
    ]

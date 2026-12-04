@@ -212,10 +212,10 @@
    "cue": "Variable Store Segments"
   },
   {
-   "file": "f2-04-3-10e20c2068.mp3",
-   "hash": "10e20c2068",
-   "text": "Branch managers switch them on and off.",
-   "duration": 2.28,
+   "file": "f2-04-3-fdc451ee90.mp3",
+   "hash": "fdc451ee90",
+   "text": "Branch staff switch them on and off, or your own internal agents set them automatically.",
+   "duration": 5.12,
    "cue": null
   },
   {
@@ -249,10 +249,10 @@
    "cue": "Fixed Store Segments"
   },
   {
-   "file": "f2-05-3-a4397a67f0.mp3",
-   "hash": "a4397a67f0",
-   "text": "Variable segments stay empty until they apply. If no lending specialist is in, the branch manager switches one on.",
-   "duration": 7.49,
+   "file": "f2-05-3-1883ab1595.mp3",
+   "hash": "1883ab1595",
+   "text": "If no lending specialist is in, branch staff switch a variable segment on, or internal agents do it automatically.",
+   "duration": 7.38,
    "cue": "Store Segments"
   },
   {
@@ -281,10 +281,10 @@
  ],
  "f2-07": [
   {
-   "file": "f2-07-1-5b8ad2df0c.mp3",
-   "hash": "5b8ad2df0c",
-   "text": "A variable segments rule puts branch staff in control.",
-   "duration": 3.24,
+   "file": "f2-07-1-6b445df7ff.mp3",
+   "hash": "6b445df7ff",
+   "text": "A variable segments rule puts branch staff, or your own internal agents, in control.",
+   "duration": 5.23,
    "cue": null
   },
   {
@@ -295,10 +295,10 @@
    "cue": null
   },
   {
-   "file": "f2-07-3-3d8a936e31.mp3",
-   "hash": "3d8a936e31",
-   "text": "If staff switch one on, the campaign stops playing in that branch until they switch it off.",
-   "duration": 4.67,
+   "file": "f2-07-3-0ab26bc22b.mp3",
+   "hash": "0ab26bc22b",
+   "text": "When one is switched on, the campaign stops playing in that branch until it's switched off.",
+   "duration": 4.48,
    "cue": "Variable Store Segments"
   }
  ],

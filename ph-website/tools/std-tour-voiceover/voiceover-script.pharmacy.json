@@ -170,7 +170,7 @@
      "cue": "Variable Store Segments"
     },
     {
-     "text": "Store managers switch them on and off."
+     "text": "Store staff switch them on and off, or your own internal agents set them automatically."
     },
     {
      "text": "Fixed segments, like Coastal, Metro and Regional, are set only by head office. Store staff never see them.",
@@ -194,7 +194,7 @@
      "cue": "Fixed Store Segments"
     },
     {
-     "text": "Variable segments stay empty until they apply. If the store runs out of stock, its manager switches one on.",
+     "text": "If the store runs out of stock, store staff switch a variable segment on, or internal agents do it automatically.",
      "cue": "Store Segments"
     },
     {
@@ -221,13 +221,13 @@
    "title": "Suppress when stock runs out",
    "lines": [
     {
-     "text": "A Variable Store Segments rule puts store staff in control."
+     "text": "A Variable Store Segments rule puts store staff, or your own internal agents, in control."
     },
     {
      "text": "It excludes any store where sunscreen or after-sun is out of stock."
     },
     {
-     "text": "If staff switch one on, the campaign stops playing in that store until they switch it off.",
+     "text": "When one is switched on, the campaign stops playing in that store until it's switched off.",
      "cue": "Variable Store Segments"
     }
    ]

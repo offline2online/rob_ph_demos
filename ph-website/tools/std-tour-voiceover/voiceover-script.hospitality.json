@@ -170,7 +170,7 @@
      "cue": "Variable Store Segments"
     },
     {
-     "text": "Venue managers switch them on and off."
+     "text": "Venue staff switch them on and off, or your own internal agents set them automatically."
     },
     {
      "text": "Fixed segments, like City centre, Suburban and Coastal, are set only by head office. Venue staff never see them.",
@@ -194,7 +194,7 @@
      "cue": "Fixed Store Segments"
     },
     {
-     "text": "Variable segments stay empty until they apply. If the kitchen closes, the venue manager switches one on.",
+     "text": "If the kitchen closes, venue staff switch a variable segment on, or internal agents do it automatically.",
      "cue": "Store Segments"
     },
     {
@@ -221,13 +221,13 @@
    "title": "Suppress when the kitchen closes",
    "lines": [
     {
-     "text": "A variable segments rule puts venue staff in control."
+     "text": "A variable segments rule puts venue staff, or your own internal agents, in control."
     },
     {
      "text": "It excludes any venue where Kitchen closed or Fully booked is switched on."
     },
     {
-     "text": "If staff switch one on, the campaign stops playing in that venue until they switch it off.",
+     "text": "When one is switched on, the campaign stops playing in that venue until it's switched off.",
      "cue": "Variable Store Segments"
     }
    ]
