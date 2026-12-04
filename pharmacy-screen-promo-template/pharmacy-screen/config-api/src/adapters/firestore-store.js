@@ -9,6 +9,9 @@
 //   pharmacyScreen/config/promotions/{id}      admin only
 //   pharmacyScreen/config/templates/{id}       admin only (custom templates)
 //   pharmacyScreen/config/services/{id}        admin only (service library)
+//   pharmacyScreen/config/brandCampaigns/{id}  admin only (Promo Performance brand campaigns)
+//   pharmacyScreen/performance/taps/{id}       server only (one enquiry or sale tap each)
+//   pharmacyScreen/performance/counts/{code}   server only (per-store tap counters)
 //   pharmacyScreen/video/jobs/{id}             server only (Download MP4 jobs)
 //   pharmacyScreen/video/locks/render          server only (one render at a time)
 //   pharmacyScreen/audit/entries/{id}          admin only (audit log)
@@ -25,6 +28,10 @@ const PATHS = {
   promotions: ["config", "promotions"],
   templates: ["config", "templates"],
   services: ["config", "services"],
+  // Promo Performance (src/promo-performance.js). Server only: the rules deny every client.
+  brandCampaigns: ["config", "brandCampaigns"],
+  promoTaps: ["performance", "taps"],
+  promoTapCounts: ["performance", "counts"],
   audit: ["audit", "entries"],
   screens: ["published", "screens"],
   // Download MP4 (src/video/jobs.js): the jobs and the one-render-at-a-time lease. Server only.
