@@ -16,12 +16,15 @@
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
 //     services, services/{id}
 //     audit
+//     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
+//     promo-taps, promo-taps/undo, promo-totals                                 Promo Performance (store users: own store)
 
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
 const { createConfigService } = require("./service");
 const { createRateLimiter } = require("./rate-limit");
 const { createVideoJobs } = require("./video/jobs");
+const { createPromoPerformance } = require("./promo-performance");
 
 const JSON_LIMIT = 2 * 1024 * 1024;
 // A CSP report is a few hundred bytes; anything bigger is not one.
@@ -85,6 +88,7 @@ const PUBLIC_MAX_AGE = 5;
 // /api/admin/videos routes answer 503.
 function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {} }) {
   const svc = createConfigService({ store, blobs, now, log });
+  const perf = createPromoPerformance({ store, blobs, now, log });
   const videos = createVideoJobs({ store, svc, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
   const origins = new Set(allowedOrigins.filter(Boolean));
   const screensLimiter = createRateLimiter({ limit: screensPerClientLimit, now: clock });
@@ -162,6 +166,20 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("DELETE", "/api/admin/services/{id}", (r) => svc.deleteService(r.actor, r.params.id, v(r)));
 
   route("GET", "/api/admin/audit", ({ query }) => svc.listAudit(query));
+
+  // Promo Performance (src/promo-performance.js). Brand campaigns: HQ writes, store users read.
+  route("GET", "/api/admin/brand-campaigns", () => perf.listBrandCampaigns(), STORE);
+  route("POST", "/api/admin/brand-campaigns", ({ actor, json }) => created(perf.createBrandCampaign(actor, json())));
+  route("GET", "/api/admin/brand-campaigns/{id}", ({ params }) => perf.getBrandCampaign(params.id), STORE);
+  route("PATCH", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
+  route("PUT", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
+  route("DELETE", "/api/admin/brand-campaigns/{id}", (r) => perf.deleteBrandCampaign(r.actor, r.params.id, v(r)));
+  route("PUT", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.setThumbnail(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
+  route("DELETE", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.removeThumbnail(r.actor, r.params.id));
+  // Enquiry and sale taps, and their totals: a store user only for their own store (held to it in the service).
+  route("POST", "/api/admin/promo-taps", ({ actor, json }) => created(perf.logTap(actor, json())), STORE);
+  route("POST", "/api/admin/promo-taps/undo", ({ actor, json }) => perf.undoLast(actor, json()), STORE);
+  route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode }), STORE);
 
   // Download MP4: admin only (the default), one render at a time (src/video/jobs.js).
   route("POST", "/api/admin/videos", ({ actor, json }) => created(videos.start(actor, json())));

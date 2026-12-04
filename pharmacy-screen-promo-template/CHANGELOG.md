@@ -10,6 +10,14 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Promo Performance back end: brand campaigns and enquiry and sale taps.** The config API now keeps head
+  office's brand campaigns (brand, campaign line, text thumbnail label and headline, an optional 330 × 400 px
+  thumbnail image, sort order; HQ writes, store users read) and the taps pharmacy staff log against a brand campaign
+  or one of the pharmacy's own promotions: log an enquiry or a sale, undo the last one today, and read totals per
+  promotion for Today, This week and Totals to date (Australia/Sydney days) for one store or all. A store user is
+  held to their own store on the server. New endpoints `/api/admin/brand-campaigns…`, `/api/admin/promo-taps`,
+  `/api/admin/promo-taps/undo` and `/api/admin/promo-totals` (config-api/README.md → API; docs/DATA-CONTRACT.md →
+  Promo Performance), on Firebase and AWS alike. No screen or editor change yet.
 - **In-store wording for landscape Morning and Afternoon.** Landscape screens are inside the pharmacy, so in
   landscape the promotion scenes play landscape wording that never asks the viewer to walk in: intro "Our services"
   / "Speak to your pharmacist", close "Speak to your pharmacist" / "We're here to help" / "Ask us about any of these
