@@ -391,3 +391,62 @@ test("Download MP4 on Lambda: the config API invokes the worker asynchronously; 
     configLambda._reset();
   }
 });
+
+test("config API on Lambda: the Transaction API token is sealed with AWS KMS under its own context; a sale is sent, and the scheduled drain retries", async () => {
+  const idp = createTestIdp();
+  const ddb = createFakeDynamo();
+  const kmsArn = "arn:aws:kms:ap-southeast-2:111122223333:key/abc";
+  const kms = fakeKms(kmsArn);
+  const TX_TOKEN = "txn-ingest-" + "0123456789abcdef".repeat(6) + "LAST";
+  const calls = [];
+  const api = { down: false };
+  const fetchImpl = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ url: String(url), auth: init.headers && init.headers.Authorization, body });
+    const reply = (status, data) => ({ status, ok: status < 300, text: async () => JSON.stringify(data) });
+    if (String(url).endsWith("/transactions-api/ping")) return reply(200, { status: "ok" });
+    if (api.down) return reply(503, { message: "unavailable" });
+    if (init.headers.Authorization !== `Bearer ${TX_TOKEN}`) return reply(401, { message: "Invalid access token" });
+    if (!body.transactions.length) return reply(400, { code: "TXN_BATCH_001", message: "transactions array is empty" });
+    return reply(200, { status: "ok", results: body.transactions.map((t) => ({ transaction_id: t.transaction_id, event_id: `ev-${t.transaction_id}`, success: true })) });
+  };
+  configLambda._reset();
+  configLambda.getApi(
+    { PS_TABLE: "fake", PS_ROOT: "pharmacyScreen", PS_MEDIA_BUCKET: "media-bucket", PS_MEDIA_BASE_URL: "https://screens.example.com", PS_ORIGIN_VERIFY: ORIGIN_SECRET, PS_TOKEN_KMS_KEY: kmsArn, PS_TRANSACTION_API_DEFAULT_BASE_URL: "https://ph.example" },
+    { dynamodb: ddb, s3: fakeS3(), kms, fetchImpl, auth: createOidcAuth({ issuer: idp.issuer, audience: idp.clientId, fetchImpl: idp.fetchImpl }) }
+  );
+  try {
+    const admin = { authorization: `Bearer ${idp.sign({ "cognito:groups": ["admin"] })}`, "content-type": "application/json" };
+    const call = async (method, path, body) => {
+      const r = await configLambda.handler(event(method, path, { headers: admin, body }));
+      assert.ok(!String(r.body).includes(TX_TOKEN), `${method} ${path}: the token is never in an answer`);
+      return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
+    };
+    let r = await call("PUT", "/api/admin/settings/transaction-api", { token: TX_TOKEN });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.token.set, r.body.token.last4, r.body.secretStore], [true, "LAST", "aws-kms"]);
+    assert.ok(kms.seen.length && kms.seen.every((s) => s.context && s.context.purpose === "pharmacy-screen:transaction-api-token:v1"), "KMS always sees the Transaction API token's own context (what the role's grant is conditioned on)");
+    assert.ok(kms.seen.every((s) => s.plaintextLength === undefined || s.plaintextLength === 32), "KMS sees only the 32-byte data key");
+    assert.ok(!JSON.stringify([...ddb.items.values()]).includes(TX_TOKEN), "DynamoDB holds the envelope only");
+    r = await call("POST", "/api/admin/settings/transaction-api/test");
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
+
+    await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } });
+    const bc = (await call("POST", "/api/admin/brand-campaigns", { brand: "Lamisil", campaign: "Tinea", sku: "LAM-15G", rrp: 19.99 })).body;
+    api.down = true;
+    const sale = (await call("POST", "/api/admin/promo-taps", { storeCode: "VIC-MP-001", promoKind: "brandCampaign", itemId: bc.id, kind: "sale" })).body.event;
+    assert.equal(sale.publish.status, "pending");
+    api.down = false;
+    // The EventBridge rule's event (no HTTP request, no origin header) runs the drain: the sale is not due yet (backoff).
+    const early = await configLambda.handler({ pharmacyScreenTask: "transaction-outbox" });
+    assert.deepEqual([early.sent, early.failed], [0, 0], JSON.stringify(early));
+    // An administrator's Send pending now: sent, with the same transaction_id.
+    r = await call("POST", "/api/admin/settings/transaction-api/send-pending");
+    assert.equal(r.body.sent, 1, JSON.stringify(r.body));
+    const posted = calls.filter((c) => c.body && c.body.transactions && c.body.transactions.length);
+    assert.equal(posted.at(-1).body.transactions[0].transaction_id, sale.id);
+    assert.deepEqual(posted.at(-1).body.transactions[0].items[0], { item_type: "SALE", sku: "LAM-15G", quantity: 1, offer_price_minor_units: 0, name: "Lamisil", rrp_price_minor_units: 1999 });
+  } finally {
+    configLambda._reset();
+  }
+});

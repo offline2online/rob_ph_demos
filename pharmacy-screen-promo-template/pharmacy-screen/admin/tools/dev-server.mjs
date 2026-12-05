@@ -5,6 +5,8 @@
 //                                                 with a local key standing in for KMS and a mock Location API
 //                                                 answering from fixtures/campaign-data.json
 //   /media/…                                      uploaded logos and backgrounds
+// Sales are published to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
+// in memory: any token of 8+ characters except "refused-token" is accepted; transactionApi.down = true answers 503.
 // Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
 // (a store user for VIC-MP-003, as from Retail Admin: Promo Performance first).
 //
@@ -22,6 +24,7 @@
 // Also used by the end-to-end tests (admin/test/editor.e2e.mjs, test/e2e/full-stack.test.mjs). For those it returns
 //   downHosts  a Set of hosts: a PH API base URL whose host is in it refuses the connection (failover tests)
 //   logLines   every line the config API and the proxy logged, as it would reach Cloud Logging (quiet or not)
+//   transactionApi  the mock Transaction API: {calls, stored (Map), down}
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -43,6 +46,7 @@ const { cloudRender } = require(path.join(ROOT, 'config-api/src/video/worker.js'
 const { createApi: createPhApi } = require(path.join(ROOT, 'ph-proxy/src/create-api.js'));
 const { memorySettingsStore, memoryAuditLog } = require(path.join(ROOT, 'ph-proxy/src/stores.js'));
 const { createEnvelopeSecretStore, localKmsProvider } = require(path.join(ROOT, 'ph-proxy/src/secret-store.js'));
+const txSecrets = require(path.join(ROOT, 'config-api/src/secret-store.js'));
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.b64': 'text/plain; charset=utf-8' };
 const USERS = {
@@ -130,7 +134,34 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
       }));
     },
   } : {};
-  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig });
+  // The mock PH Transaction API (the design's ping, batch POST, per-transaction results, idempotent per transaction_id).
+  const transactionApi = { calls: [], stored: new Map(), down: false };
+  const txFetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    transactionApi.calls.push({ method: opts.method || 'GET', path: u.pathname, body });
+    const reply = (status, data) => ({ status, ok: status < 300, text: async () => JSON.stringify(data) });
+    if (u.pathname === '/transactions-api/ping') return reply(200, { status: 'ok' });
+    if (transactionApi.down) return reply(503, { message: 'Service unavailable' });
+    const token = String((opts.headers && opts.headers.Authorization) || '').replace(/^Bearer /, '');
+    if (!token || token === 'refused-token') return reply(401, { message: token ? 'Invalid access token' : 'Missing access token' });
+    const list = (body && (body.transactions || body.voids)) || [];
+    if (!list.length) return reply(400, { code: 'TXN_BATCH_001', message: 'transactions array is empty' });
+    return reply(200, { status: 'ok', results: list.map((t) => {
+      const key = `${t.store_code}|${t.transaction_id}${body.voids ? '|void' : ''}`;
+      const dup = transactionApi.stored.get(key);
+      if (dup) return { transaction_id: t.transaction_id, event_id: dup, success: true, duplicate: true };
+      const id = crypto.randomUUID();
+      transactionApi.stored.set(key, id);
+      return { transaction_id: t.transaction_id, event_id: id, success: true };
+    }) });
+  };
+  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig, transactionApi: {
+    secretStore: txSecrets.createEnvelopeSecretStore({ kms: txSecrets.localKmsProvider({ keyBase64: crypto.randomBytes(32).toString('base64'), env: {} }) }),
+    defaultBaseUrl: 'https://transactions.dev.local',
+    allowedHosts: ['transactions.dev.local'],
+    fetchImpl: txFetch,
+  } });
   if (seed) {
     await seedConfig({ store, blobs, log });
     const fixtures = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed/fixtures/pharmacies.json'), 'utf8')).pharmacies || [];
@@ -247,7 +278,7 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const hostBase = `http://localhost:${server.address().port}`; // the "PH" origin in phEmbed mode
-  return { server, base, hostBase, sessions, idTtlSeconds, store, blobs, phSettings, phAudit, upstreamCalls, downHosts, logLines, close: () => new Promise((r) => server.close(r)) };
+  return { server, base, hostBase, sessions, idTtlSeconds, store, blobs, phSettings, phAudit, upstreamCalls, downHosts, logLines, transactionApi, close: () => new Promise((r) => server.close(r)) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -79,7 +79,15 @@ item 43; `#hqLog`): the heading and the count line "Showing N of M transactions"
 (`#alStore`, `#alRange` with `#alCustom` dates, `#alEvent`, `#alPromo`, and the icon-only `#alExport` at its right
 end), the table (`#alBody`, 25 a page, newest first) and the pager (`#alPager`), from `api.promoActivity` →
 `GET /api/admin/promo-activity`, reloaded each time the tab is shown. Export to Excel fetches every row for the filters
-(`all=1`) and writes an .xlsx in the browser (`js/xlsx.js`).
+(`all=1`) and writes an .xlsx in the browser (`js/xlsx.js`). Its last column, **Transaction API** (item 44), is each
+sale's publish status (`publishStatus()`: Sent / Pending / Failed / Not sent / Not set up, and Not corrected on an
+undo of a sale already sent) with a status dot and the reason as the cell's `title` and `aria-label`.
+**Settings → Transaction API** (`#txApiCard`, editor.js "Transaction API", administrators only): the address
+(`#txBase`), the write-only token (`#txTok`, `#txSave` / `#txRm`, `#txState` shows only its last 4), **Test
+connection** (`#txTest`, the answer in `#txMsg` / `#txErr`), the waiting count with **Send pending now**
+(`#txPending`, `#txSend`) and the voids switch (`#txVoids`, off by default), from `api.getTransactionApi` and friends
+→ `/api/admin/settings/transaction-api[/token|/test|/send-pending]`. The dev server answers with a mock Transaction
+API (`transactionApi` on its handle; any token except `refused-token`).
 Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
 **SKU, RRP and Category** (REQUIREMENTS.md item 42): the card's fields include SKU, RRP $ (optional) and Category
 (`model.js` `CATEGORIES`, `skuProblem`, `parseRrp`), checked before Done; the card's `.bc-sku` line reads "SKU … · RRP
