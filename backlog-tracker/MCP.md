@@ -1392,6 +1392,14 @@ in the context layer:
   console deploy that ships this.
 - **Who**: members, like the console page. It is guarded by
   `get_documentation` (`board.read`, no role), so it follows that tool's rule.
+- **Pages synced from GitHub** (5 Dec 2026): a document generated from a file
+  in GitHub (today "Personalisation Hub Core Platform Architecture",
+  `ph-core-platform-architecture`, from `offline2online/diagrams` →
+  `develop` → `architectural_diagram.drawio`) reads like any other: its
+  Markdown holds the diagram links, the source link, the last synced commit
+  and the component inventory as text, and `origin` is `{system: "github",
+  path, url, lastUpdated, repo, ref, commit, syncedAt, syncStatus}`. See
+  README → "Pages synced from a draw.io file in GitHub".
 
 ## PH Agent Context: one search, and a topic in one call
 

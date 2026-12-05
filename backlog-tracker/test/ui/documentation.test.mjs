@@ -6,8 +6,8 @@
 // the shared article editor (#doc/<id>/edit) with the website-only fields
 // hidden, saving it back to docArticles (never faqArticles), Cancel back to
 // the reader and Back to the section, the Help Centre editor still showing
-// its own fields afterwards, a viewer reading with no write controls, and no
-// sideways scroll.
+// its own fields afterwards, a document synced from GitHub with no Edit, a
+// viewer reading with no write controls, and no sideways scroll.
 // Run with:  cd backlog-tracker/test && node ui/run-ui.mjs ui/documentation.test.mjs
 import assert from "node:assert";
 import { startHarness, until } from "./harness.mjs";
@@ -27,6 +27,7 @@ const docs = {
     d1: { title: "Future release planning", categoryId: "prod", slug: "future", status: "published", order: 0, docType: "explanation", bodyMd: "<h2>2026 priorities</h2><p>Launch GenAI campaigns.</p>", source: { system: "confluence", path: "Personalisation Hub Platform", lastUpdated: "2026-03-20" } },
     d2: { title: "Solution design overview", categoryId: "sdd", slug: "sdd", status: "published", order: 0, docType: "reference", needsReview: true, bodyMd: "<p>EKS cluster in the client's VPC.</p><div class=\"faq-table\"><table><thead><tr><th>Service</th></tr></thead><tbody><tr><td>Redis</td></tr></tbody></table></div>" },
     d3: { title: "Appendix A - IP white-listing", categoryId: "app", slug: "app-a", status: "published", order: 0, bodyMd: "<pre class=\"ql-syntax\">allow 10.0.0.0/8</pre>" },
+    d5: { title: "Personalisation Hub Core Platform Architecture", categoryId: "arch", slug: "core-arch", status: "published", order: 1, docType: "reference", bodyMd: "<h2>Diagram</h2><p><img src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczMDAnIGhlaWdodD0nMTAwJz48cmVjdCB3aWR0aD0nMzAwJyBoZWlnaHQ9JzEwMCcgZmlsbD0nI2U4ZjVmOScvPjwvc3ZnPg==\" alt=\"Architecture diagram\"></p><h2>Component inventory</h2><h3>VPC</h3><ul><li>Application Load Balancer</li></ul>", source: { system: "github", repo: "offline2online/diagrams", ref: "develop", path: "architectural_diagram.drawio", url: "https://github.com/offline2online/diagrams/blob/abc/architectural_diagram.drawio", commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", syncedAt: "2026-12-05T01:00:00.000Z", syncStatus: "ok" } },
     d4: { title: "Optus deployment 2019", categoryId: "arc", slug: "optus", status: "published", order: 0, bodyMd: "<p>Legacy AEM screens.</p>", source: { archived: true, lastUpdated: "2019-03-18" } },
   },
   faqArticles: { f1: { status: "published", title: "Add a display", categoryId: "fc", slug: "add-display", bodyMd: "<p>Open Displays.</p>", order: 0, programId: "" } },
@@ -56,7 +57,7 @@ try {
       // Top-level sections in order; the first is selected and shows its document.
       assert.deepStrictEqual((await page.locator("#doc-tree .doc-tree-row .faq-tree-name").allTextContents()), ["Product & Roadmap", "Architecture & Solution Design", "Archive"]);
       assert.deepStrictEqual(await page.locator("#doc-list .doc-row-title span:last-child").allTextContents(), ["Future release planning"]);
-      assert.ok((await page.textContent("#doc-count")).startsWith("4 documents, 1 need review"));
+      assert.ok((await page.textContent("#doc-count")).startsWith("5 documents, 1 need review"));
       // A section holding only a folder lists the folder; three levels deep works.
       await page.click('#doc-tree [data-doc-cat="arch"]');
       await until(() => page.locator('#doc-list .doc-subfolder[data-doc-cat="sdd"]').count(), "the folder card");
@@ -145,6 +146,21 @@ try {
     // Escape goes back to the section.
     await page.keyboard.press("Escape");
     await until(() => page.evaluate(() => location.hash === "#documentation" && !document.getElementById("documentation-page").hidden), "back to Documentation");
+  });
+  await run("a document synced from GitHub reads with no Edit", { seed: seedFor("editor"), width: 1280, height: 900, hash: "#doc/d5" }, async (page) => {
+    await until(() => page.evaluate(() => !document.getElementById("doc-reader-page").hidden && document.getElementById("doc-reader-title").textContent === "Personalisation Hub Core Platform Architecture"), "the synced document", 15000);
+    const img = await page.evaluate(() => { const i = document.querySelector("#doc-reader-body img"); return i && { w: i.naturalWidth, alt: i.alt }; });
+    assert.ok(img && img.w > 0, "the diagram image renders");
+    assert.strictEqual(await page.textContent("#doc-reader-body h3"), "VPC", "the inventory reads as text");
+    const src = await page.textContent("#doc-reader-source");
+    assert.ok(src.includes("Synced from GitHub (offline2online/diagrams · develop · architectural_diagram.drawio)"), src);
+    assert.ok(src.includes("Last synced 5 Dec 2026 from commit a1b2c3d"), src);
+    assert.strictEqual(await page.locator("#doc-reader-edit").evaluate((el) => el.getClientRects().length), 0, "no Edit icon: the source file is edited instead");
+    // Its row in the section has no pencil either; its neighbours keep theirs.
+    await page.click("#doc-reader-back");
+    await until(() => page.evaluate(() => location.hash === "#documentation" && !document.getElementById("documentation-page").hidden), "back to its section");
+    await until(() => page.locator('[data-doc-open="d5"]').count(), "the synced document's row");
+    assert.strictEqual(await page.locator('[data-doc-edit="d5"]').count(), 0, "no pencil on a synced document");
   });
   await run("cold load straight into a document's editor", { seed: seedFor("editor"), width: 1280, height: 900, hash: "#doc/d3/edit" }, async (page) => {
     await until(() => page.evaluate(() => !document.getElementById("faq-article-editor-page").hidden && document.getElementById("fa-title-input").value === "Appendix A - IP white-listing"), "the editor", 15000);

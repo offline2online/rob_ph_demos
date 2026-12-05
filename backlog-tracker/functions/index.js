@@ -2952,7 +2952,7 @@ exports.partnerCentralLeadOnWrite = onDocumentWritten({ document: "leads/{leadId
 const GA4_MP_API_SECRET = defineSecret("GA4_MP_API_SECRET");
 const { createAceGa4Job } = require("./ace-ga4");
 let aceGa4Job = null;
-exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_API_KEY], timeoutSeconds: 540, maxInstances: 1, concurrency: 1 }, async (req, res) => {
+exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_API_KEY, MEDIA_KEYS_ENC_KEY], timeoutSeconds: 540, maxInstances: 1, concurrency: 1 }, async (req, res) => {
   if (!aceGa4Job) aceGa4Job = createAceGa4Job({ db: getFirestore(), partnerCentral: getPartnerCentralApi(), apiSecret: () => GA4_MP_API_SECRET.value(), boardKey: () => BOARD_API_KEY.value(), logger });
   // The same hourly call keeps the Conversion Funnel's funnelDaily filled
   // (funnel-ingest.js): it runs only when an ingest is due (the first one a
@@ -2967,8 +2967,55 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // (account-mapping.js). It counts the records due a re-sync onto
     // consoleConfig/accountMapping; it never calls AWS and never fails the ACE job.
     try { await getAccountMappingCheck().runIfDue(); } catch (err) { logger.error("accountMapping check failed", { error: String((err && err.message) || err) }); }
+    // The architecture page's draw.io sync (drawio-doc.js), in case the
+    // pipeline trigger above has been quiet.
+    try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }
   }
   return aceGa4Job.handle(req, res);
+});
+
+// Documentation pages synced from a draw.io file in GitHub (drawio-doc.js):
+// "Personalisation Hub Core Platform Architecture" follows
+// offline2online/diagrams → develop → architectural_diagram.drawio. This
+// project has no scheduler jobs, so it is checked when the backlog automation
+// writes systemStatus/pipeline (every run, every few minutes) and by the hourly
+// aceToGa4 call; runIfDue() calls GitHub at most every 10 minutes. The read
+// token is the "githubdiagrams" key in Settings → Integrations & MCP.
+const { createDocMirrorSync } = require("./drawio-doc");
+let docMirrorSync = null;
+function getDocMirrorSync() {
+  if (!docMirrorSync) {
+    const mediaKeys = require("./media-keys");
+    const bucket = () => require("firebase-admin/storage").getStorage().bucket("backlog-tracker-e4ed2.firebasestorage.app");
+    docMirrorSync = createDocMirrorSync({
+      db: getFirestore(),
+      getToken: async (provider) => {
+        const key = mediaKeys.keyBytes(MEDIA_KEYS_ENC_KEY.value());
+        if (!key) return "";
+        const snap = await getFirestore().collection(mediaKeys.COLLECTION).doc(provider).get();
+        const box = snap.exists ? (snap.data() || {}).box : null;
+        return box ? mediaKeys.decrypt(key, provider, box) : "";
+      },
+      upload: async (path, bytes, contentType) => {
+        const token = require("crypto").randomUUID();
+        const b = bucket();
+        await b.file(path).save(bytes, { contentType, resumable: false, metadata: { cacheControl: "private, max-age=31536000", metadata: { firebaseStorageDownloadTokens: token } } });
+        return `https://firebasestorage.googleapis.com/v0/b/${b.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+      },
+      toPng: (svg) => require("sharp")(Buffer.from(svg), { density: 144 }).flatten({ background: "#ffffff" }).png().toBuffer(),
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+      logger,
+    });
+  }
+  return docMirrorSync;
+}
+exports.syncDocMirrorsOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", secrets: [MEDIA_KEYS_ENC_KEY], timeoutSeconds: 120, memory: "1GiB", maxInstances: 1 }, async () => {
+  try {
+    const out = await getDocMirrorSync().runIfDue();
+    if (!out.skipped) logger.info("doc mirrors checked", { results: out.results });
+  } catch (err) {
+    logger.error("doc mirror sync failed", { error: String((err && err.message) || err) });
+  }
 });
 
 const { createAccountMappingCheck } = require("./account-mapping");

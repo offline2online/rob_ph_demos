@@ -73,8 +73,23 @@ export function readerDate(v) {
   const d = typeof v.toDate === "function" ? v.toDate() : v instanceof Date ? v : Number.isFinite(Number(v)) ? new Date(Number(v)) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", DATE_FMT) : "";
 }
+// A document synced from a file in GitHub (functions/drawio-doc.js): where it
+// comes from, when it was last synced and from which commit. It is never
+// edited in the console, so the reader offers no Edit for it.
+export function isSyncedDoc(a) {
+  return Boolean(a && a.source && a.source.system === "github");
+}
+export function syncedSourceLine(src) {
+  const file = [src.repo, src.ref, src.path].filter(Boolean).join(" · ");
+  const synced = readerDate(src.syncedAt ? new Date(src.syncedAt) : null);
+  const when = src.commit
+    ? ` Last synced ${synced || "recently"} from commit ${String(src.commit).slice(0, 7)}.`
+    : " Not synced yet.";
+  return `Synced from GitHub (${file}).${when} Edit the source file, not this page.`;
+}
 export function docReaderInfo(a, cats) {
   const src = (a && a.source) || {};
+  const synced = isSyncedDoc(a);
   const path = pathOf(cats || [], a && a.categoryId).map((c) => c.name || "(untitled)");
   const badges = [];
   if (a && a.status === "draft") badges.push({ label: "Draft", cls: "badge-status-draft" });
@@ -86,7 +101,8 @@ export function docReaderInfo(a, cats) {
     typeLabel: (a && DOC_TYPE_LABEL[a.docType]) || "",
     updated: updated ? `Updated ${updated}` : "",
     badges,
-    source: src.system === "confluence" || src.path || src.lastUpdated
+    synced,
+    source: synced ? syncedSourceLine(src) : src.system === "confluence" || src.path || src.lastUpdated
       ? `Carried over from Confluence${src.path ? ` (${src.path})` : ""}${src.lastUpdated ? `, last updated there ${src.lastUpdated}` : ""}.`
       : "",
   };

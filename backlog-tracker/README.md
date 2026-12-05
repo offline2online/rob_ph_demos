@@ -4212,3 +4212,48 @@ and PROC), which is no longer needed: every page was carried over on
   Engineering Process, Archive (AEM Screens, Optus delivery, Kafka/ELK,
   2018–2022 release plans and QA scripts, the old Knowledgebase and
   Offline2Online wikis).
+
+### Pages synced from a draw.io file in GitHub (5 Dec 2026)
+
+**Architecture & Solution Design › Personalisation Hub Core Platform
+Architecture** (`docArticles/ph-core-platform-architecture`) is generated, not
+written: its source of truth is `architectural_diagram.drawio` on the
+`develop` branch of `offline2online/diagrams` (private), and
+`functions/drawio-doc.js` rewrites the page whenever that file changes.
+
+- **What the page holds**: the diagram as an image (SVG embedded, SVG and PNG
+  links, both in Storage under `docAssets/<docId>/`), a link to the source
+  file at the synced commit, the last synced date and commit, a component
+  inventory generated from the diagram (each container and what sits inside
+  it, by parent or by lying inside its shape, then every connection
+  "A → B: label") as text, and the note that it is the reference for AWS
+  funding documents, the AWS Foundational Technical Review and customer
+  solution designs.
+- **Image**: when the diagrams repo commits its own export beside the file
+  (`architectural_diagram.drawio.svg`, `architectural_diagram.svg` or a
+  `.png`) at or after the `.drawio`'s commit, that export is used. Otherwise a
+  simplified render is drawn from the file (boxes, containers, labels and
+  connectors in the console's tokens; AWS icons appear as labelled tiles) and
+  the page says so. PNG comes from the SVG through `sharp`.
+- **Read access**: an admin pastes a fine-grained, read-only GitHub token for
+  `offline2online/diagrams` (Contents: read) into **Settings → Integrations &
+  MCP → GitHub read-only token — architecture diagrams** (`githubdiagrams` in
+  `functions/media-keys.js`, stored encrypted like the Media Studio keys; Test
+  checks it can read the repo). Until then the page exists with the inventory
+  from its ticket, marked provisional, and "Not synced yet".
+- **When**: `syncDocMirrorsOnPipelineRun` runs on every write of
+  `systemStatus/pipeline` (each backlog automation run) and the hourly
+  `aceToGa4` call runs it too; it asks GitHub at most every 10 minutes
+  (`systemStatus/docMirrors`). An unchanged commit rewrites nothing; a new
+  commit, or a page edited by hand (its `bodyMd` no longer matches
+  `source.bodySha256`), is rewritten. A failure keeps the last good page and
+  records `source.syncStatus` / `syncError`.
+- **Never edited in the console**: the reader and the section list show no
+  Edit for a page whose `source.system` is `github`; the reader's foot line
+  names the repository, branch, file, last sync and commit. Over MCP,
+  `get_documentation` returns the inventory text and the source link, and its
+  `origin` carries `system: "github"`, `repo`, `ref`, `path`, `commit`,
+  `syncedAt`.
+- **Adding another synced page**: add an entry to `SYNCED_DOCS` in
+  `functions/drawio-doc.js`. Tests: `node test/drawio-doc.test.js` (in
+  `test:mcp`) and the synced-document case in `test/ui/documentation.test.mjs`.

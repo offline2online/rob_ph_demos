@@ -35,7 +35,7 @@ import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROV
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
 import { initNavShell } from "./nav-shell.js";
-import { docReaderInfo } from "./documentation-core.js";
+import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { renderMarkdown } from "./docs-markdown.js";
@@ -12864,7 +12864,8 @@ function renderDocReader() {
   const a = docArticles.find((x) => x.id === docReaderId);
   $("doc-reader").hidden = !a;
   $("doc-reader-missing").hidden = !!a || !docArticles.length;
-  $("doc-reader-edit").hidden = !a;
+  // A document synced from GitHub is edited at its source, never here.
+  $("doc-reader-edit").hidden = !a || isSyncedDoc(a);
   if (!a) { $("doc-reader-back-label").textContent = "Documentation"; return; }
   const info = docReaderInfo(a, docCategories);
   $("doc-reader-back-label").textContent = info.path.length ? info.path[info.path.length - 1] : "Documentation";
@@ -15429,7 +15430,7 @@ function openFaqArticleEditorPageNow(articleId, { pendingRevision = false, libra
   if (sourceEl) {
     const src = faLibrary === "docs" && article && article.source;
     sourceEl.hidden = !src;
-    sourceEl.textContent = src ? `Carried over from Confluence${src.path ? ` (${src.path})` : ""}${src.lastUpdated ? `, last updated there ${src.lastUpdated}` : ""}${src.archived ? ". Archived: kept for the record" : ""}.` : "";
+    sourceEl.textContent = src && isSyncedDoc(article) ? syncedSourceLine(src) : src ? `Carried over from Confluence${src.path ? ` (${src.path})` : ""}${src.lastUpdated ? `, last updated there ${src.lastUpdated}` : ""}${src.archived ? ". Archived: kept for the record" : ""}.` : "";
   }
   clearTimeout(faSaveStatusTimer);
   document.getElementById("fa-save-status").classList.remove("visible");
