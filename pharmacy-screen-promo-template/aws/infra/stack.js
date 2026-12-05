@@ -46,12 +46,17 @@ const acm = require("aws-cdk-lib/aws-certificatemanager");
 const route53 = require("aws-cdk-lib/aws-route53");
 const route53Targets = require("aws-cdk-lib/aws-route53-targets");
 const secretsmanager = require("aws-cdk-lib/aws-secretsmanager");
+const iam = require("aws-cdk-lib/aws-iam");
+const events = require("aws-cdk-lib/aws-events");
+const eventTargets = require("aws-cdk-lib/aws-events-targets");
 
 const { Duration, RemovalPolicy, CfnOutput } = cdk;
 
 const PH_ROUTES = ["/api/settings/ph-api", "/api/settings/ph-api/{proxy+}", "/api/device/{proxy+}"];
 const CONFIG_ROUTES = ["/api/health", "/api/screens/{proxy+}", "/api/csp-report", "/api/admin/{proxy+}"];
 const { STORE_ROOT } = require("./constants");
+// The encryption context the config API's Transaction API token is sealed under (src/transaction-api.js TOKEN_AAD).
+const TRANSACTION_TOKEN_PURPOSE = "pharmacy-screen:transaction-api-token:v1";
 const { adminConfig, adminConfigJs } = require("./admin-config");
 const { CSP_HEADER, screenCsp, editorCsp } = require("./csp");
 
@@ -360,6 +365,11 @@ class PharmacyScreenStack extends cdk.Stack {
       PS_MEDIA_BASE_URL: siteUrl,
       PS_ALLOWED_ORIGINS: siteUrl,
       PS_ORIGIN_VERIFY_SECRET_ARN: originVerify.secretArn,
+      // The PH Transaction API (publishing logged sales): its token's data key is wrapped by the same KMS key as the
+      // PH API token's, for this purpose only (the grant below).
+      PS_TOKEN_KMS_KEY: tokenKey.keyArn,
+      PS_TRANSACTION_API_DEFAULT_BASE_URL: String(p.phApiBaseUrl).split(",")[0].trim(),
+      ...(p.phApiAllowedHosts.length ? { PS_TRANSACTION_API_ALLOWED_HOSTS: p.phApiAllowedHosts.join(",") } : {}),
       ...authEnv,
     }, "Pharmacy screen config API: pharmacies, promotions, templates, services, published screen config");
     const phFn = fn("PhApi", "aws/lambda/ph-proxy.handler", {
@@ -380,6 +390,20 @@ class PharmacyScreenStack extends cdk.Stack {
     mediaBucket.grantDelete(configFn);
     table.grantReadWriteData(phFn);
     tokenKey.grantEncryptDecrypt(phFn);
+    // The config API may use the key only for the Transaction API token: KMS checks the encryption context, so it
+    // can never unwrap the PH API token's data key (pharmacy-screen/config-api/src/transaction-api.js, TOKEN_AAD).
+    configFn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["kms:Encrypt", "kms:Decrypt"],
+      resources: [tokenKey.keyArn],
+      conditions: { StringEquals: { "kms:EncryptionContext:purpose": TRANSACTION_TOKEN_PURPOSE } },
+    }));
+    // Sales still to publish to the Transaction API: every 5 minutes the config API sends the due ones
+    // (aws/lambda/config-api.js, the event {pharmacyScreenTask: "transaction-outbox"}).
+    new events.Rule(this, "TransactionOutboxSchedule", {
+      description: `${p.stackName}: send sales still pending to the PH Transaction API`,
+      schedule: events.Schedule.rate(Duration.minutes(5)),
+      targets: [new eventTargets.LambdaFunction(configFn, { event: events.RuleTargetInput.fromObject({ pharmacyScreenTask: "transaction-outbox" }), retryAttempts: 0 })],
+    });
     originVerify.grantRead(configFn);
     originVerify.grantRead(phFn);
 

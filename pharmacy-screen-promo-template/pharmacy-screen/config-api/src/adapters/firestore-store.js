@@ -12,6 +12,9 @@
 //   pharmacyScreen/config/brandCampaigns/{id}  admin only (Promo Performance brand campaigns)
 //   pharmacyScreen/performance/taps/{id}       server only (one enquiry or sale tap each)
 //   pharmacyScreen/performance/counts/{code}   server only (per-store tap counters)
+//   pharmacyScreen/transactions/outbox/{id}    server only (sales still to publish to the PH Transaction API)
+//   pharmacyScreen/private/settings/transactionApi  server only (Transaction API address and encrypted token;
+//                                              beside ph-proxy's phApi settings doc)
 //   pharmacyScreen/video/jobs/{id}             server only (Download MP4 jobs)
 //   pharmacyScreen/video/locks/render          server only (one render at a time)
 //   pharmacyScreen/audit/entries/{id}          admin only (audit log)
@@ -32,6 +35,9 @@ const PATHS = {
   brandCampaigns: ["config", "brandCampaigns"],
   promoTaps: ["performance", "taps"],
   promoTapCounts: ["performance", "counts"],
+  // The PH Transaction API (src/transaction-api.js). Server only: the rules deny every client.
+  txOutbox: ["transactions", "outbox"],
+  settings: ["private", "settings"],
   audit: ["audit", "entries"],
   screens: ["published", "screens"],
   // Download MP4 (src/video/jobs.js): the jobs and the one-render-at-a-time lease. Server only.

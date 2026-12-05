@@ -423,6 +423,12 @@ Every enquiry, sale and undo error staff logged, for every pharmacy or one, newe
 - **Undo errors**: when staff log something by mistake and undo it, the original row stays and an **Undo (error)**
   row is added after it, so you can see how many mistakes each pharmacy makes. The totals elsewhere don't count the
   undone tap.
+- **Transaction API** (the last column): whether each sale was published to the Personalisation Hub Transaction
+  API, where it is matched to campaign playback by SKU. **Sent**, **Pending** (waiting to be sent: it is retried
+  every few minutes), **Failed** (refused, not retried) or **Not sent** (no SKU, or undone before it was sent);
+  **Not set up** means no Transaction API token was saved when the sale was logged. Point at the status (or tab to
+  it) for the reason. Enquiries are never sent. On an **Undo (error)** row, **Not corrected** means the sale had
+  already been sent: the Transaction API cannot take a sale back yet, so it stays there.
 - **Export to Excel** (the download icon at the right of the filters) saves an Excel file of every row for the
   filters you have chosen, not just the page on screen, with the same columns.
 
@@ -532,3 +538,11 @@ to get a new one.
 - **Personalisation Hub API**: the **API base URL** and the **API token (x-api-key)**. The token is write-only;
   after saving you see only that it is set and its last 4 characters, with Replace and Remove. Usually set once
   by IT ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set the PH API base URL and token").
+- **Transaction API** (administrators): where every logged sale is published so Personalisation Hub can match it
+  to campaign playback. **Transaction API address** (your Personalisation Hub address by default) and the
+  **Transaction API token** (a "Transaction Ingest" token from the Personalisation Hub team), write-only like the
+  API token above: after saving you see only its last 4 characters, with Replace and Remove. **Test connection**
+  says whether the Transaction API can be reached and accepts the token. When sales are waiting to be sent (the
+  Transaction API was down, say), the card says how many, and **Send pending now** sends them straight away
+  instead of at the next retry. Leave **Correct undone sales in the Transaction API** off until Personalisation Hub
+  supports it ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set the Transaction API token").

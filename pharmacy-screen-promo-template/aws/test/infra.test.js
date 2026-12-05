@@ -61,14 +61,20 @@ test("infra: default stack (empty account) — what is created", () => {
   assert.deepEqual(routes, [...PH_ROUTES, ...CONFIG_ROUTES].map((p) => `ANY ${p}`).sort());
 });
 
-test("infra: only the PH API function may use the KMS key; the config API cannot", () => {
+test("infra: the PH API function may use the KMS key; the config API only for the Transaction API token's context", () => {
   const { json } = synth();
   const fns = Object.fromEntries(ofType(json, "AWS::Lambda::Function").map(([id, f]) => [id, f]));
   const roleOf = (prefix) => fns[Object.keys(fns).find((id) => id.startsWith(prefix))].Properties.Role["Fn::GetAtt"][0];
   const policiesFor = (role) => ofType(json, "AWS::IAM::Policy").filter(([, p]) => p.Properties.Roles.some((r) => r.Ref === role)).flatMap(([, p]) => p.Properties.PolicyDocument.Statement);
   const kmsActions = (role) => policiesFor(role).flatMap((s) => [].concat(s.Action)).filter((a) => a.startsWith("kms:"));
   assert.deepEqual(kmsActions(roleOf("PhApi")).sort(), ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:ReEncrypt*"].sort());
-  assert.deepEqual(kmsActions(roleOf("ConfigApi")), []);
+  // The config API: Encrypt and Decrypt, and only with the Transaction API token's encryption context, so it can never
+  // unwrap the PH API token's data key.
+  const cfgKms = policiesFor(roleOf("ConfigApi")).filter((st) => [].concat(st.Action).some((x) => x.startsWith("kms:")));
+  assert.equal(cfgKms.length, 1);
+  assert.deepEqual([].concat(cfgKms[0].Action).sort(), ["kms:Decrypt", "kms:Encrypt"]);
+  assert.deepEqual(cfgKms[0].Condition, { StringEquals: { "kms:EncryptionContext:purpose": "pharmacy-screen:transaction-api-token:v1" } });
+  assert.equal(require("../../pharmacy-screen/config-api/src/transaction-api").TOKEN_AAD, "pharmacy-screen:transaction-api-token:v1", "the same string the config API seals under");
   const s3Actions = (role) => policiesFor(role).flatMap((s) => [].concat(s.Action)).filter((a) => a.startsWith("s3:"));
   assert.deepEqual(s3Actions(roleOf("PhApi")), [], "the proxy has no S3 access");
   assert.ok(s3Actions(roleOf("ConfigApi")).includes("s3:PutObject"));
@@ -97,7 +103,8 @@ test("infra: --ph-api-allowed-hosts reaches PhApi as PH_API_ALLOWED_HOSTS, and i
   const [, phFn] = ofType(json, "AWS::Lambda::Function").find(([id]) => id.startsWith("PhApi"));
   assert.equal(phFn.Properties.Environment.Variables.PH_API_ALLOWED_HOSTS, "ph.mipharmacy.net,ph-backup.mipharmacy.net,.personalisationhub.com");
   const [, cfgFn] = ofType(json, "AWS::Lambda::Function").find(([id]) => id.startsWith("ConfigApi"));
-  assert.equal(cfgFn.Properties.Environment.Variables.PH_API_ALLOWED_HOSTS, undefined, "only PhApi sends the token");
+  assert.equal(cfgFn.Properties.Environment.Variables.PH_API_ALLOWED_HOSTS, undefined, "only PhApi sends the PH API token");
+  assert.equal(cfgFn.Properties.Environment.Variables.PS_TRANSACTION_API_ALLOWED_HOSTS, "ph.mipharmacy.net,ph-backup.mipharmacy.net,.personalisationhub.com", "the Transaction API token goes to the same hosts");
 
   const errs = (v, extra = {}) => normaliseParams({ region: "ap-southeast-2", phApiAllowedHosts: v, ...extra }).errors;
   assert.match(errs("*").join(), /"\*" \(any host\) is not allowed/);
@@ -297,4 +304,19 @@ test("infra: Download MP4's worker — x86_64, 6 GB, 15 min, async with no retri
   // Without the staged worker (an older deploy script): no worker, and Download MP4 answers "not set up".
   const plain = synth().json;
   assert.ok(!ofType(plain, "AWS::Lambda::Function").some(([, f]) => f.Properties.Handler === "aws/lambda/video-worker.handler"));
+});
+
+test("infra: the config API publishes sales to the Transaction API, with a 5-minute retry schedule", () => {
+  const { json } = synth();
+  const [, cfgFn] = ofType(json, "AWS::Lambda::Function").find(([id]) => id.startsWith("ConfigApi"));
+  const env = cfgFn.Properties.Environment.Variables;
+  assert.equal(env.PS_TRANSACTION_API_DEFAULT_BASE_URL, "https://ph.mipharmacy.net", "the PH instance's address");
+  assert.ok(env.PS_TOKEN_KMS_KEY, "the key reference");
+  assert.equal(env.PS_TRANSACTION_API_ALLOWED_HOSTS, undefined, "unset: the default's host only");
+  const rules = ofType(json, "AWS::Events::Rule");
+  assert.equal(rules.length, 1);
+  const [, rule] = rules[0];
+  assert.equal(rule.Properties.ScheduleExpression, "rate(5 minutes)");
+  assert.equal(JSON.parse(rule.Properties.Targets[0].Input).pharmacyScreenTask, "transaction-outbox");
+  assert.equal(rule.Properties.Targets[0].RetryPolicy.MaximumRetryAttempts, 0);
 });

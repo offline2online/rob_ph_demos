@@ -24,7 +24,12 @@
 //                     {kind: "undo", undoes, undoneKind, ...the item's fields} is added, so HQ's Activity log can count
 //                     the mistakes per store (REQUIREMENTS.md item 43).
 //   Activity          every tap and undo event across the stores, newest first, filtered by store, Sydney days, event
-//                     and campaign or promotion, paged (HQ's Activity log tab and its Excel export; administrators only).
+//                     and campaign or promotion, paged (HQ's Activity log tab and its Excel export; administrators only),
+//                     with each sale's (and undo's) Transaction API publish status.
+//   Publishing        a sale is published to the PH Transaction API (src/transaction-api.js, REQUIREMENTS.md item 44):
+//                     its outbox row and publish status are written in the tap's transaction, and the tap's answer waits
+//                     briefly for a first attempt. An undo of a sale still pending cancels it; of a sale already sent,
+//                     it is recorded as not corrected (or queues a void, only with sendVoids on). Never a RETURN.
 //   Totals            enquiries and sales per item for Today, This week (from Monday) and Totals to date,
 //                     Australia/Sydney days, for one store or all stores.
 //   Series            per-day enquiries or sales per item over a range of up to 28 Sydney days and the previous range
@@ -37,6 +42,7 @@
 //   brandCampaigns/{id}             the campaign records (version, created/updated stamps, like other records)
 //   promoTaps/{eventId}             one document per tap or undo: the log the counters can be rebuilt from (a tap
 //                                   marked undoneAt counts for nothing; an undo event counts for nothing either)
+//   txOutbox/{eventId}              a sale (or void) still to publish to the Transaction API (src/transaction-api.js)
 //   promoTapCounts/{storeCode}      one counter document per store, written in the same transaction as the
 //                                   tap: total (to date), days (the last DAYS_KEPT Sydney days) and today's
 //                                   undo stacks (event ids, newest last), plus each item's name (and, for a
@@ -393,7 +399,8 @@ function streakDays(streak, today) {
 
 // ── the service ─────────────────────────────────────────────────────────
 
-function createPromoPerformance({ store, blobs, now = () => new Date().toISOString(), log = () => {} }) {
+// transactions: src/transaction-api.js createTransactionApi(...), or null (nothing is published).
+function createPromoPerformance({ store, blobs, now = () => new Date().toISOString(), log = () => {}, transactions = null }) {
   const narrowed = (actor) => !!actor && actor.admin !== true;
   // Who logged a tap, as the Activity log shows it: the sign-in's email when there is one (runtime data only).
   const emailOf = (actor) => {
@@ -553,7 +560,9 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
 
   async function assertPharmacy(storeCode) {
     const all = await store.list("pharmacies");
-    if (!all.some((p) => p.storeCode === storeCode)) throw notFound("Pharmacy with store code", storeCode);
+    const hit = all.find((p) => p.storeCode === storeCode);
+    if (!hit) throw notFound("Pharmacy with store code", storeCode);
+    return hit;
   }
 
   function countsFor(c, key, today, weekStart) {
@@ -569,11 +578,11 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   async function logTap(actor, body) {
     const input = tapInput(body, actor);
     assertStore(actor, input.storeCode);
-    await assertPharmacy(input.storeCode);
+    const pharmacy = await assertPharmacy(input.storeCode);
     const at = now();
     const day = sydneyDay(at);
     const key = keyOf(input.promoKind, input.itemId);
-    return store.transaction(async (tx) => {
+    const out = await store.transaction(async (tx) => {
       let snap;
       if (input.promoKind === "brandCampaign") {
         // In the same transaction, so a campaign removed at the same moment cannot gain a tap.
@@ -599,6 +608,8 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
         snap = { name: input.name, featuredIn: featured.map(({ id, name }) => ({ id, name })), ...sku };
       }
       const stored = await tx.get("promoTapCounts", input.storeCode);
+      // The Transaction API settings, read before the first write (a sale is published, item 44).
+      const prep = transactions && input.kind === "sale" ? await transactions.prepare(tx) : null;
       const c = freshCounts(stored, input.storeCode, day);
       if (ITEM_KINDS.includes(input.promoKind) && !c.total[key]) {
         const items = Object.keys(c.total).filter((k) => /^(svc|pbrand):/.test(k)).length;
@@ -622,10 +633,23 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       c.today.stacks[key] = stacks;
       c.names[key] = snap;
       c.updatedAt = at;
+      // A sale: its publish status and, when it is to be sent, its outbox row, in this same transaction.
+      const pub = prep ? transactions.forSale(prep, { id, ...event }, pharmacy.name || null, at) : null;
+      if (pub) event.publish = pub.publish;
+      if (pub && pub.row) tx.set("txOutbox", id, pub.row);
       tx.set("promoTaps", id, event);
       tx.set("promoTapCounts", input.storeCode, c);
       return { event: { id, ...event }, counts: countsFor(c, key, day, weekStart), records, streak: { days: streakDays(c.streak, day) } };
     });
+    // A first attempt now, bounded; whatever is not sent yet is retried by the scheduled drain.
+    if (transactions && out.event.publish && out.event.publish.status === "pending") {
+      const r = await transactions.sendNow([out.event.id]);
+      if (r) {
+        const fresh = await store.get("promoTaps", out.event.id);
+        if (fresh && fresh.publish) out.event.publish = fresh.publish;
+      }
+    }
+    return out;
   }
 
   // The store's most recent tap of this kind for this item today, taken back. Works for an item no longer featured (or
@@ -644,6 +668,9 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       if (!doc || !stack.length) return { undone: null, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
       const id = stack[stack.length - 1];
       const event = await tx.get("promoTaps", id);
+      // A sale being taken back: what the Transaction API side needs (read before the first write, item 44).
+      const prep = transactions && event && input.kind === "sale" ? await transactions.prepare(tx) : null;
+      const outboxRow = prep ? await tx.get("txOutbox", id) : null;
       c.today.stacks[key] = { enquiry: [], sale: [], ...c.today.stacks[key], [input.kind]: stack.slice(0, -1) };
       bump(c.total, key, input.kind, -1);
       c.days[day] = c.days[day] || {};
@@ -657,9 +684,14 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       c.updatedAt = at;
       const undoId = `${input.storeCode}-${at.replace(/[^0-9]/g, "")}-${store.newId().slice(0, 8)}`;
       if (event) {
-        tx.set("promoTaps", id, { ...event, undoneAt: at, undoneBy: actor.uid, undoId });
+        // Never a RETURN: a pending sale is cancelled; a sent one is recorded as not corrected (or, with sendVoids on, a
+        // void is queued).
+        const fix = prep ? transactions.forUndo(prep, { id, ...event }, outboxRow, undoId, at) : {};
+        tx.set("promoTaps", id, { ...event, undoneAt: at, undoneBy: actor.uid, undoId, ...(fix.salePublish ? { publish: fix.salePublish } : {}) });
+        if (fix.deleteRow) tx.delete("txOutbox", id);
+        if (fix.voidRow) tx.set("txOutbox", undoId, fix.voidRow);
         const copy = Object.fromEntries(["name", "featuredIn", "sku", "rrp", "category", "group"].filter((k) => event[k] !== undefined).map((k) => [k, event[k]]));
-        tx.set("promoTaps", undoId, { storeCode: input.storeCode, promoKind: input.promoKind, itemId: input.itemId, ...copy, kind: "undo", undoes: id, undoneKind: input.kind, at, userId: actor.uid, ...emailOf(actor), day });
+        tx.set("promoTaps", undoId, { storeCode: input.storeCode, promoKind: input.promoKind, itemId: input.itemId, ...copy, kind: "undo", undoes: id, undoneKind: input.kind, at, userId: actor.uid, ...emailOf(actor), day, ...(fix.undoPublish ? { publish: fix.undoPublish } : {}) });
       }
       tx.set("promoTapCounts", input.storeCode, c);
       return { undone: { id, ...input }, undoId: event ? undoId : null, counts: countsFor(c, key, day, sydneyWeekStart(at)) };
@@ -869,7 +901,9 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   //               service only a cloned promotion featured has none and shows under all only)
   //   offset, limit   the page (limit 1-ACTIVITY_PAGE_MAX, default 25); all=1 returns every matching row (the export)
   // Each row: {id, at, date, time (Sydney "YYYY-MM-DD" and "HH:MM"), storeCode, pharmacy, event, undoes?, undone?,
-  // promoKind, itemId, name, sku, category, promotion, group, loggedBy}. Reads the newest ACTIVITY_SCAN_MAX events at
+  // promoKind, itemId, name, sku, category, promotion, group, loggedBy, publish?}. publish (item 44): a sale's (or an
+// undo's) Transaction API status {status, reason?, code?, apiEventId?, duplicate?, attempts?, at?, op?}; none on an
+// enquiry or on a sale logged before publishing existed. Reads the newest ACTIVITY_SCAN_MAX events at
   // most; past that, truncated is true.
   async function activity(actor, query = {}) {
     if (!actor || actor.admin !== true) throw forbidden("The Activity log is for administrators only");
@@ -921,6 +955,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
     const groupOf = (e) => e.group || (e.promoKind === "brandCampaign" ? "brandCampaigns" : e.promoKind === "brand" ? "salesPromos" : null);
     const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     const kindOk = (k) => ["enquiry", "sale", "undo"].includes(k);
+    const publishView = (p) => Object.fromEntries(["status", "reason", "code", "apiEventId", "duplicate", "attempts", "at", "op", "nextAttemptAt"].filter((k) => p[k] !== undefined && p[k] !== null).map((k) => [k, p[k]]));
     const matched = [];
     for (const e of events) {
       if (!e || !kindOk(e.kind) || typeof e.at !== "string") continue;
@@ -950,6 +985,7 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
       promotion: promotionOf(e),
       group: groupOf(e),
       loggedBy: e.userEmail || (e.userId ? `User ${String(e.userId).slice(0, 8)}` : null),
+      ...(e.publish && typeof e.publish === "object" ? { publish: publishView(e.publish) } : {}),
     }));
     return {
       storeCode: asked,

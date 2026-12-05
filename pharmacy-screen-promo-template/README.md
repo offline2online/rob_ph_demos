@@ -183,12 +183,16 @@ The same code runs in both environments; only the adapters behind it differ.
 | | Our test environment (`rob-ph-demos`) | miPharmacy's environment |
 |---|---|---|
 | PH API token at rest | Envelope-encrypted (AES-256-GCM data key) in Firestore `pharmacyScreen/private/settings/phApi`, the data key wrapped by Cloud KMS key `ph-api-token` | The same envelope (AES-256-GCM data key) in DynamoDB item `pharmacyScreen#private`, the data key wrapped by a customer-managed AWS KMS key (90-day rotation, encryption context = the envelope's AAD), in the retailer's AWS account; the Lambdas can run inside their VPC (`aws/README.md`). AWS Secrets Manager holds only CloudFront's origin header, not the token |
-| Who can decrypt | Only `pharmacyScreenPhApi`; the key can be used only by the functions' service account | Only the proxy, by its IAM role |
+| Who can decrypt | Only `pharmacyScreenPhApi` reads and decrypts it; the key can be used only by the functions' service account (which the config API also runs as, see the Transaction API rows below) | Only the proxy, by its IAM role |
+| Transaction API token at rest (publishing logged sales) | The same envelope in Firestore `pharmacyScreen/private/settings/transactionApi` (no client access), the data key wrapped by the same Cloud KMS key `ph-api-token` under its own AAD (`pharmacy-screen:transaction-api-token:v1`) | The same envelope in the DynamoDB config table (`settings/transactionApi`), the data key wrapped by the same customer-managed KMS key under its own encryption context (`purpose` = `pharmacy-screen:transaction-api-token:v1`) |
+| Who can decrypt it | Only the config API (`pharmacyScreenConfigApi`), in memory, to send. Both functions run as the same runtime service account, so the two tokens are kept apart by their AAD only, not by IAM | Only the config API (`ConfigApi`): its IAM role may use the KMS key only with the Transaction API token's encryption context, so it can never unwrap the PH API token, and `PhApi` never reads this token |
 | Admin sign-in | The Personalisation Hub session of the person looking at the editor, checked by the server with PH: administrator or store user ([docs/PH-EMBED.md](docs/PH-EMBED.md)) | Cognito or miPharmacy's identity provider (OIDC), same admin role check; sign-in from Personalisation Hub is not wired there yet |
 
 In both, the token is write-only in Admin → Settings (only its last 4 characters are shown), never in plain text,
 browser storage or page source, and never sent to a screen: the proxy adds `x-api-key` to Location API calls
-itself. Saving, replacing and removing it need the admin role and are audit-logged. The adapters are described in
+itself. Saving, replacing and removing it need the admin role and are audit-logged. The Transaction API token is
+handled the same way (write-only, last 4 shown, admin role, audit-logged) and never leaves the config API, which
+adds it as the `Authorization` header to Transaction API calls itself. The adapters are described in
 `pharmacy-screen/ph-proxy/README.md` ("How the token is protected", and "Deploying to miPharmacy's AWS
 environment"), `pharmacy-screen/config-api/README.md` ("Adapters") and `aws/README.md` (the AWS deployment).
 
