@@ -235,7 +235,7 @@ never typed by a person.
 | `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Promo Performance totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
-| `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`), for HQ's Brand Campaigns page |
+| `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). No admin page asks for it now: HQ's Brand Campaigns page read it until item 41, and its Results tab reads `promo-series` instead |
 | `storeCode` | `GET /api/admin/promo-series` | Results series for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `from` | `GET /api/admin/promo-series` | First day of the range, `YYYY-MM-DD` (Sydney), at most 28 days before `to` (default 13 days before it); the previous range is the same length just before |
 | `to` | `GET /api/admin/promo-series` | Last day of the range, `YYYY-MM-DD` (Sydney), no later than today (the default) |
