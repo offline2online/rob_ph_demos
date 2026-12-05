@@ -1,5 +1,5 @@
 // End-to-end tests for Brand Campaigns, head office's page for the brand campaigns pharmacies see (REQUIREMENTS.md
-// items 35 and 41, admin/js/brand-campaigns.js and admin/js/hq-results.js): the real editor in Chromium against the real config API (in memory,
+// items 35, 41 and 43, admin/js/brand-campaigns.js, admin/js/hq-results.js and admin/js/activity-log.js): the real editor in Chromium against the real config API (in memory,
 // admin/tools/dev-server.mjs, loaded with the seed). "dev-admin" is an HQ administrator; "dev-store" is a store user
 // for VIC-MP-003, as a Retail Admin session makes one. No network, no cloud.
 //
@@ -87,14 +87,14 @@ before(async () => {
       total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } },
       days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } } },
       today: { day: yesterday, stacks: {} },
-      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning } },
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning, sku: BP_SKU } },
     });
     tx.set('promoTapCounts', 'VIC-MP-001', {
       storeCode: 'VIC-MP-001',
       total: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } },
       days: { [older]: { [L]: { enquiry: 3, sale: 2 }, [S]: { enquiry: 1, sale: 3 }, [BP]: { enquiry: 1, sale: 2 }, [N]: { enquiry: 1, sale: 3 } } },
       today: { day: older, stacks: {} },
-      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning }, [N]: { name: 'NATIO', featuredIn: inSales } },
+      names: { [BP]: { name: 'Blood pressure checks', featuredIn: inMorning, sku: BP_SKU }, [N]: { name: 'NATIO', featuredIn: inSales } },
     });
   });
   assert.equal((await api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-001', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'enquiry' } })).status, 201);
@@ -125,6 +125,8 @@ const row = (page, name) => page.locator('.bcr', { has: page.locator('.bc-brand'
 // The Results tab (item 41): its tiles (value and change), its table's cells, and waiting for a load to finish.
 const tiles = (page) => page.evaluate(() => Object.fromEntries(['hqTileBrandEnq', 'hqTileBrandSale', 'hqTileOwnEnq', 'hqTileOwnSale'].map((id) => [id, +document.querySelector(`#${id} [data-v]`).textContent])));
 const deltas = (page) => page.$$eval('#hqTiles [data-delta]', (d) => d.map((x) => x.childNodes[0].textContent));
+// Blood pressure's SKU as at its last tap (item 42): the SKU column shows it.
+const BP_SKU = 'PHS-BP-CHECK';
 const table = (page) => page.$$eval('#hqTableBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
 const legend = (page) => page.$$eval('#hqLegend .pf-chip', (c) => c.map((x) => x.textContent.trim()));
 const idle = (page) => page.waitForSelector('#hqResults[aria-busy="false"]', { state: 'attached', timeout: 10000 });
@@ -137,7 +139,7 @@ const settle = (page) => page.waitForFunction(() => !document.querySelector('#bc
 async function storeCard(name) {
   const { ctx, page } = await open({ token: 'dev-store' });
   const c = page.locator('.bc', { has: page.locator('.bc-brand', { hasText: name }) });
-  const out = (await c.count()) ? await c.evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, thumb: el.querySelector('.bc-thumb').textContent.replace(/\s+/g, ' ').trim(), img: (el.querySelector('.bc-thumb img') || {}).src || null })) : null;
+  const out = (await c.count()) ? await c.evaluate((el) => ({ brand: el.querySelector('.bc-brand').textContent, camp: el.querySelector('.bc-camp').textContent, thumb: el.querySelector('.bc-thumb').textContent.replace(/\s+/g, ' ').trim(), img: (el.querySelector('.bc-thumb img') || {}).src || null, sku: el.querySelector('.bc-sku').textContent })) : null;
   await ctx.close();
   return out;
 }
@@ -165,7 +167,7 @@ test('an HQ administrator lands on Brand Campaigns, and Manage templates opens t
   assert.equal(await page.isHidden('#bcBack'), true);
   assert.equal(await page.isHidden('#app'), true, 'the editor has not opened');
   // Two tabs (item 41), Brand campaigns first and selected; Results hidden until chosen.
-  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => [x.textContent.replace(/^(campaign|monitoring)/, ''), x.querySelector('.ms').textContent, x.getAttribute('aria-selected')])), [['Brand campaigns', 'campaign', 'true'], ['Results', 'monitoring', 'false']]);
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => [x.textContent.replace(/^(campaign|monitoring|receipt_long)/, ''), x.querySelector('.ms').textContent, x.getAttribute('aria-selected')])), [['Brand campaigns', 'campaign', 'true'], ['Results', 'monitoring', 'false'], ['Activity log', 'receipt_long', 'false']]);
   assert.equal(await page.isVisible('#bcCampaigns'), true);
   assert.equal(await page.isHidden('#hqResults'), true);
   // No numbers on Brand campaigns: no period switch, tiles, pharmacy drop-down, per-card stats or tables.
@@ -264,7 +266,7 @@ test('New Brand Campaign: a card in edit mode that follows every field; any phot
   const card = page.locator('.bcr').first();
   assert.equal(await card.locator('.bce').count(), 1, 'opens in edit mode');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.f), 'brand');
-  assert.deepEqual(await card.locator('.bce label.f > span').evaluateAll((l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Thumbnail image', 'Brand', 'Campaign', 'Thumbnail label', 'Thumbnail headline']);
+  assert.deepEqual(await card.locator('.bce label.f > span').evaluateAll((l) => l.map((x) => x.childNodes[0].textContent.trim())), ['Thumbnail image', 'Brand', 'Campaign', 'Thumbnail label', 'Thumbnail headline', 'SKU', 'RRP $ (optional)', 'Category']);
   assert.match(await card.locator('.bce-img .infotip').textContent(), /330 × 400 px/);
   // Done with nothing filled in: a message, nothing saved.
   await card.locator('.bce-done').click();
@@ -427,7 +429,7 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   const { ctx, page, errors } = await openBrands();
   await settle(page);
   await openResults(page);
-  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true']);
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'true', 'false']);
   assert.equal(await page.isHidden('#bcCampaigns'), true);
   // The header keeps Manage templates and New Brand Campaign.
   assert.equal(await page.isVisible('#bcManage'), true);
@@ -448,16 +450,16 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   assert.match(await page.textContent('#hqTileOwnEnqTip'), /pharmacies' own promotions/);
   // The table: Brand or service, Promotion, Pharmacies, Last 14 days, Previous period, Change. Brand campaigns, then
   // brands, then services; within each, this period most first. "N of M" for all pharmacies; a brand campaign is All.
-  assert.deepEqual(await page.$eval('#hqTableBody', (b) => [...b.closest('table').querySelectorAll('thead th')].map((x) => x.textContent)), ['Brand or service', 'Promotion', 'Pharmacies', 'Last 14 days', 'Previous period', 'Change']);
+  assert.deepEqual(await page.$eval('#hqTableBody', (b) => [...b.closest('table').querySelectorAll('thead th')].map((x) => x.textContent)), ['Brand or service', 'SKU', 'Promotion', 'Pharmacies', 'Last 14 days', 'Previous period', 'Change']);
   const all = await table(page);
   const names = all.map((r) => r[0]);
   assert.equal(names[0], 'Lamisil', 'the brand campaign with most sales first');
   assert.ok(names.indexOf('NATIO') > names.indexOf("L'Oréal"), 'brands after brand campaigns');
   assert.ok(names.indexOf('Blood pressure checks') > names.indexOf('NATIO'), 'services after brands, even with the same sales');
-  assert.deepEqual(all[0], ['Lamisil', 'Brand campaign', 'All', '8', '0', '▲ New']);
-  assert.deepEqual(all.find((r) => r[0] === "L'Oréal"), ["L'Oréal", 'Brand campaign', 'All', '0', '0', '0%']);
-  assert.deepEqual(all.find((r) => r[0] === 'NATIO'), ['NATIO', 'Sales Promos', `1 of ${N}`, '3', '0', '▲ New']);
-  assert.deepEqual(all.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', `2 of ${N}`, '3', '0', '▲ New']);
+  assert.deepEqual(all[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '8', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === "L'Oréal"), ["L'Oréal", 'No SKU', 'Brand campaign', 'All', '0', '0', '0%']);
+  assert.deepEqual(all.find((r) => r[0] === 'NATIO'), ['NATIO', 'No SKU', 'Sales Promos', `1 of ${N}`, '3', '0', '▲ New']);
+  assert.deepEqual(all.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', BP_SKU, 'Morning', `2 of ${N}`, '3', '0', '▲ New']);
   assert.equal(all.some((r) => /^(Morning|Sales Promos)$/.test(r[0])), false, 'promotion-level history is not a row');
   // No records and no streak here.
   for (const sel of ['#hqResults .pf-records', '#hqRecords', '#hqStreak', '#hqResults [class*=streak]', '#hqResults [class*=record]']) assert.equal(await page.locator(sel).count(), 0, sel);
@@ -473,10 +475,10 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   await idle(page);
   assert.deepEqual(await tiles(page), { hqTileBrandEnq: 14, hqTileBrandSale: 6, hqTileOwnEnq: 2, hqTileOwnSale: 1 });
   const one = await table(page);
-  assert.deepEqual(one[0], ['Lamisil', 'Brand campaign', ocean.name, '6', '0', '▲ New']);
-  assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', 'Morning', ocean.name, '1', '0', '▲ New']);
+  assert.deepEqual(one[0], ['Lamisil', 'No SKU', 'Brand campaign', ocean.name, '6', '0', '▲ New']);
+  assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', BP_SKU, 'Morning', ocean.name, '1', '0', '▲ New']);
   assert.equal(one.some((r) => r[0] === 'NATIO'), false, 'NATIO was only logged at Beaumaris');
-  assert.ok(one.every((r) => r[2] === ocean.name));
+  assert.ok(one.every((r) => r[3] === ocean.name));
   assert.equal(await page.inputValue('#hqStore'), 'VIC-MP-003');
   // A pharmacy with nothing logged: zeros, brand campaigns still listed.
   await page.selectOption('#hqStore', 'VIC-MP-002');
@@ -499,7 +501,7 @@ test('Results: range, compare, Sales / Enquiries and Show work as on the pharmac
   await page.selectOption('#hqRange', '7');
   await idle(page);
   assert.equal(await page.textContent('#hqTableNow'), 'Last 7 days');
-  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '1', '7', '▼ 86%']);
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '1', '7', '▼ 86%']);
   assert.deepEqual(await tiles(page), { hqTileBrandEnq: 4 + 1, hqTileBrandSale: 1, hqTileOwnEnq: 0, hqTileOwnSale: 0 });
   assert.deepEqual(await deltas(page), ['▼ 62%', '▼ 86%', '▼ 100%', '▼ 100%']);
   // Compare off: no ▲ / ▼ on the tiles and no dashed lines.
@@ -513,7 +515,7 @@ test('Results: range, compare, Sales / Enquiries and Show work as on the pharmac
   await page.click('#hqMetric [data-m=enquiry]');
   await idle(page);
   assert.equal(await page.textContent('#hqChartT'), 'Enquiries per day');
-  assert.deepEqual((await table(page))[0], ['Lamisil', 'Brand campaign', 'All', '5', '13', '▼ 62%']);
+  assert.deepEqual((await table(page))[0], ['Lamisil', 'No SKU', 'Brand campaign', 'All', '5', '13', '▼ 62%']);
   // Show: By promotion (Brand campaigns first) and Total.
   await page.click('#hqMetric [data-m=sale]');
   await idle(page);
@@ -588,7 +590,237 @@ for (const [label, width] of [['desktop', 1210], ['HQ Admin sidebar open', 950],
     }
     for (const c of q.chips) assert.ok(c.height >= 44, 'legend chips are at least 44 px');
     assert.ok(q.table.right <= q.client + 1, 'the table scrolls in its own box');
+    // Activity log (item 43): the filters wrap, the export stays 40 × 40 at the right, the table scrolls in its own box.
+    await page.click('#bcTabLog');
+    await page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+    const g = await page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      return {
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
+        controls: [...document.querySelectorAll('#hqLog .al-ctl > :not([hidden])')].map(box),
+        exp: box(document.querySelector('#alExport')), table: box(document.querySelector('#hqLog .pf-table')),
+      };
+    });
+    assert.ok(g.scroll <= g.client, `Activity log: no sideways scroll (${g.scroll} > ${g.client})`);
+    for (let i = 0; i < g.controls.length; i++) {
+      assert.ok(g.controls[i].right <= g.client + 1, 'activity log controls not clipped');
+      for (let j = i + 1; j < g.controls.length; j++) assert.equal(overlap(g.controls[i], g.controls[j]), false, 'activity log controls do not overlap');
+    }
+    assert.deepEqual([Math.round(g.exp.width), Math.round(g.exp.height)], [40, 40], 'Export to Excel is 40 × 40');
+    assert.ok(g.table.right <= g.client + 1, 'the activity log table scrolls in its own box');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
+
+test('SKU, RRP and Category: set under the three dots, checked, shown on the card as "SKU … · RRP $… · Category"; the store\'s card shows the SKU', async () => {
+  const swisse = (await api('POST', '/api/admin/brand-campaigns', { body: { brand: 'Swisse', campaign: 'Vitamins for winter' } })).body;
+  const { ctx, page, errors } = await openBrands();
+  const card = row(page, 'Swisse');
+  assert.equal(await card.locator('.bc-sku').textContent(), 'No SKU · Uncategorised', 'a campaign without a SKU says so');
+  await card.locator('.bc-edit').click();
+  assert.equal(await card.locator('[data-f=category]').inputValue(), 'Uncategorised');
+  assert.deepEqual(await card.locator('[data-f=category] option').evaluateAll((o) => o.map((x) => x.textContent)), ['Antifungals', 'Sun care', 'Skincare', 'Vitamins', 'Oral care', 'Cough and cold', 'Pain relief', 'Uncategorised']);
+  // Explanations are info tooltips only.
+  assert.equal(await card.locator('.bce .infotip').count(), 3, 'thumbnail, SKU and RRP');
+  await card.locator('[data-f=sku]').fill('sku 41180');
+  await card.locator('[data-f=rrp]').fill('24.95');
+  await card.locator('[data-f=category]').selectOption('Vitamins');
+  await card.locator('.bce-done').click();
+  assert.match(await card.locator('.bce-err').textContent(), /no spaces/, 'a SKU with a space is refused before saving');
+  await card.locator('[data-f=sku]').fill('sku-41180');
+  assert.equal(await card.locator('.bc-sku').textContent(), 'SKU SKU-41180 · RRP $24.95 · Vitamins', 'the card follows every keystroke');
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  const saved = (await api('GET', `/api/admin/brand-campaigns/${swisse.id}`)).body;
+  assert.deepEqual([saved.sku, saved.rrp, saved.category], ['SKU-41180', 24.95, 'Vitamins']);
+  assert.equal((await storeCard('Swisse')).sku, 'SKU SKU-41180', 'the store view shows the SKU');
+  // The RRP is optional and can be cleared; a bad one is refused.
+  await card.locator('.bc-edit').click();
+  assert.equal(await card.locator('[data-f=rrp]').inputValue(), '24.95');
+  await card.locator('[data-f=rrp]').fill('lots');
+  await card.locator('.bce-done').click();
+  assert.match(await card.locator('.bce-err').textContent(), /dollar amount/);
+  await card.locator('[data-f=rrp]').fill('');
+  await card.locator('.bce-done').click();
+  await page.waitForFunction(() => !document.querySelector('.bce'));
+  assert.equal((await api('GET', `/api/admin/brand-campaigns/${swisse.id}`)).body.rrp, null);
+  assert.equal(await card.locator('.bc-sku').textContent(), 'SKU SKU-41180 · Vitamins');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  await api('DELETE', `/api/admin/brand-campaigns/${swisse.id}`);
+});
+
+// The .xlsx is a zip with no compression (js/xlsx.js), so its parts can be read straight out of the file.
+function zipEntries(buf) {
+  const out = {};
+  for (let i = 0; i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50;) {
+    const size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28);
+    const name = buf.toString('utf8', i + 30, i + 30 + nameLen);
+    const start = i + 30 + nameLen + extra;
+    out[name] = buf.toString('utf8', start, start + size);
+    i = start + size;
+  }
+  return out;
+}
+const sheetRows = (xml) => [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>(.*?)<\/t>/g)].map((c) => c[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')));
+
+test('Activity log (item 43): every enquiry, sale and undo error, filtered, paged and exported to Excel; store users cannot open it', async () => {
+  const tap = (storeCode, itemId, kind) => api('POST', '/api/admin/promo-taps', { body: { storeCode, promoKind: 'brandCampaign', itemId, kind } });
+  // VIC-MP-005: two Lamisil sales and a L'Oréal enquiry, then the last Lamisil sale undone (a mistake).
+  assert.equal((await tap('VIC-MP-005', lamisil.id, 'sale')).status, 201);
+  assert.equal((await tap('VIC-MP-005', lamisil.id, 'sale')).status, 201);
+  assert.equal((await tap('VIC-MP-005', loreal.id, 'enquiry')).status, 201);
+  const u = await api('POST', '/api/admin/promo-taps/undo', { body: { storeCode: 'VIC-MP-005', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'sale' } });
+  assert.ok(u.body.undoId, 'the undo is kept as its own event');
+  // VIC-MP-004: 26 enquiries, a page and one more.
+  for (let i = 0; i < 26; i++) assert.equal((await tap('VIC-MP-004', loreal.id, 'enquiry')).status, 201);
+
+  // Store users can't open it.
+  assert.equal((await api('GET', '/api/admin/promo-activity', { token: 'dev-store' })).status, 403);
+
+  const { ctx, page, errors } = await openBrands();
+  await settle(page);
+  const idleLog = () => page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+  const rows = () => page.$$eval('#alBody tr', (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+  const count = () => page.textContent('#alCount');
+  await page.click('#bcTabLog');
+  await idleLog();
+  assert.deepEqual(await page.$$eval('#bcTabs [role=tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'false', 'true']);
+  assert.equal(await page.isHidden('#hqResults'), true);
+  // Heading with its tooltip and the count line above the filters; no section label between filters and table.
+  const order = await page.evaluate(() => ['alH', 'alCount', 'alStore', 'alBody'].map((id) => document.getElementById(id).getBoundingClientRect().top));
+  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], `heading, count, filters, table (${order})`);
+  assert.equal(await page.$$eval('#hqLog h2, #hqLog h3', (h) => h.length), 1);
+  assert.match(await page.textContent('#alTip'), /undo error/);
+  // Filters in order, the export icon-only at the right end.
+  assert.deepEqual(await page.$$eval('#hqLog .al-ctl > *', (c) => c.map((x) => x.id)), ['alStore', 'alRange', 'alCustom', 'alEvent', 'alPromo', 'alExport']);
+  assert.equal(await page.inputValue('#alRange'), '3');
+  assert.deepEqual(await page.$$eval('#alRange option', (o) => o.map((x) => x.textContent)), ['Today', 'Last 3 days', 'Last 7 days', 'Custom range']);
+  assert.deepEqual(await page.$$eval('#alEvent option', (o) => o.map((x) => x.textContent)), ['Enquiries, sales and undo errors', 'Sales only', 'Enquiries only', 'Undo errors only']);
+  assert.deepEqual(await page.$$eval('#alPromo option', (o) => o.map((x) => x.textContent)), ['All campaigns and promotions', 'Brand campaigns', 'Sales Promos', 'Morning', 'Afternoon']);
+  assert.equal(await page.getAttribute('#alExport', 'aria-label'), 'Export to Excel');
+  assert.equal(await page.getAttribute('#alExport', 'title'), 'Export to Excel');
+  assert.equal((await page.textContent('#alExport')).trim(), 'download');
+  const ctl = await page.evaluate(() => [document.querySelector('#hqLog .al-ctl').getBoundingClientRect().right, document.getElementById('alExport').getBoundingClientRect().right]);
+  assert.ok(Math.abs(ctl[0] - ctl[1]) <= 1, 'the export sits at the right end of the filters row');
+  assert.deepEqual(await page.$$eval('#hqLog thead th', (t) => t.map((x) => x.textContent)), ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by', 'Transaction API']);
+
+  // One pharmacy: its four rows, newest first; the undone sale keeps its row and the undo is its own.
+  await page.selectOption('#alStore', 'VIC-MP-005');
+  await idleLog();
+  let r = await rows();
+  assert.deepEqual(r.map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
+  assert.deepEqual(r.map((x) => x[5]), ['Lamisil', "L'Oréal", 'Lamisil', 'Lamisil']);
+  // No Transaction API token saved yet: the sales say so; the enquiry and the undo have no status.
+  assert.deepEqual(r.map((x) => x[10]), ['', '', 'Not set up', 'Not set up']);
+  assert.ok(r.every((x) => x[2] === 'VIC-MP-005' && x[8] === 'Brand campaigns' && x[9] === 'admin@example.com'));
+  assert.match(r[0][1], /^\d{1,2}:\d{2} (am|pm)$/, 'time of day, Sydney');
+  assert.equal(await count(), 'Showing 4 of 4 transactions');
+  assert.equal(await page.$eval('#alBody tr .al-ev.undo', (e) => e.textContent), 'Undo (error)');
+  assert.equal(await page.isHidden('#alPager'), true);
+
+  // Event filter: undo errors only.
+  await page.selectOption('#alEvent', 'undo');
+  await idleLog();
+  assert.deepEqual((await rows()).map((x) => x[4]), ['Undo (error)']);
+  await page.selectOption('#alEvent', 'sale');
+  await idleLog();
+  assert.equal(await count(), 'Showing 2 of 2 transactions');
+  // Campaign or promotion: nothing from Sales Promos here.
+  await page.selectOption('#alEvent', 'all');
+  await page.selectOption('#alPromo', 'salesPromos');
+  await idleLog();
+  assert.equal(await count(), 'Showing 0 of 0 transactions');
+  await page.selectOption('#alPromo', 'all');
+  await idleLog();
+
+  // Export to Excel: an .xlsx with every row for the filters and the same columns.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#alExport')]);
+  assert.match(download.suggestedFilename(), /^activity-log-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const file = await download.path();
+  const { readFile } = await import('node:fs/promises');
+  const parts = zipEntries(await readFile(file));
+  assert.deepEqual(Object.keys(parts).sort(), ['[Content_Types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml']);
+  const sheet = sheetRows(parts['xl/worksheets/sheet1.xml']);
+  assert.deepEqual(sheet[0], ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by', 'Transaction API']);
+  assert.deepEqual(sheet.slice(1).map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
+  assert.match(sheet[1][0], /^\d{1,2} [A-Z][a-z]{2} \d{4}$/, 'the date with its year');
+
+  // Paging: 26 enquiries at VIC-MP-004 are two pages; the export still has all 26.
+  await page.selectOption('#alStore', 'VIC-MP-004');
+  await idleLog();
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  assert.equal(await page.isVisible('#alPager'), true);
+  assert.equal(await page.getAttribute('#alPager [aria-current=page]', 'aria-label'), 'Page 1');
+  await page.click('#alPager [aria-label="Page 2"]');
+  await idleLog();
+  assert.equal(await count(), 'Showing 1 of 26 transactions');
+  assert.equal((await rows()).length, 1);
+  const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#alExport')]);
+  assert.equal(sheetRows(zipEntries(await readFile(await d2.path()))['xl/worksheets/sheet1.xml']).length, 27, 'header and every one of the 26 rows');
+  // A new filter starts again at page 1.
+  await page.selectOption('#alRange', '1');
+  await idleLog();
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  // Custom range: two date fields; a start after the end is refused here, not sent.
+  await page.selectOption('#alRange', 'custom');
+  await idleLog();
+  assert.equal(await page.isVisible('#alFrom'), true);
+  assert.equal(await count(), 'Showing 25 of 26 transactions');
+  await page.fill('#alFrom', '2026-01-10');
+  await page.fill('#alTo', '2026-01-01');
+  await page.dispatchEvent('#alTo', 'change');
+  await page.waitForSelector('#alErr:not([hidden])');
+  assert.match(await page.textContent('#alErr'), /start date/);
+  assert.equal(await page.isDisabled('#alExport'), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Transaction API (item 44): each sale\'s publish status in the Activity log, the reason in a tooltip; an undo of a sent sale reads Not corrected', async () => {
+  // Saved as an administrator would in Settings (the editor's Settings card is tested in editor.e2e.mjs).
+  assert.equal((await api('PUT', '/api/admin/settings/transaction-api', { body: { token: 'txn-ingest-dev-token-1234' } })).status, 200);
+  await api('PATCH', `/api/admin/brand-campaigns/${loreal.id}`, { body: { sku: 'LOR-SUN-50', rrp: 24.95 } });
+  const tap = (kind) => api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-002', promoKind: 'brandCampaign', itemId: loreal.id, kind } });
+  // The API down: pending. Then up: sent on the retry, once.
+  dev.transactionApi.down = true;
+  const pending = (await tap('sale')).body.event;
+  assert.equal(pending.publish.status, 'pending');
+  dev.transactionApi.down = false;
+  const sent = (await tap('sale')).body.event;
+  assert.equal(sent.publish.status, 'sent');
+  assert.equal((await tap('enquiry')).body.event.publish, undefined, 'an enquiry is not sent');
+  // The last sale undone after it was sent: no RETURN, the undo reads Not corrected.
+  await api('POST', '/api/admin/promo-taps/undo', { body: { storeCode: 'VIC-MP-002', promoKind: 'brandCampaign', itemId: loreal.id, kind: 'sale' } });
+  const posted = dev.transactionApi.calls.filter((c) => c.body && c.body.transactions && c.body.transactions.length).flatMap((c) => c.body.transactions);
+  assert.ok(posted.every((t) => t.items.every((i) => i.item_type === 'SALE')), 'never a RETURN');
+
+  const { ctx, page, errors } = await openBrands();
+  await settle(page);
+  const idleLog = () => page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
+  await page.click('#bcTabLog');
+  await idleLog();
+  await page.selectOption('#alStore', 'VIC-MP-002');
+  await idleLog();
+  const cells = () => page.$$eval('#alBody tr', (rs) => rs.map((r) => [r.cells[4].textContent.trim(), r.cells[10].textContent.trim(), (r.cells[10].querySelector('.al-pub') || {}).title || '']));
+  let r = await cells();
+  assert.deepEqual(r.map((x) => [x[0], x[1]]), [['Undo (error)', 'Not corrected'], ['Enquiry', ''], ['Sale', 'Sent'], ['Sale', 'Pending']]);
+  assert.match(r[0][2], /already sent.*no voids/i, 'the reason, in the tooltip');
+  assert.match(r[3][2], /HTTP 503/);
+  assert.match(r[2][2], /^Event [0-9a-f-]{36}\.$/);
+  // Each status cell has a dot, and the reason is read out too.
+  assert.equal(await page.$$eval('#alBody .al-pub .dot', (d) => d.length), 3);
+  assert.match(await page.getAttribute('#alBody tr:last-child .al-pub', 'aria-label'), /^Pending\. /);
+  // Send pending now (Settings), then the log again: sent.
+  const sp = await api('POST', '/api/admin/settings/transaction-api/send-pending');
+  assert.equal(sp.body.sent, 1);
+  await page.selectOption('#alEvent', 'sale');
+  await idleLog();
+  r = await cells();
+  assert.deepEqual(r.map((x) => x[1]), ['Sent', 'Sent']);
+  assert.equal(dev.transactionApi.stored.size, 2, 'two sales, two transactions: the retry was not a duplicate');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  await api('DELETE', '/api/admin/settings/transaction-api/token');
+});

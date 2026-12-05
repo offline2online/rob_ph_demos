@@ -10,6 +10,34 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy
+  brand or service is sent to the Personalisation Hub Transaction API (one `SALE` item: the SKU, quantity 1, totals
+  0, the RRP when set, the store code and name, AUD, the tap time with the Sydney offset; `transaction_id` is the tap
+  event's id), so PH Core can match it to campaign playback by SKU. Enquiries and sales with no SKU are not sent; an
+  undo never sends a return. Sent right after the tap through a durable outbox, retried every 5 minutes with backoff
+  when the API is down. New **Settings → Transaction API** (administrators): the address, the write-only token
+  (envelope-encrypted with KMS, last 4 shown, audit-logged), **Test connection**, **Send pending now** and an
+  off-by-default switch for voids (for when the API supports them). The Activity log gets a **Transaction API**
+  column (Sent / Pending / Failed / Not sent, the reason in a tooltip). **Security model**: the config API now
+  decrypts this token; on AWS its role may use the KMS key only for this token's encryption context. Deploy: the
+  config API gets `PS_TOKEN_KMS_KEY` and `PS_TRANSACTION_API_DEFAULT_BASE_URL`, Firebase enables Cloud Scheduler for
+  `pharmacyScreenTransactionOutbox`, AWS adds an EventBridge rule.
+- **Brand Campaigns → Activity log.** A third tab on head office's Brand Campaigns page lists every enquiry, sale
+  and undo error staff logged, across all pharmacies or one, newest first and 25 a page: Date, Time (Sydney), Store
+  code, Pharmacy, Event, Brand or service, SKU, Category, Campaign or promotion and Logged by. Filter by pharmacy,
+  date range (Today, Last 3 days, Last 7 days or a custom range of up to 92 days), event and campaign or promotion;
+  the icon-only **Export to Excel** at the right of the filters downloads an .xlsx of every row for the filters.
+  Administrators only (`GET /api/admin/promo-activity`).
+- **SKU, optional RRP and category on brand campaigns, pharmacy brands and services.** Every brand and service
+  staff can log against has exactly one SKU, so logged sales can be matched to campaign data. Brand campaigns get
+  **SKU**, **RRP $ (optional)** and **Category** under the card's three dots, shown on the card as "SKU … · RRP $… ·
+  Category" (the store's card shows the SKU). Each Sales Promos brand gets the same three fields in the editor
+  (`brandDetails` in the sale copy, keyed by brand). Each library service has our own SKU, `PHS-` and a short code
+  (`PHS-FLU-VACC`), made when it is added and kept when it is renamed; the seed gives the library its codes. The
+  SKU shows on What your screens are promoting, the brand cards, the service picker and as a SKU column in both
+  Results tables, and every tap stores the item's SKU, RRP and category as at the tap. A SKU is optional to save:
+  an item without one shows "No SKU" and its sales are still logged (REQUIREMENTS.md item 42;
+  config-api/src/sku.js).
 - **Promo Performance celebrations, logging streak and records per promotion.** Every Log an enquiry / Log a sale
   tap floats a "+1" beside that row's counts and drops a short burst of confetti (about 2 s, never in the way of the
   next tap; nothing moves with reduced motion). A sale that beats a promotion's best day or best week (Monday to
@@ -60,6 +88,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   Nothing is read from or published to screens (REQUIREMENTS.md item 37).
 
 ### Changed
+
+- **Undo last no longer deletes the tap.** The counters and records come down as before, but the tap stays in the
+  log marked undone and an "undo" event referencing it is added, so mistakes per store can be counted. New taps also
+  keep the sign-in's email and, for a brand campaign, its name.
 
 - **An Active switch only on Sales Promos, Morning and Afternoon.** On Promo Performance, **Your promotions**
   (formerly "Promotions on your screens") lists every promotion by its own name in the editor's order, with no

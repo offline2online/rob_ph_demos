@@ -338,6 +338,21 @@ function saleValue(sale, field) {
   for (const k of ["s1", "s2"]) {
     if (sale[k] !== undefined && sale[k] !== null && !(typeof sale[k] === "number" && sale[k] >= 1 && sale[k] <= 60)) throw bad(`${field}.${k} must be 1 to 60 seconds`);
   }
+  // Each brand's SKU, RRP and category (item 42), keyed by the brand's item key (its name lower-cased, runs of other
+  // characters as one hyphen: admin/js/model.js itemKey). One SKU per brand, never a list.
+  if (sale.brandDetails !== undefined && sale.brandDetails !== null) {
+    const d = sale.brandDetails;
+    if (!isPlainObject(d)) throw bad(`${field}.brandDetails must be an object keyed by brand`);
+    if (Object.keys(d).length > SALE_LIMITS.brands * 2) throw bad(`${field}.brandDetails holds more than ${SALE_LIMITS.brands * 2} brands`);
+    const { normaliseSku, normaliseRrp, normaliseCategory } = require("./sku");
+    for (const [k, v] of Object.entries(d)) {
+      if (!/^[a-z0-9-]{1,60}$/.test(k)) throw bad(`${field}.brandDetails has an invalid brand key "${k}"`);
+      if (!isPlainObject(v)) throw bad(`${field}.brandDetails.${k} must be {sku, rrp, category}`);
+      normaliseSku(v.sku, `${field}.brandDetails.${k}.sku`);
+      normaliseRrp(v.rrp, `${field}.brandDetails.${k}.rrp`);
+      normaliseCategory(v.category, `${field}.brandDetails.${k}.category`);
+    }
+  }
   if (sale.footer !== undefined && sale.footer !== null) {
     const f = sale.footer;
     if (!isPlainObject(f) || typeof f.custom !== "boolean") throw bad(`${field}.footer must be {custom, line1, line2}`);
@@ -449,6 +464,9 @@ function normaliseService(input, stored = {}) {
     line1: text("line1"),
     line2: text("line2"),
     offeredBy,
+    // Our own internal SKU (item 42), PHS- prefixed and checked here; service.js makes one when none is given and
+    // keeps it when the service is renamed.
+    ...(merged.sku === undefined || merged.sku === null || merged.sku === "" ? {} : { sku: require("./sku").normaliseServiceSku(merged.sku) }),
     ...serviceLandscape(merged.landscape),
   };
 }

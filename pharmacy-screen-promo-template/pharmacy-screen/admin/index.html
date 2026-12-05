@@ -21,7 +21,7 @@
 <section id="bcView" class="perf bcv" hidden aria-labelledby="pageTitle">
   <div class="bcv-head"><p class="count" id="bcCount"></p><div class="bcv-acts"><button type="button" class="outline" id="bcManage"><span class="ms">edit_square</span>Manage templates</button><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div></div>
   <div class="pf-err" id="bcErr" role="alert" hidden></div>
-  <div class="pf-tabs" role="tablist" aria-label="Brand Campaigns" id="bcTabs"><button type="button" role="tab" id="bcTabCampaigns" data-tab="campaigns" aria-controls="bcCampaigns" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>Brand campaigns</button><button type="button" role="tab" id="bcTabResults" data-tab="results" aria-controls="hqResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button></div>
+  <div class="pf-tabs" role="tablist" aria-label="Brand Campaigns" id="bcTabs"><button type="button" role="tab" id="bcTabCampaigns" data-tab="campaigns" aria-controls="bcCampaigns" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>Brand campaigns</button><button type="button" role="tab" id="bcTabResults" data-tab="results" aria-controls="hqResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button><button type="button" role="tab" id="bcTabLog" data-tab="log" aria-controls="hqLog" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">receipt_long</span>Activity log</button></div>
   <div class="pf-panel" id="bcCampaigns" role="tabpanel" aria-labelledby="bcTabCampaigns">
     <h2 class="sect pf-h" id="bcSeeH">As pharmacies see them <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the brand campaign cards" aria-describedby="bcSeeTip">info</span><span class="infotip" id="bcSeeTip" role="tooltip">Each card is shown in store exactly as here. Use the three dots to edit or remove it. Their enquiries and sales are on the Results tab.</span></span></h2>
     <div class="bcv-list" id="bcList" aria-labelledby="bcSeeH"></div>
@@ -44,7 +44,26 @@
       <div class="pf-legend" id="hqLegend" role="group" aria-label="Lines shown"></div>
     </div>
     <h2 class="sect pf-h" id="hqTableH">Brands and services <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brands and services" aria-describedby="hqTableTip">info</span><span class="infotip" id="hqTableTip" role="tooltip">Each brand campaign, then each brand and service pharmacies logged, for the pharmacy chosen or all pharmacies, against the previous period. Pharmacies: how many logged it.</span></span></h2>
-    <div class="pf-table"><table aria-labelledby="hqTableH"><thead><tr><th scope="col">Brand or service</th><th scope="col">Promotion</th><th scope="col">Pharmacies</th><th scope="col" class="n" id="hqTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="hqTableBody"></tbody></table></div>
+    <div class="pf-table"><table aria-labelledby="hqTableH"><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col">Pharmacies</th><th scope="col" class="n" id="hqTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="hqTableBody"></tbody></table></div>
+  </div>
+  <!-- Activity log (js/activity-log.js, item 43): every enquiry, sale and undo error across the pharmacies, newest first,
+       paged, with the filters and the icon-only Export to Excel at the right of the filters row. -->
+  <div class="pf-panel al" id="hqLog" role="tabpanel" aria-labelledby="bcTabLog" aria-busy="false" hidden>
+    <div class="al-head">
+      <h2 class="sect pf-h" id="alH">Activity log <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the activity log" aria-describedby="alTip">info</span><span class="infotip" id="alTip" role="tooltip">Every enquiry, sale and undo error staff logged, newest first. Export includes every row for the filters.</span></span></h2>
+      <p class="count al-count" id="alCount" aria-live="polite"></p>
+    </div>
+    <div class="pf-err" id="alErr" role="alert" hidden></div>
+    <div class="pf-rctl al-ctl">
+      <select id="alStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select>
+      <select id="alRange" aria-label="Date range"><option value="1">Today</option><option value="3" selected>Last 3 days</option><option value="7">Last 7 days</option><option value="custom">Custom range</option></select>
+      <span class="al-custom" id="alCustom" hidden><input type="date" id="alFrom" aria-label="From"><span aria-hidden="true">to</span><input type="date" id="alTo" aria-label="To"></span>
+      <select id="alEvent" aria-label="Event"><option value="all">Enquiries, sales and undo errors</option><option value="sale">Sales only</option><option value="enquiry">Enquiries only</option><option value="undo">Undo errors only</option></select>
+      <select id="alPromo" aria-label="Campaign or promotion"><option value="all">All campaigns and promotions</option><option value="brandCampaigns">Brand campaigns</option><option value="salesPromos">Sales Promos</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select>
+      <button type="button" class="al-export" id="alExport" aria-label="Export to Excel" title="Export to Excel"><span class="ms" aria-hidden="true">download</span></button>
+    </div>
+    <div class="pf-table al-table"><table aria-labelledby="alH"><thead><tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Store code</th><th scope="col">Pharmacy</th><th scope="col">Event</th><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Category</th><th scope="col">Campaign or promotion</th><th scope="col">Logged by</th><th scope="col">Transaction API</th></tr></thead><tbody id="alBody"></tbody></table></div>
+    <nav class="al-pager" id="alPager" aria-label="Activity log pages"></nav>
   </div>
   <span class="pf-sr" id="bcLive" aria-live="polite"></span>
 </section>
@@ -87,7 +106,7 @@
       <div class="pf-legend" id="pfLegend" role="group" aria-label="Lines shown"></div>
     </div>
     <div class="pf-records" id="pfRecords" hidden></div>
-    <div class="pf-table"><table><thead><tr><th scope="col">Brand or service</th><th scope="col">Promotion</th><th scope="col" class="n" id="pfTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="pfTableBody"></tbody></table></div>
+    <div class="pf-table"><table><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col" class="n" id="pfTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="pfTableBody"></tbody></table></div>
   </div>
   <span class="pf-sr" id="pfLive" aria-live="polite"></span>
 </section>
@@ -261,6 +280,28 @@
         <span class="pill" id="apiState"></span>
       </div>
       <span class="hint" id="apiErr" style="color:var(--err)" hidden></span>
+    </div>
+    <!-- PH Transaction API (config-api/src/transaction-api.js): every logged sale is published so PH Core can match it to
+         campaign playback by SKU. Administrators only; the token is write-only (last 4 shown). editor.js "Transaction API". -->
+    <div class="card" id="txApiCard" style="margin-top:16px">
+      <div class="sect">Transaction API <span class="tag" title="Every sale staff log is published to the Personalisation Hub Transaction API, so it can be matched to campaign playback by SKU. Enquiries are not sent. The token is encrypted at rest on the server and never sent back to this page.">sales publishing</span></div>
+      <div class="grid2">
+        <label class="f"><span>Transaction API address</span><input id="txBase" placeholder="https://your-ph-server.example.com" inputmode="url" autocomplete="off"></label>
+        <label class="f"><span>Transaction API token (Transaction Ingest)</span><input id="txTok" type="password" placeholder="Paste token" autocomplete="new-password" spellcheck="false"></label>
+      </div>
+      <div class="txrow">
+        <button type="button" class="primary" id="txSave"><span class="ms">lock</span><span>Save token</span></button>
+        <button type="button" id="txTest"><span class="ms">network_check</span><span>Test connection</span></button>
+        <button type="button" class="text" id="txRm" style="color:var(--err)" hidden><span class="ms">delete</span>Remove token</button>
+        <span class="pill" id="txState"></span>
+      </div>
+      <div class="txrow">
+        <span class="hint" id="txPending"></span>
+        <button type="button" class="text" id="txSend" hidden><span class="ms">send</span>Send pending now</button>
+      </div>
+      <label class="txvoid"><input type="checkbox" id="txVoids"><span>Correct undone sales in the Transaction API <span class="ms help" title="Off until the Transaction API supports voids. Until then, a sale undone after it was sent stays in the Transaction API and shows as Undo (error) in the Activity log. A return is never sent for an undo.">info</span></span></label>
+      <span class="hint" id="txMsg" role="status" aria-live="polite" hidden></span>
+      <span class="hint" id="txErr" style="color:var(--err)" hidden></span>
     </div>
     </div>
   </div>

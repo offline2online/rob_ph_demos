@@ -12,18 +12,21 @@
 //   DELETE /api/admin/brand-campaigns/{id}                 Remove from pharmacies
 //   GET    /api/admin/pharmacies                           the pharmacies, for the Results tab's Pharmacy drop-down
 //
-// Two tabs (item 41): **Brand campaigns** (the default) and **Results**. Brand campaigns holds the editable cards and
+// Three tabs (items 41 and 43): **Brand campaigns** (the default), **Results** and **Activity log**. Brand campaigns holds the editable cards and
 // no numbers. Each card is drawn by the same code as the store's card on Promo Performance (performance.js →
 // brandCardInner), without the Log buttons, so what head office sees here is what pharmacies see. The three dots open
 // the card's fields under it; the card follows every keystroke, and Done saves. Status, schedules, pharmacies and
 // screens are not shown: Personalisation Hub manages those. Results (js/hq-results.js) is the pharmacy Results tab for
-// all pharmacies or one, chosen in its Pharmacy drop-down. No enquiry-to-sale rate is shown anywhere.
+// all pharmacies or one, chosen in its Pharmacy drop-down. No enquiry-to-sale rate is shown anywhere. Activity log
+// (js/activity-log.js) lists every enquiry, sale and undo error, with filters and Export to Excel.
 
 import { esc } from '../../js/tokens.js';
 import { brandCardInner } from './performance.js';
+import { CATEGORIES, cleanSku, skuProblem, parseRrp, rrpText } from './model.js';
 import { createHqResults } from './hq-results.js';
+import { createActivityLog } from './activity-log.js';
 
-const TABS = ['campaigns', 'results'];
+const TABS = ['campaigns', 'results', 'log'];
 const THUMB = { width: 330, height: 400 };
 // Any photo the browser can decode is accepted: it is centre-cropped (cover) to 330:400, resized to exactly 330 × 400
 // and re-encoded as JPEG on a canvas, so the upload is always a small 330 × 400 JPEG (the API still checks that).
@@ -111,6 +114,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     render();
     P.ready = true;
     if (P.tab === 'results') await results.refresh();
+    if (P.tab === 'log') await activity.refresh();
   }
 
   // ── rendering ────────────────────────────────────────────────────────
@@ -121,6 +125,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
 
   const pharmacyList = () => P.pharmacies || pharmacies() || [];
   const results = createHqResults({ api, pharmacies: pharmacyList, promotions: () => promotions() || [] });
+  const activity = createActivityLog({ api, pharmacies: pharmacyList });
   const shown = () => (P.edit && P.edit.id === null ? [{ id: '', ...P.edit.draft }, ...P.campaigns] : P.campaigns);
 
   /** The campaign as the card should draw it now: saved fields, or the draft being edited. */
@@ -128,13 +133,15 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     const e = P.edit && (P.edit.id === c.id || (P.edit.id === null && c.id === '')) ? P.edit : null;
     if (!e) return c;
     const thumbnail = e.preview ? { url: e.preview } : e.clear ? null : c.thumbnail || null;
-    return { ...c, ...e.draft, brand: e.draft.brand || 'New brand', campaign: e.draft.campaign || '', thumbnail };
+    const rrp = parseRrp(e.draft.rrp);
+    return { ...c, ...e.draft, brand: e.draft.brand || 'New brand', campaign: e.draft.campaign || '', sku: cleanSku(e.draft.sku), rrp: Number.isNaN(rrp) ? null : rrp, thumbnail };
   }
 
   function cardInner(c, i) {
     const v = view(c), editing = !!(P.edit && v !== c) || (P.edit && P.edit.id === null && c.id === '');
     const name = v.brand || 'New brand';
     return brandCardInner(v, `bcn-${i}`, {
+      full: true,
       acts: `<button type="button" class="pf-dots bc-edit" aria-expanded="${editing}" aria-controls="bce-${i}" aria-label="More actions for ${esc(name)}" title="More actions"><span class="ms">more_horiz</span></button>`,
     });
   }
@@ -155,6 +162,9 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
       ${f('campaign', 'Campaign', 160)}
       ${f('thumbnailLabel', 'Thumbnail label', 24)}
       ${f('thumbnailHeadline', 'Thumbnail headline', 60)}
+      <label class="f"><span>SKU ${info(`bceSkuTip-${i}`, 'About the SKU', 'One SKU per campaign. Stored with every logged sale so it can be matched to campaign data. Without one, sales are still logged but cannot be matched.')}</span><input data-f="sku" class="mono" maxlength="40" autocapitalize="characters" spellcheck="false" value="${esc(d.sku || '')}"></label>
+      <label class="f"><span>RRP $ (optional) ${info(`bceRrpTip-${i}`, 'About the RRP', 'When set, stored as the RRP with every logged sale.')}</span><input data-f="rrp" inputmode="decimal" placeholder="Optional" value="${esc(d.rrp || '')}"></label>
+      <label class="f"><span>Category</span><select data-f="category">${CATEGORIES.map((c) => `<option value="${esc(c)}"${(d.category || 'Uncategorised') === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <span class="hint err bce-err" role="alert"${e.err ? '' : ' hidden'}>${esc(e.err || '')}</span>
       <div class="bce-f">
         <button type="button" class="text bce-rm"><span class="ms">delete</span>Remove from pharmacies</button>
@@ -192,7 +202,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     renderList();
   }
 
-  // ── the two tabs ─────────────────────────────────────────────────────
+  // ── the three tabs ───────────────────────────────────────────────────
 
   /** Show a tab. Leaving Brand campaigns saves a card left open first; if it can't be, the tab stays. */
   async function showTab(tab, { focus = false } = {}) {
@@ -207,8 +217,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     });
     $('bcCampaigns').hidden = P.tab !== 'campaigns';
     $('hqResults').hidden = P.tab !== 'results';
-    // Fresh numbers each time Results is shown.
+    $('hqLog').hidden = P.tab !== 'log';
+    // Fresh numbers each time Results or the Activity log is shown.
     if (P.tab === 'results') await results.refresh();
+    if (P.tab === 'log') await activity.refresh();
     return true;
   }
 
@@ -225,7 +237,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
 
   // ── editing ──────────────────────────────────────────────────────────
 
-  const draftOf = (c) => ({ brand: c.brand || '', campaign: c.campaign || '', thumbnailLabel: c.thumbnailLabel || '', thumbnailHeadline: c.thumbnailHeadline || '' });
+  const draftOf = (c) => ({ brand: c.brand || '', campaign: c.campaign || '', thumbnailLabel: c.thumbnailLabel || '', thumbnailHeadline: c.thumbnailHeadline || '', sku: c.sku || '', rrp: rrpText(c.rrp), category: c.category || 'Uncategorised' });
   function dropPreview() {
     if (!P.edit) return;
     if (P.edit.preview) URL.revokeObjectURL(P.edit.preview);
@@ -251,7 +263,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
   async function newCampaign() {
     if (P.tab !== 'campaigns') await showTab('campaigns');
     if (P.edit && !(await done())) return;
-    P.edit = { id: null, draft: { brand: '', campaign: '', thumbnailLabel: '', thumbnailHeadline: '' }, file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
+    P.edit = { id: null, draft: { brand: '', campaign: '', thumbnailLabel: '', thumbnailHeadline: '', sku: '', rrp: '', category: 'Uncategorised' }, file: null, preview: null, src: null, fx: 0.5, fy: 0.5, clear: false, err: '', busy: false };
     renderList();
     focusField('brand');
   }
@@ -360,8 +372,10 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     const e = P.edit;
     if (!e) return true;
     if (e.busy) return false;
-    const d = { brand: e.draft.brand.trim(), campaign: e.draft.campaign.trim(), thumbnailLabel: e.draft.thumbnailLabel.trim(), thumbnailHeadline: e.draft.thumbnailHeadline.trim() };
+    const d = { brand: e.draft.brand.trim(), campaign: e.draft.campaign.trim(), thumbnailLabel: e.draft.thumbnailLabel.trim(), thumbnailHeadline: e.draft.thumbnailHeadline.trim(), sku: cleanSku(e.draft.sku), rrp: parseRrp(e.draft.rrp), category: e.draft.category || 'Uncategorised' };
     if (!d.brand || !d.campaign) { setErr('Brand and Campaign are required.'); focusField(d.brand ? 'campaign' : 'brand'); return false; }
+    if (skuProblem(d.sku)) { setErr(skuProblem(d.sku)); focusField('sku'); return false; }
+    if (Number.isNaN(d.rrp)) { setErr('RRP must be a dollar amount, like 19.99, or left empty.'); focusField('rrp'); return false; }
     e.busy = true; setErr('');
     const btn = root.querySelector('.bce-done'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
@@ -369,7 +383,8 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
       if (e.id === null) rec = await api.createBrandCampaign(d);
       else {
         const old = P.campaigns.find((x) => x.id === e.id);
-        const changed = Object.keys(d).some((k) => (old[k] || '') !== d[k]);
+        const was = { ...old, sku: old.sku || '', rrp: typeof old.rrp === 'number' ? old.rrp : null, category: old.category || 'Uncategorised' };
+        const changed = Object.keys(d).some((k) => (k === 'rrp' ? was.rrp !== d.rrp : (was[k] || '') !== d[k]));
         rec = changed ? await api.updateBrandCampaign(e.id, d, old.version) : old;
       }
       // Saved from here on: a thumbnail that fails still leaves the fields saved, under the right id.
@@ -487,6 +502,7 @@ export function createBrandCampaigns({ api, pharmacies, promotions }) {
     get ready() { return P.ready; },
     get state() { return P; },
     get results() { return results.state; },
+    get activity() { return activity.state; },
     get editing() { return !!P.edit; },
     refresh,
     done,

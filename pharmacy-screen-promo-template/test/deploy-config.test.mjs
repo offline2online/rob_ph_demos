@@ -216,6 +216,11 @@ test("function environments: non-secret, KMS envelope encryption, the PH default
   assert.equal(proxy.PH_TOKEN_KMS_KEY, "projects/rob-ph-demos/locations/global/keyRings/pharmacy-screen/cryptoKeys/ph-api-token");
   assert.equal(proxy.PH_API_DEFAULT_BASE_URL, "https://ph.mipharmacy.net");
   assert.ok(!("PH_LOCAL_KMS_KEY" in proxy), "no local wrapping key in a deployed environment");
+  // The config API publishes sales to the PH Transaction API: the same KMS key, the PH instance's address.
+  assert.equal(config.PS_SECRET_STORE, "gcp-kms");
+  assert.equal(config.PS_TOKEN_KMS_KEY, proxy.PH_TOKEN_KMS_KEY);
+  assert.equal(config.PS_TRANSACTION_API_DEFAULT_BASE_URL, proxy.PH_API_DEFAULT_BASE_URL);
+  assert.ok(!("PS_LOCAL_KMS_KEY" in config), "no local wrapping key in a deployed environment");
   assert.equal(config.PS_MEDIA_BUCKET, bucket);
   for (const env of [proxy, config]) {
     const origins = (env.PH_ALLOWED_ORIGINS || env.PS_ALLOWED_ORIGINS).split(",");
@@ -385,6 +390,7 @@ test("Download MP4 on Firebase: setup lets the worker sign one-hour links and de
   assert.equal(step("expireVideoExports").args.bucket, t.bucket);
   assert.deepEqual(EXPORTS_LIFECYCLE, { rule: [{ action: { type: "Delete" }, condition: { age: 1, matchesPrefix: ["exports/"] } }] });
   assert.ok(APIS.includes("iamcredentials.googleapis.com"), "signing a link uses the IAM Credentials API");
+  assert.ok(APIS.includes("cloudscheduler.googleapis.com"), "the Transaction API outbox drain is a scheduled function");
   // The worker hands out a signed link, never a Firebase download token (a token link never expires).
   const index = read("pharmacy-screen/config-api/index.js");
   assert.match(index, /getSignedUrl\(\{ version: "v4", action: "read", expires: Date\.now\(\) \+ LINK_SECONDS \* 1000/);

@@ -144,7 +144,7 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .svc{justify-content:flex-start;align-items:center;gap:10px;padding:6px 8px;min-height:52px;text-align:left;border-color:var(--divider)}
 .svc .ic{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;flex:none}
 .svc .ic .ms{color:#fff;font-variation-settings:'FILL' 1;font-size:20px}
-.svct{display:grid;min-width:0;line-height:1.3}.svct b{font-weight:500;font-size:13px}.svct span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svct{display:grid;min-width:0;line-height:1.3}.svct b{font-weight:500;font-size:13px}.svct .svcsku{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}.svct span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .svc[aria-pressed=true]{background:var(--primary-tint)}
 .dur{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:400;color:var(--muted);margin-right:6px}
 .dur .ms{font-size:16px}
@@ -400,13 +400,39 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-dot{width:10px;height:10px;border-radius:50%;border:2px solid;flex:none}
 /* The table: scrolls in its own box when the frame is narrow (a phone). */
 .pf-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
-.pf-table table{border-collapse:collapse;width:100%;min-width:560px}
+.pf-table table{border-collapse:collapse;width:100%;min-width:640px}
 .pf-table th,.pf-table td{padding:10px 16px;text-align:left;border-top:1px solid var(--divider);vertical-align:top}
 .pf-table thead th{border-top:0;background:var(--panel);font-weight:500;color:var(--text);white-space:nowrap}
 .pf-table tbody th{font-weight:500}
 .pf-table td{color:var(--muted)}
 .pf-table .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .pf-table td.n b{color:var(--text)}
+/* SKU column (item 42): the code in a fixed-width face; "No SKU" in the plain face. */
+.pf-table td.sku{font-family:"Roboto Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;white-space:nowrap}
+.pf-table td.sku .none{font-family:Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif}
+/* Activity log (item 43): heading and count line, then the filters row with the icon-only export at its right end,
+   then the table in its own scroll box and the pager beneath, right-aligned. */
+.al-head{display:grid;gap:4px}
+.perf .al-head h2.sect{margin:0;font-size:16px;font-weight:700;color:var(--text);text-transform:none;letter-spacing:0}
+.al-count{margin:0}
+.al-custom{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.al-custom[hidden]{display:none}
+.al-custom input{width:auto;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font:14px var(--ui);color:var(--text);background:var(--field)}
+.al-export{margin-left:auto;flex:none;width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--border);border-radius:6px;background:var(--field);color:var(--primary);justify-content:center}
+.al-export .ms{font-size:20px}
+.al-export:disabled{opacity:.5}
+.al-table table{min-width:1100px}
+.al-table td{white-space:nowrap}
+.al-table td.al-item{color:var(--text);font-weight:500;white-space:normal}
+.al-ev{display:inline-block;font-size:12px;font-weight:500;line-height:20px;padding:0 8px;border-radius:9999px;background:var(--panel);color:var(--text);border:1px solid var(--divider)}
+.al-ev.sale{background:#e6f4ea;color:#1e6b34;border-color:#b7dfc1}
+.al-ev.undo{background:#fff7e6;color:#874d00;border-color:#ffd591}
+.al-pager{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}
+.al-pager[hidden]{display:none}
+.al-pager button{min-width:40px;min-height:40px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);justify-content:center;font-variant-numeric:tabular-nums}
+.al-pager button[aria-current=page]{border-color:var(--primary);color:var(--primary);font-weight:600;background:var(--bg)}
+.al-pager button:disabled{color:var(--muted)}
+.al-pager .gap{padding:0 4px;color:var(--muted)}
 .pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
 @container perf (max-width:720px){.pf-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pf-tile{position:relative;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:12px 16px;min-width:0}
@@ -484,6 +510,12 @@ b.bump{animation:pfbump .35s ease-out}
 .bc-info{grid-area:info;min-width:0;display:grid;gap:2px}
 .bc-brand{margin:0;font-size:16px;font-weight:500;color:var(--text);overflow-wrap:anywhere}
 .bc-camp{color:var(--muted);overflow-wrap:anywhere}
+/* A brand campaign's SKU line (item 42): "SKU SKU-10021" on the store's card, "SKU … · RRP $… · Category" on head office's. */
+.bc-sku{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.bce input.mono,.sldet input.mono{font-family:"Roboto Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+/* A Sales Promos brand's SKU, RRP and category, under its name in the editor. */
+.sldet{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:4px 0 8px}
+.sldet .f>span{font-size:12px;color:var(--muted)}
 .bc-lock{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin-top:2px}
 .bc-lock .ms{font-size:16px}
 .bc-counts{grid-area:counts;display:flex;gap:12px;justify-self:start}
@@ -615,3 +647,16 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
 :root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}
+/* Settings → Transaction API (editor.js "Transaction API") */
+.txrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.txrow:first-of-type{margin-top:0}
+.txvoid{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--text)}
+.txvoid input{width:16px;height:16px;margin:0;accent-color:var(--primary)}
+#txMsg.ok{color:var(--text)}
+/* Activity log: a sale's Transaction API status (activity-log.js) */
+.al-pub{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
+.al-pub .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--muted)}
+.al-pub.sent .dot{background:var(--ok)}
+.al-pub.pending .dot{background:var(--warn)}
+.al-pub.failed .dot{background:var(--err)}
+.al-pub[title]{cursor:help}

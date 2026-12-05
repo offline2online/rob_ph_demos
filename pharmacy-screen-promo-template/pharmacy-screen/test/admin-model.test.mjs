@@ -496,3 +496,45 @@ test('Active / Inactive switch: only Sales Promos, Morning, Afternoon and clones
   assert.equal(has(M.occasionTemplateId('christmas')), false, 'Seasonal on another season');
   assert.equal(M.hasActiveSwitch(null, templates), false);
 });
+
+// ── SKU, RRP and category (REQUIREMENTS.md item 42) ─────────────────────
+
+test('SKU helpers: the category list is the config API\'s; SKUs upper-cased and checked; RRP parsed and shown to the cent; the card line', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  assert.deepEqual([...M.CATEGORIES], [...require('../config-api/src/sku.js').CATEGORIES], 'one list in the editor and the API');
+  assert.equal(M.cleanSku(' sku-10021 '), 'SKU-10021');
+  assert.equal(M.skuProblem(''), '', 'optional');
+  assert.equal(M.skuProblem('SKU-10021'), '');
+  assert.match(M.skuProblem('SKU 1'), /no spaces/);
+  assert.match(M.skuProblem('phs-flu'), /PHS-/);
+  assert.match(M.skuProblem('X'.repeat(41)), /40/);
+  assert.equal(M.parseRrp(''), null);
+  assert.equal(M.parseRrp('$19.99'), 19.99);
+  assert.equal(M.parseRrp('19.999'), 20);
+  assert.ok(Number.isNaN(M.parseRrp('abc')));
+  assert.ok(Number.isNaN(M.parseRrp('0')));
+  assert.equal(M.rrpText(19.9), '19.90');
+  assert.equal(M.skuLine({ sku: 'SKU-10021', rrp: 19.99, category: 'Antifungals' }), 'SKU SKU-10021 · RRP $19.99 · Antifungals');
+  assert.equal(M.skuLine({ sku: 'SKU-30077', rrp: null, category: '' }), 'SKU SKU-30077 · Uncategorised');
+  assert.equal(M.skuLine({}), 'No SKU · Uncategorised');
+});
+
+test('promotedItems carries each item\'s SKU: a library service\'s PHS- code (none for one typed by hand), a Sales Promos brand\'s from brandDetails', () => {
+  const ph = { id: 'p1', content: {} };
+  const promotions = [
+    { id: 'sale', name: 'Sales Promos', templateId: 'builtin-sale', master: { sale: { brands: ['NATIO', 'TOSHI'], brandDetails: { natio: { sku: 'NAT-200', rrp: 24.95, category: 'Skincare' } } } } },
+    { id: 'morning', name: 'Morning', templateId: 'builtin-promotion-scenes', master: { slots: [{ label: 'Flu vaccine', svc: 's-flu', title: 'Flu' }, { label: 'Ear checks', title: 'Ear checks' }] } },
+  ];
+  const templates = [{ id: 'builtin-sale', kind: 'sale' }, { id: 'builtin-promotion-scenes', kind: 'scenes' }];
+  const services = [{ id: 's-flu', label: 'Flu vaccine', headline: 'Flu vaccinations', sku: 'PHS-FLU-VACC', category: 'Vaccinations' }];
+  const items = M.promotedItems(ph, promotions, templates, services, { all: true });
+  const by = (id) => items.find((x) => x.itemId === id);
+  assert.ok(by('natio') && by('s-flu'), JSON.stringify(items.map((x) => x.itemId)));
+  assert.deepEqual([by('natio').sku, by('natio').rrp, by('natio').category], ['NAT-200', 24.95, 'Skincare']);
+  assert.deepEqual([by('toshi').sku, by('toshi').rrp], ['', null]);
+  assert.deepEqual([by('s-flu').sku, by('s-flu').category], ['PHS-FLU-VACC', 'Vaccinations']);
+  assert.equal(by('custom-ear-checks').sku, '');
+  // saleCopy keeps brandDetails, so the editor never drops it.
+  assert.deepEqual(R.saleCopy(promotions[0].master.sale).brandDetails, promotions[0].master.sale.brandDetails);
+});

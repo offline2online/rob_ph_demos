@@ -71,11 +71,30 @@ the card follows each keystroke and **Done** saves (`api.createBrandCampaign` / 
 saves an open card first. **Results** (`js/hq-results.js`) is the pharmacy Results tab's layout and helpers
 (`change`, `linesFor` from `results.js`) with a **Pharmacy** drop-down first (`#hqStore`: All pharmacies, then each
 pharmacy by name), then range, compare and Sales / Enquiries; the four tiles; the chart with Show and legend chips;
-and **Brands and services** (Brand or service, Promotion, Pharmacies, Last N days, Previous period, Change; brand
+and **Brands and services** (Brand or service, SKU, Promotion, Pharmacies, Last N days, Previous period, Change; brand
 campaigns, then brands, then services, each by this period; Pharmacies is "N of M" from the series' `storeCount`,
 "All" for a brand campaign, or the pharmacy's name). No records or streak. One `api.promoSeries(<all or a store
-code>, …)` call per choice, again each time the tab is shown.
+code>, …)` call per choice, again each time the tab is shown. **Activity log** (`js/activity-log.js`, REQUIREMENTS.md
+item 43; `#hqLog`): the heading and the count line "Showing N of M transactions" (`#alCount`), the filters row
+(`#alStore`, `#alRange` with `#alCustom` dates, `#alEvent`, `#alPromo`, and the icon-only `#alExport` at its right
+end), the table (`#alBody`, 25 a page, newest first) and the pager (`#alPager`), from `api.promoActivity` →
+`GET /api/admin/promo-activity`, reloaded each time the tab is shown. Export to Excel fetches every row for the filters
+(`all=1`) and writes an .xlsx in the browser (`js/xlsx.js`). Its last column, **Transaction API** (item 44), is each
+sale's publish status (`publishStatus()`: Sent / Pending / Failed / Not sent / Not set up, and Not corrected on an
+undo of a sale already sent) with a status dot and the reason as the cell's `title` and `aria-label`.
+**Settings → Transaction API** (`#txApiCard`, editor.js "Transaction API", administrators only): the address
+(`#txBase`), the write-only token (`#txTok`, `#txSave` / `#txRm`, `#txState` shows only its last 4), **Test
+connection** (`#txTest`, the answer in `#txMsg` / `#txErr`), the waiting count with **Send pending now**
+(`#txPending`, `#txSend`) and the voids switch (`#txVoids`, off by default), from `api.getTransactionApi` and friends
+→ `/api/admin/settings/transaction-api[/token|/test|/send-pending]`. The dev server answers with a mock Transaction
+API (`transactionApi` on its handle; any token except `refused-token`).
 Layout: container queries on the page (`perf`), each row (`bcr`) and card (`bc`).
+**SKU, RRP and Category** (REQUIREMENTS.md item 42): the card's fields include SKU, RRP $ (optional) and Category
+(`model.js` `CATEGORIES`, `skuProblem`, `parseRrp`), checked before Done; the card's `.bc-sku` line reads "SKU … · RRP
+$… · Category" here (`brandCardInner(…, {full: true})`) and "SKU …" on Promo Performance. The editor's Sales Promos tab
+has the same three fields under each brand (`sale.brandDetails`, keyed by `itemKey`, moved on a rename), What your
+screens are promoting shows each item's SKU, the service picker shows each library service's `PHS-` SKU, and both
+Results tables have a SKU column.
 
 **Pharmacy view** (`admin/?store=<store code>` or `?storeCode=`, read by `model.js` `storeFromQuery`; the site root
 `<site>?store=<code>` redirects here with its query, and a value that is not a store code's shape, such as an unresolved
@@ -206,8 +225,10 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
 | `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and what the screens are promoting (each service and brand of the Active promotions; tap to log an enquiry or a sale, undo) and the pharmacy's promotions (an Active switch on Sales Promos, Morning, Afternoon and clones; Edit promotion), totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
 | `js/celebrate.js` | Promo Performance celebrations (item 40): the "+1" beside a row's counts, confetti inside the page frame (bigger for a record), the record banner's and streak badge's words; nothing with prefers-reduced-motion. |
-| `js/brand-campaigns.js` | Brand Campaigns, head office's page: the Brand campaigns and Results tabs; the brand campaign cards as pharmacies see them, inline editing, the thumbnail photo cropped and resized to 330 × 400 in the browser, Remove from pharmacies. |
+| `js/brand-campaigns.js` | Brand Campaigns, head office's page: the Brand campaigns, Results and Activity log tabs; the brand campaign cards as pharmacies see them, inline editing, the thumbnail photo cropped and resized to 330 × 400 in the browser, Remove from pharmacies. |
 | `js/hq-results.js` | Brand Campaigns → Results: the pharmacy Results tab for all pharmacies or one (Pharmacy drop-down, range, compare, Sales / Enquiries, tiles, chart, Brands and services table with Pharmacies). |
+| `js/activity-log.js` | Brand Campaigns → Activity log (item 43): every enquiry, sale and undo error, filters (Pharmacy, date range with Custom range, Event, Campaign or promotion), the paged table and Export to Excel |
+| `js/xlsx.js` | A minimal .xlsx writer (one sheet of text cells in an uncompressed zip, formula-injection guard) for the Activity log export |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |
 | `js/icon-picker.js` | The searchable Material Symbols picker for a service chip. |

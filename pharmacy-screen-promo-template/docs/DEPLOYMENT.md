@@ -22,26 +22,28 @@ this guide is about AWS. Every setting named here is in [CONFIGURATION.md](CONFI
                            │    ├─ /api/health, /api/screens/**, /api/admin/**,                      │     │
                            │    │  /api/csp-report                              ─▶ Lambda ConfigApi ─┐     │
                            │    └─ /api/settings/ph-api[/**], /api/device/**    ─▶ Lambda PhApi ─────┤     │
-                           │                     (both optionally in your VPC)                        │     │
+                           │                     (both optionally in your VPC)                  ▲     │     │
+                           │  EventBridge rule (every 5 min: sales still to send) ──────────────┘     │     │
                            │                                                                          ▼     │
-                           │   DynamoDB table (config, published screens, audit, encrypted token)          │
-                           │   KMS key (wraps the token's data key; used by PhApi only)                    │
+                           │   DynamoDB table (config, published screens, audit, both encrypted tokens)    │
+                           │   KMS key (wraps each token's data key): PhApi for the PH API token;          │
+                           │     ConfigApi for the Transaction API token only (encryption-context cond.)   │
                            │   Cognito user pool (admins) — or your own OIDC provider                      │
                            │   Secrets Manager (CloudFront origin header)                                  │
-                           └───────────────────────────────────────────────┬────────────────────────────────┘
-                                                                           │ x-api-key (PhApi only)
-                                                                           ▼
-                                                Personalisation Hub Location API (ph.mipharmacy.net)
+                           └─────────────────────┬─────────────────────────────┬────────────────────────────┘
+                                                 │ Bearer Transaction Ingest   │ x-api-key (PhApi only)
+                                                 │ token (ConfigApi only)      │
+                                                 ▼                             ▼
+                        PH Transaction API (logged sales)      Personalisation Hub Location API (ph.mipharmacy.net)
 ```
-
 | Component | What it is | AWS resource |
 |---|---|---|
 | Screen page | Static front end the PH player loads as the campaign URL; holds no secret | S3 + CloudFront |
 | Admin editor | Static web app for pharmacies, promotions, templates and Settings; OIDC sign-in, admin role | S3 + CloudFront, Cognito or your IdP |
-| Config API | Pharmacies, promotions, templates, service library; public published config for screens | Lambda `ConfigApi` |
+| Config API | Pharmacies, promotions, templates, service library; public published config for screens; publishes logged sales to the PH Transaction API (holds that token) | Lambda `ConfigApi`, EventBridge rule (5-minute retry of pending sales) |
 | Back-end proxy | Holds the PH API token, calls the Location API by device, returns only the fields screens use | Lambda `PhApi` |
 | Config store | All records, the published screen configs and the audit log | DynamoDB (on-demand, point-in-time recovery) |
-| Secret store | The PH API token, AES-256-GCM encrypted, data key wrapped by KMS (90-day key rotation) | DynamoDB + KMS |
+| Secret store | The PH API token and the Transaction API token, each AES-256-GCM encrypted with its data key wrapped by the same KMS key (90-day key rotation) under its own encryption context: only `PhApi` decrypts the PH API token, and `ConfigApi` may use the key only for the Transaction API token | DynamoDB + KMS |
 
 ## Prerequisites
 
@@ -127,6 +129,36 @@ Never put the token in an environment variable, a file, a ticket or the front en
 3. Revoke the old key in PH once a screen has loaded with the new one (a campaign URL with `&debug=1` is a quick check).
 
 The KMS key rotates itself every 90 days; nothing to do.
+
+## Set the Transaction API token (publishing logged sales)
+
+Every sale staff log is published to the PH Transaction API so PH Core can match it to campaign playback by SKU
+([DATA-CONTRACT.md](DATA-CONTRACT.md) → "PH Transaction API"). Until a token is saved, sales are logged but not
+sent (the Activity log says "Not set up").
+
+1. Ask the Personalisation Hub team for a token of type **Transaction Ingest** for your instance.
+2. Admin → **Settings** → *Transaction API*. **Transaction API address** is your PH instance by default (the
+   install's `--ph-api-base-url`, e.g. `https://ph.mipharmacy.net`); change it only to another host the install
+   allows (`--ph-api-allowed-hosts` on AWS, `PS_TRANSACTION_API_ALLOWED_HOSTS` on Firebase).
+3. Paste the token and **Save token**. Like the PH API token it is write-only (only its last 4 characters show),
+   stored KMS-envelope-encrypted and decrypted only inside the config API (`ConfigApi` / `pharmacyScreenConfigApi`).
+4. **Test connection**: it calls the API's liveness check, then checks the token with an empty request, and says
+   "Connected" or what is wrong (not reachable, or the token refused).
+5. Log a test sale on a brand campaign with a SKU: Brand Campaigns → Activity log shows it as **Sent**.
+
+What the install adds for this: the config API's environment gets `PS_TOKEN_KMS_KEY` (the same KMS key as the PH
+API token) and `PS_TRANSACTION_API_DEFAULT_BASE_URL`; **on AWS the config API's role may use that key only for the
+Transaction API token** (a KMS encryption-context condition), and an EventBridge rule runs the 5-minute retry. On
+Firebase the functions' runtime service account already holds the key, the Cloud Scheduler API is enabled and the
+scheduled function `pharmacyScreenTransactionOutbox` runs the retry.
+
+**Rotate**: create the new token in PH, **Replace token** in Settings (the next send uses it), then revoke the old
+one. **Remove token** stops publishing; sales logged meanwhile are not sent. A sale refused because the token was
+refused stays pending and is retried for about a day, so replacing the token in that time sends it.
+
+**Voids**: leave "Correct undone sales in the Transaction API" off until the Transaction API supports voids
+(Staff Kanban PH-311). Until then a sale undone after it was sent stays in the Transaction API and shows as
+Undo (error) in the Activity log; a return is never sent for an undo.
 
 ## Register screens in PH and set the campaign URL
 

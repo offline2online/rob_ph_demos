@@ -48,7 +48,7 @@ export function hqRows(series, { store = 'all', storeName = '', pharmacyCount = 
       if (store !== 'all') where = storeName || store;
       else if (s.promoKind === 'brandCampaign' && !s.removed) where = 'All';
       else where = `${s.storeCount || 0} of ${pharmacyCount}`;
-      return { s, name: itemName(s), promotion: promotionText(s), where, now, prev };
+      return { s, name: itemName(s), sku: s.sku || '', promotion: promotionText(s), where, now, prev };
     })
     .sort((a, b) => (ORDER[a.s.promoKind] ?? 9) - (ORDER[b.s.promoKind] ?? 9) || b.now - a.now || b.prev - a.prev || a.name.localeCompare(b.name));
 }
@@ -168,9 +168,9 @@ export function createHqResults({ api, pharmacies = () => [], promotions = () =>
     $('hqTableBody').innerHTML = rows.length
       ? rows.map((r) => {
         const c = change(r.now, r.prev);
-        return `<tr><th scope="row">${esc(r.name)}</th><td>${esc(r.promotion)}</td><td>${esc(r.where)}</td><td class="n"><b>${r.now}</b></td><td class="n">${r.prev}</td><td class="n"><span class="pf-delta ${c.dir}">${esc(c.text)}</span></td></tr>`;
+        return `<tr><th scope="row">${esc(r.name)}</th><td class="sku">${r.sku ? esc(r.sku) : '<span class="none">No SKU</span>'}</td><td>${esc(r.promotion)}</td><td>${esc(r.where)}</td><td class="n"><b>${r.now}</b></td><td class="n">${r.prev}</td><td class="n"><span class="pf-delta ${c.dir}">${esc(c.text)}</span></td></tr>`;
       }).join('')
-      : `<tr><td colspan="6" class="pf-empty">Nothing logged in the last ${R.range} days or the ${R.range} before.</td></tr>`;
+      : `<tr><td colspan="7" class="pf-empty">Nothing logged in the last ${R.range} days or the ${R.range} before.</td></tr>`;
   }
 
   function render() {

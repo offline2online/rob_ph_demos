@@ -288,6 +288,9 @@ export function saleCopy(saved) {
     endDate: cleanYmd(s.endDate) || d.endDate, panelLabel: str('panelLabel'),
     s1: sceneSeconds(s.s1, d.s1), s2: sceneSeconds(s.s2, d.s2),
     ...(f ? { footer: { custom: true, line1: typeof f.line1 === 'string' ? f.line1 : '', line2: typeof f.line2 === 'string' ? f.line2 : '' } } : {}),
+    // Each brand's SKU, RRP and category (REQUIREMENTS.md item 42), keyed by the brand's item key. Never shown on the
+    // screen; kept so the editor and Promo Performance read it back.
+    ...(s.brandDetails && typeof s.brandDetails === 'object' && !Array.isArray(s.brandDetails) ? { brandDetails: s.brandDetails } : {}),
   };
 }
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
