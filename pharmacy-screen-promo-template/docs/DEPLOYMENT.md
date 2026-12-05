@@ -128,36 +128,6 @@ Never put the token in an environment variable, a file, a ticket or the front en
 
 The KMS key rotates itself every 90 days; nothing to do.
 
-## Set the Transaction API token (publishing logged sales)
-
-Every sale staff log is published to the PH Transaction API so PH Core can match it to campaign playback by SKU
-([DATA-CONTRACT.md](DATA-CONTRACT.md) → "PH Transaction API"). Until a token is saved, sales are logged but not
-sent (the Activity log says "Not set up").
-
-1. Ask the Personalisation Hub team for a token of type **Transaction Ingest** for your instance.
-2. Admin → **Settings** → *Transaction API*. **Transaction API address** is your PH instance by default (the
-   install's `--ph-api-base-url`, e.g. `https://ph.mipharmacy.net`); change it only to another host the install
-   allows (`--ph-api-allowed-hosts` on AWS, `PS_TRANSACTION_API_ALLOWED_HOSTS` on Firebase).
-3. Paste the token and **Save token**. Like the PH API token it is write-only (only its last 4 characters show),
-   stored KMS-envelope-encrypted and decrypted only inside the config API (`ConfigApi` / `pharmacyScreenConfigApi`).
-4. **Test connection**: it calls the API's liveness check, then checks the token with an empty request, and says
-   "Connected" or what is wrong (not reachable, or the token refused).
-5. Log a test sale on a brand campaign with a SKU: Brand Campaigns → Activity log shows it as **Sent**.
-
-What the install adds for this: the config API's environment gets `PS_TOKEN_KMS_KEY` (the same KMS key as the PH
-API token) and `PS_TRANSACTION_API_DEFAULT_BASE_URL`; **on AWS the config API's role may use that key only for the
-Transaction API token** (a KMS encryption-context condition), and an EventBridge rule runs the 5-minute retry. On
-Firebase the functions' runtime service account already holds the key, the Cloud Scheduler API is enabled and the
-scheduled function `pharmacyScreenTransactionOutbox` runs the retry.
-
-**Rotate**: create the new token in PH, **Replace token** in Settings (the next send uses it), then revoke the old
-one. **Remove token** stops publishing; sales logged meanwhile are not sent. A sale refused because the token was
-refused stays pending and is retried for about a day, so replacing the token in that time sends it.
-
-**Voids**: leave "Correct undone sales in the Transaction API" off until the Transaction API supports voids
-(Staff Kanban PH-311). Until then a sale undone after it was sent stays in the Transaction API and shows as
-Undo (error) in the Activity log; a return is never sent for an undo.
-
 ## Register screens in PH and set the campaign URL
 
 1. **Register each screen as a device** in Personalisation Hub, assigned to its store, as for any other screen.

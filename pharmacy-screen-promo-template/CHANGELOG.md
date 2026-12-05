@@ -10,18 +10,6 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
-- **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy
-  brand or service is sent to the Personalisation Hub Transaction API (one `SALE` item: the SKU, quantity 1, totals
-  0, the RRP when set, the store code and name, AUD, the tap time with the Sydney offset; `transaction_id` is the tap
-  event's id), so PH Core can match it to campaign playback by SKU. Enquiries and sales with no SKU are not sent; an
-  undo never sends a return. Sent right after the tap through a durable outbox, retried every 5 minutes with backoff
-  when the API is down. New **Settings → Transaction API** (administrators): the address, the write-only token
-  (envelope-encrypted with KMS, last 4 shown, audit-logged), **Test connection**, **Send pending now** and an
-  off-by-default switch for voids (for when the API supports them). The Activity log gets a **Transaction API**
-  column (Sent / Pending / Failed / Not sent, the reason in a tooltip). **Security model**: the config API now
-  decrypts this token; on AWS its role may use the KMS key only for this token's encryption context. Deploy: the
-  config API gets `PS_TOKEN_KMS_KEY` and `PS_TRANSACTION_API_DEFAULT_BASE_URL`, Firebase enables Cloud Scheduler for
-  `pharmacyScreenTransactionOutbox`, AWS adds an EventBridge rule.
 - **Brand Campaigns → Activity log.** A third tab on head office's Brand Campaigns page lists every enquiry, sale
   and undo error staff logged, across all pharmacies or one, newest first and 25 a page: Date, Time (Sydney), Store
   code, Pharmacy, Event, Brand or service, SKU, Category, Campaign or promotion and Logged by. Filter by pharmacy,

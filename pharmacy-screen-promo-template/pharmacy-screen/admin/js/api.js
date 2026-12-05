@@ -65,12 +65,6 @@ export function createClient({ apiBase = '', getToken }) {
     savePhApi: (body) => req('PUT', '/api/settings/ph-api', { json: body }).then((r) => r.settings),
     removePhApiToken: () => req('DELETE', '/api/settings/ph-api/token').then((r) => r.settings),
     campaignData: (deviceId) => req('GET', `/api/device/${enc(deviceId)}/campaign_data`),
-    // PH Transaction API settings (config-api/src/transaction-api.js; administrators only, write-only token)
-    getTransactionApi: () => req('GET', '/api/admin/settings/transaction-api'),
-    saveTransactionApi: (body) => req('PUT', '/api/admin/settings/transaction-api', { json: body }),
-    removeTransactionApiToken: () => req('DELETE', '/api/admin/settings/transaction-api/token'),
-    testTransactionApi: () => req('POST', '/api/admin/settings/transaction-api/test'),
-    sendPendingTransactions: () => req('POST', '/api/admin/settings/transaction-api/send-pending'),
     // Download MP4 (config-api/src/video/jobs.js): start a video, then read how far it has got
     startVideo: (body) => req('POST', '/api/admin/videos', { json: body }),
     getVideo: (id) => req('GET', `/api/admin/videos/${enc(id)}`),

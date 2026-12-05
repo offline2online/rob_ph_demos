@@ -21,22 +21,12 @@
 //   PS_TRUSTED_PROXY_HOPS  X-Forwarded-For entries our platform appends (default 1; src/rate-limit.js)
 //   PS_SCREEN_PAGE_URL   this site's screen page, which Download MP4 renders (src/video/); unset: Download MP4
 //                        answers "not set up"
-//   PS_SECRET_STORE      "gcp-kms" (default) or "local" (emulator only): what encrypts the Transaction API token
-//   PS_TOKEN_KMS_KEY     the Cloud KMS key that wraps the Transaction API token's data key (the same key as the PH
-//                        API token's, PH_TOKEN_KMS_KEY; a different purpose string keeps the two apart)
-//   PS_TRANSACTION_API_DEFAULT_BASE_URL  the PH instance's address, the Transaction API address until an admin saves one
-//   PS_TRANSACTION_API_ALLOWED_HOSTS     hosts an admin may save as that address (default: the default's host only)
-//
-// Publishing sales to the PH Transaction API (src/transaction-api.js): the tap answers after a first attempt;
-// pharmacyScreenTransactionOutbox, a scheduled function in the same codebase, sends what is still pending every
-// 5 minutes.
 //
 // Download MP4's worker, pharmacyScreenVideoWorker, is a Cloud Tasks queue function in the same codebase: the
 // config API enqueues one task per video; the queue runs one at a time and never retries (src/video/jobs.js).
 
 const { onRequest } = require("firebase-functions/v2/https");
 const { onTaskDispatched } = require("firebase-functions/v2/tasks");
-const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -51,11 +41,9 @@ const { createFirebaseAuth } = require("./src/adapters/auth");
 const { clientIpFromHeaders } = require("./src/rate-limit");
 const { runVideoJob } = require("./src/video/jobs");
 const { VideoError } = require("./src/video/render");
-const { secretStoreFromEnv } = require("./src/secret-store");
 
 const REGION = process.env.PS_REGION || "australia-southeast1";
 const VIDEO_WORKER = "pharmacyScreenVideoWorker";
-const list = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
 // The worker's time limit: 15 minutes, as on AWS Lambda, inside the render lease (src/video/jobs.js LEASE_MS, 20 min).
 const WORKER_SECONDS = 900;
 // The download link on a finished job: a V4 signed URL that expires after an hour, as on AWS.
@@ -64,14 +52,13 @@ const LINK_SECONDS = 3600;
 const count = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 && String(v).trim() !== "" ? Math.floor(Number(v)) : d);
 
 let handler;
-let configApi;
 function getHandler() {
   if (handler) return handler;
   if (!getApps().length) initializeApp();
   const env = process.env;
   const project = env.GCLOUD_PROJECT || env.GOOGLE_CLOUD_PROJECT || "";
   const bucket = getStorage().bucket(env.PS_MEDIA_BUCKET || `${project}-pharmacy-screen-media`);
-  const api = (configApi = createConfigApi({
+  const api = createConfigApi({
     store: createFirestoreStore(getFirestore(), { root: env.PS_FIRESTORE_ROOT || "pharmacyScreen" }),
     blobs: createGcsBlobs(bucket),
     auth: createFirebaseAuth(getAuth(), { claim: env.PS_ADMIN_CLAIM || "admin", requirePhSession: /^(1|true|yes)$/i.test(env.PS_REQUIRE_PH_SESSION || "") }),
@@ -86,13 +73,7 @@ function getHandler() {
         .taskQueue(`locations/${REGION}/functions/${VIDEO_WORKER}`)
         .enqueue({ jobId }, { dispatchDeadlineSeconds: WORKER_SECONDS }),
     },
-    // The PH Transaction API: its token is decrypted only here, in memory, to send (src/transaction-api.js).
-    transactionApi: {
-      secretStore: secretStoreFromEnv(env),
-      defaultBaseUrl: env.PS_TRANSACTION_API_DEFAULT_BASE_URL || "",
-      allowedHosts: list(env.PS_TRANSACTION_API_ALLOWED_HOSTS),
-    },
-  }));
+  });
   // Not req.ip: the caller writes the leftmost X-Forwarded-For entry (src/rate-limit.js).
   handler = toNodeHandler(api, {
     clientIp: (req) => clientIpFromHeaders(req.headers, { trustedHops: env.PS_TRUSTED_PROXY_HOPS || 1, fallback: (req.socket && req.socket.remoteAddress) || "unknown" }),
@@ -103,17 +84,6 @@ function getHandler() {
 exports.pharmacyScreenConfigApi = onRequest(
   { region: REGION, memory: "256MiB", timeoutSeconds: 60, maxInstances: 10, minInstances: Math.min(count(process.env.PS_MIN_INSTANCES, 0), 10) },
   (req, res) => getHandler()(req, res)
-);
-
-// Sales still to publish to the PH Transaction API (src/transaction-api.js): every 5 minutes, the due ones are sent
-// (backoff and the give-up limit are the outbox's own). Leased per row, so it never sends one twice at once.
-exports.pharmacyScreenTransactionOutbox = onSchedule(
-  { region: REGION, schedule: "every 5 minutes", timeZone: "Australia/Sydney", memory: "256MiB", timeoutSeconds: 120, maxInstances: 1, retryCount: 0 },
-  async () => {
-    getHandler();
-    const r = await configApi.transactions.drain();
-    if (r.sent || r.failed || r.pending) logger.info(`[transaction-api] drain: sent ${r.sent}, failed ${r.failed}, pending ${r.pending}`);
-  }
 );
 
 // Download MP4's worker: renders one job (src/video/render.js: headless Chromium and ffmpeg, both from npm, loaded

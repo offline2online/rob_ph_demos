@@ -16,13 +16,6 @@
 //   PS_ORIGIN_VERIFY_SECRET_ARN  CloudFront's origin header secret (lambda/origin-secret.js): requests without
 //                        it get 403; with it, the viewer address keys the screen read's per-client limit
 //   PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN  GET /api/screens/** per client address per minute, per container (default 600)
-//   PS_TOKEN_KMS_KEY     the KMS key that wraps the PH Transaction API token's data key (the role may use it only with
-//                        that token's encryption context)
-//   PS_TRANSACTION_API_DEFAULT_BASE_URL, PS_TRANSACTION_API_ALLOWED_HOSTS   the Transaction API address and its allowed hosts
-//
-// Scheduled: an EventBridge rule invokes this function every 5 minutes with {pharmacyScreenTask: "transaction-outbox"}
-// to send sales still pending to the PH Transaction API (src/transaction-api.js). Only EventBridge (or a caller with
-// lambda:InvokeFunction) can send that event; an API Gateway request never looks like it.
 //
 // Uploads: a request body reaches Lambda base64-encoded inside a 6 MB event,
 // so an image upload here is limited to MAX_UPLOAD_BYTES (4 MB), below the
@@ -34,24 +27,10 @@ const { createS3Blobs } = require("../adapters/s3-blobs");
 const { oidcAuthFromEnv } = require("../adapters/oidc-auth");
 const { fromEvent, toResult, clientIp, originCheck } = require("./apigw");
 const { createOriginSecret } = require("./origin-secret");
-const { createEnvelopeSecretStore } = require("../../pharmacy-screen/config-api/src/secret-store");
-const { awsKmsProvider } = require("../adapters/aws-kms-provider");
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 const count = (v, d) => (String(v ?? "").trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : d);
-
-const list = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
-
-// The Transaction API token's store: AWS KMS, or null when no key is configured (saving a token then answers 503).
-function transactionSecretStore(env, deps) {
-  try {
-    return createEnvelopeSecretStore({ kms: awsKmsProvider({ keyId: env.PS_TOKEN_KMS_KEY, client: deps.kms }) });
-  } catch (e) {
-    if (e && e.code === "SECRET_STORE_NOT_CONFIGURED") return null;
-    throw e;
-  }
-}
 
 let api = null;
 let origin = null;
@@ -78,20 +57,12 @@ function getApi(env = process.env, deps = {}) {
         await client.send(new sdk.InvokeCommand({ FunctionName: env.PS_VIDEO_FUNCTION, InvocationType: "Event", Payload: Buffer.from(JSON.stringify({ jobId })) }));
       },
     } : {},
-    transactionApi: {
-      secretStore: transactionSecretStore(env, deps),
-      defaultBaseUrl: env.PS_TRANSACTION_API_DEFAULT_BASE_URL || "",
-      allowedHosts: list(env.PS_TRANSACTION_API_ALLOWED_HOSTS),
-      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-    },
   });
   return api;
 }
 
 async function handler(event) {
   const a = getApi();
-  // The scheduled drain (EventBridge): not an HTTP request, so no origin check and no HTTP answer.
-  if (event && event.pharmacyScreenTask === "transaction-outbox" && !event.requestContext) return a.transactions.drain();
   const gate = await originCheck(event, origin);
   if (!gate.ok) return gate.result;
   const req = fromEvent(event);

@@ -21,17 +21,12 @@ space without overlapping: the proxy serves `/api/settings/**` and
 
 ```
 config-api/
-  index.js                    Cloud Functions (2nd gen) entry: pharmacyScreenConfigApi, Download MP4's
-                              worker pharmacyScreenVideoWorker (a Cloud Tasks queue function) and
-                              pharmacyScreenTransactionOutbox (every 5 minutes: sales still to publish)
+  index.js                    Cloud Functions (2nd gen) entry: pharmacyScreenConfigApi, and Download MP4's
+                              worker pharmacyScreenVideoWorker (a Cloud Tasks queue function)
   src/api.js                  routes + HTTP behaviour, framework-neutral
   src/http.js                 Node / Cloud Functions request adapter
   src/service.js              every read and write (transactions, publishing, audit)
   src/validate.js             input checks and normalising
-  src/transaction-api.js      publishing logged sales to the PH Transaction API (REQUIREMENTS.md item 44): the
-                              settings (write-only token, Test connection), the outbox in the tap's transaction,
-                              sending with retry and backoff, undo (never a RETURN; voids behind sendVoids)
-  src/secret-store.js         the Transaction API token's envelope encryption (twin of ../ph-proxy/src/secret-store.js)
   src/publish.js              the public screen config, built by allow-list
   src/builtins.js             the two built-in templates (read-only, in code)
   src/video/                  Download MP4 (../../README.md → "Download MP4"):
@@ -245,12 +240,7 @@ code.
 | GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (HQ's Brand Campaigns page) |
 | GET | `/api/admin/promo-series?storeCode=<code>\|all&from=&to=&metric=sale\|enquiry` | the Results tabs (REQUIREMENTS.md items 39 and 41): per-day counts of `metric` per item for `from`…`to` (Sydney days, at most 28, default the last 14 to today) and the previous range of the same length: `{storeCode, stores, timeZone, today, metric, from, to, previousFrom, previousTo, keptFrom, days, previousDays, series: [{promoKind, itemId, name, detail?, featuredIn?, removed, current, previous, total, previousTotal, storeCount}], summary: {brandCampaign, service, brand, pharmacy: {current, previous}}}` (docs/DATA-CONTRACT.md → Promo Performance). Store scope as promo-totals (another store: 403); 400 for a bad day, metric or a range over 28 days |
 | GET | `/api/admin/promo-records?storeCode=<code>` | Your records on the Results tab (REQUIREMENTS.md item 40): `{storeCode, timeZone, today, weekStart, streak {days, from, loggedToday}, records [{group, name, today, week, bestDay, bestWeek, recordThisWeek}]}` for Brand campaigns, Sales Promos, Morning and Afternoon (sales only; a week is Monday to Sunday, Sydney). A store user only their own store. A tap's answer also carries `records` (what that sale newly set) and `streak {days}` |
-| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | HQ's Activity log (REQUIREMENTS.md item 43), administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row, for the Excel export) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy, publish?}], …}`; `publish` is a sale's (or an undo's) Transaction API status (item 44) |
-| GET | `/api/admin/settings/transaction-api` | The PH Transaction API settings (item 44), administrators only: `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, version, updatedAt}`. The token is never returned |
-| PUT | `/api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: save the address (https, a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows), set or replace the token (envelope-encrypted; audit-logged with its last 4), switch voids on or off |
-| DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
-| POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
-| POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
+| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | HQ's Activity log (REQUIREMENTS.md item 43), administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row, for the Excel export) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy}], …}` |
 | POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}` → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 

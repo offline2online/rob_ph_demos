@@ -704,7 +704,7 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   assert.equal((await page.textContent('#alExport')).trim(), 'download');
   const ctl = await page.evaluate(() => [document.querySelector('#hqLog .al-ctl').getBoundingClientRect().right, document.getElementById('alExport').getBoundingClientRect().right]);
   assert.ok(Math.abs(ctl[0] - ctl[1]) <= 1, 'the export sits at the right end of the filters row');
-  assert.deepEqual(await page.$$eval('#hqLog thead th', (t) => t.map((x) => x.textContent)), ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by', 'Transaction API']);
+  assert.deepEqual(await page.$$eval('#hqLog thead th', (t) => t.map((x) => x.textContent)), ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by']);
 
   // One pharmacy: its four rows, newest first; the undone sale keeps its row and the undo is its own.
   await page.selectOption('#alStore', 'VIC-MP-005');
@@ -712,8 +712,6 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   let r = await rows();
   assert.deepEqual(r.map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
   assert.deepEqual(r.map((x) => x[5]), ['Lamisil', "L'Oréal", 'Lamisil', 'Lamisil']);
-  // No Transaction API token saved yet: the sales say so; the enquiry and the undo have no status.
-  assert.deepEqual(r.map((x) => x[10]), ['', '', 'Not set up', 'Not set up']);
   assert.ok(r.every((x) => x[2] === 'VIC-MP-005' && x[8] === 'Brand campaigns' && x[9] === 'admin@example.com'));
   assert.match(r[0][1], /^\d{1,2}:\d{2} (am|pm)$/, 'time of day, Sydney');
   assert.equal(await count(), 'Showing 4 of 4 transactions');
@@ -743,7 +741,7 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   const parts = zipEntries(await readFile(file));
   assert.deepEqual(Object.keys(parts).sort(), ['[Content_Types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml']);
   const sheet = sheetRows(parts['xl/worksheets/sheet1.xml']);
-  assert.deepEqual(sheet[0], ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by', 'Transaction API']);
+  assert.deepEqual(sheet[0], ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by']);
   assert.deepEqual(sheet.slice(1).map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
   assert.match(sheet[1][0], /^\d{1,2} [A-Z][a-z]{2} \d{4}$/, 'the date with its year');
 
@@ -776,51 +774,4 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   assert.equal(await page.isDisabled('#alExport'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
-});
-
-test('Transaction API (item 44): each sale\'s publish status in the Activity log, the reason in a tooltip; an undo of a sent sale reads Not corrected', async () => {
-  // Saved as an administrator would in Settings (the editor's Settings card is tested in editor.e2e.mjs).
-  assert.equal((await api('PUT', '/api/admin/settings/transaction-api', { body: { token: 'txn-ingest-dev-token-1234' } })).status, 200);
-  await api('PATCH', `/api/admin/brand-campaigns/${loreal.id}`, { body: { sku: 'LOR-SUN-50', rrp: 24.95 } });
-  const tap = (kind) => api('POST', '/api/admin/promo-taps', { body: { storeCode: 'VIC-MP-002', promoKind: 'brandCampaign', itemId: loreal.id, kind } });
-  // The API down: pending. Then up: sent on the retry, once.
-  dev.transactionApi.down = true;
-  const pending = (await tap('sale')).body.event;
-  assert.equal(pending.publish.status, 'pending');
-  dev.transactionApi.down = false;
-  const sent = (await tap('sale')).body.event;
-  assert.equal(sent.publish.status, 'sent');
-  assert.equal((await tap('enquiry')).body.event.publish, undefined, 'an enquiry is not sent');
-  // The last sale undone after it was sent: no RETURN, the undo reads Not corrected.
-  await api('POST', '/api/admin/promo-taps/undo', { body: { storeCode: 'VIC-MP-002', promoKind: 'brandCampaign', itemId: loreal.id, kind: 'sale' } });
-  const posted = dev.transactionApi.calls.filter((c) => c.body && c.body.transactions && c.body.transactions.length).flatMap((c) => c.body.transactions);
-  assert.ok(posted.every((t) => t.items.every((i) => i.item_type === 'SALE')), 'never a RETURN');
-
-  const { ctx, page, errors } = await openBrands();
-  await settle(page);
-  const idleLog = () => page.waitForSelector('#hqLog[aria-busy="false"]', { state: 'attached', timeout: 10000 });
-  await page.click('#bcTabLog');
-  await idleLog();
-  await page.selectOption('#alStore', 'VIC-MP-002');
-  await idleLog();
-  const cells = () => page.$$eval('#alBody tr', (rs) => rs.map((r) => [r.cells[4].textContent.trim(), r.cells[10].textContent.trim(), (r.cells[10].querySelector('.al-pub') || {}).title || '']));
-  let r = await cells();
-  assert.deepEqual(r.map((x) => [x[0], x[1]]), [['Undo (error)', 'Not corrected'], ['Enquiry', ''], ['Sale', 'Sent'], ['Sale', 'Pending']]);
-  assert.match(r[0][2], /already sent.*no voids/i, 'the reason, in the tooltip');
-  assert.match(r[3][2], /HTTP 503/);
-  assert.match(r[2][2], /^Event [0-9a-f-]{36}\.$/);
-  // Each status cell has a dot, and the reason is read out too.
-  assert.equal(await page.$$eval('#alBody .al-pub .dot', (d) => d.length), 3);
-  assert.match(await page.getAttribute('#alBody tr:last-child .al-pub', 'aria-label'), /^Pending\. /);
-  // Send pending now (Settings), then the log again: sent.
-  const sp = await api('POST', '/api/admin/settings/transaction-api/send-pending');
-  assert.equal(sp.body.sent, 1);
-  await page.selectOption('#alEvent', 'sale');
-  await idleLog();
-  r = await cells();
-  assert.deepEqual(r.map((x) => x[1]), ['Sent', 'Sent']);
-  assert.equal(dev.transactionApi.stored.size, 2, 'two sales, two transactions: the retry was not a duplicate');
-  assert.deepEqual(errors, []);
-  await ctx.close();
-  await api('DELETE', '/api/admin/settings/transaction-api/token');
 });

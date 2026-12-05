@@ -9,9 +9,7 @@
 //              Afternoon), and at the right end the icon-only Export to Excel (40 × 40, Material "download")
 //   Table      Date, Time (Australia/Sydney), Store code, Pharmacy, Event (Enquiry / Sale / Undo (error) chips), Brand
 //              or service, SKU, Category, Campaign or promotion, Logged by; 25 a page, the pager beneath. An undo is
-//              its own row; the sale (or enquiry) it took back keeps its row. Last, Transaction API: each sale's publish
-//              status (Sent / Pending / Failed / Not sent, with the reason in a tooltip; config-api/src/transaction-api.js),
-//              and on an undo of a sale already sent, Not corrected (the Transaction API has no voids yet).
+//              its own row; the sale (or enquiry) it took back keeps its row.
 //   Export     an .xlsx of every row for the filters (not just this page), the same columns (js/xlsx.js).
 //
 // GET /api/admin/promo-activity?storeCode=&from=&to=&event=&promo=&offset=&limit= (config-api/src/promo-performance.js
@@ -27,7 +25,7 @@ const RANGES = ['1', '3', '7', 'custom'];
 const EVENTS = ['all', 'sale', 'enquiry', 'undo'];
 const PROMOS = ['all', 'brandCampaigns', 'salesPromos', 'morning', 'afternoon'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const COLUMNS = ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by', 'Transaction API'];
+export const COLUMNS = ['Date', 'Time', 'Store code', 'Pharmacy', 'Event', 'Brand or service', 'SKU', 'Category', 'Campaign or promotion', 'Logged by'];
 const EVENT_LABEL = { enquiry: 'Enquiry', sale: 'Sale', undo: 'Undo (error)' };
 
 /** "2026-12-04" → "4 Dec" (the table) or "4 Dec 2026" (the export). */
@@ -44,32 +42,7 @@ export function timeText(hhmm) {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
-const PUBLISH = {
-  sent: { label: 'Sent', cls: 'sent' },
-  pending: { label: 'Pending', cls: 'pending' },
-  failed: { label: 'Failed', cls: 'failed' },
-  skipped: { label: 'Not sent', cls: 'skipped' },
-  cancelled: { label: 'Not sent', cls: 'skipped' },
-  off: { label: 'Not set up', cls: 'skipped', tip: 'No Transaction API token was saved when this sale was logged, so it was not sent.' },
-  'not-corrected': { label: 'Not corrected', cls: 'failed' },
-};
-
-/** A row's Transaction API status: {label, cls, tip} (tip: the reason, for the tooltip), or null (an enquiry, or a row
- *  logged before sales were published). */
-export function publishStatus(r) {
-  const p = r && r.publish;
-  if (!p || !PUBLISH[p.status]) return null;
-  const s = PUBLISH[p.status];
-  const bits = [];
-  if (p.op === 'void') bits.push('Void of the undone sale.');
-  if (p.reason) bits.push(String(p.reason).replace(/([^.])$/, '$1.'));
-  else if (s.tip) bits.push(s.tip);
-  if (p.status === 'sent' && p.apiEventId) bits.push(`Event ${p.apiEventId}${p.duplicate ? ' (already received)' : ''}.`);
-  if (p.status === 'pending' && p.nextAttemptAt) bits.push(`Next try ${timeText(new Date(p.nextAttemptAt).toLocaleTimeString('en-GB', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))}.`);
-  return { label: s.label, cls: s.cls, tip: bits.join(' ') };
-}
-
-/** One API row → the eleven column values, as the table shows them (the export adds the year to the date). */
+/** One API row → the ten column values, as the table shows them (the export adds the year to the date). */
 export function rowValues(r, { year = false } = {}) {
   return [
     dateText(r.date, { year }),
@@ -82,7 +55,6 @@ export function rowValues(r, { year = false } = {}) {
     r.category || '',
     r.promotion || '',
     r.loggedBy || '',
-    (publishStatus(r) || {}).label || '',
   ];
 }
 
@@ -179,19 +151,12 @@ export function createActivityLog({ api, pharmacies = () => [] }) {
     $('alPromo').value = L.promo;
   }
 
-  // The Transaction API cell: a status dot and label, the reason in a tooltip (title) and for screen readers.
-  function pubCell(r) {
-    const p = publishStatus(r);
-    if (!p) return '';
-    return `<span class="al-pub ${esc(p.cls)}"${p.tip ? ` title="${esc(p.tip)}" tabindex="0" aria-label="${esc(`${p.label}. ${p.tip}`)}"` : ''}><span class="dot" aria-hidden="true"></span>${esc(p.label)}</span>`;
-  }
-
   function renderRows() {
     const rows = (L.data && L.data.rows) || [];
     $('alBody').innerHTML = rows.length
       ? rows.map((r) => {
         const v = rowValues(r);
-        return `<tr data-id="${esc(r.id)}" data-event="${esc(r.event)}"><td>${esc(v[0])}</td><td>${esc(v[1])}</td><td class="sku">${esc(v[2])}</td><td>${esc(v[3])}</td><td><span class="al-ev ${esc(r.event)}">${esc(v[4])}</span></td><td class="al-item">${esc(v[5])}</td><td class="sku">${v[6] ? esc(v[6]) : '<span class="none">No SKU</span>'}</td><td>${esc(v[7])}</td><td>${esc(v[8])}</td><td>${esc(v[9])}</td><td>${pubCell(r)}</td></tr>`;
+        return `<tr data-id="${esc(r.id)}" data-event="${esc(r.event)}"><td>${esc(v[0])}</td><td>${esc(v[1])}</td><td class="sku">${esc(v[2])}</td><td>${esc(v[3])}</td><td><span class="al-ev ${esc(r.event)}">${esc(v[4])}</span></td><td class="al-item">${esc(v[5])}</td><td class="sku">${v[6] ? esc(v[6]) : '<span class="none">No SKU</span>'}</td><td>${esc(v[7])}</td><td>${esc(v[8])}</td><td>${esc(v[9])}</td></tr>`;
       }).join('')
       : `<tr><td colspan="${COLUMNS.length}" class="pf-empty">${L.loading ? 'Loading…' : 'Nothing logged for these filters.'}</td></tr>`;
   }

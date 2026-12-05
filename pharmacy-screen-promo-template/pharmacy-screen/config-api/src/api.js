@@ -20,8 +20,6 @@
 //     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
 //     promo-taps, promo-taps/undo, promo-totals, promo-series, promo-records    Promo Performance (store users: own store)
 //     promo-activity                                                            HQ's Activity log (administrators only)
-//     settings/transaction-api, settings/transaction-api/token, .../test, .../send-pending
-//                                                                               PH Transaction API (administrators only)
 
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
@@ -29,7 +27,6 @@ const { createConfigService } = require("./service");
 const { createRateLimiter } = require("./rate-limit");
 const { createVideoJobs } = require("./video/jobs");
 const { createPromoPerformance } = require("./promo-performance");
-const { createTransactionApi } = require("./transaction-api");
 
 const JSON_LIMIT = 2 * 1024 * 1024;
 // A CSP report is a few hundred bytes; anything bigger is not one.
@@ -91,12 +88,9 @@ const PUBLIC_MAX_AGE = 5;
 // dev servers don't. clock: milliseconds, for that limit (tests).
 // video: {screenPageUrl, dispatch(jobId), now?} turns on Download MP4 (src/video/jobs.js); without it the two
 // /api/admin/videos routes answer 503.
-// transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs, sendNowMs} for publishing sales to
-// the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved, so nothing is sent.
-function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {}, transactionApi = {} }) {
+function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {} }) {
   const svc = createConfigService({ store, blobs, now, log });
-  const transactions = createTransactionApi({ store, log, ...(now ? { now } : {}), ...transactionApi });
-  const perf = createPromoPerformance({ store, blobs, now, log, transactions });
+  const perf = createPromoPerformance({ store, blobs, now, log });
   const videos = createVideoJobs({ store, svc, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
   const origins = new Set(allowedOrigins.filter(Boolean));
   const screensLimiter = createRateLimiter({ limit: screensPerClientLimit, now: clock });
@@ -194,14 +188,6 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("GET", "/api/admin/promo-records", ({ actor, query }) => perf.records(actor, { storeCode: query.storeCode }), STORE);
   // HQ's Activity log and its Excel export (item 43): every tap and undo, administrators only (no STORE).
   route("GET", "/api/admin/promo-activity", ({ actor, query }) => perf.activity(actor, { storeCode: query.storeCode, from: query.from, to: query.to, event: query.event, promo: query.promo, offset: query.offset, limit: query.limit, all: query.all }));
-
-  // PH Transaction API (src/transaction-api.js): administrators only (the default). The token is write-only: no route
-  // returns it, only whether one is saved and its last 4 characters.
-  route("GET", "/api/admin/settings/transaction-api", ({ actor }) => transactions.getSettings(actor));
-  route("PUT", "/api/admin/settings/transaction-api", ({ actor, json }) => transactions.saveSettings(actor, json()));
-  route("DELETE", "/api/admin/settings/transaction-api/token", ({ actor }) => transactions.removeToken(actor));
-  route("POST", "/api/admin/settings/transaction-api/test", ({ actor }) => transactions.testConnection(actor));
-  route("POST", "/api/admin/settings/transaction-api/send-pending", ({ actor }) => transactions.sendPending(actor));
 
   // Download MP4: admin only (the default), one render at a time (src/video/jobs.js).
   route("POST", "/api/admin/videos", ({ actor, json }) => created(videos.start(actor, json())));
@@ -318,8 +304,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
     }
   }
 
-  // transactions.drain(): the scheduled retry of unsent sales (index.js, aws/lambda/config-api.js).
-  return { handle, service: svc, transactions };
+  return { handle, service: svc };
 }
 
 module.exports = { createConfigApi, cspReportLines };

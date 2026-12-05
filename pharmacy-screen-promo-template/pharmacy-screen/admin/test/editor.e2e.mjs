@@ -169,59 +169,6 @@ test('the PH API token is write-only: saved encrypted, shown only as its last 4'
   await ctx.close();
 });
 
-test('the Transaction API token is write-only: saved encrypted, shown only as its last 4; Test connection answers in plain words', async () => {
-  const TX = 'txn-ingest-editor-token-9876WXYZ';
-  const { ctx, page, errors } = await open();
-  await page.click('#setBtn');
-  await page.waitForSelector('#txState:has-text("No token saved")');
-  assert.equal(await page.inputValue('#txBase'), 'https://transactions.dev.local', "the address defaults to the PH instance's");
-  assert.equal(await page.isChecked('#txVoids'), false, 'voids are off by default');
-  assert.equal(await page.isHidden('#txRm'), true);
-  // No token yet: Test connection says what is missing.
-  await page.click('#txTest');
-  await page.waitForSelector('#txErr:not([hidden])');
-  assert.match(await page.textContent('#txErr'), /reachable, but no transaction api token is saved/i);
-  // A token the API refuses, then a good one.
-  await page.fill('#txTok', 'refused-token');
-  await page.click('#txSave');
-  await page.waitForSelector('#txState:has-text("••••oken")');
-  await page.click('#txTest');
-  await page.waitForSelector('#txErr:has-text("refused the saved token")');
-  await page.fill('#txTok', TX);
-  await page.click('#txSave');
-  await page.waitForSelector('#txState:has-text("••••WXYZ")');
-  assert.equal(await page.inputValue('#txTok'), '');
-  await page.click('#txTest');
-  await page.waitForSelector('#txMsg:has-text("Connected")');
-  assert.equal(await page.isHidden('#txErr'), true);
-  // An address on a host this deployment does not allow is refused.
-  await page.fill('#txBase', 'https://evil.example.com');
-  await page.dispatchEvent('#txBase', 'change');
-  await page.waitForSelector('#txErr:has-text("not a Personalisation Hub server")');
-  await page.reload();
-  await toEditor(page);
-  await page.click('#setBtn');
-  await page.waitForSelector('#txState:has-text("••••WXYZ")');
-  assert.equal(await page.inputValue('#txBase'), 'https://transactions.dev.local');
-  assert.ok(!(await page.content()).includes(TX.slice(0, -4)), 'token not in the page');
-  const got = await api('GET', '/api/admin/settings/transaction-api');
-  assert.ok(!JSON.stringify(got.body).includes(TX.slice(0, -4)), 'token not returned by the API');
-  assert.ok(!JSON.stringify(await dev.store.get('settings', 'transactionApi')).includes(TX), 'token not stored in plain text');
-  assert.ok(!dev.logLines.join('\n').includes(TX.slice(0, -4)), 'token not in any log line');
-  assert.equal((await api('GET', '/api/admin/settings/transaction-api', { token: 'dev-viewer' })).status, 403);
-  // Voids switch, then remove the token.
-  await page.check('#txVoids');
-  await page.waitForSelector('#txVoids:checked');
-  await page.click('#txRm');
-  await page.waitForSelector('#txState:has-text("No token saved")');
-  const audit = (await api('GET', '/api/admin/audit?entity=transactionApiSettings')).body;
-  assert.ok(audit.some((a) => a.action === 'transaction-api.token.set') && audit.some((a) => a.action === 'transaction-api.token.remove'), 'set and remove are audit-logged');
-  assert.ok(!JSON.stringify(audit).includes(TX.slice(0, -4)), 'the audit log holds the last 4 only');
-  await api('PUT', '/api/admin/settings/transaction-api', { body: { sendVoids: false } });
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
 test('Settings holds the pharmacies, their details and branding, and the API; promotions has only a Promo preview drop-down', async () => {
   const { ctx, page, errors } = await open();
   // promotions page: no pharmacy details, branding or pharmacy management, just the Promo preview drop-down

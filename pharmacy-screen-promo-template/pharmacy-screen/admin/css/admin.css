@@ -647,16 +647,3 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
 :root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}
-/* Settings → Transaction API (editor.js "Transaction API") */
-.txrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.txrow:first-of-type{margin-top:0}
-.txvoid{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--text)}
-.txvoid input{width:16px;height:16px;margin:0;accent-color:var(--primary)}
-#txMsg.ok{color:var(--text)}
-/* Activity log: a sale's Transaction API status (activity-log.js) */
-.al-pub{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
-.al-pub .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--muted)}
-.al-pub.sent .dot{background:var(--ok)}
-.al-pub.pending .dot{background:var(--warn)}
-.al-pub.failed .dot{background:var(--err)}
-.al-pub[title]{cursor:help}

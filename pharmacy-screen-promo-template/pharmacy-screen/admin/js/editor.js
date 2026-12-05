@@ -36,7 +36,6 @@ const S = {
   note: null, // {promotionId, sec}: the section just set to be managed separately, to say so on it
   dpTab: null, // selected promotion's record id
   phApi: null,
-  txApi: null, // the Transaction API settings (no token: only whether one is saved and its last 4)
   sample: null, // seed fixtures for Reset, if this deployment serves them
   lock: null, // pharmacy view: the store code an admin/?store=<code> link locks the editor to (null: the admin view)
 };
@@ -1775,7 +1774,7 @@ $('setBtn').onclick = () => {
   $('settingsView').hidden = !on; $('contentView').hidden = on; $('toolbar').classList.toggle('inSettings', on);
   $('setBtn').setAttribute('aria-pressed', on); $('setTx').textContent = on ? 'Back to promotions' : 'Settings';
   $('setBtn').firstChild.textContent = on ? 'arrow_back' : 'settings';
-  if (on) { if (!S.lock) { loadPhApi(); loadTxApi(); } if (!S.cur.isMaster) renderTokens(); }
+  if (on) { if (!S.lock) loadPhApi(); if (!S.cur.isMaster) renderTokens(); }
   // Settings works on pharmacies, never the master template: show the first pharmacy there.
   if (on && S.cur && S.cur.isMaster && S.pharmacies[0]) selectPharmacy(S.pharmacies[0].id).catch(Save.fail);
 };
@@ -1813,70 +1812,6 @@ $('apiSave').onclick = async () => {
 $('apiRm').onclick = async () => {
   if (S.lock) return;
   try { S.phApi = await Save.queue('phapi', () => api.removePhApiToken()); renderApi({ clearToken: true }); apiErr(''); } catch (e) { apiErr(e.message); }
-};
-
-// ── Transaction API (config-api/src/transaction-api.js): publishing logged sales, administrators only ──
-// The token is write-only: the server answers only whether one is saved and its last 4 characters.
-function txErr(m) { $('txErr').textContent = m || ''; $('txErr').hidden = !m; }
-function txMsg(m, ok = false) { $('txMsg').textContent = m || ''; $('txMsg').hidden = !m; $('txMsg').classList.toggle('ok', !!ok); }
-function renderTx({ clearToken = false } = {}) {
-  const a = S.txApi; if (!a) return;
-  if (document.activeElement !== $('txBase')) $('txBase').value = a.baseUrl || '';
-  if (clearToken) $('txTok').value = '';
-  const t = a.token || {};
-  $('txTok').placeholder = t.set ? 'Paste a new token to replace it' : 'Paste token';
-  $('txState').innerHTML = t.set ? `<span class="dot" style="background:var(--ok)"></span>Token saved, encrypted · ••••${esc(t.last4)}` : '<span class="dot" style="background:var(--warn)"></span>No token saved: sales are not published';
-  $('txRm').hidden = !t.set;
-  $('txSave').lastChild.textContent = t.set ? 'Replace token' : 'Save token';
-  const n = a.pending || 0;
-  $('txPending').textContent = n ? `${n} sale${n === 1 ? '' : 's'} waiting to be sent. They are retried every 5 minutes.` : 'No sales waiting to be sent.';
-  $('txSend').hidden = !(n && t.set);
-  $('txVoids').checked = !!a.sendVoids;
-}
-async function loadTxApi() {
-  try { S.txApi = await api.getTransactionApi(); renderTx({ clearToken: true }); txErr(''); } catch (e) { txErr(e.message); }
-}
-const txBase = () => $('txBase').value.trim();
-const txBaseOk = (u) => /^https:\/\/[^\s/]+/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)/.test(u);
-$('txBase').onchange = async () => {
-  if (S.lock) return;
-  const u = txBase(); if (!txBaseOk(u)) { txErr('Add the Transaction API address, starting with https://.'); return; }
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u })); renderTx(); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
-};
-$('txSave').onclick = async () => {
-  if (S.lock) return;
-  const t = $('txTok').value.trim(), u = txBase();
-  if (!txBaseOk(u)) { txErr('Add the Transaction API address, starting with https://.'); return; }
-  if (!t) { txErr('Paste the full Transaction Ingest token.'); return; }
-  try {
-    S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u, token: t }));
-    $('txTok').value = ''; renderTx({ clearToken: true }); txErr(''); txMsg('');
-  } catch (e) { $('txTok').value = ''; txErr(e.message); }
-};
-$('txRm').onclick = async () => {
-  if (S.lock) return;
-  try { S.txApi = await Save.queue('txapi', () => api.removeTransactionApiToken()); renderTx({ clearToken: true }); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
-};
-$('txTest').onclick = async () => {
-  if (S.lock) return;
-  const b = $('txTest'); b.disabled = true; txErr(''); txMsg('Testing the connection…');
-  try { const r = await api.testTransactionApi(); txMsg(r.message, r.ok); if (!r.ok) { txMsg(''); txErr(r.message); } } catch (e) { txMsg(''); txErr(e.message); }
-  b.disabled = false;
-};
-$('txSend').onclick = async () => {
-  if (S.lock) return;
-  const b = $('txSend'); b.disabled = true; txErr('');
-  try {
-    const r = await api.sendPendingTransactions();
-    S.txApi = r.settings; renderTx();
-    txMsg(`Sent ${r.sent}${r.failed ? `, ${r.failed} refused (see the Activity log)` : ''}${r.pending ? `, ${r.pending} still waiting` : ''}.`, !r.failed && !r.pending);
-  } catch (e) { txErr(e.message); }
-  b.disabled = false;
-};
-$('txVoids').onchange = async () => {
-  if (S.lock) return;
-  const on = $('txVoids').checked;
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ sendVoids: on })); renderTx(); txErr(''); } catch (e) { $('txVoids').checked = !on; txErr(e.message); }
 };
 
 /**

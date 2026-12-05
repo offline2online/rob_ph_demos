@@ -62,7 +62,7 @@
       <select id="alPromo" aria-label="Campaign or promotion"><option value="all">All campaigns and promotions</option><option value="brandCampaigns">Brand campaigns</option><option value="salesPromos">Sales Promos</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select>
       <button type="button" class="al-export" id="alExport" aria-label="Export to Excel" title="Export to Excel"><span class="ms" aria-hidden="true">download</span></button>
     </div>
-    <div class="pf-table al-table"><table aria-labelledby="alH"><thead><tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Store code</th><th scope="col">Pharmacy</th><th scope="col">Event</th><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Category</th><th scope="col">Campaign or promotion</th><th scope="col">Logged by</th><th scope="col">Transaction API</th></tr></thead><tbody id="alBody"></tbody></table></div>
+    <div class="pf-table al-table"><table aria-labelledby="alH"><thead><tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Store code</th><th scope="col">Pharmacy</th><th scope="col">Event</th><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Category</th><th scope="col">Campaign or promotion</th><th scope="col">Logged by</th></tr></thead><tbody id="alBody"></tbody></table></div>
     <nav class="al-pager" id="alPager" aria-label="Activity log pages"></nav>
   </div>
   <span class="pf-sr" id="bcLive" aria-live="polite"></span>
@@ -280,28 +280,6 @@
         <span class="pill" id="apiState"></span>
       </div>
       <span class="hint" id="apiErr" style="color:var(--err)" hidden></span>
-    </div>
-    <!-- PH Transaction API (config-api/src/transaction-api.js): every logged sale is published so PH Core can match it to
-         campaign playback by SKU. Administrators only; the token is write-only (last 4 shown). editor.js "Transaction API". -->
-    <div class="card" id="txApiCard" style="margin-top:16px">
-      <div class="sect">Transaction API <span class="tag" title="Every sale staff log is published to the Personalisation Hub Transaction API, so it can be matched to campaign playback by SKU. Enquiries are not sent. The token is encrypted at rest on the server and never sent back to this page.">sales publishing</span></div>
-      <div class="grid2">
-        <label class="f"><span>Transaction API address</span><input id="txBase" placeholder="https://your-ph-server.example.com" inputmode="url" autocomplete="off"></label>
-        <label class="f"><span>Transaction API token (Transaction Ingest)</span><input id="txTok" type="password" placeholder="Paste token" autocomplete="new-password" spellcheck="false"></label>
-      </div>
-      <div class="txrow">
-        <button type="button" class="primary" id="txSave"><span class="ms">lock</span><span>Save token</span></button>
-        <button type="button" id="txTest"><span class="ms">network_check</span><span>Test connection</span></button>
-        <button type="button" class="text" id="txRm" style="color:var(--err)" hidden><span class="ms">delete</span>Remove token</button>
-        <span class="pill" id="txState"></span>
-      </div>
-      <div class="txrow">
-        <span class="hint" id="txPending"></span>
-        <button type="button" class="text" id="txSend" hidden><span class="ms">send</span>Send pending now</button>
-      </div>
-      <label class="txvoid"><input type="checkbox" id="txVoids"><span>Correct undone sales in the Transaction API <span class="ms help" title="Off until the Transaction API supports voids. Until then, a sale undone after it was sent stays in the Transaction API and shows as Undo (error) in the Activity log. A return is never sent for an undo.">info</span></span></label>
-      <span class="hint" id="txMsg" role="status" aria-live="polite" hidden></span>
-      <span class="hint" id="txErr" style="color:var(--err)" hidden></span>
     </div>
     </div>
   </div>
