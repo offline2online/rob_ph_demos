@@ -144,7 +144,10 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
   binary), or the headless browser cannot, the job fails at once with a plain message ("this deployment's video
   encoder (ffmpeg) could not start…"), the browser is closed and the one-render slot is free again; the system's
   reason (ENOENT, EACCES) is in the log and on the stored job (`errorDetail`, never shown in the editor). If ffmpeg
-  exits mid-render, the frame being written fails at once instead of waiting for ever.
+  exits mid-render, the frame being written fails at once instead of waiting for ever. The cloud workers start the
+  default export of `@sparticuz/chromium` (an ES module; calling the module itself was the 7 Dec 2026 "headless
+  browser could not start" failure), and if Chromium reports a missing system library they start it once more with
+  the package's own libraries (`bin/al2023.tar.br`, first on `LD_LIBRARY_PATH`).
 
 The format, measured from a video that plays on the real Android 12 player (25 Nov 2026; an earlier export in
 H.264 High, 30 fps, with a silent AAC track did not play). Required, not a preference:

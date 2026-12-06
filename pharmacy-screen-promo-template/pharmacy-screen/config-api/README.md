@@ -40,6 +40,7 @@ config-api/
     clock.js                  the stepped clock the page runs under (timers, rAF, Date, CSS animations)
     format.js                 the Android 12 signage format: ffmpeg arguments, file name, 120 s cap
     worker.js                 a cloud worker's render step (@sparticuz/chromium, playwright-core, ffmpeg-static)
+                              (the Chromium package is an ES module: its default export is started)
   src/adapters/
     memory-store.js           in-memory store (tests, dev server)
     firestore-store.js        Firestore store under pharmacyScreen/

@@ -8,6 +8,17 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Fixed
+
+- **Download MP4 failed on every deployment with "this deployment's headless browser could not start".** The cloud
+  worker (Firebase's `pharmacyScreenVideoWorker`, AWS's `VideoWorker`) loaded `@sparticuz/chromium`, an ES module,
+  and called `executablePath()` on its namespace instead of on its default export, so Chromium was never started
+  (the dev server and the tests use the machine's own Chromium, which is why they passed). The worker now starts the
+  package's default export, and if Chromium reports a missing system library (`libnss3.so` and the like, possible
+  off AWS Lambda) it is started once more with the package's own libraries. No setting or redeploy step changes:
+  deploy as usual and Download MP4 works for every connected pharmacy
+  (`pharmacy-screen/config-api/src/video/worker.js`).
+
 ### Removed
 
 - **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
