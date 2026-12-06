@@ -1,6 +1,6 @@
 // Pure helpers of Support › Documentation (public/js/documentation-page.js).
 import assert from "node:assert";
-import { childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor, docReaderInfo, readerDate } from "../public/js/documentation-core.js";
+import { childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor, docReaderInfo, readerDate, isSyncedDoc } from "../public/js/documentation-core.js";
 
 const cats = [
   { id: "a", name: "Architecture", order: 1 },
@@ -38,4 +38,13 @@ const plain = docReaderInfo({ categoryId: "x", status: "published" }, cats);
 assert.deepStrictEqual([plain.typeLabel, plain.updated, plain.source, plain.badges.map((b) => b.label)], ["", "", "", ["Archived"]], "a document under Archive reads as archived");
 assert.strictEqual(readerDate(null), "");
 assert.strictEqual(readerDate("not a date"), "");
+// A document synced from GitHub (functions/drawio-doc.js): where from, when, which commit; no Edit.
+const gh = { categoryId: "a11", source: { system: "github", repo: "offline2online/diagrams", ref: "develop", path: "architectural_diagram.drawio", commit: "a1b2c3d4e5f6", syncedAt: "2026-12-05T01:00:00.000Z" } };
+const ghInfo = docReaderInfo(gh, cats);
+assert.strictEqual(ghInfo.synced, true);
+assert.strictEqual(ghInfo.source, "Synced from GitHub (offline2online/diagrams · develop · architectural_diagram.drawio). Last synced 5 Dec 2026 from commit a1b2c3d. Edit the source file, not this page.");
+assert.strictEqual(docReaderInfo({ ...gh, source: { ...gh.source, commit: null } }, cats).source, "Synced from GitHub (offline2online/diagrams · develop · architectural_diagram.drawio). Not synced yet. Edit the source file, not this page.");
+assert.strictEqual(isSyncedDoc(gh), true);
+assert.strictEqual(isSyncedDoc({ source: { system: "confluence" } }), false);
+assert.strictEqual(info.synced, false);
 console.log("documentation-page: ok");

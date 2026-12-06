@@ -91,6 +91,9 @@ function sourceOf(d) {
     system: str(s.system) || null, pageId: str(s.pageId) || null, space: str(s.space) || null,
     path: str(s.path) || null, lastUpdated: str(s.lastUpdated) || null, archived: s.archived === true,
     url: str(s.url) || null,
+    // A document synced from GitHub (drawio-doc.js): the repository, branch
+    // and commit it was last generated from, and when.
+    ...(str(s.system) === "github" ? { repo: str(s.repo) || null, ref: str(s.ref) || null, commit: str(s.commit) || null, syncedAt: str(s.syncedAt) || null, syncStatus: str(s.syncStatus) || null } : {}),
   };
 }
 

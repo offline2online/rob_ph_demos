@@ -35,6 +35,11 @@ const PROVIDERS = {
   wordpress: { label: "WordPress media library (application password)", env: "WP_AUTH", min: 8, max: 300 },
   // Not a Media Studio key: Promote › Leads reads it (functions/lead-enrich.js) for the tech-stack lookup.
   builtwith: { label: "BuiltWith — technology lookup for lead enrichment", env: "BUILTWITH_API_KEY", min: 16, max: 200 },
+  // Not a Media Studio key: a fine-grained, read-only GitHub token for the
+  // offline2online/diagrams repository, read by drawio-doc.js to keep the
+  // Documentation page "Personalisation Hub Core Platform Architecture" in step
+  // with architectural_diagram.drawio.
+  githubdiagrams: { label: "GitHub read-only token — architecture diagrams (offline2online/diagrams)", env: "DIAGRAMS_GITHUB_TOKEN", min: 20, max: 255 },
 };
 const COLLECTION = "mediaProviderKeys";
 const AUDIT = "mediaKeyAudit";
@@ -190,6 +195,14 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
         if (!r.ok) return { ok: false, message: `Unexpected answer from BuiltWith (HTTP ${r.status})` };
         const body = await r.json().catch(() => ({}));
         return body && body.Errors && body.Errors.length ? { ok: false, message: `BuiltWith: ${String(body.Errors[0].Message || "key not accepted").slice(0, 120)}` } : { ok: true, message: "Key accepted by BuiltWith" };
+      }
+      if (provider === "githubdiagrams") {
+        // Reading the repository's metadata is free and needs only read access.
+        const r = await fetchImpl("https://api.github.com/repos/offline2online/diagrams", { headers: { Authorization: `Bearer ${value}`, Accept: "application/vnd.github+json", "User-Agent": "ph-agent-console" } });
+        if (r.status === 401) return { ok: false, message: "GitHub rejected the token (HTTP 401)" };
+        if (r.status === 403 || r.status === 404) return { ok: false, message: `The token can't read offline2online/diagrams (HTTP ${r.status})` };
+        if (!r.ok) return { ok: false, message: `Unexpected answer from GitHub (HTTP ${r.status})` };
+        return { ok: true, message: "Token can read offline2online/diagrams; the architecture page syncs within 10 minutes" };
       }
       if (provider === "wordpress") {
         if (!doc.siteUrl) return { ok: false, message: "No site URL saved" };

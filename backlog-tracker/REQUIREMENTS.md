@@ -9367,3 +9367,19 @@ Confluence (see `README.md` → "Documentation").
   archived Confluence page, or not published are hidden from a search unless
   `includeArchived` is set. A section renamed or moved re-indexes the
   documents under it. See `MCP.md` → "Documentation library".
+- A document can be synced from a file in GitHub instead of written in the
+  console (5 Dec 2026): "Personalisation Hub Core Platform Architecture"
+  under Architecture & Solution Design follows
+  `offline2online/diagrams` → `develop` → `architectural_diagram.drawio`. It
+  shows the diagram (SVG and PNG; a committed export when the diagrams repo
+  has one at least as new as the file, otherwise a simplified render that
+  says so), a link to the source file, the last synced date and commit, a
+  component inventory generated from the diagram as text, and the note that
+  it is the reference for AWS funding documents, the AWS FTR and customer
+  solution designs. It is rewritten within about 10 minutes of the file
+  changing on `develop`, and a hand edit is overwritten on the next check.
+  It has no Edit in the reader or the section list. Read access is a
+  read-only GitHub token an admin adds under Settings → Integrations & MCP;
+  until then the page shows its ticket's inventory, marked provisional, and
+  "Not synced yet". A failed sync keeps the last good page. See `README.md`
+  → "Pages synced from a draw.io file in GitHub".

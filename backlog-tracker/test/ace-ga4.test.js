@@ -176,7 +176,8 @@ const quiet = { info() {}, warn() {}, error() {} };
     const fs = require("fs"); const path = require("path");
     const idx = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
     assert.match(idx, /exports\.aceToGa4 = onRequest\(/);
-    assert.match(idx, /secrets: \[GA4_MP_API_SECRET, BOARD_API_KEY\]/);
+    // MEDIA_KEYS_ENC_KEY: the same hourly call also runs the architecture page's draw.io sync (drawio-doc.js).
+    assert.match(idx, /secrets: \[GA4_MP_API_SECRET, BOARD_API_KEY, MEDIA_KEYS_ENC_KEY\]/);
     const wf = fs.readFileSync(path.join(__dirname, "../../.github/workflows/ace-ga4.yml"), "utf8");
     assert.match(wf, /cron: '\d+ \* \* \* \*'/, "hourly");
     assert.match(wf, /cloudfunctions\.net\/aceToGa4/);

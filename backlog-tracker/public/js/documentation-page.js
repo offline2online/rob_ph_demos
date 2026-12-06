@@ -15,7 +15,7 @@
 // handlers listen for (data-drag-kind, data-add-sub, data-order-id), so the
 // two pages never act on each other's rows.
 import { doc, writeBatch, serverTimestamp, addDoc, setDoc, deleteDoc, collection } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
-import { orderOf, byOrder, DOC_TYPE_LABEL, DOC_SECTION_ICONS, childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor } from "./documentation-core.js";
+import { orderOf, byOrder, DOC_TYPE_LABEL, DOC_SECTION_ICONS, childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor, isSyncedDoc } from "./documentation-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const icon = (name, cls = "") => `<span class="material-symbols-outlined${cls ? " " + cls : ""}" aria-hidden="true">${name}</span>`;
@@ -76,7 +76,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
           ${snippet}
         </div>
         <div class="faq-article-row-actions">
-          <button type="button" class="icon-btn" data-doc-edit="${esc(a.id)}" title="Edit document" aria-label="Edit ${esc(a.title)}" data-editor-only>${icon("edit")}</button>
+          ${isSyncedDoc(a) ? "" : `<button type="button" class="icon-btn" data-doc-edit="${esc(a.id)}" title="Edit document" aria-label="Edit ${esc(a.title)}" data-editor-only>${icon("edit")}</button>`}
         </div>
       </div>`;
   }
