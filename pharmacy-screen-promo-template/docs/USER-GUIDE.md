@@ -295,19 +295,19 @@ what a promotion promotes, never against the promotion itself.
 The page has two tabs: **On your screens** (where it opens: logging, described below) and [**Results**](#results)
 (how it has gone over a period).
 
-- **Today / This week / Totals to date**, at the top of On your screens, chooses the period the counts on the page
-  show. A week starts on Monday; days are Sydney days.
+- **The counts on this tab are today's** (Sydney days): what you have logged so far today, the same taps Undo can
+  take back. There is no period to choose here; earlier days and totals are on **Results**.
 - **Brand campaigns** are listed first, exactly as head office set them up: the thumbnail, the brand, the campaign
   and "Managed by head office". You can't change them here, and their screens and dates are managed in
-  Personalisation Hub. Each card shows its enquiries and sales for the period, and has two big buttons:
+  Personalisation Hub. Each card shows today's enquiries and sales, and has two big buttons:
   **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought it).
 - **Mis-tapped?** A card's three dots → **Undo last enquiry** or **Undo last sale** takes back the most recent one
   logged today for that campaign at your store. It is greyed out when there is nothing logged today to undo.
 - **What your screens are promoting** follows: one line for each service (from Morning, Afternoon and any promotion
   built on the same template) and each brand (from your Sales Promos) that your **Active** promotions feature. A
   service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon", with its SKU after it ("SKU
-  PHS-FLU-VACC", or "No SKU" for a brand without one or a service typed by hand). Each line shows its enquiries
-  and sales for the period and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
+  PHS-FLU-VACC", or "No SKU" for a brand without one or a service typed by hand). Each line shows today's enquiries
+  and sales and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
   it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
   nothing to promote (Closed, Seasonal) adds nothing. Brands are listed first, then services.
 - **Your promotions** follow: each of your promotions by its own name, in the editor's order (Sales Promos, Morning,

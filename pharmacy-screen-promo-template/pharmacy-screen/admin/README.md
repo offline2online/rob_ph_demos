@@ -75,7 +75,8 @@ and **Brands and services** (Brand or service, SKU, Promotion, Pharmacies, Last 
 campaigns, then brands, then services, each by this period; Pharmacies is "N of M" from the series' `storeCount`,
 "All" for a brand campaign, or the pharmacy's name). No records or streak. One `api.promoSeries(<all or a store
 code>, …)` call per choice, again each time the tab is shown. **Activity log** (`js/activity-log.js`, REQUIREMENTS.md
-item 43; `#hqLog`): the heading and the count line "Showing N of M transactions" (`#alCount`), the filters row
+item 43; `#hqLog`): the heading (the standard ALL CAPS section label, `.sect`) and, 8px beneath it, the count line
+"Showing N of M transactions" (`#alCount`, in the text colour with the numbers bold), the filters row
 (`#alStore`, `#alRange` with `#alCustom` dates, `#alEvent`, `#alPromo`, and the icon-only `#alExport` at its right
 end), the table (`#alBody`, 25 a page, newest first) and the pager (`#alPager`), from `api.promoActivity` →
 `GET /api/admin/promo-activity`, reloaded each time the tab is shown. Export to Excel fetches every row for the filters
@@ -223,7 +224,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `config.js` | Deployment settings: `apiBase`, `screenPage`, `auth` (`mode: 'ph'` with Personalisation Hub's origins in `auth.ph.parentOrigins` on our Firebase environment, the Firebase web config, or OIDC endpoints on AWS). Non-secret. |
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
-| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and what the screens are promoting (each service and brand of the Active promotions; tap to log an enquiry or a sale, undo) and the pharmacy's promotions (an Active switch on Sales Promos, Morning, Afternoon and clones; Edit promotion), totals per period. Also exports the brand campaign card Brand Campaigns reuses. |
+| `js/performance.js` | Promo Performance, a store user's landing page: brand campaigns and what the screens are promoting (each service and brand of the Active promotions; tap to log an enquiry or a sale, undo) and the pharmacy's promotions (an Active switch on Sales Promos, Morning, Afternoon and clones; Edit promotion); the counts shown are today's, with no period switch. Also exports the brand campaign card Brand Campaigns reuses. |
 | `js/celebrate.js` | Promo Performance celebrations (item 40): the "+1" beside a row's counts, confetti inside the page frame (bigger for a record), the record banner's and streak badge's words; nothing with prefers-reduced-motion. |
 | `js/brand-campaigns.js` | Brand Campaigns, head office's page: the Brand campaigns, Results and Activity log tabs; the brand campaign cards as pharmacies see them, inline editing, the thumbnail photo cropped and resized to 330 × 400 in the browser, Remove from pharmacies. |
 | `js/hq-results.js` | Brand Campaigns → Results: the pharmacy Results tab for all pharmacies or one (Pharmacy drop-down, range, compare, Sales / Enquiries, tiles, chart, Brands and services table with Pharmacies). |
@@ -239,7 +240,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `tools/dev-server.mjs` | Everything on one local origin, in memory, loaded with the seed (below). For tests it also returns `downHosts` (add a PH base URL's host and the mock Location API refuses it: failover) and `logLines` (every line the config API and the proxy logged). Used by `test/editor.e2e.mjs` and `../test/e2e/full-stack.test.mjs`. |
 | `test/editor.e2e.mjs` | End-to-end tests in Chromium against the dev server. |
 | `test/brand-campaigns.e2e.mjs` | Brand Campaigns end to end as an administrator: the two tabs, new, edit, thumbnail, remove (checked on the store's Promo Performance), Results (All pharmacies and one pharmacy, Pharmacies counts vs name, range, compare, Sales / Enquiries, Show, legend), and the layout of both tabs at HQ Admin frame widths; a store user can't reach it. |
-| `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, periods, what the screens are promoting (one row per service and brand, In: …, an inactive promotion's items dropping off and coming back with their counts), the row Active switches (Sales Promos, Morning, Afternoon only), a new promotion starting Inactive and the editor's Active switch (not on Closed or Seasonal), Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
+| `test/promo-performance.e2e.mjs` | Promo Performance end to end as a store user (`dev-store`): taps, undo, today's counts with no period switch, what the screens are promoting (one row per service and brand, In: …, an inactive promotion's items dropping off and coming back with their counts), the row Active switches (Sales Promos, Morning, Afternoon only), a new promotion starting Inactive and the editor's Active switch (not on Closed or Seasonal), Edit promotion / Manage promotions, and the layout at the Retail Admin frame widths. |
 
 ## Run it locally
 

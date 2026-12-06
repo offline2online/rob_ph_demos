@@ -2,7 +2,8 @@
 // every enquiry, sale and undo error staff logged, across all pharmacies or one, newest first. Administrators only:
 // Brand Campaigns is where an administrator lands, and the config API refuses the log to anyone else.
 //
-//   Head       "Activity log" with an info tooltip, then "Showing N of M transactions" (numbers bold)
+//   Head       "Activity log" (the standard section label, ALL CAPS in CSS) with an info tooltip, then, 8px beneath,
+//              "Showing N of M transactions" (the PH count line: text colour, numbers bold)
 //   Filters    Pharmacy (All pharmacies, then each by name), Date range (Today / Last 3 days, the default / Last 7
 //              days / Custom range, at most 92 days), Event (Enquiries, sales and undo errors / Sales only / Enquiries
 //              only / Undo errors only), Campaign or promotion (All / Brand campaigns / Sales Promos / Morning /

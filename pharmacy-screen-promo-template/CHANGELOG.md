@@ -8,6 +8,13 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Removed
+
+- **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
+  has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo
+  can take back); longer periods are on **Results**. `promo-totals` is unchanged (REQUIREMENTS.md items 34, 38 and 39;
+  admin/js/performance.js).
+
 ### Added
 
 - **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy
@@ -66,6 +73,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **Activity log heading and count line.** On Brand Campaigns → Activity log, "Showing N of M transactions" sat on
+  top of the heading (a page-level margin pulled it up). The heading is now the standard section label (ALL CAPS,
+  muted, like the Brand campaigns and Results tabs) and the count line follows the PH count line (text colour,
+  numbers bold), 8px beneath it.
 - **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly
   330 × 400 px, so a real phone or stock photo never worked. The editor now accepts any image the browser can
   decode (PNG, JPEG, WebP, a GIF's first frame, HEIC/HEIF where the browser reads it, up to 20 MB), applies its

@@ -412,9 +412,11 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-table td.sku .none{font-family:Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif}
 /* Activity log (item 43): heading and count line, then the filters row with the icon-only export at its right end,
    then the table in its own scroll box and the pager beneath, right-aligned. */
-.al-head{display:grid;gap:4px}
-.perf .al-head h2.sect{margin:0;font-size:16px;font-weight:700;color:var(--text);text-transform:none;letter-spacing:0}
-.al-count{margin:0}
+/* The heading is the page's standard section label (.sect: ALL CAPS, muted, as on the other two tabs); the count line
+   is the PH count line (14px/400 in the text colour, numbers bold), 8px beneath it. .perf .count's negative margin is
+   for the page-level count under the title, so it is cancelled here. */
+.al-head{display:grid;gap:8px}
+.perf .al-head .count{margin:0;color:var(--text)}
 .al-custom{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
 .al-custom[hidden]{display:none}
 .al-custom input{width:auto;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font:14px var(--ui);color:var(--text);background:var(--field)}
