@@ -75,7 +75,8 @@ and **Brands and services** (Brand or service, SKU, Promotion, Pharmacies, Last 
 campaigns, then brands, then services, each by this period; Pharmacies is "N of M" from the series' `storeCount`,
 "All" for a brand campaign, or the pharmacy's name). No records or streak. One `api.promoSeries(<all or a store
 code>, …)` call per choice, again each time the tab is shown. **Activity log** (`js/activity-log.js`, REQUIREMENTS.md
-item 43; `#hqLog`): the heading and the count line "Showing N of M transactions" (`#alCount`), the filters row
+item 43; `#hqLog`): the heading (the standard ALL CAPS section label, `.sect`) and, 8px beneath it, the count line
+"Showing N of M transactions" (`#alCount`, in the text colour with the numbers bold), the filters row
 (`#alStore`, `#alRange` with `#alCustom` dates, `#alEvent`, `#alPromo`, and the icon-only `#alExport` at its right
 end), the table (`#alBody`, 25 a page, newest first) and the pager (`#alPager`), from `api.promoActivity` →
 `GET /api/admin/promo-activity`, reloaded each time the tab is shown. Export to Excel fetches every row for the filters

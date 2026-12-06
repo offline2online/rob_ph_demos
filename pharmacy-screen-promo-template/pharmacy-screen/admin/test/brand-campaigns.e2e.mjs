@@ -692,6 +692,19 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   const order = await page.evaluate(() => ['alH', 'alCount', 'alStore', 'alBody'].map((id) => document.getElementById(id).getBoundingClientRect().top));
   assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], `heading, count, filters, table (${order})`);
   assert.equal(await page.$$eval('#hqLog h2, #hqLog h3', (h) => h.length), 1);
+  // The heading is the standard section label (as on the other two tabs) and the count line the PH count line, in the
+  // text colour, 8px beneath the heading: they never touch or overlap.
+  const head = await page.evaluate(() => {
+    const h = document.getElementById('alH'), c = document.getElementById('alCount'), other = document.getElementById('hqTableH');
+    const hs = getComputedStyle(h), cs = getComputedStyle(c), os = getComputedStyle(other);
+    return { gap: Math.round(c.getBoundingClientRect().top - h.getBoundingClientRect().bottom), sameAsOtherTabs: ['fontSize', 'fontWeight', 'textTransform', 'letterSpacing', 'color'].every((k) => hs[k] === os[k]), transform: hs.textTransform, countColour: cs.color, bodyColour: getComputedStyle(document.body).color, countSize: cs.fontSize, bold: getComputedStyle(c.querySelector('b')).fontWeight };
+  });
+  assert.equal(head.gap, 8, 'the count line sits 8px beneath the heading');
+  assert.equal(head.sameAsOtherTabs, true, "the heading is styled as the other tabs' section headings");
+  assert.equal(head.transform, 'uppercase');
+  assert.equal(head.countColour, head.bodyColour, 'the count line is in the text colour');
+  assert.equal(head.countSize, '14px');
+  assert.ok(Number(head.bold) >= 700, 'the numbers are bold');
   assert.match(await page.textContent('#alTip'), /undo error/);
   // Filters in order, the export icon-only at the right end.
   assert.deepEqual(await page.$$eval('#hqLog .al-ctl > *', (c) => c.map((x) => x.id)), ['alStore', 'alRange', 'alCustom', 'alEvent', 'alPromo', 'alExport']);
