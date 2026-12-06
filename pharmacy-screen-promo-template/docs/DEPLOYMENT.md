@@ -258,6 +258,38 @@ spell has a cold start of a second or two. Keeping one instance of each warm (`1
 whether or not screens call it: set it only with the owner's yes, and run that deploy by hand, since the Firebase
 CLI asks to confirm the cost.
 
+### What the CI account may do
+
+The CI service account (`pharmacy-screen-ci`) holds Firebase Admin, Cloud Functions Admin, Service Account User and
+Cloud Build Editor, which is enough for HTTPS functions only. Each other kind of function needs one more role, and
+twice a release merged before the role was there: the first queue function (26 Nov 2026, `cloudtasks.queues.get`)
+and the first scheduled function (5 Dec 2026, `cloudscheduler.jobs.update`). Both times the functions had been
+updated and Hosting had not been published when the deploy stopped.
+
+| Kind of function (`firebase-functions/v2/…`) | Role the CI account needs |
+|---|---|
+| `https` | none beyond the four above |
+| `tasks` (queue functions) | Cloud Tasks Admin (`roles/cloudtasks.admin`) |
+| `scheduler` (scheduled functions) | Cloud Scheduler Admin (`roles/cloudscheduler.admin`) |
+
+The table is `DEPLOY_ACCESS` in `scripts/deploy.mjs`, and three things keep it true:
+
+- **The deploy asks first.** Its first deploy step checks that the signed-in account holds what the functions in
+  the sources need. If not, it stops before anything is changed and prints the command for the owner.
+  `npm run deploy -- --check-access` runs that check alone.
+- **A new kind is caught in testing.** `npm run check` fails when the sources use a kind that is not in the table,
+  and the train's test workflow runs it. The ticket that adds the function adds the kind and its role to
+  `DEPLOY_ACCESS`, and says in its hand-over that the owner has to grant the role before Deploy to Main.
+- **The owner's setup grants the roles.** `npm run deploy` without `--skip-setup` grants the CI account every role
+  in the table that the sources need. Or, for one role:
+
+```bash
+gcloud projects add-iam-policy-binding rob-ph-demos --member=serviceAccount:pharmacy-screen-ci@rob-ph-demos.iam.gserviceaccount.com --role=roles/cloudscheduler.admin --condition=None
+```
+
+If the check cannot ask (the Cloud Resource Manager API is off), it says so and the deploy carries on as it did
+before the check existed.
+
 ### Image cleanup policy
 
 Firebase keeps each function's container images in Artifact Registry and wants a cleanup policy for them in each

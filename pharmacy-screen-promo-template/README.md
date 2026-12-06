@@ -245,6 +245,11 @@ shows `main`, not what is in testing. It signs in with the repository secret `FI
 a key for the rob-ph-demos service account `pharmacy-screen-ci` with the Firebase Admin, Cloud Functions Admin,
 Service Account User and Cloud Build Editor roles.
 
+Those four roles deploy HTTPS functions only. A queue function also needs Cloud Tasks Admin and a scheduled function
+Cloud Scheduler Admin; the deploy checks for them before it changes anything and prints the owner's command when one
+is missing, and `npm run check` (run on the train) fails on a kind of function with no role declared
+([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
+
 Those roles do not include setting the function images' Artifact Registry cleanup policy, so CI skips it (it is a
 setup step). **The project owner runs this once** (it is per region; again after any move to a new region):
 

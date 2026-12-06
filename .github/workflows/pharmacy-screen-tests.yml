@@ -62,6 +62,13 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: npm run test:units
 
+      - name: Deploy checks (deploy plan, Hosting config, release package; every kind of function has its deploy role declared)
+        if: steps.scope.outputs.run == 'true'
+        # These ran only in the deploy workflow, after the merge: a failure there left the release half deployed
+        # (26 Nov and 5 Dec 2026, a function kind the CI account had no role for). Here it holds the train instead.
+        working-directory: pharmacy-screen-promo-template
+        run: npm run check
+
       - name: Install Playwright and Chromium
         if: steps.scope.outputs.run == 'true'
         # Pinned: the folder has no lockfile. Installed at the folder root so every test (and admin/) resolves it.

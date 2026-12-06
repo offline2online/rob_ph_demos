@@ -10,6 +10,13 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **The Firebase deploy checks its own access before it changes anything.** Twice (26 Nov and 5 Dec 2026) a release
+  added a kind of function the CI account had no role for (a queue function, then a scheduled one), and the deploy
+  stopped with the functions updated and Hosting not published. The deploy's first step now checks the roles the
+  functions in the sources need and, when one is missing, stops before anything is deployed and prints the owner's
+  command (`npm run deploy -- --check-access` runs it alone). `npm run check` fails on a kind of function with no role
+  declared, and the train's test workflow now runs it, so that is caught in testing. The owner's setup grants the CI
+  account the roles ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
 - **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy
   brand or service is sent to the Personalisation Hub Transaction API (one `SALE` item: the SKU, quantity 1, totals
   0, the RRP when set, the store code and name, AUD, the tap time with the Sydney offset; `transaction_id` is the tap
