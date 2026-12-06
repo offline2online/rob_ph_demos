@@ -8,6 +8,13 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Removed
+
+- **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
+  has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo
+  can take back); longer periods are on **Results**. `promo-totals` is unchanged (REQUIREMENTS.md items 34, 38 and 39;
+  admin/js/performance.js).
+
 ### Added
 
 - **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy

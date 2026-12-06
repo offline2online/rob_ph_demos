@@ -113,8 +113,10 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur), null, 'the editor has not loaded the pharmacy yet');
   // Only Sales Promos, Morning and Afternoon have an Active / Inactive state; Closed and Seasonal are never counted.
   assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 3 active pharmacy promotions');
-  // The period switch, Today first.
-  assert.deepEqual(await page.$$eval('#pfPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
+  // No period switch on On your screens (the counts are today's; other periods are on Results).
+  assert.equal(await page.locator('#pfPeriod').count(), 0, 'no Today / This week / Totals to date switch');
+  assert.deepEqual(await page.$$eval('#pfScreens [role=tablist]', (t) => t.map((x) => x.getAttribute('aria-label'))), [], 'no switch of any kind above the brand campaigns');
+  assert.doesNotMatch(await page.textContent('#pfScreens'), /This week|Totals to date/);
   // Two tabs (item 39), On your screens first and selected; the four tiles are on Results, not above the tabs.
   assert.deepEqual(await page.$$eval('#pfTabs [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['campaignOn your screens', 'true'], ['monitoringResults', 'false']]);
   assert.equal(await page.isVisible('#pfScreens'), true);
@@ -171,10 +173,10 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   await ctx.close();
 });
 
-test('Log an enquiry and Log a sale: the card and the tiles count up, the server keeps them, and each period has its own numbers', async () => {
+test('Log an enquiry and Log a sale: the card shows today\'s counts, the tiles count up and the server keeps every period', async () => {
   const { ctx, page, errors } = await open();
   const lam = card(page, 'Lamisil');
-  // Before: today nothing; this week yesterday's taps; to date everything.
+  // Before: today nothing on the card; the server has yesterday's taps this week and everything to date.
   const weekBefore = inWeek ? { enquiry: 4, sale: 1 } : { enquiry: 0, sale: 0 };
   assert.deepEqual(await counts(lam), { enquiry: 0, sale: 0 });
   // Yesterday's tap is not undoable today.
@@ -200,11 +202,9 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
     assert.equal('publish' in e, e.kind === 'sale', `${e.kind}: publish only on a sale`);
   }
 
-  await page.click('#pfPeriod [data-p=week]');
-  assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
-  await page.click('#pfPeriod [data-p=toDate]');
-  assert.deepEqual(await counts(lam), { enquiry: 16, sale: 7 });
-  await page.click('#pfPeriod [data-p=today]');
+  // The card stays on today's counts (there is no period switch); the server still keeps the week and the total.
+  await waitServer('brandCampaign', lamisil.id, 'week', { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
+  await waitServer('brandCampaign', lamisil.id, 'toDate', { enquiry: 16, sale: 7 });
   assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
   // Another card is untouched.
   assert.deepEqual(await counts(card(page, "L'Oréal")), { enquiry: 0, sale: 0 });
@@ -768,7 +768,7 @@ for (const f of FRAMES) {
         const dots = c.querySelector('.pf-dots');
         out.cards.push({ brand: c.classList.contains('bc'), item: c.classList.contains('pi'), logs: logs.length, sameLine: logs.length === 2 && Math.abs(logs[0].top - logs[1].top) < 1, withInfo: logs.length && Math.abs(rect(info).top + rect(info).height / 2 - (logs[0].top + logs[0].height / 2)) < 30, dotsBeside: !!dots && Math.abs(rect(info).top - rect(dots).top) < 30 });
       }
-      for (const b of document.querySelectorAll('#pfPeriod [role=tab], #pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
+      for (const b of document.querySelectorAll('#pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
       return out;
     });
     assert.ok(r.pageOverflow <= 0, `the page scrolls sideways by ${r.pageOverflow}px`);
