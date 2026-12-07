@@ -16,15 +16,16 @@
 // them. The numbers come from the config API (config-api/src/promo-performance.js):
 //
 //   GET  /api/admin/brand-campaigns              head office's brand campaigns (read-only here)
-//   GET  /api/admin/promo-totals?storeCode=…     Today / This week / Totals to date, per item, this store only
+//   GET  /api/admin/promo-totals?storeCode=…     per item, this store only (the page shows the Today counts)
 //   POST /api/admin/promo-taps                   one enquiry or sale {promoKind, itemId, name?, featuredIn?, kind}
 //   POST /api/admin/promo-taps/undo              take back this store's last enquiry (or sale) for one item
 //   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   the row's Active switch (via onSetState)
 //
 // A tap shows at once (the counts go up before the server answers) and is taken back with a message if the server
 // refuses it. Undo is possible only for today's taps (the server keeps today's undo stack only), so an Undo item is
-// greyed out while an item has no enquiry (or sale) logged today. No screen or display status is shown: screens
-// and stores are managed in Personalisation Hub.
+// greyed out while an item has no enquiry (or sale) logged today. The counts on a card or a row are today's, the
+// same taps Undo can take back; there is no period switch here (other periods are on Results). No screen or display
+// status is shown: screens and stores are managed in Personalisation Hub.
 //
 // The page re-renders its lists only when the data is loaded; a tap or an undo changes the numbers in place, so the
 // button that was tapped keeps focus.
@@ -96,7 +97,7 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   const $ = (id) => document.getElementById(id);
   const root = $('perfView');
   // states: promotion id -> {active, since} while a change is on its way (shown at once, taken back if refused).
-  const P = { tab: 'screens', period: 'today', campaigns: [], counts: new Map(), content: null, ready: false, states: new Map(), record: null };
+  const P = { tab: 'screens', campaigns: [], counts: new Map(), content: null, ready: false, states: new Map(), record: null };
   const results = createResults({ api, storeCode, promotions, records });
 
   const countsOf = (key) => {
@@ -243,10 +244,9 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     paint();
   }
 
-  /** The numbers for the selected period, and which Undo items can be used (today's taps only). */
+  /** Today's numbers, and which Undo items can be used (today's taps only). */
   function paint() {
-    const p = P.period;
-    root.querySelectorAll('#pfPeriod [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
+    const p = 'today';
     $('pfScreens').querySelectorAll('[data-key]').forEach((el) => {
       const c = countsOf(el.dataset.key);
       for (const k of KINDS) {
@@ -432,8 +432,6 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
   });
 
   root.addEventListener('click', (e) => {
-    const tab = e.target.closest('#pfPeriod [role=tab]');
-    if (tab) { P.period = PERIODS.includes(tab.dataset.p) ? tab.dataset.p : 'today'; paint(); return; }
     if (e.target.closest('#pfManage')) { onManage(); return; }
     if (e.target.closest('.pf-cele-x')) { dismissRecord(); return; }
     const el = e.target.closest('[data-key], [data-pid]');
@@ -453,14 +451,6 @@ export function createPerformance({ api, storeCode, promotions, pharmacy, templa
     const log = e.target.closest('.pf-log');
     if (log) logTap(el, log.dataset.k);
   });
-  // Arrow keys move between the three periods, as on any tab list.
-  $('pfPeriod').addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const i = PERIODS.indexOf(P.period), j = (i + (e.key === 'ArrowRight' ? 1 : PERIODS.length - 1)) % PERIODS.length;
-    P.period = PERIODS[j]; paint();
-    const b = root.querySelector(`#pfPeriod [data-p="${PERIODS[j]}"]`); if (b) b.focus();
-  });
-
   // Back in the tab or the app after a while: fresh numbers (another device in the store may have logged some).
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !root.hidden) refresh(); });
 

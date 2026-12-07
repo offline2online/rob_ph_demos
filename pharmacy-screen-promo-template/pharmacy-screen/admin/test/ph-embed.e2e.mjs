@@ -56,7 +56,7 @@ test('HQ Admin: lands on Brand Campaigns with no sign-in prompt; Manage template
 });
 
 test('Retail Admin: locked to the user\'s own store; another store code is refused in the page and by the server', async () => {
-  const { ctx, frame } = await host('as=store&store=VIC-MP-003');
+  const { ctx, frame } = await host('as=store&store=VIC-MP-004');
   // A store user lands on Promo Performance (REQUIREMENTS.md item 34); Manage promotions opens Display Promotions.
   assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'Promo Performance');
   assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'performance');
@@ -64,9 +64,9 @@ test('Retail Admin: locked to the user\'s own store; another store code is refus
   await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'Display Promotions');
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), true);
-  assert.deepEqual(await frame.evaluate(() => window.pharmacyAdmin.state.pharmacies.map((p) => p.storeCode)), ['VIC-MP-003']);
+  assert.deepEqual(await frame.evaluate(() => window.pharmacyAdmin.state.pharmacies.map((p) => p.storeCode)), ['VIC-MP-004']);
   // The session the page holds cannot reach another store or the master, whatever it sends.
-  const [idToken] = [...dev.sessions.entries()].find(([, a]) => a.stores.includes('VIC-MP-003'));
+  const [idToken] = [...dev.sessions.entries()].find(([, a]) => a.stores.includes('VIC-MP-004'));
   const call = (method, path, body) => fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   assert.equal((await call('GET', '/api/admin/audit')).status, 403);
   assert.equal((await call('POST', '/api/admin/promotions', { name: 'x', promoId: 'x', templateId: 'builtin-promotion-scenes' })).status, 403);
@@ -83,7 +83,7 @@ test('Retail Admin: locked to the user\'s own store; another store code is refus
 
   // No ?store= at all: their own store opens.
   const own = await host('as=store');
-  assert.equal(await own.frame.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-003');
+  assert.equal(await own.frame.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-004');
   await own.ctx.close();
 });
 
@@ -205,7 +205,7 @@ test('Copy experience URL: when the browser refuses to copy at all, the URL is s
 });
 
 test('Retail Admin: a store user edits its own pharmacy\'s Sales Promos copy, and only its own', async () => {
-  const { ctx, frame } = await host('as=store&store=VIC-MP-003');
+  const { ctx, frame } = await host('as=store&store=VIC-MP-004');
   // From Promo Performance, where a store user lands: Manage promotions opens the editor.
   await frame.click('#pfManage');
   await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
@@ -217,7 +217,7 @@ test('Retail Admin: a store user edits its own pharmacy\'s Sales Promos copy, an
   await frame.fill('#slB0', 'SWISSE');
   await frame.evaluate(() => window.pharmacyAdmin.flush());
   await frame.waitForFunction(() => !window.pharmacyAdmin.pending());
-  const [idToken] = [...dev.sessions.entries()].find(([, a]) => a.stores.includes('VIC-MP-003'));
+  const [idToken] = [...dev.sessions.entries()].find(([, a]) => a.stores.includes('VIC-MP-004'));
   const call = (method, path, body) => fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const mine = await (await call('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-003')).json();
   assert.deepEqual([mine.content['seed-promotion-sale'].sale.value, mine.content['seed-promotion-sale'].sale.brands[0]], [20, 'SWISSE']);

@@ -397,6 +397,69 @@ function streakDays(streak, today) {
   return daysBetween(streak.from, streak.last) + 1;
 }
 
+/**
+ * Two counter documents of the same pharmacy as one, under `storeCode` (the seed's store code move, seed/README.md →
+ * "Promo Performance history"): `from` holds the older taps (logged under the code it had before), `into` any logged
+ * under its new code since. Totals and day counts add up; each item's name is the newer one; today's undo stacks are
+ * joined (older first) when both are for the same day, else the newer day's are kept; per promotion, this day's and
+ * this week's sales add up when they are the same day or week, and the best day and week are the higher; the streak
+ * runs from the earlier start when the two runs meet. Either may be null. Returns a new document.
+ */
+function mergeCounts(into, from, storeCode) {
+  if (!from) return into ? { ...structuredClone(into), storeCode } : emptyCounts(storeCode);
+  if (!into) return { ...structuredClone(from), storeCode };
+  const a = structuredClone(from);
+  const b = structuredClone(into);
+  const sumMap = (x = {}, y = {}) => {
+    const out = { ...x };
+    for (const [k, v] of Object.entries(y)) out[k] = add(add(zero(), out[k] || {}), v || {});
+    return out;
+  };
+  const out = { ...a, ...b, storeCode };
+  out.total = sumMap(a.total, b.total);
+  out.days = {};
+  for (const d of new Set([...Object.keys(a.days || {}), ...Object.keys(b.days || {})])) out.days[d] = sumMap((a.days || {})[d], (b.days || {})[d]);
+  out.names = { ...(a.names || {}), ...(b.names || {}) };
+  const ta = a.today || { day: null, stacks: {} };
+  const tb = b.today || { day: null, stacks: {} };
+  if (ta.day && ta.day === tb.day) {
+    const stacks = {};
+    for (const key of new Set([...Object.keys(ta.stacks || {}), ...Object.keys(tb.stacks || {})])) {
+      const sa = (ta.stacks || {})[key] || {};
+      const sb = (tb.stacks || {})[key] || {};
+      stacks[key] = Object.fromEntries(TAP_KINDS.map((k) => [k, [...(sa[k] || []), ...(sb[k] || [])].slice(-STACK_MAX)]));
+    }
+    out.today = { day: ta.day, stacks };
+  } else out.today = String(ta.day || "") > String(tb.day || "") ? ta : tb;
+  if (a.records || b.records) {
+    out.records = {};
+    for (const g of new Set([...Object.keys(a.records || {}), ...Object.keys(b.records || {})])) {
+      const ra = (a.records || {})[g];
+      const rb = (b.records || {})[g];
+      if (!ra || !rb) { out.records[g] = ra || rb; continue; }
+      const later = (x, y) => (String(x || "") > String(y || "") ? x : y);
+      const period = (x, y, at) => (x[at] === y[at] ? { ...y, n: (x.n || 0) + (y.n || 0) } : String(x[at] || "") > String(y[at] || "") ? x : y);
+      const best = (x, y) => ((x.n || 0) > (y.n || 0) ? x : y);
+      out.records[g] = {
+        ...ra, ...rb,
+        day: period(ra.day || {}, rb.day || {}, "on"),
+        week: period(ra.week || {}, rb.week || {}, "from"),
+        bestDay: best(ra.bestDay || {}, rb.bestDay || {}),
+        bestWeek: best(ra.bestWeek || {}, rb.bestWeek || {}),
+        setOn: later(ra.setOn, rb.setOn) || null,
+        dayCelebrated: later(ra.dayCelebrated, rb.dayCelebrated) || null,
+        weekCelebrated: later(ra.weekCelebrated, rb.weekCelebrated) || null,
+      };
+    }
+  }
+  if (a.streak || b.streak) {
+    const [s1, s2] = [a.streak, b.streak].filter(Boolean).sort((x, y) => String(x.from).localeCompare(String(y.from)));
+    out.streak = !s2 ? s1 : s2.from <= addDays(s1.last, 1) ? { from: s1.from, last: s1.last > s2.last ? s1.last : s2.last } : s2;
+  }
+  out.updatedAt = String(a.updatedAt || "") > String(b.updatedAt || "") ? a.updatedAt : b.updatedAt;
+  return out;
+}
+
 // ── the service ─────────────────────────────────────────────────────────
 
 // transactions: src/transaction-api.js createTransactionApi(...), or null (nothing is published).
@@ -1042,4 +1105,4 @@ function createPromoPerformance({ store, blobs, now = () => new Date().toISOStri
   return { listBrandCampaigns, getBrandCampaign, createBrandCampaign, updateBrandCampaign, deleteBrandCampaign, setThumbnail, removeThumbnail, logTap, undoLast, totals, series, records, activity };
 }
 
-module.exports = { createPromoPerformance, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS, RECORD_GROUPS, ACTIVITY_RANGE_MAX, ACTIVITY_PAGE_MAX };
+module.exports = { createPromoPerformance, mergeCounts, normaliseBrandCampaign, imageSize, sydneyDay, sydneyWeekStart, sydneyHour, recordGroupOf, rollRecord, recordSale, streakAfterTap, streakDays, TIME_ZONE, THUMBNAIL, DAYS_KEPT, SERIES_MAX_DAYS, RECORD_GROUPS, ACTIVITY_RANGE_MAX, ACTIVITY_PAGE_MAX };

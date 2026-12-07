@@ -200,3 +200,59 @@ test("a Chromium that cannot start fails the job with a plain message and stops 
   assert.match(failed.error, /headless browser could not start/);
   assert.match((await store.get("videoJobs", job.id)).errorDetail, /^Chromium could not start: Executable doesn't exist/);
 });
+
+// The shape loading @sparticuz/chromium really returns (an ES module's namespace: the class is its default export).
+const chromiumPackage = (over = {}) => ({
+  __esModule: true,
+  default: { executablePath: async () => "/tmp/chromium", args: ["--no-sandbox"] },
+  inflate: async () => "/tmp/al2023",
+  setupLambdaEnvironment: () => {},
+  ...over,
+});
+
+test("a cloud worker starts the Chromium package's default export: the package is an ES module, not the class itself", async () => {
+  const { cloudLaunch, chromiumOf } = require("../src/video/worker");
+  const launched = [];
+  const playwright = { chromium: { launch: async (o) => { launched.push(o); return { browser: true }; } } };
+  // As require() and import() return it: calling executablePath() on this namespace was the failure behind
+  // "this deployment's headless browser could not start" on every deployment.
+  const pkg = chromiumPackage();
+  assert.equal(typeof pkg.executablePath, "undefined");
+  assert.deepEqual(await cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => playwright })(), { browser: true });
+  assert.deepEqual(launched, [{ executablePath: "/tmp/chromium", args: ["--no-sandbox"], headless: true }]);
+  // A CommonJS build (the class itself) and a doubly wrapped default are accepted too.
+  assert.equal(chromiumOf(pkg.default), pkg.default);
+  assert.equal(chromiumOf({ default: { default: pkg.default } }), pkg.default);
+  // Anything else says what was loaded, for the log and the job's errorDetail.
+  assert.throws(() => chromiumOf({ inflate() {} }), /loaded without executablePath\(\) \(exports: inflate\)/);
+});
+
+test("a cloud worker's Chromium that lacks a system library is started again with the package's own libraries", async () => {
+  const { cloudLaunch } = require("../src/video/worker");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "ps-chromium-bin-"));
+  try {
+    fs.writeFileSync(path.join(bin, "al2023.tar.br"), "");
+    const missing = new Error("browserType.launch: Target page, context or browser has been closed\n/tmp/chromium: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory");
+    const calls = [];
+    let attempts = 0;
+    const playwright = { chromium: { launch: async () => { attempts += 1; if (attempts === 1) throw missing; return { browser: true }; } } };
+    const pkg = chromiumPackage({ inflate: async (f) => { calls.push(`inflate ${path.basename(f)}`); }, setupLambdaEnvironment: (dir) => { calls.push(`libraries ${dir}`); } });
+    assert.deepEqual(await cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => playwright, binDir: () => bin, tmp: "/scratch" })(), { browser: true });
+    assert.equal(attempts, 2);
+    assert.deepEqual(calls, ["inflate al2023.tar.br", `libraries ${path.join("/scratch", "al2023", "lib")}`]);
+    // Still missing after that: the second failure is the job's reason. Any other failure is not retried.
+    attempts = 0;
+    const never = { chromium: { launch: async () => { attempts += 1; throw missing; } } };
+    await assert.rejects(cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => never, binDir: () => bin })(), /libnss3/);
+    assert.equal(attempts, 2);
+    attempts = 0;
+    const other = { chromium: { launch: async () => { attempts += 1; throw new Error("Executable doesn't exist at /tmp/chromium"); } } };
+    await assert.rejects(cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => other, binDir: () => bin })(), /Executable doesn't exist/);
+    assert.equal(attempts, 1);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+});

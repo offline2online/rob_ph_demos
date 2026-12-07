@@ -153,7 +153,8 @@ cd aws && DYNAMODB_ENDPOINT=http://localhost:8000 npm run test:dynamodb-local   
 ```
 
 `npm test` in `aws/` runs the config API's whole HTTP suite on the DynamoDB store (on an in-memory fake), the
-store's own concurrency and limits tests, the Lambda entries end to end (token encryption with a KMS fake that
+store's own concurrency and limits tests, the seed's upgrade to the five signed-up stores with their Promo Performance
+history (`test/seed-dynamodb.test.js`: within DynamoDB's 100 items a transaction), the Lambda entries end to end (token encryption with a KMS fake that
 checks the encryption context, proxy failover, the client address), ID token verification, the synthesized
 CloudFormation (resources, IAM, routes, what teardown deletes, the VPC and own-IdP variants) and the deploy
 plan. `npm run test:ui` signs in to the staged admin editor in Chromium through a fake OIDC provider (code +

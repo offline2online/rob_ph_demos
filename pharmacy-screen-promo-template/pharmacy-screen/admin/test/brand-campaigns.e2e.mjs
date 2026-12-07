@@ -1,7 +1,7 @@
 // End-to-end tests for Brand Campaigns, head office's page for the brand campaigns pharmacies see (REQUIREMENTS.md
 // items 35, 41 and 43, admin/js/brand-campaigns.js, admin/js/hq-results.js and admin/js/activity-log.js): the real editor in Chromium against the real config API (in memory,
 // admin/tools/dev-server.mjs, loaded with the seed). "dev-admin" is an HQ administrator; "dev-store" is a store user
-// for VIC-MP-003, as a Retail Admin session makes one. No network, no cloud.
+// for VIC-MP-004, as a Retail Admin session makes one. No network, no cloud.
 //
 //   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:brands
 
@@ -60,10 +60,10 @@ const thumbOf = (card, x = 165, y = 200) => card.locator('.bc-thumb img').evalua
   return { width: img.naturalWidth, height: img.naturalHeight, colour: r > 128 && b < 128 ? 'red' : b > 128 && r < 128 ? 'blue' : 'mixed' };
 }, [x, y]);
 
-// Earlier taps, written straight into two stores' counters. VIC-MP-003: Lamisil 4 enquiries / 1 sale yesterday and
+// Earlier taps, written straight into two stores' counters. VIC-MP-004: Lamisil 4 enquiries / 1 sale yesterday and
 // 10 / 5 nine days ago; blood pressure checks (in Morning) 2 / 1 nine days ago. VIC-MP-001: Lamisil 3 / 2 nine days
 // ago; blood pressure checks 1 / 2 and the brand NATIO (in Sales Promos) 1 / 3, nine days ago. And from before item 38,
-// logged against the promotions themselves: Morning 2 / 1 at VIC-MP-003, Sales Promos 1 / 3 at VIC-MP-001. Plus,
+// logged against the promotions themselves: Morning 2 / 1 at VIC-MP-004, Sales Promos 1 / 3 at VIC-MP-001. Plus,
 // through the API, one Lamisil enquiry today at VIC-MP-001.
 const now = new Date().toISOString();
 const today = sydneyDay(now), weekStart = sydneyWeekStart(now);
@@ -82,8 +82,8 @@ before(async () => {
   const L = `brand:${lamisil.id}`, M = `own:${morning.id}`, S = `own:${sales.id}`, BP = 'svc:seed-service-bp', N = 'pbrand:natio';
   const inMorning = [{ id: morning.id, name: 'Morning' }], inSales = [{ id: sales.id, name: 'Sales Promos' }];
   await dev.store.transaction(async (tx) => {
-    tx.set('promoTapCounts', 'VIC-MP-003', {
-      storeCode: 'VIC-MP-003',
+    tx.set('promoTapCounts', 'VIC-MP-004', {
+      storeCode: 'VIC-MP-004',
       total: { [L]: { enquiry: 14, sale: 6 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } },
       days: { [yesterday]: { [L]: { enquiry: 4, sale: 1 } }, [older]: { [L]: { enquiry: 10, sale: 5 }, [M]: { enquiry: 2, sale: 1 }, [BP]: { enquiry: 2, sale: 1 } } },
       today: { day: yesterday, stacks: {} },
@@ -470,8 +470,8 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   assert.equal(await page.locator('#hqPlot svg path.pf-cur').count(), (await legend(page)).length);
 
   // One pharmacy: Ocean Grove. The tiles, chart and table switch to it; Pharmacies shows its name.
-  const ocean = pharmacies.find((p) => p.storeCode === 'VIC-MP-003');
-  await page.selectOption('#hqStore', 'VIC-MP-003');
+  const ocean = pharmacies.find((p) => p.storeCode === 'VIC-MP-004');
+  await page.selectOption('#hqStore', 'VIC-MP-004');
   await idle(page);
   assert.deepEqual(await tiles(page), { hqTileBrandEnq: 14, hqTileBrandSale: 6, hqTileOwnEnq: 2, hqTileOwnSale: 1 });
   const one = await table(page);
@@ -479,7 +479,7 @@ test('Results: All pharmacies shows network totals; one pharmacy switches the ti
   assert.deepEqual(one.find((r) => r[0] === 'Blood pressure checks'), ['Blood pressure checks', BP_SKU, 'Morning', ocean.name, '1', '0', '▲ New']);
   assert.equal(one.some((r) => r[0] === 'NATIO'), false, 'NATIO was only logged at Beaumaris');
   assert.ok(one.every((r) => r[3] === ocean.name));
-  assert.equal(await page.inputValue('#hqStore'), 'VIC-MP-003');
+  assert.equal(await page.inputValue('#hqStore'), 'VIC-MP-004');
   // A pharmacy with nothing logged: zeros, brand campaigns still listed.
   await page.selectOption('#hqStore', 'VIC-MP-002');
   await idle(page);
@@ -673,8 +673,8 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   assert.equal((await tap('VIC-MP-005', loreal.id, 'enquiry')).status, 201);
   const u = await api('POST', '/api/admin/promo-taps/undo', { body: { storeCode: 'VIC-MP-005', promoKind: 'brandCampaign', itemId: lamisil.id, kind: 'sale' } });
   assert.ok(u.body.undoId, 'the undo is kept as its own event');
-  // VIC-MP-004: 26 enquiries, a page and one more.
-  for (let i = 0; i < 26; i++) assert.equal((await tap('VIC-MP-004', loreal.id, 'enquiry')).status, 201);
+  // VIC-MP-003: 26 enquiries, a page and one more.
+  for (let i = 0; i < 26; i++) assert.equal((await tap('VIC-MP-003', loreal.id, 'enquiry')).status, 201);
 
   // Store users can't open it.
   assert.equal((await api('GET', '/api/admin/promo-activity', { token: 'dev-store' })).status, 403);
@@ -692,6 +692,19 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   const order = await page.evaluate(() => ['alH', 'alCount', 'alStore', 'alBody'].map((id) => document.getElementById(id).getBoundingClientRect().top));
   assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], `heading, count, filters, table (${order})`);
   assert.equal(await page.$$eval('#hqLog h2, #hqLog h3', (h) => h.length), 1);
+  // The heading is the standard section label (as on the other two tabs) and the count line the PH count line, in the
+  // text colour, 8px beneath the heading: they never touch or overlap.
+  const head = await page.evaluate(() => {
+    const h = document.getElementById('alH'), c = document.getElementById('alCount'), other = document.getElementById('hqTableH');
+    const hs = getComputedStyle(h), cs = getComputedStyle(c), os = getComputedStyle(other);
+    return { gap: Math.round(c.getBoundingClientRect().top - h.getBoundingClientRect().bottom), sameAsOtherTabs: ['fontSize', 'fontWeight', 'textTransform', 'letterSpacing', 'color'].every((k) => hs[k] === os[k]), transform: hs.textTransform, countColour: cs.color, bodyColour: getComputedStyle(document.body).color, countSize: cs.fontSize, bold: getComputedStyle(c.querySelector('b')).fontWeight };
+  });
+  assert.equal(head.gap, 8, 'the count line sits 8px beneath the heading');
+  assert.equal(head.sameAsOtherTabs, true, "the heading is styled as the other tabs' section headings");
+  assert.equal(head.transform, 'uppercase');
+  assert.equal(head.countColour, head.bodyColour, 'the count line is in the text colour');
+  assert.equal(head.countSize, '14px');
+  assert.ok(Number(head.bold) >= 700, 'the numbers are bold');
   assert.match(await page.textContent('#alTip'), /undo error/);
   // Filters in order, the export icon-only at the right end.
   assert.deepEqual(await page.$$eval('#hqLog .al-ctl > *', (c) => c.map((x) => x.id)), ['alStore', 'alRange', 'alCustom', 'alEvent', 'alPromo', 'alExport']);
@@ -747,8 +760,8 @@ test('Activity log (item 43): every enquiry, sale and undo error, filtered, page
   assert.deepEqual(sheet.slice(1).map((x) => x[4]), ['Undo (error)', 'Enquiry', 'Sale', 'Sale']);
   assert.match(sheet[1][0], /^\d{1,2} [A-Z][a-z]{2} \d{4}$/, 'the date with its year');
 
-  // Paging: 26 enquiries at VIC-MP-004 are two pages; the export still has all 26.
-  await page.selectOption('#alStore', 'VIC-MP-004');
+  // Paging: 26 enquiries at VIC-MP-003 are two pages; the export still has all 26.
+  await page.selectOption('#alStore', 'VIC-MP-003');
   await idleLog();
   assert.equal(await count(), 'Showing 25 of 26 transactions');
   assert.equal(await page.isVisible('#alPager'), true);

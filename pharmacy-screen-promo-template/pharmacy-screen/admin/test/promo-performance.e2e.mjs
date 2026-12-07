@@ -1,6 +1,6 @@
 // End-to-end tests for Promo Performance, the page a store user lands on from Retail Admin (REQUIREMENTS.md item 34,
 // admin/js/performance.js): the real editor in Chromium against the real config API (in memory, admin/tools/
-// dev-server.mjs, loaded with the seed). The access token "dev-store" is a store user for VIC-MP-003, as a Retail
+// dev-server.mjs, loaded with the seed). The access token "dev-store" is a store user for VIC-MP-004, as a Retail
 // Admin session makes one. No network, no cloud.
 //
 //   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:perf
@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const { sydneyDay, sydneyWeekStart } = require('../../config-api/src/promo-performance.js');
 
-const STORE = 'VIC-MP-003';
+const STORE = 'VIC-MP-004';
 let dev, browser, lamisil, loreal;
 
 const api = async (method, path, { token = 'dev-admin', body } = {}) => {
@@ -113,8 +113,10 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur), null, 'the editor has not loaded the pharmacy yet');
   // Only Sales Promos, Morning and Afternoon have an Active / Inactive state; Closed and Seasonal are never counted.
   assert.equal((await page.textContent('#pfCount')).trim(), '2 brand campaigns · 3 active pharmacy promotions');
-  // The period switch, Today first.
-  assert.deepEqual(await page.$$eval('#pfPeriod [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['Today', 'true'], ['This week', 'false'], ['Totals to date', 'false']]);
+  // No period switch on On your screens (the counts are today's; other periods are on Results).
+  assert.equal(await page.locator('#pfPeriod').count(), 0, 'no Today / This week / Totals to date switch');
+  assert.deepEqual(await page.$$eval('#pfScreens [role=tablist]', (t) => t.map((x) => x.getAttribute('aria-label'))), [], 'no switch of any kind above the brand campaigns');
+  assert.doesNotMatch(await page.textContent('#pfScreens'), /This week|Totals to date/);
   // Two tabs (item 39), On your screens first and selected; the four tiles are on Results, not above the tabs.
   assert.deepEqual(await page.$$eval('#pfTabs [role=tab]', (b) => b.map((x) => [x.textContent, x.getAttribute('aria-selected')])), [['campaignOn your screens', 'true'], ['monitoringResults', 'false']]);
   assert.equal(await page.isVisible('#pfScreens'), true);
@@ -171,10 +173,10 @@ test('a store user lands on Promo Performance: title, count line, brand campaign
   await ctx.close();
 });
 
-test('Log an enquiry and Log a sale: the card and the tiles count up, the server keeps them, and each period has its own numbers', async () => {
+test('Log an enquiry and Log a sale: the card shows today\'s counts, the tiles count up and the server keeps every period', async () => {
   const { ctx, page, errors } = await open();
   const lam = card(page, 'Lamisil');
-  // Before: today nothing; this week yesterday's taps; to date everything.
+  // Before: today nothing on the card; the server has yesterday's taps this week and everything to date.
   const weekBefore = inWeek ? { enquiry: 4, sale: 1 } : { enquiry: 0, sale: 0 };
   assert.deepEqual(await counts(lam), { enquiry: 0, sale: 0 });
   // Yesterday's tap is not undoable today.
@@ -200,11 +202,9 @@ test('Log an enquiry and Log a sale: the card and the tiles count up, the server
     assert.equal('publish' in e, e.kind === 'sale', `${e.kind}: publish only on a sale`);
   }
 
-  await page.click('#pfPeriod [data-p=week]');
-  assert.deepEqual(await counts(lam), { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
-  await page.click('#pfPeriod [data-p=toDate]');
-  assert.deepEqual(await counts(lam), { enquiry: 16, sale: 7 });
-  await page.click('#pfPeriod [data-p=today]');
+  // The card stays on today's counts (there is no period switch); the server still keeps the week and the total.
+  await waitServer('brandCampaign', lamisil.id, 'week', { enquiry: weekBefore.enquiry + 2, sale: weekBefore.sale + 1 });
+  await waitServer('brandCampaign', lamisil.id, 'toDate', { enquiry: 16, sale: 7 });
   assert.deepEqual(await counts(lam), { enquiry: 2, sale: 1 });
   // Another card is untouched.
   assert.deepEqual(await counts(card(page, "L'Oréal")), { enquiry: 0, sale: 0 });
@@ -622,7 +622,7 @@ test('a new promotion starts Inactive; the editor\'s Active switch puts it on Pr
     // The pharmacy view of the editor, unchanged: no Promo preview, Settings or New promotion.
     assert.equal(await page.isHidden('#toolbar'), true);
     assert.equal(await page.isHidden('#newPromoBtn'), true);
-    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-003');
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-004');
     assert.equal(await page.isVisible('#pmState'), true);
     assert.equal(await page.getAttribute('#pmActive', 'role'), 'switch');
     assert.equal(await page.getAttribute('#pmActive', 'aria-checked'), 'false');
@@ -677,7 +677,7 @@ test('another store\'s taps and totals stay out of reach of a store user; an adm
   // Brand campaigns are read-only for a store user.
   assert.equal((await api('PATCH', `/api/admin/brand-campaigns/${lamisil.id}`, { token: 'dev-store', body: { brand: 'x' } })).status, 403);
   // As the store sees it: Promo Performance first, then Manage promotions opens that pharmacy in the editor.
-  const { ctx, page, errors } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-003' });
+  const { ctx, page, errors } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-004' });
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance');
   assert.equal(await page.textContent('#pageTitle'), 'Promo Performance');
   assert.equal(await page.isVisible('#perfView'), true);
@@ -685,7 +685,7 @@ test('another store\'s taps and totals stay out of reach of a store user; an adm
   await page.click('#pfManage');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
   assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
-  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-003');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-004');
   assert.equal(await page.isHidden('#perfView'), true);
   assert.equal(await page.isVisible('#perfBack'), true);
   assert.deepEqual(errors, []);
@@ -694,22 +694,22 @@ test('another store\'s taps and totals stay out of reach of a store user; an adm
 
 test('the site root with ?store= (the PH Experience URL) keeps its query through the redirect and lands on that store\'s Promo Performance; an unresolved or unknown store code says the pharmacy is not found', async () => {
   // The redirect itself: / and /admin go to /admin/ with the query string, as on Firebase Hosting and CloudFront.
-  for (const from of ['/?store=VIC-MP-003', '/admin?store=VIC-MP-003']) {
+  for (const from of ['/?store=VIC-MP-004', '/admin?store=VIC-MP-004']) {
     const r = await fetch(dev.base + from, { redirect: 'manual' });
     assert.equal(r.status, 302, from);
-    assert.equal(r.headers.get('location'), '/admin/?store=VIC-MP-003', from);
+    assert.equal(r.headers.get('location'), '/admin/?store=VIC-MP-004', from);
   }
   // A store user and an administrator (the fallback sign-in) both land on that store's Promo Performance, not the editor.
   for (const token of ['dev-store', 'dev-admin']) {
-    const { ctx, page, errors } = await open({ token, path: '/?store=VIC-MP-003' });
+    const { ctx, page, errors } = await open({ token, path: '/?store=VIC-MP-004' });
     const u = new URL(page.url());
-    assert.equal(u.pathname + u.search, '/admin/?store=VIC-MP-003', token);
+    assert.equal(u.pathname + u.search, '/admin/?store=VIC-MP-004', token);
     assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'performance', token);
     assert.equal(await page.textContent('#pageTitle'), 'Promo Performance', token);
     assert.equal(await page.isHidden('#app'), true, `${token}: the editor stays closed`);
     await page.click('#pfManage');
     await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
-    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-003', token);
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.storeCode), 'VIC-MP-004', token);
     assert.deepEqual(errors, [], token);
     await ctx.close();
   }
@@ -768,7 +768,7 @@ for (const f of FRAMES) {
         const dots = c.querySelector('.pf-dots');
         out.cards.push({ brand: c.classList.contains('bc'), item: c.classList.contains('pi'), logs: logs.length, sameLine: logs.length === 2 && Math.abs(logs[0].top - logs[1].top) < 1, withInfo: logs.length && Math.abs(rect(info).top + rect(info).height / 2 - (logs[0].top + logs[0].height / 2)) < 30, dotsBeside: !!dots && Math.abs(rect(info).top - rect(dots).top) < 30 });
       }
-      for (const b of document.querySelectorAll('#pfPeriod [role=tab], #pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
+      for (const b of document.querySelectorAll('#pfManage')) if (rect(b).height < 44) out.problems.push(`${b.textContent.trim()} is ${rect(b).height}px tall`);
       return out;
     });
     assert.ok(r.pageOverflow <= 0, `the page scrolls sideways by ${r.pageOverflow}px`);
