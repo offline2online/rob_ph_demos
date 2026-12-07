@@ -42,9 +42,9 @@ test("step 1: an empty store gets 5 pharmacies, 5 promotions, 10 templates, 28 s
   assert.deepEqual(pharmacies.map((p) => p.storeCode), CODES);
   assert.deepEqual(pharmacies.map((p) => p.name), [
     "Beaumaris Pharmacy",
-    "North Ringwood Family Pharmacy",
+    "Aspendale Pharmacy",
+    "Edithvale Pharmacy",
     "Ocean Grove Terrace Pharmacy",
-    "Vermont South Pharmacy",
     "O'Brien's Pharmacy",
   ]);
   const promotions = await svc.listPromotions();
@@ -110,13 +110,13 @@ test("step 3: an edit survives a re-run without --reset; --reset puts the fixtur
   const { store, svc, seed } = setup();
   await seed();
   const actor = { uid: "u-admin", email: "admin@example.com", admin: true };
-  const id = ids.pharmacy("vic-mp-002");
+  const id = ids.pharmacy("aspendale");
   const promoMorning = ids.promotion("morning");
-  await svc.updatePharmacy(actor, id, { name: "North Ringwood Pharmacy & Clinic", colours: { accent: "#123456" } });
+  await svc.updatePharmacy(actor, id, { name: "Aspendale Pharmacy & Clinic", colours: { accent: "#123456" } });
   await svc.setPharmacyContent(actor, id, promoMorning, { greeting: "Hello, ${Suburb}" });
   await svc.updatePromotion(actor, promoMorning, { name: "Breakfast" });
   await svc.updateService(actor, ids.service("bp"), { line2: "Edited copy" });
-  await svc.removeLogo(actor, ids.pharmacy("vic-mp-003"));
+  await svc.removeLogo(actor, ids.pharmacy("vic-mp-003")); // Ocean Grove (VIC-MP-004): its fixed id is from its first seed as VIC-MP-003
 
   const edited = store.dump();
   const report = await seed();
@@ -124,12 +124,12 @@ test("step 3: an edit survives a re-run without --reset; --reset puts the fixtur
   assert.equal(report.pharmacies.updated.length + report.pharmacies.created.length, 0);
 
   const reset = await seed({ reset: true });
-  assert.deepEqual(reset.pharmacies.updated.sort(), ["VIC-MP-002", "VIC-MP-003"]);
+  assert.deepEqual(reset.pharmacies.updated.sort(), ["VIC-MP-002", "VIC-MP-004"]);
   assert.deepEqual(reset.promotions.updated, ["morning"]);
   assert.deepEqual(reset.services.updated, ["bp"]);
   const ph = await svc.getPharmacy(id);
-  assert.equal(ph.name, "North Ringwood Family Pharmacy");
-  assert.deepEqual(ph.colours, { primary: "#035c2f", accent: "#f39a4a" });
+  assert.equal(ph.name, "Aspendale Pharmacy");
+  assert.deepEqual(ph.colours, { primary: "#0e5a7a", accent: "#3fb8af" });
   assert.ok(ph.content[promoMorning].greeting.startsWith("Good morning"));
   assert.ok((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).logo);
   assert.equal((await svc.getPromotion(promoMorning)).name, "Morning");
@@ -156,10 +156,10 @@ test("records made by hand with the same natural key are not duplicated or overw
   assert.equal((await svc.listPharmacies()).find((p) => p.storeCode === "VIC-MP-001").name, "Beaumaris (hand made)");
   // Seeded pharmacies' morning content is stored under the hand-made promotion's id.
   const handMorning = (await svc.listPromotions()).find((p) => p.promoId === "morning").id;
-  assert.ok((await svc.getPharmacy(ids.pharmacy("vic-mp-002"))).content[handMorning]);
+  assert.ok((await svc.getPharmacy(ids.pharmacy("aspendale"))).content[handMorning]);
 });
 
-test("fixtures: 28 services from the prototype, offered by the five launch store codes", () => {
+test("fixtures: 28 services from the prototype, offered by launch store codes only", () => {
   const f = loadFixtures();
   assert.equal(f.services.length, 28);
   assert.equal(new Set(f.services.map((s) => s.key)).size, 28);
@@ -167,9 +167,11 @@ test("fixtures: 28 services from the prototype, offered by the five launch store
   assert.deepEqual([...new Set(f.services.map((s) => s.category))].sort(), ["Care", "Health checks", "Medicines", "Prescriptions", "Shop", "Vaccinations"]);
   for (const s of f.services) {
     for (const k of ["label", "icon", "category", "headline", "accent", "line1", "line2"]) assert.ok(s[k], `${s.key}.${k}`);
-    assert.ok(s.offeredBy.length > 0 && s.offeredBy.every((c) => CODES.includes(c)), `${s.key}.offeredBy`);
+    assert.ok(Array.isArray(s.offeredBy) && s.offeredBy.every((c) => CODES.includes(c)), `${s.key}.offeredBy`);
   }
-  for (const code of CODES) assert.ok(f.services.some((s) => s.offeredBy.includes(code)), `${code} offers something`);
+  // The stores the library was researched from (Beaumaris, Ocean Grove, the test pharmacy) each offer something;
+  // Aspendale and Edithvale were not researched, and every service is offered to every pharmacy in the editor.
+  for (const code of ["VIC-MP-001", "VIC-MP-004", "VIC-MP-005"]) assert.ok(f.services.some((s) => s.offeredBy.includes(code)), `${code} offers something`);
 });
 
 test("fixtures match the screen page's prototype data and the mock Location API data", () => {
@@ -412,9 +414,12 @@ test("master template: each default promotion's master is Beaumaris's content, i
     }
   }
   // Branding stays each pharmacy's own.
-  const ringwood = await svc.getScreenConfig("VIC-MP-002");
-  assert.equal(ringwood.name, "North Ringwood Family Pharmacy");
-  assert.deepEqual(ringwood.colours, { primary: "#035c2f", accent: "#f39a4a" });
+  const aspendale = await svc.getScreenConfig("VIC-MP-002");
+  assert.equal(aspendale.name, "Aspendale Pharmacy");
+  assert.deepEqual(aspendale.colours, { primary: "#0e5a7a", accent: "#3fb8af" });
+  const edithvale = await svc.getScreenConfig("VIC-MP-003");
+  assert.equal(edithvale.name, "Edithvale Pharmacy");
+  assert.deepEqual(edithvale.colours, { primary: "#2f6b4f", accent: "#e8b04a" });
 
   // A seeded promotion with no master yet (a store seeded before the master existed) gets it on a re-run; an edited
   // master is kept without --reset and put back with it.
@@ -440,8 +445,8 @@ test("upgrade: a deployment seeded before Sales Promos gets it on a re-run, and 
   await seed({ fixtures: { ...f, promotions: f.promotions.filter((p) => p.promoId !== "sale") } });
   const actor = { uid: "u-admin", email: null, admin: true };
   const morningId = ids.promotion("morning");
-  const ph = await svc.getPharmacy(ids.pharmacy("vic-mp-004"));
-  await svc.setPharmacyContent(actor, ph.id, morningId, { ...ph.content[morningId], greeting: "Vermont edit" }, ph.version);
+  const ph = await svc.getPharmacy(ids.pharmacy("vic-mp-003")); // Ocean Grove, VIC-MP-004
+  await svc.setPharmacyContent(actor, ph.id, morningId, { ...ph.content[morningId], greeting: "Ocean Grove edit" }, ph.version);
   const promosBefore = await svc.listPromotions();
   const pharmaciesBefore = await Promise.all((await svc.listPharmacies()).map((p) => svc.getPharmacy(p.id)));
   const report = await seed();
@@ -452,9 +457,223 @@ test("upgrade: a deployment seeded before Sales Promos gets it on a re-run, and 
   assert.deepEqual(promosAfter.filter((p) => p.promoId !== "sale"), promosBefore, "the other four promotions are unchanged");
   const pharmaciesAfter = await Promise.all((await svc.listPharmacies()).map((p) => svc.getPharmacy(p.id)));
   assert.deepEqual(pharmaciesAfter.map((p) => p.content), pharmaciesBefore.map((p) => p.content), "every pharmacy's copy is unchanged");
-  assert.equal(pharmaciesAfter.find((p) => p.storeCode === "VIC-MP-004").content[morningId].greeting, "Vermont edit");
+  assert.equal(pharmaciesAfter.find((p) => p.storeCode === "VIC-MP-004").content[morningId].greeting, "Ocean Grove edit");
   const sale = promosAfter.find((p) => p.promoId === "sale");
   assert.deepEqual([sale.name, sale.templateId, sale.master.sale.value], ["Sales Promos", "builtin-sale", 30]);
   for (const code of CODES) assert.equal((await svc.getScreenConfig(code)).promotions.sale.template.kind, "sale");
   assert.equal((await seed()).promotions.created.length, 0, "a further run adds nothing");
+});
+
+// The five signed-up stores (Dec 2026). What a deployment seeded before then holds: two launch pharmacies for stores
+// that never signed up (under the fixed ids vic-mp-002 and vic-mp-004) and Ocean Grove on VIC-MP-003.
+function beforeTheFiveStores(f) {
+  const byCode = Object.fromEntries(f.pharmacies.map((p) => [p.storeCode, p]));
+  const retired = (key, code, name) => ({ ...byCode["VIC-MP-002"], key, storeCode: code, name, device: undefined, colours: { primary: "#111111", accent: "#eeeeee" } });
+  const { formerStoreCodes: _f, ...oceanGrove } = byCode["VIC-MP-004"];
+  return {
+    ...f,
+    retiredPharmacies: [],
+    pharmacies: [byCode["VIC-MP-001"], retired("vic-mp-002", "VIC-MP-002", "Retired Store Two"), { ...oceanGrove, storeCode: "VIC-MP-003" },
+      retired("vic-mp-004", "VIC-MP-004", "Retired Store Four"), byCode["VIC-MP-005"]],
+    services: f.services.map((s) => ({ ...s, offeredBy: ["VIC-MP-002", "VIC-MP-003", "VIC-MP-004"] })),
+  };
+}
+
+test("an environment seeded before the five signed-up stores: retired stores removed, Ocean Grove on VIC-MP-004, Aspendale and Edithvale added", async () => {
+  const { store, blobs, svc, seed } = setup();
+  const f = loadFixtures();
+  assert.deepEqual(f.retiredPharmacies, ["vic-mp-002", "vic-mp-004"]);
+  await seed({ fixtures: beforeTheFiveStores(f) });
+  const actor = { uid: "u-admin", email: null, admin: true };
+  // Edits made since: Ocean Grove's morning greeting, and a pharmacy added by hand.
+  const morningId = ids.promotion("morning");
+  const og = await svc.getPharmacy(ids.pharmacy("vic-mp-003"));
+  await svc.setPharmacyContent(actor, og.id, morningId, { ...og.content[morningId], greeting: "Ocean Grove edit" }, og.version);
+  await svc.createPharmacy(actor, { storeCode: "VIC-MP-010", name: "Hand Made Pharmacy", colours: { primary: "#000000", accent: "#ffffff" } });
+  const retiredLogo = (await svc.getPharmacy(ids.pharmacy("vic-mp-002"))).logo.path;
+  const untouched = { b: await svc.getPharmacy(ids.pharmacy("vic-mp-001")), t: await svc.getPharmacy(ids.pharmacy("vic-mp-005")) };
+
+  const report = await seed();
+  assert.deepEqual(report.pharmacies.removed.sort(), ["VIC-MP-002", "VIC-MP-004"]);
+  assert.deepEqual(report.pharmacies.created.sort(), ["VIC-MP-002", "VIC-MP-003"]);
+  assert.deepEqual(report.pharmacies.updated, ["VIC-MP-004"]);
+  assert.deepEqual(report.pharmacies.unchanged.sort(), ["VIC-MP-001", "VIC-MP-005"]);
+  assert.equal(report.services.updated.length, 28, "every seed-made service gets today's offeredBy");
+  assert.match(summarise(report), /pharmacies: 2 created, 1 updated, 2 unchanged, 2 removed/);
+
+  const list = await svc.listPharmacies();
+  assert.deepEqual(list.map((p) => [p.storeCode, p.name]), [
+    ["VIC-MP-001", "Beaumaris Pharmacy"], ["VIC-MP-002", "Aspendale Pharmacy"], ["VIC-MP-003", "Edithvale Pharmacy"],
+    ["VIC-MP-004", "Ocean Grove Terrace Pharmacy"], ["VIC-MP-005", "O'Brien's Pharmacy"], ["VIC-MP-010", "Hand Made Pharmacy"],
+  ]);
+  const deletes = (await svc.listAudit({ limit: 500 })).filter((a) => a.action === "delete" && a.entity === "pharmacy");
+  assert.deepEqual(deletes.map((a) => [a.entityId, a.actorUid]).sort(), [[ids.pharmacy("vic-mp-002"), "seed"], [ids.pharmacy("vic-mp-004"), "seed"]], "deleted by the seed, audit-logged");
+  for (const key of ["vic-mp-002", "vic-mp-004"]) assert.equal(await store.get("pharmacies", ids.pharmacy(key)), null, `${key} deleted`);
+  assert.ok(!blobs.objects.has(retiredLogo), "a retired store's logo is dropped");
+  // Ocean Grove is the same record with its edits, on its new code; its screen config moved with it.
+  const ogAfter = await svc.getPharmacy(ids.pharmacy("vic-mp-003"));
+  assert.equal(ogAfter.storeCode, "VIC-MP-004");
+  assert.equal(ogAfter.content[morningId].greeting, "Ocean Grove edit");
+  assert.equal((await svc.getScreenConfig("VIC-MP-004")).name, "Ocean Grove Terrace Pharmacy");
+  // The new stores have their own branding and logo.
+  for (const [code, key, colours] of [["VIC-MP-002", "aspendale", { primary: "#0e5a7a", accent: "#3fb8af" }], ["VIC-MP-003", "edithvale", { primary: "#2f6b4f", accent: "#e8b04a" }]]) {
+    const ph = await svc.getPharmacy(ids.pharmacy(key));
+    assert.deepEqual([ph.storeCode, ph.colours], [code, colours]);
+    assert.equal((await svc.getScreenConfig(code)).logo, ph.logo.url);
+  }
+  // Beaumaris and the test pharmacy are exactly as they were.
+  assert.deepEqual(await svc.getPharmacy(ids.pharmacy("vic-mp-001")), untouched.b);
+  assert.deepEqual(await svc.getPharmacy(ids.pharmacy("vic-mp-005")), untouched.t);
+  assert.deepEqual((await svc.getService(ids.service("compound"))).offeredBy, ["VIC-MP-001", "VIC-MP-004"]);
+
+  const before = store.dump();
+  const again = await seed();
+  assert.equal(again.pharmacies.removed.length + again.pharmacies.created.length + again.pharmacies.updated.length + again.services.updated.length, 0);
+  assert.deepEqual(store.dump(), before, "re-running is a no-op");
+});
+
+test("Ocean Grove's store code managed by Personalisation Hub: kept, with a warning, and the seed carries on", async () => {
+  const { svc, seed } = setup();
+  const f = loadFixtures();
+  await seed({ fixtures: beforeTheFiveStores(f) });
+  const actor = { uid: "u-admin", email: null, admin: true };
+  // A verified screen device: PH supplies the name and store code, so the API keeps them.
+  await svc.updatePharmacy(actor, ids.pharmacy("vic-mp-003"), { device: "DEVICE-OG", phFields: ["name", "storeCode"], name: "Ocean Grove Terrace Pharmacy", storeCode: "VIC-MP-003" });
+  const warnings = [];
+  const report = await seed({ log: (level, msg) => level === "warn" && warnings.push(msg) });
+  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).storeCode, "VIC-MP-003");
+  assert.ok(warnings.some((w) => /Ocean Grove Terrace Pharmacy keeps store code VIC-MP-003/.test(w)), warnings.join("\n"));
+  assert.ok(warnings.some((w) => /Edithvale Pharmacy not added/.test(w)), warnings.join("\n"));
+  assert.deepEqual(report.pharmacies.created, ["VIC-MP-002"]);
+  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).name, "Ocean Grove Terrace Pharmacy", "never overwritten with another store's details");
+  await seed({ reset: true, log: () => {} });
+  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).name, "Ocean Grove Terrace Pharmacy", "not even by --reset");
+});
+
+// Promo Performance history follows the store codes (review of the five signed-up stores, K1): it is keyed by store
+// code (promoTapCounts/{code}, promoTaps.storeCode, txOutbox), and the Activity log names each event from the
+// pharmacy that has its code now.
+const { createPromoPerformance } = require("../../config-api/src/promo-performance");
+const ADMIN = { uid: "u-admin", email: "hq@example.com", admin: true };
+
+function performance({ store, blobs, now }) {
+  const pp = createPromoPerformance({ store, blobs, now });
+  const tap = (storeCode, kind = "sale", itemId = ids.service("vacc"), name = "Vaccinations") =>
+    pp.logTap(ADMIN, { storeCode, promoKind: "service", itemId, kind, name, featuredIn: [ids.promotion("morning")] });
+  // A sale still to publish to the PH Transaction API: its outbox row, as transaction-api.js writes it.
+  const pending = (event) => store.transaction(async (tx) => tx.set("txOutbox", event.id, { op: "sale", eventId: event.id, transaction: { transaction_id: event.id, store_code: event.storeCode }, attempts: 0 }));
+  const log = async () => (await pp.activity(ADMIN, { all: "1" })).rows.map((r) => [r.storeCode, r.pharmacy, r.event]);
+  return { pp, tap, pending, log };
+}
+
+test("upgrade to the five stores: Ocean Grove's Promo Performance history moves to VIC-MP-004, the retired stores' is removed, a re-run moves nothing", async () => {
+  const { store, blobs, now, seed } = setup();
+  await seed({ fixtures: beforeTheFiveStores(loadFixtures()) });
+  const { pp, tap, pending, log } = performance({ store, blobs, now });
+  const two = await tap("VIC-MP-002");
+  const og = await tap("VIC-MP-003");
+  await tap("VIC-MP-003", "enquiry");
+  const four = await tap("VIC-MP-004");
+  for (const t of [two, og, four]) await pending(t.event);
+  assert.deepEqual((await log()).map((r) => r[1]).sort(), ["Ocean Grove Terrace Pharmacy", "Ocean Grove Terrace Pharmacy", "Retired Store Four", "Retired Store Two"]);
+
+  const report = await seed();
+  assert.deepEqual(report.history.moved, [{ from: "VIC-MP-003", to: "VIC-MP-004", events: 2, outbox: 1, counters: true }]);
+  assert.deepEqual(report.history.removed.map((h) => [h.storeCode, h.events, h.outbox, h.counters]).sort(), [["VIC-MP-002", 1, 1, true], ["VIC-MP-004", 1, 1, true]]);
+  assert.match(summarise(report), /2 events moved from VIC-MP-003 to VIC-MP-004/);
+  // Promo Performance shows Ocean Grove's history under VIC-MP-004 and nothing from a removed store.
+  assert.deepEqual((await log()).sort(), [["VIC-MP-004", "Ocean Grove Terrace Pharmacy", "enquiry"], ["VIC-MP-004", "Ocean Grove Terrace Pharmacy", "sale"]]);
+  const totals = await pp.totals(ADMIN, { byStore: true });
+  assert.deepEqual(totals.stores, ["VIC-MP-004"]);
+  assert.deepEqual(totals.rows.find((r) => r.itemId === ids.service("vacc")).toDate, { enquiry: 1, sale: 1 });
+  assert.equal((await pp.records(ADMIN, { storeCode: "VIC-MP-004" })).streak.days, 1, "Ocean Grove's streak came with it");
+  for (const code of ["VIC-MP-002", "VIC-MP-003"]) assert.equal(await store.get("promoTapCounts", code), null, `nothing left under ${code}`);
+  const moved = await store.get("promoTaps", og.event.id);
+  assert.deepEqual([moved.storeCode, moved.formerStoreCode], ["VIC-MP-004", "VIC-MP-003"]);
+  // Ocean Grove's sale not yet published goes out under its new code; the retired stores' are dropped.
+  assert.deepEqual(Object.keys(store.dump().txOutbox), [og.event.id]);
+  assert.equal((await store.get("txOutbox", og.event.id)).transaction.store_code, "VIC-MP-004");
+  const audit = (await createConfigService({ store, blobs, now }).listAudit({ limit: 500 })).filter((a) => a.entity === "promoPerformance");
+  assert.deepEqual(audit.map((a) => [a.action, a.entityId, a.actorUid]).sort(), [["move-history", "VIC-MP-003", "seed"], ["remove-history", "VIC-MP-002", "seed"], ["remove-history", "VIC-MP-004", "seed"]]);
+
+  // The new stores log their own activity under the reused codes; further runs leave it all where it is.
+  await tap("VIC-MP-002");
+  await tap("VIC-MP-003");
+  const before = store.dump();
+  const again = await seed();
+  assert.deepEqual(again.history, { moved: [], removed: [] });
+  await seed({ reset: true });
+  assert.deepEqual(store.dump().promoTaps, before.promoTaps, "no event moved or removed by a re-run or --reset");
+  assert.deepEqual(store.dump().promoTapCounts, before.promoTapCounts);
+  assert.deepEqual((await log()).sort(), [
+    ["VIC-MP-002", "Aspendale Pharmacy", "sale"], ["VIC-MP-003", "Edithvale Pharmacy", "sale"],
+    ["VIC-MP-004", "Ocean Grove Terrace Pharmacy", "enquiry"], ["VIC-MP-004", "Ocean Grove Terrace Pharmacy", "sale"],
+  ]);
+});
+
+test("a run that stopped after recoding Ocean Grove finishes moving its history next time, merged with taps logged since", async () => {
+  const { store, blobs, now, svc, seed } = setup();
+  await seed({ fixtures: beforeTheFiveStores(loadFixtures()) });
+  const { pp, tap, log } = performance({ store, blobs, now });
+  await tap("VIC-MP-003");
+  await tap("VIC-MP-003", "enquiry");
+  // What a run leaves when it stops right after the recode: the retired stores gone, the move recorded, history not moved.
+  for (const key of ["vic-mp-002", "vic-mp-004"]) await svc.deletePharmacy(ADMIN, ids.pharmacy(key));
+  await store.transaction(async (tx) => tx.set("settings", "seedStoreCodeMoves", { moves: { [ids.pharmacy("vic-mp-003")]: { from: "VIC-MP-003", to: "VIC-MP-004", state: "moving", startedAt: now() } } }));
+  await svc.updatePharmacy(ADMIN, ids.pharmacy("vic-mp-003"), { storeCode: "VIC-MP-004" });
+  await tap("VIC-MP-004"); // Ocean Grove, on its new code meanwhile
+
+  const report = await seed();
+  assert.deepEqual(report.history.moved.map((h) => [h.from, h.to, h.events]), [["VIC-MP-003", "VIC-MP-004", 2]]);
+  assert.deepEqual(report.pharmacies.created.sort(), ["VIC-MP-002", "VIC-MP-003"]);
+  assert.deepEqual((await log()).map((r) => r.slice(0, 2)), Array(3).fill(["VIC-MP-004", "Ocean Grove Terrace Pharmacy"]));
+  const totals = await pp.totals(ADMIN, {});
+  assert.deepEqual(totals.stores, ["VIC-MP-004"]);
+  assert.deepEqual(totals.rows.find((r) => r.itemId === ids.service("vacc")).toDate, { enquiry: 1, sale: 2 }, "counters merged");
+  const counts = await store.get("promoTapCounts", "VIC-MP-004");
+  assert.equal(counts.today.stacks[`svc:${ids.service("vacc")}`].sale.length, 2, "both sales can still be undone today");
+  assert.equal((await store.get("settings", "seedStoreCodeMoves")).moves[ids.pharmacy("vic-mp-003")].state, "done");
+  await tap("VIC-MP-003"); // Edithvale
+  await seed();
+  assert.deepEqual((await log()).filter((r) => r[0] === "VIC-MP-003"), [["VIC-MP-003", "Edithvale Pharmacy", "sale"]], "Edithvale's activity stays Edithvale's");
+});
+
+test("history left under VIC-MP-004 by a pharmacy deleted outside the seed is not given to Ocean Grove", async () => {
+  const { store, blobs, now, svc, seed } = setup();
+  await seed({ fixtures: beforeTheFiveStores(loadFixtures()) });
+  const { tap, log } = performance({ store, blobs, now });
+  await tap("VIC-MP-004");
+  await svc.deletePharmacy(ADMIN, ids.pharmacy("vic-mp-004")); // by hand: its history stays under VIC-MP-004
+  await tap("VIC-MP-003");
+  const report = await seed();
+  assert.deepEqual(report.pharmacies.removed, ["VIC-MP-002"]);
+  assert.deepEqual(report.history.removed.map((h) => [h.storeCode, h.events]), [["VIC-MP-004", 1]]);
+  assert.deepEqual(await log(), [["VIC-MP-004", "Ocean Grove Terrace Pharmacy", "sale"]]);
+});
+
+test("K2: --reset with VIC-MP-004 held by a pharmacy the seed did not make: Ocean Grove keeps VIC-MP-003, with a warning, and the run completes", async () => {
+  const { store, blobs, now, svc, seed } = setup();
+  await seed({ fixtures: beforeTheFiveStores(loadFixtures()) });
+  const { tap, log } = performance({ store, blobs, now });
+  await tap("VIC-MP-003");
+  await svc.deletePharmacy(ADMIN, ids.pharmacy("vic-mp-004"));
+  await svc.createPharmacy(ADMIN, { storeCode: "VIC-MP-004", name: "Hand Made Four", colours: { primary: "#000000", accent: "#ffffff" } });
+  const og = await svc.getPharmacy(ids.pharmacy("vic-mp-003"));
+  await svc.updatePharmacy(ADMIN, og.id, { name: "Ocean Grove (edited)" });
+  const warnings = [];
+  const report = await seed({ reset: true, log: (level, msg) => level === "warn" && warnings.push(msg) });
+  assert.ok(warnings.some((w) => /Ocean Grove Terrace Pharmacy keeps store code VIC-MP-003: VIC-MP-004 belongs to another pharmacy/.test(w)), warnings.join("\n"));
+  assert.ok(warnings.some((w) => /--reset leaves Ocean Grove Terrace Pharmacy on store code VIC-MP-003/.test(w)), warnings.join("\n"));
+  assert.ok(warnings.some((w) => /Edithvale Pharmacy not added/.test(w)), warnings.join("\n"));
+  const after = await svc.getPharmacy(og.id);
+  assert.deepEqual([after.storeCode, after.name], ["VIC-MP-003", "Ocean Grove Terrace Pharmacy"], "reset restores the name, keeps the code");
+  assert.deepEqual(report.pharmacies.removed, ["VIC-MP-002"]);
+  assert.deepEqual(report.history.moved, []);
+  assert.deepEqual(await log(), [["VIC-MP-003", "Ocean Grove Terrace Pharmacy", "sale"]], "Ocean Grove keeps its history under its code");
+  assert.equal((await svc.listPharmacies()).find((p) => p.storeCode === "VIC-MP-004").name, "Hand Made Four", "never touched");
+  assert.equal(await store.get("settings", "seedStoreCodeMoves"), null, "no move recorded");
+  // A plain run and a second --reset behave the same.
+  await seed({ log: () => {} });
+  await seed({ reset: true, log: () => {} });
+  assert.equal((await svc.getPharmacy(og.id)).storeCode, "VIC-MP-003");
 });

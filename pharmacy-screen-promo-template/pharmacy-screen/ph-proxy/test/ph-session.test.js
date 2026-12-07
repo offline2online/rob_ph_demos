@@ -31,7 +31,7 @@ function setup({ env = {}, ph } = {}) {
       return reply(401, null);
     }
     if (u.pathname === "/retail-admin-api/v1/me/store") {
-      if (token === STORE) return reply(200, { id: 457, store_id: "457", dealer_code: "VIC-MP-003", glb_store_code: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy" });
+      if (token === STORE) return reply(200, { id: 457, store_id: "457", dealer_code: "VIC-MP-004", glb_store_code: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy" });
       if (token === NOCODE) return reply(200, { id: 458, dealer_code: "", glb_store_code: null });
       return reply(401, null);
     }
@@ -73,9 +73,9 @@ test("a Retail Admin session becomes a store session for that store only", async
   assert.equal(res.status, 200);
   assert.equal(res.body.session.role, "store");
   assert.equal(res.body.session.admin, false);
-  assert.deepEqual(res.body.session.stores, ["VIC-MP-003"]);
+  assert.deepEqual(res.body.session.stores, ["VIC-MP-004"]);
   // The PH token lasts 30 days; the editor session is capped (8 hours by default).
-  assert.deepEqual(minted[0], { uid: "ph-store-77", claims: { ph: true, admin: false, stores: ["VIC-MP-003"], sx: NOW / 1000 + 8 * 3600 } });
+  assert.deepEqual(minted[0], { uid: "ph-store-77", claims: { ph: true, admin: false, stores: ["VIC-MP-004"], sx: NOW / 1000 + 8 * 3600 } });
 });
 
 test("the host label is only a hint: PH decides the role, so a store token labelled hq-admin is still a store session", async () => {
@@ -137,5 +137,5 @@ test("the proxy's own auth reads the same session claims", () => {
   assert.equal(actorFromClaims({ uid: "a", ph: true, admin: true, sx: NOW / 1000 - 1 }, { now }), null);
   assert.equal(actorFromClaims({ uid: "a", ph: true, admin: true, sx: NOW / 1000 + 5 }, { now }).admin, true);
   assert.equal(actorFromClaims({ uid: "g", admin: true }, { now, requirePhSession: true }), null);
-  assert.equal(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-003"], sx: NOW / 1000 + 5 }, { now }).admin, false);
+  assert.equal(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-004"], sx: NOW / 1000 + 5 }, { now }).admin, false);
 });

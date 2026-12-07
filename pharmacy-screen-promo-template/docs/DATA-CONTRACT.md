@@ -125,7 +125,10 @@ the ID, and treats `DEVICE_NOT_FOUND` (404), `INVALID_DEVICE_ID` (400), `NOT_CON
 device `TEST-LATE-NIGHT` has one, and `TEST-NO-SUBURB` has no suburb.
 
 Mock devices in `fixtures/campaign-data.json` (used with `mockapi=1`, by the local dev server and by the
-tests): `TEST`, `DEVICE-VIC-MP-001` … `DEVICE-VIC-MP-005`, `TEST-NO-SUBURB`, `TEST-LATE-NIGHT`. The local dev server
+tests): `TEST` (Beaumaris), `DEVICE-VIC-MP-001` … `DEVICE-VIC-MP-005` (the five launch pharmacies: Beaumaris, Aspendale,
+Edithvale, Ocean Grove and the test pharmacy, each by its store code), `TEST-NO-SUBURB` (Aspendale with no suburb) and
+`TEST-LATE-NIGHT` (Edithvale with a session past midnight). Their opening hours are sample data: a real screen
+reads its store's from the Location API. The local dev server
 (`admin/tools/dev-server.mjs`) also knows `DEVICE-VIC-MP-006` (Brighton Pharmacy, a store no seeded pharmacy has,
 for adding a pharmacy from its device ID) and the test site's Beaumaris device
 `6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece`.
@@ -509,7 +512,7 @@ week included, and whether a record was set this week; and the logging streak, d
 
 ```json
 {
-  "storeCode": "VIC-MP-003", "timeZone": "Australia/Sydney", "today": "2026-12-04", "weekStart": "2026-11-30",
+  "storeCode": "VIC-MP-004", "timeZone": "Australia/Sydney", "today": "2026-12-04", "weekStart": "2026-11-30",
   "streak": { "days": 5, "from": "2026-11-30", "loggedToday": true },
   "records": [
     { "group": "brandCampaigns", "name": "Brand campaigns", "today": 2, "week": 9, "bestDay": 4, "bestWeek": 18, "recordThisWeek": false },
@@ -524,13 +527,19 @@ Counters (`promoTapCounts/{storeCode}`) are keyed `"<prefix>:<itemId>"`: `brand:
 before item 38, so its history keeps counting), `svc:` a service, `pbrand:` a brand, `own:` a promotion-level count
 from before item 38 (read only).
 
+History is kept by store code, so a pharmacy's history follows its code. When the seed moves a launch pharmacy to a new
+code (Ocean Grove, VIC-MP-003 to VIC-MP-004, Dec 2026) its events get the new `storeCode` and keep the old one as
+`formerStoreCode` (the event id is unchanged), its counters are merged into the new code's, and its unsent sales are
+published under the new code; a removed store's history is deleted with it. Sales already sent keep the `store_code`
+they were sent with. See `pharmacy-screen/seed/README.md` → "Promo Performance history".
+
 Totals (`GET /api/admin/promo-totals?storeCode=<code>|all`): one row per current brand campaign (zeros until tapped)
 and per removed campaign, service, brand and earlier promotion-level count that has taps, under its name (and, for a
 service or brand, `featuredIn`) as at its last tap:
 
 ```json
 {
-  "storeCode": null, "stores": ["VIC-MP-001", "VIC-MP-003"], "timeZone": "Australia/Sydney",
+  "storeCode": null, "stores": ["VIC-MP-001", "VIC-MP-004"], "timeZone": "Australia/Sydney",
   "today": "2026-12-04", "weekStart": "2026-11-30",
   "rows": [
     { "promoKind": "brandCampaign", "itemId": "8f1c2a…", "name": "Lamisil", "detail": "Tinea and fungal nail treatment", "removed": false,
@@ -565,7 +574,7 @@ counters keep each store's last 56 days by day, so a day older than `keptFrom` r
 
 ```json
 {
-  "storeCode": "VIC-MP-003", "stores": ["VIC-MP-003"], "timeZone": "Australia/Sydney", "today": "2026-12-04",
+  "storeCode": "VIC-MP-004", "stores": ["VIC-MP-004"], "timeZone": "Australia/Sydney", "today": "2026-12-04",
   "metric": "sale", "from": "2026-11-28", "to": "2026-12-04", "previousFrom": "2026-11-21", "previousTo": "2026-11-27",
   "keptFrom": "2026-10-10",
   "days": ["2026-11-28", "…", "2026-12-04"], "previousDays": ["2026-11-21", "…", "2026-11-27"],
@@ -602,8 +611,8 @@ body `{"transactions": [ … ]}`, 1 to 100 per call, idempotent per `transaction
 
 ```json
 {
-  "transaction_id": "VIC-MP-003-20261204000012345-a1b2c3d4",
-  "store_code": "VIC-MP-003",
+  "transaction_id": "VIC-MP-004-20261204000012345-a1b2c3d4",
+  "store_code": "VIC-MP-004",
   "store_name": "Ocean Grove Terrace Pharmacy",
   "timestamp": "2026-12-04T11:00:12.345+11:00",
   "transaction_at": "2026-12-04T11:00:12.345+11:00",

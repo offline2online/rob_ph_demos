@@ -8,8 +8,41 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Changed
+
+- **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
+  (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
+  pharmacy (VIC-MP-005). The two launch pharmacies whose stores never signed up are gone from the seed, the mock data,
+  the service library's offered-by codes, the tests and the docs; new pharmacies are added one at a time in the editor.
+  Aspendale and Edithvale have their own branding, set like every pharmacy's (logo upload and colours, so a store's
+  own branding replaces it in Settings): Aspendale deep ocean blue `#0e5a7a` and teal `#3fb8af`, Edithvale eucalyptus
+  green `#2f6b4f` and warm gold `#e8b04a`, each with its white logo for the brand panel; the full-colour, reversed and
+  icon-only artwork is in `pharmacy-screen/seed/fixtures/logos/`. Their copy is the master's, with tokens for every store
+  detail. On an existing deployment the next seed run (`node pharmacy-screen/seed/seed.js`, `npm run seed:aws`, or the
+  Firebase deploy) deletes the two pharmacies it made for those stores (with their copy, logo and screen config;
+  pharmacies made by hand are never touched), moves Ocean Grove's record to VIC-MP-004 with its copy, device and
+  settings, and adds Aspendale and Edithvale; Beaumaris and the test pharmacy are left exactly as they are. A run after
+  that changes nothing (`pharmacy-screen/seed/seed.js`, `seed/fixtures/`, `fixtures/`).
+- **Promo Performance history follows the store codes on that upgrade.** Promo Performance keeps its history by store
+  code (the tap and undo events, the per-store counters and the sales still to publish), and the Activity log names
+  each event after the pharmacy that has its code now, so reusing VIC-MP-002, VIC-MP-003 and VIC-MP-004 would have shown
+  the removed stores' activity as Aspendale's and Ocean Grove's, and Ocean Grove's own as Edithvale's. Before any code is
+  reused, the seed now deletes the two removed stores' history (their events, counters and unsent sales; nothing else
+  is kept of a store that never signed up) and moves Ocean Grove's from VIC-MP-003 to VIC-MP-004 (events, counters,
+  records and streak, and its unsent sales, which are then published under VIC-MP-004). Each step is audit-logged
+  (`entity: promoPerformance`), and the move is recorded in `settings/seedStoreCodeMoves`, so a run that stopped
+  part-way finishes it and a later run never moves Edithvale's or Aspendale's history. **Sales already published to
+  the PH Transaction API keep the store_code they were sent with** (VIC-MP-003 for Ocean Grove's, VIC-MP-002 /
+  VIC-MP-004 for the removed stores'): the API has no way to change or withdraw a sent transaction, so PH Core's
+  matching of those sales is unchanged (`pharmacy-screen/seed/seed.js`, `mergeCounts` in
+  `pharmacy-screen/config-api/src/promo-performance.js`).
+
 ### Fixed
 
+- **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
+  the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
+  it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries
+  on (`pharmacy-screen/seed/seed.js`).
 - **Download MP4 failed on every deployment with "this deployment's headless browser could not start".** The cloud
   worker (Firebase's `pharmacyScreenVideoWorker`, AWS's `VideoWorker`) loaded `@sparticuz/chromium`, an ES module,
   and called `executablePath()` on its namespace instead of on its default export, so Chromium was never started

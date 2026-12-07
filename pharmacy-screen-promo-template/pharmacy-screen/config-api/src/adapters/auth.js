@@ -6,7 +6,7 @@
 //
 // null means no or invalid credentials (401). A valid caller without the
 // admin role gets admin: false: 403 on every admin endpoint, except that a
-// store user (stores: ["VIC-MP-003"], from a Personalisation Hub Retail Admin
+// store user (stores: ["VIC-MP-004"], from a Personalisation Hub Retail Admin
 // session; ph-proxy/src/ph-session.js) may read and edit their own
 // pharmacies' overrides (src/api.js -> "store"). An AWS
 // deployment adds a Cognito / OIDC adapter with the same one method.
