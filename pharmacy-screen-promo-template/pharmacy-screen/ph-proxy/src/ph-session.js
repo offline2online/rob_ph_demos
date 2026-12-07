@@ -17,7 +17,7 @@
 // Firebase custom token) with these claims:
 //
 //   HQ user      { ph: true, admin: true,  stores: [],            sx }
-//   store user   { ph: true, admin: false, stores: ["VIC-MP-003"], sx }
+//   store user   { ph: true, admin: false, stores: ["VIC-MP-004"], sx }
 //
 // `sx` (seconds since epoch) is when the editor session ends: the PH token's
 // own expiry, capped at maxSessionMs. Both APIs refuse a session past it

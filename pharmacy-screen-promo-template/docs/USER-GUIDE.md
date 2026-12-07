@@ -60,7 +60,8 @@ device ID.
 
 In Settings, switch pharmacies with the *Pharmacies* picker; the promotions page's **Promo preview** drop-down
 lists the same pharmacies and follows it. **Delete** asks you to click again to confirm. **Reset** puts a
-launch pharmacy (VIC-MP-001 to 005) back to its sample content.
+launch pharmacy (VIC-MP-001 Beaumaris, 002 Aspendale, 003 Edithvale, 004 Ocean Grove, 005 the test pharmacy) back to
+its sample content, logo and colours. New pharmacies are added one at a time as above.
 
 ## Master template
 
@@ -91,7 +92,10 @@ In **Settings** → *Branding*, for the pharmacy picked in *Pharmacies*:
   of the primary automatically.
 - **Upload logo**: a transparent PNG (or WebP), up to 2 MB.
   **Replace logo** or remove it the same way. Once Personalisation Hub's Location API returns a store logo,
-  screens use that one instead.
+  screens use that one instead. The logo sits on the brand colours, so use the white (reversed) version of a
+  pharmacy's logo. Aspendale's and Edithvale's artwork is in `pharmacy-screen/seed/fixtures/logos/`: the
+  full-colour logo, the reversed logo and the icon-only mark as SVG (export the one you need to PNG to upload it).
+  When a store supplies its own branding, replacing the logo and colours here is all it takes.
 
 ## Promotions
 

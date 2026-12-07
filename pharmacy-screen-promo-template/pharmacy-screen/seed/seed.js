@@ -42,6 +42,18 @@
 // services the seed made get the fixtures' landscape (in-store) wording where
 // the copy it overrides is still the fixture's (upgradeLandscape); the shared
 // (portrait) copy is never changed, and edited copy gets none.
+// The five signed-up stores (Dec 2026): the launch pharmacies are Beaumaris
+// (VIC-MP-001), Aspendale (VIC-MP-002), Edithvale (VIC-MP-003), Ocean Grove
+// (VIC-MP-004) and the test pharmacy (VIC-MP-005). On an existing deployment a
+// run, with or without --reset, first deletes the pharmacies the seed made for
+// stores that never signed up (pharmacies.json `retired`, by fixed id: one made
+// by hand is never touched), then corrects the store code of a pharmacy the
+// seed made that still has a code it had before (`formerStoreCodes`: Ocean
+// Grove, VIC-MP-003 to VIC-MP-004; a code Personalisation Hub manages for a
+// verified device is kept, with a warning), then adds Aspendale and Edithvale
+// like any missing launch pharmacy. A service the seed made gets the fixture's
+// offeredBy (head office's research, not editable in the editor). The next
+// run is a no-op.
 // With --reset, seeded records that differ from the fixtures are put back to
 // the fixture values (records the seed doesn't know about are never touched,
 // and a pharmacy's content for promotions other than the four defaults is
@@ -88,7 +100,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 // store_location, store_info.opening_hours[], store_info.address_info), the
 // same file the screen page reads in fixture mode.
 function loadFixtures() {
-  const pharmacies = readJson(path.join(FIXTURES, "pharmacies.json")).pharmacies.map((p) => ({
+  const launch = readJson(path.join(FIXTURES, "pharmacies.json"));
+  const pharmacies = launch.pharmacies.map((p) => ({
     ...p,
     logo: p.logo && {
       contentType: p.logo.contentType,
@@ -97,6 +110,7 @@ function loadFixtures() {
   }));
   return {
     pharmacies,
+    retiredPharmacies: launch.retired || [],
     promotions: readJson(path.join(FIXTURES, "promotions.json")).promotions,
     masterFrom: readJson(path.join(FIXTURES, "promotions.json")).masterFrom || null,
     templates: readJson(path.join(FIXTURES, "templates.json")).templates,
@@ -217,14 +231,15 @@ const logoPathFor = (id, logo) => `${MEDIA_PREFIX}logos/${id}/${logoHash(logo.by
 
 /**
  * Seed a config store. store/blobs are the config API's adapters.
- * Returns a report: { reset, pharmacies|promotions|services: {created, updated, unchanged}, templates: {builtIn} }.
+ * Returns a report: { reset, pharmacies|promotions|services: {created, updated, unchanged}, templates: {builtIn} };
+ * pharmacies also lists `removed` (the store codes of retired launch pharmacies this run deleted).
  */
 async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures(), now, log = () => {} }) {
   const svc = createConfigService({ store, blobs, now, log });
   const report = {
     reset,
     promotions: { created: [], updated: [], unchanged: [] },
-    pharmacies: { created: [], updated: [], unchanged: [] },
+    pharmacies: { created: [], updated: [], unchanged: [], removed: [] },
     services: { created: [], updated: [], unchanged: [] },
     templates: { builtIn: [] },
   };
@@ -303,12 +318,45 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     return out;
   };
 
+  // Stores that never signed up (pharmacies.json `retired`): the pharmacy the seed made for one (its fixed id) is
+  // deleted, with its content, logo and published screen config. A pharmacy made by hand is never touched.
+  for (const key of fixtures.retiredPharmacies || []) {
+    const rec = (await store.list("pharmacies")).find((r) => r.id === ids.pharmacy(key));
+    if (!rec) continue;
+    await svc.deletePharmacy(SEED_ACTOR, rec.id);
+    report.pharmacies.removed.push(rec.storeCode);
+  }
+  // A launch pharmacy the seed made that still has a store code it had before (formerStoreCodes: Ocean Grove was
+  // VIC-MP-003) gets its code. Done before any pharmacy is added, so the code it frees can be given to another.
+  const recoded = new Set();
+  for (const ph of fixtures.pharmacies) {
+    if (!Array.isArray(ph.formerStoreCodes) || !ph.formerStoreCodes.length) continue;
+    const rows = await store.list("pharmacies");
+    const rec = rows.find((r) => r.id === ids.pharmacy(ph.key));
+    if (!rec || rec.storeCode === ph.storeCode || !ph.formerStoreCodes.includes(rec.storeCode)) continue;
+    if (rows.some((r) => r.id !== rec.id && r.storeCode === ph.storeCode)) {
+      log("warn", `Seed: ${ph.name} keeps store code ${rec.storeCode}: ${ph.storeCode} belongs to another pharmacy`);
+      continue;
+    }
+    const out = await svc.updatePharmacy(SEED_ACTOR, rec.id, { storeCode: ph.storeCode });
+    if (out.storeCode === ph.storeCode) recoded.add(ph.storeCode);
+    else log("warn", `Seed: ${ph.name} keeps store code ${out.storeCode}: Personalisation Hub manages it for its screen device`);
+  }
+
   for (const ph of fixtures.pharmacies) {
     const content = contentFor(ph);
     const fields = { storeCode: ph.storeCode, name: ph.name, colours: ph.colours };
     const rows = await store.list("pharmacies");
-    const existing = rows.find((r) => r.id === ids.pharmacy(ph.key)) || rows.find((r) => r.storeCode === ph.storeCode.toUpperCase());
+    // By fixed id, else by store code; never another launch pharmacy's own record (if Personalisation Hub keeps
+    // Ocean Grove on VIC-MP-003, that record is still Ocean Grove's, not Edithvale's).
+    const existing = rows.find((r) => r.id === ids.pharmacy(ph.key))
+      || rows.find((r) => r.storeCode === ph.storeCode.toUpperCase() && !fixtures.pharmacies.some((o) => ids.pharmacy(o.key) === r.id));
     if (!existing) {
+      if (rows.some((r) => r.storeCode === ph.storeCode.toUpperCase())) {
+        // Only another launch pharmacy still on this code (one Personalisation Hub manages) can hold it here.
+        log("warn", `Seed: ${ph.name} not added: store code ${ph.storeCode} belongs to another pharmacy`);
+        continue;
+      }
       const rec = await svc.createPharmacy(SEED_ACTOR, { ...fields, content }, { id: ids.pharmacy(ph.key) });
       if (ph.logo) await svc.setLogo(SEED_ACTOR, rec.id, ph.logo.contentType, ph.logo.bytes);
       report.pharmacies.created.push(ph.storeCode);
@@ -331,6 +379,8 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       if (Object.keys(added).length) {
         await svc.updatePharmacy(SEED_ACTOR, existing.id, { content: { ...have, ...added } });
         report.pharmacies.updated.push(ph.storeCode);
+      } else if (recoded.has(ph.storeCode)) {
+        report.pharmacies.updated.push(ph.storeCode);
       } else {
         report.pharmacies.unchanged.push(ph.storeCode);
       }
@@ -345,7 +395,7 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     }
     const want = normalisePharmacy({ ...fields, content: { ...(existing.content || {}), ...content } });
     const have = normalisePharmacy({ storeCode: existing.storeCode, name: existing.name, colours: existing.colours, content: existing.content || {} });
-    let changed = false;
+    let changed = recoded.has(ph.storeCode);
     if (!same(want, have)) {
       await svc.updatePharmacy(SEED_ACTOR, existing.id, { ...fields, content: want.content });
       changed = true;
@@ -373,14 +423,19 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     if (reset && !same(want, normaliseService(stored))) {
       await svc.updateService(SEED_ACTOR, existing.id, stored.sku ? { ...fields, sku: stored.sku } : fields);
       report.services.updated.push(key);
-    } else if (!stored.sku && fields.sku && !rows.some((r) => r.sku === fields.sku)) {
-      // SKUs (item 42): a library service stored before them gets the fixture's code.
-      await svc.updateService(SEED_ACTOR, existing.id, { sku: fields.sku });
-      report.services.updated.push(key);
-    } else if (!reset && want.landscape && !stored.landscape && existing.id === ids.service(key)
-      && Object.keys(want.landscape).every((k) => stored[k] === want[k])) {
-      // Landscape wording (28 Nov 2026): a service the seed made, its copy as the fixture's, gets the fixture's.
-      await svc.updateService(SEED_ACTOR, existing.id, { landscape: want.landscape });
+      continue;
+    }
+    const patch = {};
+    // SKUs (item 42): a library service stored before them gets the fixture's code.
+    if (!stored.sku && fields.sku && !rows.some((r) => r.sku === fields.sku)) patch.sku = fields.sku;
+    // Landscape wording (28 Nov 2026): a service the seed made, its copy as the fixture's, gets the fixture's.
+    if (!reset && want.landscape && !stored.landscape && existing.id === ids.service(key)
+      && Object.keys(want.landscape).every((k) => stored[k] === want[k])) patch.landscape = want.landscape;
+    // The launch pharmacies that offer it (Dec 2026: the five signed-up stores): a service the seed made gets the
+    // fixture's list. Head office's research, not editable in the editor, so there is no edit to keep.
+    if (existing.id === ids.service(key) && !same(want.offeredBy, normaliseService(stored).offeredBy)) patch.offeredBy = want.offeredBy;
+    if (Object.keys(patch).length) {
+      await svc.updateService(SEED_ACTOR, existing.id, patch);
       report.services.updated.push(key);
     } else {
       report.services.unchanged.push(key);
@@ -391,7 +446,7 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
 }
 
 function summarise(report) {
-  const line = (name, r) => `${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged`;
+  const line = (name, r) => `${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged${r.removed && r.removed.length ? `, ${r.removed.length} removed` : ""}`;
   return [
     `Seed${report.reset ? " (--reset)" : ""}:`,
     `  ${line("promotions", report.promotions)}`,

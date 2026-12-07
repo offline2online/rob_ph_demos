@@ -135,7 +135,7 @@ test('a non-admin cannot open the editor or call write endpoints', async () => {
   assert.match(await page.textContent('#gateTitle'), /Admin role required/);
   assert.equal(await page.isHidden('#app'), true);
   await ctx.close();
-  for (const [m, p, body] of [['POST', '/api/admin/pharmacies', { storeCode: 'X-1', name: 'x', colours: { primary: '#000000', accent: '#ffffff' } }], ['PATCH', '/api/admin/promotions/seed-promotion-morning', { name: 'x' }], ['PUT', '/api/settings/ph-api', { token: 'abcdefgh1234' }], ['DELETE', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002']]) {
+  for (const [m, p, body] of [['POST', '/api/admin/pharmacies', { storeCode: 'X-1', name: 'x', colours: { primary: '#000000', accent: '#ffffff' } }], ['PATCH', '/api/admin/promotions/seed-promotion-morning', { name: 'x' }], ['PUT', '/api/settings/ph-api', { token: 'abcdefgh1234' }], ['DELETE', '/api/admin/pharmacies/seed-pharmacy-aspendale']]) {
     assert.equal((await api(m, p, { token: 'dev-viewer', body })).status, 403, `${m} ${p}`);
     assert.equal((await api(m, p, { token: 'nobody', body })).status, 401, `${m} ${p}`);
   }
@@ -233,13 +233,13 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   assert.equal(pv.length, 6);
   // picking a pharmacy in Promo preview switches the content and the preview
   await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-003');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
   assert.equal(await page.inputValue('#storeSel'), 'seed-pharmacy-vic-mp-003');
   // The pill says whose opening hours the preview uses. It sits under the preview, directly to the right of Pause on the
   // controls row (nothing about it above the preview any more), and always shows in full; the scene time is on its
   // own line under the scene bar. Its info tooltip says each screen uses its store's actual hours for the day and
   // time the promotion plays, opens above the row on hover and keyboard focus, and is not clipped.
-  // VIC-MP-003 has a Screen device ID and the PH API token is saved (an earlier test), so the preview has its live
+  // VIC-MP-004 has a Screen device ID and the PH API token is saved (an earlier test), so the preview has its live
   // store data and the pill says so (Settings → Screen device ID).
   await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Live opening hours');
   const pvRow = await page.evaluate(() => {
@@ -296,9 +296,9 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   for (const id of ['#pharmaciesCard', '#addBtn', '#detailsCard', '#sDev', '#brandingCard', '#cP', '#cA', '#logoBtn', '#apiBase']) assert.equal(await page.isVisible(id), true, id);
   // Its Screen device ID is verified: the name and store code come from Personalisation Hub, read-only, no inputs.
   await page.waitForSelector('#sDevSum');
-  assert.equal(await page.textContent('#sDevSum'), 'Ocean Grove Terrace Pharmacy · VIC-MP-003 · Ocean Grove');
+  assert.equal(await page.textContent('#sDevSum'), 'Ocean Grove Terrace Pharmacy · VIC-MP-004 · Ocean Grove');
   for (const id of ['#sName', '#sCode']) assert.equal(await page.isVisible(id), false, id);
-  assert.equal(await page.inputValue('#sCode'), 'VIC-MP-003');
+  assert.equal(await page.inputValue('#sCode'), 'VIC-MP-004');
   assert.equal((await page.$$('#devId, #devGo, #recBody')).length, 0);
   assert.doesNotMatch(await page.textContent('#settingsView'), /Store record/);
   // picking a pharmacy in Settings moves Promo preview with it
@@ -592,15 +592,15 @@ test('seasonal: Currently active promotion opens on what plays (the Fallback out
 
 test('scenes: add from the whole service library, reorder, durations, delete', async () => {
   const { ctx, page } = await open();
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-004');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
+  await page.selectOption('#pvSel', 'seed-pharmacy-edithvale');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
   await page.click('#dpTabs button:has-text("Morning")');
   await own(page);
   const before = await page.$$eval('#slotList .slot', (s) => s.length);
   await page.click('#addSlot');
   // every service in the library, for every pharmacy: no "offered by" filter or labels
   const services = (await api('GET', '/api/admin/services')).body;
-  assert.ok(services.some((s) => !s.offeredBy.includes('VIC-MP-004')));
+  assert.ok(services.some((s) => !s.offeredBy.includes('VIC-MP-003')));
   assert.equal(await page.$$eval('#svcList .svc', (b) => b.length), services.length);
   assert.equal(await page.$('#svcMine'), null);
   // Each library service shows head office's PHS- SKU (item 42), the same for every pharmacy.
@@ -617,14 +617,14 @@ test('scenes: add from the whole service library, reorder, durations, delete', a
   await page.fill(`#s${last - 1}dur`, '4');
   assert.match(await page.textContent('#loopLen'), /Loop 1[0-9]s/);
   await settle(page);
-  let c = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004')).body.content['seed-promotion-morning'];
+  let c = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-edithvale')).body.content['seed-promotion-morning'];
   assert.equal(c.slots[last - 1].label, 'First aid');
   assert.equal(c.slots[last - 1].dur, 4);
   // a just-added promotion is deleted with one click
   await page.click(`#slotList .slot[data-i="${last - 1}"] .del`);
   assert.equal(await page.$$eval('#slotList .slot', (s) => s.length), before);
   await settle(page);
-  c = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004')).body.content['seed-promotion-morning'];
+  c = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-edithvale')).body.content['seed-promotion-morning'];
   assert.ok(!c.slots.some((s) => s.label === 'First aid'));
   // an existing promotion still asks to confirm
   await page.click('#slotList .slot[data-i="0"] .del');
@@ -869,9 +869,9 @@ test('master template: every pharmacy inherits it section by section; a section 
   // A pharmacy that inherits everything plays the master's copy at once, with its own branding.
   let scr = (await api('GET', '/api/screens/VIC-MP-002?promo=morning', { token: null })).body;
   assert.equal(scr.promotions.morning.content.introSub, 'Walk in, no appointment');
-  assert.equal(scr.name, 'North Ringwood Family Pharmacy');
+  assert.equal(scr.name, 'Aspendale Pharmacy');
   // On that pharmacy every section says it is inherited and is read-only.
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-002');
+  await page.selectOption('#pvSel', 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
   assert.equal(await page.isHidden('#masterCard'), true);
   // A pharmacy's preview fills its tokens in: no token shows as written.
@@ -884,13 +884,13 @@ test('master template: every pharmacy inherits it section by section; a section 
   // Edit for this pharmacy: the message says the section is now managed separately; the copy is its own.
   await page.click('.inh[data-sec="greeting"] .inh-act');
   await settle(page);
-  assert.match(await page.textContent('.inh[data-sec="greeting"] .inh-alert'), /Greeting is now managed separately for North Ringwood Family Pharmacy\. Changes to the master template no longer reach it/);
+  assert.match(await page.textContent('.inh[data-sec="greeting"] .inh-alert'), /Greeting is now managed separately for Aspendale Pharmacy\. Changes to the master template no longer reach it/);
   assert.match(await page.textContent('.inh[data-sec="greeting"] .inh-pill'), /Managed separately/);
-  await page.fill('#dis', 'Ringwood only');
+  await page.fill('#dis', 'Aspendale only');
   await settle(page);
-  assert.deepEqual(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body), { 'seed-promotion-morning': ['greeting'] });
+  assert.deepEqual(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body), { 'seed-promotion-morning': ['greeting'] });
   scr = (await api('GET', '/api/screens/VIC-MP-002?promo=morning', { token: null })).body;
-  assert.equal(scr.promotions.morning.content.introSub, 'Ringwood only');
+  assert.equal(scr.promotions.morning.content.introSub, 'Aspendale only');
   // A later master change no longer reaches it, but still reaches the sections it inherits.
   await page.selectOption('#pvSel', '__master');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.isMaster);
@@ -898,15 +898,15 @@ test('master template: every pharmacy inherits it section by section; a section 
   await page.fill('#cl3', 'From the master');
   await settle(page);
   scr = (await api('GET', '/api/screens/VIC-MP-002?promo=morning', { token: null })).body;
-  assert.equal(scr.promotions.morning.content.introSub, 'Ringwood only');
+  assert.equal(scr.promotions.morning.content.introSub, 'Aspendale only');
   assert.equal(scr.promotions.morning.content.close.line1, 'From the master');
   // Revert to master: it inherits again.
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-002');
+  await page.selectOption('#pvSel', 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
   await page.click('.inh[data-sec="greeting"] .inh-act');
   await settle(page);
   assert.equal(await page.inputValue('#dis'), 'Master again');
-  assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body), undefined);
+  assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body), undefined);
   scr = (await api('GET', '/api/screens/VIC-MP-002?promo=morning', { token: null })).body;
   assert.equal(scr.promotions.morning.content.introSub, 'Master again');
   // Settings works on pharmacies: opened from the master template it shows the first pharmacy.
@@ -1266,7 +1266,7 @@ test('Edit for this pharmacy / Edit / Revert to master keep the page where it wa
       const { ctx, page, errors } = await open('dev-admin', { viewport, path });
       await page.click('#playBtn'); // pause, so nothing else redraws the panel
       if (path === '/admin/') {
-        await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-002');
+        await page.selectOption('#pvSel', 'seed-pharmacy-aspendale');
         await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
       }
       const where = (sec) => page.$eval(`.inh[data-sec="${sec}"] .inh-act`, (b) => Math.round(b.getBoundingClientRect().top));
@@ -1282,7 +1282,7 @@ test('Edit for this pharmacy / Edit / Revert to master keep the page where it wa
         assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(`.inh[data-sec="${s}"] .inh-act`), sec), true);
       }
       // back to inheriting everything, for the other tests
-      assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body), undefined);
+      assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body), undefined);
       assert.deepEqual(errors, []);
       await ctx.close();
     }
@@ -1293,7 +1293,7 @@ test('Open today bar: each message can be shown in the preview, by tab or by cli
   const { ctx, page, errors } = await open();
   await page.click('#playBtn'); // pause
   // A pharmacy the other tests leave inheriting every section.
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-002');
+  await page.selectOption('#pvSel', 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
   const bar = () => page.$eval('#screen .s-foot .f1', (e) => e.textContent.trim());
   const tab = () => page.$eval('#barTabs button[aria-selected="true"]', (b) => b.textContent);
@@ -1346,7 +1346,7 @@ test('Open today bar: each message can be shown in the preview, by tab or by cli
     await b.click();
     await settle(page);
   }
-  assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body), undefined);
+  assert.equal(detachedOf((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body), undefined);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1382,8 +1382,8 @@ test('Remote config for this pharmacy opens inside the editor column, never over
 test('+ Add token above every headline field lists the available tokens and inserts one at the caret', async () => {
   const { ctx, page, errors } = await open();
   await page.click('#playBtn'); // pause
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-004');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
+  await page.selectOption('#pvSel', 'seed-pharmacy-edithvale');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
   // Every rich-text field (each headline, the Open today bar messages) has its own "+ Add token" on its label row.
   const fields = await page.$$eval('#dpBody .rtf', (l) => l.map((f) => !!f.querySelector('.rt-lab .tok-add')));
   assert.ok(fields.length >= 3 && fields.every(Boolean), `${fields.length} headline fields, each with Add token`);
@@ -1414,21 +1414,21 @@ test('+ Add token above every headline field lists the available tokens and inse
   await page.click(`${menu} button[data-t="StoreCode"]`);
   assert.equal(await page.isVisible(menu), false);
   assert.match(await page.textContent('#dg'), / at \$\{StoreCode\}$/);
-  await page.waitForFunction(() => /at VIC-MP-004/.test(document.querySelector('#screen').textContent));
+  await page.waitForFunction(() => /at VIC-MP-003/.test(document.querySelector('#screen').textContent));
   await settle(page);
-  const rec = await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004');
+  const rec = await api('GET', '/api/admin/pharmacies/seed-pharmacy-edithvale');
   assert.match(rec.body.content['seed-promotion-morning'].greeting, / at \$\{StoreCode\}$/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
 test('+ Add token on every copy field, plain lines too, with the tokens each field uses, in the admin and pharmacy views', async () => {
-  for (const path of ['/admin/', '/admin/?store=VIC-MP-003']) {
+  for (const path of ['/admin/', '/admin/?store=VIC-MP-004']) {
     const { ctx, page, errors } = await open('dev-admin', { path });
     await page.click('#playBtn'); // pause
     if (path === '/admin/') {
       await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-003');
-      await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
+      await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
     }
     await own(page);
     // Every copy field, headlines and plain lines alike (accent lines, Line 1 / Line 2, service chip labels), has
@@ -1497,18 +1497,18 @@ test('seasonal master: editing its copy, dates or timings changes no store\'s sc
 
   // One store copies that season from the master: it, and only it, now plays the master's copy.
   await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-003');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur && window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur && window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
   await page.click('#dpTabs button:has-text("Seasonal")');
   assert.equal(await page.inputValue('#pmTpl'), 'builtin-occasion-fallback', 'the store shows what it plays');
   await page.selectOption('#pmTpl', `builtin-occasion-${season}`);
   await page.click('#occCopyMaster');
   await page.click('#occCopyMaster');
   await settle(page);
-  const copied = await seasonal('VIC-MP-003');
+  const copied = await seasonal('VIC-MP-004');
   assert.equal(copied.content.occasions[season].beats[0].text, 'Master edit that no store asked for');
   assert.equal(copied.template.occasion, 'fallback', 'copying a season does not change what the store plays');
-  assert.equal(copied.content.activation, before['VIC-MP-003'].content.activation, 'nor activates it');
-  for (const c of CODES.filter((x) => x !== 'VIC-MP-003')) assert.deepEqual(await seasonal(c), before[c], c);
+  assert.equal(copied.content.activation, before['VIC-MP-004'].content.activation, 'nor activates it');
+  for (const c of CODES.filter((x) => x !== 'VIC-MP-004')) assert.deepEqual(await seasonal(c), before[c], c);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1560,15 +1560,15 @@ test('Sales Promos: the first tab, no promotion settings; a pharmacy\'s own copy
   await page.uncheck('#slFtOwn');
   await page.waitForFunction(() => document.querySelector('#screen .sl-foot .f1').textContent === 'BIG BRAND SALE · UP TO 25% OFF');
   // Another pharmacy keeps the defaults, in its own colours; Beaumaris's edits are not there.
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-004');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
+  await page.selectOption('#pvSel', 'seed-pharmacy-edithvale');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
   await page.click('#dpTabs button:has-text("Sales Promos")');
   assert.equal(await page.inputValue('#slVal'), '30');
   assert.equal(await page.inputValue('#slEnd'), '2026-12-02');
   assert.equal(await page.$$eval('#slBrands .slbrand', (r) => r.length), 4);
   const primary = await page.evaluate(() => window.pharmacyAdmin.state.cur.colours.primary);
   assert.equal(await page.$eval('#screen', (e) => e.style.getPropertyValue('--s-p')), primary);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004')).body.content['seed-promotion-sale'], undefined, 'nothing saved for it');
+  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-edithvale')).body.content['seed-promotion-sale'], undefined, 'nothing saved for it');
   // Back on Beaumaris: an end date before today ("yesterday"). Personalisation Hub schedules the sale, so nothing reads
   // as a schedule: no "Sale has ended" on the tab or at the top, just one small hint under the date field, and the
   // preview still plays the sale with that date's own weekday.
@@ -1628,7 +1628,7 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   await page.click('#dlBtn', { force: true });
   assert.equal(await page.isVisible('#dlMsg'), false, 'a disabled click does nothing');
   // A pharmacy with no screen device ID: disabled, the tooltip says to add it in Settings. Settings → Screen device ID.
-  await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-002');
+  await page.selectOption('#pvSel', 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
   await page.click('#setBtn');
   assert.equal(await page.inputValue('#sDev'), 'DEVICE-VIC-MP-002');
@@ -1638,12 +1638,12 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   await page.waitForFunction(() => /screen device ID in Settings/.test(document.getElementById('dlBtn').title));
   assert.equal(await page.getAttribute('#dlBtn', 'aria-disabled'), 'true');
   await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body.device, undefined, 'cleared on the server');
+  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body.device, undefined, 'cleared on the server');
   await page.fill('#sDev', 'DEVICE-VIC-MP-002');
   await page.press('#sDev', 'Enter'); // checked with Personalisation Hub (its store is VIC-MP-002), then saved
   await page.waitForSelector('#sDevInfo [data-dev="live"]');
   await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body.device, 'DEVICE-VIC-MP-002', 'saved on the server');
+  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body.device, 'DEVICE-VIC-MP-002', 'saved on the server');
   await page.click('#setBtn');
   // Beaumaris, Sales Promos, portrait: progress while it is made, then the file, named as the ticket says.
   await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-001');
@@ -1855,10 +1855,10 @@ test('Screen device ID: a pasted ID is read from Personalisation Hub and shown u
 test('Screen device ID: another store\'s device, a malformed ID, an unknown ID and an unset API each say so and are not saved; a new pharmacy starts from a device ID alone', async () => {
   const { ctx, page, errors } = await open();
   await page.click('#setBtn');
-  await page.selectOption('#storeSel', 'seed-pharmacy-vic-mp-004');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
-  const saved = await deviceOf('seed-pharmacy-vic-mp-004');
-  // Beaumaris's device on Vermont South: refused in plain words.
+  await page.selectOption('#storeSel', 'seed-pharmacy-edithvale');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
+  const saved = await deviceOf('seed-pharmacy-edithvale');
+  // Beaumaris's device on Edithvale: refused in plain words.
   await paste(page, '#sDev', EXAMPLE_DEVICE);
   await page.waitForSelector('#sDevInfo [data-dev="err"]');
   assert.equal((await devInfo(page)).replace(/^error/, ''), 'This device belongs to Beaumaris Pharmacy (VIC-MP-001), not this pharmacy. The device ID was not saved.');
@@ -1869,23 +1869,23 @@ test('Screen device ID: another store\'s device, a malformed ID, an unknown ID a
   await enter(page, '#sDev', 'NO-SUCH-DEVICE-123');
   await page.waitForFunction(() => /Personalisation Hub does not know this device/.test(document.getElementById('sDevInfo').textContent));
   await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-004'), saved, 'none of them saved');
+  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved, 'none of them saved');
   // The PH API not set up: held, not saved, until it can be checked; Check again then saves it.
   assert.equal((await api('DELETE', '/api/settings/ph-api/token')).status, 200);
   await enter(page, '#sDev', 'TEST-LATE-NIGHT');
   await page.waitForSelector('#sDevInfo [data-dev="warn"]');
   assert.match(await devInfo(page), /The Personalisation Hub API is not set up\..*Not saved yet/);
   await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-004'), saved);
+  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved);
   assert.equal((await api('PUT', '/api/settings/ph-api', { body: { token: 'device-id-token-1234' } })).status, 200);
   await page.click('#sDevInfo [data-dev-retry]');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.device === 'TEST-LATE-NIGHT');
   await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-004'), 'TEST-LATE-NIGHT');
+  assert.equal(await deviceOf('seed-pharmacy-edithvale'), 'TEST-LATE-NIGHT');
   await enter(page, '#sDev', saved || '');
   await page.waitForFunction((d) => (window.pharmacyAdmin.state.cur.device || '') === d, saved || ''); // checked, then saved
   await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-004'), saved);
+  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved);
   // Add pharmacy: the device ID field takes the focus; pasting one fills in the rest and creates the pharmacy.
   await page.click('#addBtn');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'sDev');
@@ -1906,7 +1906,7 @@ test('Screen device ID: another store\'s device, a malformed ID, an unknown ID a
   await page.click('#addBtn');
   for (const id of ['#sName', '#sCode']) assert.equal(await canEdit(page, id), true, `${id}: a new pharmacy has its inputs`);
   await paste(page, '#sDev', 'DEVICE-VIC-MP-002');
-  await page.waitForFunction(() => /already set up here as North Ringwood Family Pharmacy/.test(document.getElementById('sDevInfo').textContent));
+  await page.waitForFunction(() => /already set up here as Aspendale Pharmacy/.test(document.getElementById('sDevInfo').textContent));
   assert.equal(await page.inputValue('#sCode'), '');
   assert.equal(await canEdit(page, '#sCode'), true, 'not verified: still editable');
   assert.equal((await api('DELETE', `/api/admin/pharmacies/${made.id}`)).status < 300, true);

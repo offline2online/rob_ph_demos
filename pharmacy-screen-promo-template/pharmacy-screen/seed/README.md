@@ -5,10 +5,10 @@ fixtures as mock data for local runs and tests.
 
 | What | Where | Count |
 |---|---|---|
-| Launch pharmacies: store code, name, primary/accent colours, logo, morning/afternoon/closed/occasions content (each season's beats with their seconds on screen, 7 s a loop) | `fixtures/pharmacies.json`, logos in `fixtures/logos/<store code>.webp.b64` (base64 of the transparent WebP from the prototype's `LOGOS`) | 5: VIC-MP-001 Beaumaris Pharmacy, VIC-MP-002 North Ringwood Family Pharmacy, VIC-MP-003 Ocean Grove Terrace Pharmacy, VIC-MP-004 Vermont South Pharmacy, VIC-MP-005 O'Brien's Pharmacy |
+| Launch pharmacies: store code, name, primary/accent colours, logo, morning/afternoon/closed/occasions content (each season's beats with their seconds on screen, 7 s a loop) | `fixtures/pharmacies.json`, logos in `fixtures/logos/<store code>.webp.b64` (base64 of the transparent WebP the seed uploads: the white, reversed logo the screen shows on the brand colours). Aspendale's and Edithvale's source artwork sits beside them: `<name>-pharmacy-logo.svg` (full colour), `-logo-reversed.svg` (white, for dark backgrounds: the one their WebP is drawn from), `-icon.svg` and `-icon-reversed.svg` (the emblem alone) | 5: VIC-MP-001 Beaumaris Pharmacy, VIC-MP-002 Aspendale Pharmacy, VIC-MP-003 Edithvale Pharmacy, VIC-MP-004 Ocean Grove Terrace Pharmacy, VIC-MP-005 O'Brien's Pharmacy (the test pharmacy). New pharmacies are added one at a time in the admin editor, not here |
 | Default promotions | `fixtures/promotions.json` | 4: Morning (`promo=morning`), Afternoon (`promo=afternoon`), Closed (`promo=closed`), Seasonal (`promo=occasions`, on Christmas; a promotion the seed made earlier as Occasions is renamed Seasonal on the next run) |
 | Built-in templates "Promotion scenes", "Opening hours" and the six occasions (Christmas, New Year's, Australia Day, Valentine's Day, Easter, Anzac Day) | `fixtures/templates.json` (description only: they are read-only and live in code, `../config-api/src/builtins.js`, so the seed checks them and writes nothing) | 8 |
-| Service library: copy, icon, category, SKU (`PHS-…`, item 42; a stored service without one is given it on a re-run), offered-by store codes | `fixtures/services.json` (field names are the config API's: `headline` is the prototype's title, `accent` its sub line) | 28 |
+| Service library: copy, icon, category, SKU (`PHS-…`, item 42; a stored service without one is given it on a re-run), offered-by store codes (the launch pharmacies it was researched from; every service is offered to every pharmacy in the editor) | `fixtures/services.json` (field names are the config API's: `headline` is the prototype's title, `accent` its sub line) | 28 |
 | Mock Location API `campaign_data` per device (`store_location`, `store_info.opening_hours[]`, `store_info.address_info`) | `../fixtures/campaign-data.json`, shared with the screen page; each pharmacy's `device` names its entry (`DEVICE-VIC-MP-001` …) | 5 launch devices + test devices |
 
 Service copy needs TGA advertising review before go-live (requirement 13).
@@ -54,6 +54,15 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   and a seeded service with no landscape wording yet get the fixture's wherever the copy it overrides is still the
   fixture's (`upgradeLandscape` in `seed.js`). Only landscape keys are added: portrait copy is never changed, and
   copy someone edited gets none (it plays its own copy in landscape). The next run is a no-op.
+- **The five signed-up stores (Dec 2026).** The launch pharmacies are the stores that signed up: Beaumaris (VIC-MP-001),
+  Aspendale (VIC-MP-002), Edithvale (VIC-MP-003), Ocean Grove (VIC-MP-004) and the test pharmacy (VIC-MP-005). On an existing
+  deployment a run, plain or `--reset`, first deletes the pharmacies the seed made for stores that never signed up
+  (`retired` in `fixtures/pharmacies.json`, by fixed id, with their content, logo and published screen config; a pharmacy made
+  by hand is never touched), then moves Ocean Grove from VIC-MP-003 to VIC-MP-004 (`formerStoreCodes`: the same record, its
+  edits and device kept; a code Personalisation Hub manages for a verified device is kept, with a warning), then adds Aspendale
+  and Edithvale. Every service the seed made gets the fixture's offered-by codes. Beaumaris and the test pharmacy are not
+  touched. The next run is a no-op. A fixture's `key` names its record (`seed-pharmacy-<key>`) and never changes, which is
+  why Ocean Grove's is still `vic-mp-003`.
 - **Season timings.** Every season's beats carry their seconds on screen (`dur`), as set on the live master on
   21 Nov 2026; each loop totals 7 s, so the playback duration is 8 s:
 
@@ -83,7 +92,7 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
 - Pharmacy content is keyed by promo ID in the fixtures and stored under each promotion's record id, as the
   API stores it.
 
-`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 4 / 8 / 28; second run changes
+`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 4 / 8 / 28; a store seeded with the old launch list gets the five signed-up stores, Beaumaris and the test pharmacy untouched; second run changes
 nothing; an edit survives a re-run, `--reset` restores it; a store seeded before Occasions gets it, then a re-run
 is a no-op; a store seeded with the old occasion copy gets the new defaults on seed-made records and keeps edited
 copy; every season's beats in the fixtures carry their seconds and total exactly 7; a store seeded before the

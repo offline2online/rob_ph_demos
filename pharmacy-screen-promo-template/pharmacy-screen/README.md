@@ -209,7 +209,7 @@ against `fixtures/config.json`, so the two cannot drift apart silently.
 
 | File | What it holds |
 |---|---|
-| `fixtures/campaign-data.json` | Mock Location API `campaign_data` responses keyed by device ID, in the real shape (`store_location`, `store_info.opening_hours[]`, `store_info.address_info`; Beaumaris, `DEVICE-VIC-MP-001`, also `store_info.specialHours[]` in PH's shape). Devices: `TEST` (Beaumaris), `DEVICE-VIC-MP-001` … `DEVICE-VIC-MP-005` (the five launch pharmacies), `TEST-NO-SUBURB` (no suburb, for the `${Suburb}` blanking rule), `TEST-LATE-NIGHT` (a session crossing midnight). |
+| `fixtures/campaign-data.json` | Mock Location API `campaign_data` responses keyed by device ID, in the real shape (`store_location`, `store_info.opening_hours[]`, `store_info.address_info`; Beaumaris, `DEVICE-VIC-MP-001`, also `store_info.specialHours[]` in PH's shape). Devices: `TEST` (Beaumaris), `DEVICE-VIC-MP-001` … `DEVICE-VIC-MP-005` (the five launch pharmacies: Beaumaris, Aspendale, Edithvale, Ocean Grove and the test pharmacy, by store code; sample opening hours), `TEST-NO-SUBURB` (Aspendale with no suburb, for the `${Suburb}` blanking rule), `TEST-LATE-NIGHT` (Edithvale with a session crossing midnight). |
 | `fixtures/config.json` | Config: promotions (`sale` with Beaumaris's sale copy, `morning`, `afternoon`, `closed`, `occasions` on Christmas, plus a fixture-only `custom-demo` that uses a custom template), custom templates (HTML with `${…}` tokens, scoped CSS, portrait/landscape backgrounds) and per-pharmacy branding, logo and content, keyed by store code. |
 
 ## Playback

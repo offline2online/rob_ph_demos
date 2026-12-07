@@ -50,7 +50,7 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0) } = {}) {
     blobs,
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", email: "hq@example.com", admin: true },
-      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-003"] },
+      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] },
       beau: { uid: "ph-store-1", admin: false, stores: ["VIC-MP-001"] },
       viewer: { uid: "u-viewer", admin: false },
     }),
@@ -68,7 +68,7 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0) } = {}) {
     }
     return api.handle({ method, path, headers: h, query, body: buf });
   };
-  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
+  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
   const beau = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
   const morning = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
   const lamisil = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment", thumbnailLabel: "ASK US", thumbnailHeadline: "Treat tinea fast" } })).body;
@@ -167,7 +167,7 @@ test("brand campaigns: HQ creates, edits, uploads and clears a thumbnail, remove
 
 test("a store user logs enquiries and sales for a brand campaign and a service; totals go up by one each", async () => {
   const { call, lamisil, morning } = await setup();
-  const before = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body;
+  const before = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-004" } })).body;
   assert.equal(before.timeZone, "Australia/Sydney");
   assert.deepEqual(row(before, "brandCampaign", lamisil.id).today, { enquiry: 0, sale: 0 }, "a campaign has a row before its first tap");
   assert.equal(row(before, "brandCampaign", lamisil.id).name, "Lamisil");
@@ -175,16 +175,16 @@ test("a store user logs enquiries and sales for a brand campaign and a service; 
 
   for (const [promoKind, itemId, extra] of [["brandCampaign", lamisil.id, {}], ["service", "bp-1", svcBody(morning)]]) {
     for (const kind of ["enquiry", "sale"]) {
-      const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, itemId, ...extra, kind } });
+      const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind, itemId, ...extra, kind } });
       assert.equal(r.status, 201, `${promoKind} ${kind}`);
-      assert.equal(r.body.event.storeCode, "VIC-MP-003");
+      assert.equal(r.body.event.storeCode, "VIC-MP-004");
       assert.equal(r.body.event.userId, "ph-store-7");
       assert.equal(r.body.event.kind, kind);
       assert.ok(r.body.event.at);
       assert.equal(r.body.counts.today[kind], 1);
     }
   }
-  const after = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body;
+  const after = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { storeCode: "VIC-MP-004" } })).body;
   for (const [k, id] of [["brandCampaign", lamisil.id], ["service", "bp-1"]]) {
     for (const p of ["today", "week", "toDate"]) assert.deepEqual(row(after, k, id)[p], { enquiry: 1, sale: 1 }, `${k} ${p}`);
   }
@@ -210,13 +210,13 @@ test("a store user logs enquiries and sales for a brand campaign and a service; 
   assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "own", itemId: morning.id, kind: "sale" } })).status, 400, "never against a promotion itself");
   assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "brand", promoId: lamisil.id, kind: "sale" } })).status, 400, "the old brand campaign body is refused, not counted as a pharmacy brand");
   assert.equal((await call("POST", "/api/admin/promo-taps", { body: { storeCode: "VIC-MP-999", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } })).status, 404, "no pharmacy has that store code");
-  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "viewer", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } })).status, 403);
+  assert.equal((await call("POST", "/api/admin/promo-taps", { as: "viewer", body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } })).status, 403);
 });
 
 test("undo last: removes the most recent tap of that kind for that promotion today; nothing to undo is a no-op", async () => {
   const { call, store, lamisil, morning } = await setup();
-  const tap = (kind, promoKind = "brandCampaign", itemId = lamisil.id) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, itemId, ...(promoKind === "service" ? svcBody(morning) : {}), kind } });
-  const undo = (kind, promoKind = "brandCampaign", itemId = lamisil.id) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind, itemId, kind } });
+  const tap = (kind, promoKind = "brandCampaign", itemId = lamisil.id) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind, itemId, ...(promoKind === "service" ? svcBody(morning) : {}), kind } });
+  const undo = (kind, promoKind = "brandCampaign", itemId = lamisil.id) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind, itemId, kind } });
   const totals = async () => (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
 
   // Nothing yet.
@@ -242,7 +242,7 @@ test("undo last: removes the most recent tap of that kind for that promotion tod
   assert.equal(undoEvent.kind, "undo");
   assert.equal(undoEvent.undoes, second.id);
   assert.equal(undoEvent.undoneKind, "sale");
-  assert.equal(undoEvent.storeCode, "VIC-MP-003");
+  assert.equal(undoEvent.storeCode, "VIC-MP-004");
   assert.equal(undoEvent.name, "Lamisil");
   const t = await totals();
   assert.deepEqual(row(t, "brandCampaign", lamisil.id).today, { enquiry: 1, sale: 1 });
@@ -257,7 +257,7 @@ test("undo last: removes the most recent tap of that kind for that promotion tod
 test("undo is today only (Sydney): yesterday's taps stay; a removed campaign's tap can still be undone", async () => {
   // 3 Dec 2026 12:30 UTC = 23:30 on 3 Dec in Sydney (AEDT, UTC+11).
   const { call, clock, lamisil } = await setup({ start: Date.UTC(2026, 11, 3, 12, 30, 0) });
-  const body = { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" };
+  const body = { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" };
   const first = (await call("POST", "/api/admin/promo-taps", { as: "ocean", body })).body.event;
   assert.equal(first.day, "2026-12-03");
   clock.t = Date.UTC(2026, 11, 3, 13, 30, 0); // 00:30 on 4 Dec in Sydney
@@ -304,20 +304,20 @@ test("HQ totals for all pharmacies equal the sum across stores for each period",
   const tap = (as, storeCode, promoKind, itemId, kind) => call("POST", "/api/admin/promo-taps", { as, body: { storeCode, promoKind, itemId, ...(promoKind === "brandCampaign" ? {} : svcBody(morning)), kind } });
   // Last week (Sunday 29 Nov, Sydney), this week (Monday 30 Nov) and today.
   clock.t = Date.UTC(2026, 10, 28, 23, 0, 0);
-  await tap("ocean", "VIC-MP-003", "brandCampaign", lamisil.id, "sale");
+  await tap("ocean", "VIC-MP-004", "brandCampaign", lamisil.id, "sale");
   clock.t = Date.UTC(2026, 10, 29, 23, 0, 0);
-  await tap("ocean", "VIC-MP-003", "brandCampaign", lamisil.id, "enquiry");
+  await tap("ocean", "VIC-MP-004", "brandCampaign", lamisil.id, "enquiry");
   await tap("beau", "VIC-MP-001", "service", "bp-1", "sale");
   clock.t = Date.UTC(2026, 11, 2, 23, 0, 0);
-  await tap("ocean", "VIC-MP-003", "brandCampaign", lamisil.id, "sale");
+  await tap("ocean", "VIC-MP-004", "brandCampaign", lamisil.id, "sale");
   await tap("beau", "VIC-MP-001", "brandCampaign", lamisil.id, "enquiry");
   await tap("hq", "VIC-MP-001", "brandCampaign", lamisil.id, "sale");
 
   const all = (await call("GET", "/api/admin/promo-totals", { query: { storeCode: "all" } })).body;
   assert.equal(all.today, "2026-12-03");
   assert.equal(all.weekStart, "2026-11-30");
-  assert.deepEqual(all.stores, ["VIC-MP-001", "VIC-MP-003"]);
-  const per = await Promise.all(["VIC-MP-001", "VIC-MP-003"].map(async (s) => (await call("GET", "/api/admin/promo-totals", { query: { storeCode: s } })).body));
+  assert.deepEqual(all.stores, ["VIC-MP-001", "VIC-MP-004"]);
+  const per = await Promise.all(["VIC-MP-001", "VIC-MP-004"].map(async (s) => (await call("GET", "/api/admin/promo-totals", { query: { storeCode: s } })).body));
   for (const r of all.rows) {
     for (const p of ["today", "week", "toDate"]) {
       const sum = per.reduce((acc, t) => {
@@ -339,7 +339,7 @@ test("HQ totals for all pharmacies equal the sum across stores for each period",
   assert.equal(all.byStore, undefined, "no breakdown unless asked");
   const by = (await call("GET", "/api/admin/promo-totals", { query: { storeCode: "all", byStore: "1" } })).body;
   assert.deepEqual(by.rows, all.rows);
-  assert.deepEqual(by.byStore.map((s) => s.storeCode), ["VIC-MP-001", "VIC-MP-003"]);
+  assert.deepEqual(by.byStore.map((s) => s.storeCode), ["VIC-MP-001", "VIC-MP-004"]);
   for (const s of by.byStore) {
     const alone = per[s.storeCode === "VIC-MP-001" ? 0 : 1];
     const active = alone.rows.filter((r) => r.toDate.enquiry > 0 || r.toDate.sale > 0);
@@ -348,7 +348,7 @@ test("HQ totals for all pharmacies equal the sum across stores for each period",
   assert.deepEqual(by.byStore[0].rows.map((r) => `${r.promoKind}:${r.itemId}`).sort(), [`brandCampaign:${lamisil.id}`, "service:bp-1"].sort());
   // A store user's breakdown holds only their own store.
   const mine = (await call("GET", "/api/admin/promo-totals", { as: "ocean", query: { byStore: "true" } })).body;
-  assert.deepEqual(mine.byStore.map((s) => s.storeCode), ["VIC-MP-003"]);
+  assert.deepEqual(mine.byStore.map((s) => s.storeCode), ["VIC-MP-004"]);
 });
 
 // ── item 38: services and brands, never promotions ─────────────────────
@@ -356,7 +356,7 @@ test("HQ totals for all pharmacies equal the sum across stores for each period",
 test("services and brands: name and featuredIn as at the tap, checked; renamed items keep history; old promotion-level counts are history only", async () => {
   const { call, store, morning, lamisil } = await setup();
   const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
-  const tap = (body) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", ...body } });
+  const tap = (body) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", kind: "sale", ...body } });
   const totals = async (query = {}) => (await call("GET", "/api/admin/promo-totals", { as: "ocean", query })).body;
 
   // A brand of the pharmacy's Sales Promos.
@@ -405,8 +405,8 @@ test("services and brands: name and featuredIn as at the tap, checked; renamed i
   // Counts logged against a promotion before item 38 ("own:<id>") are read back as legacyPromotion rows, by store
   // too, and are not in the pharmacy tiles.
   await store.transaction(async (tx) => {
-    const c = await tx.get("promoTapCounts", "VIC-MP-003");
-    tx.set("promoTapCounts", "VIC-MP-003", { ...c, total: { ...c.total, [`own:${morning.id}`]: { enquiry: 2, sale: 3 } } });
+    const c = await tx.get("promoTapCounts", "VIC-MP-004");
+    tx.set("promoTapCounts", "VIC-MP-004", { ...c, total: { ...c.total, [`own:${morning.id}`]: { enquiry: 2, sale: 3 } } });
   });
   t = await totals({ byStore: "1" });
   const old = row(t, "legacyPromotion", morning.id);
@@ -414,7 +414,7 @@ test("services and brands: name and featuredIn as at the tap, checked; renamed i
   assert.deepEqual(old.toDate, { enquiry: 2, sale: 3 });
   assert.deepEqual(t.summary.legacyPromotion.toDate, { enquiry: 2, sale: 3 });
   assert.deepEqual(t.summary.pharmacy.toDate, { enquiry: 0, sale: 2 }, "history is not in the pharmacy totals (2 sales: the brand and the service)");
-  const mine = t.byStore.find((s) => s.storeCode === "VIC-MP-003").rows;
+  const mine = t.byStore.find((s) => s.storeCode === "VIC-MP-004").rows;
   assert.ok(mine.some((x) => x.promoKind === "legacyPromotion" && x.itemId === morning.id));
   assert.deepEqual(mine.find((x) => x.promoKind === "brand").featuredIn, [{ id: sale.id, name: "Sales Promos" }]);
 });
@@ -422,7 +422,7 @@ test("services and brands: name and featuredIn as at the tap, checked; renamed i
 test("a store can have counts for at most 300 services and brands", async () => {
   const { call, store, morning } = await setup();
   const total = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`svc:s${i}`, { enquiry: 1, sale: 0 }]));
-  await store.transaction(async (tx) => tx.set("promoTapCounts", "VIC-MP-003", { storeCode: "VIC-MP-003", total, days: {}, today: { day: null, stacks: {} }, names: {} }));
+  await store.transaction(async (tx) => tx.set("promoTapCounts", "VIC-MP-004", { storeCode: "VIC-MP-004", total, days: {}, today: { day: null, stacks: {} }, names: {} }));
   const tap = (itemId) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "service", itemId, ...svcBody(morning), kind: "sale" } });
   assert.equal((await tap("s7")).status, 201, "one it already counts");
   assert.equal((await tap("s300")).status, 409, "a new one past the limit");
@@ -436,8 +436,8 @@ test("promo-series: per-day counts per item for the range and the previous range
   assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "service", itemId: "bp", ...svcBody(morning), kind: "sale" } })).status, 201);
   assert.equal((await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { promoKind: "brandCampaign", itemId: lamisil.id, kind: "enquiry" } })).status, 201);
   await store.transaction(async (tx) => {
-    const c = await tx.get("promoTapCounts", "VIC-MP-003");
-    tx.set("promoTapCounts", "VIC-MP-003", {
+    const c = await tx.get("promoTapCounts", "VIC-MP-004");
+    tx.set("promoTapCounts", "VIC-MP-004", {
       ...c,
       days: {
         ...c.days,
@@ -453,7 +453,7 @@ test("promo-series: per-day counts per item for the range and the previous range
   const series = async (query, as = "hq") => call("GET", "/api/admin/promo-series", { as, query });
 
   // Defaults: the last 14 days to today, sales.
-  let r = await series({ storeCode: "VIC-MP-003" }, "ocean");
+  let r = await series({ storeCode: "VIC-MP-004" }, "ocean");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.metric, "sale");
   assert.equal(r.body.from, "2026-11-21");
@@ -464,7 +464,7 @@ test("promo-series: per-day counts per item for the range and the previous range
   assert.equal(r.body.timeZone, "Australia/Sydney");
 
   // Last 7 days of sales: Nov 28 - Dec 4 against Nov 21 - 27, day for day.
-  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-28", to: "2026-12-04", metric: "sale" }, "ocean");
+  r = await series({ storeCode: "VIC-MP-004", from: "2026-11-28", to: "2026-12-04", metric: "sale" }, "ocean");
   assert.deepEqual(r.body.days, ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
   assert.deepEqual(r.body.previousDays[0], "2026-11-21");
   const bp = r.body.series.find((x) => x.promoKind === "service" && x.itemId === "bp");
@@ -483,11 +483,11 @@ test("promo-series: per-day counts per item for the range and the previous range
   assert.deepEqual(r.body.summary.pharmacy, { current: { enquiry: 1, sale: 3 }, previous: { enquiry: 0, sale: 3 } });
 
   // Enquiries.
-  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-28", to: "2026-12-04", metric: "enquiry" }, "ocean");
+  r = await series({ storeCode: "VIC-MP-004", from: "2026-11-28", to: "2026-12-04", metric: "enquiry" }, "ocean");
   assert.deepEqual(r.body.series.find((x) => x.itemId === lamisil.id).current, [0, 0, 0, 0, 0, 0, 1]);
 
   // 28 days reaches back 56: the brand logged on Nov 1 is in the previous range (Oct 10 - Nov 6).
-  r = await series({ storeCode: "VIC-MP-003", from: "2026-11-07", to: "2026-12-04" }, "ocean");
+  r = await series({ storeCode: "VIC-MP-004", from: "2026-11-07", to: "2026-12-04" }, "ocean");
   const natio = r.body.series.find((x) => x.itemId === "natio");
   assert.equal(natio.name, "NATIO");
   assert.equal(natio.total, 0);
@@ -497,10 +497,10 @@ test("promo-series: per-day counts per item for the range and the previous range
   // A store user: their own store only (another store's code is refused; "all" means theirs).
   assert.equal((await series({ storeCode: "VIC-MP-001" }, "ocean")).status, 403);
   r = await series({ storeCode: "all", from: "2026-11-28" }, "ocean");
-  assert.deepEqual(r.body.stores, ["VIC-MP-003"]);
+  assert.deepEqual(r.body.stores, ["VIC-MP-004"]);
   // HQ: every store added together.
   r = await series({ storeCode: "all", from: "2026-11-28" });
-  assert.deepEqual(r.body.stores, ["VIC-MP-001", "VIC-MP-003"]);
+  assert.deepEqual(r.body.stores, ["VIC-MP-001", "VIC-MP-004"]);
   assert.deepEqual(r.body.series.find((x) => x.itemId === "bp").current, [0, 0, 0, 2, 7, 0, 1]);
   // storeCount (Brand Campaigns' Pharmacies column, item 41): how many stores logged it in either range.
   assert.equal(r.body.series.find((x) => x.itemId === "bp").storeCount, 2, "both stores logged blood pressure checks");
@@ -511,12 +511,12 @@ test("promo-series: per-day counts per item for the range and the previous range
 
   // Validation.
   for (const query of [{ metric: "value" }, { from: "2026-13-01" }, { to: "2026-12-05" }, { from: "2026-11-06", to: "2026-12-04" }, { from: "2026-12-04", to: "2026-12-01" }, { storeCode: "bad code" }]) {
-    assert.equal((await series({ storeCode: "VIC-MP-003", ...query })).status, 400, JSON.stringify(query));
+    assert.equal((await series({ storeCode: "VIC-MP-004", ...query })).status, 400, JSON.stringify(query));
   }
   assert.equal((await series({}, null)).status, 401);
   // Days older than the counters keep (56) read as 0, they are not refused.
   clock.t += 60 * 86400000;
-  r = await series({ storeCode: "VIC-MP-003", from: "2026-12-04", to: "2026-12-04" });
+  r = await series({ storeCode: "VIC-MP-004", from: "2026-12-04", to: "2026-12-04" });
   assert.equal(r.status, 200);
   assert.ok(r.body.keptFrom > "2026-12-04");
 });
@@ -531,12 +531,12 @@ test("records: a sale beating a promotion's best day or week is reported once; M
   const afternoon = (await call("POST", "/api/admin/promotions", { body: { name: "Afternoon", promoId: "afternoon", templateId: "builtin-promotion-scenes" } })).body;
   const both = { promoKind: "service", itemId: "seed-service-bp", name: "Blood pressure checks", featuredIn: [morning.id, afternoon.id] };
   const sale = async (body = both) => {
-    const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", ...body } });
+    const r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", kind: "sale", ...body } });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body;
   };
-  const undoSale = (body = both) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", promoKind: body.promoKind, itemId: body.itemId } });
-  const recs = async (as = "ocean") => (await call("GET", "/api/admin/promo-records", { as, query: { storeCode: "VIC-MP-003" } })).body;
+  const undoSale = (body = both) => call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-004", kind: "sale", promoKind: body.promoKind, itemId: body.itemId } });
+  const recs = async (as = "ocean") => (await call("GET", "/api/admin/promo-records", { as, query: { storeCode: "VIC-MP-004" } })).body;
   const group = (r, id) => r.records.find((g) => g.group === id);
 
   // Friday 4 Dec, 10:00: the first sales ever. Nothing to beat yet, so no record.
@@ -581,7 +581,7 @@ test("records: a sale beating a promotion's best day or week is reported once; M
   assert.deepEqual([g.today, g.week, g.bestDay, g.bestWeek, g.recordThisWeek], [7, 7, 7, 7, true]);
 
   // An enquiry is never a record; a brand campaign's and a Sales Promos brand's sales count towards their own.
-  r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "enquiry", ...both } });
+  r = await call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", kind: "enquiry", ...both } });
   assert.deepEqual(r.body.records, []);
   assert.equal((await sale({ promoKind: "brandCampaign", itemId: lamisil.id })).event.group, "brandCampaigns");
   const salePromo = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
@@ -596,15 +596,15 @@ test("records: a sale beating a promotion's best day or week is reported once; M
   assert.deepEqual([g.today, g.week], [6, 6]);
 
   // Another store's records: refused for a store user, readable by head office.
-  assert.equal((await call("GET", "/api/admin/promo-records", { as: "beau", query: { storeCode: "VIC-MP-003" } })).status, 403);
+  assert.equal((await call("GET", "/api/admin/promo-records", { as: "beau", query: { storeCode: "VIC-MP-004" } })).status, 403);
   assert.equal((await call("GET", "/api/admin/promo-records", { as: "ocean", query: {} })).status, 400);
   assert.equal(group(await recs("hq"), "morning").bestWeek, 6, "this week (6 after the undo) ties last week's best");
 });
 
 test("streak: consecutive Sydney days with an enquiry or sale; a day with none resets it; undoing today's only tap takes today off", async () => {
   const { call, clock, lamisil } = await setup({ start: syd("2026-12-03", 9) });
-  const tap = (kind = "enquiry") => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind } });
-  const streak = async () => (await call("GET", "/api/admin/promo-records", { as: "ocean", query: { storeCode: "VIC-MP-003" } })).body.streak;
+  const tap = (kind = "enquiry") => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind } });
+  const streak = async () => (await call("GET", "/api/admin/promo-records", { as: "ocean", query: { storeCode: "VIC-MP-004" } })).body.streak;
 
   assert.deepEqual(await streak(), { days: 0, from: null, loggedToday: false }, "nothing logged yet");
   assert.equal((await tap()).body.streak.days, 1);
@@ -617,9 +617,9 @@ test("streak: consecutive Sydney days with an enquiry or sale; a day with none r
 
   // Undo today's only... (two taps today: undo one, still logged today)
   assert.equal((await tap()).body.streak.days, 3);
-  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "enquiry" } });
+  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind: "enquiry" } });
   assert.equal((await streak()).days, 3, "a sale is still logged today");
-  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } });
+  await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" } });
   assert.deepEqual(await streak(), { days: 2, from: "2026-12-03", loggedToday: false }, "nothing left today: back to yesterday");
 
   // Sunday 6 Dec has no taps, so on Monday the streak is gone and the next tap starts a new one.
@@ -650,7 +650,7 @@ test("SKU, RRP and category: brand campaigns keep them, checked; taps store them
   await patch({ rrp: 19.99 });
 
   // A brand campaign's are read from the campaign at the tap.
-  const tap = (body) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-003", kind: "sale", ...body } });
+  const tap = (body) => call("POST", "/api/admin/promo-taps", { as: "ocean", body: { storeCode: "VIC-MP-004", kind: "sale", ...body } });
   r = await tap({ promoKind: "brandCampaign", itemId: lamisil.id, sku: "IGNORED" });
   assert.equal(r.status, 201);
   assert.equal(r.body.event.sku, "SKU-10021");
@@ -697,7 +697,7 @@ test("SKU, RRP and category: brand campaigns keep them, checked; taps store them
   assert.equal(sr("brand", "natio").sku, "NAT-200");
   assert.equal(sr("service", svc.id).sku, "PHS-BP-CHECK");
   const hq = (await call("GET", "/api/admin/promo-totals", { query: { byStore: "1" } })).body;
-  const mine = hq.byStore.find((b) => b.storeCode === "VIC-MP-003").rows.find((x) => x.promoKind === "brand" && x.itemId === "natio");
+  const mine = hq.byStore.find((b) => b.storeCode === "VIC-MP-004").rows.find((x) => x.promoKind === "brand" && x.itemId === "natio");
   assert.equal(mine.sku, "NAT-200", "byStore rows carry the store's own");
 });
 
@@ -848,10 +848,10 @@ test("activity log (item 43): every enquiry, sale and undo, newest first, filter
   await tap("beau", "VIC-MP-001", "enquiry", lam);
   // Today: Ocean Grove logs a Lamisil sale, a Natio enquiry, a blood pressure sale in the morning; then undoes the sale.
   clock.t = Date.UTC(2026, 11, 3, 22, 0, 0); // 09:00 on 4 Dec, Sydney
-  const s1 = (await tap("ocean", "VIC-MP-003", "sale", lam)).body.event;
-  await tap("ocean", "VIC-MP-003", "enquiry", natio);
-  await tap("ocean", "VIC-MP-003", "sale", bp);
-  const u = await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-003", ...lam, kind: "sale" } });
+  const s1 = (await tap("ocean", "VIC-MP-004", "sale", lam)).body.event;
+  await tap("ocean", "VIC-MP-004", "enquiry", natio);
+  await tap("ocean", "VIC-MP-004", "sale", bp);
+  const u = await call("POST", "/api/admin/promo-taps/undo", { as: "ocean", body: { storeCode: "VIC-MP-004", ...lam, kind: "sale" } });
   assert.ok(u.body.undoId);
   // The counters still say the sale was taken back.
   const t = (await call("GET", "/api/admin/promo-totals", { as: "ocean" })).body;
@@ -874,7 +874,7 @@ test("activity log (item 43): every enquiry, sale and undo, newest first, filter
   assert.equal(undoRow.promotion, "Brand campaigns");
   assert.equal(saleRow.id, s1.id);
   assert.equal(saleRow.undone, true, "the undone sale keeps its own row");
-  assert.deepEqual([saleRow.date, saleRow.time, saleRow.storeCode, saleRow.pharmacy, saleRow.name], ["2026-12-04", "09:00", "VIC-MP-003", "Ocean Grove Terrace Pharmacy", "Lamisil"]);
+  assert.deepEqual([saleRow.date, saleRow.time, saleRow.storeCode, saleRow.pharmacy, saleRow.name], ["2026-12-04", "09:00", "VIC-MP-004", "Ocean Grove Terrace Pharmacy", "Lamisil"]);
   assert.deepEqual([natioRow.name, natioRow.sku, natioRow.category, natioRow.promotion], ["Natio", "NAT-200", "Skincare", "Sales Promos"]);
   assert.equal(bpRow.promotion, "Morning", "a service in Morning and Afternoon counts towards the one running at the tap");
   assert.equal(beauRow.date, "2026-12-02");
@@ -899,7 +899,7 @@ test("activity log (item 43): every enquiry, sale and undo, newest first, filter
   assert.equal((await log({ all: 1, limit: 1 })).body.rows.length, 5);
 
   // An administrator's email is shown as Logged by.
-  await tap("hq", "VIC-MP-003", "enquiry", lam);
+  await tap("hq", "VIC-MP-004", "enquiry", lam);
   assert.equal((await log()).body.rows[0].loggedBy, "hq@example.com");
 
   // Bad input.
