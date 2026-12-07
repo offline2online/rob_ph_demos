@@ -907,6 +907,9 @@ try {
     for (let f = 0; f < 3; f++) {
       await t.click(`.chip[data-k="${f}"]`); await t.click("#play"); const t0 = Date.now();
       for (;;) {
+        // Decide "finished" BEFORE sampling, so the pass that breaks always samples the end card (flow 3's carries USD x.xxm): checked after
+        // the sample, the card could appear in between and the loop broke without ever recording it, so that check was intermittent.
+        const done = await t.evaluate(() => !document.getElementById("card").hidden && /complete/i.test(document.getElementById("card").innerText));
         const a = await stepOf();
         const snap = await t.evaluate(() => [document.getElementById("stage").innerText, document.getElementById("capT").textContent, document.getElementById("capS").textContent, document.getElementById("card").innerText, document.getElementById("tip") ? document.getElementById("tip").innerText : "", [...document.querySelectorAll("#stage svg text")].map((x) => x.textContent).join(" ")].join("\n"));
         seen.add(snap); seenF[f].add(snap);
@@ -920,7 +923,7 @@ try {
         if (st.bad) { await t.waitForTimeout(400); const again = await t.evaluate(() => [...document.querySelectorAll("#stage img")].filter((i) => !i.complete || !i.naturalWidth).length); if (again) broken.push(`flow ${f + 1} step ${a + 1}`); }
         if (!st.imgs && st.text < 20 && !st.svg) blanks.push(`flow ${f + 1} step ${a + 1}`);
         if (st.off) offTarget.push(`flow ${f + 1} step ${a + 1}`);
-        if (await t.evaluate(() => !document.getElementById("card").hidden && /complete/i.test(document.getElementById("card").innerText))) break;
+        if (done) break;
         assert.ok(Date.now() - t0 < 150000, `golf flow ${f + 1} finished`);
         await t.waitForTimeout(100);
       }
