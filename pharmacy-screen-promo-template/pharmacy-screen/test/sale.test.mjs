@@ -96,7 +96,7 @@ test('Personalisation Hub schedules the sale: promo=sale plays the sale before, 
 test('published config: the sale template reaches the screen as t_sale with the pharmacy\'s copy, else the master\'s', () => {
   assert.equal(BUILTIN_BY_ID.get('builtin-sale').kind, 'sale');
   const promotions = [{ id: 'p-sale', promoId: 'sale', name: 'Sales Promos', templateId: 'builtin-sale', master: { sale: { value: 30 } } }, { id: 'p-m', promoId: 'morning', name: 'Morning', templateId: 'builtin-promotion-scenes' }];
-  const ph = (content) => ({ storeCode: 'VIC-MP-004', name: 'Ocean Grove Terrace Pharmacy', colours: { primary: '#123456', accent: '#abcdef' }, content });
+  const ph = (content) => ({ storeCode: 'VIC-MP-004', name: 'Vermont South', colours: { primary: '#123456', accent: '#abcdef' }, content });
   const pub = buildScreenConfig(ph({}), promotions, [], '2026-11-26T00:00:00Z');
   const cfg = fromPublishedConfig(pub);
   assert.equal(cfg.promotions.find((p) => p.promoId === 'sale').template, 't_sale');

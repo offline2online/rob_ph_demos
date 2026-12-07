@@ -83,7 +83,7 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", email: "hq@example.com", admin: true },
-      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] },
+      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-003"] },
     }),
     now: () => new Date((clock.t += 1000)).toISOString(),
     log: (level, msg) => logs.push(`${level} ${msg}`),
@@ -99,12 +99,12 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
     responses.push(JSON.stringify(out));
     return out;
   };
-  await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
+  await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
   const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
   const lamisil = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment", sku: "LAM-TINEA-15G", rrp: 19.99, category: "Antifungals" } })).body;
   const nosku = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Voltaren", campaign: "Back pain relief" } })).body;
-  const tap = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps", { as, body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId, kind } });
-  const undo = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps/undo", { as, body: { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId, kind } });
+  const tap = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps", { as, body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId, kind } });
+  const undo = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps/undo", { as, body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId, kind } });
   const saveToken = (body = { token: TOKEN }) => call("PUT", "/api/admin/settings/transaction-api", { body });
   return { api, store, mock, clock, logs, responses, call, tap, undo, saveToken, lamisil, nosku, sale };
 }
@@ -213,7 +213,7 @@ test("a sale is published right after the tap; an enquiry is not; a sale with no
   assert.equal(sent.length, 1, "one transaction");
   const tx = sent[0];
   assert.equal(tx.transaction_id, sale.id, "transaction_id is our tap event id");
-  assert.equal(tx.store_code, "VIC-MP-004");
+  assert.equal(tx.store_code, "VIC-MP-003");
   assert.equal(tx.store_name, "Ocean Grove Terrace Pharmacy");
   assert.equal(tx.currency_code, "AUD");
   assert.match(tx.timestamp, /^2026-12-04T11:00:\d\d\.\d{3}\+11:00$/, "Sydney time with its offset");

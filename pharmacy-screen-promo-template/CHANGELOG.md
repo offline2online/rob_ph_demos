@@ -8,22 +8,6 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
-### Changed
-
-- **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
-  (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
-  pharmacy (VIC-MP-005). The two launch pharmacies whose stores never signed up are gone from the seed, the mock data,
-  the service library's offered-by codes, the tests and the docs; new pharmacies are added one at a time in the editor.
-  Aspendale and Edithvale have their own branding, set like every pharmacy's (logo upload and colours, so a store's
-  own branding replaces it in Settings): Aspendale deep ocean blue `#0e5a7a` and teal `#3fb8af`, Edithvale eucalyptus
-  green `#2f6b4f` and warm gold `#e8b04a`, each with its white logo for the brand panel; the full-colour, reversed and
-  icon-only artwork is in `pharmacy-screen/seed/fixtures/logos/`. Their copy is the master's, with tokens for every store
-  detail. On an existing deployment the next seed run (`node pharmacy-screen/seed/seed.js`, `npm run seed:aws`, or the
-  Firebase deploy) deletes the two pharmacies it made for those stores (with their copy, logo and screen config;
-  pharmacies made by hand are never touched), moves Ocean Grove's record to VIC-MP-004 with its copy, device and
-  settings, and adds Aspendale and Edithvale; Beaumaris and the test pharmacy are left exactly as they are. A run after
-  that changes nothing (`pharmacy-screen/seed/seed.js`, `seed/fixtures/`, `fixtures/`).
-
 ### Fixed
 
 - **Download MP4 failed on every deployment with "this deployment's headless browser could not start".** The cloud

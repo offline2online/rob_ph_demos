@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140">
-  <!-- Icon-only mark, reversed (white) for dark backgrounds. -->
-  <circle cx="70" cy="70" r="70" fill="#ffffff"/>
-  <rect x="54" y="26" width="32" height="88" rx="7" fill="#2F6B4F"/>
-  <rect x="26" y="54" width="88" height="32" rx="7" fill="#2F6B4F"/>
-  <path d="M92 50 C 95 36, 106 28, 120 27 C 119 40, 108 49, 92 50 Z" fill="#E8B04A"/>
-</svg>

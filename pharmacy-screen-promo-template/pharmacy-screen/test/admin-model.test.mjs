@@ -326,11 +326,11 @@ test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as writ
   assert.equal(fill('Serving ${Suburb}', store.suburb), 'Serving ${Suburb}');
   assert.equal(applyStoreName(rich('from the whole ${StoreName} team', store.suburb), store.name), 'from the whole ${StoreName} team');
   // A pharmacy previews with its own data: no suburb in the sample data blanks the token with its comma.
-  const own = { id: 'x', name: 'Aspendale Pharmacy', storeCode: 'VIC-MP-002', tokens: { Custom: 'hi' } };
+  const own = { id: 'x', name: 'North Ringwood', storeCode: 'VIC-MP-002', tokens: { Custom: 'hi' } };
   assert.equal(M.previewPharmacy(own), own);
   const s2 = storeModel(M.campaignForPreview(null, 'VIC-MP-002', own.name), M.renderConfig({ pharmacies: [own], promotions, templates }));
   assert.equal(rich('Good morning,<br>${Suburb}', s2.suburb), 'Good morning');
-  assert.equal(s2.name, 'Aspendale Pharmacy');
+  assert.equal(s2.name, 'North Ringwood');
 });
 
 test('seasons: each Season drop-down line shows its start and end dates after the name', () => {
@@ -432,7 +432,7 @@ test('applyPh: a verified device\'s values are managed in Personalisation Hub; w
 });
 
 test('fillPlan: fills only what is empty, offers PH\'s value where a person typed another, and refuses another store\'s device', () => {
-  const phs = [{ id: 'a', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy' }, { id: 'b', storeCode: 'VIC-MP-004', name: 'Ocean Grove Terrace Pharmacy' }];
+  const phs = [{ id: 'a', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy' }, { id: 'b', storeCode: 'VIC-MP-004', name: 'Vermont South Pharmacy' }];
   // A new pharmacy from the device alone: name and store code fill in, the suburb follows PH live.
   const draft = { id: null, name: '', storeCode: '' };
   const brighton = { data: { ...BEAUMARIS.data, store_location: { store_code: 'vic-mp-006', store_name: 'Brighton Pharmacy', store_timezone: 'Australia/Melbourne' } } };
@@ -448,10 +448,10 @@ test('fillPlan: fills only what is empty, offers PH\'s value where a person type
   assert.equal(own.name, 'Beaumaris Pharmacy Plus');
   assert.equal(M.fillPlan({ ...own, name: 'Beaumaris Pharmacy', tokens: { Suburb: 'beaumaris' } }, BEAUMARIS, phs).suburb, 'same');
   // Another store's device: refused, in plain words, and nothing filled.
-  const oceanGrove = { id: 'b', name: 'Ocean Grove Terrace Pharmacy', storeCode: 'VIC-MP-004' };
-  const p2 = M.fillPlan(oceanGrove, BEAUMARIS, phs);
+  const vermont = { id: 'b', name: 'Vermont South Pharmacy', storeCode: 'VIC-MP-004' };
+  const p2 = M.fillPlan(vermont, BEAUMARIS, phs);
   assert.equal(p2.refusal, 'This device belongs to Beaumaris Pharmacy (VIC-MP-001), not this pharmacy.');
-  assert.deepEqual(M.applyFill(oceanGrove, p2), []);
+  assert.deepEqual(M.applyFill(vermont, p2), []);
   // A new pharmacy from a device whose store is already set up here: refused, naming that pharmacy.
   assert.match(M.fillPlan({ id: null, name: '', storeCode: '' }, BEAUMARIS, phs).refusal, /already set up here as Beaumaris Pharmacy/);
 });

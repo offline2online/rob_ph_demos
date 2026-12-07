@@ -133,9 +133,9 @@ test('portrait: Beaumaris Pharmacy, Sales Promos, 1080x1920 in the signage forma
   assert.equal(job.fileName, `beaumaris-pharmacy-sales-promos-portrait-${Math.round(job.seconds)}s_android.mp4`);
 });
 
-test('landscape: Edithvale, Morning, 1920x1080', async () => {
+test('landscape: Vermont South, Morning, 1920x1080', async () => {
   const rows = (await api('GET', '/api/admin/pharmacies')).body;
-  const ph = rows.find((p) => /edithvale/i.test(p.name)) || rows[1];
+  const ph = rows.find((p) => /vermont/i.test(p.name)) || rows[1];
   const pr = await promotion('morning');
   const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'landscape' });
   assert.match(job.fileName, /-morning-landscape-\d+s_android\.mp4$/);

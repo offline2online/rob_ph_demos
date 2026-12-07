@@ -1,5 +1,5 @@
 {
-  "_doc": "The 28-service library (requirement 13), from the concept prototype's SERVICES: researched from the launch pharmacies' websites and Healthdirect listings, and offered to every pharmacy (the editor's picker lists them all). Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes of the launch pharmacies that offered each service when it was researched (empty when none of today's pharmacies was researched for it; Aspendale and Edithvale were not researched); a re-run of the seed brings a seed-made service's offeredBy up to date. Copy needs TGA advertising review before go-live. sku is each service's own internal SKU (PHS- and a short code, REQUIREMENTS.md item 42), the same at every pharmacy and never changed once the service exists.",
+  "_doc": "The 28-service library (requirement 13), from the concept prototype's SERVICES: researched from the five launch pharmacies' websites and Healthdirect listings. Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes that offer each service. Copy needs TGA advertising review before go-live. sku is each service's own internal SKU (PHS- and a short code, REQUIREMENTS.md item 42), the same at every pharmacy and never changed once the service exists.",
   "services": [
     {
       "key": "vacc",
@@ -13,6 +13,8 @@
       "line2": "Given by our trained pharmacists",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-002",
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -28,6 +30,8 @@
       "line2": "Ask about free vaccines if eligible",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-002",
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -43,6 +47,7 @@
       "line2": "Ask us which dose suits you",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -57,6 +62,7 @@
       "line1": "Talk to us before you travel",
       "line2": "Vaccines and travel health advice",
       "offeredBy": [
+        "VIC-MP-002",
         "VIC-MP-005"
       ]
     },
@@ -85,7 +91,9 @@
       "line1": "Understand your medicines",
       "line2": "Ask our pharmacist",
       "offeredBy": [
-        "VIC-MP-001"
+        "VIC-MP-001",
+        "VIC-MP-002",
+        "VIC-MP-004"
       ]
     },
     {
@@ -115,7 +123,10 @@
       "accent": "Treated by your pharmacist",
       "line1": "Uncomplicated UTIs assessed in store",
       "line2": "No appointment needed",
-      "offeredBy": []
+      "offeredBy": [
+        "VIC-MP-002",
+        "VIC-MP-004"
+      ]
     },
     {
       "key": "pill",
@@ -127,7 +138,9 @@
       "accent": "Run out of your script?",
       "line1": "Talk to our pharmacist",
       "line2": "Quick and confidential",
-      "offeredBy": []
+      "offeredBy": [
+        "VIC-MP-002"
+      ]
     },
     {
       "key": "consult",
@@ -157,7 +170,8 @@
       "line1": "Sit down with your pharmacist",
       "line2": "Review your medicines together",
       "offeredBy": [
-        "VIC-MP-001"
+        "VIC-MP-001",
+        "VIC-MP-004"
       ]
     },
     {
@@ -186,6 +200,7 @@
       "line2": "Ask us to set one up",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -199,7 +214,9 @@
       "accent": "Your doses, sorted by day and time",
       "line1": "Easy to take, easy to track",
       "line2": "Ask us how it works",
-      "offeredBy": []
+      "offeredBy": [
+        "VIC-MP-004"
+      ]
     },
     {
       "key": "info",
@@ -227,7 +244,7 @@
       "line2": "Ask us for a quote",
       "offeredBy": [
         "VIC-MP-001",
-        "VIC-MP-004"
+        "VIC-MP-003"
       ]
     },
     {
@@ -242,6 +259,8 @@
       "line2": "Ready while you shop",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-002",
+        "VIC-MP-003",
         "VIC-MP-004",
         "VIC-MP-005"
       ]
@@ -256,7 +275,9 @@
       "accent": "We keep your scripts safe",
       "line1": "Reorder without the paper",
       "line2": "Ask us to set it up",
-      "offeredBy": []
+      "offeredBy": [
+        "VIC-MP-004"
+      ]
     },
     {
       "key": "app",
@@ -270,6 +291,8 @@
       "line2": "Express pick-up in store",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-002",
+        "VIC-MP-003",
         "VIC-MP-004"
       ]
     },
@@ -284,6 +307,7 @@
       "line1": "We deliver to local suburbs",
       "line2": "Ask us about delivery",
       "offeredBy": [
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -358,6 +382,7 @@
       "line2": "Ask our team",
       "offeredBy": [
         "VIC-MP-001",
+        "VIC-MP-004",
         "VIC-MP-005"
       ]
     },
@@ -372,6 +397,7 @@
       "line1": "Brands you know",
       "line2": "Ask our team for advice",
       "offeredBy": [
+        "VIC-MP-003",
         "VIC-MP-004"
       ]
     },
@@ -386,6 +412,7 @@
       "line1": "Gift ideas in store",
       "line2": "Ask about gift wrapping",
       "offeredBy": [
+        "VIC-MP-003",
         "VIC-MP-004"
       ]
     },
@@ -400,6 +427,7 @@
       "line1": "Kits and essentials",
       "line2": "Ask what you need",
       "offeredBy": [
+        "VIC-MP-003",
         "VIC-MP-004"
       ]
     }

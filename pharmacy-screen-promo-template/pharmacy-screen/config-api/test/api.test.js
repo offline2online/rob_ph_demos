@@ -249,7 +249,7 @@ test("store codes are unique (case-insensitive), on create and on update", async
   const dup = await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-001", name: "Other" } });
   assert.equal(dup.status, 409);
   assert.equal(dup.body.error.code, "duplicate-store-code");
-  const other = (await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-002", name: "Aspendale Pharmacy" } })).body;
+  const other = (await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-002", name: "North Ringwood" } })).body;
   const clash = await call("PATCH", `/api/admin/pharmacies/${other.id}`, { body: { storeCode: "vic-mp-001" } });
   assert.equal(clash.status, 409);
   assert.equal((await call("PATCH", `/api/admin/pharmacies/${other.id}`, { body: { storeCode: "VIC-MP-002", name: "Same code is fine" } })).status, 200, "keeping your own code is not a clash");

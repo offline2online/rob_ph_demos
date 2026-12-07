@@ -20,7 +20,7 @@ async function setup() {
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", admin: true },
-      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] },
+      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-003"] },
       nobody: { uid: "ph-store-9", admin: false, stores: [] },
     }),
     now: () => new Date(Date.UTC(2026, 10, 21, 0, 0, tick++)).toISOString(),
@@ -35,7 +35,7 @@ async function setup() {
     }
     return api.handle({ method, path, headers: h, query: {}, body: buf });
   };
-  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
+  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
   const other = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
   const promo = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
   return { call, ocean, other, promo };
@@ -45,11 +45,11 @@ test("a store user sees only their own pharmacy", async () => {
   const { call, ocean, other } = await setup();
   const me = await call("GET", "/api/admin/me", { as: "ocean" });
   assert.equal(me.status, 200);
-  assert.deepEqual(me.body.stores, ["VIC-MP-004"]);
+  assert.deepEqual(me.body.stores, ["VIC-MP-003"]);
   assert.equal(me.body.admin, false);
 
   const list = await call("GET", "/api/admin/pharmacies", { as: "ocean" });
-  assert.deepEqual(list.body.map((p) => p.storeCode), ["VIC-MP-004"]);
+  assert.deepEqual(list.body.map((p) => p.storeCode), ["VIC-MP-003"]);
   assert.equal((await call("GET", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean" })).status, 200);
   assert.equal((await call("GET", `/api/admin/pharmacies/${other.id}`, { as: "ocean" })).status, 403);
   // Same answer for an id that does not exist, so ids cannot be probed.
@@ -113,10 +113,10 @@ test("session claims: a PH session past its end is refused; requirePhSession ref
   assert.equal(actorFromClaims({ uid: "a", ph: true, admin: true, sx: sx - 1 }, { now }), null);
   assert.equal(actorFromClaims({ uid: "a", ph: true, admin: true }, { now }), null);
   // Another kind of sign-in: allowed unless the deployment is PH-only, and never given stores.
-  assert.deepEqual(actorFromClaims({ uid: "g", email: "owner@example.com", admin: true, stores: ["VIC-MP-004"] }, { now }).stores, []);
+  assert.deepEqual(actorFromClaims({ uid: "g", email: "owner@example.com", admin: true, stores: ["VIC-MP-003"] }, { now }).stores, []);
   assert.equal(actorFromClaims({ uid: "g", admin: true }, { now, requirePhSession: true }), null);
   // Store codes that could not be a store code are dropped.
-  assert.deepEqual(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-004", "a/b", 7], sx: sx + 60 }, { now }).stores, ["VIC-MP-004"]);
+  assert.deepEqual(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-003", "a/b", 7], sx: sx + 60 }, { now }).stores, ["VIC-MP-003"]);
 });
 
 // Active / Inactive per promotion (Promo Performance, REQUIREMENTS.md item 37).
@@ -166,6 +166,6 @@ test("a pharmacy marks its own promotions Active or Inactive; audit-logged, neve
   assert.deepEqual(put.body.promotionStates, cur.promotionStates);
 
   // A screen never sees it.
-  const screen = await call("GET", "/api/screens/VIC-MP-004");
+  const screen = await call("GET", "/api/screens/VIC-MP-003");
   assert.equal(JSON.stringify(screen.body).includes("promotionStates"), false);
 });

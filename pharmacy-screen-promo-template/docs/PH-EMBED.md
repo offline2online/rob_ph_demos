@@ -98,7 +98,7 @@ The AWS deployment keeps its OIDC sign-in (`aws/README.md`); PH sign-in is not w
 ```bash
 cd pharmacy-screen && node admin/tools/dev-server.mjs 8790 ph
 # As HQ Admin:     http://localhost:8790/__ph-host.html?as=hq
-# As Retail Admin: http://localhost:8790/__ph-host.html?as=store&store=VIC-MP-004
+# As Retail Admin: http://localhost:8790/__ph-host.html?as=store&store=VIC-MP-003
 ```
 
 `/__ph-host.html` plays the PH page; the PH auth API and the token service are mocks. Tests:

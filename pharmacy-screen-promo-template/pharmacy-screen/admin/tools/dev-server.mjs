@@ -8,7 +8,7 @@
 // Sales are published to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
 // in memory: any token of 8+ characters except "refused-token" is accepted; transactionApi.down = true answers 503.
 // Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
-// (a store user for VIC-MP-004, as from Retail Admin: Promo Performance first).
+// (a store user for VIC-MP-003, as from Retail Admin: Promo Performance first).
 //
 // startDevServer({ phEmbed: true }) (or `node admin/tools/dev-server.mjs 8790 ph`) runs the editor as it runs
 // inside Personalisation Hub instead (auth.mode 'ph', docs/PH-EMBED.md), with a stand-in for each outside part:
@@ -53,7 +53,7 @@ const USERS = {
   'dev-admin': { uid: 'dev-admin', email: 'admin@example.com', admin: true },
   'dev-viewer': { uid: 'dev-viewer', email: 'viewer@example.com', admin: false },
   // A store user for one pharmacy, as a Retail Admin session makes one (lands on Promo Performance).
-  'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-004'] },
+  'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-003'] },
 };
 const DEV_CONFIG = `export default { apiBase: '', screenPage: '', auth: { mode: 'token' } };\n`;
 const phConfig = (port, fallback) => `export default { apiBase: '', screenPage: '', auth: { mode: 'ph', firebase: { apiKey: 'dev', projectId: 'dev' }, ph: { parentOrigins: ['http://localhost:${port}'], identityUrl: '/__identity'${fallback ? ", fallback: 'firebase'" : ''} } } };\n`;
@@ -189,7 +189,7 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
     if (phPath === '/auth-api/v1/me' || phPath === '/retail-admin-api/v1/me/store') {
       const t = bearerOf(opts.headers.authorization);
       if (phPath.startsWith('/auth-api') && t === PH_TOKENS.hq) return { status: 200, json: async () => ({ data: { email: 'admin@example.com', id: 1, role: 'ADMIN' } }) };
-      if (phPath.startsWith('/retail-admin-api') && t === PH_TOKENS.store) return { status: 200, json: async () => ({ data: { id: 457, dealer_code: 'VIC-MP-004', glb_store_code: 'VIC-MP-004', name: 'Ocean Grove Terrace Pharmacy' } }) };
+      if (phPath.startsWith('/retail-admin-api') && t === PH_TOKENS.store) return { status: 200, json: async () => ({ data: { id: 457, dealer_code: 'VIC-MP-003', glb_store_code: 'VIC-MP-003', name: 'Ocean Grove Terrace Pharmacy' } }) };
       return { status: 401, json: async () => ({}) };
     }
     const m = /\/location-api\/device\/([^/]+)\/campaign_data$/.exec(new URL(url).pathname);
@@ -283,6 +283,6 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await startDevServer({ port: +process.argv[2] || 8790, phEmbed: process.argv[3] === 'ph' });
-  if (process.argv[3] === 'ph') console.log(`As HQ Admin: ${s.hostBase}/__ph-host.html?as=hq   As Retail Admin (VIC-MP-004): ${s.hostBase}/__ph-host.html?as=store&store=VIC-MP-004`);
-  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin; dev-store is a VIC-MP-004 store user)`);
+  if (process.argv[3] === 'ph') console.log(`As HQ Admin: ${s.hostBase}/__ph-host.html?as=hq   As Retail Admin (VIC-MP-003): ${s.hostBase}/__ph-host.html?as=store&store=VIC-MP-003`);
+  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin; dev-store is a VIC-MP-003 store user)`);
 }

@@ -247,7 +247,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 ```bash
 cd pharmacy-screen-promo-template/pharmacy-screen/admin
 npm run dev       # http://localhost:8790/admin/  access token: dev-admin (dev-viewer is a signed-in non-admin;
-                  # dev-store is a store user for VIC-MP-004 and lands on Promo Performance)
+                  # dev-store is a store user for VIC-MP-003 and lands on Promo Performance)
 npm test          # end-to-end tests (Playwright + Chromium, ~1 minute)
 ```
 

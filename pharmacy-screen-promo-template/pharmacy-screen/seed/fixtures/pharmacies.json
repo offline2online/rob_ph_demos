@@ -1,5 +1,5 @@
 {
-  "_doc": "The five launch pharmacies: Beaumaris (VIC-MP-001), Aspendale (VIC-MP-002), Edithvale (VIC-MP-003), Ocean Grove (VIC-MP-004) and the test pharmacy (VIC-MP-005). New pharmacies are added one at a time in the admin editor, not here. content is keyed by promo ID (the seed maps it to each promotion's record id). Every season's beats carry their seconds on screen (dur), as set on the live master on 21 Nov 2026: each season's loop totals 7 s (seed/test/seed.test.js checks). logo.file is base64 of the transparent WebP the seed uploads as the pharmacy's logo (the white, reversed logo the screen shows on the brand colours), relative to this folder; Aspendale's and Edithvale's are drawn from logos/<name>-pharmacy-logo-reversed.svg, beside their full-colour logo and icon-only marks. device is the mock device in ../../fixtures/campaign-data.json. key names the record the seed made (seed-pharmacy-<key>) and never changes, so Ocean Grove keeps vic-mp-003 from its first seed; formerStoreCodes are codes a pharmacy the seed made had before, which a re-run corrects to storeCode. retired lists the keys of launch pharmacies that never signed up: a run deletes the records the seed made under those keys (hand-made pharmacies are never touched).",
+  "_doc": "Five launch pharmacies. content is keyed by promo ID (the seed maps it to each promotion's record id). Every season's beats carry their seconds on screen (dur), as set on the live master on 21 Nov 2026: each season's loop totals 7 s (seed/test/seed.test.js checks). logo.file is base64 of the transparent WebP from the concept prototype's LOGOS, relative to this folder. device is the mock device in ../../fixtures/campaign-data.json.",
   "pharmacies": [
     {
       "key": "vic-mp-001",
@@ -229,13 +229,13 @@
       }
     },
     {
-      "key": "aspendale",
+      "key": "vic-mp-002",
       "storeCode": "VIC-MP-002",
-      "name": "Aspendale Pharmacy",
+      "name": "North Ringwood Family Pharmacy",
       "device": "DEVICE-VIC-MP-002",
       "colours": {
-        "primary": "#0e5a7a",
-        "accent": "#3fb8af"
+        "primary": "#035c2f",
+        "accent": "#f39a4a"
       },
       "logo": {
         "file": "logos/VIC-MP-002.webp.b64",
@@ -252,31 +252,31 @@
           },
           "slots": [
             {
-              "label": "Blood pressure",
-              "icon": "monitor_heart",
-              "title": "Blood pressure checks",
-              "sub": "Free, as often as you like",
-              "line1": "Know your numbers",
+              "label": "Diabetes care",
+              "icon": "bloodtype",
+              "title": "Diabetes care",
+              "sub": "Glucose monitoring and advice",
+              "line1": "Talk to our diabetes educator",
               "line2": "Pop in this morning",
               "landscape": {
                 "line2": "Ask us this morning"
               }
             },
             {
-              "label": "MedsCheck",
-              "icon": "pill",
-              "title": "MedsCheck",
-              "sub": "Know your medicines better",
-              "line1": "Sit down with your pharmacist",
-              "line2": "Review your medicines together"
+              "label": "Blood pressure",
+              "icon": "monitor_heart",
+              "title": "Blood pressure checks",
+              "sub": "Free, as often as you like",
+              "line1": "Know your numbers",
+              "line2": "No appointment needed"
             },
             {
-              "label": "Medicine packs",
-              "icon": "calendar_month",
-              "title": "Weekly medicine packs",
-              "sub": "Websterpaks, sorted for you",
-              "line1": "The right dose, every day",
-              "line2": "Ask us to set one up"
+              "label": "Vitamins",
+              "icon": "nutrition",
+              "title": "Vitamins and wellbeing",
+              "sub": "Advice that suits you",
+              "line1": "Ask our team what fits",
+              "line2": "Stay well this season"
             }
           ],
           "close": {
@@ -293,269 +293,39 @@
         },
         "afternoon": {
           "greeting": "Good afternoon,<br>${Suburb}",
-          "introTitle": "Three reasons to walk in",
-          "introSub": "No fuss. Just ask in store.",
+          "introTitle": "Grab it on the way home",
+          "introSub": "Quick help, no wait.",
           "landscape": {
             "introTitle": "Our services",
             "introSub": "Speak to your pharmacist"
           },
           "slots": [
             {
-              "label": "Vaccinations",
-              "icon": "vaccines",
-              "title": "Vaccinations",
-              "sub": "No appointment needed",
-              "line1": "Flu, whooping cough and MMR",
-              "line2": "Given by our trained pharmacists"
+              "label": "Cold and flu",
+              "icon": "sick",
+              "title": "Kids cold and flu",
+              "sub": "Relief for little ones",
+              "line1": "Ask a pharmacist what suits",
+              "line2": "Right for their age"
             },
             {
-              "label": "Sleep apnoea",
-              "icon": "bedtime",
-              "title": "Sleep apnoea",
-              "sub": "Screening and sleep studies",
-              "line1": "Advice, CPAP machines and masks",
-              "line2": "Talk to us on your way home",
+              "label": "Lunchbox",
+              "icon": "lunch_dining",
+              "title": "Lunchbox snacks",
+              "sub": "Healthy, easy options",
+              "line1": "Ready for tomorrow",
+              "line2": "Grab a few on your way",
               "landscape": {
-                "line2": "Talk to us today"
+                "line2": "Grab a few today"
               }
             },
             {
-              "label": "Ear piercing",
-              "icon": "hearing",
-              "title": "Ear piercing",
-              "sub": "Ask in store to book",
-              "line1": "Standard lobe piercing",
-              "line2": "Under 16? Bring a parent",
-              "landscape": {
-                "sub": "Ask us to book"
-              }
-            }
-          ],
-          "close": {
-            "title": "Walk in today",
-            "sub": "Speak directly with a pharmacist",
-            "line1": "We look forward to seeing you",
-            "line2": "Trusted local care",
-            "landscape": {
-              "title": "Speak to your pharmacist",
-              "sub": "We're here to help",
-              "line1": "Ask us about any of these services"
-            }
-          }
-        },
-        "closed": {
-          "headlines": [
-            "Sorry, we're closed",
-            "Serving ${Suburb}",
-            "Public Holidays:<br><span class=\"reg\">Please call to confirm</span>"
-          ],
-          "showAddress": false
-        },
-        "occasions": {
-          "occasions": {
-            "christmas": {
-              "beats": [
-                {
-                  "text": "Merry Christmas, ${Suburb}",
-                  "dur": 3
-                },
-                {
-                  "label": "With warm wishes",
-                  "text": "from the whole ${StoreName} team",
-                  "dur": 4
-                }
-              ]
-            },
-            "new-year": {
-              "beats": [
-                {
-                  "text": "Happy<br>New Year",
-                  "dur": 2
-                },
-                {
-                  "text": "Thank you for a great year, ${Suburb}",
-                  "dur": 2
-                },
-                {
-                  "label": "Here's to a healthy year ahead",
-                  "text": "from the whole ${StoreName} team",
-                  "dur": 3
-                }
-              ]
-            },
-            "australia-day": {
-              "beats": [
-                {
-                  "label": "26 January",
-                  "text": "Happy Australia Day, ${Suburb}",
-                  "dur": 2
-                },
-                {
-                  "text": "Enjoy the sunshine",
-                  "dur": 2
-                },
-                {
-                  "label": "Stay sun safe this summer",
-                  "text": "Slip, slop, slap",
-                  "dur": 3
-                }
-              ]
-            },
-            "valentines-day": {
-              "beats": [
-                {
-                  "label": "14 February",
-                  "text": "Happy Valentine's Day, ${Suburb}",
-                  "dur": 3
-                },
-                {
-                  "text": "Look after the ones you love",
-                  "dur": 2
-                },
-                {
-                  "text": "and yourself, too",
-                  "dur": 2
-                }
-              ]
-            },
-            "easter": {
-              "beats": [
-                {
-                  "text": "Happy Easter, ${Suburb}",
-                  "dur": 2
-                },
-                {
-                  "text": "Wishing you a restful long weekend",
-                  "dur": 3
-                },
-                {
-                  "text": "Take time to recharge",
-                  "dur": 2
-                }
-              ]
-            },
-            "anzac-day": {
-              "beats": [
-                {
-                  "label": "25 April",
-                  "text": "Anzac Day",
-                  "dur": 3
-                },
-                {
-                  "text": "Lest we forget",
-                  "dur": 2
-                },
-                {
-                  "text": "Remembering together, ${Suburb}",
-                  "dur": 2
-                }
-              ]
-            }
-          }
-        }
-      }
-    },
-    {
-      "key": "edithvale",
-      "storeCode": "VIC-MP-003",
-      "name": "Edithvale Pharmacy",
-      "device": "DEVICE-VIC-MP-003",
-      "colours": {
-        "primary": "#2f6b4f",
-        "accent": "#e8b04a"
-      },
-      "logo": {
-        "file": "logos/VIC-MP-003.webp.b64",
-        "contentType": "image/webp"
-      },
-      "content": {
-        "morning": {
-          "greeting": "Good morning,<br>${Suburb}",
-          "introTitle": "Three reasons to walk in",
-          "introSub": "No fuss. Just ask in store.",
-          "landscape": {
-            "introTitle": "Our services",
-            "introSub": "Speak to your pharmacist"
-          },
-          "slots": [
-            {
-              "label": "Blood pressure",
-              "icon": "monitor_heart",
-              "title": "Blood pressure checks",
-              "sub": "Free, as often as you like",
-              "line1": "Know your numbers",
-              "line2": "Pop in this morning",
-              "landscape": {
-                "line2": "Ask us this morning"
-              }
-            },
-            {
-              "label": "MedsCheck",
-              "icon": "pill",
-              "title": "MedsCheck",
-              "sub": "Know your medicines better",
-              "line1": "Sit down with your pharmacist",
-              "line2": "Review your medicines together"
-            },
-            {
-              "label": "Medicine packs",
-              "icon": "calendar_month",
-              "title": "Weekly medicine packs",
-              "sub": "Websterpaks, sorted for you",
-              "line1": "The right dose, every day",
-              "line2": "Ask us to set one up"
-            }
-          ],
-          "close": {
-            "title": "Walk in today",
-            "sub": "Speak directly with a pharmacist",
-            "line1": "We look forward to seeing you",
-            "line2": "Trusted local care",
-            "landscape": {
-              "title": "Speak to your pharmacist",
-              "sub": "We're here to help",
-              "line1": "Ask us about any of these services"
-            }
-          }
-        },
-        "afternoon": {
-          "greeting": "Good afternoon,<br>${Suburb}",
-          "introTitle": "Three reasons to walk in",
-          "introSub": "No fuss. Just ask in store.",
-          "landscape": {
-            "introTitle": "Our services",
-            "introSub": "Speak to your pharmacist"
-          },
-          "slots": [
-            {
-              "label": "Vaccinations",
-              "icon": "vaccines",
-              "title": "Vaccinations",
-              "sub": "No appointment needed",
-              "line1": "Flu, whooping cough and MMR",
-              "line2": "Given by our trained pharmacists"
-            },
-            {
-              "label": "Sleep apnoea",
-              "icon": "bedtime",
-              "title": "Sleep apnoea",
-              "sub": "Screening and sleep studies",
-              "line1": "Advice, CPAP machines and masks",
-              "line2": "Talk to us on your way home",
-              "landscape": {
-                "line2": "Talk to us today"
-              }
-            },
-            {
-              "label": "Ear piercing",
-              "icon": "hearing",
-              "title": "Ear piercing",
-              "sub": "Ask in store to book",
-              "line1": "Standard lobe piercing",
-              "line2": "Under 16? Bring a parent",
-              "landscape": {
-                "sub": "Ask us to book"
-              }
+              "label": "Sunscreen",
+              "icon": "wb_sunny",
+              "title": "Sunscreen",
+              "sub": "Sun safe after school",
+              "line1": "SPF50+ for the whole family",
+              "line2": "Slip, slop, slap"
             }
           ],
           "close": {
@@ -684,18 +454,15 @@
     },
     {
       "key": "vic-mp-003",
-      "storeCode": "VIC-MP-004",
-      "formerStoreCodes": [
-        "VIC-MP-003"
-      ],
+      "storeCode": "VIC-MP-003",
       "name": "Ocean Grove Terrace Pharmacy",
-      "device": "DEVICE-VIC-MP-004",
+      "device": "DEVICE-VIC-MP-003",
       "colours": {
         "primary": "#1a2c76",
         "accent": "#c64250"
       },
       "logo": {
-        "file": "logos/VIC-MP-004.webp.b64",
+        "file": "logos/VIC-MP-003.webp.b64",
         "contentType": "image/webp"
       },
       "content": {
@@ -783,6 +550,224 @@
               "landscape": {
                 "line2": "Ask us anytime"
               }
+            }
+          ],
+          "close": {
+            "title": "Walk in today",
+            "sub": "Speak directly with a pharmacist",
+            "line1": "We look forward to seeing you",
+            "line2": "Trusted local care",
+            "landscape": {
+              "title": "Speak to your pharmacist",
+              "sub": "We're here to help",
+              "line1": "Ask us about any of these services"
+            }
+          }
+        },
+        "closed": {
+          "headlines": [
+            "Sorry, we're closed",
+            "Serving ${Suburb}",
+            "Public Holidays:<br><span class=\"reg\">Please call to confirm</span>"
+          ],
+          "showAddress": false
+        },
+        "occasions": {
+          "occasions": {
+            "christmas": {
+              "beats": [
+                {
+                  "text": "Merry Christmas, ${Suburb}",
+                  "dur": 3
+                },
+                {
+                  "label": "With warm wishes",
+                  "text": "from the whole ${StoreName} team",
+                  "dur": 4
+                }
+              ]
+            },
+            "new-year": {
+              "beats": [
+                {
+                  "text": "Happy<br>New Year",
+                  "dur": 2
+                },
+                {
+                  "text": "Thank you for a great year, ${Suburb}",
+                  "dur": 2
+                },
+                {
+                  "label": "Here's to a healthy year ahead",
+                  "text": "from the whole ${StoreName} team",
+                  "dur": 3
+                }
+              ]
+            },
+            "australia-day": {
+              "beats": [
+                {
+                  "label": "26 January",
+                  "text": "Happy Australia Day, ${Suburb}",
+                  "dur": 2
+                },
+                {
+                  "text": "Enjoy the sunshine",
+                  "dur": 2
+                },
+                {
+                  "label": "Stay sun safe this summer",
+                  "text": "Slip, slop, slap",
+                  "dur": 3
+                }
+              ]
+            },
+            "valentines-day": {
+              "beats": [
+                {
+                  "label": "14 February",
+                  "text": "Happy Valentine's Day, ${Suburb}",
+                  "dur": 3
+                },
+                {
+                  "text": "Look after the ones you love",
+                  "dur": 2
+                },
+                {
+                  "text": "and yourself, too",
+                  "dur": 2
+                }
+              ]
+            },
+            "easter": {
+              "beats": [
+                {
+                  "text": "Happy Easter, ${Suburb}",
+                  "dur": 2
+                },
+                {
+                  "text": "Wishing you a restful long weekend",
+                  "dur": 3
+                },
+                {
+                  "text": "Take time to recharge",
+                  "dur": 2
+                }
+              ]
+            },
+            "anzac-day": {
+              "beats": [
+                {
+                  "label": "25 April",
+                  "text": "Anzac Day",
+                  "dur": 3
+                },
+                {
+                  "text": "Lest we forget",
+                  "dur": 2
+                },
+                {
+                  "text": "Remembering together, ${Suburb}",
+                  "dur": 2
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "vic-mp-004",
+      "storeCode": "VIC-MP-004",
+      "name": "Vermont South Pharmacy",
+      "device": "DEVICE-VIC-MP-004",
+      "colours": {
+        "primary": "#0076be",
+        "accent": "#c0d632"
+      },
+      "logo": {
+        "file": "logos/VIC-MP-004.webp.b64",
+        "contentType": "image/webp"
+      },
+      "content": {
+        "morning": {
+          "greeting": "Good morning,<br>${Suburb}",
+          "introTitle": "Before you shop",
+          "introSub": "Drop in on your centre run.",
+          "landscape": {
+            "introTitle": "Our services",
+            "introSub": "Speak to your pharmacist"
+          },
+          "slots": [
+            {
+              "label": "MedsCheck",
+              "icon": "pill",
+              "title": "MedsCheck",
+              "sub": "Know your medicines better",
+              "line1": "Sit down with your pharmacist",
+              "line2": "Review your medicines together"
+            },
+            {
+              "label": "Script on File",
+              "icon": "prescriptions",
+              "title": "Script on File",
+              "sub": "Reorder without the paper",
+              "line1": "We keep your scripts safe",
+              "line2": "Ready when you finish shopping"
+            },
+            {
+              "label": "Blood pressure",
+              "icon": "monitor_heart",
+              "title": "Blood pressure checks",
+              "sub": "Free, as often as you like",
+              "line1": "Know your numbers",
+              "line2": "No appointment needed"
+            }
+          ],
+          "close": {
+            "title": "Walk in today",
+            "sub": "Speak directly with a pharmacist",
+            "line1": "We look forward to seeing you",
+            "line2": "Trusted local care",
+            "landscape": {
+              "title": "Speak to your pharmacist",
+              "sub": "We're here to help",
+              "line1": "Ask us about any of these services"
+            }
+          }
+        },
+        "afternoon": {
+          "greeting": "Good afternoon,<br>${Suburb}",
+          "introTitle": "Quick grabs",
+          "introSub": "In and out in minutes.",
+          "landscape": {
+            "introTitle": "Our services",
+            "introSub": "Speak to your pharmacist"
+          },
+          "slots": [
+            {
+              "label": "Pain relief",
+              "icon": "healing",
+              "title": "Pain relief",
+              "sub": "Ask what suits you",
+              "line1": "Our pharmacist can help",
+              "line2": "Quick and easy"
+            },
+            {
+              "label": "Allergy",
+              "icon": "allergy",
+              "title": "Allergy and hay fever",
+              "sub": "Spring is here",
+              "line1": "Sprays, tablets and eye drops",
+              "line2": "Ask our team"
+            },
+            {
+              "label": "Skincare",
+              "icon": "face",
+              "title": "Skincare",
+              "sub": "Advice that suits your skin",
+              "line1": "Brands you know",
+              "line2": "Find what suits you"
             }
           ],
           "close": {
@@ -1133,9 +1118,5 @@
         }
       }
     }
-  ],
-  "retired": [
-    "vic-mp-002",
-    "vic-mp-004"
   ]
 }

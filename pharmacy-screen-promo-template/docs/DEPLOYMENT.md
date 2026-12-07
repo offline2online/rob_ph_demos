@@ -166,8 +166,7 @@ Undo (error) in the Activity log; a return is never sent for an undo.
    PH's Location API then maps the device's `UniqueDeviceID` to that store
    (`/location-api/device/{UniqueDeviceID}/campaign_data`).
 2. **The store needs a pharmacy in the editor** whose store code equals PH's `store_code` (the five launch
-   pharmacies are `VIC-MP-001` Beaumaris, `VIC-MP-002` Aspendale, `VIC-MP-003` Edithvale, `VIC-MP-004` Ocean Grove
-   and `VIC-MP-005`, the test pharmacy). Adding a pharmacy needs nothing else: [USER-GUIDE.md](USER-GUIDE.md).
+   pharmacies are `VIC-MP-001` … `VIC-MP-005`). Adding a pharmacy needs nothing else: [USER-GUIDE.md](USER-GUIDE.md).
 3. **Create the campaign** in PH with web content (Creative tab → Experience URL):
    ```
    https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape>
