@@ -363,9 +363,9 @@ test('security: non-admin and anonymous write calls are refused on every write e
     ['PUT', '/api/settings/ph-api', { token: 'abcdefgh1234' }],
     ['DELETE', '/api/settings/ph-api/token'],
     ['POST', '/api/admin/pharmacies', { storeCode: 'X-1', name: 'x', colours: { primary: '#000000', accent: '#ffffff' } }],
-    ['PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002', { name: 'x' }],
-    ['PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002/content/seed-promotion-morning', { introTitle: 'x' }],
-    ['DELETE', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002'],
+    ['PATCH', '/api/admin/pharmacies/seed-pharmacy-aspendale', { name: 'x' }],
+    ['PUT', '/api/admin/pharmacies/seed-pharmacy-aspendale/content/seed-promotion-morning', { introTitle: 'x' }],
+    ['DELETE', '/api/admin/pharmacies/seed-pharmacy-aspendale'],
     ['POST', '/api/admin/promotions', { promoId: 'x-1', name: 'x', templateId: 'builtin-promotion-scenes' }],
     ['PATCH', '/api/admin/promotions/seed-promotion-morning', { name: 'x' }],
     ['DELETE', '/api/admin/promotions/seed-promotion-morning'],
@@ -381,7 +381,7 @@ test('security: non-admin and anonymous write calls are refused on every write e
     assert.ok([401, 403].includes(bad.status), `bad token ${m} ${p}: ${bad.status}`);
   }
   // nothing changed
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-002')).body.name !== 'x', true);
+  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body.name !== 'x', true);
   assert.equal((await api('GET', '/api/settings/ph-api')).body.settings.token.last4, TOKEN.slice(-4));
 });
 

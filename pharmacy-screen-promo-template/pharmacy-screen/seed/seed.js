@@ -1,51 +1,14 @@
 #!/usr/bin/env node
 "use strict";
 
-// Seed the Pharmacy Screen config store with what the concept prototype
-// holds: the five launch pharmacies (branding, logo, morning / afternoon /
-// closed / occasions content), the five default promotions (Sales Promos,
-// Morning, Afternoon, Closed, Seasonal), the 28-service library, and a check
-// that the ten read-only built-in templates (Promotion scenes, Opening hours,
-// Sales promo, the Fallback and six occasions) are there (they live in code,
-// config-api/src/builtins.js, so there is nothing to write for them).
+// Seed the Pharmacy Screen config store with what the concept prototype holds: the five launch pharmacies, the
+// default promotions, the 28-service library, and a check that the read-only built-in templates (in code,
+// config-api/src/builtins.js) are there. Every write goes through the config service (../config-api/src/service.js),
+// so the seed gets the same validation, published screen config and audit log as an edit made in the admin editor.
+// Idempotent: a re-run creates no duplicates and never undoes someone's edit, except with --reset.
 //
-// Every write goes through the config service (../config-api/src/service.js),
-// so the seed gets the same validation, published screen config and audit
-// log as an edit made in the admin editor.
-//
-// Idempotent: a record the seed made before (same fixed id), or one with the
-// same natural key (store code, promo ID, service label), is left exactly as
-// it is, so a re-run creates no duplicates and never undoes someone's edit.
-// The additions to an existing record: when this run creates a default
-// promotion (e.g. Occasions, added after launch), each pharmacy the seed made
-// earlier gets its fixture content for that promotion, if it has none yet;
-// and a default promotion the seed made earlier with no master template yet
-// gets the master (the content of the pharmacy promotions.json's masterFrom
-// names, Beaumaris).
-// Seasonal (20 Nov 2026): the default promotion the seed made as "Occasions",
-// still carrying that name, is renamed Seasonal (its promo ID stays occasions).
-// Occasions copy (20 Nov 2026, the standalone designs): a pharmacy or a
-// promotion master the seed made that still holds an occasion's old default
-// copy (fixtures/occasions-legacy.json, never edited) gets that occasion's new
-// default copy from the fixtures; copy anyone edited is kept as it is.
-// Season timings (21 Nov 2026): every season's beats carry their seconds on
-// screen in the fixtures (each loop totals 7 s, as set on the live master). A
-// pharmacy or a promotion master the seed made whose season is still on the
-// old default timings (no seconds on any of its beats) gets the fixture's
-// seconds; its copy and dates are kept, and a season with seconds on any beat
-// (someone set them in the editor) is left as it is.
-// Sales Promos (26 Nov 2026): on an existing deployment a re-run adds it like
-// any missing default promotion, with its master from promotions.json (the
-// Big Brand Sale copy); no pharmacy's content is written for it, and nothing
-// else changes.
-// Landscape wording (28 Nov 2026): Morning / Afternoon content and library
-// services the seed made get the fixtures' landscape (in-store) wording where
-// the copy it overrides is still the fixture's (upgradeLandscape); the shared
-// (portrait) copy is never changed, and edited copy gets none.
-// With --reset, seeded records that differ from the fixtures are put back to
-// the fixture values (records the seed doesn't know about are never touched,
-// and a pharmacy's content for promotions other than the four defaults is
-// kept).
+// What it does to an existing deployment (each upgrade since launch, the five signed-up stores and their Promo
+// Performance history included) is described in README.md beside this file → "How it behaves".
 //
 //   node seed.js                                   dry run on an in-memory store (no cloud)
 //   node seed.js --project rob-ph-demos            seed Firestore + the media bucket
@@ -65,6 +28,7 @@ const { createConfigService } = require(path.join(CONFIG_API, "src", "service"))
 const { BUILTIN_TEMPLATES } = require(path.join(CONFIG_API, "src", "builtins"));
 const { MEDIA_PREFIX } = require(path.join(CONFIG_API, "src", "adapters", "blobs"));
 const { normalisePharmacy, normalisePromotion, normaliseService } = require(path.join(CONFIG_API, "src", "validate"));
+const { mergeCounts } = require(path.join(CONFIG_API, "src", "promo-performance"));
 
 const FIXTURES = path.join(__dirname, "fixtures");
 const CAMPAIGN_DATA = path.join(__dirname, "..", "fixtures", "campaign-data.json");
@@ -88,7 +52,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 // store_location, store_info.opening_hours[], store_info.address_info), the
 // same file the screen page reads in fixture mode.
 function loadFixtures() {
-  const pharmacies = readJson(path.join(FIXTURES, "pharmacies.json")).pharmacies.map((p) => ({
+  const launch = readJson(path.join(FIXTURES, "pharmacies.json"));
+  const pharmacies = launch.pharmacies.map((p) => ({
     ...p,
     logo: p.logo && {
       contentType: p.logo.contentType,
@@ -97,6 +62,7 @@ function loadFixtures() {
   }));
   return {
     pharmacies,
+    retiredPharmacies: launch.retired || [],
     promotions: readJson(path.join(FIXTURES, "promotions.json")).promotions,
     masterFrom: readJson(path.join(FIXTURES, "promotions.json")).masterFrom || null,
     templates: readJson(path.join(FIXTURES, "templates.json")).templates,
@@ -215,18 +181,177 @@ const logoHash = (bytes) => crypto.createHash("sha256").update(bytes).digest("he
 // whether a stored logo is the fixture's without downloading it.
 const logoPathFor = (id, logo) => `${MEDIA_PREFIX}logos/${id}/${logoHash(logo.bytes)}.${logo.contentType === "image/png" ? "png" : "webp"}`;
 
+// ── the five signed-up stores (Dec 2026): README.md → "The five signed-up stores" and "Promo Performance history" ──
+
+// settings/{MOVES_DOC}: each store code move this seed started, by pharmacy record id: {from, to, state "moving" |
+// "done", startedAt, finishedAt?}. It is how a later run knows a move's history is still to follow (a run that
+// stopped part-way) and that a finished one must never run again once the old code belongs to a new pharmacy.
+const MOVES_DOC = "seedStoreCodeMoves";
+// Tap events rewritten per transaction: each takes up to two items (the event, its outbox row), and DynamoDB allows
+// 100 items in one transaction (aws/adapters/dynamodb-store.js).
+const HISTORY_BATCH = 20;
+
+/**
+ * One store code's Promo Performance history (config-api/src/promo-performance.js → Storage): its tap and undo events
+ * (promoTaps, by their storeCode), their outbox rows still to publish (txOutbox, keyed by the event's id) and its
+ * counter document (promoTapCounts/{code}). With `to`, all of it moves to that code: each event gets storeCode `to`
+ * and formerStoreCode `from`, an unsent transaction's store_code becomes `to`, and the counters are merged into
+ * any `to` already has (mergeCounts). Without `to`, all of it is deleted. A tap logged while it runs is picked up by a
+ * further pass. Audit-logged (entity promoPerformance) when anything changed. Returns {events, outbox, counters}.
+ */
+async function rewriteHistory({ store, at, from, to = null, pharmacyId = null, reason }) {
+  const done = { events: 0, outbox: 0, counters: false };
+  for (let pass = 0; pass < 3; pass++) {
+    const left = (await store.list("promoTaps")).filter((e) => e.storeCode === from).map((e) => e.id);
+    for (let i = 0; i < left.length; i += HISTORY_BATCH) {
+      const batch = left.slice(i, i + HISTORY_BATCH);
+      const n = await store.transaction(async (tx) => {
+        const events = await Promise.all(batch.map((id) => tx.get("promoTaps", id)));
+        const rows = await Promise.all(batch.map((id) => tx.get("txOutbox", id)));
+        let moved = 0, outbox = 0;
+        batch.forEach((id, j) => {
+          const ev = events[j];
+          if (!ev || ev.storeCode !== from) return;
+          moved++;
+          const row = rows[j];
+          if (!to) {
+            tx.delete("promoTaps", id);
+            if (row) { tx.delete("txOutbox", id); outbox++; }
+            return;
+          }
+          tx.set("promoTaps", id, { ...ev, storeCode: to, formerStoreCode: from });
+          const retarget = (part) => (row && row[part] && row[part].store_code === from ? { [part]: { ...row[part], store_code: to } } : null);
+          const fix = retarget("transaction") || retarget("void");
+          if (fix) { tx.set("txOutbox", id, { ...row, ...fix }); outbox++; }
+        });
+        return { events: moved, outbox };
+      });
+      done.events += n.events;
+      done.outbox += n.outbox;
+    }
+    const counters = await store.transaction(async (tx) => {
+      const old = await tx.get("promoTapCounts", from);
+      const into = to ? await tx.get("promoTapCounts", to) : null;
+      if (!old) return false;
+      if (to) tx.set("promoTapCounts", to, mergeCounts(into, old, to));
+      tx.delete("promoTapCounts", from);
+      return true;
+    });
+    done.counters = done.counters || counters;
+    if (!(await store.list("promoTaps")).some((e) => e.storeCode === from)) break;
+  }
+  if (done.events || done.counters) {
+    const when = at();
+    await store.transaction(async (tx) => {
+      tx.set("audit", `${when.replace(/[^0-9]/g, "")}-${store.newId()}`, {
+        at: when, actorUid: SEED_ACTOR.uid, actorEmail: null, action: to ? "move-history" : "remove-history",
+        entity: "promoPerformance", entityId: from, changedFields: [], before: null, after: null,
+        from, to, pharmacyId, events: done.events, outbox: done.outbox, counters: done.counters, reason,
+      });
+    });
+  }
+  return done;
+}
+
+async function setMove(store, id, move) {
+  await store.transaction(async (tx) => {
+    const doc = (await tx.get("settings", MOVES_DOC)) || { moves: {} };
+    const moves = { ...(doc.moves || {}) };
+    if (move) moves[id] = move;
+    else delete moves[id];
+    tx.set("settings", MOVES_DOC, { ...doc, moves });
+  });
+}
+
+/**
+ * Stores that never signed up (pharmacies.json `retired`): the pharmacy the seed made for one (its fixed id) is
+ * deleted, with its content, logo and published screen config, and so is its Promo Performance history, first,
+ * while the record still holds the code (which is what makes a re-run safe: once the record is gone, nothing here
+ * runs again, so history logged under a reused code is never touched). A pharmacy made by hand is never touched.
+ */
+async function removeRetiredPharmacies({ store, svc, fixtures, at, log, report }) {
+  for (const key of fixtures.retiredPharmacies || []) {
+    const rec = (await store.list("pharmacies")).find((r) => r.id === ids.pharmacy(key));
+    if (!rec) continue;
+    const h = await rewriteHistory({ store, at, from: rec.storeCode, pharmacyId: rec.id, reason: `${rec.name || rec.storeCode} never signed up` });
+    if (h.events || h.counters) {
+      report.history.removed.push({ storeCode: rec.storeCode, ...h });
+      log("info", `Seed: removed ${rec.name}'s Promo Performance history (${h.events} events) under ${rec.storeCode}`);
+    }
+    await svc.deletePharmacy(SEED_ACTOR, rec.id);
+    report.pharmacies.removed.push(rec.storeCode);
+  }
+}
+
+/**
+ * A launch pharmacy the seed made that still has a store code it had before (formerStoreCodes: Ocean Grove was
+ * VIC-MP-003) gets its code, and its Promo Performance history follows it. In order: history already under the new
+ * code (a pharmacy deleted outside the seed) is removed, the move is recorded (settings/seedStoreCodeMoves), the
+ * record is recoded, the history moves, the move is marked done. A run that stopped part-way finishes the move next
+ * time; a done move never runs again. Refused (the code belongs to another pharmacy, or Personalisation Hub manages
+ * it for a verified device): the pharmacy keeps its code and history, with a warning. Returns the codes given.
+ */
+async function correctFormerStoreCodes({ store, svc, fixtures, at, log, report }) {
+  const recoded = new Set();
+  for (const ph of fixtures.pharmacies) {
+    if (!Array.isArray(ph.formerStoreCodes) || !ph.formerStoreCodes.length) continue;
+    const id = ids.pharmacy(ph.key);
+    let rows = await store.list("pharmacies");
+    let rec = rows.find((r) => r.id === id);
+    if (!rec) continue;
+    let move = (((await store.get("settings", MOVES_DOC)) || {}).moves || {})[id] || null;
+    if (rec.storeCode !== ph.storeCode && ph.formerStoreCodes.includes(rec.storeCode)) {
+      if (rows.some((r) => r.id !== rec.id && r.storeCode === ph.storeCode)) {
+        log("warn", `Seed: ${ph.name} keeps store code ${rec.storeCode}: ${ph.storeCode} belongs to another pharmacy`);
+        continue;
+      }
+      if (!move || move.state !== "moving" || move.from !== rec.storeCode || move.to !== ph.storeCode) {
+        // No pharmacy holds the new code, so whatever history it has is a removed store's: it must not become this one's.
+        const h = await rewriteHistory({ store, at, from: ph.storeCode, reason: `no pharmacy holds ${ph.storeCode} before ${ph.name} moves to it` });
+        if (h.events || h.counters) report.history.removed.push({ storeCode: ph.storeCode, ...h });
+        move = { from: rec.storeCode, to: ph.storeCode, state: "moving", startedAt: at() };
+        await setMove(store, id, move);
+      }
+      const out = await svc.updatePharmacy(SEED_ACTOR, rec.id, { storeCode: ph.storeCode });
+      if (out.storeCode !== ph.storeCode) {
+        log("warn", `Seed: ${ph.name} keeps store code ${out.storeCode}: Personalisation Hub manages it for its screen device`);
+        await setMove(store, id, null);
+        continue;
+      }
+      recoded.add(ph.storeCode);
+      rec = out;
+    }
+    if (!move || move.state !== "moving" || rec.storeCode !== move.to) continue;
+    // The history follows the code, before the old code can be given to another pharmacy.
+    rows = await store.list("pharmacies");
+    const holder = rows.find((r) => r.storeCode === move.from);
+    if (holder) {
+      log("warn", `Seed: ${ph.name}'s Promo Performance history under ${move.from} not moved: ${holder.name || holder.id} now has that code`);
+    } else {
+      const h = await rewriteHistory({ store, at, from: move.from, to: move.to, pharmacyId: id, reason: `${ph.name} moved from ${move.from} to ${move.to}` });
+      if (h.events || h.counters) report.history.moved.push({ from: move.from, to: move.to, ...h });
+    }
+    await setMove(store, id, { ...move, state: "done", finishedAt: at() });
+  }
+  return recoded;
+}
+
 /**
  * Seed a config store. store/blobs are the config API's adapters.
- * Returns a report: { reset, pharmacies|promotions|services: {created, updated, unchanged}, templates: {builtIn} }.
+ * Returns a report: { reset, pharmacies|promotions|services: {created, updated, unchanged}, templates: {builtIn},
+ * history: {moved, removed} }; pharmacies also lists `removed` (the store codes of retired launch pharmacies this run
+ * deleted), history the Promo Performance history this run moved ([{from, to, events, outbox, counters}]) or
+ * removed ([{storeCode, events, outbox, counters}]).
  */
 async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures(), now, log = () => {} }) {
   const svc = createConfigService({ store, blobs, now, log });
   const report = {
     reset,
     promotions: { created: [], updated: [], unchanged: [] },
-    pharmacies: { created: [], updated: [], unchanged: [] },
+    pharmacies: { created: [], updated: [], unchanged: [], removed: [] },
     services: { created: [], updated: [], unchanged: [] },
     templates: { builtIn: [] },
+    history: { moved: [], removed: [] },
   };
 
   // Built-in templates: in code, never written. Check the store offers
@@ -303,12 +428,26 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     return out;
   };
 
+  // The five signed-up stores (Dec 2026), before any pharmacy is added: retired stores go, with their Promo
+  // Performance history, then Ocean Grove's code (and its history) moves, so the codes they free can be reused.
+  const at = () => (now ? now() : new Date().toISOString());
+  await removeRetiredPharmacies({ store, svc, fixtures, at, log, report });
+  const recoded = await correctFormerStoreCodes({ store, svc, fixtures, at, log, report });
+
   for (const ph of fixtures.pharmacies) {
     const content = contentFor(ph);
     const fields = { storeCode: ph.storeCode, name: ph.name, colours: ph.colours };
     const rows = await store.list("pharmacies");
-    const existing = rows.find((r) => r.id === ids.pharmacy(ph.key)) || rows.find((r) => r.storeCode === ph.storeCode.toUpperCase());
+    // By fixed id, else by store code; never another launch pharmacy's own record (if Personalisation Hub keeps
+    // Ocean Grove on VIC-MP-003, that record is still Ocean Grove's, not Edithvale's).
+    const existing = rows.find((r) => r.id === ids.pharmacy(ph.key))
+      || rows.find((r) => r.storeCode === ph.storeCode.toUpperCase() && !fixtures.pharmacies.some((o) => ids.pharmacy(o.key) === r.id));
     if (!existing) {
+      if (rows.some((r) => r.storeCode === ph.storeCode.toUpperCase())) {
+        // Only another launch pharmacy still on this code (one Personalisation Hub manages) can hold it here.
+        log("warn", `Seed: ${ph.name} not added: store code ${ph.storeCode} belongs to another pharmacy`);
+        continue;
+      }
       const rec = await svc.createPharmacy(SEED_ACTOR, { ...fields, content }, { id: ids.pharmacy(ph.key) });
       if (ph.logo) await svc.setLogo(SEED_ACTOR, rec.id, ph.logo.contentType, ph.logo.bytes);
       report.pharmacies.created.push(ph.storeCode);
@@ -331,6 +470,8 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       if (Object.keys(added).length) {
         await svc.updatePharmacy(SEED_ACTOR, existing.id, { content: { ...have, ...added } });
         report.pharmacies.updated.push(ph.storeCode);
+      } else if (recoded.has(ph.storeCode)) {
+        report.pharmacies.updated.push(ph.storeCode);
       } else {
         report.pharmacies.unchanged.push(ph.storeCode);
       }
@@ -343,11 +484,18 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       const season = existing.content && existing.content[id] && existing.content[id].season;
       if (season && value && value.season === undefined) content[id] = { ...value, season };
     }
+    // A pharmacy still on a former code (its move was refused above: the new code belongs to another pharmacy, or
+    // Personalisation Hub manages it) keeps that code: --reset leaves storeCode out, as a plain run does.
+    if (existing.storeCode !== fields.storeCode.toUpperCase() && (ph.formerStoreCodes || []).includes(existing.storeCode)) {
+      log("warn", `Seed: --reset leaves ${ph.name} on store code ${existing.storeCode}: it could not move to ${ph.storeCode}`);
+      fields.storeCode = existing.storeCode;
+    }
     const want = normalisePharmacy({ ...fields, content: { ...(existing.content || {}), ...content } });
     const have = normalisePharmacy({ storeCode: existing.storeCode, name: existing.name, colours: existing.colours, content: existing.content || {} });
-    let changed = false;
+    let changed = recoded.has(ph.storeCode);
     if (!same(want, have)) {
-      await svc.updatePharmacy(SEED_ACTOR, existing.id, { ...fields, content: want.content });
+      const { storeCode: code, ...rest } = fields;
+      await svc.updatePharmacy(SEED_ACTOR, existing.id, { ...(code === existing.storeCode ? rest : fields), content: want.content });
       changed = true;
     }
     if (ph.logo && !(existing.logo && existing.logo.path === logoPathFor(existing.id, ph.logo))) {
@@ -373,14 +521,19 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     if (reset && !same(want, normaliseService(stored))) {
       await svc.updateService(SEED_ACTOR, existing.id, stored.sku ? { ...fields, sku: stored.sku } : fields);
       report.services.updated.push(key);
-    } else if (!stored.sku && fields.sku && !rows.some((r) => r.sku === fields.sku)) {
-      // SKUs (item 42): a library service stored before them gets the fixture's code.
-      await svc.updateService(SEED_ACTOR, existing.id, { sku: fields.sku });
-      report.services.updated.push(key);
-    } else if (!reset && want.landscape && !stored.landscape && existing.id === ids.service(key)
-      && Object.keys(want.landscape).every((k) => stored[k] === want[k])) {
-      // Landscape wording (28 Nov 2026): a service the seed made, its copy as the fixture's, gets the fixture's.
-      await svc.updateService(SEED_ACTOR, existing.id, { landscape: want.landscape });
+      continue;
+    }
+    const patch = {};
+    // SKUs (item 42): a library service stored before them gets the fixture's code.
+    if (!stored.sku && fields.sku && !rows.some((r) => r.sku === fields.sku)) patch.sku = fields.sku;
+    // Landscape wording (28 Nov 2026): a service the seed made, its copy as the fixture's, gets the fixture's.
+    if (!reset && want.landscape && !stored.landscape && existing.id === ids.service(key)
+      && Object.keys(want.landscape).every((k) => stored[k] === want[k])) patch.landscape = want.landscape;
+    // The launch pharmacies that offer it (Dec 2026: the five signed-up stores): a service the seed made gets the
+    // fixture's list. Head office's research, not editable in the editor, so there is no edit to keep.
+    if (existing.id === ids.service(key) && !same(want.offeredBy, normaliseService(stored).offeredBy)) patch.offeredBy = want.offeredBy;
+    if (Object.keys(patch).length) {
+      await svc.updateService(SEED_ACTOR, existing.id, patch);
       report.services.updated.push(key);
     } else {
       report.services.unchanged.push(key);
@@ -391,13 +544,15 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
 }
 
 function summarise(report) {
-  const line = (name, r) => `${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged`;
+  const line = (name, r) => `${name}: ${r.created.length} created, ${r.updated.length} updated, ${r.unchanged.length} unchanged${r.removed && r.removed.length ? `, ${r.removed.length} removed` : ""}`;
   return [
     `Seed${report.reset ? " (--reset)" : ""}:`,
     `  ${line("promotions", report.promotions)}`,
     `  ${line("pharmacies", report.pharmacies)}`,
     `  ${line("services", report.services)}`,
     `  templates: ${report.templates.builtIn.length} built-in (read-only, in code)`,
+    ...((report.history && report.history.moved) || []).map((h) => `  Promo Performance history: ${h.events} events moved from ${h.from} to ${h.to}`),
+    ...((report.history && report.history.removed) || []).map((h) => `  Promo Performance history: ${h.events} events removed under ${h.storeCode}`),
   ].join("\n");
 }
 
