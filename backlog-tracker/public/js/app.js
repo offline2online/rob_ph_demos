@@ -5082,7 +5082,6 @@ async function requestDeployNotify(pid) {
     if (!refused) message = `Deploy to Main could not be requested: ${(err && err.message) || err}`;
     else if (!canDeployHere(pid)) message = "Deploy to Main was refused: only this project's deployment owner or an admin can run it.";
     else message = "Deploy to Main was refused by the database, although you are allowed to deploy this project (you are its deployment owner or an admin). Reload the page and try again; if it is refused again, ask your agent to call approve_deploy_to_main for this project and report the refusal.";
-    console.error("Deploy to Main request refused", pid, err);
     await showAlert(message);
   }
 }
