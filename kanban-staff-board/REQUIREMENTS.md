@@ -322,9 +322,26 @@ where their work stands, so nobody has to open their tickets one by one:
   the window is listed, none held back behind a count: a long list scrolls
   inside the card (3 Dec 2026, ViHzTX3AkHfpK2plDBJh; before that five were
   listed and the rest counted, "+ 3 more").
+- **Handed over for testing (8 Dec 2026, w2ZoSneLmc6LPd6UZwXf)**: the testing
+  hand-off (KB-BOARD-5) gives a ticket to its tester the moment its developer
+  moves it into Ready for Testing, so it used to drop off the developer's card
+  with every move on it. A ticket a person handed over (they are its remembered
+  developer, `previousAssignee`, and someone else holds it) stays on their card
+  while it is in Ready for Testing or Approved, and for 7 days after it is
+  completed (not when withdrawn): one line under the counts, "Handed over for
+  testing" with how many are in testing, approved and completed in the last 7
+  days (the line is absent when there are none), and every move on those
+  tickets in the window is in Recent movement, marked "with <who holds it
+  now>", including the move into Ready for Testing itself and what the tester
+  did next. The columns and the ticket count beside the name still say what the
+  person holds now, so no ticket is counted on two people's cards; the tester's
+  card is unchanged. A ticket sent back returns to its developer (KB-BOARD-5)
+  and is then in their columns as before. Someone whose only tickets are handed
+  over gets the counts (all zero), the line and the movement, not "No tickets
+  assigned".
 The card has no stale-tickets list (removed 3 Dec 2026, ViHzTX3AkHfpK2plDBJh:
-the last 7 days of movement is what the card is for); it is the counts and the
-movement, nothing else.
+the last 7 days of movement is what the card is for); it is the counts, the
+handed-over line and the movement, nothing else.
 Every ticket in the card opens that ticket. Someone with no tickets gets "No
 tickets assigned". The card closes when the pointer leaves the name and the
 card, on Escape, on any press or click elsewhere, and when a scroll takes the
@@ -349,7 +366,8 @@ once a finger has touched the page); with a mouse alone it never shows, and
 hover and keyboard behave as above.
 No new data: the counts come from the cards the board already holds, and the
 moves from the activity logs (the newest 30 lines of each of that person's open
-tickets and those closed in the last 7 days, read on the first hover and kept
+tickets, those closed in the last 7 days and those they handed over for
+testing, read on the first hover and kept
 until that ticket's card changes; where those 30 lines do not reach back the
 whole 7 days, the rest of that ticket's log is read too, so no move is left
 out). Tested by KB-C41 (mouse)

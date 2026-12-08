@@ -925,6 +925,8 @@ html.kb-touch .kb-sticky .kb-people .kb-person-chip + .kb-person-chip { margin-l
 .kb-staff-counts th[scope="row"] { text-align: left; }
 .kb-staff-counts td, .kb-staff-counts thead th:not(:first-child) { width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
 .kb-staff-counts .kb-staff-done th, .kb-staff-counts .kb-staff-done td { border-bottom: 0; color: var(--text-muted); }
+.kb-staff-handed { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -4px 0 0; padding-top: 6px; border-top: .5px solid var(--ap-divider); font-size: 12.5px; }
+.kb-staff-handed b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
 .kb-staff-sec h4 { display: flex; align-items: center; gap: 4px; margin: 0 0 4px; font-size: 11.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; color: var(--text-muted); }
 .kb-staff-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .kb-staff-ticket { display: flex; flex-direction: column; gap: 1px; width: 100%; min-height: 0; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 12.5px; color: var(--text); text-align: left; cursor: pointer; box-sizing: content-box; }

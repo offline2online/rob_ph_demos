@@ -416,10 +416,22 @@ function activityMoves(activity) {
   }
   return out;
 }
-// tasks: the board's cards ({ key, title, type, status, resolution, assignee, closedAt });
+// Handed over for testing: the testing hand-off (statusChange) reassigns a ticket to its tester and
+// keeps the developer in previousAssignee. Such a ticket is still that developer's work, so their
+// summary keeps it while it is in Ready for Testing, Approved, or was completed in the window. It is
+// counted apart ("handed"), never in the columns: those say what the person holds now, so no ticket
+// is counted on two people's cards.
+const STAFF_HANDED = ["ready-for-testing", "approved"];
+function staffHandedOver(tasks, who, recentClosed) {
+  return (tasks || []).filter((t) => t && t.previousAssignee && canonicalEmail(t.previousAssignee) === who && canonicalEmail(t.assignee || "") !== who
+    && (STAFF_HANDED.includes(t.status) || (recentClosed(t) && res(t) !== "withdrawn")));
+}
+// tasks: the board's cards ({ key, title, type, status, resolution, assignee, previousAssignee, closedAt });
 // person: a member's email; activity: { key: [{ at, text }] } for the tickets read so far.
 // Returns { total, counts: { tasks: {column: n}, epics: {column: n} }, completed: { tasks, epics },
-//   moves (every one in the window, newest first), pending (tickets not read yet) }.
+//   handed: { total, testing, approved, completed } (tickets this person handed over for testing, now with someone else),
+//   moves (every one in the window, newest first; one on a handed-over ticket carries heldBy, who has it now),
+//   pending (tickets not read yet) }.
 function staffSummary(tasks, person, { activity = {}, now = Date.now(), recentDays = STAFF_RECENT_DAYS } = {}) {
   const nowMs = typeof now === "number" ? now : new Date(now).getTime();
   const since = nowMs - recentDays * DAY_MS;
@@ -435,24 +447,29 @@ function staffSummary(tasks, person, { activity = {}, now = Date.now(), recentDa
     if (t.status in counts[side]) counts[side][t.status]++;
     else if (recentClosed(t) && res(t) !== "withdrawn") completed[side]++;
   }
-  // The tickets the card reads the log of: every open one, and those closed in the window.
-  const relevant = mine.filter((t) => t.status !== "done" || recentClosed(t));
+  const handedOver = staffHandedOver(tasks, who, recentClosed);
+  const handed = { total: handedOver.length, testing: 0, approved: 0, completed: 0 };
+  for (const t of handedOver) handed[t.status === "ready-for-testing" ? "testing" : t.status === "approved" ? "approved" : "completed"]++;
+  // The tickets the card reads the log of: every open one, those closed in the window, and those handed over for testing.
+  const relevant = mine.filter((t) => t.status !== "done" || recentClosed(t)).concat(handedOver);
   const moves = [];
   let pending = 0;
   for (const t of relevant) {
     const log = activity[t.key];
     if (!log) { pending++; continue; }
-    for (const m of activityMoves(log)) if (m.ms >= since && m.ms <= nowMs + 60000) moves.push({ key: t.key, title: t.title || "", type: t.type || "task", ...m, at: new Date(m.ms).toISOString() });
+    const heldBy = canonicalEmail(t.assignee || "") === who ? {} : { heldBy: t.assignee || "" };
+    for (const m of activityMoves(log)) if (m.ms >= since && m.ms <= nowMs + 60000) moves.push({ key: t.key, title: t.title || "", type: t.type || "task", ...heldBy, ...m, at: new Date(m.ms).toISOString() });
   }
   moves.sort((a, b) => b.ms - a.ms || keyNumber(b.key) - keyNumber(a.key));
-  return { total: mine.length, counts, completed, moves, pending };
+  return { total: mine.length, counts, completed, handed, moves, pending };
 }
 // The keys a staff summary needs the activity log of (see staffSummary).
 function staffSummaryKeys(tasks, person, { now = Date.now(), recentDays = STAFF_RECENT_DAYS } = {}) {
   const nowMs = typeof now === "number" ? now : new Date(now).getTime();
   const since = nowMs - recentDays * DAY_MS, who = canonicalEmail(person);
+  const recentClosed = (t) => t.status === "done" && !!t.closedAt && new Date(t.closedAt).getTime() >= since;
   return (tasks || []).filter((t) => t && t.assignee && canonicalEmail(t.assignee) === who
-    && (t.status !== "done" || (t.closedAt && new Date(t.closedAt).getTime() >= since))).map((t) => t.key);
+    && (t.status !== "done" || recentClosed(t))).concat(staffHandedOver(tasks, who, recentClosed)).map((t) => t.key);
 }
 
 // ── Spoken names → @mentions (KB-VOICE-1) ────────────────────────────────

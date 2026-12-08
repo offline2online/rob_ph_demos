@@ -3651,7 +3651,7 @@ export function mountStaffKanban(ctx) {
     const s = staffSummary(state.tasks, person, read);
     const loading = s.pending > 0 && staffCard.loads > 0;
     const head = `<div class="kb-staff-head">${avatar(person)}<b class="kb-staff-name">${esc(fullName(person))}</b><span class="kb-none">${s.total === 1 ? "1 ticket" : `${s.total} tickets`}</span></div>`;
-    if (!s.total) {
+    if (!s.total && !s.handed.total) {
       el.innerHTML = `${head}<p class="kb-none kb-staff-empty">No tickets assigned</p>`;
       placeStaffCard();
       return;
@@ -3659,11 +3659,15 @@ export function mountStaffKanban(ctx) {
     const rows = STAFF_COLUMNS.map((k) => `<tr data-status="${k}"><th scope="row">${esc(STATUS_LABEL[k])}</th><td>${s.counts.tasks[k]}</td><td>${s.counts.epics[k]}</td></tr>`).join("")
       + `<tr data-status="done" class="kb-staff-done"><th scope="row">Completed · last ${STAFF_RECENT_DAYS} days</th><td>${s.completed.tasks}</td><td>${s.completed.epics}</td></tr>`;
     const counts = `<table class="kb-staff-counts"><thead><tr><th scope="col"><span class="visually-hidden">Column</span></th><th scope="col">Tasks &amp; bugs</th><th scope="col">Epics</th></tr></thead><tbody>${rows}</tbody></table>`;
-    const moveLine = (m) => `${esc(m.fromLabel)} → ${esc(m.toLabel)}${m.sentBack ? ' · <span class="kb-staff-back">Needs more work</span>' : ""}<span class="kb-none"> · ${esc(staffWhen(m.at))}</span>`;
+    // Tickets this person handed over for testing (KB-BOARD-5 gave them to a tester): counted apart from
+    // the columns, which say what the person holds now, and listed in the movement with who has them.
+    const handedParts = [[s.handed.testing, "in testing"], [s.handed.approved, "approved"], [s.handed.completed, `completed in the last ${STAFF_RECENT_DAYS} days`]].filter(([n]) => n).map(([n, label]) => `${n} ${label}`);
+    const handed = s.handed.total ? `<p class="kb-staff-handed" data-handed="${s.handed.total}"><span>Handed over for testing</span><b>${esc(handedParts.join(" · "))}</b></p>` : "";
+    const moveLine = (m) => `${esc(m.fromLabel)} → ${esc(m.toLabel)}${m.sentBack ? ' · <span class="kb-staff-back">Needs more work</span>' : ""}${m.heldBy ? `<span class="kb-none kb-staff-held"> · with ${esc(fullName(m.heldBy))}</span>` : ""}<span class="kb-none"> · ${esc(staffWhen(m.at))}</span>`;
     const moves = s.moves.length
       ? `<ul class="kb-staff-list">${s.moves.map((m) => staffTicketHTML(m.key, m.title, moveLine(m))).join("")}</ul>${loading ? '<p class="kb-none kb-staff-loading">Loading…</p>' : ""}`
       : `<p class="kb-none kb-staff-empty">${loading ? "Loading…" : `No moves in the last ${STAFF_RECENT_DAYS} days`}</p>`;
-    el.innerHTML = `${head}${counts}
+    el.innerHTML = `${head}${counts}${handed}
       <section class="kb-staff-sec" data-sec="moves"><h4>Recent movement · last ${STAFF_RECENT_DAYS} days</h4>${moves}</section>`;
     placeStaffCard();
   }

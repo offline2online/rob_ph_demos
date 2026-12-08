@@ -2668,7 +2668,7 @@ T("KB-C36", "History: who opened it, every move and hand-off newest first with l
   await p.done();
 });
 
-T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart) and every move in the last 7 days, with no stale list; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
+T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart) and every move in the last 7 days, with no stale list; a ticket handed over for testing stays on its developer's card; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
   const day = 86400000, now = Date.now();
   const ago = (d) => ({ $ts: now - d * day });
   const NEWBIE = "new.starter@ph.example";
@@ -2685,6 +2685,11 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
       ...Array.from({ length: 34 }, (_, i) => [`b${i}`, { who: ROB, at: ago(2.5 + i * 0.1), text: i % 2 ? "Ready for Dev → In Progress" : "In Progress → Ready for Dev" }]),
     ]),
     "kanbanTasks/PH-8/activity": { a1: { who: ROB, at: ago(2), text: "Approved for Deployment → Completed" } },
+    // PH-16 is Linh's work, handed over to Rob for testing (KB-BOARD-5): assignee Rob, previousAssignee Linh.
+    "kanbanTasks/PH-16/activity": {
+      a1: { who: LINH, at: ago(12), text: "Ready for Dev → In Progress" },
+      a2: { who: LINH, at: ago(0.5), text: "In Progress → Ready for Testing · reassigned to Rob for testing" },
+    },
   } });
   // PH-8 was completed two days ago, PH-39 withdrawn yesterday (a withdrawal is not "completed").
   for (const [k, d] of [["PH-8", 2], ["PH-39", 1]]) { seed.docs.kanbanTasks[k].closedAt = ago(d); seed.docs.kanbanCards[k].closedAt = ago(d); }
@@ -2704,14 +2709,19 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   assert.equal(await p.getAttribute(chip(LINH), "title"), null, "the chip's own tooltip steps aside for the card");
   assert.deepEqual([await count("ready-for-dev", 1), await count("in-progress", 1), await count("backlog", 1), await count("backlog", 2)], ["1", "1", "0", "1"], "tasks per column; the epic counted apart");
   assert.deepEqual([await count("done", 1), await count("done", 2)], ["1", "0"], "completed in the last 7 days; the withdrawn ticket is not counted");
-  // Recent movement: every move of the last 7 days (36 here, none held back behind a count), newest first,
-  // the 9-day-old and 20-day-old moves left out, local times.
-  await eventually(async () => assert.equal((await moves()).length, 36, "all 36 moves are listed"));
-  assert.deepEqual((await moves()).slice(0, 4).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed", "PH-27 In Progress → Ready for Dev", "PH-27 Ready for Dev → In Progress"]);
+  // A ticket she handed over for testing is no longer hers on the board, so it is not in her columns or her
+  // ticket count: it is counted on its own line, and its moves are in her recent movement with who has it now.
+  assert.equal(await count("ready-for-testing", 1), "0", "the columns say what she holds now");
+  assert.equal((await p.textContent(`${card} .kb-staff-handed`)).replace(/\s+/g, " ").trim(), "Handed over for testing1 in testing");
+  // Recent movement: every move of the last 7 days (37 here, none held back behind a count), newest first,
+  // the 9-, 12- and 20-day-old moves left out, local times.
+  await eventually(async () => assert.equal((await moves()).length, 37, "all 37 moves are listed"));
+  assert.equal((await moves())[0].split(" ·").slice(0, 2).join(" ·"), `PH-16 In Progress → Ready for Testing · with ${FULL.rob}`, "the hand-over to testing is in the developer's movement");
+  assert.deepEqual((await moves()).slice(1, 5).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed", "PH-27 In Progress → Ready for Dev", "PH-27 Ready for Dev → In Progress"]);
   assert.equal((await moves()).filter((m) => m.startsWith("PH-27 ")).length, 34, "a busy ticket's moves beyond its newest 30 log lines are read too");
   assert.doesNotMatch(await p.textContent(`${card} [data-sec="moves"]`), /\+ \d+ more/, "no \"+ n more\" line");
   const local = await p.evaluate((ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), now - day);
-  assert.ok((await moves())[0].endsWith(local), "the move's time in the viewer's own zone");
+  assert.ok((await moves())[1].endsWith(local), "the move's time in the viewer's own zone");
   // 5. No stale list: the card is the counts and the movement, nothing else.
   assert.equal(await p.$(`${card} [data-sec="stale"]`), null);
   assert.deepEqual(await p.$$eval(`${card} .kb-staff-sec`, (e) => e.map((x) => x.dataset.sec)), ["moves"]);

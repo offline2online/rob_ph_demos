@@ -504,5 +504,39 @@ t("staff summary (KB-LANE-2): counts per column with epics apart, every move in 
   // Nobody's tickets: an empty summary, not an error.
   const none = k.staffSummary(cards, "nobody@ph.example", { now });
   assert.deepEqual([none.total, none.moves.length, none.pending, none.completed.tasks], [0, 0, 0, 0]);
+  assert.deepEqual(s.handed, { total: 0, testing: 0, approved: 0, completed: 0 });
+  // Handed over for testing (KB-BOARD-5 gave the ticket to a tester, previousAssignee keeps the developer):
+  // still on the developer's summary, counted apart from the columns, its moves listed with who holds it now.
+  const tester = "rob@ph.example";
+  const handedCards = cards.concat([
+    { key: "PH-20", type: "task", title: "In testing", status: "ready-for-testing", assignee: tester, previousAssignee: me },
+    { key: "PH-21", type: "bug", title: "Passed testing", status: "approved", assignee: tester, previousAssignee: "Duong@PH.example" },
+    { key: "PH-22", type: "task", title: "Shipped this week", status: "done", resolution: "completed", closedAt: ago(1), assignee: tester, previousAssignee: me },
+    { key: "PH-23", type: "task", title: "Shipped long ago", status: "done", resolution: "completed", closedAt: ago(30), assignee: tester, previousAssignee: me },
+    { key: "PH-24", type: "task", title: "Withdrawn after hand-over", status: "done", resolution: "withdrawn", closedAt: ago(1), assignee: tester, previousAssignee: me },
+    { key: "PH-25", type: "task", title: "Back in Backlog with the tester", status: "backlog", assignee: tester, previousAssignee: me },
+    { key: "PH-26", type: "task", title: "Returned to its developer", status: "in-progress", assignee: me, previousAssignee: me },
+    { key: "PH-27", type: "task", title: "Someone else's hand-over", status: "ready-for-testing", assignee: tester, previousAssignee: "other@ph.example" },
+  ]);
+  assert.deepEqual(k.staffSummaryKeys(handedCards, me, { now }), ["PH-1", "PH-2", "PH-3", "PH-4", "PH-5", "PH-7", "PH-9", "PH-26", "PH-20", "PH-21", "PH-22"]);
+  const h = k.staffSummary(handedCards, me, { now, activity: { ...activity, "PH-26": [],
+    "PH-20": [{ at: ago(3), text: "Backlog → In Progress" }, { at: ago(0.05), text: "In Progress → Ready for Testing · reassigned to Rob for testing" }],
+    "PH-21": [{ at: ago(0.5), text: "Ready for Testing → Approved for Deployment" }, { at: ago(10), text: "In Progress → Ready for Testing · reassigned to Rob for testing" }],
+    "PH-22": [{ at: ago(1), text: "Approved for Deployment → Completed" }] } });
+  assert.deepEqual(h.handed, { total: 3, testing: 1, approved: 1, completed: 1 }, "in testing, approved, completed this week; old, withdrawn, sent-back and other people's left out");
+  assert.equal(h.total, 9, "the ticket count stays what the person holds now");
+  assert.deepEqual([h.counts.tasks["ready-for-testing"], h.counts.tasks.approved, h.completed.tasks], [0, 0, 1], "a handed-over ticket is in no column of its developer's card");
+  assert.deepEqual(h.moves.filter((m) => m.heldBy).map((m) => [m.key, m.fromLabel, m.toLabel, m.heldBy]), [
+    ["PH-20", "In Progress", "Ready for Testing", tester],
+    ["PH-21", "Ready for Testing", "Approved for Deployment", tester],
+    ["PH-22", "Approved for Deployment", "Completed", tester],
+    ["PH-20", "Backlog", "In Progress", tester],
+  ], "every move of the last 7 days on a handed-over ticket, with who holds it now");
+  assert.equal(h.moves[0].key, "PH-20", "the hand-over itself is the newest move");
+  assert.equal(h.moves.filter((m) => !m.heldBy).length, 4, "the person's own tickets are listed as before, with no holder");
+  assert.equal(h.pending, 0);
+  // The tester's card is unchanged: the ticket is in their column, and nothing is handed over by them.
+  const t2 = k.staffSummary(handedCards, tester, { now });
+  assert.deepEqual([t2.counts.tasks["ready-for-testing"], t2.counts.tasks.approved, t2.handed.total], [2, 1, 0]);
 });
 console.log(`\n${n} passed`);
