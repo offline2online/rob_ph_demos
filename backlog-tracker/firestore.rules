@@ -214,8 +214,7 @@ service cloud.firestore {
     //   - the three *RequestedByEmail fields decide WHOSE personal Routine
     //     binding functions/index.js fires under, so a person may only
     //     ever name themselves.
-    function humanProjectUpdateOk() {
-      let changed = incoming().diff(resource.data).affectedKeys();
+    function humanProjectUpdateOk(changed) {
       // trainHold (incl. "queued", the deploy queue's hold) is the automation's too.
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
       return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope"])
@@ -229,8 +228,9 @@ service cloud.firestore {
         // Approval roles (5IrenAlxufZqgRYWz2Dn): only an admin assigns them too.
         && (!changed.hasAny(["memberEmails", "projectOwnerEmail", "deploymentOwnerEmail", "technicalApproverEmail", "productOwnerEmail"]) || isAdmin())
         // Deploy to Main is the project's deployment owner's, and admins'.
-        && (!changed.hasAny(["deployNotifyRequestedAt"])
-          || resource.data.get("deploymentOwnerEmail", "") == callerEmail() || isAdmin())
+        && (!changed.hasAny(["deployNotifyRequestedAt"]) || isDeployOwnerOrAdmin())
+        // "mcp" says approve_deploy_to_main (the server) made the request; a browser only clears it.
+        && (!changed.hasAny(["deployNotifyRequestedVia"]) || incoming().get("deployNotifyRequestedVia", null) == null)
         && (!changed.hasAny(["notifyRequestedByEmail"]) || requesterIsCaller(incoming().notifyRequestedByEmail))
         // A person's click is stamped with the server's clock (app.js writes
         // serverTimestamp()). Without this, a member could write back the
@@ -243,6 +243,12 @@ service cloud.firestore {
         && (!changed.hasAny(["reviewRequestedByEmail"]) || requesterIsCaller(incoming().reviewRequestedByEmail))
         && (!changed.hasAny(["e2eRequestedByEmail"]) || requesterIsCaller(incoming().e2eRequestedByEmail))
         && (!changed.hasAny(["e2eStatus"]) || isBoardAutomation());
+    }
+    // The deployment owner is matched case-insensitively, as the Docs page
+    // and public/js/approval-routing.js do.
+    function isDeployOwnerOrAdmin() {
+      let owner = resource.data.get("deploymentOwnerEmail", "");
+      return (owner is string && owner != "" && owner.lower() == callerEmail()) || isAdmin();
     }
     function requesterIsCaller(v) {
       return v == null || (v is string && v.lower() == callerEmail());
@@ -284,6 +290,34 @@ service cloud.firestore {
       return (!("memberEmails" in d) || (d.memberEmails is list && d.memberEmails.size() <= 200))
         && (!("projectOwnerEmail" in d) || d.projectOwnerEmail == null || isNonEmptyBoundedString(d.projectOwnerEmail, 200));
     }
+    // An update is validated on the fields it CHANGES, not the whole stored
+    // document (9 Dec 2026). The old rule re-checked every field on every
+    // write (name, type, description, member list, owned paths…), so one
+    // field already out of bounds on a project (written by the server, which
+    // bypasses these rules, or saved before a bound existed) refused every
+    // click on it: an admin's Deploy to Main on Staff Kanban was refused
+    // that way, and the console said only the deployment owner or an admin
+    // could deploy. Re-checking a value nobody is changing protects nothing:
+    // it is already stored. Each bound is the create rule's, applied when
+    // its field changes (removing a required field counts as changing it).
+    function projectChangesValid(changed) {
+      return (!changed.hasAny(["name"]) || isNonEmptyBoundedString(incoming().get("name", null), 80))
+        && (!changed.hasAny(["type"]) || entityTypeOk(incoming().get("type", null)))
+        && (!changed.hasAny(["releaseId"]) || incoming().get("releaseId", null) == null || isNonEmptyBoundedString(incoming().releaseId, 100))
+        && (!changed.hasAny(["description"]) || incoming().get("description", null) == null || (incoming().description is string && incoming().description.size() <= 300))
+        && (!changed.hasAny(["routinePromptMd"]) || incoming().get("routinePromptMd", null) == null || (incoming().routinePromptMd is string && incoming().routinePromptMd.size() <= 20000))
+        && (!changed.hasAny(["artifactUrl"]) || incoming().get("artifactUrl", null) == null || (incoming().artifactUrl is string && incoming().artifactUrl.size() <= 2000 && incoming().artifactUrl.matches("^https://.*")))
+        && (!changed.hasAny(["ownedPaths"]) || incoming().get("ownedPaths", null) == null || (incoming().ownedPaths is list && incoming().ownedPaths.size() <= 30))
+        && (!changed.hasAny(["requiredConnectors"]) || incoming().get("requiredConnectors", null) == null || (incoming().requiredConnectors is list && incoming().requiredConnectors.size() <= 10))
+        && (!changed.hasAny(["memberEmails"]) || !("memberEmails" in incoming()) || (incoming().memberEmails is list && incoming().memberEmails.size() <= 200))
+        && (!changed.hasAny(["projectOwnerEmail"]) || incoming().get("projectOwnerEmail", null) == null || isNonEmptyBoundedString(incoming().projectOwnerEmail, 200));
+    }
+    // The diff is computed once per write and handed down.
+    function projectUpdateOk(changed) {
+      return projectChangesValid(changed)
+        && (seesAll() || inList(resource.data, "memberEmails"))
+        && (isBoardAutomation() || humanProjectUpdateOk(changed));
+    }
     match /projects/{projectId} {
       allow read: if seesAll() || (isBoardReader() && inList(resource.data, "memberEmails"));
       allow create: if isEditor() && isNonEmptyBoundedString(incoming().name, 80)
@@ -314,13 +348,7 @@ service cloud.firestore {
           && !("e2eStatus" in incoming())
           && (!("notifyRequestedAt" in incoming()) || incoming().notifyRequestedAt == request.time)
           && !("notifyAutomationAt" in incoming())));
-      allow update: if isEditor() && isNonEmptyBoundedString(incoming().name, 80)
-        && entityTypeValidIfSet() && entityTypeKeptValid()
-        && (!("releaseId" in incoming()) || incoming().releaseId == null || isNonEmptyBoundedString(incoming().releaseId, 100))
-        && projectDocsBounded()
-        && memberListOk(incoming())
-        && (seesAll() || inList(resource.data, "memberEmails"))
-        && (isBoardAutomation() || humanProjectUpdateOk());
+      allow update: if isEditor() && projectUpdateOk(incoming().diff(resource.data).affectedKeys());
       // Real deletion is a runner job (board-admin.yml) that refuses a
       // project with live tickets and keeps an export; the board only ever
       // archives. A browser delete would orphan every ticket, doc and

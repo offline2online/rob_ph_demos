@@ -5286,7 +5286,14 @@ product owner goes to the admins, never to the technical approver.
   button is locked and points them at their own project, and a click the
   rules refuse anyway (a role changed under an open page) clears its spinner
   and says so. The button, MCP and the rules make the same check on the
-  clicked project's `deploymentOwnerEmail`.
+  clicked project's `deploymentOwnerEmail` (compared case-insensitively).
+  **A project update is checked on the fields it changes, never the whole
+  stored document** (9 Dec 2026, `projectChangesValid` in firestore.rules):
+  an admin's Deploy to Main on Staff Kanban was refused because a field the
+  click never touched failed a whole-document check, and the console blamed
+  the deployment owner. Only someone who really may not deploy is now told
+  "only the deployment owner or an admin"; any other refusal says the
+  database refused it and offers `approve_deploy_to_main`.
 - MCP: `approve_for_deployment` and `approve_deploy_to_main` check the same
   helper per call (`MCP.md` → "Approval roles"); `send_to_build` and
   `fail_testing` stay admin-only.

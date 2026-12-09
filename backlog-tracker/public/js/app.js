@@ -5074,10 +5074,15 @@ async function requestDeployNotify(pid) {
     // since the button was drawn): clear the spinner and say why.
     delete deployOptimisticClicks[pid];
     render();
+    // Only blame ownership when the viewer really isn't allowed: an admin
+    // was once told "only the deployment owner or an admin" when the refusal
+    // was about something else on the project (9 Dec 2026).
     const refused = err && err.code === "permission-denied";
-    await showAlert(refused
-      ? "Deploy to Main was refused: only this project's deployment owner or an admin can run it."
-      : `Deploy to Main could not be requested: ${(err && err.message) || err}`);
+    let message;
+    if (!refused) message = `Deploy to Main could not be requested: ${(err && err.message) || err}`;
+    else if (!canDeployHere(pid)) message = "Deploy to Main was refused: only this project's deployment owner or an admin can run it.";
+    else message = "Deploy to Main was refused by the database, although you are allowed to deploy this project (you are its deployment owner or an admin). Reload the page and try again; if it is refused again, ask your agent to call approve_deploy_to_main for this project and report the refusal.";
+    await showAlert(message);
   }
 }
 

@@ -114,6 +114,14 @@ async function reset() {
     // flagged for the product owner (kit), and one with no role set.
     await setDoc(doc(db, "projects/pRoles"), { name: "Roles", memberEmails: ["sam@ph.example", "min@ph.example", "kit@ph.example"],
       deploymentOwnerEmail: "min@ph.example", technicalApproverEmail: "min@ph.example", productOwnerEmail: "kit@ph.example" });
+    // A project failing the full update rule for reasons unrelated to a
+    // deploy (description over 300, an empty owner string, more than 30
+    // owned paths), with its deployment owner saved in mixed case and an
+    // earlier MCP deploy on record: Staff Kanban, 9 Dec 2026.
+    await setDoc(doc(db, "projects/pDeployStale"), { name: "Stale", type: "Internal operations", trainLocked: true,
+      description: "x".repeat(301), projectOwnerEmail: "", ownedPaths: Array.from({ length: 31 }, (_, n) => `p${n}/`),
+      memberEmails: ["sam@ph.example", "min@ph.example"], deploymentOwnerEmail: "Min@PH.example",
+      deployNotifyRequestedVia: "mcp", deployNotifyRequestedByEmail: "ada@ph.example" });
     await setDoc(doc(db, "backlogItems/iRouted"), Object.assign({}, ITEM, { projectId: "pRoles", routedApproverEmail: "min@ph.example", routedDeployOwnerEmail: "min@ph.example" }));
     await setDoc(doc(db, "backlogItems/iFlagged"), Object.assign({}, ITEM, { projectId: "pRoles", needsProductOwnerTest: true, routedApproverEmail: "kit@ph.example" }));
     await setDoc(doc(db, "backlogItems/iUnrouted"), Object.assign({}, ITEM, { projectId: "pRoles" }));
@@ -935,6 +943,33 @@ async function main() {
     updateDoc(doc(as(MEMBER), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "sam@ph.example" }));
   await check("The deployment owner requests Deploy to Main", "allow", () =>
     updateDoc(doc(as(SPARSE), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "min@ph.example" }));
+  // An update is checked on the fields it changes (9 Dec 2026): nothing
+  // unrelated on the project may block Deploy to Main, and it is no wider
+  // than before.
+  // The write is exactly the console's (app.js requestDeployNotify).
+  const deployClick = (email) => ({ deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: email, deployNotifyRequestedVia: null });
+  await check("Stale project: an admin's Deploy to Main is allowed", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), deployClick("ada@ph.example"), { merge: true }));
+  await check("Stale project: the account owner's Deploy to Main is allowed", "allow", () =>
+    setDoc(doc(as(HUMAN), "projects/pDeployStale"), deployClick("owner@example.com"), { merge: true }));
+  await check("Stale project: the deployment owner (saved in mixed case) deploys", "allow", () =>
+    setDoc(doc(as(SPARSE), "projects/pDeployStale"), deployClick("min@ph.example"), { merge: true }));
+  await check("Stale project: another member still cannot deploy", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/pDeployStale"), deployClick("sam@ph.example"), { merge: true }));
+  await check("Stale project: a deploy click cannot carry another field", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), Object.assign(deployClick("ada@ph.example"), { trainReady: true }), { merge: true }));
+  await check("Stale project: a deploy click cannot name someone else as requester", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), deployClick("min@ph.example"), { merge: true }));
+  await check("A browser cannot mark a deploy as made over MCP", "deny", () =>
+    setDoc(doc(as(SPARSE), "projects/pRoles"), Object.assign(deployClick("min@ph.example"), { deployNotifyRequestedVia: "mcp" }), { merge: true }));
+  await check("Stale project: an admin's unrelated edit is not blocked by the stale fields either", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { name: "Stale, renamed" }, { merge: true }));
+  await check("Changing a bounded field still checks its bound", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { description: "y".repeat(400) }, { merge: true }));
+  await check("Removing a project's name is still refused", "deny", () =>
+    updateDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { name: require("firebase/firestore").deleteField() }));
+  await check("Stale project: a viewer cannot deploy", "deny", () =>
+    setDoc(doc(as(VIEWER), "projects/pDeployStale"), deployClick("kit@ph.example"), { merge: true }));
   // Release group: each member's deployment owner deploys the shared train from their own project only
   // (the button and approve_deploy_to_main make the same check).
   await check("Release group: B's deployment owner cannot request Deploy to Main on A", "deny", () =>
