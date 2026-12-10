@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   normaliseAgreementContacts, buyerOf, normaliseLicence, emailFormatDomains, companyDomainIndex,
   matchLicence, buildRows, reviewQueue, summary, onboardingOf, syncStatusView, MATCH,
+  normaliseLicenceTerms, joinLicenceTerms, licenceTermsView, trialEndsView, entitlementText,
 } from "../public/js/licences-core.js";
 import { normaliseProspect } from "../public/js/prospects-core.js";
 import { normaliseLead } from "../public/js/leads-core.js";
@@ -111,7 +112,7 @@ assert.deepEqual([acme.company, acme.contactName, acme.contactEmail, acme.awsAcc
 const awaiting = rows.filter((r) => r.match === MATCH.awaiting).map((r) => r.leadId).sort();
 assert.deepEqual(awaiting, ["prospect-hooli", "prospect-umbrella"], "won leads with no licence are listed; one with a licence and test leads are not");
 assert.deepEqual(reviewQueue(rows).map((r) => r.id), ["agmt-none"]);
-assert.deepEqual(summary(rows), { licences: 2, linked: 1, review: 1, awaiting: 2, ready: 1 });
+assert.deepEqual(summary(rows), { licences: 2, linked: 1, review: 1, awaiting: 2, ready: 1, noAgreement: 0 });
 
 // A won lead whose AWS account ID is on the agreement is the licence's row, not an awaiting one.
 const umbrella = buildRows({ licences: [lic("agmt-umb", { awsAccountId: "999988887777" })], prospects: [...PROSPECTS, prospect("umbrella-france", { name: "Umbrella", country: "France", leadId: "prospect-umbrella" })], leads: LEADS });
@@ -131,5 +132,66 @@ assert.equal(syncStatusView({ lastSyncAt: "2026-11-20T10:00:00Z", count: 1, cont
 const failed = syncStatusView({ lastSyncAt: "2026-11-20T10:00:00Z", lastErrorAt: "2026-11-21T10:00:00Z", lastError: "AccessDeniedException: no" });
 assert.equal(failed.state, "error");
 assert.match(failed.text, /AccessDeniedException/);
+
+// ── AWS License Manager licences joined to their agreement ──
+const terms = (id, d) => normaliseLicenceTerms(id, { licenceArn: `arn:aws:license-manager::817173160653:license:${id}`, status: "AVAILABLE", ...d });
+const TRIAL_END = Date.parse("2026-12-01T23:30:00Z");
+const TERMS = [
+  terms("l-trial", { licenceType: "Trial", recipientAccountId: "123456789012", productSku: "prod-1", validityEnd: "2026-12-01T23:30:00Z", entitlements: [{ name: "Users", value: "10", unit: "Count", maxCount: 10 }] }),
+  terms("l-paid", { licenceType: "Paid", grantAccountIds: ["123456789012"], productSku: "prod-1", validityEnd: "2027-12-01T00:00:00Z", status: "AVAILABLE", entitlements: [{ name: "Users", value: "200", unit: "Count", maxCount: 200 }, { name: "Stores", value: "Enabled", unit: "None" }] }),
+  terms("l-named", { licenceType: "Paid", agreementId: "agmt-2", recipientAccountId: "000000000000" }),
+  terms("l-orphan", { licenceType: "Trial", recipientAccountId: "555566667777", validityEnd: "2026-10-31T00:00:00Z", status: "EXPIRED" }),
+  terms("l-two", { licenceType: "Paid", recipientAccountId: "444455556666", productSku: "prod-9" }),
+];
+const AGREEMENTS = [
+  lic("agmt-1", { awsAccountId: "123456789012", productIds: ["prod-1"] }),
+  lic("agmt-2", { awsAccountId: "210987654321" }),
+  lic("agmt-3a", { awsAccountId: "444455556666", productIds: ["prod-1"] }),
+  lic("agmt-3b", { awsAccountId: "444455556666", productIds: ["prod-2"] }),
+];
+const joined = joinLicenceTerms(AGREEMENTS, TERMS);
+assert.deepEqual(joined.byAgreement.get("agmt-1").map((t) => t.id), ["l-trial", "l-paid"], "Trial and Paid join by the buyer's account (Beneficiary or the grant's recipient)");
+assert.deepEqual(joined.byAgreement.get("agmt-2").map((t) => t.id), ["l-named"], "a licence naming its agreement joins it");
+assert.deepEqual(joined.unmatched.map((u) => [u.terms.id, u.how]), [["l-orphan", "No agreement for this AWS account"], ["l-two", "Several agreements for this AWS account"]],
+  "no agreement, or several with no product to choose between, is left over");
+const both = licenceTermsView(joined.byAgreement.get("agmt-1"));
+assert.equal(both.licenceKind, "Trial + Paid");
+assert.equal(both.trialEndMs, TRIAL_END);
+assert.equal(both.licenceStatus, "AVAILABLE");
+assert.equal(both.entitlementCount, 3);
+assert.equal(both.entitlements, "Trial · Users: 10 Count (max 10)\nPaid · Users: 200 Count (max 200)\nPaid · Stores: Enabled");
+assert.equal(licenceTermsView([TERMS[1]]).licenceKind, "Paid");
+assert.equal(licenceTermsView([TERMS[1]]).trialEndMs, 0, "no trial, no trial end");
+assert.equal(licenceTermsView([terms("u", { licenceType: "whatever" })]).licenceKind, "Type unknown");
+assert.equal(licenceTermsView([]).licenceKind, "");
+assert.equal(entitlementText({ name: "Users", value: "5", unit: "Count", maxCount: null }), "Users: 5 Count");
+
+// Trial ends: the viewer's local date, never UTC; red once ended, amber within 7 days.
+const local = new Date(TRIAL_END);
+const want = local.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+assert.equal(trialEndsView(TRIAL_END, Date.parse("2026-11-01T00:00:00Z"), "en-GB").text, want);
+assert.ok(trialEndsView(TRIAL_END, 0, "en-GB").text.startsWith(`${local.getDate()} `), "the viewer's calendar day (2 Dec east of UTC+0:30), not the UTC one");
+assert.deepEqual(trialEndsView(TRIAL_END, Date.parse("2026-11-01T00:00:00Z")).tone, "");
+assert.equal(trialEndsView(TRIAL_END, TRIAL_END - 3 * 86400000).tone, "warn");
+assert.equal(trialEndsView(TRIAL_END, TRIAL_END + 1).tone, "bad");
+assert.equal(trialEndsView(0).text, "");
+
+const withTerms = buildRows({ licences: AGREEMENTS, terms: TERMS, prospects: [...PROSPECTS, prospect("hooli-x", { name: "Hooli", country: "US", awsAccountId: "555566667777" })], leads: [] });
+const a1 = withTerms.find((r) => r.id === "agmt-1");
+assert.equal(a1.licenceKind, "Trial + Paid");
+assert.equal(a1.terms.length, 2);
+const orphan = withTerms.find((r) => r.id === "terms:l-orphan");
+assert.equal(orphan.kind, "terms");
+assert.equal(orphan.match, MATCH.noAgreement);
+assert.equal(orphan.prospectName, "Hooli", "an unmatched licence still shows the TAM company with that AWS account");
+assert.equal(orphan.licenceStatus, "EXPIRED");
+assert.equal(summary(withTerms).noAgreement, 2);
+assert.ok(!reviewQueue(withTerms).some((r) => r.kind === "terms"), "the review queue links agreements only");
+
+// A failed License Manager read is said at the top, with the earlier terms kept.
+const lmFailed = syncStatusView({ lastSyncAt: "2026-12-10T10:00:00Z", count: 2, termsLastSyncAt: "2026-12-09T10:00:00Z", termsLastErrorAt: "2026-12-10T10:00:01Z", termsLastError: "AccessDeniedException: not authorised" });
+assert.equal(lmFailed.state, "ok", "the agreements synced");
+assert.match(lmFailed.termsError, /AWS License Manager failed: AccessDeniedException: not authorised\. The licence terms shown are from the last good sync/);
+assert.equal(syncStatusView({ lastSyncAt: "2026-12-10T10:00:00Z", termsLastSyncAt: "2026-12-10T10:00:02Z", termsLastErrorAt: "2026-12-10T10:00:01Z" }).termsError, undefined, "a later good read clears it");
 
 console.log("licences.test.mjs: ok");

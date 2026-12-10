@@ -3838,3 +3838,20 @@ html:has(.modal-backdrop:not([hidden]), .cmdk-backdrop:not([hidden])) .aidan-pan
 .licences-suggest-label { font-size: 13px; color: var(--ace-muted); }
 .licences-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .licences-pick select { flex: 1 1 220px; min-width: 0; max-width: 420px; min-height: 36px; }
+/* AWS License Manager licence terms: the Trial ends cell and the read-only terms panel. */
+.licences-trial-end.is-bad { color: #b71c1c; font-weight: 500; }
+.licences-trial-end.is-warn { color: #ad6800; font-weight: 500; }
+:root[data-theme="dark"] .licences-trial-end.is-bad { color: #ff7875; }
+:root[data-theme="dark"] .licences-trial-end.is-warn { color: #ffc53d; }
+.licences-terms-btn { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.licences-terms { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.licences-terms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.licences-terms-head h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.licences-terms-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.licences-terms-card { min-width: 0; }
+.licences-terms-card h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.licences-terms-card h5 { margin: 12px 0 4px; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--ace-muted); }
+.licences-terms-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.licences-terms-list dt { color: var(--ace-muted); }
+.licences-terms-list dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.licences-terms-ents { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); }

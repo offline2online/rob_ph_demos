@@ -560,6 +560,13 @@ async function main() {
   await check("A viewer may read a licence", "allow", () => getDoc(doc(as(VIEWER), "licences/agmt-1")));
   await check("A stranger cannot read a licence", "deny", () => getDoc(doc(as(STRANGER), "licences/agmt-1")));
   await check("An editor cannot write a licence (the server sync and link route only)", "deny", () => setDoc(doc(as(MEMBER), "licences/agmt-1"), { agreementId: "agmt-1", manualLink: { prospectId: "p1" } }));
+  await check("An editor cannot write License Manager fields onto a licence row", "deny", () => setDoc(doc(as(MEMBER), "licences/agmt-1"), { trialLicence: { validityEnd: "2099-01-01" } }, { merge: true }));
+  await check("A member may read a License Manager licence", "allow", () => getDoc(doc(as(MEMBER), "licenceTerms/l-1")));
+  await check("A viewer may read a License Manager licence", "allow", () => getDoc(doc(as(VIEWER), "licenceTerms/l-1")));
+  await check("A stranger cannot read a License Manager licence", "deny", () => getDoc(doc(as(STRANGER), "licenceTerms/l-1")));
+  await check("An editor cannot create a License Manager licence (the server sync only)", "deny", () => setDoc(doc(as(MEMBER), "licenceTerms/l-1"), { licenceType: "Paid", validityEnd: "2099-01-01T00:00:00Z" }));
+  await check("An editor cannot extend a trial from the browser", "deny", () => setDoc(doc(as(MEMBER), "licenceTerms/l-1"), { validityEnd: "2099-01-01T00:00:00Z" }, { merge: true }));
+  await check("An editor cannot delete a License Manager licence", "deny", () => deleteDoc(doc(as(MEMBER), "licenceTerms/l-1")));
   await check("A member may read a prospect", "allow", () => getDoc(doc(as(MEMBER), "prospects/p1")));
   await check("A viewer may read a prospect", "allow", () => getDoc(doc(as(VIEWER), "prospects/p1")));
   await check("A viewer cannot create a prospect", "deny", () => setDoc(doc(as(VIEWER), "prospects/p4"), PROSPECT));

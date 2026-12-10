@@ -103,6 +103,37 @@ Resources:
                   - aws-marketplace:DescribeAgreement
                   - aws-marketplace:GetAgreementContacts
                 Resource: "*"
+        # Promote › License Manager (functions/license-manager.js): read the seller-issued
+        # licences PH issues in AWS License Manager (Trial and Paid, their entitlements and
+        # validity) and the grants that hand them to buyers. READ-ONLY by rule: licence
+        # conditions are never created, changed, extended or deleted from the console
+        # (trial extensions stay a manual step in the License Manager console), so every
+        # write is denied explicitly as well as not allowed.
+        - PolicyName: LicenseManagerReadOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - license-manager:ListLicenses
+                  - license-manager:GetLicense
+                  - license-manager:ListLicenseVersions
+                  - license-manager:ListDistributedGrants
+                  - license-manager:GetGrant
+                Resource: "*"
+              - Effect: Deny
+                Action:
+                  - license-manager:Create*
+                  - license-manager:Update*
+                  - license-manager:Delete*
+                  - license-manager:Checkout*
+                  - license-manager:CheckIn*
+                  - license-manager:Extend*
+                  - license-manager:Accept*
+                  - license-manager:Reject*
+                  - license-manager:Tag*
+                  - license-manager:Untag*
+                Resource: "*"
   # Read-only access to the Partner Central data export bucket, and nothing else in S3.
   ExportReadPolicy:
     Type: AWS::IAM::Policy

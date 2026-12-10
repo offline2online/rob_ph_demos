@@ -1,12 +1,18 @@
 // functions/marketplace-agreements.js — Promote › License Manager's sync from
 // AWS Marketplace (SearchAgreements + GetAgreementContacts) and the manual link,
-// reached through the partnerCentral function's /v1/licences routes.
+// reached through the partnerCentral function's /v1/licences routes; and the AWS
+// License Manager read (functions/license-manager.js) the same sync runs, which
+// must stay read-only: the module refuses every non-read operation before any
+// AWS call, and the role allows only the five reads and denies every write.
 // No Firebase, no AWS, no network: Firestore, ID tokens and fetch are stubbed.
 // Run: node test/marketplace-agreements.test.js
 "use strict";
 const assert = require("assert");
 const { createPartnerCentralApi } = require("../functions/partner-central");
 const { licenceFromSummary, licenceDocId, LICENCE_OPERATIONS, AGREEMENTS } = require("../functions/marketplace-agreements");
+const { createLicenseManagerSync, termsFromLicense, classifyLicence, licenceTermsDocId, accountIdOf, LICENSE_MANAGER, LICENSE_MANAGER_OPERATIONS, HOME_REGION } = require("../functions/license-manager");
+const fs = require("fs");
+const path = require("path");
 
 function fakeDb(seed = {}) {
   const state = JSON.parse(JSON.stringify(seed));
@@ -29,7 +35,26 @@ const SUMMARIES = [
   { agreementId: "agmt-1", acceptor: { accountId: "123456789012" }, status: "ACTIVE", agreementType: "PurchaseAgreement", startTime: "2026-11-01T00:00:00Z", proposalSummary: { offerId: "offer-1", resources: [{ id: "prod-1", type: "SaaSProduct" }] } },
   { agreementId: "agmt-2", acceptor: { accountId: "210987654321" }, status: "ACTIVE", agreementType: "PurchaseAgreement", startTime: 1793404800 },
 ];
-function makeApi({ seed, contacts = {}, searchStatus = 200 } = {}) {
+// AWS License Manager: a Trial and a Paid licence for agmt-1's buyer, and one for an account with no agreement.
+const LM_LICENSES = [
+  { LicenseArn: "arn:aws:license-manager::817173160653:license:l-trial1", LicenseName: "Personalisation Hub Free Trial", ProductName: "Personalisation Hub", ProductSKU: "prod-1", Beneficiary: "123456789012", Status: "AVAILABLE", HomeRegion: "us-east-1", Version: "2",
+    Issuer: { Name: "Personalisation Hub Ltd" }, Validity: { Begin: "2026-11-01T00:00:00Z", End: "2026-12-01T23:30:00Z" },
+    Entitlements: [{ Name: "Users", Value: "10", Unit: "Count", MaxCount: 10 }], LicenseMetadata: [{ Name: "LicenseType", Value: "FreeTrial" }] },
+  { LicenseArn: "arn:aws:license-manager::817173160653:license:l-paid1", LicenseName: "Personalisation Hub", ProductName: "Personalisation Hub", ProductSKU: "prod-1", Status: "AVAILABLE", HomeRegion: "us-east-1", Version: "1",
+    Issuer: { Name: "Personalisation Hub Ltd" }, Validity: { Begin: "2026-12-02T00:00:00Z", End: "2027-12-01T00:00:00Z" },
+    Entitlements: [{ Name: "Users", Value: "200", Unit: "Count", MaxCount: 200 }, { Name: "Stores", Unit: "None", Value: "Enabled" }], LicenseMetadata: [{ Name: "LicenseType", Value: "Paid" }] },
+  { LicenseArn: "arn:aws:license-manager::817173160653:license:l-orphan", LicenseName: "Personalisation Hub trial", ProductSKU: "prod-1", Beneficiary: "arn:aws:iam::555566667777:root", Status: "EXPIRED", HomeRegion: "us-east-1", Validity: { Begin: "2026-10-01T00:00:00Z", End: "2026-10-31T00:00:00Z" } },
+];
+const LM_GRANTS = [{ GrantArn: "arn:aws:license-manager::817173160653:grant:g-1", LicenseArn: LM_LICENSES[1].LicenseArn, GranteePrincipalArn: "arn:aws:iam::123456789012:root", GrantStatus: "ACTIVE" }];
+function lmReply(op, body, lmFail) {
+  if (lmFail && lmFail[op]) return { status: 403, reply: { __type: "com.amazonaws.licensemanager#AccessDeniedException", message: lmFail[op] } };
+  if (op === "ListLicenses") return { status: 200, reply: body.NextToken ? { Licenses: LM_LICENSES.slice(2) } : { Licenses: LM_LICENSES.slice(0, 2), NextToken: "lm2" } };
+  if (op === "ListDistributedGrants") return { status: 200, reply: { Grants: LM_GRANTS } };
+  if (op === "GetLicense") return { status: 200, reply: { License: LM_LICENSES.find((l) => l.LicenseArn === body.LicenseArn) } };
+  if (op === "ListLicenseVersions") return { status: 200, reply: { Licenses: [{ Version: "1", Status: "AVAILABLE", Validity: { End: "2026-11-15T00:00:00Z" } }, { Version: "2", Status: "AVAILABLE", Validity: { End: "2026-12-01T23:30:00Z" } }] } };
+  return { status: 400, reply: { __type: "UnknownOperationException" } };
+}
+function makeApi({ seed, contacts = {}, searchStatus = 200, lmFail = null } = {}) {
   const db = fakeDb(seed);
   const calls = [];
   const fetch = async (url, init) => {
@@ -38,6 +63,10 @@ function makeApi({ seed, contacts = {}, searchStatus = 200 } = {}) {
     const body = JSON.parse(init.body);
     calls.push({ url, target, body, headers: init.headers });
     let status = 200, reply = {};
+    if (target.startsWith("AWSLicenseManager.")) {
+      const out = lmReply(target.split(".")[1], body, lmFail);
+      return { ok: out.status < 400, status: out.status, text: async () => JSON.stringify(out.reply) };
+    }
     if (target.endsWith(".SearchAgreements")) {
       if (searchStatus !== 200) { status = searchStatus; reply = { __type: "AccessDeniedException", message: "not allowed" }; }
       else reply = body.nextToken ? { agreementViewSummaries: [SUMMARIES[1]] } : { agreementViewSummaries: [SUMMARIES[0]], nextToken: "p2" };
@@ -87,13 +116,14 @@ check("sync pages through the agreements, reads each one's contacts and stores t
   const { api, db, calls } = makeApi({ contacts });
   const res = await call(api, "POST", "/v1/licences/sync");
   assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepStrictEqual(res.body, { ok: true, count: 2, contactErrors: 1, truncated: false });
+  assert.deepStrictEqual(res.body, { ok: true, count: 2, contactErrors: 1, truncated: false, licenceTerms: { ok: true, count: 3, detailErrors: 0, truncated: false } });
   const search = calls.filter((c) => c.target === "AWSMPCommerceService_v20200301.SearchAgreements");
   assert.strictEqual(search.length, 2, "two pages");
   assert.deepStrictEqual(search[0].body.filters, [{ name: "PartyType", values: ["Proposer"] }, { name: "AgreementType", values: ["PurchaseAgreement"] }]);
   assert.strictEqual(search[1].body.nextToken, "p2");
-  assert.ok(calls.every((c) => c.url === "https://agreement-marketplace.us-east-1.amazonaws.com/"));
-  assert.ok(calls.every((c) => /Credential=ASIATEST\/\d{8}\/us-east-1\/aws-marketplace\/aws4_request/.test(c.headers.authorization)), "signed for aws-marketplace");
+  const agreementCalls = calls.filter((c) => c.target.startsWith("AWSMPCommerceService_v20200301."));
+  assert.ok(agreementCalls.every((c) => c.url === "https://agreement-marketplace.us-east-1.amazonaws.com/"));
+  assert.ok(agreementCalls.every((c) => /Credential=ASIATEST\/\d{8}\/us-east-1\/aws-marketplace\/aws4_request/.test(c.headers.authorization)), "signed for aws-marketplace");
   assert.deepStrictEqual(calls.filter((c) => c.target.endsWith(".GetAgreementContacts")).map((c) => c.body).sort((a, b) => a.agreementId.localeCompare(b.agreementId)), [{ agreementId: "agmt-1" }, { agreementId: "agmt-2" }]);
   const one = db.state.licences["agmt-1"];
   assert.strictEqual(one.awsAccountId, "123456789012");
@@ -146,6 +176,136 @@ check("an unknown licence route is a 404, and the rest of Partner Central stays 
 check("summary → licence fields and doc ids", async () => {
   assert.deepStrictEqual(licenceFromSummary({ AgreementId: "agmt-X", Acceptor: { AccountId: "123456789012" }, Status: "ACTIVE" }).awsAccountId, "123456789012");
   assert.strictEqual(licenceDocId("agmt/1 2"), "agmt_1_2");
+});
+
+// ── AWS License Manager (functions/license-manager.js) ──
+const WRITE_OPERATIONS = ["CreateLicenseVersion", "UpdateLicenseStatus", "DeleteLicense", "CheckoutLicense", "ExtendLicenseConsumption", "CreateLicense", "CreateGrant", "CheckInLicense", "AcceptGrant", "TagResource"];
+
+check("License Manager: the operation list is closed and read-only, in the licences' home region", async () => {
+  assert.deepStrictEqual(Object.keys(LICENSE_MANAGER_OPERATIONS).sort(), ["GetGrant", "GetLicense", "ListDistributedGrants", "ListLicenseVersions", "ListLicenses"]);
+  assert.ok(Object.values(LICENSE_MANAGER_OPERATIONS).every((o) => o.readOnly));
+  assert.ok(Object.isFrozen(LICENSE_MANAGER_OPERATIONS), "nobody adds a write at run time");
+  assert.strictEqual(HOME_REGION, "us-east-1");
+  assert.strictEqual(LICENSE_MANAGER.host, "license-manager.us-east-1.amazonaws.com");
+  assert.strictEqual(LICENSE_MANAGER.signingName, "license-manager");
+});
+
+check("License Manager: every non-read operation is refused before any AWS call, and the refusal is audited", async () => {
+  const audits = [];
+  let credentialCalls = 0, signCalls = 0, fetchCalls = 0;
+  const lm = createLicenseManagerSync({
+    db: fakeDb(), audit: async (a) => { audits.push(a); },
+    credentials: async () => { credentialCalls++; return { accessKeyId: "A", secretAccessKey: "S" }; },
+    sign: () => { signCalls++; return {}; },
+    fetch: async () => { fetchCalls++; return { ok: true, status: 200, text: async () => "{}" }; },
+  });
+  for (const op of [...WRITE_OPERATIONS, "toString", "__proto__", "constructor"]) {
+    await assert.rejects(lm.call(op, { LicenseArn: "arn:aws:license-manager::817173160653:license:l-trial1" }, "ed@ph.example"), (err) => err.status === 400 && /operation not allowed/.test(err.message), op);
+  }
+  assert.strictEqual(credentialCalls + signCalls + fetchCalls, 0, "nothing was fetched, signed or sent");
+  assert.strictEqual(audits.length, WRITE_OPERATIONS.length + 3, "each refusal is audited");
+  assert.ok(audits.every((a) => a.ok === false && a.error === "operation not allowed" && a.service === "license-manager" && a.by === "ed@ph.example"));
+  assert.deepStrictEqual(audits.slice(0, 5).map((a) => a.operation), ["CreateLicenseVersion", "UpdateLicenseStatus", "DeleteLicense", "CheckoutLicense", "ExtendLicenseConsumption"]);
+});
+
+check("License Manager: the role allows only the five reads and denies every write pattern", async () => {
+  // Read the policy block from the template text (no YAML library in the test deps): the
+  // LicenseManagerReadOnly policy runs from its "- PolicyName:" line to the next policy.
+  const lines = fs.readFileSync(path.join(__dirname, "..", "deploy", "aws", "partner-central-role.yaml"), "utf8").split("\n");
+  const at = lines.findIndex((l) => /^\s*- PolicyName: LicenseManagerReadOnly\s*$/.test(l));
+  assert.ok(at > 0, "the LicenseManagerReadOnly policy exists");
+  const indent = lines[at].search(/\S/);
+  let stop = lines.findIndex((l, i) => i > at && l.trim() && !l.trim().startsWith("#") && l.search(/\S/) <= indent);
+  if (stop < 0) stop = lines.length;
+  const block = lines.slice(at, stop);
+  const allow = [], deny = [];
+  let effect = null;
+  for (const l of block) {
+    const e = /Effect:\s*(Allow|Deny)/.exec(l);
+    if (e) effect = e[1];
+    const a = /^\s*-\s*(license-manager:\S+)\s*$/.exec(l);
+    if (a) (effect === "Allow" ? allow : effect === "Deny" ? deny : []).push(a[1]);
+  }
+  assert.ok(block.every((l) => !/Resource:/.test(l) || /Resource: "\*"/.test(l)));
+  assert.deepStrictEqual(allow.slice().sort(), ["license-manager:GetGrant", "license-manager:GetLicense", "license-manager:ListDistributedGrants", "license-manager:ListLicenseVersions", "license-manager:ListLicenses"]);
+  assert.deepStrictEqual(deny.slice().sort(), ["Accept*", "CheckIn*", "Checkout*", "Create*", "Delete*", "Extend*", "Reject*", "Tag*", "Untag*", "Update*"].map((a) => `license-manager:${a}`).sort());
+  // No other policy grants a License Manager action (or "*"), and the agreements policy is unchanged.
+  const outside = [...lines.slice(0, at), ...lines.slice(stop)].filter((l) => !l.trim().startsWith("#"));
+  assert.ok(!outside.some((l) => /license-manager:|^\s*-\s*"?\*"?\s*$|Action:\s*"?\*"?\s*$/.test(l)), "only LicenseManagerReadOnly mentions License Manager");
+  const mp = lines.findIndex((l) => /- PolicyName: MarketplaceAgreementsRead/.test(l));
+  assert.deepStrictEqual(lines.slice(mp, mp + 12).map((l) => l.trim()).filter((l) => l.startsWith("- aws-marketplace:")), ["- aws-marketplace:SearchAgreements", "- aws-marketplace:DescribeAgreement", "- aws-marketplace:GetAgreementContacts"]);
+  // Every write in the module's refusal list is denied by a pattern.
+  const denied = (op) => deny.some((d) => new RegExp(`^${d.replace("license-manager:", "").replace("*", ".*")}$`).test(op));
+  for (const op of WRITE_OPERATIONS.filter((o) => o !== "TagResource")) assert.ok(denied(op), `${op} is denied`);
+});
+
+check("License Manager: sync writes the Trial and Paid licences with their full conditions, signed for license-manager", async () => {
+  const { api, db, calls } = makeApi({ seed: { licences: { "agmt-1": { agreementId: "agmt-1", manualLink: { prospectId: "acme" } } } } });
+  const res = await call(api, "POST", "/v1/licences/sync");
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+  const lmCalls = calls.filter((c) => c.target.startsWith("AWSLicenseManager."));
+  assert.ok(lmCalls.length >= 7);
+  assert.ok(lmCalls.every((c) => c.url === "https://license-manager.us-east-1.amazonaws.com/" && c.headers["content-type"] === "application/x-amz-json-1.1"));
+  assert.ok(lmCalls.every((c) => /Credential=ASIATEST\/\d{8}\/us-east-1\/license-manager\/aws4_request/.test(c.headers.authorization)), "signed for license-manager");
+  assert.ok(lmCalls.every((c) => LICENSE_MANAGER_OPERATIONS[c.target.split(".")[1]]), "only reads reached AWS");
+  assert.strictEqual(lmCalls.filter((c) => c.target === "AWSLicenseManager.ListLicenses")[1].body.NextToken, "lm2", "pages through the licences");
+  const trial = db.state.licenceTerms["l-trial1"];
+  assert.strictEqual(trial.licenceType, "Trial");
+  assert.strictEqual(trial.licenceTypeSource, "metadata LicenseType");
+  assert.strictEqual(trial.recipientAccountId, "123456789012");
+  assert.strictEqual(trial.validityEnd, "2026-12-01T23:30:00.000Z");
+  assert.strictEqual(trial.productSku, "prod-1");
+  assert.strictEqual(trial.issuer, "Personalisation Hub Ltd");
+  assert.strictEqual(trial.homeRegion, "us-east-1");
+  assert.strictEqual(trial.version, "2");
+  assert.deepStrictEqual(trial.entitlements, [{ name: "Users", value: "10", unit: "Count", maxCount: 10, overage: false }]);
+  assert.strictEqual(trial.versions.length, 2, "its versions (a trial extended by hand shows as a new version)");
+  assert.ok(trial.syncedAt instanceof Date);
+  const paid = db.state.licenceTerms["l-paid1"];
+  assert.strictEqual(paid.licenceType, "Paid");
+  assert.strictEqual(paid.recipientAccountId, "123456789012", "no Beneficiary: the distributed grant's recipient");
+  assert.deepStrictEqual(paid.grantAccountIds, ["123456789012"]);
+  assert.strictEqual(db.state.licenceTerms["l-orphan"].recipientAccountId, "555566667777", "an ARN beneficiary");
+  assert.strictEqual(db.state.licenceTerms["l-orphan"].licenceType, "Trial", "'trial' in the licence name");
+  const status = db.state.consoleConfig.licenceSync;
+  assert.strictEqual(status.termsCount, 3);
+  assert.strictEqual(status.termsRegionMismatch, null, "the home region constant matched");
+  assert.deepStrictEqual(db.state.licences["agmt-1"].manualLink, { prospectId: "acme" }, "links are console data the sync never touches");
+  assert.ok(Object.values(db.state.partnerCentralAudit).some((a) => a.operation === "GetLicense" && a.service === "license-manager" && a.ok), "License Manager calls are audited");
+});
+
+check("License Manager: a failed read keeps the earlier licence data and says AWS's reason; the agreements still sync", async () => {
+  const earlier = { licenceArn: LM_LICENSES[0].LicenseArn, licenceType: "Trial", validityEnd: "2026-12-01T23:30:00.000Z", entitlements: [{ name: "Users", value: "10" }] };
+  const { api, db } = makeApi({ lmFail: { ListLicenses: "not authorised to perform license-manager:ListLicenses" }, seed: { licenceTerms: { "l-trial1": earlier } } });
+  const res = await call(api, "POST", "/v1/licences/sync");
+  assert.strictEqual(res.statusCode, 200, "the agreements sync is not stopped by License Manager");
+  assert.strictEqual(res.body.count, 2);
+  assert.strictEqual(res.body.licenceTerms.ok, false);
+  assert.match(res.body.licenceTerms.error, /AccessDeniedException: not authorised/);
+  assert.deepStrictEqual(db.state.licenceTerms["l-trial1"], earlier, "earlier licence terms are kept");
+  assert.match(db.state.consoleConfig.licenceSync.termsLastError, /AccessDeniedException/);
+  // A detail read that fails keeps that licence's earlier conditions.
+  const two = makeApi({ lmFail: { GetLicense: "throttled" }, seed: { licenceTerms: { "l-trial1": earlier } } });
+  await call(two.api, "POST", "/v1/licences/sync");
+  const kept = two.db.state.licenceTerms["l-trial1"];
+  assert.match(kept.detailError, /throttled/);
+  assert.strictEqual(kept.validityEnd, "2026-12-01T23:30:00.000Z");
+  assert.strictEqual(two.db.state.consoleConfig.licenceSync.termsDetailErrors, 3);
+});
+
+check("License Manager: licence → fields, Trial / Paid / Unknown, account ids and doc ids", async () => {
+  assert.strictEqual(accountIdOf("arn:aws:iam::123456789012:root"), "123456789012");
+  assert.strictEqual(accountIdOf("123456789012"), "123456789012");
+  assert.strictEqual(accountIdOf("12345"), "");
+  assert.strictEqual(licenceTermsDocId("arn:aws:license-manager::817173160653:license:l-abc/1"), "l-abc_1");
+  assert.strictEqual(classifyLicence({ metadata: [{ name: "isTrial", value: "true" }] }).licenceType, "Trial");
+  assert.strictEqual(classifyLicence({ entitlements: [{ name: "TrialUsers" }] }).licenceType, "Unknown", "a word inside a name is not 'trial'");
+  assert.strictEqual(classifyLicence({ entitlements: [{ name: "Trial users" }] }).licenceType, "Trial");
+  assert.deepStrictEqual(classifyLicence({ licenceName: "Personalisation Hub" }), { licenceType: "Unknown", licenceTypeSource: "" }, "never assumed Paid");
+  const t = termsFromLicense({ licenseArn: "arn:x:license:l-1", productName: "PH", status: "AVAILABLE", validity: { begin: "2026-01-01T00:00:00Z" } });
+  assert.strictEqual(t.productName, "PH");
+  assert.strictEqual(t.validityBegin, "2026-01-01T00:00:00.000Z");
+  assert.strictEqual(t.validityEnd, null);
 });
 
 (async () => {

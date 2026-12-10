@@ -7401,7 +7401,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 
 - **Promote › License Manager** (`#promote/license-manager`, nav item directly below
   Conversion Funnel; `public/js/licences-page.js`, rules in `public/js/licences-core.js`,
-  sync in `functions/marketplace-agreements.js`). Its own permission section
+  sync in `functions/marketplace-agreements.js` and `functions/license-manager.js`). Its own permission section
   (`license-manager`, inherits Prospects (TAM)). Each AWS Marketplace subscription
   (agreement) shows the buyer's company and contact, linked to the matching Prospects
   (TAM) company and its lead, so a licence is no longer known by its AWS account ID only.
@@ -7452,8 +7452,57 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   contact is who the onboarding and registration go to); linked without one is **No buyer
   contact**. The console has no install wizard yet, so nothing is sent from here: starting
   the RevOps install wizard from a ready licence is a follow-up.
-- Tests: `test/licences.test.mjs` (contacts, matching, rows), `test/marketplace-agreements.test.js`
-  (sync and link routes, stubbed AWS), the "Promote: License Manager" click-through scenario,
+- **Seller-issued licences from AWS License Manager (10 Dec 2026, read-only)**. The page also
+  shows the licence conditions PH issues in AWS License Manager, not only the Marketplace
+  agreements. **Rule (account owner, 10 Dec 2026): staff can read licences and associate them with
+  leads, but licence conditions can never be created, edited, extended or deleted from the
+  console.** Trial extensions stay a manual step in the AWS License Manager console
+  (documentation: "Extend Trial Renewals for AWS Seller-Issued Licenses").
+  - **Read** (`functions/license-manager.js`, run by the same Sync after the agreements, with the
+    same keyless role in the listing account): `ListLicenses`, `GetLicense`,
+    `ListLicenseVersions`, `ListDistributedGrants` in the licences' home region (`HOME_REGION`,
+    `us-east-1`; a licence reporting another region is named in
+    `consoleConfig/licenceSync.termsRegionMismatch`). Its own closed list
+    (`LICENSE_MANAGER_OPERATIONS`: those four plus `GetGrant`); any other operation is refused
+    with "operation not allowed" before anything is signed, and the refusal is logged in
+    `partnerCentralAudit`. IAM: the `LicenseManagerReadOnly` policy in
+    `deploy/aws/partner-central-role.yaml` allows only the five reads and explicitly denies
+    `Create*`, `Update*`, `Delete*`, `Checkout*`, `CheckIn*`, `Extend*`, `Accept*`, `Reject*`,
+    `Tag*` and `Untag*`.
+  - **Data**: `licenceTerms/{id from the licence ARN}`, written only by the server (members read,
+    no browser writes): `licenceArn`, `licenceName`, `productName`, `productSku`, `beneficiary`,
+    `recipientAccountId` (the Beneficiary's account, else the distributed grant's recipient),
+    `grantAccountIds[]`, `status`, `validityBegin`, `validityEnd`, `licenceType` (Trial | Paid |
+    Unknown; never assumed Paid) with `licenceTypeSource` (metadata, SKU, entitlement name or
+    licence name), `entitlements[{name, value, unit, maxCount, overage}]`, `metadata[]`,
+    `agreementId` (when the licence names one), `issuer`, `homeRegion`, `version`,
+    `versions[]`, `detailError`, `syncedAt`, `syncedBy`. The sync's status adds `termsLastSyncAt`,
+    `termsCount`, `termsDetailErrors`, `termsLastError`, `termsLastErrorAt` to
+    `consoleConfig/licenceSync`.
+  - **Join** (on the page, `joinLicenceTerms` in `licences-core.js`, so it changes with no
+    re-sync): a licence naming an agreement joins it; otherwise the buyer's AWS account ID, and
+    the product where several agreements share the account. A licence matching no agreement (or
+    several) is its own row, **No agreement matched**, with the TAM company holding that AWS
+    account when there is one.
+  - **Grid**: **Licence** (Trial / Paid / Trial + Paid), **Trial ends** (the date in the viewer's
+    local time, never UTC; red once ended, amber within 7 days), **Licence status**,
+    **Entitlements** (a count, the list in its tooltip) and **View terms**, which opens a
+    read-only panel listing both licences' full conditions (product, status, validity, recipient,
+    issuer, home region, version and versions, ARN, entitlements). No edit, extend, renew or
+    delete control exists for licence terms anywhere; the only actions stay Sync, Link and
+    Unlink, and Link / Unlink are console data (`manualLink` and the matching rules), never
+    written to AWS.
+  - **Failure**: a failed License Manager call keeps the earlier licence data (nothing is
+    deleted; a failed detail read keeps that licence's last good conditions) and shows AWS's
+    reason at the top of the page; the agreements still sync.
+  - **Live**: needs the CloudFormation stack redeployed with the new policy, then a Sync; check
+    each customer's trial end date against the AWS License Manager console
+    (`deploy/aws/README.md` → "License Manager: seller-issued licences").
+- Tests: `test/licences.test.mjs` (contacts, matching, rows, the License Manager join, Trial ends),
+  `test/marketplace-agreements.test.js` (sync and link routes, stubbed AWS; the License Manager
+  read: refusals before any call, the role's allow and deny lists, Trial and Paid stored, a
+  failed read keeps the data), the "Promote: License Manager" click-through scenarios (editor
+  and viewer), `test/firestore-rules.test.js` (no browser writes `licenceTerms`),
   `test/permissions.test.mjs`, `test/promote-section.test.mjs`.
 
 ## PH Agent Context (19 Nov 2026)
