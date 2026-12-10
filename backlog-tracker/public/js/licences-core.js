@@ -11,6 +11,17 @@
 //   contactsError, syncedAt, syncedBy, and manualLink { prospectId, by, at } | null
 //   (a person's link from the review queue, written by the server route).
 //
+// A licence's conditions come from AWS License Manager (seller-issued licences,
+// written by functions/license-manager.js into `licenceTerms/{id}`): licenceArn,
+// licenceName, productName, productSku, beneficiary, recipientAccountId,
+// grantAccountIds[], status, validityBegin, validityEnd, licenceType (Trial | Paid |
+// Unknown) and licenceTypeSource, entitlements[{name, value, unit, maxCount}],
+// metadata[], agreementId (when the licence names one), issuer, homeRegion,
+// version, versions[], detailError, syncedAt. They are joined to the agreement
+// rows here (joinLicenceTerms), by the agreement id the licence names, else by
+// the buyer's AWS account ID and product. Read-only everywhere: nothing on the
+// page changes a licence term.
+//
 // The link to Prospects (TAM) and Leads is worked out here, every time the
 // page draws, from the current TAM records, so a record added or corrected
 // later links the licence with no re-sync:
@@ -24,8 +35,8 @@
 // automatic link is worse than one a person confirms.
 import { companyKey, slugId, businessDomain, websiteHost, sameDomain, canonicalCountry, isAwsProspect } from "./prospects-core.js";
 
-export const MATCH = { linked: "linked", review: "review", awaiting: "awaiting" };
-export const MATCH_LABELS = { linked: "Linked", review: "Needs review", awaiting: "Awaiting agreement" };
+export const MATCH = { linked: "linked", review: "review", awaiting: "awaiting", noAgreement: "no-agreement" };
+export const MATCH_LABELS = { linked: "Linked", review: "Needs review", awaiting: "Awaiting agreement", "no-agreement": "No agreement matched" };
 export const ONBOARDING_LABELS = { ready: "Ready for onboarding", "needs-contact": "No buyer contact", "": "" };
 export const WON_STAGE = "closed-won";
 
@@ -190,15 +201,110 @@ export function onboardingOf(match, buyer) {
   return buyer && buyer.email ? "ready" : "needs-contact";
 }
 
+
+// ── AWS License Manager licences (licenceTerms) ─────────────────────────
+const LICENCE_TYPES = ["Trial", "Paid", "Unknown"];
+const DAY_MS = 86400000;
+export function normaliseLicenceTerms(id, d) {
+  const x = d || {};
+  const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  return {
+    id: String(id),
+    licenceArn: str(x.licenceArn, 400),
+    licenceName: str(x.licenceName, 200),
+    productName: str(x.productName, 200),
+    productSku: str(x.productSku, 200),
+    beneficiary: str(x.beneficiary, 200),
+    recipientAccountId: awsId(x.recipientAccountId),
+    grantAccountIds: Array.isArray(x.grantAccountIds) ? x.grantAccountIds.map(awsId).filter((a) => a.length === 12) : [],
+    status: str(x.status, 40),
+    beginMs: msOf(x.validityBegin), endMs: msOf(x.validityEnd),
+    licenceType: LICENCE_TYPES.includes(x.licenceType) ? x.licenceType : "Unknown",
+    licenceTypeSource: str(x.licenceTypeSource, 120),
+    entitlements: (Array.isArray(x.entitlements) ? x.entitlements : []).filter((e) => e && e.name).map((e) => ({ name: str(e.name, 120), value: str(e.value, 120), unit: str(e.unit, 40), maxCount: num(e.maxCount) })),
+    agreementId: str(x.agreementId, 120),
+    issuer: str(x.issuer, 200),
+    homeRegion: str(x.homeRegion, 40),
+    version: str(x.version, 40),
+    versionCount: Array.isArray(x.versions) ? x.versions.length : 0,
+    detailError: str(x.detailError, 300),
+    syncedAtMs: msOf(x.syncedAt),
+  };
+}
+
+// One entitlement as a line: "Users: 50 Count (max 100)".
+export function entitlementText(e) {
+  const v = [e.value, e.unit && e.unit !== "None" ? e.unit : ""].filter(Boolean).join(" ");
+  return `${e.name}${v ? `: ${v}` : ""}${e.maxCount != null ? ` (max ${e.maxCount})` : ""}`;
+}
+
+// The licence terms → the agreement rows they belong to. A licence that names an
+// agreement joins it; otherwise the buyer's AWS account ID (Beneficiary or the
+// grant's recipient) and, where both sides name one, the product. A licence that
+// matches no agreement, or several, is left over (shown as its own row).
+// → { byAgreement: Map(agreementId → terms[]), unmatched: [{ terms, how }] }
+export function joinLicenceTerms(licences, terms) {
+  const byAgreement = new Map();
+  const unmatched = [];
+  const list = Array.isArray(licences) ? licences : [];
+  const add = (agreementId, t) => { if (!byAgreement.has(agreementId)) byAgreement.set(agreementId, []); byAgreement.get(agreementId).push(t); };
+  for (const t of Array.isArray(terms) ? terms : []) {
+    if (t.agreementId && list.some((l) => l.agreementId === t.agreementId)) { add(t.agreementId, t); continue; }
+    const accounts = [t.recipientAccountId, ...t.grantAccountIds].filter(Boolean);
+    let candidates = list.filter((l) => l.awsAccountId && accounts.includes(l.awsAccountId));
+    if (candidates.length > 1 && t.productSku) {
+      const sameProduct = candidates.filter((l) => l.productIds.includes(t.productSku));
+      if (sameProduct.length) candidates = sameProduct;
+    }
+    if (candidates.length === 1) add(candidates[0].agreementId, t);
+    else unmatched.push({ terms: t, how: candidates.length ? "Several agreements for this AWS account" : accounts.length ? "No agreement for this AWS account" : "No buyer AWS account on the licence" });
+  }
+  return { byAgreement, unmatched };
+}
+
+// The latest licence of a type (by validity end, then version).
+const latestOf = (list, type) => list.filter((t) => t.licenceType === type).sort((a, b) => (b.endMs - a.endMs) || String(b.version).localeCompare(String(a.version), undefined, { numeric: true }))[0] || null;
+
+// What a row shows for its licences: the kind (Trial / Paid / Trial + Paid), the
+// trial's end, the licence status and the entitlements.
+export function licenceTermsView(terms) {
+  const list = Array.isArray(terms) ? terms : [];
+  if (!list.length) return { licenceKind: "", trial: null, paid: null, trialEndMs: 0, licenceStatus: "", entitlements: "", entitlementCount: 0 };
+  const trial = latestOf(list, "Trial"), paid = latestOf(list, "Paid"), unknown = latestOf(list, "Unknown");
+  const kinds = [trial ? "Trial" : "", paid ? "Paid" : "", !trial && !paid && unknown ? "Type unknown" : ""].filter(Boolean);
+  const shown = [trial, paid].filter(Boolean);
+  const statusOf = shown.length ? shown : [unknown];
+  const licenceStatus = statusOf.length > 1 && statusOf[0].status !== statusOf[1].status
+    ? statusOf.map((t) => `${t.licenceType} ${t.status || "unknown"}`).join(" · ")
+    : (statusOf[0] && statusOf[0].status) || "";
+  const ents = (shown.length ? shown : [unknown]).flatMap((t) => t.entitlements.map((e) => `${shown.length > 1 ? `${t.licenceType} · ` : ""}${entitlementText(e)}`));
+  return { licenceKind: kinds.join(" + "), trial, paid, trialEndMs: trial ? trial.endMs : 0, licenceStatus, entitlements: ents.join("\n"), entitlementCount: ents.length };
+}
+
+// The trial's end as the viewer reads it: their local date (never UTC), red once
+// it has ended, amber within 7 days.
+export function trialEndsView(endMs, nowMs = Date.now(), locale = undefined) {
+  if (!endMs) return { text: "", tone: "" };
+  const text = new Date(endMs).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  if (endMs <= nowMs) return { text, tone: "bad", label: "Ended" };
+  if (endMs - nowMs <= 7 * DAY_MS) return { text, tone: "warn", label: "Ends within 7 days" };
+  return { text, tone: "", label: "" };
+}
+
 // ── Rows for the page ───────────────────────────────────────────────────
 // One row per licence, then one per won lead that no licence is linked to yet.
-export function buildRows({ licences = [], prospects = [], leads = [], companies = [] } = {}) {
+// Licences from AWS License Manager join their agreement's row; one that matches
+// no agreement gets its own row ("No agreement matched").
+export function buildRows({ licences = [], prospects = [], leads = [], companies = [], terms = [] } = {}) {
   const domainIndex = companyDomainIndex(companies);
   const live = leads.filter((l) => l && !l.archived && !l.test);
+  const joined = joinLicenceTerms(licences, terms);
   const rows = licences.map((lic) => {
     const m = matchLicence(lic, { prospects, leads: live, domainIndex });
     const b = lic.buyer || {};
+    const own = joined.byAgreement.get(lic.agreementId) || [];
     return {
+      ...licenceTermsView(own), terms: own,
       id: lic.id, kind: "licence", agreementId: lic.agreementId, awsAccountId: lic.awsAccountId, agreementStatus: lic.status,
       company: b.company || (m.prospect ? m.prospect.name : ""), contactName: b.name || "", contactEmail: b.email || "", country: b.country || "",
       match: m.status, how: m.how,
@@ -220,6 +326,19 @@ export function buildRows({ licences = [], prospects = [], leads = [], companies
       prospectId: p ? p.id : "", prospectName: p ? p.name : "", prospectCountry: p ? p.country : "",
       leadId: l.id, leadName: (l.company && l.company.name) || "", leadStage: l.stage,
       onboarding: "", suggestions: [], contactsError: "", manual: false, startMs: 0, endMs: 0,
+      ...licenceTermsView([]), terms: [],
+    });
+  }
+  for (const { terms: t, how } of joined.unmatched) {
+    const p = t.recipientAccountId ? prospects.find((x) => !isAwsProspect(x) && x.awsAccountId === t.recipientAccountId) || null : null;
+    rows.push({
+      id: `terms:${t.id}`, kind: "terms", agreementId: "", awsAccountId: t.recipientAccountId, agreementStatus: "",
+      company: p ? p.name : "", contactName: "", contactEmail: "", country: p ? p.country : "",
+      match: MATCH.noAgreement, how,
+      prospectId: p ? p.id : "", prospectName: p ? p.name : "", prospectCountry: p ? p.country : "",
+      leadId: "", leadName: "", leadStage: "",
+      onboarding: "", suggestions: [], contactsError: "", manual: false, startMs: 0, endMs: 0,
+      ...licenceTermsView([t]), terms: [t],
     });
   }
   return rows;
@@ -236,6 +355,7 @@ export function summary(rows) {
     review: lic.filter((r) => r.match === MATCH.review).length,
     awaiting: list.filter((r) => r.match === MATCH.awaiting).length,
     ready: lic.filter((r) => r.onboarding === "ready").length,
+    noAgreement: list.filter((r) => r.kind === "terms").length,
   };
 }
 
@@ -243,6 +363,14 @@ export function summary(rows) {
 export function syncStatusView(d) {
   const x = d || {};
   const okAt = msOf(x.lastSyncAt), errAt = msOf(x.lastErrorAt);
+  // AWS License Manager is read in the same sync; a failed read keeps the earlier
+  // licence terms and says AWS's reason at the top of the page.
+  const tOk = msOf(x.termsLastSyncAt), tErr = msOf(x.termsLastErrorAt);
+  const termsError = tErr && tErr >= tOk ? `The last read from AWS License Manager failed: ${str(x.termsLastError, 240) || "no reason given"}. The licence terms shown are from the last good sync.` : "";
+  const view = syncStatusOf(x, okAt, errAt);
+  return termsError ? { ...view, termsError } : view;
+}
+function syncStatusOf(x, okAt, errAt) {
   if (!okAt && !errAt) return { state: "never", text: "Not synced from AWS Marketplace yet." };
   if (errAt && errAt >= okAt) return { state: "error", text: `The last sync from AWS Marketplace failed: ${str(x.lastError, 240) || "no reason given"}.`, atMs: errAt };
   const n = Number(x.count) || 0;

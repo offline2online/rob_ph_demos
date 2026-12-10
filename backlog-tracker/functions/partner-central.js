@@ -52,9 +52,12 @@
 //   POST  /v1/licences/sync  POST /v1/licences/link   Promote › License Manager (editors; the
 //                                          AWS Marketplace agreements and their buyer contacts, read-only
 //                                          on the AWS side; marketplace-agreements.js has its own closed list)
+//                                          and the AWS License Manager licences' terms (license-manager.js,
+//                                          its own closed read-only list; no write to a licence, ever)
 
 const crypto = require("crypto");
 const { createLicenceSync } = require("./marketplace-agreements");
+const { createLicenseManagerSync } = require("./license-manager");
 
 const DEFAULT_ROLE_ARN = "arn:aws:iam::817173160653:role/PH-Console-PartnerCentral";
 const REGION = "us-east-1"; // Partner Central APIs are served from us-east-1 only
@@ -542,9 +545,13 @@ function createPartnerCentralApi({
 
   // Promote › License Manager: AWS Marketplace agreements and their buyer
   // contacts, through the same short-lived credentials and audit log.
+  // The licences' conditions come from AWS License Manager (license-manager.js,
+  // its own closed read-only list), synced with the agreements.
+  const licenceCredentials = async () => assumeRole((await loadConfig()).roleArn);
+  const licenceTerms = createLicenseManagerSync({ db, sign: signRequest, fetch: fetchImpl, now, logger, audit, credentials: licenceCredentials });
   const licences = createLicenceSync({
-    db, sign: signRequest, fetch: fetchImpl, now, logger, audit,
-    credentials: async () => assumeRole((await loadConfig()).roleArn),
+    db, sign: signRequest, fetch: fetchImpl, now, logger, audit, terms: licenceTerms,
+    credentials: licenceCredentials,
   });
 
   async function status() {
@@ -968,7 +975,7 @@ function createPartnerCentralApi({
   // The role's short-lived credentials, for the S3 export reader (pc-export.js). Never sent to a browser.
   const awsCredentials = async () => assumeRole((await loadConfig()).roleArn);
 
-  return { handle, status, loadConfig, authorise: requireAdmin, licences, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, aceCreate, aceUpdate, aceOne, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
+  return { handle, status, loadConfig, authorise: requireAdmin, licences, licenceTerms, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, aceCreate, aceUpdate, aceOne, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
 }
 
 module.exports = { createPartnerCentralApi, buildFundingPrompt, parseFundingReply, isSubmitLike, fundingProgramKey, FUNDING, FUNDING_PROGRAMS, FUNDING_STAGES, FUNDING_SCHEMA_VERSION, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, AGENT_SESSIONS, sanitiseAceInput, buildUpdate, buildCreate, EDITABLE, describeNetworkError, normaliseOpportunity, signRequest, OPERATIONS, SERVICES, CATALOGS, AUDIT, DEFAULT_ROLE_ARN };

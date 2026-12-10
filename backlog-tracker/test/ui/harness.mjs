@@ -246,7 +246,7 @@ export async function startHarness() {
         // returned to the test in aceWrites, like the ACE writes.
         if (url.pathname.startsWith("/partnerCentral/v1/licences/")) {
           const input = JSON.parse(route.request().postData() || "{}"); aceWrites.push({ method: route.request().method(), path: url.pathname, body: input });
-          const body = url.pathname.endsWith("/sync") ? { ok: true, count: 2, contactErrors: 0, truncated: false } : { ok: true, agreementId: input.agreementId, prospectId: input.prospectId };
+          const body = url.pathname.endsWith("/sync") ? { ok: true, count: 2, contactErrors: 0, truncated: false, licenceTerms: { ok: true, count: 2, detailErrors: 0, truncated: false } } : { ok: true, agreementId: input.agreementId, prospectId: input.prospectId };
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
         }
         // AWS funding for a lead (functions/partner-central.js /v1/funding/{leadId}/*): a check answers

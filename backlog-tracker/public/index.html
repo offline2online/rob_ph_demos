@@ -1417,11 +1417,12 @@
     </section>
 
     <!-- Promote › License Manager (#promote/license-manager): each AWS Marketplace agreement (licence) with its
+         seller-issued AWS License Manager licences (read-only, functions/license-manager.js) and its
          buyer's company and contact, linked to Prospects (TAM) and Leads (js/licences-page.js, rules in
          js/licences-core.js, sync in functions/marketplace-agreements.js). Help lives in the info tooltip. -->
     <section class="faq-admin-page" id="licences-page" hidden>
       <div class="page-header">
-        <h2>License Manager <span class="material-symbols-outlined prospects-info" id="licences-info" tabindex="0" role="img" aria-label="About the License Manager" title="Every AWS Marketplace subscription to Personalisation Hub, shown with the buyer's company and contact from the agreement. A licence links itself to a Prospects (TAM) company by the buyer's AWS account ID, or by company name together with the email domain (the company's website or an email format on its profile), and so to that company's lead. Anything less certain waits in the Review queue for a person to link. A linked licence with a buyer contact is ready for onboarding. Won leads without an agreement yet are listed too.">info</span></h2>
+        <h2>License Manager <span class="material-symbols-outlined prospects-info" id="licences-info" tabindex="0" role="img" aria-label="About the License Manager" title="Every AWS Marketplace subscription to Personalisation Hub, shown with the buyer's company and contact from the agreement. A licence links itself to a Prospects (TAM) company by the buyer's AWS account ID, or by company name together with the email domain (the company's website or an email format on its profile), and so to that company's lead. Anything less certain waits in the Review queue for a person to link. A linked licence with a buyer contact is ready for onboarding. Won leads without an agreement yet are listed too. Each row also shows its Trial and Paid licences from AWS License Manager: when the trial ends (in your local time; red once ended, amber within 7 days), the licence status and the entitlements. Licence terms are read-only here: to extend a trial, use the AWS License Manager console.">info</span></h2>
         <div class="page-header-action" data-editor-only>
           <button type="button" class="btn-ghost" id="licences-sync-btn"><span class="material-symbols-outlined" aria-hidden="true">sync</span>Sync from AWS Marketplace</button>
         </div>
@@ -1436,6 +1437,7 @@
       <p class="promote-empty" id="licences-empty" hidden>No licences yet.</p>
       <div id="licences-grid" class="ag-theme-alpine um-grid ace-grid licences-grid" role="tabpanel" aria-labelledby="licences-tab-all" aria-label="Licences" hidden></div>
       <div class="licences-review" id="licences-review" role="tabpanel" aria-labelledby="licences-tab-review" hidden></div>
+      <section class="licences-terms" id="licences-terms" aria-labelledby="licences-terms-title" hidden></section>
     </section>
 
     <!-- Dashboard (#dashboard): the page the console opens on. KPI tiles for yesterday, drawn by

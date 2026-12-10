@@ -21,7 +21,8 @@
 // Verify on the first real sync, as the Partner Central link was.
 //
 // Routes (through the partnerCentral function, /partnerCentral/v1/licences/…), editors and admins:
-//   POST /v1/licences/sync                         pull agreements + contacts now
+//   POST /v1/licences/sync                         pull agreements + contacts now, then the
+//                                                  License Manager licences (license-manager.js)
 //   POST /v1/licences/link {agreementId, prospectId}  link a licence to a TAM record by hand ("" clears it)
 
 const AGREEMENTS = {
@@ -63,7 +64,10 @@ function licenceFromSummary(s) {
   };
 }
 
-function createLicenceSync({ db, credentials, sign, audit = async () => {}, fetch: fetchImpl = globalThis.fetch, now = () => new Date(), logger = console }) {
+// `terms` (optional): the License Manager sync (license-manager.js). Sync runs it
+// after the agreements, whether or not they succeeded, so one failing never
+// stops or wipes the other.
+function createLicenceSync({ db, credentials, sign, audit = async () => {}, fetch: fetchImpl = globalThis.fetch, now = () => new Date(), logger = console, terms = null }) {
   async function call(operation, payload, by) {
     if (!LICENCE_OPERATIONS[operation]) throw Object.assign(new Error(`operation not allowed: ${operation}`), { status: 400 });
     const started = now();
@@ -101,7 +105,19 @@ function createLicenceSync({ db, credentials, sign, audit = async () => {}, fetc
 
   // Every agreement, then each one's contacts, a few at a time. A contacts
   // call that fails leaves that licence with its error; the rest still sync.
+  async function syncTerms(by) {
+    if (!terms) return null;
+    try { return await terms.sync(by); } catch (err) { return { ok: false, error: String(err.message || err).slice(0, 300) }; }
+  }
   async function sync(by) {
+    let out = null, failure = null;
+    try { out = await syncAgreements(by); } catch (err) { failure = err; }
+    const licenceTerms = await syncTerms(by);
+    if (failure) throw failure;
+    return licenceTerms ? { ...out, licenceTerms } : out;
+  }
+
+  async function syncAgreements(by) {
     const ref = db.collection(STATUS_DOC[0]).doc(STATUS_DOC[1]);
     try {
       const summaries = [];

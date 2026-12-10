@@ -21,6 +21,8 @@ import { retryCase } from "./flaky.mjs";
 const WIDTHS = [1440, 1280, 1180, 820, 390];
 const t = (ms) => ({ $ts: ms });
 const T0 = 1_760_000_000_000;
+// License Manager: a trial that ends in 3 days, so its "Trial ends" date is amber.
+const LICENCE_TRIAL_END = new Date(Date.now() + 3 * 86400000).toISOString();
 
 // ── Seed: one project with a card in every column, an archived card and a doc
 const PID = "p1";
@@ -4007,9 +4009,16 @@ const scenarios = [
         "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Ann Smith", emailAddress: "ann@acme-retail.example", companyName: "Acme Retail", country: "United Kingdom" }] }) },
         "agmt-globex": { agreementId: "agmt-globex", awsAccountId: "210987654321", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Gus", emailAddress: "gus@gmail.com", companyName: "Globex", country: "Australia" }] }) },
       },
-      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 2, contactErrors: 0 } },
+      // AWS License Manager (functions/license-manager.js): acme's Trial (ending in 3 days) and Paid licence.
+      licenceTerms: {
+        "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Trial", licenceTypeSource: "metadata LicenseType", validityBegin: new Date(Date.now() - 27 * 86400000).toISOString(), validityEnd: LICENCE_TRIAL_END, entitlements: [{ name: "Users", value: "10", unit: "Count", maxCount: 10 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "2", versions: [{ version: "1" }, { version: "2" }] },
+        "l-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-paid", licenceName: "PH", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [{ name: "Users", value: "200", unit: "Count", maxCount: 200 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "1" },
+      },
+      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 2, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
     }),
     async run(c) {
+      const awsCalls = [];
+      c.page.on("request", (r) => { if (/amazonaws\.com|license-manager/i.test(new URL(r.url()).host)) awsCalls.push(r.url()); });
       await c.boardReady();
       await openFromNav(c, "promote", "promote-licences-btn", "licences-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/license-manager", "the page has its own URL");
@@ -4018,7 +4027,26 @@ const scenarios = [
       await until(async () => (await c.page.locator("#licences-grid .ag-row").count()) === 3, "two licences and one won lead awaiting an agreement", 8000);
       const acme = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
       const acmeText = await acme.innerText();
-      for (const want of ["Acme Retail", "Ann Smith", "United Kingdom", "123456789012", "Linked", "Ready for onboarding"]) assert.ok(acmeText.includes(want), `the licence shows ${want}: ${acmeText}`);
+      for (const want of ["Acme Retail", "Ann Smith", "United Kingdom", "123456789012", "Linked", "Ready for onboarding", "Trial + Paid", "AVAILABLE", "2 entitlements"]) assert.ok(acmeText.includes(want), `the licence shows ${want}: ${acmeText}`);
+      // Trial ends in the viewer's local time (never UTC), amber within 7 days.
+      const localEnd = await c.page.evaluate((iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), LICENCE_TRIAL_END);
+      const trialEnd = acme.locator(".licences-trial-end");
+      assert.strictEqual((await trialEnd.innerText()).trim(), localEnd, "the trial's end date, local");
+      assert.strictEqual(await trialEnd.getAttribute("data-tone"), "warn", "amber: it ends within 7 days");
+      // A failed License Manager read is said at the top, with AWS's reason.
+      await c.visible("#licences-alert", "the License Manager failure shows at the top");
+      assert.ok((await c.text("#licences-alert")).includes("AccessDeniedException: not authorised"), "with AWS's reason");
+      // Both licences' conditions, read-only.
+      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "view the licence terms");
+      await c.visible("#licences-terms", "the licence terms panel opens");
+      const termsText = await c.text("#licences-terms");
+      for (const want of ["Trial licence", "Paid licence", "PH Free Trial", "Users: 10 Count (max 10)", "Users: 200 Count (max 200)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
+      assert.strictEqual(await c.page.locator("#licences-terms input, #licences-terms select, #licences-terms textarea, #licences-terms [contenteditable]").count(), 0, "nothing in the terms can be edited");
+      // No control anywhere on the page changes a licence term: the only actions are Sync, Link, Unlink, the tabs and viewing.
+      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
+      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
+      await c.click("#licences-terms-close", "close the licence terms");
+      await until(async () => c.page.locator("#licences-terms").isHidden(), "the panel closes", 3000);
       assert.ok((await c.text("#licences-count")).includes("1 linked"), "the count line says how many are linked");
       assert.ok((await c.text("#licences-count")).includes("1 to review"), "and how many wait for review");
       const awaiting = await c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="lead:prospect-hooli"]').innerText();
@@ -4034,9 +4062,38 @@ const scenarios = [
       await until(async () => (await c.text("#licences-status")).includes("Linked to Globex"), "the page confirms the link", 5000);
       await c.click("#licences-sync-btn", "sync from AWS Marketplace");
       await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/sync"), "the sync is requested", 5000);
-      await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements"), "the page says what the sync did", 5000);
+      await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements and 2 licences from AWS License Manager"), "the page says what the sync did", 5000);
+      assert.deepStrictEqual(awsCalls, [], "Link and Sync go through the console's server, never straight to AWS");
+      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|link)$/.test(w.path)), "only Sync and Link were sent");
       const overflow = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `no sideways page scroll (${overflow}px)`);
+    },
+  },
+  {
+    // uw4mtDdZ1tcQlIKa2XoD: a viewer reads the AWS License Manager licence terms, with no Sync, Link or Unlink.
+    name: "Promote: License Manager - a viewer only reads licence terms",
+    hash: "#promote/license-manager",
+    seed: () => {
+      const s = seed({
+        licences: { "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", manualLink: { prospectId: "acme-united-kingdom" } } },
+        prospects: { "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+        licenceTerms: { "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", recipientAccountId: "123456789012", status: "EXPIRED", licenceType: "Trial", validityEnd: "2026-01-01T12:00:00Z", entitlements: [] } },
+      });
+      s.user = { email: "viewer@ph.example", role: "viewer" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible("#licences-page", "the License Manager opens for a viewer");
+      await until(async () => (await c.page.locator('#licences-grid .ag-row[row-id="agmt-acme"]').count()) > 0, "the licence row", 8000);
+      const row = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
+      assert.ok((await row.innerText()).includes("EXPIRED"), "the licence status");
+      assert.strictEqual(await row.locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
+      assert.ok(await c.page.locator("#licences-sync-btn").isHidden(), "no Sync for a viewer");
+      assert.strictEqual(await c.page.locator("#licences-page .licences-unlink:visible").count(), 0, "no Unlink for a viewer");
+      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "a viewer can read the terms");
+      await c.visible("#licences-terms", "the terms panel opens");
+      assert.ok((await c.text("#licences-terms")).includes("PH Free Trial"));
     },
   },
   {

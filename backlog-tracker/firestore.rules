@@ -998,6 +998,13 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
+    // Promote › License Manager: the seller-issued licences' conditions read from AWS License Manager
+    // (Trial / Paid, validity, entitlements; functions/license-manager.js), written only by the server
+    // sync. Read-only by rule: no browser writes a licence term. Members read.
+    match /licenceTerms/{licenceId} {
+      allow read: if isBoardReader();
+      allow write: if false;
+    }
     match /prospects/{prospectId} {
       allow read: if isBoardReader();
       // A new record names its country; older ones without one still update (they read as their first market).
