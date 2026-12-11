@@ -23,7 +23,7 @@ import {
   EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, buildPaid, filterOptions, presetRange, previousRange,
   fmtCount, fmtPct, fmtChange, fmtDay, fmtMoney, ingestStatusView, ingestFailureText, fmtUpdated, ga4AccessLinks,
   RANGE_PRESETS, activeFilterChips, sparkPoints, overNote,
-  buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl,
+  buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl, buildChannels, CHANNELS, AI_CHANNEL,
 } from "./funnel-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -31,7 +31,7 @@ const $ = (id) => document.getElementById(id);
 
 const SELECTS = [
   ["industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the Paid card shows – while it is set."],
-  ["channel", "Where the visit or lead came from. For opportunities this comes from the lead's source."],
+  ["channel", `Where the visit or lead came from. For opportunities this comes from the lead's source. ${AI_CHANNEL} is visitors who clicked a link in an AI assistant's answer.`],
   ["campaign", "An ad campaign. For opportunities, a campaign on the company's Prospects (TAM) record."],
   ["adGroup", "Only applies to the Paid card's impressions, clicks and CTR: the funnel's steps have no ad group, so they show – while it is set."],
   ["company", "A single Prospects (TAM) company."],
@@ -364,8 +364,18 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<div class="funnel-paid-grid" role="list" aria-labelledby="funnel-paid-title">${p.metrics.map(metric).join("")}</div>`;
   }
 
+  // Visitors by channel: every channel with its visitors and share, in the Paid / acquisition area.
+  function channelsHtml(ch) {
+    const row = (r) => `<li class="funnel-chan-row${r.selected ? " funnel-chan-sel" : ""}${r.visitors == null ? " funnel-card-na" : ""}" data-chan="${esc(r.key)}">`
+      + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
+      + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
+      + `<b class="funnel-chan-count">${esc(fmtCount(r.visitors))}</b><span class="funnel-chan-share">${esc(r.visitors == null ? "" : fmtPct(r.shareOf))}</span></li>`;
+    return `<div class="funnel-chan"><div class="funnel-paid-head"><h3 id="funnel-chan-title">Visitors by channel</h3>${tip(ch.info)}</div>`
+      + `<ul class="funnel-chan-list" aria-labelledby="funnel-chan-title">${ch.rows.map(row).join("")}</ul></div>`;
+  }
+
   // By industry: the mix bar and the table (no copy: the help is in the tooltips).
-  const IND_HELP = "Where the website's visitors come from, by industry, and how each converts. Click a row to filter the page to that industry; click it again to clear. The table itself always lists every industry and follows the other filters.";
+  const IND_HELP = `Where the website's visitors come from, by industry, and how each converts. Click a row to filter the page to that industry; click it again to clear. The table itself always lists every industry and follows the other filters, including Channel (${CHANNELS.join(", ")}): ${AI_CHANNEL} is visitors who clicked a link in an AI assistant's answer.`;
   function industriesHtml(ind, compare) {
     const mixLabel = ind.mix.map((m) => `${m.label} ${fmtPct(m.shareOf)}`).join(", ");
     const mix = ind.mix.length
@@ -459,7 +469,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const money = f.hasExportData ? `, ${fmtMoney(revenue.count, revenue.currency)} revenue` : "";
     $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} visitors, ${fmtCount(won.count)} won${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
     $("funnel-cards").innerHTML = h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join("");
-    $("funnel-paid").innerHTML = paidHtml(paid, filter.compare);
+    $("funnel-paid").innerHTML = paidHtml(paid, filter.compare) + channelsHtml(buildChannels(filter, data));
     // By industry: hidden only when no row has anything to show.
     const ind = buildIndustries(filter, data, iv, indSort);
     const indEmpty = ind.rows.every((r) => ["visitors", "engaged", "tools", "leads", "ace"].every((k) => !r[k]));

@@ -4195,6 +4195,70 @@ const scenarios = [
     },
   },
   {
+    // SBi128WQUaJjtgIUx5Ku: visitors referred by an AI assistant's answer are their own channel, AI assistants. The Channel
+    // filter lists it; selecting it filters the headline cards, the funnel and the By industry table (through the
+    // channel-split sources); the Paid area's Visitors by channel card lists every channel and marks the selected one.
+    name: "Conversion Funnel: AI assistants channel - filter lists it and filters cards, funnel and industry table; Visitors by channel card",
+    seed: () => ({ ...seed({
+      leads: {
+        al1: { company: { name: "Bot Ref", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", gaClientIds: [{ clientId: "123.1700000000", leadSource: "chatgpt.com" }], createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        al2: { company: { name: "Plain Co", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Organic", users: 150, visits: 170 },
+        s2: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30, visits: 34 },
+        s3: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Referral", users: 20, visits: 21 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60, visits: 70 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 140, visits: 150 },
+        c1: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", users: 12, visits: 13 },
+        c2: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "", country: "United Kingdom", channel: "AI assistants", users: 18, visits: 20 },
+        c3: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", users: 50, visits: 58 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 40, toolUsers: 10 },
+        ec1: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", engagedUsers: 9, toolUsers: 4 },
+        ec2: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", engagedUsers: 33, toolUsers: 7 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const ind = (k, col) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="${col}"]`, (td) => (td.querySelector(".funnel-ind-num") || td).textContent.trim());
+      await until(async () => (await stage("visitors")) === "200", "the unfiltered funnel", 8000);
+      assert.deepStrictEqual([await card("visitors"), await card("leads"), await ind("Telco", "visitors"), await ind("Telco", "engaged")], ["200", "2", "60", "40"], "unfiltered: each visitor once");
+      // Visitors by channel: every channel, in the Paid / acquisition area.
+      await c.visible("#funnel-paid .funnel-chan", "the Visitors by channel card");
+      const chans = await c.page.$$eval("#funnel-paid .funnel-chan-row", (els) => els.map((e) => [e.dataset.chan, e.querySelector(".funnel-chan-count").textContent.trim()]));
+      assert.deepStrictEqual(chans, [["Google Ads", "0"], ["Organic", "150"], ["Direct", "0"], ["Referral", "20"], ["AI assistants", "30"], ["AWS Marketplace", "0"]]);
+      assert.match(await c.page.getAttribute('#funnel-paid .funnel-chan-row[data-chan="AI assistants"] .funnel-info', "title"), /AI assistant's answer.*people, counted in Visitors/);
+      // Filter → Channel lists AI assistants.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      const options = await c.page.$$eval("#funnel-channel option", (os) => os.map((o) => o.value).filter(Boolean));
+      assert.ok(options.includes("AI assistants"), `Channel lists AI assistants: ${options}`);
+      await c.page.selectOption("#funnel-channel", "AI assistants");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000);
+      await c.visible('#funnel-chips [data-clear="channel"]', "the AI assistants chip");
+      // Headline cards, funnel and industry table all follow it.
+      await until(async () => (await stage("visitors")) === "30", "the funnel to filter to AI assistants", 5000);
+      assert.deepStrictEqual([await stage("engaged"), await stage("tools"), await stage("leads")], ["9", "4", "1"]);
+      assert.deepStrictEqual([await card("visitors"), await card("leads")], ["30", "1"], "the headline cards filter by channel");
+      assert.deepStrictEqual([await ind("Telco", "visitors"), await ind("Telco", "engaged"), await ind("Telco", "leads"), await ind("No industry yet", "visitors")], ["12", "9", "1", "18"], "the industry table filters by channel");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /once per channel/);
+      assert.match(await c.page.getAttribute("#funnel-ind .funnel-ind-head .funnel-info", "title"), /AI assistants/, "the By industry tooltip names the channel");
+      assert.ok(await c.page.locator('#funnel-paid .funnel-chan-row.funnel-chan-sel[data-chan="AI assistants"]').count() === 1, "the card marks the selected channel");
+      await c.page.click('#funnel-chips [data-clear="channel"]');
+      await until(async () => (await stage("visitors")) === "200", "clearing the chip to restore the unfiltered funnel", 5000);
+    },
+  },
+  {
     // suRWbzW1CX0TSvHMNDr3: Promote › License Manager. Each Marketplace agreement shows the buyer's company and
     // contact (GetAgreementContacts, stored raw by the sync), linked to the TAM company and its lead; a partial match
     // waits in the review queue; a won lead with no agreement yet is listed.

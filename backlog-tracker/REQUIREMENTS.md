@@ -7354,8 +7354,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     share.
   - **Filters:** the table ignores the page's Industry filter (it keeps every
     row and marks the selected one) and honours the others, by the same "–"
-    rule as the stages (a country filter applies to Visitors, Engaged and
-    Tried a tool; a channel or campaign filter makes them "–").
+    rule as the stages (a country or channel filter applies to Visitors,
+    Engaged and Tried a tool, the channel one through the channel-split
+    sources below; a campaign filter makes them "–").
   - **Row click** toggles the page's Industry filter (the chip appears and
     the whole page recalculates; a second click clears it). **Three-dots menu**
     per site industry: Filter funnel to this industry; Open industry page on
@@ -7379,11 +7380,61 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   metric reads "–" with a tooltip naming the filter; industry is never guessed
   from campaign names (a maintained campaign-to-industry map would be a
   follow-up).
+- **Visitors by channel (11 Dec 2026, ticket SBi128WQUaJjtgIUx5Ku):** a small
+  card in the Paid / acquisition area, under the Paid metrics, listing every
+  channel (`CHANNELS`) with its visitors (`ga4-site` users of that channel's
+  sessions) and their share, each with an info tooltip (`buildChannels` in
+  `funnel-core.js`). Like By industry it ignores the page's own Channel filter
+  (it marks that row) and honours the others; a filter `ga4-site` can't apply
+  (industry, ad group, company, content) makes every value "–" with a tooltip.
+  A visitor who came by two channels is in both, so the shares are of the
+  channels' sum, and its tooltip says so. AWS Marketplace is a lead channel:
+  GA4 sessions never carry it.
+- **The AI assistants channel (11 Dec 2026, ticket SBi128WQUaJjtgIUx5Ku).**
+  People who reach personalisationhub.com by clicking a link in an AI
+  assistant's answer are their own channel, **AI assistants**, instead of
+  being lost inside Referral or Direct. GA4 has no default channel for them, so
+  it is a custom channel built from the session source (industry practice):
+  - **The list** is one maintained module, `functions/ai-sources.js`
+    (`AI_SOURCE_HOSTS`), read by the ingest and the tests, matched on the
+    host (the host itself or any subdomain of it, so `chat.openai.com` matches
+    `openai.com` and `box.ai` does not match `x.ai`): chatgpt.com,
+    chat.openai.com, openai.com, perplexity.ai, claude.ai, gemini.google.com,
+    bard.google.com, copilot.microsoft.com, copilot.cloud.microsoft, meta.ai,
+    chat.deepseek.com, grok.com, x.ai, chat.mistral.ai, you.com, poe.com,
+    phind.com. `public/js/funnel-core.js` carries the same list for the page's
+    lead channels, and `test/funnel.test.mjs` checks the two are identical.
+  - **The rule:** a GA4 session is AI assistants when its `sessionSource` is on
+    the list, whatever its medium or default channel group says (medium
+    `referral` with source `chat.openai.com`, or `utm_source=chatgpt.com` with
+    medium "(not set)", are both AI assistants). GA4's `sessionSource` is the
+    link's `utm_source` when it has one (ChatGPT adds `utm_source=chatgpt.com`
+    to its links) and the referring host otherwise, so the one list covers
+    both. Any other session keeps its default channel group mapping
+    (`channelOfGroup`: Paid / Cross-network / Display → Google Ads, Organic,
+    Direct, Referral / Affiliates → Referral). The ingest classifies once and
+    stores the channel on the row (`channelOfSession`).
+  - **Leads:** a lead whose first referrer or stored GA4 lead source is one of
+    these hosts, or whose source text names one, is AI assistants
+    (`leadChannel` / `channelOfLeadSource` in the ingest, `leadChannel` /
+    `channelOf` on the page).
+  - These visitors are **people**: they stay in Visitors and every step below
+    it. They are a source, not AI agent traffic.
+  - **Under a Channel filter** the page reads channel-split sources: Visitors
+    (headline and funnel) is `ga4-site` users of that channel's sessions
+    (`ga4-industry-interest-channel` with an Industry filter too), Engaged
+    visitors and Tried a tool `ga4-events-channel`, and the By industry table
+    `ga4-industry-interest-channel` and `ga4-events-channel`. Unfiltered, the
+    page reads the unsplit sources as before, so each visitor still counts
+    once; under the filter a visitor counts once per channel they arrived
+    through, and the tooltips say so. A channel-split source with no rows yet
+    (before the first import that writes it) reads "–" with "Not imported
+    yet", never a silent 0.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
-  industry, channel / source (Google Ads, Organic, Direct, Referral, AWS
-  Marketplace), campaign, ad group / creative, company, region / country,
+  industry, channel / source (Google Ads, Organic, Direct, Referral, AI
+  assistants, AWS Marketplace), campaign, ad group / creative, company, region / country,
   content touched. No match shows an empty state, not an error.
 - **Layout (Apple-style, 11 Dec 2026, ticket pBLrPIJ6NoXQO5arTg3z; rules in
   `public/css/apple.css` → "Promote › Conversion Funnel", `--ap-*` tokens).**
@@ -7440,10 +7491,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   | Stage | Source | Filters it can apply |
   |---|---|---|
   | Visitors, no industry or "Industry page" filter | `ga4-total` `users` | none |
+  | Visitors, channel filter | `ga4-site` `users` (with an industry filter: `ga4-industry-interest-channel`) | channel, campaign, country (industry, country, channel) |
   | Visitors, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
   | Visitors, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
-  | By industry: Visitors | `ga4-industry-interest` `users` (fallback `ga4-industry-users`, No industry yet `ga4-total` − `ga4-industry-total`) | country (fallback: none) |
-  | Engaged visitors, Tried a tool | `ga4-events` `engagedUsers` / `toolUsers` | industry, country |
+  | By industry: Visitors | `ga4-industry-interest` `users` (fallback `ga4-industry-users`, No industry yet `ga4-total` − `ga4-industry-total`); under a channel filter `ga4-industry-interest-channel` | country (fallback: none); channel too under the filter |
+  | Engaged visitors, Tried a tool | `ga4-events` `engagedUsers` / `toolUsers`; under a channel filter `ga4-events-channel` | industry, country; channel too under the filter |
+  | Visitors by channel card | `ga4-site` `users` per channel | campaign, country |
   | Leads | the console's website leads | all but ad group |
   | ACE opportunities, Won | ACE opportunities | all but ad group |
   | Revenue | `pc-export` | all but ad group |
@@ -7477,7 +7530,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - `ga4-total`: one row a day, GA4 `users` for the whole site. Unique visitors
     are this figure, never a sum of slices (users are not additive).
   - `ga4-site`: day × country × channel × campaign: `visits` (GA4 sessions) and
-    `users`.
+    `users`. The report reads `sessionSource` and `sessionMedium` as well as
+    the default channel group, so the channel is the session's: AI assistants
+    when its source is on the list, else its channel group (see "The AI
+    assistants channel"). Source and medium are not stored.
   - `ga4-industry`: day × industry × country: real page views of
     `/industries/<slug>/` pages (`pageViews`) and their `users`; the industry is
     read from the page path, not inferred from a dimension. Page views add up
@@ -7509,6 +7565,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (industry_page_engaged, product_tour_start, the calculator events,
     file_download) and `toolUsers` (product_tour_start, the calculator
     events, file_download).
+  - `ga4-industry-interest-channel` and `ga4-events-channel` (11 Dec 2026,
+    ticket SBi128WQUaJjtgIUx5Ku): the same reports as `ga4-industry-interest`
+    and `ga4-events` (its two people reports included) with the session's
+    default channel group, source and medium added, stored with the row's
+    `channel`. Read by the page only under a Channel filter. The interest
+    copy follows the same not-registered rule as `ga4-industry-interest`.
   - `google-ads`: day × campaign × ad group: `impressions`, `clicks`, read
     through the Google Ads account linked to the GA4 property (no country:
     Google Ads metrics have none in GA4).

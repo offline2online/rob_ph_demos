@@ -14,7 +14,8 @@
 //   impressions, clicks, visits, demoRequests, downloads  (numbers)
 //   engagedUsers, toolUsers  (ga4-events: GA4 people, de-duplicated over the step's events)
 //   source ("ga4-total" | "ga4-site" | "ga4-industry" | "ga4-industry-total" |
-//   "ga4-industry-users" | "ga4-industry-interest" | "ga4-events" |
+//   "ga4-industry-users" | "ga4-industry-interest" | "ga4-industry-interest-channel" |
+//   "ga4-events" | "ga4-events-channel" |
 //   "google-ads" | "leads" | "ace" | "pc-export", functions/funnel-ingest.js), and per source
 //   users, pageViews, walkthroughs, calculatorUses, leadForms, leads, aceCreated;
 //   a "pc-export" row (the Partner Central S3 data export, functions/pc-export.js)
@@ -38,7 +39,40 @@ export const STAGES = [
 ];
 export const STAGE_KEYS = STAGES.map((s) => s.key);
 
-export const CHANNELS = ["Google Ads", "Organic", "Direct", "Referral", "AWS Marketplace"];
+export const AI_CHANNEL = "AI assistants";
+export const CHANNELS = ["Google Ads", "Organic", "Direct", "Referral", AI_CHANNEL, "AWS Marketplace"];
+
+// ── AI assistants (ticket SBi128WQUaJjtgIUx5Ku) ───────────────────────────────
+// People who clicked a link in an AI assistant's answer: their own channel. The
+// ingest classifies GA4 sessions by source (functions/ai-sources.js, the one
+// maintained list); this copy classifies the page's leads by their stored lead
+// source or first referrer. test/funnel.test.mjs checks the two lists are identical.
+// They are people, counted in Visitors: a source, not AI agent traffic.
+export const AI_SOURCE_HOSTS = Object.freeze([
+  "chatgpt.com", "chat.openai.com", "openai.com", "perplexity.ai", "claude.ai", "gemini.google.com", "bard.google.com",
+  "copilot.microsoft.com", "copilot.cloud.microsoft", "meta.ai", "chat.deepseek.com", "grok.com", "x.ai", "chat.mistral.ai",
+  "you.com", "poe.com", "phind.com",
+]);
+// A source value ("chatgpt.com", a referrer URL, "utm_source=chatgpt.com") -> its lower-case host, or "".
+export function sourceHost(value) {
+  let t = String(value == null ? "" : value).trim().toLowerCase();
+  if (!t) return "";
+  const utm = /(?:^|[?&\s])utm_source=([^&#\s]+)/.exec(t);
+  if (utm) { try { t = decodeURIComponent(utm[1]); } catch { t = utm[1]; } }
+  t = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/^[^@/]*@/, "");
+  t = t.split(/[/?#\s]/)[0].replace(/:\d+$/, "").replace(/\.+$/, "").replace(/^www\./, "");
+  return /^[a-z0-9.-]+$/.test(t) ? t : "";
+}
+// The host itself or any subdomain of it.
+export function isAiSource(value) {
+  const h = sourceHost(value);
+  return !!h && AI_SOURCE_HOSTS.some((a) => h === a || h.endsWith(`.${a}`));
+}
+// The sources split by channel, read only while the Channel filter is set: a person who came by two
+// channels is in both, so the unsplit sources stay the ones the unfiltered page reads.
+const CHANNEL_SOURCES = { "ga4-industry-interest": "ga4-industry-interest-channel", "ga4-events": "ga4-events-channel" };
+const bySession = (src, f) => (f && String(f.channel || "").trim() && CHANNEL_SOURCES[src]) || src;
+const CHANNEL_SPLIT_NOTE = "Under a Channel filter a visitor counts once per channel they arrived through, so the channels don't add up to the unfiltered total.";
 
 export const EMPTY_FILTER = { from: "", to: "", industry: "", channel: "", campaign: "", adGroup: "", company: "", country: "", content: "", compare: false };
 
@@ -81,6 +115,9 @@ const SOURCE_DIMS = {
   // One industry per visitor (the last industry page viewed), whole site, by country.
   "ga4-industry-interest": ["industry", "country"],
   "ga4-events": ["country", "industry"],
+  // The same, split by the session's channel (read under the Channel filter).
+  "ga4-industry-interest-channel": ["industry", "country", "channel"],
+  "ga4-events-channel": ["country", "industry", "channel"],
   // Company-level records: everything but the ad data's ad group / creative.
   "pc-export": ["industry", "channel", "campaign", "company", "country", "content"],
   ace: ["industry", "channel", "campaign", "company", "country", "content"],
@@ -94,8 +131,8 @@ export const INDUSTRY_PAGE = "Industry page";
 export function stageSource(key, f) {
   switch (key) {
     case "visitors": { const v = visitorsSource(f); return { source: v.source, fields: ["users"], info: v.info }; }
-    case "engaged": return { source: "ga4-events", fields: ["engagedUsers"], needs: "engagedUsers" };
-    case "tools": return { source: "ga4-events", fields: ["toolUsers"], needs: "toolUsers" };
+    case "engaged": return { source: bySession("ga4-events", f), fields: ["engagedUsers"], needs: "engagedUsers" };
+    case "tools": return { source: bySession("ga4-events", f), fields: ["toolUsers"], needs: "toolUsers" };
     case "leads": return { source: "leads", fields: [] };
     case "revenue": return { source: "pc-export", fields: [] };
     default: return { source: "ace", fields: [] };
@@ -106,7 +143,10 @@ export function unappliedFilters(source, f) {
   const dims = SOURCE_DIMS[source] || [];
   return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim() && !dims.includes(k)).map((k) => FILTER_LABELS[k]);
 }
-const SOURCE_NAMES_SHORT = { "ga4-industry-interest": "GA4's visitors by industry", "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+const SOURCE_NAMES_SHORT = { "ga4-industry-interest": "GA4's visitors by industry", "ga4-industry-interest-channel": "GA4's visitors by industry", "ga4-events-channel": "GA4", "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+// A channel-split source the ingest has not written yet (rows from before it existed): "–", never a silent 0.
+const NOT_IMPORTED_CHANNEL = "Not imported yet: GA4's rows by channel arrive with the next import.";
+const channelSourceMissing = (src, web) => Object.values(CHANNEL_SOURCES).includes(src) && !(web || []).some((r) => r.source === src);
 const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 export function unappliedInfo(source, labels) {
   return `Not filtered: ${SOURCE_NAMES_SHORT[source] || "This source"} has no ${listOf(labels.map((l) => l.toLowerCase()))} to filter by, so this stage can't be filtered by ${listOf(labels)}.`;
@@ -150,12 +190,21 @@ const inRange = (day, from, to) => !!day && (!from || day >= from) && (!to || da
 export function channelOf(source) {
   const s = String(source || "").toLowerCase();
   if (!s) return "";
+  if (isAiSource(s)) return AI_CHANNEL;
   if (/marketplace|aws/.test(s)) return "AWS Marketplace";
   if (/google|paid|ad(s|words)?\b/.test(s)) return "Google Ads";
   if (/organic|seo|search/.test(s)) return "Organic";
   if (/referr|partner/.test(s)) return "Referral";
   if (/direct|manual|website|form/.test(s)) return "Direct";
   return "";
+}
+
+// A lead -> its channel: AI assistants when its first referrer or a stored GA4 lead source is an AI
+// assistant's host, else its source text (channelOf). Same rule as functions/funnel-ingest.js leadChannel.
+export function leadChannel(l) {
+  const x = l || {};
+  const seen = [x.firstReferrer, x.referrer, ...(Array.isArray(x.gaClientIds) ? x.gaClientIds.map((g) => g && g.leadSource) : [])];
+  return seen.some((v) => isAiSource(v)) ? AI_CHANNEL : channelOf(x.source);
 }
 
 // One record per ACE opportunity, carrying what the filters need from the
@@ -181,7 +230,7 @@ export function joinOpportunities(opps, leads, prospects, exportRows = []) {
       day: dayOfInstant(o.createdDate),
       industry: String(o.industry || (p && p.industry) || (l && l.company && l.company.industry) || ""),
       country: String((p && (p.country || p.hqCountry)) || (l && l.company && l.company.countries[0]) || ""),
-      channel: channelOf(l && l.source),
+      channel: l ? leadChannel(l) : "",
       campaigns: [...new Set([...(p ? p.campaigns : []), ...(exportCampaigns.get(String(o.id || "")) || [])])],
       content: String((l && (l.sourceLabel || l.sourcePage)) || ""),
       lost: eq(stage, "Closed Lost"),
@@ -214,13 +263,17 @@ export function stageCounts(f, range, data) {
   const out = Object.fromEntries(STAGE_KEYS.map((k) => [k, 0]));
   const plan = Object.fromEntries(STAGE_KEYS.map((k) => [k, stageSource(k, f)]));
   const unapplied = {};
+  const notImported = {};
   for (const k of STAGE_KEYS) {
     const missing = unappliedFilters(plan[k].source, f);
     if (missing.length) { unapplied[k] = missing; out[k] = null; }
+    else if (channelSourceMissing(plan[k].source, data.web)) { notImported[k] = NOT_IMPORTED_CHANNEL; out[k] = null; }
   }
-  // Sessions under Visitors (ga4-site), and the event counts (ga4-events), where their source can apply the filters.
-  let sessions = unappliedFilters("ga4-site", f).length || plan.visitors.source !== "ga4-total" ? null : 0;
-  const events = unappliedFilters("ga4-events", f).length ? null : Object.fromEntries(Object.keys(EVENT_LABELS).map((k) => [k, 0]));
+  // Sessions under Visitors (ga4-site), and the event counts (ga4-events, or its -channel copy under a Channel
+  // filter), where their source can apply the filters.
+  const evSource = bySession("ga4-events", f);
+  let sessions = unappliedFilters("ga4-site", f).length || !["ga4-total", "ga4-site"].includes(plan.visitors.source) ? null : 0;
+  const events = unappliedFilters(evSource, f).length || channelSourceMissing(evSource, data.web) ? null : Object.fromEntries(Object.keys(EVENT_LABELS).map((k) => [k, 0]));
   const needRows = {}, needSeen = {};
   let webRows = 0, fundingUsed = 0, currency = "";
   for (const r of data.web || []) {
@@ -232,7 +285,7 @@ export function stageCounts(f, range, data) {
     }
     let used = false;
     if (r.source === "ga4-site" && sessions !== null) { sessions += num(r.visits); used = true; }
-    if (r.source === "ga4-events" && events) { for (const k of Object.keys(events)) events[k] += num(r[k]); used = true; }
+    if (r.source === evSource && events) { for (const k of Object.keys(events)) events[k] += num(r[k]); used = true; }
     for (const k of STAGE_KEYS) {
       const p = plan[k];
       if (out[k] === null || p.source !== r.source || !p.fields.length) continue;
@@ -242,8 +295,7 @@ export function stageCounts(f, range, data) {
     }
     if (used) webRows++;
   }
-  const notImported = {};
-  for (const k of STAGE_KEYS) if (plan[k].needs && needRows[k] && !needSeen[k]) { out[k] = null; notImported[k] = true; }
+  for (const k of STAGE_KEYS) if (plan[k].needs && needRows[k] && !needSeen[k]) { out[k] = null; notImported[k] = "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step. The next import fills them in."; }
   let otherLeads = 0;
   if (out.leads !== null) {
     for (const l of data.leads || []) {
@@ -262,7 +314,7 @@ export function stageCounts(f, range, data) {
   if (out.revenue !== null) out.revenue = Math.round(out.revenue * 100) / 100;
   const info = Object.fromEntries(STAGE_KEYS.map((k) => [k,
     unapplied[k] ? unappliedInfo(plan[k].source, unapplied[k])
-      : notImported[k] ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step. The next import fills them in."
+      : notImported[k] ? notImported[k]
         : plan[k].info || null]).filter(([, v]) => v));
   return { counts: out, unapplied, info, webRows, fundingUsed: Math.round(fundingUsed * 100) / 100, currency: currency || "USD", detail: { sessions, events, otherLeads, ace } };
 }
@@ -385,6 +437,42 @@ export function buildPaid(f, data) {
   return { metrics, prevRange };
 }
 
+// ── Visitors by channel (ticket SBi128WQUaJjtgIUx5Ku) ───────────────────────
+// A small card in the Paid / acquisition area listing every channel with its
+// visitors (GA4 users of its sessions, ga4-site) and their share. Like the By
+// industry table it ignores the page's own Channel filter (it marks that row) and
+// honours the others: one ga4-site can't apply (industry, ad group, company,
+// content) makes every value "–" with a tooltip, never a silent 0. A visitor who
+// came by two channels is in both, so the shares are of the channels' sum.
+export const CHANNEL_INFO = {
+  "Google Ads": "Visitors whose session came from a Google Ads click.",
+  Organic: "Visitors from unpaid search and other organic links.",
+  Direct: "Visitors who typed the address or used a bookmark, or whose source GA4 could not see.",
+  Referral: "Visitors who clicked a link on another website.",
+  [AI_CHANNEL]: "Visitors who clicked a link in an AI assistant's answer. They are people, counted in Visitors: a source, not AI agent traffic.",
+  "AWS Marketplace": "A lead channel: leads that came through AWS Marketplace. GA4 sessions never carry it.",
+};
+export function channelCounts(f, range, data) {
+  const g = { ...f, channel: "" };
+  const missing = unappliedFilters("ga4-site", g);
+  const counts = new Map(CHANNELS.map((c) => [c, missing.length ? null : 0]));
+  if (!missing.length) for (const r of data.web || []) {
+    if (r.source !== "ga4-site" || !inRange(r.date, range.from, range.to) || !webMatches(r, g)) continue;
+    const c = CHANNELS.find((x) => eq(x, r.channel));
+    if (c) counts.set(c, counts.get(c) + num(r.users));
+  }
+  return { counts, info: missing.length ? unappliedInfo("ga4-site", missing) : null };
+}
+export function buildChannels(f, data) {
+  const cur = channelCounts(f, { from: f.from, to: f.to }, data);
+  const total = cur.info ? null : [...cur.counts.values()].reduce((a, n) => a + n, 0);
+  const rows = CHANNELS.map((c) => {
+    const visitors = cur.counts.get(c);
+    return { key: c, label: c, visitors, shareOf: visitors == null ? null : total ? (visitors / total) * 100 : 0, selected: eq(f.channel, c), info: CHANNEL_INFO[c] };
+  });
+  return { rows, total, info: cur.info || "GA4 users of each channel's sessions in the range. A visitor who came by two channels counts in both, so the channels can add up to more than Visitors." };
+}
+
 // ── Headline cards (Apple-style layout, ticket pBLrPIJ6NoXQO5arTg3z) ───────
 // Up to four big numbers above the funnel: Visitors, Leads, ACE opportunities,
 // Revenue. Each follows the stages' rule: a filter its source can't apply makes
@@ -414,7 +502,7 @@ export function joinLeads(leads, prospects) {
       day: l.createdAtMs ? dayOfInstant(new Date(l.createdAtMs)) : "",
       industry: String(c.industry || l.sourceIndustry || (p && p.industry) || ""),
       country: String((c.countries && c.countries[0]) || (p && (p.country || p.hqCountry)) || ""),
-      channel: channelOf(l.source),
+      channel: leadChannel(l),
       campaigns: p && Array.isArray(p.campaigns) ? p.campaigns : [],
       content: String(l.sourceLabel || l.sourcePage || ""),
       website: isWebsiteLead(l),
@@ -425,6 +513,11 @@ export function joinLeads(leads, prospects) {
 // Which source the Visitors card reads: the site total, or (as Site visits does)
 // the industry pages' users under an Industry or "Industry page" filter.
 export function visitorsSource(f) {
+  // Under a Channel filter: the visitors who arrived through that channel (GA4 users of its sessions).
+  if (String(f.channel || "").trim()) {
+    if (f.industry) return { source: "ga4-industry-interest-channel", info: `People whose industry (the last industry page they viewed) is this one and who arrived through this channel (GA4 users, imported daily). ${CHANNEL_SPLIT_NOTE}` };
+    return { source: "ga4-site", info: `Visitors who arrived through this channel (GA4 users of its sessions, imported daily). ${CHANNEL_SPLIT_NOTE}` };
+  }
   if (f.industry) return { source: "ga4-industry-users", info: "People who viewed this industry's pages (GA4 users per industry, imported daily), not the whole site." };
   if (eq(f.content, INDUSTRY_PAGE)) return { source: "ga4-industry-total", info: "People who viewed any industry page (GA4 users over every industry page, imported daily), not the whole site." };
   return { source: "ga4-total", info: null };
@@ -435,7 +528,8 @@ export function headlineCounts(f, range, data) {
   const st = stageCounts(f, range, data);
   const vs = visitorsSource(f);
   const vMissing = unappliedFilters(vs.source, f);
-  let visitors = vMissing.length ? null : 0;
+  const vNotImported = !vMissing.length && channelSourceMissing(vs.source, data.web);
+  let visitors = vMissing.length || vNotImported ? null : 0;
   if (visitors !== null) for (const r of data.web || []) if (r.source === vs.source && inRange(r.date, range.from, range.to) && webMatches(r, f)) visitors += num(r.users);
   const lMissing = unappliedFilters("leads", f);
   let leads = lMissing.length ? null : 0;
@@ -443,7 +537,7 @@ export function headlineCounts(f, range, data) {
   return {
     values: { visitors, leads, ace: st.counts.aceCreated, revenue: st.counts.revenue },
     info: {
-      visitors: vMissing.length ? unappliedInfo(vs.source, vMissing) : vs.info,
+      visitors: vMissing.length ? unappliedInfo(vs.source, vMissing) : vNotImported ? NOT_IMPORTED_CHANNEL : vs.info,
       leads: lMissing.length ? unappliedInfo("leads", lMissing) : null,
       ace: st.unapplied.aceCreated ? st.info.aceCreated : null,
       revenue: st.unapplied.revenue ? st.info.revenue : null,
@@ -550,10 +644,11 @@ const OTHER_INFO = "Leads and ACE opportunities whose company's industry is not 
 
 // Visitors per bucket for one range: { counts: Map(bucket -> n) | null, info }.
 function industryVisitors(f, range, web, mode) {
-  const src = mode === "interest" ? "ga4-industry-interest" : "ga4-industry-users";
+  const src = mode === "interest" ? bySession("ga4-industry-interest", f) : "ga4-industry-users";
   const missing = unappliedFilters(src, f);
   const counts = new Map();
   if (missing.length) return { counts: null, missing, src };
+  if (channelSourceMissing(src, web)) return { counts: null, missing: [], src, notImported: true };
   for (const r of web) {
     if (r.source !== src || !inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
     const b = industryBucket(r.industry);
@@ -577,13 +672,14 @@ function industryVisitors(f, range, web, mode) {
 function industryCounts(f, range, data, mode) {
   const g = { ...f, industry: "" };
   const v = industryVisitors(g, range, data.web || [], mode);
-  const evMissing = unappliedFilters("ga4-events", g), leadMissing = unappliedFilters("leads", g), aceMissing = unappliedFilters("ace", g);
+  const evSrc = bySession("ga4-events", g);
+  const evMissing = unappliedFilters(evSrc, g), evNotImported = !evMissing.length && channelSourceMissing(evSrc, data.web), leadMissing = unappliedFilters("leads", g), aceMissing = unappliedFilters("ace", g);
   const rows = new Map();
   const at = (b) => { if (!rows.has(b)) rows.set(b, { visitors: 0, engaged: 0, tools: 0, leads: 0, ace: 0 }); return rows.get(b); };
   [...SITE_INDUSTRIES, NO_INDUSTRY, ...(v.counts ? v.counts.keys() : [])].forEach(at);
   let evRows = 0, engagedSeen = false, toolsSeen = false;
-  if (!evMissing.length) for (const r of data.web || []) {
-    if (r.source !== "ga4-events" || !inRange(r.date, range.from, range.to) || !webMatches(r, g)) continue;
+  if (!evMissing.length && !evNotImported) for (const r of data.web || []) {
+    if (r.source !== evSrc || !inRange(r.date, range.from, range.to) || !webMatches(r, g)) continue;
     const row = at(industryBucket(r.industry));
     evRows++;
     if (r.engagedUsers != null) { engagedSeen = true; row.engaged += num(r.engagedUsers); }
@@ -602,15 +698,15 @@ function industryCounts(f, range, data, mode) {
     if (!v.counts) row.visitors = null;
     else if (v.counts.has(b)) row.visitors = v.counts.get(b);
     else row.visitors = b === OTHER_INDUSTRIES ? null : 0;
-    if (evMissing.length) { row.engaged = null; row.tools = null; }
+    if (evMissing.length || evNotImported) { row.engaged = null; row.tools = null; }
     else { if (evRows && !engagedSeen) row.engaged = null; if (evRows && !toolsSeen) row.tools = null; }
     if (leadMissing.length) row.leads = null;
     if (aceMissing.length) row.ace = null;
   }
   const notes = {
-    visitors: v.counts ? null : unappliedInfo(v.src, v.missing),
-    engaged: evMissing.length ? unappliedInfo("ga4-events", evMissing) : evRows && !engagedSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
-    tools: evMissing.length ? unappliedInfo("ga4-events", evMissing) : evRows && !toolsSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
+    visitors: v.counts ? null : v.notImported ? NOT_IMPORTED_CHANNEL : unappliedInfo(v.src, v.missing),
+    engaged: evMissing.length ? unappliedInfo(evSrc, evMissing) : evNotImported ? NOT_IMPORTED_CHANNEL : evRows && !engagedSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
+    tools: evMissing.length ? unappliedInfo(evSrc, evMissing) : evNotImported ? NOT_IMPORTED_CHANNEL : evRows && !toolsSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
     leads: leadMissing.length ? unappliedInfo("leads", leadMissing) : null,
     ace: aceMissing.length ? unappliedInfo("ace", aceMissing) : null,
   };
@@ -676,7 +772,8 @@ export function buildIndustries(f, data, status, sort = { key: "visitors", dir: 
   const mixOrder = sortIndustryRows(rows.filter((r) => r.visitors > 0), "visitors", "desc");
   let rank = 0;
   const mix = mixOrder.map((r) => ({ key: r.key, label: r.label, visitors: r.visitors, shareOf: r.shareOf, grey: !r.site, opacity: r.site ? Math.max(0.25, 1 - rank++ * 0.09) : 1 }));
-  const vInfo = cur.notes.visitors || VISITORS_INFO[mode === "interest" ? "interest" : reason === "notRegistered" ? "industry-pages" : "notImported"];
+  const channelNote = String(f.channel || "").trim() && mode === "interest" ? ` ${CHANNEL_SPLIT_NOTE}` : "";
+  const vInfo = cur.notes.visitors || `${VISITORS_INFO[mode === "interest" ? "interest" : reason === "notRegistered" ? "industry-pages" : "notImported"]}${channelNote}`;
   return {
     mode, reason, total, prevRange,
     rows: sortIndustryRows(rows, sort.key, sort.dir),
@@ -735,7 +832,7 @@ export function normaliseWebRow(id, d) {
 // What the pages show about the data behind the funnel: when it was last
 // updated and which sources failed on the last run, so a broken credential
 // reads as a flagged failure rather than a silent 0.
-const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
 const isoMs = (v) => {
   if (!v) return 0;
   if (typeof v.toMillis === "function") return v.toMillis();
@@ -752,7 +849,7 @@ export function ga4AccessProblemOf(error) {
   if (/sufficient permissions|permission|PERMISSION_DENIED/i.test(msg)) return "no-access";
   return "";
 }
-const GA4_READ_SOURCES = ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-industry-interest", "ga4-events", "google-ads"];
+const GA4_READ_SOURCES = ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-industry-interest", "ga4-events", "google-ads", "ga4-industry-interest-channel", "ga4-events-channel"];
 export function ingestStatusView(status) {
   const st = status && typeof status === "object" ? status : null;
   if (!st || !st.lastRunAt) return { known: false, updatedAt: 0, failures: [], flagged: false };

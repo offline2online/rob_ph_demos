@@ -136,8 +136,9 @@ assert.ok(f.stages.every((s) => s.count === null), "'–' on every step: none ha
 assert.ok(!f.empty, "a '–' stage is drawn, not hidden behind the empty state");
 f = buildFunnel({ ...F, channel: "Google Ads" }, data);
 st = Object.fromEntries(f.stages.map((s) => [s.key, s]));
-assert.strictEqual(st.engaged.count, null, "GA4 events have no channel");
-assert.deepStrictEqual(st.engaged.unapplied, ["Channel / source"]);
+assert.strictEqual(st.engaged.count, null, "no channel-split GA4 events imported yet (SBi128WQUaJjtgIUx5Ku)");
+assert.strictEqual(st.engaged.unapplied, null);
+assert.match(st.engaged.info, /Not imported yet/, "a '–' that says why, never a silent 0");
 assert.strictEqual(st.aceCreated.count, 2);
 f = buildFunnel({ ...F, from: "2025-01-01", to: "2025-01-31" }, data);
 assert.ok(f.empty, "nothing in the range is the empty state, not an error");
@@ -335,9 +336,10 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   assert.match(card("visitors", tel).info, /this industry's pages/);
   assert.strictEqual(card("leads", tel).value, 1);
   // A filter the source can't apply: "–" (null) with a tooltip naming it, never a silent 0.
-  const ch = buildHeadlines({ ...base, channel: "Organic" }, data);
+  // (A Channel filter reads ga4-site's users instead, SBi128WQUaJjtgIUx5Ku; an ad group filter has no Visitors source.)
+  const ch = buildHeadlines({ ...base, adGroup: "Totems" }, data);
   assert.strictEqual(card("visitors", ch).value, null);
-  assert.match(card("visitors", ch).info, /GA4's site total has no channel \/ source/);
+  assert.match(card("visitors", ch).info, /GA4's site total has no ad group/);
   assert.deepStrictEqual(card("visitors", ch).series, []);
   const ag = buildHeadlines({ ...base, adGroup: "Menus" }, data);
   assert.strictEqual(card("leads", ag).value, null);
@@ -409,11 +411,12 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   assert.strictEqual(sel.rows.length, ind.rows.length);
   assert.deepStrictEqual(sel.rows.filter((r) => r.selected).map((r) => r.label), ["Telco"]);
   assert.strictEqual(rowOf(sel, "Telco").visitors, 40);
-  // Other filters: a country filter applies; a channel filter can't (GA4 has no channel on these rows): "–" with a tooltip.
+  // Other filters: a country filter applies; a channel filter reads the channel-split sources (SBi128WQUaJjtgIUx5Ku),
+  // which these rows predate: "–" with a tooltip.
   assert.strictEqual(rowOf(buildIndustries({ ...R, country: "France" }, data, OK), "Telco").visitors, 0);
   const ch = buildIndustries({ ...R, channel: "Organic" }, data, OK);
   assert.deepStrictEqual([rowOf(ch, "Telco").visitors, rowOf(ch, "Telco").shareOf, rowOf(ch, "Telco").engaged], [null, null, null]);
-  assert.match(ch.info.visitors, /can't be filtered by Channel \/ source/);
+  assert.match(ch.info.visitors, /Not imported yet/);
   // Compare: each row's Visitors change; "–" (null) when the previous period was 0.
   const cmp = buildIndustries({ ...R, compare: true }, data, OK);
   assert.deepStrictEqual(rowOf(cmp, "Telco").change, { count: 30, countPct: 300 });
@@ -444,5 +447,96 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   assert.strictEqual(industryPageUrl(NO_INDUSTRY), "");
   assert.strictEqual(ga4AudiencesUrl("473743482"), "https://analytics.google.com/analytics/web/#/p473743482/admin/audiences");
   assert.strictEqual(ga4AudiencesUrl("x"), "https://analytics.google.com/analytics/web/#/p473743482/admin/audiences");
+}
+
+// SBi128WQUaJjtgIUx5Ku: the AI assistants channel, its one list, and the page under a Channel filter.
+{
+  const fc = await import("../public/js/funnel-core.js");
+  const require = createRequire(import.meta.url);
+  const ai = require("../functions/ai-sources.js");
+  const ing = require("../functions/funnel-ingest.js");
+  // One maintained list: the page's copy is identical to functions/ai-sources.js.
+  assert.deepStrictEqual([...fc.AI_SOURCE_HOSTS], [...ai.AI_SOURCE_HOSTS], "funnel-core.js AI_SOURCE_HOSTS must equal functions/ai-sources.js");
+  assert.strictEqual(fc.AI_CHANNEL, ai.AI_CHANNEL);
+  assert.ok(fc.CHANNELS.includes("AI assistants"), "the Channel filter lists AI assistants");
+  for (const host of ["chatgpt.com", "chat.openai.com", "openai.com", "perplexity.ai", "claude.ai", "gemini.google.com", "bard.google.com", "copilot.microsoft.com", "copilot.cloud.microsoft", "meta.ai", "chat.deepseek.com", "grok.com", "x.ai", "chat.mistral.ai", "you.com", "poe.com", "phind.com"]) {
+    assert.ok(ai.isAiSource(host) && fc.isAiSource(host), host);
+  }
+  for (const [v, want] of [["https://www.perplexity.ai/search?q=x", true], ["utm_source=chatgpt.com", true], ["?utm_source=claude.ai&utm_medium=referral", true], ["CHAT.OPENAI.COM", true],
+    ["box.ai", false], ["google", false], ["linkedin.com", false], ["(direct)", false], ["", false], ["notchatgpt.com", false]]) {
+    assert.strictEqual(ai.isAiSource(v), want, v);
+    assert.strictEqual(fc.isAiSource(v), want, `page: ${v}`);
+  }
+  // Unit 1: sessions by source → channel.
+  const ch = (sessionSource, sessionMedium, sessionDefaultChannelGroup) => ing.channelOfSession({ sessionSource, sessionMedium, sessionDefaultChannelGroup });
+  for (const src of ["chatgpt.com", "perplexity.ai", "claude.ai", "gemini.google.com", "copilot.microsoft.com"]) assert.strictEqual(ch(src, "referral", "Referral"), "AI assistants", src);
+  assert.strictEqual(ch("google", "organic", "Organic Search"), "Organic");
+  assert.strictEqual(ch("linkedin.com", "referral", "Referral"), "Referral");
+  assert.strictEqual(ch("(direct)", "(none)", "Direct"), "Direct");
+  assert.strictEqual(ch("google", "cpc", "Paid Search"), "Google Ads", "gemini.google.com is AI; plain google is not");
+  // Unit 2: medium referral with chat.openai.com, and utm_source=chatgpt.com with medium (not set).
+  assert.strictEqual(ch("chat.openai.com", "referral", "Referral"), "AI assistants");
+  assert.strictEqual(ch("chatgpt.com", "(not set)", "Unassigned"), "AI assistants", "GA4's sessionSource is the utm_source");
+  // Leads: a stored lead source / first referrer naming an AI host.
+  assert.strictEqual(ing.channelOfLeadSource("chatgpt.com"), "AI assistants");
+  assert.strictEqual(fc.channelOf("https://perplexity.ai/"), "AI assistants");
+  assert.strictEqual(fc.channelOf("Website form"), "Direct", "other leads keep today's rule");
+  assert.strictEqual(ing.leadChannel({ source: "website", gaClientIds: [{ clientId: "1.2", leadSource: "claude.ai" }] }), "AI assistants");
+  assert.strictEqual(fc.leadChannel({ source: "website", firstReferrer: "https://gemini.google.com/app" }), "AI assistants");
+  assert.strictEqual(fc.leadChannel({ source: "website" }), "Direct");
+
+  // The page under a Channel filter: headline cards, funnel and industry table all filter.
+  const D2 = "2026-11-02";
+  const R2 = { ...EMPTY_FILTER, from: "2026-11-01", to: "2026-11-30" };
+  const web = [
+    row("ga4-total", D2, { users: 200 }),
+    row("ga4-site", D2, { country: "UK", channel: "Organic", users: 150, visits: 180 }),
+    row("ga4-site", D2, { country: "UK", channel: "AI assistants", users: 30, visits: 34 }),
+    row("ga4-site", D2, { country: "UK", channel: "Referral", users: 20, visits: 22 }),
+    row("ga4-industry-interest", D2, { industry: "Telco", country: "UK", users: 60 }),
+    row("ga4-industry-interest", D2, { industry: "", country: "UK", users: 140 }),
+    row("ga4-industry-interest-channel", D2, { industry: "Telco", country: "UK", channel: "AI assistants", users: 12 }),
+    row("ga4-industry-interest-channel", D2, { industry: "", country: "UK", channel: "AI assistants", users: 18 }),
+    row("ga4-industry-interest-channel", D2, { industry: "Telco", country: "UK", channel: "Organic", users: 50 }),
+    row("ga4-events", D2, { industry: "Telco", country: "UK", engagedUsers: 40, toolUsers: 10 }),
+    row("ga4-events-channel", D2, { industry: "Telco", country: "UK", channel: "AI assistants", engagedUsers: 9, toolUsers: 4 }),
+    row("ga4-events-channel", D2, { industry: "Telco", country: "UK", channel: "Organic", engagedUsers: 33, toolUsers: 7 }),
+  ];
+  const leads = joinLeads([lead("A", D2, { source: "chatgpt.com" }), lead("B", D2)], []);
+  const data = { web, leads, ace: [] };
+  const AI = { ...R2, channel: "AI assistants" };
+  // Unfiltered: the unsplit sources, each visitor once.
+  let st = Object.fromEntries(buildFunnel(R2, data).stages.map((s) => [s.key, s.count]));
+  assert.deepStrictEqual([st.visitors, st.engaged, st.tools, st.leads], [200, 40, 10, 2]);
+  // AI assistants: Visitors from ga4-site, Engaged / Tried a tool from ga4-events-channel, the AI lead only.
+  st = Object.fromEntries(buildFunnel(AI, data).stages.map((s) => [s.key, s.count]));
+  assert.deepStrictEqual([st.visitors, st.engaged, st.tools, st.leads], [30, 9, 4, 1]);
+  const cards = Object.fromEntries(fc.buildHeadlines(AI, data).cards.map((c) => [c.key, c]));
+  assert.deepStrictEqual([cards.visitors.value, cards.leads.value], [30, 1], "headline cards filter by channel");
+  assert.match(cards.visitors.info, /arrived through this channel/);
+  const ind = fc.buildIndustries(AI, data, null);
+  const telco = ind.rows.find((r) => r.label === "Telco"), none = ind.rows.find((r) => r.label === fc.NO_INDUSTRY);
+  assert.deepStrictEqual([telco.visitors, telco.engaged, telco.tools, telco.leads, none.visitors], [12, 9, 4, 1, 18], "the industry table filters by channel");
+  assert.match(ind.info.visitors, /once per channel/);
+  assert.deepStrictEqual(fc.buildIndustries(R2, data, null).rows.find((r) => r.label === "Telco").visitors, 60, "unfiltered: the unsplit source");
+  // Industry + channel: the channel-split interest source.
+  assert.strictEqual(buildFunnel({ ...AI, industry: "Telco" }, data).stages[0].count, 12);
+  // Visitors by channel: every channel, the page's own Channel filter ignored and its row marked.
+  const chans = fc.buildChannels(AI, data);
+  assert.deepStrictEqual(chans.rows.map((r) => r.label), fc.CHANNELS);
+  assert.deepStrictEqual(chans.rows.map((r) => r.visitors), [0, 150, 0, 20, 30, 0]);
+  assert.strictEqual(chans.total, 200);
+  assert.strictEqual(chans.rows.find((r) => r.label === "AI assistants").selected, true);
+  assert.strictEqual(Math.round(chans.rows.find((r) => r.label === "AI assistants").shareOf), 15);
+  assert.ok(fc.buildChannels({ ...R2, industry: "Telco" }, data).rows.every((r) => r.visitors === null), "GA4's channel rows have no industry: '–', never 0");
+  assert.match(fc.CHANNEL_INFO["AI assistants"], /people, counted in Visitors/);
+  // Before the ingest writes the channel-split sources: "–" with "Not imported yet", never a silent 0.
+  const old = { web: web.filter((r) => !r.source.endsWith("-channel")), leads, ace: [] };
+  st = Object.fromEntries(buildFunnel(AI, old).stages.map((s) => [s.key, s]));
+  assert.strictEqual(st.engaged.count, null);
+  assert.match(st.engaged.info, /Not imported yet/);
+  const oldInd = fc.buildIndustries(AI, old, null).rows.find((r) => r.label === "Telco");
+  assert.deepStrictEqual([oldInd.visitors, oldInd.engaged], [null, null]);
+  assert.ok(filterOptions({ web, ace: [] }, []).channel.includes("AI assistants"));
 }
 console.log("funnel.test.mjs: ok");

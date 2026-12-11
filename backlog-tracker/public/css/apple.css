@@ -344,6 +344,18 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-paid-metric + .funnel-paid-metric { padding-left: var(--ap-s2); border-left: .5px solid var(--ap-divider); }
 .funnel-paid-value { font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); }
 .funnel-card-na .funnel-paid-value { color: var(--text-muted); }
+/* Visitors by channel (in the Paid / acquisition area) */
+.funnel-chan { margin-top: var(--ap-s2); padding-top: var(--ap-s2); border-top: .5px solid var(--ap-divider); }
+.funnel-chan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.funnel-chan-row { display: grid; grid-template-columns: minmax(130px, 1.2fr) minmax(0, 2fr) minmax(56px, auto) 44px; align-items: center; gap: var(--ap-s1); font-size: 14px; }
+.funnel-chan-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text); }
+.funnel-chan-name .funnel-info { font-size: 16px; }
+.funnel-chan-bar { height: 6px; border-radius: 3px; background: var(--ap-divider); overflow: hidden; }
+.funnel-chan-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
+.funnel-chan-count { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.funnel-chan-share { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.funnel-chan-sel .funnel-chan-name { color: var(--primary-text); font-weight: 600; }
+.funnel-chan-row.funnel-card-na .funnel-chan-count { color: var(--text-muted); }
 .funnel-rate-over { color: var(--ap-down); }
 
 /* By industry (CSmAMuwbwDkJjybn9oct): the visitors' industry mix (one hue at decreasing opacity, "No industry yet" grey)
@@ -429,6 +441,7 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
   .funnel-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ap-s1); }
   .funnel-paid-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ap-s2) var(--ap-s1); }
   .funnel-paid-metric:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .funnel-chan-row { grid-template-columns: minmax(0, 1fr) 64px auto 40px; }
   .funnel-card-value { font-size: 22px; white-space: normal; overflow-wrap: break-word; }
   .funnel-spark { width: 100%; flex-basis: 100%; }
   .funnel-card-foot { flex-wrap: wrap; }
