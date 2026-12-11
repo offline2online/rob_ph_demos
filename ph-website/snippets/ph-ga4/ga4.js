@@ -8,19 +8,28 @@
   if (CFG.industry) store(KEY, CFG.industry);
   function gtag() { (window.dataLayer = window.dataLayer || []).push(arguments); }
   var g = function () { (window.gtag || gtag).apply(window, arguments); };
-  /* Every key event carries industry: the page's, else the last industry this browser viewed, else "none". */
+  /* Every key event carries industry: the page's, else this session's campaign industry, else the last industry this browser viewed, else "none". */
   function ev(name, params, onceKey) {
     if (onceKey) { if (fired[onceKey]) return; fired[onceKey] = 1; }
-    var p = { industry: CFG.industry || store(KEY) || "none", content_type: CFG.contentType || "other" };
+    var p = { industry: CFG.industry || CFG.campaignIndustry || store(KEY) || "none", content_type: CFG.contentType || "other" };
     for (var k in params || {}) if (params[k] !== undefined && params[k] !== "") p[k] = params[k];
     g("event", name, p);
   }
   window.PH_GA4_EVENT = ev;
 
-  /* industry_page_engaged: on /industries/<slug>/, 30 s of visible time or 75% scroll, once per page view. */
-  if (CFG.industry && CFG.contentType === "industry page") {
+  /* industry_page_engaged: on /industries/<slug>/, 30 s of visible time or 75% scroll, once per page view.
+     On a blog post or help article with an industry (industrySource "content"), the same rule sets the industry_interest
+     user property (the last engaged industry wins) and sends industry_content_engaged, not a key event, to carry it. */
+  var onIndustryPage = CFG.industry && CFG.contentType === "industry page";
+  var onIndustryContent = CFG.industry && CFG.industrySource === "content";
+  if (onIndustryPage || onIndustryContent) {
     var seen = 0, done = false;
-    var engaged = function (how) { if (done) return; done = true; ev("industry_page_engaged", { engagement_trigger: how }); };
+    var engaged = function (how) {
+      if (done) return; done = true;
+      if (onIndustryPage) return ev("industry_page_engaged", { engagement_trigger: how });
+      g("set", "user_properties", { industry_interest: CFG.industry });
+      ev("industry_content_engaged", { engagement_trigger: how });
+    };
     var tick = setInterval(function () { if (done) return clearInterval(tick); if (document.visibilityState === "visible" && ++seen >= 30) engaged("time"); }, 1000);
     window.addEventListener("scroll", function () {
       var d = document.documentElement, h = d.scrollHeight - window.innerHeight;

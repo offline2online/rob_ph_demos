@@ -63,6 +63,10 @@ process.stderr.write(cp.stderr || "");
 const cc = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "ph-consent.test.mjs")], { encoding: "utf8" });
 process.stdout.write(cc.stdout || "");
 process.stderr.write(cc.stderr || "");
+// 11 Dec 2026: PH AI Traffic (AI agent and crawler counts, daily, server side).
+const at = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "ai-traffic.test.php")], { encoding: "utf8" });
+process.stdout.write(at.stdout || "");
+process.stderr.write(at.stderr || "");
 const tt = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.php")], { encoding: "utf8" });
 process.stdout.write(tt.stdout || "");
 process.stderr.write(tt.stderr || "");
@@ -101,4 +105,4 @@ process.stdout.write((e.stdout || "").split("\n")[0] + "\n");
 process.stderr.write(e.stderr || "");
 const eOk = e.status === 0 && /e2e-live: \d+ checks/.test(e.stdout || "");
 if (!eOk) console.error("FAIL: ph-website/tests/e2e-live.mjs --dry-run");
-process.exit(r.status === 0 && l.status === 0 && mt.status === 0 && g4.status === 0 && tp.status === 0 && lc.status === 0 && lc2.status === 0 && lc3.status === 0 && lc4.status === 0 && ll.status === 0 && tj.status === 0 && pj.status === 0 && ct.status === 0 && hi.status === 0 && cj.status === 0 && w.status === 0 && cp.status === 0 && cc.status === 0 && tt.status === 0 && tj2.status === 0 && fp.status === 0 && fj.status === 0 && tb.status === 0 && eOk && more.every(Boolean) ? 0 : 1);
+process.exit(r.status === 0 && l.status === 0 && mt.status === 0 && g4.status === 0 && tp.status === 0 && lc.status === 0 && lc2.status === 0 && lc3.status === 0 && lc4.status === 0 && ll.status === 0 && tj.status === 0 && pj.status === 0 && ct.status === 0 && hi.status === 0 && cj.status === 0 && w.status === 0 && cp.status === 0 && cc.status === 0 && at.status === 0 && tt.status === 0 && tj2.status === 0 && fp.status === 0 && fj.status === 0 && tb.status === 0 && eOk && more.every(Boolean) ? 0 : 1);
