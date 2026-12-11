@@ -7317,6 +7317,55 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   of the top; its bar is as wide as Won's. Until the export is set up it
   reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
+- **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
+  in `funnel-core.js`, `#funnel-ind`):** which industries the website's
+  visitors come from and how each converts, directly under the headline cards
+  (above the Paid card and the funnel).
+  - **Rows:** the nine site industries (Banking, Convenience, Fashion,
+    Grocery, Hospitality, Pharmacy, QSR, Retail media, Telco), **Other
+    industries** only when a lead or ACE opportunity's industry is none of the
+    nine (no visitors, "–" with a tooltip; not clickable), and **No industry
+    yet** last. Industries are matched through the Prospects (TAM) taxonomy
+    (`industryBucket`), so "Grocery & Supermarkets" counts as Grocery.
+  - **Columns:** Visitors, Share (of the visitors in the range), Engaged and
+    Tried a tool (`ga4-events` `engagedUsers` / `toolUsers` by the event's
+    `industry` parameter), Leads (**website** leads only, by the company's
+    industry, so Visitor → lead % compares like with like), Visitor → lead %,
+    ACE opportunities (the joined opportunities by industry) and a trend line
+    of the range's daily visitors. Sorted by Visitors, most first; every
+    column header sorts (both ways); Other industries then No industry yet
+    always stay last.
+  - **Visitors** are `ga4-industry-interest` users: each visitor counts once,
+    under the last industry page they viewed (the GA4 user property
+    `industry_interest`); "(not set)" is No industry yet, so the rows add up
+    to the site's visitors. The Visitors tooltip says how a visitor's
+    industry is set (last industry page viewed; leads and ACE use the
+    company's industry). **Fallback:** when the ingest recorded the custom
+    dimension as not registered (`sources.ga4-industry-interest.notRegistered`
+    in `consoleConfig/funnelIngest`), or its rows were never imported, the
+    nine rows read the industry-page users (`ga4-industry-users`), No industry
+    yet is `ga4-total` less `ga4-industry-total` (floored at 0), shares and
+    the bar use the sum of the rows, and the tooltip says the numbers are by
+    industry page and a visitor can count in several industries. Never a
+    silent 0.
+  - **Mix bar:** one stacked bar above the table, one segment per industry
+    with visitors, in visitors order, in the one accent at decreasing
+    opacity; No industry yet grey. Each segment's tooltip gives its count and
+    share.
+  - **Filters:** the table ignores the page's Industry filter (it keeps every
+    row and marks the selected one) and honours the others, by the same "–"
+    rule as the stages (a country filter applies to Visitors, Engaged and
+    Tried a tool; a channel or campaign filter makes them "–").
+  - **Row click** toggles the page's Industry filter (the chip appears and
+    the whole page recalculates; a second click clears it). **Three-dots menu**
+    per site industry: Filter funnel to this industry; Open industry page on
+    personalisationhub.com (`/industries/<slug>/`, new tab); Open GA4
+    audience (the property's Audiences list, new tab; its tooltip names the
+    audience "Industry: <Name>", since the audience ids are not recorded).
+  - **Compare** on: each row's Visitors shows its change against the previous
+    period, "–" when the previous period was 0 or can't be counted.
+  - Help only in info tooltips; no copy under the bar or the table. The
+    industry column stays put while the numbers scroll on a narrow screen.
 - **Paid card (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu):** ad impressions and
   click-throughs are not funnel steps (most visitors never saw an ad, and
   site visits include organic, direct and referral). They sit in a **Paid**
@@ -7393,6 +7442,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   | Visitors, no industry or "Industry page" filter | `ga4-total` `users` | none |
   | Visitors, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
   | Visitors, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
+  | By industry: Visitors | `ga4-industry-interest` `users` (fallback `ga4-industry-users`, No industry yet `ga4-total` − `ga4-industry-total`) | country (fallback: none) |
   | Engaged visitors, Tried a tool | `ga4-events` `engagedUsers` / `toolUsers` | industry, country |
   | Leads | the console's website leads | all but ad group |
   | ACE opportunities, Won | ACE opportunities | all but ad group |
@@ -7437,7 +7487,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page together (GA4 de-duplicates them): the people who saw an industry page.
   - `ga4-industry-users`: day × industry, no country: GA4 `users` per industry.
     GA4 cannot group pages by industry, so a person who views several pages of
-    one industry may still count once per page here.
+    one industry may still count once per page here. Kept for the industry
+    filter's Visitors; the By industry overview reads the next source.
+  - `ga4-industry-interest` (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct): day ×
+    industry × country, the whole site: GA4 `totalUsers` (`users`) and
+    `sessions` (`visits`) by the user-scoped custom dimension
+    `customUser:industry_interest` (the last industry page a person viewed,
+    set by the PH GA4 snippet), so a person counts under one industry, unlike
+    the per-page `ga4-industry-users`. An empty or "(not set)" value is
+    industry "" (No industry yet). If the custom dimension is not registered
+    on the property, GA4 answers 400 naming it: the source records
+    `{ok: true, notRegistered: true}` in `consoleConfig/funnelIngest` and
+    writes no rows (not a failure; the backfill still completes), and a later
+    successful run sets `notRegistered: false`.
   - `ga4-events`: day × country × industry (the event's `industry` parameter):
     event counts `industryEngaged` (industry_page_engaged), `walkthroughs`
     (product_tour_start), `calculatorUses` (calculator_use), `demoRequests`

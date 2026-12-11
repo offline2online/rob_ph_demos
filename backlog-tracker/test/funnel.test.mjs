@@ -353,4 +353,96 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   assert.strictEqual(rangeDays("2026-11-30", "2026-12-02").join(), "2026-11-30,2026-12-01,2026-12-02");
   assert.deepStrictEqual(rangeDays("", "2026-12-02"), []);
 }
+// ── By industry (CSmAMuwbwDkJjybn9oct) ─────────────────────────────────────
+{
+  const { buildIndustries, sortIndustryRows, industryBucket, industryPageUrl, ga4AudiencesUrl, SITE_INDUSTRIES, NO_INDUSTRY, OTHER_INDUSTRIES } = await import("../public/js/funnel-core.js");
+  const D1 = "2026-11-02", D0 = "2026-10-20";
+  const R = { ...EMPTY_FILTER, from: "2026-11-01", to: "2026-11-30" };
+  const OK = { lastRunAt: "2026-11-30T00:00:00Z", sources: { "ga4-industry-interest": { ok: true, notRegistered: false } } };
+  // Unit 1: ga4-industry-interest Telco 40, Grocery 25, "(not set)" 135 → 20%, 12.5%, 67.5%; the rows add up to Visitors.
+  const interest = [
+    row("ga4-industry-interest", D1, { industry: "Telco", country: "UK", users: 40 }),
+    row("ga4-industry-interest", D1, { industry: "Grocery", country: "UK", users: 25 }),
+    row("ga4-industry-interest", D1, { industry: "", country: "UK", users: 135 }),
+    row("ga4-total", D1, { users: 200 }),
+  ];
+  let ind = buildIndustries(R, { web: interest, leads: [], ace: [] }, OK);
+  const rowOf = (b, k) => b.rows.find((r) => r.key === k);
+  assert.strictEqual(ind.mode, "interest");
+  assert.deepStrictEqual(ind.rows.map((r) => r.label), ["Telco", "Grocery", "Banking", "Convenience", "Fashion", "Hospitality", "Pharmacy", "QSR", "Retail media", NO_INDUSTRY], "the nine, by visitors, then No industry yet");
+  assert.deepStrictEqual(["Telco", "Grocery", NO_INDUSTRY].map((k) => rowOf(ind, k).shareOf), [20, 12.5, 67.5]);
+  assert.strictEqual(ind.total, 200);
+  assert.strictEqual(ind.rows.reduce((n, r) => n + r.visitors, 0), 200, "totals add to Visitors");
+  assert.strictEqual(buildFunnel(R, { web: interest, leads: [], ace: [] }).stages[0].count, 200, "and match the funnel's Visitors");
+  assert.match(ind.info.visitors, /last industry page they viewed.*Leads and ACE opportunities use the company's industry/);
+  // The mix bar: the industries in visitors order, one hue at decreasing opacity, No industry yet grey and last.
+  assert.deepStrictEqual(ind.mix.map((m) => [m.label, m.grey]), [["Telco", false], ["Grocery", false], [NO_INDUSTRY, true]]);
+  assert.ok(ind.mix[0].opacity > ind.mix[1].opacity);
+  // Unit 2: sorted by visitors; No industry yet is always last, whatever the column or direction.
+  assert.strictEqual(ind.rows[ind.rows.length - 1].label, NO_INDUSTRY);
+  for (const [k, dir] of [["visitors", "asc"], ["label", "desc"], ["leads", "desc"], ["shareOf", "asc"]]) {
+    const sorted = sortIndustryRows(ind.rows, k, dir);
+    assert.strictEqual(sorted[sorted.length - 1].label, NO_INDUSTRY, `${k} ${dir}`);
+  }
+  assert.deepStrictEqual(sortIndustryRows(ind.rows, "visitors", "asc").slice(0, 2).map((r) => r.label), ["Banking", "Convenience"], "ties go by name");
+  assert.deepStrictEqual(sortIndustryRows([{ label: NO_INDUSTRY, visitors: 9 }, { label: OTHER_INDUSTRIES, visitors: null }, { label: "QSR", visitors: null }, { label: "Telco", visitors: 1 }]).map((r) => r.label), ["Telco", "QSR", OTHER_INDUSTRIES, NO_INDUSTRY], "a – sorts below numbers; Other industries sits just above No industry yet");
+  // The funnel's columns per industry: GA4 people by the event's industry, website leads and ACE by the company's industry
+  // (through the Prospects (TAM) taxonomy), Visitor → lead %; anything outside the nine is "Other industries", shown only then.
+  const data = {
+    web: [...interest, row("ga4-events", D1, { industry: "Telco", country: "UK", engagedUsers: 12, toolUsers: 5 }), row("ga4-events", D1, { industry: "", country: "UK", engagedUsers: 3, toolUsers: 1 }),
+      row("ga4-industry-interest", D0, { industry: "Telco", country: "UK", users: 10 }), row("ga4-industry-interest", D0, { industry: "", country: "UK", users: 50 })],
+    leads: joinLeads([lead("t1", D1, { company: { name: "A", industry: "Telco Retail", countries: ["UK"] } }), lead("t2", D1), lead("g1", D1, { company: { name: "G", industry: "Grocery & Supermarkets", countries: ["UK"] } }),
+      lead("r1", D1, { company: { name: "R", industry: "Automotive", countries: ["UK"] } }), lead("typed", D1, { source: "Manual", sourcePage: "" })], []),
+    ace: joinOpportunities([opp("o1", D1, "Qualified"), { id: "o2", customer: "Co o2", stage: "Qualified", createdDate: noon(D1), industry: "Grocery & Supermarkets" }], [], []),
+  };
+  ind = buildIndustries(R, data, OK);
+  const tel = rowOf(ind, "Telco");
+  assert.deepStrictEqual([tel.visitors, tel.engaged, tel.tools, tel.leads, tel.ace, tel.leadRate], [40, 12, 5, 2, 1, 5], "Telco across the columns (website leads only)");
+  assert.deepStrictEqual([rowOf(ind, "Grocery").leads, rowOf(ind, "Grocery").ace], [1, 1], "\"Grocery & Supermarkets\" counts as Grocery");
+  assert.deepStrictEqual([rowOf(ind, NO_INDUSTRY).engaged, rowOf(ind, NO_INDUSTRY).tools], [3, 1]);
+  const other = rowOf(ind, OTHER_INDUSTRIES);
+  assert.deepStrictEqual([other.leads, other.visitors, ind.rows[ind.rows.length - 2].label], [1, null, OTHER_INDUSTRIES], "Other industries: no visitors, just above No industry yet");
+  assert.strictEqual(rowOf(buildIndustries(R, { ...data, leads: [] , ace: [] }, OK), OTHER_INDUSTRIES), undefined, "only when there are any");
+  assert.deepStrictEqual(tel.series.length, 30, "a trend point per day");
+  // The page's Industry filter does not narrow the table: every row stays and the selected one is marked.
+  const sel = buildIndustries({ ...R, industry: "Telco" }, data, OK);
+  assert.strictEqual(sel.rows.length, ind.rows.length);
+  assert.deepStrictEqual(sel.rows.filter((r) => r.selected).map((r) => r.label), ["Telco"]);
+  assert.strictEqual(rowOf(sel, "Telco").visitors, 40);
+  // Other filters: a country filter applies; a channel filter can't (GA4 has no channel on these rows): "–" with a tooltip.
+  assert.strictEqual(rowOf(buildIndustries({ ...R, country: "France" }, data, OK), "Telco").visitors, 0);
+  const ch = buildIndustries({ ...R, channel: "Organic" }, data, OK);
+  assert.deepStrictEqual([rowOf(ch, "Telco").visitors, rowOf(ch, "Telco").shareOf, rowOf(ch, "Telco").engaged], [null, null, null]);
+  assert.match(ch.info.visitors, /can't be filtered by Channel \/ source/);
+  // Compare: each row's Visitors change; "–" (null) when the previous period was 0.
+  const cmp = buildIndustries({ ...R, compare: true }, data, OK);
+  assert.deepStrictEqual(rowOf(cmp, "Telco").change, { count: 30, countPct: 300 });
+  assert.strictEqual(rowOf(cmp, "Grocery").change, null, "nothing to compare with");
+  assert.strictEqual(rowOf(cmp, NO_INDUSTRY).change.count, 85);
+  // Unit 5: industry_interest not registered → the industry-page users, No industry yet = site visitors less industry-page
+  // visitors (floored at 0), shares over the rows, and the tooltip says so; never a silent 0.
+  const pagesWeb = [row("ga4-total", D1, { users: 100 }), row("ga4-industry-total", D1, { content: "Industry page", users: 30 }),
+    row("ga4-industry-users", D1, { industry: "Telco", content: "Industry page", users: 20 }), row("ga4-industry-users", D1, { industry: "Quick Service Restaurants", content: "Industry page", users: 15 })];
+  const NR = { lastRunAt: "2026-11-30T00:00:00Z", sources: { "ga4-industry-interest": { ok: true, notRegistered: true } } };
+  const fb = buildIndustries(R, { web: [...pagesWeb, ...interest.filter((r) => r.source === "ga4-industry-interest")], leads: [], ace: [] }, NR);
+  assert.strictEqual(fb.mode, "industry-pages");
+  assert.deepStrictEqual([rowOf(fb, "Telco").visitors, rowOf(fb, "QSR").visitors, rowOf(fb, NO_INDUSTRY).visitors], [20, 15, 70]);
+  assert.strictEqual(fb.total, 105, "shares are over the rows: a visitor can count in several industries");
+  assert.match(fb.info.visitors, /not registered in GA4.*count in several industries/);
+  assert.strictEqual(rowOf(buildIndustries(R, { web: [row("ga4-total", D1, { users: 10 }), row("ga4-industry-total", D1, { users: 30 })], leads: [], ace: [] }, NR), NO_INDUSTRY).visitors, 0, "floored at 0");
+  // Not imported yet (an older ingest): the same fallback, with its own tooltip.
+  const ni = buildIndustries(R, { web: pagesWeb, leads: [], ace: [] }, null);
+  assert.deepStrictEqual([ni.mode, ni.reason], ["industry-pages", "notImported"]);
+  assert.match(ni.info.visitors, /not been imported yet/);
+  assert.strictEqual(ingestStatusView(NR).industryInterest.notRegistered, true);
+  assert.strictEqual(ingestStatusView(OK).industryInterest.notRegistered, false);
+  // Names and links.
+  assert.deepStrictEqual(SITE_INDUSTRIES, ["Banking", "Convenience", "Fashion", "Grocery", "Hospitality", "Pharmacy", "QSR", "Retail media", "Telco"]);
+  assert.deepStrictEqual(["telco", "Quick Service Restaurants", "Pubs & Hospitality", "(not set)", "", "Automotive", "retail-media"].map(industryBucket), ["Telco", "QSR", "Hospitality", NO_INDUSTRY, NO_INDUSTRY, OTHER_INDUSTRIES, "Retail media"]);
+  assert.strictEqual(industryPageUrl("Telco"), "https://personalisationhub.com/industries/telco/");
+  assert.strictEqual(industryPageUrl("Retail media"), "https://personalisationhub.com/industries/retail-media/");
+  assert.strictEqual(industryPageUrl(NO_INDUSTRY), "");
+  assert.strictEqual(ga4AudiencesUrl("473743482"), "https://analytics.google.com/analytics/web/#/p473743482/admin/audiences");
+  assert.strictEqual(ga4AudiencesUrl("x"), "https://analytics.google.com/analytics/web/#/p473743482/admin/audiences");
+}
 console.log("funnel.test.mjs: ok");

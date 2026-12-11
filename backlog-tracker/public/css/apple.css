@@ -346,6 +346,46 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-card-na .funnel-paid-value { color: var(--text-muted); }
 .funnel-rate-over { color: var(--ap-down); }
 
+/* By industry (CSmAMuwbwDkJjybn9oct): the visitors' industry mix (one hue at decreasing opacity, "No industry yet" grey)
+   and a sortable table; the industry column stays put while the numbers scroll on a narrow screen. */
+.funnel-ind { position: relative; margin-bottom: var(--ap-s3); padding: var(--ap-s2); border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
+.funnel-ind[hidden] { display: none; }
+.funnel-ind-head { display: flex; align-items: center; gap: 4px; margin-bottom: var(--ap-s1); }
+.funnel-ind-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.funnel-ind-head .funnel-info, .funnel-ind-table .funnel-info { font-size: 16px; }
+.funnel-ind-mix { display: flex; gap: 2px; height: 12px; margin-bottom: var(--ap-s2); border-radius: 6px; overflow: hidden; }
+.funnel-ind-seg { flex: 1 1 0; min-width: 3px; background: var(--primary); opacity: var(--funnel-o, 1); }
+.funnel-ind-seg.funnel-ind-seg-grey { background: var(--text-muted); opacity: .35; }
+.funnel-ind-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.funnel-ind-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.funnel-ind-table th, .funnel-ind-table td { height: 44px; padding: 0 8px; text-align: right; white-space: nowrap; border-top: .5px solid var(--ap-divider); color: var(--text); font-weight: 400; }
+.funnel-ind-table thead th { border-top: 0; font-size: 13px; font-weight: 500; color: var(--text-muted); vertical-align: middle; }
+.funnel-ind-table .funnel-ind-name-col { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--ap-card); }
+.funnel-ind-th { display: inline-flex; align-items: center; gap: 2px; }
+.funnel-ind-sort { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.funnel-ind-arrow { font-size: 14px; }
+.funnel-ind-click { cursor: pointer; }
+.funnel-ind-click:hover > * { box-shadow: inset 0 0 0 100vmax rgba(120, 120, 128, .07); }
+.funnel-ind-sel > * { box-shadow: inset 0 0 0 100vmax var(--primary-tint); }
+.funnel-ind-name { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.funnel-ind-name-plain { color: var(--text-muted); cursor: default; }
+.funnel-ind-sel .funnel-ind-name { color: var(--primary-text); font-weight: 600; }
+.funnel-ind-static .funnel-ind-name-col { display: table-cell; }
+.funnel-ind-static .funnel-info { margin-left: 4px; }
+.funnel-ind-num { display: block; }
+.funnel-ind-delta { display: flex; justify-content: flex-end; font-size: 12px; }
+.funnel-ind-delta .material-symbols-outlined { font-size: 13px; }
+.funnel-ind-trend-col { width: 64px; }
+.funnel-ind-spark { display: block; width: 64px; height: 20px; margin-left: auto; }
+.funnel-ind-spark polyline { fill: none; stroke: var(--primary); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.funnel-ind-table .funnel-ind-act-col { width: 44px; padding: 0; }
+.funnel-ind-more { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; }
+.funnel-ind-more:hover, .funnel-ind-more[aria-expanded="true"] { background: rgba(120, 120, 128, .14); color: var(--text); }
+.funnel-ind-pop { top: 0; min-width: 260px; padding: 4px 0; }
+.funnel-ind-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 var(--ap-s2); box-sizing: border-box; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.funnel-ind-item .material-symbols-outlined { font-size: 20px; color: var(--text-muted); }
+.funnel-ind-item:hover, .funnel-ind-item:focus-visible { background: rgba(120, 120, 128, .12); outline: none; }
+
 /* the funnel: label left, bar centre, count and conversion right; one hue, no gradient, no clip-path */
 .funnel-stages { list-style: none; margin: 0; padding: var(--ap-s1) var(--ap-s2); display: flex; flex-direction: column; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
 .funnel-stages[hidden] { display: none; }

@@ -23,6 +23,16 @@
 //                 industry, from a date × pagePath report folded into its
 //                 industry (a person who views several pages of one industry
 //                 may still count once per page)
+//   ga4-industry-interest  day × industry × country (ticket CSmAMuwbwDkJjybn9oct):
+//                 GA4 `totalUsers` (`users`) and `sessions` (`visits`) by the
+//                 user-scoped custom dimension `industry_interest` (the last
+//                 industry page a person viewed, set by the PH GA4 snippet), so
+//                 each person counts under one industry, unlike the per-page
+//                 ga4-industry-users. "(not set)" is industry "": no industry yet.
+//                 If the custom dimension is not registered on the property, GA4
+//                 answers 400 naming it: the source records `notRegistered: true`
+//                 (not a failure) and writes no rows; the page then falls back to
+//                 the industry-page users and says so in a tooltip
 //   ga4-events    day × country × industry (the event's own `industry`
 //                 parameter): event counts `industryEngaged`
 //                 (industry_page_engaged), `walkthroughs` (product_tour_start),
@@ -102,9 +112,9 @@ const DUE_BUDGET_MS = 150e3;
 // While GA4 refuses on access: retry on every hourly call (a little under an hour, for the call's jitter).
 const ACCESS_RETRY_MS = 50 * 60e3;
 // The GA4 Data API sources (Google Ads included: it is read through GA4), with their report.
-const GA4_SOURCES = [["ga4-total", "total"], ["ga4-site", "site"], ["ga4-industry", "industry"], ["ga4-industry-total", "industryTotal"], ["ga4-industry-users", "industryUsers"], ["ga4-events", "events"], ["google-ads", "ads"]];
+const GA4_SOURCES = [["ga4-total", "total"], ["ga4-site", "site"], ["ga4-industry", "industry"], ["ga4-industry-total", "industryTotal"], ["ga4-industry-users", "industryUsers"], ["ga4-industry-interest", "industryInterest"], ["ga4-events", "events"], ["google-ads", "ads"]];
 const SOURCES = [...GA4_SOURCES.map(([src]) => src), "leads", "ace", "pc-export"];
-const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
 
 // GA4 event name → funnelDaily field. Several names may feed one field.
 const EVENT_FIELDS = {
@@ -248,8 +258,8 @@ function reportRows(report) {
 }
 
 /** GA4 reports → funnelDaily rows, by source. Pure. */
-function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], industryUsers = [], events = [], engaged = null, tools = null, ads = [] }) {
-  const out = { "ga4-total": new Map(), "ga4-site": new Map(), "ga4-industry": new Map(), "ga4-industry-total": new Map(), "ga4-industry-users": new Map(), "ga4-events": new Map(), "google-ads": new Map() };
+function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], industryUsers = [], industryInterest = [], events = [], engaged = null, tools = null, ads = [] }) {
+  const out = { "ga4-total": new Map(), "ga4-site": new Map(), "ga4-industry": new Map(), "ga4-industry-total": new Map(), "ga4-industry-users": new Map(), "ga4-industry-interest": new Map(), "ga4-events": new Map(), "google-ads": new Map() };
   for (const r of total) { const d = gaDate(r.date); if (d) accumulate(out["ga4-total"], "ga4-total", d, {}, { users: r.totalUsers }); }
   for (const r of site) {
     const d = gaDate(r.date); if (!d) continue;
@@ -267,6 +277,11 @@ function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], ind
     const d = gaDate(r.date); const ind = industryOfPath(r.pagePath);
     if (!d || !ind) continue;
     accumulate(out["ga4-industry-users"], "ga4-industry-users", d, { industry: ind, content: "Industry page" }, { users: r.totalUsers });
+  }
+  // Every visitor under the one industry GA4 holds for them (the last industry page viewed); "(not set)" -> "".
+  for (const r of industryInterest) {
+    const d = gaDate(r.date); if (!d) continue;
+    accumulate(out["ga4-industry-interest"], "ga4-industry-interest", d, { industry: industryOfParam(r[INTEREST_DIM]), country: clean(r.country) }, { users: r.totalUsers, visits: r.sessions });
   }
   for (const r of events) {
     const d = gaDate(r.date); const field = EVENT_FIELDS[s(r.eventName)];
@@ -291,6 +306,11 @@ function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], ind
   // Once the step reports were read, every event row carries their people counts (0 where none).
   for (const row of out["ga4-events"].values()) for (const [step] of steps) row[STEP_FIELDS[step]] = n(row[STEP_FIELDS[step]]);
   return Object.fromEntries(Object.entries(out).map(([k, m]) => [k, [...m.entries()].map(([id, row]) => ({ id, row }))]));
+}
+
+/** GA4 refused the industry_interest dimension because it is not a registered custom dimension. Pure. */
+function notRegisteredError(err) {
+  return Number(err && err.status) === 400 && /customUser:industry_interest/.test(String((err && err.message) || ""));
 }
 
 /** Why GA4 refused, from its error: "no-access", "api-disabled", or "" for anything else. Pure. */
@@ -347,6 +367,8 @@ function aceRows(opps, { timeZone, from, to }) {
 }
 
 // ── GA4 Data API ──────────────────────────────────────────────────────────
+// The user-scoped custom dimension the PH GA4 snippet sets on industry pages (docs/ga4-industry-attribution.md).
+const INTEREST_DIM = "customUser:industry_interest";
 const INDUSTRY_PAGES = { filter: { fieldName: "pagePath", stringFilter: { matchType: "BEGINS_WITH", value: "/industries/" } } };
 const GA4_REPORTS = {
   total: { dimensions: ["date"], metrics: ["totalUsers"] },
@@ -359,6 +381,8 @@ const GA4_REPORTS = {
   industryTotal: { dimensions: ["date"], metrics: ["totalUsers"], dimensionFilter: INDUSTRY_PAGES },
   // No country, so a person in two countries is not counted twice for an industry.
   industryUsers: { dimensions: ["date", "pagePath"], metrics: ["totalUsers"], dimensionFilter: INDUSTRY_PAGES },
+  // The whole site (no filter), one industry per person: the By industry overview's visitors.
+  industryInterest: { dimensions: ["date", INTEREST_DIM, "country"], metrics: ["totalUsers", "sessions"] },
   events: {
     dimensions: ["date", "eventName", "country", "customEvent:industry"], metrics: ["eventCount"],
     dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: Object.keys(EVENT_FIELDS) } } },
@@ -483,7 +507,7 @@ function createFunnelIngestJob({
         : { ok: false, at: startedAt.toISOString(), lastSuccessAt: prev.lastSuccessAt || null, error: String(extra.error || "failed").slice(0, 300) };
     };
 
-    // GA4 (four reports) and Google Ads (through GA4's link) — each report on its own.
+    // GA4 (one report per source, three for ga4-events) and Google Ads (through GA4's link) — each report on its own.
     let token = null;
     const accessProblems = [];
     let ga4Succeeded = false;
@@ -500,11 +524,20 @@ function createFunnelIngestJob({
           }
         };
         // ga4-events also carries the people behind the Engaged and Tried a tool steps (two more reports).
-        const reports = { [key]: await read(key) };
+        let reports;
+        try {
+          reports = { [key]: await read(key) };
+        } catch (err) {
+          // industry_interest not registered as a custom dimension: recorded, not a failure, and no rows written.
+          if (key !== "industryInterest" || !notRegisteredError(err)) throw err;
+          record(source, true, { rows: 0, notRegistered: true });
+          ga4Succeeded = true;
+          continue;
+        }
         if (key === "events") { reports.engaged = await read("engaged"); reports.tools = await read("tools"); }
         const rows = ga4Rows(reports)[source];
         const res = await replaceRows(source, window, rows);
-        record(source, true, { rows: res.written });
+        record(source, true, { rows: res.written, ...(key === "industryInterest" ? { notRegistered: false } : {}) });
         ga4Succeeded = true;
       } catch (err) {
         record(source, false, { error: (err && err.message) || err });
@@ -640,7 +673,7 @@ function createFunnelIngestJob({
 }
 
 module.exports = {
-  createFunnelIngestJob, createGa4Client, ga4AccessProblem, ga4Rows, leadRows, aceRows, reportRows, makeRow,
+  createFunnelIngestJob, createGa4Client, ga4AccessProblem, notRegisteredError, ga4Rows, leadRows, aceRows, reportRows, makeRow,
   INDUSTRY_NAMES, industryName, industryOfPath, industryOfParam, channelOfGroup, channelOfLeadSource, gaDate, dayIn, addDays, dayWindow, clean,
-  GA4_REPORTS, GA4_SOURCES, EVENT_FIELDS, EVENT_METRICS, STEP_EVENTS, STEP_FIELDS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
+  GA4_REPORTS, GA4_SOURCES, INTEREST_DIM, EVENT_FIELDS, EVENT_METRICS, STEP_EVENTS, STEP_FIELDS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
 };

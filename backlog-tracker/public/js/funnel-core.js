@@ -14,7 +14,7 @@
 //   impressions, clicks, visits, demoRequests, downloads  (numbers)
 //   engagedUsers, toolUsers  (ga4-events: GA4 people, de-duplicated over the step's events)
 //   source ("ga4-total" | "ga4-site" | "ga4-industry" | "ga4-industry-total" |
-//   "ga4-industry-users" | "ga4-events" |
+//   "ga4-industry-users" | "ga4-industry-interest" | "ga4-events" |
 //   "google-ads" | "leads" | "ace" | "pc-export", functions/funnel-ingest.js), and per source
 //   users, pageViews, walkthroughs, calculatorUses, leadForms, leads, aceCreated;
 //   a "pc-export" row (the Partner Central S3 data export, functions/pc-export.js)
@@ -25,6 +25,7 @@
 // here formats or compares a UTC instant.
 
 import { isWebsiteLead } from "./leads-core.js";
+import { normaliseIndustry, INDUSTRIES as TAM_INDUSTRIES } from "./prospects-core.js";
 
 export const STAGES = [
   { key: "visitors", label: "Visitors", source: "GA4", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily)." },
@@ -77,6 +78,8 @@ const SOURCE_DIMS = {
   "ga4-site": ["country", "channel", "campaign"],
   "ga4-industry-users": ["industry", "content"],
   "ga4-industry-total": ["content"],
+  // One industry per visitor (the last industry page viewed), whole site, by country.
+  "ga4-industry-interest": ["industry", "country"],
   "ga4-events": ["country", "industry"],
   // Company-level records: everything but the ad data's ad group / creative.
   "pc-export": ["industry", "channel", "campaign", "company", "country", "content"],
@@ -103,7 +106,7 @@ export function unappliedFilters(source, f) {
   const dims = SOURCE_DIMS[source] || [];
   return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim() && !dims.includes(k)).map((k) => FILTER_LABELS[k]);
 }
-const SOURCE_NAMES_SHORT = { "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+const SOURCE_NAMES_SHORT = { "ga4-industry-interest": "GA4's visitors by industry", "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
 const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 export function unappliedInfo(source, labels) {
   return `Not filtered: ${SOURCE_NAMES_SHORT[source] || "This source"} has no ${listOf(labels.map((l) => l.toLowerCase()))} to filter by, so this stage can't be filtered by ${listOf(labels)}.`;
@@ -485,6 +488,203 @@ export function buildHeadlines(f, data) {
   return { cards, prevRange };
 }
 
+// ── By industry (ticket CSmAMuwbwDkJjybn9oct) ──────────────────────────────
+// One row per site industry (the nine on personalisationhub.com/industries/),
+// "Other industries" only when a lead or ACE opportunity falls outside the nine,
+// and "No industry yet" last. Visitors read `ga4-industry-interest` (GA4 users by
+// the user-scoped `industry_interest`, the last industry page viewed, so each
+// visitor counts once); "(not set)" is No industry yet. When that custom dimension
+// is not registered (the ingest records `notRegistered`) or its rows were never
+// imported, the nine rows read the industry-page users (`ga4-industry-users`) and
+// No industry yet is the site's visitors less those who viewed any industry page,
+// floored at 0; a visitor can then count in several industries, and the tooltip
+// says so. Engaged and Tried a tool are GA4 people by the event's `industry`
+// parameter, Leads the website leads by the company's industry, ACE the joined
+// opportunities by industry (both through the Prospects (TAM) taxonomy). The
+// table ignores the page's Industry filter (it marks that row) and honours the
+// others: a filter a column's source can't apply makes that column "–" with a
+// tooltip, never a silent 0.
+export const SITE_INDUSTRIES = Object.values(INDUSTRY_NAMES);
+export const NO_INDUSTRY = "No industry yet";
+export const OTHER_INDUSTRIES = "Other industries";
+const SLUG_OF_NAME = new Map(Object.entries(INDUSTRY_NAMES).map(([slug, name]) => [name.toLowerCase(), slug]));
+const NAME_OF_TAM_LABEL = new Map(TAM_INDUSTRIES.map((i) => [i.label, INDUSTRY_NAMES[i.slug]]));
+// Any stored industry (a site name, a slug, a Prospects (TAM) label or free text) -> one of the nine names,
+// NO_INDUSTRY when blank, OTHER_INDUSTRIES when it fits none of the nine.
+export function industryBucket(v) {
+  const t = String(v == null ? "" : v).trim();
+  if (!t || /^\((not set|none|other)\)$/i.test(t) || /^(none|unassigned)$/i.test(t)) return NO_INDUSTRY;
+  const low = t.toLowerCase();
+  if (SLUG_OF_NAME.has(low)) return INDUSTRY_NAMES[SLUG_OF_NAME.get(low)];
+  const slug = low.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (INDUSTRY_NAMES[slug]) return INDUSTRY_NAMES[slug];
+  return NAME_OF_TAM_LABEL.get(normaliseIndustry(t)) || OTHER_INDUSTRIES;
+}
+// The industry's page on personalisationhub.com; "" for a row that has none.
+export function industryPageUrl(name) {
+  const slug = SLUG_OF_NAME.get(String(name || "").toLowerCase());
+  return slug ? `https://personalisationhub.com/industries/${slug}/` : "";
+}
+export const GA4_PROPERTY_ID = "473743482"; // personalisationhub.com (functions/funnel-ingest.js DEFAULT_PROPERTY_ID)
+// The GA4 property's Audiences list (the per-industry audiences are named "Industry: <Name>").
+export function ga4AudiencesUrl(propertyId) {
+  const prop = /^\d+$/.test(String(propertyId || "")) ? String(propertyId) : GA4_PROPERTY_ID;
+  return `https://analytics.google.com/analytics/web/#/p${prop}/admin/audiences`;
+}
+export const INDUSTRY_COLUMNS = [
+  { key: "visitors", label: "Visitors" },
+  { key: "shareOf", label: "Share", rate: true, info: "This industry's share of the visitors in the range." },
+  { key: "engaged", label: "Engaged", info: "People who engaged with an industry page, started the product tour or used a tool, by the industry on the event (GA4 users)." },
+  { key: "tools", label: "Tried a tool", info: "People who started the product tour, used the benefits calculator or downloaded the business model, by the industry on the event (GA4 users)." },
+  { key: "leads", label: "Leads", info: "Website leads created in the range, by the company's industry (test and archived leads left out). Website leads only, so Visitor → lead % compares like with like." },
+  { key: "leadRate", label: "Visitor → lead %", rate: true, info: "Leads as a share of the industry's visitors." },
+  { key: "ace", label: "ACE opportunities", info: "AWS ACE opportunities created in the range, by the company's industry." },
+];
+const VISITORS_INFO = {
+  interest: "Unique visitors by the industry GA4 holds for each of them: the last industry page they viewed on personalisationhub.com (GA4 user property industry_interest). Each visitor counts once. Visitors who have not viewed an industry page are No industry yet. Leads and ACE opportunities use the company's industry.",
+  "industry-pages": "Not counted by last industry viewed: the industry_interest custom dimension is not registered in GA4 yet, so each row shows the people who viewed that industry's pages, and a visitor can count in several industries. No industry yet is the site's visitors less those who viewed any industry page. Leads and ACE opportunities use the company's industry.",
+  notImported: "Not counted by last industry viewed: GA4's visitors by industry have not been imported yet, so each row shows the people who viewed that industry's pages, and a visitor can count in several industries. No industry yet is the site's visitors less those who viewed any industry page. Leads and ACE opportunities use the company's industry.",
+};
+const NO_INDUSTRY_INFO = "Visitors with no industry yet: they have not viewed an industry page. Leads and ACE opportunities whose company has no industry are counted here too.";
+const OTHER_INFO = "Leads and ACE opportunities whose company's industry is not one of the site's nine. Visitors only have the site's industries, so this row has none.";
+
+// Visitors per bucket for one range: { counts: Map(bucket -> n) | null, info }.
+function industryVisitors(f, range, web, mode) {
+  const src = mode === "interest" ? "ga4-industry-interest" : "ga4-industry-users";
+  const missing = unappliedFilters(src, f);
+  const counts = new Map();
+  if (missing.length) return { counts: null, missing, src };
+  for (const r of web) {
+    if (r.source !== src || !inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
+    const b = industryBucket(r.industry);
+    counts.set(b, (counts.get(b) || 0) + num(r.users));
+  }
+  if (mode !== "interest") {
+    // No industry yet: the site's visitors less the people who viewed any industry page (GA4 de-duplicates both), floored at 0.
+    if (unappliedFilters("ga4-total", f).length) counts.set(NO_INDUSTRY, null);
+    else {
+      let total = 0, seen = 0;
+      for (const r of web) {
+        if (!inRange(r.date, range.from, range.to)) continue;
+        if (r.source === "ga4-total") total += num(r.users);
+        else if (r.source === "ga4-industry-total") seen += num(r.users);
+      }
+      counts.set(NO_INDUSTRY, Math.max(0, total - seen));
+    }
+  }
+  return { counts, missing: [], src };
+}
+function industryCounts(f, range, data, mode) {
+  const g = { ...f, industry: "" };
+  const v = industryVisitors(g, range, data.web || [], mode);
+  const evMissing = unappliedFilters("ga4-events", g), leadMissing = unappliedFilters("leads", g), aceMissing = unappliedFilters("ace", g);
+  const rows = new Map();
+  const at = (b) => { if (!rows.has(b)) rows.set(b, { visitors: 0, engaged: 0, tools: 0, leads: 0, ace: 0 }); return rows.get(b); };
+  [...SITE_INDUSTRIES, NO_INDUSTRY, ...(v.counts ? v.counts.keys() : [])].forEach(at);
+  let evRows = 0, engagedSeen = false, toolsSeen = false;
+  if (!evMissing.length) for (const r of data.web || []) {
+    if (r.source !== "ga4-events" || !inRange(r.date, range.from, range.to) || !webMatches(r, g)) continue;
+    const row = at(industryBucket(r.industry));
+    evRows++;
+    if (r.engagedUsers != null) { engagedSeen = true; row.engaged += num(r.engagedUsers); }
+    if (r.toolUsers != null) { toolsSeen = true; row.tools += num(r.toolUsers); }
+  }
+  if (!leadMissing.length) for (const l of data.leads || []) {
+    if (!l.website || !inRange(l.day, range.from, range.to) || !aceMatches(l, g)) continue;
+    at(industryBucket(l.industry)).leads++;
+  }
+  if (!aceMissing.length) for (const o of data.ace || []) {
+    if (!inRange(o.day, range.from, range.to) || !aceMatches(o, g)) continue;
+    at(industryBucket(o.industry)).ace++;
+  }
+  // Visitors: the bucket's count; Other industries has visitors only if GA4 ever holds an industry outside the nine.
+  for (const [b, row] of rows) {
+    if (!v.counts) row.visitors = null;
+    else if (v.counts.has(b)) row.visitors = v.counts.get(b);
+    else row.visitors = b === OTHER_INDUSTRIES ? null : 0;
+    if (evMissing.length) { row.engaged = null; row.tools = null; }
+    else { if (evRows && !engagedSeen) row.engaged = null; if (evRows && !toolsSeen) row.tools = null; }
+    if (leadMissing.length) row.leads = null;
+    if (aceMissing.length) row.ace = null;
+  }
+  const notes = {
+    visitors: v.counts ? null : unappliedInfo(v.src, v.missing),
+    engaged: evMissing.length ? unappliedInfo("ga4-events", evMissing) : evRows && !engagedSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
+    tools: evMissing.length ? unappliedInfo("ga4-events", evMissing) : evRows && !toolsSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
+    leads: leadMissing.length ? unappliedInfo("leads", leadMissing) : null,
+    ace: aceMissing.length ? unappliedInfo("ace", aceMissing) : null,
+  };
+  return { rows, notes };
+}
+// Which visitors source the overview reads: "interest", or "industry-pages" with why.
+export function industryMode(data, status) {
+  const iv = status && status.industryInterest ? status : ingestStatusView(status);
+  if (iv.industryInterest && iv.industryInterest.notRegistered) return { mode: "industry-pages", reason: "notRegistered" };
+  if (!(data.web || []).some((r) => r.source === "ga4-industry-interest")) return { mode: "industry-pages", reason: "notImported" };
+  return { mode: "interest", reason: "" };
+}
+// Rows sorted by a column (default Visitors, most first); Other industries then No industry yet always last.
+// A "–" (null) sorts below every number; ties go by name.
+export function sortIndustryRows(rows, key = "visitors", dir = "desc") {
+  const pinned = (r) => (r.label === NO_INDUSTRY ? 2 : r.label === OTHER_INDUSTRIES ? 1 : 0);
+  const val = (r) => (key === "label" ? r.label : r[key]);
+  const sign = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (pinned(a) !== pinned(b)) return pinned(a) - pinned(b);
+    const x = val(a), y = val(b);
+    if (key === "label") return sign * String(x).localeCompare(String(y));
+    if (x == null || y == null) return x == null && y == null ? a.label.localeCompare(b.label) : x == null ? 1 : -1;
+    return x !== y ? sign * (x - y) : a.label.localeCompare(b.label);
+  });
+}
+// The By industry section as the page draws it. status: consoleConfig/funnelIngest (or its ingestStatusView).
+export function buildIndustries(f, data, status, sort = { key: "visitors", dir: "desc" }) {
+  const { mode, reason } = industryMode(data, status);
+  const range = { from: f.from, to: f.to };
+  const cur = industryCounts(f, range, data, mode);
+  const prevRange = f.compare ? previousRange(f.from, f.to) : null;
+  const prev = prevRange ? industryCounts(f, prevRange, data, mode) : null;
+  const days = rangeDays(f.from, f.to);
+  const perDay = days.map((d) => industryVisitors({ ...f, industry: "" }, { from: d, to: d }, data.web || [], mode).counts);
+  const showOther = [...cur.rows.entries()].some(([b, r]) => b === OTHER_INDUSTRIES && (r.leads || r.ace || r.visitors));
+  const buckets = [...SITE_INDUSTRIES, ...(showOther ? [OTHER_INDUSTRIES] : []), NO_INDUSTRY];
+  const counted = buckets.map((b) => cur.rows.get(b).visitors).filter((n) => n != null);
+  const total = cur.notes.visitors ? null : counted.reduce((a, n) => a + n, 0);
+  const selected = industryBucket(f.industry);
+  const rows = buckets.map((b) => {
+    const r = cur.rows.get(b);
+    const row = {
+      key: b, label: b, site: SITE_INDUSTRIES.includes(b),
+      visitors: r.visitors, shareOf: r.visitors != null && total ? (r.visitors / total) * 100 : r.visitors != null && total === 0 ? 0 : null,
+      engaged: r.engaged, tools: r.tools, leads: r.leads, ace: r.ace,
+      leadRate: r.leads != null && r.visitors ? (r.leads / r.visitors) * 100 : null,
+      series: r.visitors == null || !days.length ? [] : perDay.map((m) => (m && m.get(b)) || 0),
+      selected: !!f.industry && SITE_INDUSTRIES.includes(b) && selected === b,
+      pageUrl: industryPageUrl(b),
+      info: b === NO_INDUSTRY ? NO_INDUSTRY_INFO : b === OTHER_INDUSTRIES ? OTHER_INFO : "",
+    };
+    if (prev) {
+      const pr = prev.rows.get(b);
+      const p = pr ? pr.visitors : null;
+      row.prev = p;
+      // The Visitors change only; "–" (null) when the previous period was 0 or can't be counted.
+      row.change = r.visitors == null || p == null || p === 0 ? null : { count: r.visitors - p, countPct: pct(r.visitors - p, p) };
+    }
+    return row;
+  });
+  // The mix bar: the industries in visitors order, one hue at decreasing opacity; No industry yet grey, last.
+  const mixOrder = sortIndustryRows(rows.filter((r) => r.visitors > 0), "visitors", "desc");
+  let rank = 0;
+  const mix = mixOrder.map((r) => ({ key: r.key, label: r.label, visitors: r.visitors, shareOf: r.shareOf, grey: !r.site, opacity: r.site ? Math.max(0.25, 1 - rank++ * 0.09) : 1 }));
+  const vInfo = cur.notes.visitors || VISITORS_INFO[mode === "interest" ? "interest" : reason === "notRegistered" ? "industry-pages" : "notImported"];
+  return {
+    mode, reason, total, prevRange,
+    rows: sortIndustryRows(rows, sort.key, sort.dir),
+    mix,
+    info: { visitors: vInfo, ...Object.fromEntries(INDUSTRY_COLUMNS.filter((c) => c.key !== "visitors").map((c) => [c.key, cur.notes[c.key] || (c.key === "shareOf" || c.key === "leadRate" ? (cur.notes.visitors ? `${c.info} ${cur.notes.visitors}` : c.info) : c.info)])) },
+  };
+}
+
 // ── Header controls ────────────────────────────────────────────────────────
 export const RANGE_PRESETS = [["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["month", "MTD"], ["custom", "Custom"]];
 // The applied filters as removable chips, in the Filter sheet's order: [{key, label, value}].
@@ -535,7 +735,7 @@ export function normaliseWebRow(id, d) {
 // What the pages show about the data behind the funnel: when it was last
 // updated and which sources failed on the last run, so a broken credential
 // reads as a flagged failure rather than a silent 0.
-const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
 const isoMs = (v) => {
   if (!v) return 0;
   if (typeof v.toMillis === "function") return v.toMillis();
@@ -552,7 +752,7 @@ export function ga4AccessProblemOf(error) {
   if (/sufficient permissions|permission|PERMISSION_DENIED/i.test(msg)) return "no-access";
   return "";
 }
-const GA4_READ_SOURCES = ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-events", "google-ads"];
+const GA4_READ_SOURCES = ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-industry-interest", "ga4-events", "google-ads"];
 export function ingestStatusView(status) {
   const st = status && typeof status === "object" ? status : null;
   if (!st || !st.lastRunAt) return { known: false, updatedAt: 0, failures: [], flagged: false };
@@ -585,7 +785,10 @@ export function ingestStatusView(status) {
     project: String((ga && ga.project) || ""),
     lastSuccessAt: okAt(GA4_READ_SOURCES),
   };
-  return { known: true, updatedAt, failures, flagged: failures.length > 0, pcExport, ga4Access };
+  // ga4-industry-interest: GA4 refused the industry_interest custom dimension as not registered (By industry falls back).
+  const ii = sources["ga4-industry-interest"] || null;
+  const industryInterest = { notRegistered: !!(ii && ii.notRegistered === true) };
+  return { known: true, updatedAt, failures, flagged: failures.length > 0, pcExport, ga4Access, industryInterest };
 }
 // Where to fix a GA4 access problem: the property's access management, or the
 // Data API's page in the Google Cloud console.

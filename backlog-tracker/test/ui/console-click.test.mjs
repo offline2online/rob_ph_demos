@@ -4076,6 +4076,125 @@ const scenarios = [
     },
   },
   {
+    // CSmAMuwbwDkJjybn9oct: Conversion Funnel › By industry, under the headline cards. Visitors by GA4's
+    // industry_interest (the last industry page viewed), a stacked mix bar, a sortable table, a row click that filters
+    // the page, and a "⋯" menu per industry; with the custom dimension not registered it falls back with a tooltip.
+    name: "Conversion Funnel: By industry - mix bar, sortable table, row click filters the page, three-dots menu, compare, fallback",
+    seed: () => ({ ...seed({
+      leads: {
+        il1: { company: { name: "Tel One", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        il2: { company: { name: "Shop Two", industry: "Grocery & Supermarkets", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 40, visits: 50 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Grocery", country: "United Kingdom", users: 25, visits: 30 },
+        n3: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 135, visits: 150 },
+        n4: { date: "2026-10-20", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 10, visits: 12 },
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 44 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 12, toolUsers: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible("#funnel-ind", "the By industry section");
+      const pos = await c.page.evaluate(() => { const ind = document.getElementById("funnel-ind"); return { afterCards: !!(document.getElementById("funnel-cards").compareDocumentPosition(ind) & Node.DOCUMENT_POSITION_FOLLOWING), beforePaid: !!(ind.compareDocumentPosition(document.getElementById("funnel-paid")) & Node.DOCUMENT_POSITION_FOLLOWING) }; });
+      assert.deepStrictEqual(pos, { afterCards: true, beforePaid: true }, "directly under the headline cards, above the Paid card and the funnel");
+      const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
+      await until(async () => JSON.stringify((await rows()).slice(0, 2)) === JSON.stringify([["Telco", "40", "20%"], ["Grocery", "25", "13%"]]), "rows by visitors with their share", 8000);
+      let r = await rows();
+      assert.strictEqual(r.length, 10, "the nine industries and No industry yet");
+      assert.deepStrictEqual(r[r.length - 1], ["No industry yet", "135", "68%"], "No industry yet last");
+      const telco = await c.page.$$eval('#funnel-ind tr[data-ind="Telco"] td', (tds) => tds.slice(0, 7).map((td) => td.textContent.trim()));
+      assert.deepStrictEqual(telco, ["40", "20%", "12", "5", "1", "2.5%", "0"], "Telco: visitors, share, engaged, tried a tool, leads, visitor → lead %, ACE");
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-spark').count(), 1, "a trend line");
+      // The mix bar: one hue at decreasing opacity, No industry yet grey.
+      const segs = await c.page.$$eval("#funnel-ind .funnel-ind-seg", (els) => els.map((e) => ({ k: e.dataset.indSeg, bg: getComputedStyle(e).backgroundColor, o: +getComputedStyle(e).opacity })));
+      assert.deepStrictEqual(segs.map((x) => x.k), ["Telco", "Grocery", "No industry yet"]);
+      assert.ok(segs[0].bg === segs[1].bg && segs[0].o > segs[1].o && segs[2].bg !== segs[0].bg, `one hue at decreasing opacity, grey for no industry: ${JSON.stringify(segs)}`);
+      assert.strictEqual(await c.page.locator("#funnel-ind p").count(), 0, "no copy under the chart or table");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /last industry page they viewed.*company's industry/, "the Visitors tooltip says how a visitor's industry is set");
+      // Sorting: a header sorts; No industry yet stays last.
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      await until(async () => (await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"]', "aria-sort")) === "ascending", "Visitors to sort ascending", 3000);
+      r = await rows();
+      assert.strictEqual(r[r.length - 1][0], "No industry yet", "still last");
+      assert.strictEqual(r[r.length - 2][0], "Telco", "the most visitors last of the nine when ascending");
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      // Click a row: the page filters to that industry (chip) and the funnel recalculates; a second click clears it.
+      const visitorsStage = () => c.page.$eval('#funnel-stages [data-stage="visitors"] .funnel-stage-count', (el) => el.textContent.trim());
+      assert.strictEqual(await visitorsStage(), "200");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] td[data-ind-col="engaged"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "the Telco chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Telco"));
+      await until(async () => (await visitorsStage()) === "44", "the funnel to recalculate for Telco", 5000);
+      assert.strictEqual(await c.page.locator("#funnel-ind tbody tr").count(), 10, "the table keeps every row");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name', "aria-pressed"), "true", "and marks the selected one");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "a second click to clear the filter", 3000);
+      // The three-dots menu: three actions; the industry page opens in a new tab.
+      await c.page.click('#funnel-ind [data-ind-menu="Telco"]');
+      await c.visible("#funnel-ind-pop", "the row's menu");
+      const items = await c.page.$$eval("#funnel-ind-pop [role=menuitem]", (els) => els.map((e) => e.textContent.trim()));
+      assert.deepStrictEqual(items, ["filter_altFilter funnel to this industry", "open_in_newOpen industry page on personalisationhub.com", "groupOpen GA4 audience"]);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "href"), "https://personalisationhub.com/industries/telco/");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "target"), "_blank");
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "href"), /analytics\.google\.com\/analytics\/web\/#\/p\d+\/admin\/audiences$/);
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "title"), /Industry: Telco/);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind [data-ind-menu="Telco"]', "aria-expanded"), "true");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-ind-pop").isHidden(), "Escape closes the menu", 3000);
+      await c.page.click('#funnel-ind [data-ind-menu="Grocery"]');
+      await c.page.click('#funnel-ind-pop [data-ind-act="filter"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "Filter funnel to this industry adds the chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"));
+      assert.ok(await c.page.locator("#funnel-ind-pop").isHidden(), "and closes the menu");
+      await c.page.click("#funnel-clear-all");
+      // No industry yet has no menu and can't be clicked.
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="No industry yet"] [data-ind-menu]').count(), 0);
+      // Compare: each row's change in visitors.
+      await c.page.check("#funnel-compare");
+      await until(async () => (await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta').count()) === 1, "a change per row", 5000);
+      assert.ok((await c.text('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta')).includes("+30"), "Telco up 30 on the previous period");
+      assert.strictEqual((await c.text('#funnel-ind tr[data-ind="Grocery"] .funnel-ind-delta')).trim(), "–", "– when the previous period was 0");
+      await c.page.uncheck("#funnel-compare");
+      assert.strictEqual(await c.page.$eval("#funnel-ind", (el) => el.dataset.mode), "interest");
+    },
+  },
+  {
+    // CSmAMuwbwDkJjybn9oct: the industry_interest custom dimension is not registered in GA4 (the ingest recorded it):
+    // the rows read the industry-page users and the Visitors tooltip says so, never a silent 0.
+    name: "Conversion Funnel: By industry falls back to industry-page visitors when industry_interest is not registered",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 100 },
+        it: { date: "2026-11-02", source: "ga4-industry-total", content: "Industry page", users: 30 },
+        iu1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 20 },
+        iu2: { date: "2026-11-02", source: "ga4-industry-users", industry: "QSR", content: "Industry page", users: 15 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible("#funnel-ind", "the By industry section");
+      await until(async () => (await c.page.$eval("#funnel-ind", (el) => el.dataset.mode)) === "industry-pages", "the industry-page fallback", 8000);
+      const v = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="visitors"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await v("Telco"), await v("QSR"), await v("No industry yet")], ["20", "15", "70"], "industry-page users; No industry yet is the site's visitors less the industry-page visitors");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /not registered in GA4.*several industries/, "the tooltip says so");
+    },
+  },
+  {
     // suRWbzW1CX0TSvHMNDr3: Promote › License Manager. Each Marketplace agreement shows the buyer's company and
     // contact (GetAgreementContacts, stored raw by the sync), linked to the TAM company and its lead; a partial match
     // waits in the review queue; a won lead with no agreement yet is listed.
