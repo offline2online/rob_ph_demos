@@ -7275,61 +7275,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   tests `test/funnel.test.mjs` and the "Conversion Funnel" click-through
   scenario). Its own permission section (`conversion-funnel`, inherits
   Prospects (TAM)), read-only.
-- **Stages, top to bottom (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu): the usual
-  B2B website funnel, visitor → engaged → lead → opportunity → won.** Every step
-  is a subset of the step above, so each "% of previous" is a real conversion
-  rate and never passes 100% (`STAGES`, `buildFunnel` in `funnel-core.js`):
-  1. **Visitors**: unique users (`ga4-total`; under an Industry filter, or
-     Content = "Industry page", the industry pages' users as below). Sessions
-     (`ga4-site`) are in the tooltip.
-  2. **Engaged visitors**: GA4 people who sent `industry_page_engaged`,
-     `product_tour_start` or any "Tried a tool" event (`ga4-events`
-     `engagedUsers`). The tool events are included so the next step is a subset
-     by construction.
-  3. **Tried a tool**: GA4 people who started the product tour, used the
-     benefits calculator or downloaded the business model (`ga4-events`
-     `toolUsers`).
-  4. **Leads**: the console's **website** leads created in the range (the
-     Dashboard tile's `isWebsiteLead` rule, `leads-core.js`; test and archived
-     never counted). A lead typed in by hand never visited the site, so it is
-     not a funnel lead; the row's tooltip says how many such leads there were,
-     and the demo requests (GA4 events) as a sub-count.
-  5. **ACE opportunities**: created in the range; the tooltip splits open / won /
-     lost.
-  6. **Won (launched)**: of those, the ones Launched (replaces "Deployed").
-  7. **Revenue** (24 Nov 2026), unchanged: from the Partner Central S3 data export.
-
-  Steps are people at every GA4 level: Engaged and Tried a tool are GA4
-  `totalUsers` from reports with no `eventName` dimension, so a person who sent
-  two of a step's events counts once. The per-event counts GA4 reports are
-  shown in the tooltips labelled "GA4 event counts, not people". GA4 rows
-  written before the ingest counted people per step read "–" ("Not imported
-  yet"), never 0. Where the sources still make a step larger than the one above
-  (GA4 sampling and rounding, or two sources counting separately), its "% of
-  previous" and "% of top" are capped at 100%, the rate is red and the tooltip
-  says "More than the step above (N against M)".
-
-  Each count row shows the stage label, a funnel bar, then the count and the % of the
+- **Nine stages, top to bottom:** ad impressions, click-throughs (Google Ads);
+  site visits, demo requests, calculator / model downloads (GA4); ACE
+  opportunities created, open, closed (won or lost); deployed (Launched); then
+  **Revenue** (24 Nov 2026), from the Partner Central S3 data export. Each
+  count row shows the stage label, a funnel bar, then the count and the % of the
   previous stage right-aligned; the % of the top is in the row's tooltip. Revenue is an amount, not a count: it shows the currency amount
   (AWS Revenue Measurement attributed revenue where the opportunity has it,
   otherwise its AWS Marketplace revenue), the Partner Central funding used in
   the period and when the export was written, with no % of the stage above or
-  of the top; its bar is as wide as Won's. Until the export is set up it
-  reads "Not set up yet", which is not a failure. Counts recalculate live as
+  of the top; its bar is as wide as Deployed's. Until the export is set up it
+  reads "Not set up yet", which is not a failure. "Closed" is measured against "created" (an opportunity leaves
+  "open" when it closes), and its tooltip says so. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
-- **Paid card (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu):** ad impressions and
-  click-throughs are not funnel steps (most visitors never saw an ad, and
-  site visits include organic, direct and referral). They sit in a **Paid**
-  card between the headline cards and the funnel: **Impressions**, **Clicks**
-  (`google-ads`), **CTR** (clicks / impressions) and **Paid visitors** (`ga4-site`
-  users on the Google Ads channel, who are among the funnel's Visitors), each
-  with the change against the previous period when Compare is on (CTR in
-  points) (`buildPaid` in `funnel-core.js`). Campaign and ad group filters apply
-  to impressions, clicks and CTR; campaign to Paid visitors. Google Ads and
-  GA4's channel rows have no industry, so under an Industry filter every Paid
-  metric reads "–" with a tooltip naming the filter; industry is never guessed
-  from campaign names (a maintained campaign-to-industry map would be a
-  follow-up).
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
@@ -7367,8 +7325,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     same rule as the stages: a filter a card's source can't apply (any filter
     but Industry / "Industry page" for Visitors; Ad group for the other three)
     shows "–" with a tooltip naming it (`buildHeadlines` / `headlineCounts` in
-    `funnel-core.js`). The Leads card counts every real lead; the funnel's
-    Leads step only the website ones.
+    `funnel-core.js`).
   - **Funnel:** the one accent (`--primary`) at decreasing opacity per stage,
     rounded rectangles (no gradient, no trapezoid `clip-path`), no stage icons.
     A "–" stage has no bar.
@@ -7380,9 +7337,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Rules:** no explanatory copy under charts, only info tooltips; any
     per-row action goes under a three-dots menu (the funnel has none today);
     light and dark; 44 px touch targets; reduced motion respected. The
-    Dashboard's Conversion funnel tile is unchanged; its visitor-to-lead % is
-    the funnel's Visitors → Leads rate for the same 7 days (both count website
-    leads, `isWebsiteLead` in `leads-core.js`).
+    Dashboard's Conversion funnel tile is unchanged.
 - **Which source each stage reads, and filters a source can't apply (10 Dec
   2026, ticket r6ZZkO9xljg1sl51B7Z1; `stageSource` / `unappliedFilters` in
   `funnel-core.js`).** Each stage reads one `funnelDaily` source, and a source
@@ -7390,20 +7345,18 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 
   | Stage | Source | Filters it can apply |
   |---|---|---|
-  | Visitors, no industry or "Industry page" filter | `ga4-total` `users` | none |
-  | Visitors, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
-  | Visitors, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
-  | Engaged visitors, Tried a tool | `ga4-events` `engagedUsers` / `toolUsers` | industry, country |
-  | Leads | the console's website leads | all but ad group |
-  | ACE opportunities, Won | ACE opportunities | all but ad group |
+  | Ad impressions, click-throughs | `google-ads` | channel, campaign, ad group |
+  | Site visits, no industry or "Industry page" filter | `ga4-site` `visits` (sessions) | channel, campaign, country |
+  | Site visits, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
+  | Site visits, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
+  | Demo requests, calculator / model downloads | `ga4-events` | industry, country |
+  | ACE stages | ACE opportunities | all but ad group |
   | Revenue | `pc-export` | all but ad group |
-  | Paid card: impressions, clicks, CTR | `google-ads` | channel, campaign, ad group |
-  | Paid card: paid visitors | `ga4-site` `users`, channel Google Ads | channel, campaign, country |
 
   A filter on a dimension a stage's source lacks never becomes a silent 0: the
   stage shows **"–"** with no bar and no %, and its info tooltip names the
   filter it can't apply ("Google Ads has no industry to filter by…"). Stages
-  below it show no "% of previous" against a "–", and with Visitors "–"
+  below it show no "% of previous" against a "–", and with Ad impressions "–"
   no stage shows "% of top". A source that can apply every filter shows its
   real count, 0 included (an industry with no rows reads 0). The empty state
   shows only when every stage is a real 0. A row with no `source` is not an
@@ -7413,14 +7366,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   checks they match): `qsr` → "QSR", `retail-media` → "Retail media"; a slug not
   in the map reads as its words, capitalised. Stored rows and the industry
   filter's options therefore read the same.
-- **Data:** Visitors, Engaged visitors, Tried a tool and the Paid card are daily
-  rows in the **`funnelDaily`** collection
+- **Data:** stages 1-5 are daily rows in the **`funnelDaily`** collection
   (`{date "YYYY-MM-DD", source, channel, campaign, adGroup, creative, industry,
   country, content, company}` plus the source's numbers), readable by members,
-  **writable only by the server** (rules deny clients). Leads are the console's
-  `leads`; the ACE steps use the console's ACE opportunities
-  (`/partnerCentral/v1/ace`) joined by company name to Leads (channel, content)
-  and Prospects (TAM) (industry, country, campaigns).
+  **writable only by the server** (rules deny clients). Stages 6-9 use the
+  console's ACE opportunities (`/partnerCentral/v1/ace`) joined by company name
+  to Leads (channel, content) and Prospects (TAM) (industry, country, campaigns).
+  "Calculator / model downloads" counts file downloads plus benefits calculator uses.
 - **The daily ingest (19 Nov 2026, ticket T6f4GeJZGg0OgntUpzPq;
   `functions/funnel-ingest.js`, HTTP function `funnelIngest`)** fills
   `funnelDaily`. Each row names its `source`:
@@ -7439,14 +7391,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     GA4 cannot group pages by industry, so a person who views several pages of
     one industry may still count once per page here.
   - `ga4-events`: day × country × industry (the event's `industry` parameter):
-    event counts `industryEngaged` (industry_page_engaged), `walkthroughs`
-    (product_tour_start), `calculatorUses` (calculator_use), `demoRequests`
-    (demo_request), `downloads` (file_download), `leadForms` (lead_created);
-    and the people behind two funnel steps, each from its own GA4 report with
-    no `eventName` dimension (`STEP_EVENTS`, 11 Dec 2026): `engagedUsers`
-    (industry_page_engaged, product_tour_start, the calculator events,
-    file_download) and `toolUsers` (product_tour_start, the calculator
-    events, file_download).
+    `walkthroughs` (product_tour_start), `calculatorUses` (calculator_use),
+    `demoRequests` (demo_request), `downloads` (file_download), `leadForms`
+    (lead_created).
   - `google-ads`: day × campaign × ad group: `impressions`, `clicks`, read
     through the Google Ads account linked to the GA4 property (no country:
     Google Ads metrics have none in GA4).

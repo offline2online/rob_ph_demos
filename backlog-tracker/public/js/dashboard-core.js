@@ -20,7 +20,7 @@
 //                     supportTickets of the support@ inbox (its queues)
 
 import { remaining, currentReleaseId } from "./kanban/kanban-core.js";
-import { leadName, isWebsiteLead } from "./leads-core.js";
+import { leadName } from "./leads-core.js";
 import { inInbox, DEFAULT_INBOX, QUEUES, INBOXES } from "./support-core.js";
 import { retestedRows } from "./test-rounds-view.js";
 
@@ -526,9 +526,8 @@ export function leadsKpi(leads, now = Date.now()) {
 
 // ── Conversion funnel ────────────────────────────────────────────────────
 const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
-// A lead that came in from the website (a form submission), not one typed in: leads-core.js,
-// shared with the Conversion Funnel's Leads step so both visitor-to-lead rates read the same leads.
-export { isWebsiteLead };
+// A lead that came in from the website (a form submission), not one typed in.
+export const isWebsiteLead = (l) => !!l && (/website/i.test(String(l.source || "")) || !!l.sourcePage || (Array.isArray(l.websiteActivity) && l.websiteActivity.length > 0));
 // Visitors for a set of funnelDaily rows: GA4's user count when the ingest
 // sends one (`users`), else its visits.
 const visitorsOf = (rows) => rows.reduce((n, r) => n + (typeof r.users === "number" ? num(r.users) : num(r.visits)), 0);

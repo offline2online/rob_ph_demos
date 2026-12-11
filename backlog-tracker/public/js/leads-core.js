@@ -714,8 +714,3 @@ export function partnerCentralStatusText(pc) {
   if (p.status === "not-sent") return `Not sent: ${p.reason || "no reason given"}`;
   return `Enrichment failed: ${p.reason || "no reason given"}`;
 }
-
-// A lead that came in from the website (a form submission), not one typed in. One rule for the
-// Dashboard's Conversion funnel tile (dashboard-core.js) and the Conversion Funnel's Leads step
-// (funnel-core.js), so the two visitor-to-lead rates can't drift apart.
-export const isWebsiteLead = (l) => !!l && (/website/i.test(String(l.source || "")) || !!l.sourcePage || (Array.isArray(l.websiteActivity) && l.websiteActivity.length > 0));
