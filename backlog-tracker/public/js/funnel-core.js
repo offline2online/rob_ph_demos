@@ -38,10 +38,77 @@ export const CHANNELS = ["Google Ads", "Organic", "Direct", "Referral", "AWS Mar
 
 export const EMPTY_FILTER = { from: "", to: "", industry: "", channel: "", campaign: "", adGroup: "", company: "", country: "", content: "", compare: false };
 
-// Stage -> the row field(s) summed for it.
 // The Revenue stage's amount for one export row: attributed revenue where there is any, else Marketplace revenue.
 export const revenueOf = (r) => (num(r.attributedRevenue) > 0 ? num(r.attributedRevenue) : num(r.marketplaceRevenue));
-const WEB_METRICS = { impressions: ["impressions"], clicks: ["clicks"], visits: ["visits"], demos: ["demoRequests"], downloads: ["downloads", "calculatorUses"] };
+
+// ── Industry names ─────────────────────────────────────────────────────────
+// personalisationhub.com's /industries/<slug>/ pages -> the name the funnel
+// shows. The one map: functions/funnel-ingest.js carries the same entries
+// (test/funnel.test.mjs checks they match), so stored rows and filter options
+// read the same. A slug not listed reads as its words, capitalised.
+export const INDUSTRY_NAMES = {
+  banking: "Banking", convenience: "Convenience", fashion: "Fashion", grocery: "Grocery", hospitality: "Hospitality",
+  pharmacy: "Pharmacy", qsr: "QSR", "retail-media": "Retail media", telco: "Telco",
+};
+export function industryName(slug) {
+  const k = String(slug || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!k) return "";
+  return INDUSTRY_NAMES[k] || k.split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+// "/industries/qsr/" -> "QSR"; "" off an industry page.
+export function industryOfPath(path) {
+  const m = /^\/industries\/([a-z0-9-]+)\/?/i.exec(String(path || "").trim().split("?")[0]);
+  return m ? industryName(m[1]) : "";
+}
+
+// ── Which source each stage reads, and which filters each source can apply ──
+// A funnelDaily row carries only the dimensions its source has
+// (functions/funnel-ingest.js). A filter on a dimension a stage's source lacks
+// cannot be applied, so that stage is null (drawn "–" with a tooltip naming the
+// filter), never a silent 0. A row with no `source` is not an ingest row and is
+// not counted.
+export const FILTER_LABELS = { industry: "Industry", channel: "Channel / source", campaign: "Campaign", adGroup: "Ad group / creative", company: "Company", country: "Region / country", content: "Content touched" };
+const FILTER_KEYS = Object.keys(FILTER_LABELS);
+const SOURCE_DIMS = {
+  "google-ads": ["channel", "campaign", "adGroup"],
+  "ga4-site": ["country", "channel", "campaign"],
+  "ga4-industry-users": ["industry", "content"],
+  "ga4-industry-total": ["content"],
+  "ga4-events": ["country", "industry"],
+  // Company-level records: everything but the ad data's ad group / creative.
+  "pc-export": ["industry", "channel", "campaign", "company", "country", "content"],
+  ace: ["industry", "channel", "campaign", "company", "country", "content"],
+  // The console's leads (joinLeads): the same company-level dimensions.
+  leads: ["industry", "channel", "campaign", "company", "country", "content"],
+  // "ga4-total" (the site's GA4 users per day) has no dimension at all.
+};
+export const INDUSTRY_PAGE = "Industry page";
+const VISITS_INFO = STAGES.find((s) => s.key === "visits").info;
+// Stage -> { source, fields summed, info } under filter f.
+export function stageSource(key, f) {
+  switch (key) {
+    case "impressions": return { source: "google-ads", fields: ["impressions"] };
+    case "clicks": return { source: "google-ads", fields: ["clicks"] };
+    case "visits":
+      if (f.industry) return { source: "ga4-industry-users", fields: ["users"], info: "People who viewed this industry's pages (GA4 users per industry, imported daily)." };
+      if (eq(f.content, INDUSTRY_PAGE)) return { source: "ga4-industry-total", fields: ["users"], info: "People who viewed any industry page (GA4 users over every industry page, imported daily)." };
+      return { source: "ga4-site", fields: ["visits"], info: VISITS_INFO };
+    case "demos": return { source: "ga4-events", fields: ["demoRequests"] };
+    case "downloads": return { source: "ga4-events", fields: ["downloads", "calculatorUses"] };
+    case "revenue": return { source: "pc-export", fields: [] };
+    default: return { source: "ace", fields: [] };
+  }
+}
+// The active filters a source has no dimension for, as their labels.
+export function unappliedFilters(source, f) {
+  const dims = SOURCE_DIMS[source] || [];
+  return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim() && !dims.includes(k)).map((k) => FILTER_LABELS[k]);
+}
+const SOURCE_NAMES_SHORT = { "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+export function unappliedInfo(source, labels) {
+  return `Not filtered: ${SOURCE_NAMES_SHORT[source] || "This source"} has no ${listOf(labels.map((l) => l.toLowerCase()))} to filter by, so this stage can't be filtered by ${listOf(labels)}.`;
+}
 const eq = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 const normName = (s) => String(s || "").toLowerCase().replace(/\b(ltd|limited|plc|inc|llc|gmbh|corp|corporation|co|the)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
@@ -122,6 +189,8 @@ export function joinOpportunities(opps, leads, prospects, exportRows = []) {
 }
 
 // ── Filtering ──────────────────────────────────────────────────────────────
+// Only the filters the row's source has a dimension for: stageCounts makes a
+// stage null before a filter its source lacks could reach a row.
 const webMatches = (r, f) => (!f.industry || eq(r.industry, f.industry)) && (!f.channel || eq(r.channel, f.channel))
   && (!f.campaign || eq(r.campaign, f.campaign)) && (!f.adGroup || eq(r.adGroup, f.adGroup) || eq(r.creative, f.adGroup))
   && (!f.company || eq(r.company, f.company)) && (!f.country || eq(r.country, f.country)) && (!f.content || eq(r.content, f.content));
@@ -130,27 +199,34 @@ const aceMatches = (o, f) => (!f.industry || eq(o.industry, f.industry)) && (!f.
   && (!f.campaign || o.campaigns.some((c) => eq(c, f.campaign)))
   && (!f.company || eq(o.company, f.company)) && (!f.country || eq(o.country, f.country)) && (!f.content || eq(o.content, f.content));
 
-// A filter that only exists in the ad data (an ad group or creative) cannot be
-// applied to a company-level record, so it empties those stages rather than
-// pretending every opportunity matched.
-const aceCannotMatch = (f) => !!f.adGroup;
-
-// Counts for one range. Stages with no source data stay 0; `hasData` says which half had anything.
+// Counts for one range. A stage whose source cannot apply an active filter is
+// null (`unapplied[stage]` names the filters); otherwise its real count, 0 when
+// nothing matches. `hasData` says which half had anything.
 export function stageCounts(f, range, data) {
   const out = Object.fromEntries(STAGE_KEYS.map((k) => [k, 0]));
+  const plan = Object.fromEntries(STAGE_KEYS.map((k) => [k, stageSource(k, f)]));
+  const unapplied = {};
+  for (const k of STAGE_KEYS) {
+    const missing = unappliedFilters(plan[k].source, f);
+    if (missing.length) { unapplied[k] = missing; out[k] = null; }
+  }
   let webRows = 0, fundingUsed = 0, currency = "";
   for (const r of data.web || []) {
-    if (!inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
+    if (!r.source || !inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
     if (r.source === "pc-export") {
-      // Company-level, like the ACE stages: an ad group filter empties it.
-      if (aceCannotMatch(f)) continue;
+      if (out.revenue === null) continue;
       out.revenue += revenueOf(r); fundingUsed += num(r.fundingUsed); currency = currency || r.currency;
       continue;
     }
-    webRows++;
-    for (const [stage, fields] of Object.entries(WEB_METRICS)) for (const field of fields) out[stage] += num(r[field]);
+    let used = false;
+    for (const k of STAGE_KEYS) {
+      if (out[k] === null || plan[k].source !== r.source || !plan[k].fields.length) continue;
+      for (const field of plan[k].fields) out[k] += num(r[field]);
+      used = true;
+    }
+    if (used) webRows++;
   }
-  if (!aceCannotMatch(f)) {
+  if (out.aceCreated !== null) {
     for (const o of data.ace || []) {
       if (!inRange(o.day, range.from, range.to) || !aceMatches(o, f)) continue;
       out.aceCreated++;
@@ -159,15 +235,17 @@ export function stageCounts(f, range, data) {
       if (o.won) out.deployed++;
     }
   }
-  out.revenue = Math.round(out.revenue * 100) / 100;
-  return { counts: out, webRows, fundingUsed: Math.round(fundingUsed * 100) / 100, currency: currency || "USD" };
+  if (out.revenue !== null) out.revenue = Math.round(out.revenue * 100) / 100;
+  const info = Object.fromEntries(STAGE_KEYS.map((k) => [k, unapplied[k] ? unappliedInfo(plan[k].source, unapplied[k]) : plan[k].info || null]).filter(([, v]) => v));
+  return { counts: out, unapplied, info, webRows, fundingUsed: Math.round(fundingUsed * 100) / 100, currency: currency || "USD" };
 }
 
-const pct = (n, d) => (d > 0 ? (n / d) * 100 : null);
+const pct = (n, d) => (n != null && d != null && d > 0 ? (n / d) * 100 : null);
 
-// The funnel as the page draws it: per stage the count, the % of the previous
-// stage (or the stage named by `from`), the % of the top, and, when compare is
-// on, the previous period's count and the change.
+// The funnel as the page draws it: per stage the count (null when a filter
+// can't be applied to it), the % of the previous stage (or the stage named by
+// `from`), the % of the top, and, when compare is on, the previous period's
+// count and the change.
 export function buildFunnel(f, data) {
   const range = { from: f.from, to: f.to };
   const cur = stageCounts(f, range, data);
@@ -179,26 +257,146 @@ export function buildFunnel(f, data) {
     const count = cur.counts[s.key];
     // An amount (Revenue) has no % of a count above it, nor of the top.
     const base = s.money ? null : s.from ? cur.counts[s.from] : i > 0 ? cur.counts[STAGES[i - 1].key] : null;
-    const row = { key: s.key, label: s.label, icon: s.icon, source: s.source, info: s.info, money: !!s.money, count, fromPrev: base == null ? null : pct(count, base), ofTop: s.money ? null : i === 0 ? 100 : pct(count, top), width: 0 };
+    const row = { key: s.key, label: s.label, icon: s.icon, source: s.source, info: cur.info[s.key] || s.info, unapplied: cur.unapplied[s.key] || null, money: !!s.money, count, fromPrev: base == null ? null : pct(count, base), ofTop: s.money ? null : i === 0 ? (count == null ? null : 100) : pct(count, top), width: 0 };
     if (s.money) { row.currency = cur.currency; row.fundingUsed = cur.fundingUsed; }
     if (prev) {
       const pCount = prev.counts[s.key];
       const pBase = s.money ? null : s.from ? prev.counts[s.from] : i > 0 ? prev.counts[STAGES[i - 1].key] : null;
-      row.prev = { count: pCount, fromPrev: pBase == null ? null : pct(pCount, pBase), ofTop: s.money ? null : i === 0 ? 100 : pct(pCount, prevTop) };
-      row.change = { count: count - pCount, countPct: pct(count - pCount, pCount), points: row.fromPrev == null || row.prev.fromPrev == null ? null : row.fromPrev - row.prev.fromPrev };
+      row.prev = { count: pCount, fromPrev: pBase == null ? null : pct(pCount, pBase), ofTop: s.money ? null : i === 0 ? (pCount == null ? null : 100) : pct(pCount, prevTop) };
+      row.change = count == null || pCount == null ? null
+        : { count: count - pCount, countPct: pct(count - pCount, pCount), points: row.fromPrev == null || row.prev.fromPrev == null ? null : row.fromPrev - row.prev.fromPrev };
     }
     return row;
   });
   // Bar width: log-ish scale would hide drop-off, so it is each stage's share of
-  // the top, floored so a tiny stage is still a visible bar.
+  // the widest counted stage, floored so a tiny stage is still a visible bar.
   // Revenue is an amount, not a count, so it is not on the counts' scale: its
   // bar is as wide as the Deployed bar it follows (or the narrowest bar).
+  // A stage that can't be filtered (null) has no bar.
   const counted = stages.filter((s) => !s.money);
-  const max = Math.max(...counted.map((s) => s.count), 0);
-  for (const s of counted) s.width = max > 0 ? Math.max(6, Math.round((s.count / max) * 100)) : 0;
+  const max = Math.max(...counted.map((s) => s.count || 0), 0);
+  for (const s of counted) s.width = max > 0 && s.count != null ? Math.max(6, Math.round((s.count / max) * 100)) : 0;
   for (const s of stages) if (s.money) s.width = s.count > 0 ? Math.max(6, (counted[counted.length - 1] || {}).width || 0) : 0;
+  // Nothing matches only when every stage is a real 0: a "–" stage is drawn so its tooltip can say why.
   const empty = stages.every((s) => s.count === 0);
   return { stages, empty, prevRange, hasWebData: cur.webRows > 0, hasAceData: (data.ace || []).length > 0, hasExportData: (data.web || []).some((r) => r.source === "pc-export") };
+}
+
+// ── Headline cards (Apple-style layout, ticket pBLrPIJ6NoXQO5arTg3z) ───────
+// Up to four big numbers above the funnel: Visitors, Leads, ACE opportunities,
+// Revenue. Each follows the stages' rule: a filter its source can't apply makes
+// it null ("–", the tooltip names the filter), never a silent 0.
+export const HEADLINES = [
+  { key: "visitors", label: "Visitors", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily)." },
+  { key: "leads", label: "Leads", info: "Leads created in the period (console Leads; test and archived leads are left out). Campaign comes from the company's Prospects (TAM) record, so a lead with none drops out under a campaign filter." },
+  { key: "ace", label: "ACE opportunities", info: "AWS ACE opportunities created in the period (console, from Partner Central)." },
+  { key: "revenue", label: "Revenue", money: true, info: STAGES.find((s) => s.key === "revenue").info },
+];
+
+// One record per lead, with what the filters need (as joinOpportunities): its own
+// industry, country, company, channel and content, campaigns from its prospect.
+// leads: normalised leads (leads-core.js normaliseLead).
+export function joinLeads(leads, prospects) {
+  const byId = new Map(), byName = new Map();
+  for (const p of prospects || []) {
+    if (p.id) byId.set(p.id, p);
+    const k = normName(p.name); if (k && !byName.has(k)) byName.set(k, p);
+  }
+  return (leads || []).map((l) => {
+    const c = l.company || {};
+    const p = (l.prospectId && byId.get(l.prospectId)) || byName.get(normName(c.name)) || null;
+    return {
+      id: String(l.id || ""),
+      company: String(c.name || ""),
+      day: l.createdAtMs ? dayOfInstant(new Date(l.createdAtMs)) : "",
+      industry: String(c.industry || l.sourceIndustry || (p && p.industry) || ""),
+      country: String((c.countries && c.countries[0]) || (p && (p.country || p.hqCountry)) || ""),
+      channel: channelOf(l.source),
+      campaigns: p && Array.isArray(p.campaigns) ? p.campaigns : [],
+      content: String(l.sourceLabel || l.sourcePage || ""),
+    };
+  });
+}
+
+// Which source the Visitors card reads: the site total, or (as Site visits does)
+// the industry pages' users under an Industry or "Industry page" filter.
+export function visitorsSource(f) {
+  if (f.industry) return { source: "ga4-industry-users", info: "People who viewed this industry's pages (GA4 users per industry, imported daily), not the whole site." };
+  if (eq(f.content, INDUSTRY_PAGE)) return { source: "ga4-industry-total", info: "People who viewed any industry page (GA4 users over every industry page, imported daily), not the whole site." };
+  return { source: "ga4-total", info: null };
+}
+
+// The four figures for one range. data: { web, ace, leads } (leads from joinLeads).
+export function headlineCounts(f, range, data) {
+  const st = stageCounts(f, range, data);
+  const vs = visitorsSource(f);
+  const vMissing = unappliedFilters(vs.source, f);
+  let visitors = vMissing.length ? null : 0;
+  if (visitors !== null) for (const r of data.web || []) if (r.source === vs.source && inRange(r.date, range.from, range.to) && webMatches(r, f)) visitors += num(r.users);
+  const lMissing = unappliedFilters("leads", f);
+  let leads = lMissing.length ? null : 0;
+  if (leads !== null) for (const l of data.leads || []) if (inRange(l.day, range.from, range.to) && aceMatches(l, f)) leads++;
+  return {
+    values: { visitors, leads, ace: st.counts.aceCreated, revenue: st.counts.revenue },
+    info: {
+      visitors: vMissing.length ? unappliedInfo(vs.source, vMissing) : vs.info,
+      leads: lMissing.length ? unappliedInfo("leads", lMissing) : null,
+      ace: st.unapplied.aceCreated ? st.info.aceCreated : null,
+      revenue: st.unapplied.revenue ? st.info.revenue : null,
+    },
+    currency: st.currency,
+  };
+}
+
+// The days of a range, oldest first; [] when either end is open or it is longer than a year.
+export function rangeDays(from, to, max = 366) {
+  const n = daysBetween(from, to);
+  if (n < 1 || n > max) return [];
+  return Array.from({ length: n }, (_, i) => addDays(from, i));
+}
+
+// The cards as the page draws them: value, the previous period's value and the
+// change when Compare is on, and one value per day for the sparkline.
+export function buildHeadlines(f, data) {
+  const range = { from: f.from, to: f.to };
+  const cur = headlineCounts(f, range, data);
+  const prevRange = f.compare ? previousRange(f.from, f.to) : null;
+  const prev = prevRange ? headlineCounts(f, prevRange, data) : null;
+  // Per day: bucket every record once, then count each day's own bucket.
+  const days = rangeDays(f.from, f.to);
+  const buckets = new Map(days.map((d) => [d, { web: [], ace: [], leads: [] }]));
+  if (days.length) {
+    for (const r of data.web || []) { const b = buckets.get(r.date); if (b) b.web.push(r); }
+    for (const o of data.ace || []) { const b = buckets.get(o.day); if (b) b.ace.push(o); }
+    for (const l of data.leads || []) { const b = buckets.get(l.day); if (b) b.leads.push(l); }
+  }
+  const perDay = days.map((d) => headlineCounts(f, { from: d, to: d }, buckets.get(d)).values);
+  const cards = HEADLINES.map((h) => {
+    const value = cur.values[h.key];
+    const card = { key: h.key, label: h.label, money: !!h.money, currency: cur.currency, value, info: cur.info[h.key] || h.info, series: value == null ? [] : perDay.map((v) => v[h.key] || 0) };
+    if (prev) {
+      const p = prev.values[h.key];
+      card.prev = p;
+      card.change = value == null || p == null ? null : { count: value - p, countPct: pct(value - p, p) };
+    }
+    return card;
+  });
+  return { cards, prevRange };
+}
+
+// ── Header controls ────────────────────────────────────────────────────────
+export const RANGE_PRESETS = [["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["month", "MTD"], ["custom", "Custom"]];
+// The applied filters as removable chips, in the Filter sheet's order: [{key, label, value}].
+export function activeFilterChips(f) {
+  return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim()).map((k) => ({ key: k, label: FILTER_LABELS[k], value: String(f[k]).trim() }));
+}
+// A sparkline's polyline points in a w x h box; "" for fewer than two values.
+export function sparkPoints(series, w = 100, h = 28) {
+  const xs = (series || []).map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 0));
+  if (xs.length < 2) return "";
+  const max = Math.max(...xs), min = Math.min(...xs);
+  const span = max - min || 1;
+  return xs.map((v, i) => `${Math.round((i / (xs.length - 1)) * w * 10) / 10},${Math.round((h - 1 - ((v - min) / span) * (h - 2)) * 10) / 10}`).join(" ");
 }
 
 // ── Filter options (from what exists, so a choice always has data behind it) ──
@@ -223,7 +421,7 @@ export function normaliseWebRow(id, d) {
   return {
     id, date: dayOfInstant(s(x.date)), channel: s(x.channel), campaign: s(x.campaign), adGroup: s(x.adGroup), creative: s(x.creative),
     industry: s(x.industry), country: s(x.country), content: s(x.content), company: s(x.company),
-    impressions: num(x.impressions), clicks: num(x.clicks), visits: num(x.visits), demoRequests: num(x.demoRequests), downloads: num(x.downloads),
+    impressions: num(x.impressions), clicks: num(x.clicks), visits: num(x.visits), users: num(x.users), demoRequests: num(x.demoRequests), downloads: num(x.downloads),
     calculatorUses: num(x.calculatorUses),
     source: s(x.source), aceId: s(x.aceId), currency: s(x.currency).toUpperCase().slice(0, 3),
     attributedRevenue: num(x.attributedRevenue), marketplaceRevenue: num(x.marketplaceRevenue), fundingUsed: num(x.fundingUsed),
@@ -314,9 +512,11 @@ export function ingestFailureText(view) {
 }
 
 // ── Formatting ─────────────────────────────────────────────────────────────
-export const fmtCount = (n) => new Intl.NumberFormat("en-GB").format(n);
+// A count, or "–" for a stage a filter can't be applied to (null).
+export const fmtCount = (n) => (n == null ? "–" : new Intl.NumberFormat("en-GB").format(n));
 // An amount in its currency, whole units ("US$12,400" style per the viewer's locale; en-GB gives "US$12,400").
 export function fmtMoney(n, currency = "USD") {
+  if (n == null) return "–";
   const cur = /^[A-Z]{3}$/.test(String(currency || "")) ? currency : "USD";
   try { return new Intl.NumberFormat("en-GB", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n || 0); }
   catch { return `${cur} ${fmtCount(Math.round(n || 0))}`; }

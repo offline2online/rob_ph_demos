@@ -100,6 +100,8 @@ export async function startHarness() {
     const mediaKeyWrites = [];
     const aceWrites = [];
     const pcAgentCalls = [];
+    let pcCatalog = seed.pcCatalog || "Sandbox";
+    const pcAudit = [];
     const enrichCalls = [];
     const supportCalls = [];
     const agentSendCalls = [];
@@ -264,8 +266,22 @@ export async function startHarness() {
           const funding = fund[2] === "poc-approved" ? { ...checked, pocApproved: body.clear ? null : { at: "2026-11-24T11:00:00Z", by: "admin@ph.example", amount: null, currency: "USD", reference: null } } : checked;
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ funding }) });
         }
+        // Catalogue switch (POST /v1/config): answers like the server (AWS needs confirm "LIVE";
+        // seed.pcConfigError fails it), keeps the catalogue for status, and adds a config:set-catalog
+        // audit row. Each POST is in pcAgentCalls.
+        if (url.pathname === "/partnerCentral/v1/config" && route.request().method() === "POST") {
+          const body = JSON.parse(route.request().postData() || "{}");
+          pcAgentCalls.push({ method: "POST", path: url.pathname, body });
+          const fail = (status, error) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error }) });
+          if (seed.pcConfigError) return fail(500, seed.pcConfigError);
+          if (!["Sandbox", "AWS"].includes(body.catalog)) return fail(400, "catalog must be Sandbox or AWS");
+          if (body.catalog === "AWS" && body.confirm !== "LIVE") return fail(400, 'switching to the live AWS catalogue needs confirm: "LIVE"');
+          pcCatalog = body.catalog;
+          pcAudit.unshift({ at: "2026-12-10T10:00:00Z", operation: "config:set-catalog", catalog: pcCatalog, by: "admin@ph.example", ok: true });
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, catalog: pcCatalog }) });
+        }
         if (url.pathname.startsWith("/partnerCentral/")) {
-          const body = url.pathname.endsWith("/audit") ? { entries: [] } : { state: "not-linked", catalog: "Sandbox", roleArn: "arn:aws:iam::817173160653:role/PH-Console-PartnerCentral", lastSuccessAt: null, lastError: null, note: "Not linked yet" };
+          const body = url.pathname.endsWith("/audit") ? { entries: pcAudit } : { state: "not-linked", catalog: pcCatalog, roleArn: "arn:aws:iam::817173160653:role/PH-Console-PartnerCentral", lastSuccessAt: null, lastError: null, note: "Not linked yet" };
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
         }
         // Company enrichment (functions/lead-enrich.js): the button only queues a run; the

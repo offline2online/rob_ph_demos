@@ -3943,13 +3943,22 @@ const scenarios = [
     },
   },
   {
-    name: "Promote: Conversion Funnel - sits below Prospects, nine stages and Revenue, filters recalculate, empty state, compare",
+    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, chips, one-hue funnel, compare, bottom sheet",
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
       funnelDaily: {
-        a: { date: "2026-11-02", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 1000, clicks: 100, visits: 80, demoRequests: 10, downloads: 5 },
-        b: { date: "2026-11-03", channel: "Organic", campaign: "", industry: "QSR", country: "United Kingdom", impressions: 500, clicks: 20, visits: 20, demoRequests: 2, downloads: 1 },
-        c: { date: "2026-10-10", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 400, clicks: 40, visits: 30, demoRequests: 4, downloads: 2 },
+        // Rows as the ingest writes them: each source carries only its own dimensions.
+        a: { date: "2026-11-02", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100 },
+        b: { date: "2026-11-03", source: "google-ads", channel: "Google Ads", campaign: "Autumn", adGroup: "Totems", impressions: 500, clicks: 20 },
+        c: { date: "2026-10-10", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 400, clicks: 40 },
+        s1: { date: "2026-11-02", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 80, users: 70 },
+        s2: { date: "2026-11-03", source: "ga4-site", channel: "Organic", campaign: "", country: "United Kingdom", visits: 20, users: 18 },
+        s3: { date: "2026-10-10", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 30, users: 25 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5 },
+        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1 },
+        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2 },
+        // r6ZZkO9xljg1sl51B7Z1: an industry's visitors, read by Site visits under an industry filter.
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
         // The Partner Central S3 export: one opportunity's revenue (attributed first) and funding.
         x: { date: "2026-11-04", source: "pc-export", aceId: "F2", company: "Alpha Grocer", channel: "", campaign: "DC Launch", industry: "Grocery", country: "United Kingdom", currency: "USD", attributedRevenue: 12400, marketplaceRevenue: 9000, fundingUsed: 2500 },
       },
@@ -3963,32 +3972,86 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel", "the page has its own URL");
       const order = await c.page.evaluate(() => { const a = document.getElementById("promote-prospects-btn"), b = document.getElementById("promote-funnel-btn"); return a.nextElementSibling === b; });
       assert.ok(order, "Conversion Funnel sits directly below Prospects (TAM)");
-      const setRange = async (from, to) => { await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change"); };
+      // pBLrPIJ6NoXQO5arTg3z: Apple-style header - date segments, Compare and Filter; no dropdowns on the page.
+      await c.visible("#funnel-filters .funnel-seg", "the date segments");
+      await c.visible("#funnel-compare", "the Compare switch");
+      await c.visible("#funnel-filter-btn", "the Filter button");
+      assert.strictEqual(await c.page.locator("#funnel-page select:visible").count(), 0, "no dropdowns on the page");
+      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "true", "30D is the default");
+      const setRange = async (from, to) => {
+        if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+        await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+        await c.page.keyboard.press("Escape");
+      };
+      const openFilters = async () => { await c.page.click("#funnel-filter-btn"); await c.visible("#funnel-sheet", "the Filter sheet"); };
+      const closeFilters = async () => { await c.page.click("#funnel-sheet-done"); await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000); };
       await setRange("2026-11-01", "2026-11-30");
-      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-bar b").textContent.replace(/,/g, "")).join());
+      assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
+      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
       await until(async () => (await counts()) === "impressions=1500,clicks=120,visits=100,demos=12,downloads=6,aceCreated=2,aceOpen=1,aceClosed=1,deployed=1,revenue=US$12400", "all nine stages with their counts, then Revenue", 8000);
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
-      assert.ok((await c.text("#funnel-count")).includes("US$12,400 revenue"), "the count line carries revenue");
-      // A Demand Center campaign on the export traces to its opportunity.
+      assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
+      // Headline cards: Visitors, Leads, ACE opportunities, Revenue.
+      const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await cards()) === "visitors=0,leads=0,ace=2,revenue=US$12400", "the four headline cards", 5000);
+      // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
+      await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
+      await closeFilters();
+      await c.visible('#funnel-chips [data-clear="campaign"]', "the campaign chip");
+      assert.ok((await c.text("#funnel-chips")).includes("DC Launch"));
       await until(async () => (await counts()).endsWith("aceCreated=1,aceOpen=0,aceClosed=1,deployed=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
-      await c.page.selectOption("#funnel-campaign", "");
+      await c.page.click('#funnel-chips [data-clear="campaign"]');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "no chips without a filter", 3000);
       assert.ok((await c.text("#funnel-stages")).includes("8% of previous"), "clicks are 8% of impressions");
-      const cut = await c.page.$$eval("#funnel-stages .funnel-bar", (bars) => bars.filter((b) => b.scrollWidth > b.clientWidth + 1 || b.querySelector("b").getBoundingClientRect().width > b.getBoundingClientRect().width).map((b) => b.textContent));
-      assert.deepStrictEqual(cut, [], "every count fits inside its bar (a small stage was drawn ~28px wide, cutting 1,100 to ,100)");
-      assert.strictEqual(await c.page.locator("#funnel-page > p:not(.field-hint):not(.promote-empty):not([hidden])").count(), 0, "no explanatory copy under the chart");
+      assert.strictEqual(await c.page.getAttribute('[data-stage="clicks"]', "title"), "Click-throughs: 8% of top", "% of top is in the row's tooltip");
+      assert.ok(!(await c.text("#funnel-stages")).includes("of top"), "% of top is not on the row itself");
+      // One hue at decreasing opacity, no gradient, no clip-path, rounded corners; no stage icons.
+      const bars = await c.page.$$eval("#funnel-stages .funnel-bar:not(.funnel-bar-na)", (els) => els.map((b) => { const cs = getComputedStyle(b); return { bg: cs.backgroundColor, img: cs.backgroundImage, clip: cs.clipPath, radius: parseFloat(cs.borderTopLeftRadius), o: +cs.opacity }; }));
+      assert.ok(bars.length === 10 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
+      assert.ok(bars[0].o > bars[8].o, "lighter down the funnel");
+      assert.strictEqual(await c.page.locator("#funnel-stages .funnel-stage-name .material-symbols-outlined:not(.funnel-info)").count(), 0, "no stage icons");
+      assert.strictEqual(await c.page.locator("#funnel-page p:visible:not(.promote-empty)").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
+      // An industry: Site visits reads that industry's visitors; Google Ads has no industry, so its stages read "–"
+      // with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
+      await openFilters();
       await c.page.selectOption("#funnel-industry", "Grocery");
-      await until(async () => (await counts()).startsWith("impressions=1000,"), "the industry filter to narrow the funnel", 5000);
-      await c.page.selectOption("#funnel-channel", "Organic");
-      await c.visible("#funnel-empty", "the empty state for a combination with no data");
+      await closeFilters();
+      await until(async () => (await counts()).startsWith("impressions=–,clicks=–,visits=7,demos=10,downloads=5,"), "the industry filter to narrow the funnel", 5000);
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"), "a chip for the industry");
+      assert.match(await c.page.getAttribute('[data-stage="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
+      assert.match(await c.page.getAttribute('[data-stage="visits"] .funnel-info', "title"), /people who viewed this industry's pages/i);
+      assert.ok(!(await c.text('[data-stage="clicks"]')).includes("of previous"), "no % of a stage that can't be filtered");
+      await c.page.click("#funnel-clear-all");
+      await until(async () => (await counts()).startsWith("impressions=1500,"), "Clear all restores the unfiltered numbers", 5000);
+      await setRange("2025-01-01", "2025-01-31");
+      await c.visible("#funnel-empty", "the empty state for a range with no data");
       assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
-      await c.page.click("#funnel-reset");
+      // 90D: selected, and the range is the 90 days ending today.
+      await c.page.click('[data-preset="90d"]');
+      assert.strictEqual(await c.page.getAttribute('[data-preset="90d"]', "aria-pressed"), "true", "90D is selected");
+      const span = await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000);
+      assert.strictEqual(span, 89, "90 days, today included");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
-      await until(async () => (await c.page.locator(".funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
+      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
       assert.ok((await c.text('[data-stage="impressions"] .funnel-delta')).includes("+1,100"), "change against the previous period");
+      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 4, "each headline card shows its change");
+      assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
+      assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");
+      // Dark mode at iPad portrait width: the Filter sheet is a bottom sheet.
+      await c.page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+      await c.page.setViewportSize({ width: 820, height: 1180 });
+      await openFilters();
+      await c.page.evaluate(() => Promise.all(document.getElementById("funnel-sheet").getAnimations().map((a) => a.finished))); // the slide-up has landed
+      const box = await c.page.$eval("#funnel-sheet", (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
+      assert.ok(Math.abs(box.bottom - 1180) < 2 && box.top > 0 && Math.abs(box.width - 820) < 2, `a bottom sheet on iPad portrait: ${JSON.stringify(box)}`);
+      const fg = await c.page.$eval('[data-card="ace"] .funnel-card-value', (el) => getComputedStyle(el).color);
+      assert.notStrictEqual(fg, "rgb(51, 51, 51)", "the numbers are light on dark");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "Escape closes the sheet", 3000);
     },
   },
   {
@@ -4147,11 +4210,15 @@ const scenarios = [
       assert.strictEqual(industryStep, "70", "the Industry page step is GA4's de-duplicated industry-page users, not the per-industry sum");
       await c.click("#dash-panel .dash-panel-open", "Open section");
       await c.visible("#funnel-page", "the panel opens the Conversion Funnel");
-      await c.visible("#funnel-status", "the ingest failure is flagged on the page");
+      // pBLrPIJ6NoXQO5arTg3z: the failure is a red status pill by the title; it opens the detail.
+      await c.visible("#funnel-pill", "the status pill");
+      assert.ok(await c.page.locator("#funnel-pill.funnel-pill-flag").count() === 1, "the pill is red while a source failed");
+      assert.ok((await c.text("#funnel-pill")).includes("Updated"), "the pill says when the data was last updated");
+      await c.page.click("#funnel-pill");
+      await c.visible("#funnel-status", "the ingest failure detail");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("GA4 didn't update") && status.includes("last good update"), `the failure and the last good update: ${status}`);
-      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the line is styled as a failure");
-      assert.ok((await c.text("#funnel-count")).includes("Updated"), "the count line says when the data was last updated");
+      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the detail is styled as a failure");
     },
   },
   {
@@ -4171,6 +4238,8 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-pill.funnel-pill-flag", "the red status pill");
+      await c.page.click("#funnel-pill");
       await c.visible("#funnel-access", "the fix's values and link show under the failure");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("123-compute@developer.gserviceaccount.com") && status.includes("473743482") && status.includes("Viewer"), `names the account, property and role: ${status}`);
@@ -5259,6 +5328,100 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".support-msg-aidan .support-msg-files").count(), 0, "no attachment line");
       assert.strictEqual(new URL(c.page.url()).hash, "#support/aidan/ticket/a1");
       assert.strictEqual(await c.page.locator(".support-aidan-sources, .support-conf").count(), 0, "an answer that isn't from the Help Centre shows no articles or confidence");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: Settings › Integrations › AWS Partner Central › Sandbox / live catalogue switch.
+    // Going live needs LIVE typed exactly (Cancel changes nothing); switching back is a plain confirm.
+    name: "Settings › Integrations › Partner Central: switch the catalogue to live (LIVE typed) and back to Sandbox",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      return s;
+    },
+    run: async (c) => {
+      const configPosts = () => c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config");
+      c.at("Sandbox shows the switch to live");
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+
+      c.at("cancel leaves Sandbox");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.visible("#dialog-backdrop", "the LIVE confirmation");
+      assert.match(await c.text("#dialog-message"), /real AWS Partner Central/);
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "confirm is disabled before anything is typed");
+      await c.page.fill("#dialog-fields .dialog-field-input", "live");
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "lower-case live does not enable it");
+      await c.page.press("#dialog-fields .dialog-field-input", "Enter");
+      assert.ok(await c.page.isVisible("#dialog-backdrop"), "Enter does not confirm while it is disabled");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(configPosts().length, 0, "nothing sent on Cancel");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+
+      c.at("LIVE switches to AWS");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      assert.ok(!(await c.page.isDisabled("#dialog-ok")), "LIVE enables confirm");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "AWS", "the catalogue reads AWS", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body), [{ catalog: "AWS", confirm: "LIVE" }]);
+      assert.match(await c.text("#partner-central-status"), /AWS \(live\)/);
+      assert.match(await c.text("#partner-central-audit"), /config:set-catalog\s+AWS\s+admin@ph\.example/);
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch back to Sandbox");
+
+      c.at("switch back to Sandbox");
+      await c.click("#partner-central-catalog", "Switch back to Sandbox");
+      await c.visible("#dialog-backdrop", "the plain confirm");
+      assert.strictEqual(await c.page.locator("#dialog-fields .dialog-field-input").count(), 0, "nothing to type");
+      await c.click("#dialog-ok", "Switch to Sandbox");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "Sandbox", "the catalogue reads Sandbox", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body)[1], { catalog: "Sandbox" });
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: a failed switch shows the server's error text; the catalogue is unchanged.
+    name: "Settings › Integrations › Partner Central: a failed catalogue switch shows the server's error",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      s.pcConfigError = "Partner Central config could not be saved";
+      return s;
+    },
+    run: async (c) => {
+      c.expectProblem(/500/);
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => /Partner Central config could not be saved/.test(await c.text("#dialog-message")), "the server's error shows", 5000);
+      c.expectProblem(/500/);
+      await c.click("#dialog-ok", "OK");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox", "still Sandbox");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: the switch is admin only, like the whole Partner Central block.
+    name: "Settings › Integrations › Partner Central: an editor sees no catalogue switch",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "ed@ph.example", role: "editor" };
+      s.docs.consoleUsers = { "ed@ph.example": { email: "ed@ph.example", role: "editor", displayName: "Ed Editor" } };
+      return s;
+    },
+    run: async (c) => {
+      await c.page.waitForTimeout(500);
+      assert.ok(!(await c.page.isVisible("#partner-central-block")), "the block is hidden");
+      assert.strictEqual(await c.page.locator("#partner-central-catalog:visible").count(), 0, "no switch shows");
+      assert.strictEqual(c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config").length, 0);
     },
   },
   {
