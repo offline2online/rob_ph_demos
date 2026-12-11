@@ -24,9 +24,14 @@
 //                 industry (a person who views several pages of one industry
 //                 may still count once per page)
 //   ga4-events    day × country × industry (the event's own `industry`
-//                 parameter): `walkthroughs` (product_tour_start),
+//                 parameter): event counts `industryEngaged`
+//                 (industry_page_engaged), `walkthroughs` (product_tour_start),
 //                 `calculatorUses`, `demoRequests` (demo_request), `downloads`
-//                 (file_download) and `leadForms` (lead_created)
+//                 (file_download) and `leadForms` (lead_created); and the people
+//                 behind two funnel steps (ticket MWRXUX47SRq2J69GoYnu), each from
+//                 its own report with no eventName dimension so GA4 counts a person
+//                 once over the step's events: `engagedUsers` (STEP_EVENTS.engaged)
+//                 and `toolUsers` (STEP_EVENTS.tools)
 //   google-ads    day × campaign × ad group: `impressions` and `clicks`, read
 //                 through GA4's linked Google Ads account (advertiser metrics)
 //   leads         day × industry × country × channel: `leads`, from the
@@ -103,6 +108,7 @@ const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "
 
 // GA4 event name → funnelDaily field. Several names may feed one field.
 const EVENT_FIELDS = {
+  industry_page_engaged: "industryEngaged",
   product_tour_start: "walkthroughs",
   calculator_use: "calculatorUses",
   ph_ind_calculator: "calculatorUses",
@@ -111,7 +117,13 @@ const EVENT_FIELDS = {
   file_download: "downloads",
   lead_created: "leadForms",
 };
-const EVENT_METRICS = ["walkthroughs", "calculatorUses", "demoRequests", "downloads", "leadForms"];
+const EVENT_METRICS = ["industryEngaged", "walkthroughs", "calculatorUses", "demoRequests", "downloads", "leadForms"];
+// The GA4 events behind the funnel's people steps. "Tried a tool" is product tour
+// starts, calculator uses and model downloads; "Engaged visitors" is an engaged
+// industry page view or any of those, so Tried a tool is a subset of it by construction.
+const TOOL_EVENTS = ["product_tour_start", "calculator_use", "ph_ind_calculator", "benefits_calculator", "file_download"];
+const STEP_EVENTS = { engaged: ["industry_page_engaged", ...TOOL_EVENTS], tools: TOOL_EVENTS };
+const STEP_FIELDS = { engaged: "engagedUsers", tools: "toolUsers" };
 
 // ── Pure helpers ──────────────────────────────────────────────────────────
 const s = (v) => String(v == null ? "" : v).trim();
@@ -236,7 +248,7 @@ function reportRows(report) {
 }
 
 /** GA4 reports → funnelDaily rows, by source. Pure. */
-function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], industryUsers = [], events = [], ads = [] }) {
+function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], industryUsers = [], events = [], engaged = null, tools = null, ads = [] }) {
   const out = { "ga4-total": new Map(), "ga4-site": new Map(), "ga4-industry": new Map(), "ga4-industry-total": new Map(), "ga4-industry-users": new Map(), "ga4-events": new Map(), "google-ads": new Map() };
   for (const r of total) { const d = gaDate(r.date); if (d) accumulate(out["ga4-total"], "ga4-total", d, {}, { users: r.totalUsers }); }
   for (const r of site) {
@@ -261,6 +273,14 @@ function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], ind
     if (!d || !field) continue;
     accumulate(out["ga4-events"], "ga4-events", d, { country: clean(r.country), industry: industryOfParam(r["customEvent:industry"]) }, { [field]: r.eventCount });
   }
+  // The people per step: users over the step's events, on the same day × country × industry rows.
+  const steps = Object.entries({ engaged, tools }).filter(([, list]) => Array.isArray(list));
+  for (const [step, list] of steps) {
+    for (const r of list) {
+      const d = gaDate(r.date); if (!d) continue;
+      accumulate(out["ga4-events"], "ga4-events", d, { country: clean(r.country), industry: industryOfParam(r["customEvent:industry"]) }, { [STEP_FIELDS[step]]: r.totalUsers });
+    }
+  }
   for (const r of ads) {
     const d = gaDate(r.date); if (!d) continue;
     accumulate(out["google-ads"], "google-ads", d, { channel: "Google Ads", campaign: clean(r.sessionGoogleAdsCampaignName), adGroup: clean(r.sessionGoogleAdsAdGroupName) },
@@ -268,6 +288,8 @@ function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], ind
   }
   // Every event row carries all five event metrics so a reader can sum any of them.
   for (const row of out["ga4-events"].values()) for (const k of EVENT_METRICS) row[k] = n(row[k]);
+  // Once the step reports were read, every event row carries their people counts (0 where none).
+  for (const row of out["ga4-events"].values()) for (const [step] of steps) row[STEP_FIELDS[step]] = n(row[STEP_FIELDS[step]]);
   return Object.fromEntries(Object.entries(out).map(([k, m]) => [k, [...m.entries()].map(([id, row]) => ({ id, row }))]));
 }
 
@@ -340,6 +362,15 @@ const GA4_REPORTS = {
   events: {
     dimensions: ["date", "eventName", "country", "customEvent:industry"], metrics: ["eventCount"],
     dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: Object.keys(EVENT_FIELDS) } } },
+  },
+  // No eventName dimension: GA4 counts each person once over the step's events.
+  engaged: {
+    dimensions: ["date", "country", "customEvent:industry"], metrics: ["totalUsers"],
+    dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: STEP_EVENTS.engaged } } },
+  },
+  tools: {
+    dimensions: ["date", "country", "customEvent:industry"], metrics: ["totalUsers"],
+    dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: STEP_EVENTS.tools } } },
   },
   ads: { dimensions: ["date", "sessionGoogleAdsCampaignName", "sessionGoogleAdsAdGroupName"], metrics: ["advertiserAdImpressions", "advertiserAdClicks"] },
 };
@@ -460,14 +491,18 @@ function createFunnelIngestJob({
     for (const [source, key] of GA4_SOURCES) {
       if (!wanted(source) || !timeLeft(source)) continue;
       try {
-        let report;
-        try { report = await ga4.runReport(GA4_REPORTS[key], window); }
-        catch (err) {
-          // The `industry` event parameter is a registered custom dimension; without it, read events with no industry.
-          if (key !== "events" || err.status !== 400 || !/customEvent:industry/.test(err.message)) throw err;
-          report = await ga4.runReport({ ...GA4_REPORTS.events, dimensions: GA4_REPORTS.events.dimensions.filter((d) => d !== "customEvent:industry") }, window);
-        }
-        const rows = ga4Rows({ [key]: report })[source];
+        const read = async (k) => {
+          try { return await ga4.runReport(GA4_REPORTS[k], window); }
+          catch (err) {
+            // The `industry` event parameter is a registered custom dimension; without it, read events with no industry.
+            if (!["events", "engaged", "tools"].includes(k) || err.status !== 400 || !/customEvent:industry/.test(err.message)) throw err;
+            return ga4.runReport({ ...GA4_REPORTS[k], dimensions: GA4_REPORTS[k].dimensions.filter((d) => d !== "customEvent:industry") }, window);
+          }
+        };
+        // ga4-events also carries the people behind the Engaged and Tried a tool steps (two more reports).
+        const reports = { [key]: await read(key) };
+        if (key === "events") { reports.engaged = await read("engaged"); reports.tools = await read("tools"); }
+        const rows = ga4Rows(reports)[source];
         const res = await replaceRows(source, window, rows);
         record(source, true, { rows: res.written });
         ga4Succeeded = true;
@@ -607,5 +642,5 @@ function createFunnelIngestJob({
 module.exports = {
   createFunnelIngestJob, createGa4Client, ga4AccessProblem, ga4Rows, leadRows, aceRows, reportRows, makeRow,
   INDUSTRY_NAMES, industryName, industryOfPath, industryOfParam, channelOfGroup, channelOfLeadSource, gaDate, dayIn, addDays, dayWindow, clean,
-  GA4_REPORTS, GA4_SOURCES, EVENT_FIELDS, EVENT_METRICS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
+  GA4_REPORTS, GA4_SOURCES, EVENT_FIELDS, EVENT_METRICS, STEP_EVENTS, STEP_FIELDS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
 };

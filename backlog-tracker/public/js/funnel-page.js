@@ -1,5 +1,7 @@
-// Promote › Conversion Funnel (#promote/conversion-funnel): ad impression to
-// deployed opportunity as one funnel graphic. Rules are in funnel-core.js.
+// Promote › Conversion Funnel (#promote/conversion-funnel): visitor to won ACE
+// opportunity and revenue as one funnel graphic, with paid acquisition (ad
+// impressions, clicks, CTR, paid visitors) in its own card above it (ticket
+// MWRXUX47SRq2J69GoYnu). Rules are in funnel-core.js.
 // Reads `funnelDaily` (GA4 + Google Ads, written by the server-side ingest,
 // functions/funnel-ingest.js; its "pc-export" rows, from the Partner Central S3
 // data export, feed the Revenue stage), the ingest's status (consoleConfig/funnelIngest:
@@ -13,19 +15,19 @@ import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
 import {
-  EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, filterOptions, presetRange, previousRange,
+  EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, buildPaid, filterOptions, presetRange, previousRange,
   fmtCount, fmtPct, fmtChange, fmtDay, fmtMoney, ingestStatusView, ingestFailureText, fmtUpdated, ga4AccessLinks,
-  RANGE_PRESETS, activeFilterChips, sparkPoints,
+  RANGE_PRESETS, activeFilterChips, sparkPoints, overNote,
 } from "./funnel-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
 
 const SELECTS = [
-  ["industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the ad stages show – while it is set."],
+  ["industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the Paid card shows – while it is set."],
   ["channel", "Where the visit or lead came from. For opportunities this comes from the lead's source."],
   ["campaign", "An ad campaign. For opportunities, a campaign on the company's Prospects (TAM) record."],
-  ["adGroup", "Only applies to the ad stages: the website and company-level stages have no ad group, so they show – while it is set."],
+  ["adGroup", "Only applies to the Paid card's impressions, clicks and CTR: the funnel's steps have no ad group, so they show – while it is set."],
   ["company", "A single Prospects (TAM) company."],
   ["country", "Country of the company or visitor."],
   ["content", "The product tour, calculator or industry page the visitor used."],
@@ -258,6 +260,25 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<div class="funnel-card-foot">${delta}${spark}</div></div>`;
   }
 
+  // The Paid card: impressions, clicks, CTR and paid visitors in one card above the funnel.
+  function paidHtml(p, compare) {
+    const shown = (m, v) => (m.rate ? fmtPct(v) : fmtCount(v));
+    const metric = (m) => {
+      let delta = "";
+      if (compare && p.prevRange) {
+        const was = `${rangeText(p.prevRange)}: ${shown(m, m.prev)}`;
+        delta = !m.change ? `<span class="funnel-delta" title="${esc(was)}">–</span>`
+          : `<span class="funnel-delta ${deltaClass(m.change.count)}" title="${esc(was)}"><span class="material-symbols-outlined" aria-hidden="true">${m.change.count > 0 ? "arrow_upward" : m.change.count < 0 ? "arrow_downward" : "remove"}</span>`
+            + `${esc(m.rate ? `${m.change.count > 0 ? "+" : m.change.count < 0 ? "−" : ""}${Math.abs(m.change.count).toFixed(1)} pts` : fmtChange(m.change) || "0")}</span>`;
+      } else if (compare) delta = `<span class="funnel-delta" title="Set both dates to compare">–</span>`;
+      return `<div class="funnel-paid-metric${m.value == null ? " funnel-card-na" : ""}" role="listitem" data-paid="${m.key}">`
+        + `<div class="funnel-card-label">${esc(m.label)} ${tip(m.info)}</div>`
+        + `<div class="funnel-paid-value">${esc(shown(m, m.value))}</div>${delta}</div>`;
+    };
+    return `<div class="funnel-paid-head"><h3 id="funnel-paid-title">Paid</h3>${tip("Paid acquisition from Google Ads, through the account linked to GA4. Not a funnel step: most visitors never saw an ad. Paid visitors are among the funnel's Visitors.")}</div>`
+      + `<div class="funnel-paid-grid" role="list" aria-labelledby="funnel-paid-title">${p.metrics.map(metric).join("")}</div>`;
+  }
+
   function stageHtml(s, i, compare, pc) {
     const cur = s.money ? s.currency : "";
     const shown = (v) => (s.money ? fmtMoney(v, cur) : fmtCount(v));
@@ -270,13 +291,13 @@ export function mountFunnelPage({ db, apiHeaders }) {
         ? `<span class="funnel-rate">Not set up yet</span>`
         : `<span class="funnel-rate" title="Partner Central funding used in the period">${esc(fmtMoney(s.fundingUsed, cur))} <small>funding used</small></span>`
           + (pc && pc.exportedAt ? `<span class="funnel-rate" title="When Partner Central wrote the export"><small>Export ${esc(fmtUpdated(pc.exportedAt))}</small></span>` : ""))
-      : s.fromPrev == null ? "" : `<span class="funnel-rate" title="Of the previous stage">${fmtPct(s.fromPrev)} <small>of previous</small></span>`;
+      : s.fromPrev == null ? "" : `<span class="funnel-rate${s.over ? " funnel-rate-over" : ""}" title="${esc(s.over ? `Of the previous stage, capped at 100%. ${overNote(s.over)}` : "Of the previous stage")}">${fmtPct(s.fromPrev)} <small>of previous</small></span>`;
     const na = s.count == null;
     const rowTip = !na && !s.money && s.ofTop != null ? `${s.label}: ${fmtPct(s.ofTop)} of top` : "";
     // One accent, a little lighter per stage down the funnel; Revenue matches the stage above it.
-    const opacity = Math.max(0.3, 1 - Math.min(i, 8) * 0.085).toFixed(3);
+    const opacity = Math.max(0.3, 1 - Math.min(i, 5) * 0.12).toFixed(3);
     return `<li class="funnel-stage${s.money ? " funnel-stage-money" : ""}${na ? " funnel-stage-na" : ""}" data-stage="${s.key}"${rowTip ? ` title="${esc(rowTip)}"` : ""}>`
-      + `<div class="funnel-stage-name"><span>${esc(s.label)}</span>${tip(s.info)}</div>`
+      + `<div class="funnel-stage-name"><span>${esc(s.label)}</span>${tip([s.info, ...(s.notes || [])].join(" "))}</div>`
       + `<div class="funnel-bar-wrap"><div class="funnel-bar${na ? " funnel-bar-na" : ""}" style="width:${s.width}%;--funnel-o:${opacity}"></div></div>`
       + `<div class="funnel-stage-rates"><b class="funnel-stage-count">${esc(shown(s.count))}</b>${rate}${compare ? change : ""}</div></li>`;
   }
@@ -287,6 +308,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
     syncControls(data);
     const f = buildFunnel(filter, data);
     const h = buildHeadlines(filter, data);
+    const paid = buildPaid(filter, data);
     const iv = ingestStatusView(ingest);
     // Status pill: when the data was updated (local time), red when a source failed.
     const notes = [];
@@ -306,11 +328,12 @@ export function mountFunnelPage({ db, apiHeaders }) {
     renderAccess(iv.flagged ? iv.ga4Access : null);
     if (pill.hidden) setPop($("funnel-status-pop"), pill, false);
     // Screen readers hear what recalculated; the numbers themselves are on the cards and the funnel.
-    const deployed = f.stages.find((s) => s.key === "deployed"), revenue = f.stages.find((s) => s.key === "revenue");
+    const won = f.stages.find((s) => s.key === "won"), revenue = f.stages.find((s) => s.key === "revenue");
     const prev = f.prevRange ? ` vs ${rangeText(f.prevRange)}` : filter.compare && !previousRange(filter.from, filter.to) ? " (set both dates to compare)" : "";
     const money = f.hasExportData ? `, ${fmtMoney(revenue.count, revenue.currency)} revenue` : "";
-    $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} impressions, ${fmtCount(deployed.count)} deployed${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
+    $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} visitors, ${fmtCount(won.count)} won${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
     $("funnel-cards").innerHTML = h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join("");
+    $("funnel-paid").innerHTML = paidHtml(paid, filter.compare);
     $("funnel-empty").hidden = !f.empty;
     $("funnel-empty-text").textContent = !web.length && !opps.length ? "No funnel data yet." : "Nothing matches these filters.";
     const list = $("funnel-stages");

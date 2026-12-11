@@ -1402,12 +1402,12 @@
       </section>
     </section>
 
-    <!-- Promote › Conversion Funnel (#promote/conversion-funnel): ad impression to deployed opportunity
+    <!-- Promote › Conversion Funnel (#promote/conversion-funnel): visitor to won opportunity, paid acquisition in its own card
          (js/funnel-page.js, rules in js/funnel-core.js). Help lives in the info tooltips. -->
     <section class="faq-admin-page funnel-ap" id="funnel-page" hidden>
       <div class="page-header funnel-head">
         <div class="funnel-title">
-          <h2>Conversion Funnel <span class="material-symbols-outlined prospects-info" id="funnel-info" tabindex="0" role="img" aria-label="About the Conversion Funnel" title="Ad impression to deployed opportunity. Impressions and clicks come from Google Ads, visits, demo requests and downloads from GA4 (read daily through the Google Analytics Data API), the ACE stages from the console's opportunities joined to Leads and Prospects (TAM) by company. Every filter combines with the others and the funnel recalculates as you change them. Times and days are your local time.">info</span></h2>
+          <h2>Conversion Funnel <span class="material-symbols-outlined prospects-info" id="funnel-info" tabindex="0" role="img" aria-label="About the Conversion Funnel" title="Visitor to won opportunity, each step a share of the one above. Visitors, engaged visitors and tool use come from GA4 (read daily through the Google Analytics Data API), leads from the console's website leads, the ACE steps from the console's opportunities joined to Leads and Prospects (TAM) by company. Ad impressions and clicks are in the Paid card. Every filter combines with the others and everything recalculates as you change them. Times and days are your local time.">info</span></h2>
           <div class="funnel-status-wrap">
             <button type="button" class="funnel-pill" id="funnel-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="funnel-status-pop" hidden><span class="funnel-pill-dot" aria-hidden="true"></span><span id="funnel-pill-text"></span></button>
             <div class="funnel-pop funnel-status-pop" id="funnel-status-pop" role="dialog" aria-label="Data status" hidden>
@@ -1422,6 +1422,7 @@
       <div class="funnel-sr" id="funnel-count" role="status" aria-live="polite"></div>
       <div class="funnel-cards" id="funnel-cards" role="list" aria-label="Headline numbers"></div>
       <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
+      <section class="funnel-paid" id="funnel-paid" aria-label="Paid acquisition"></section>
       <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>
       <div class="funnel-sheet-backdrop" id="funnel-sheet-backdrop" hidden></div>
       <div class="funnel-sheet" id="funnel-sheet" role="dialog" aria-modal="true" aria-labelledby="funnel-sheet-title" hidden></div>
