@@ -3943,9 +3943,15 @@ const scenarios = [
     },
   },
   {
-    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, chips, one-hue funnel, compare, bottom sheet",
+    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, Paid card, visitor-first funnel, chips, compare, bottom sheet",
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+      // MWRXUX47SRq2J69GoYnu: two website leads (the funnel's Leads step) and one typed in (not a funnel lead).
+      leads: {
+        fl1: { company: { name: "Alpha Grocer", industry: "Grocery", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/grocery/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        fl2: { company: { name: "Beta Foods", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+        fl3: { company: { name: "Gamma Ltd", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "Manual", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
       funnelDaily: {
         // Rows as the ingest writes them: each source carries only its own dimensions.
         a: { date: "2026-11-02", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100 },
@@ -3954,9 +3960,12 @@ const scenarios = [
         s1: { date: "2026-11-02", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 80, users: 70 },
         s2: { date: "2026-11-03", source: "ga4-site", channel: "Organic", campaign: "", country: "United Kingdom", visits: 20, users: 18 },
         s3: { date: "2026-10-10", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 30, users: 25 },
-        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5 },
-        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1 },
-        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2 },
+        t1: { date: "2026-11-02", source: "ga4-total", users: 90 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 30 },
+        t3: { date: "2026-10-10", source: "ga4-total", users: 40 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5, engagedUsers: 30, toolUsers: 12 },
+        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1, engagedUsers: 6, toolUsers: 2 },
+        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2, engagedUsers: 8, toolUsers: 3 },
         // r6ZZkO9xljg1sl51B7Z1: an industry's visitors, read by Site visits under an industry filter.
         iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
         // The Partner Central S3 export: one opportunity's revenue (attributed first) and funding.
@@ -3988,44 +3997,54 @@ const scenarios = [
       await setRange("2026-11-01", "2026-11-30");
       assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
       const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
-      await until(async () => (await counts()) === "impressions=1500,clicks=120,visits=100,demos=12,downloads=6,aceCreated=2,aceOpen=1,aceClosed=1,deployed=1,revenue=US$12400", "all nine stages with their counts, then Revenue", 8000);
+      await until(async () => (await counts()) === "visitors=120,engaged=36,tools=14,leads=2,aceCreated=2,won=1,revenue=US$12400", "the funnel starts at Visitors, then Revenue", 8000);
+      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card above the funnel, not funnel steps.
+      const paid = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-paid [data-paid]")].map((el) => el.dataset.paid + "=" + el.querySelector(".funnel-paid-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await paid()) === "impressions=1500,clicks=120,ctr=8%,paidVisitors=70", "the Paid card: impressions, clicks, CTR and paid visitors", 5000);
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-paid").compareDocumentPosition(document.getElementById("funnel-stages")) & Node.DOCUMENT_POSITION_FOLLOWING), "the Paid card sits above the funnel");
+      assert.strictEqual(await c.page.$eval("#funnel-stages .funnel-stage", (li) => li.dataset.stage), "visitors", "the funnel's first row is Visitors");
+      assert.match(await c.page.getAttribute('[data-stage="leads"] .funnel-info', "title"), /Demo requests: 12 \(GA4 event counts, not people\).*1 other lead \(not from the website\)/, "demo requests and the leads not in the funnel in the Leads tooltip");
+      assert.match(await c.page.getAttribute('[data-stage="aceCreated"] .funnel-info', "title"), /Open 1 · won 1 · lost 0/, "the ACE row's tooltip splits open / won / lost");
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
       assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
       // Headline cards: Visitors, Leads, ACE opportunities, Revenue.
       const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
-      await until(async () => (await cards()) === "visitors=0,leads=0,ace=2,revenue=US$12400", "the four headline cards", 5000);
+      await until(async () => (await cards()) === "visitors=120,leads=3,ace=2,revenue=US$12400", "the four headline cards", 5000);
       // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
       await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
       await closeFilters();
       await c.visible('#funnel-chips [data-clear="campaign"]', "the campaign chip");
       assert.ok((await c.text("#funnel-chips")).includes("DC Launch"));
-      await until(async () => (await counts()).endsWith("aceCreated=1,aceOpen=0,aceClosed=1,deployed=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
+      await until(async () => (await counts()).endsWith("aceCreated=1,won=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
       await c.page.click('#funnel-chips [data-clear="campaign"]');
       await until(async () => c.page.locator("#funnel-chips").isHidden(), "no chips without a filter", 3000);
-      assert.ok((await c.text("#funnel-stages")).includes("8% of previous"), "clicks are 8% of impressions");
-      assert.strictEqual(await c.page.getAttribute('[data-stage="clicks"]', "title"), "Click-throughs: 8% of top", "% of top is in the row's tooltip");
+      assert.ok((await c.text("#funnel-stages")).includes("30% of previous"), "engaged visitors are 30% of visitors");
+      assert.strictEqual(await c.page.getAttribute('[data-stage="engaged"]', "title"), "Engaged visitors: 30% of top", "% of top is in the row's tooltip");
       assert.ok(!(await c.text("#funnel-stages")).includes("of top"), "% of top is not on the row itself");
       // One hue at decreasing opacity, no gradient, no clip-path, rounded corners; no stage icons.
       const bars = await c.page.$$eval("#funnel-stages .funnel-bar:not(.funnel-bar-na)", (els) => els.map((b) => { const cs = getComputedStyle(b); return { bg: cs.backgroundColor, img: cs.backgroundImage, clip: cs.clipPath, radius: parseFloat(cs.borderTopLeftRadius), o: +cs.opacity }; }));
-      assert.ok(bars.length === 10 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
-      assert.ok(bars[0].o > bars[8].o, "lighter down the funnel");
+      assert.ok(bars.length === 7 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
+      assert.ok(bars[0].o > bars[5].o, "lighter down the funnel");
       assert.strictEqual(await c.page.locator("#funnel-stages .funnel-stage-name .material-symbols-outlined:not(.funnel-info)").count(), 0, "no stage icons");
       assert.strictEqual(await c.page.locator("#funnel-page p:visible:not(.promote-empty)").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
-      // An industry: Site visits reads that industry's visitors; Google Ads has no industry, so its stages read "–"
-      // with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
+      // An industry: every funnel row recalculates, Visitors reading that industry's visitors; Google Ads has no
+      // industry, so the Paid card reads "–" with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
       await openFilters();
       await c.page.selectOption("#funnel-industry", "Grocery");
       await closeFilters();
-      await until(async () => (await counts()).startsWith("impressions=–,clicks=–,visits=7,demos=10,downloads=5,"), "the industry filter to narrow the funnel", 5000);
+      await until(async () => (await counts()).startsWith("visitors=7,engaged=30,tools=12,leads=1,aceCreated=0,won=0,"), "the industry filter to narrow every funnel row", 5000);
+      await until(async () => (await paid()) === "impressions=–,clicks=–,ctr=–,paidVisitors=–", "and the Paid card", 5000);
       assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"), "a chip for the industry");
-      assert.match(await c.page.getAttribute('[data-stage="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
-      assert.match(await c.page.getAttribute('[data-stage="visits"] .funnel-info', "title"), /people who viewed this industry's pages/i);
-      assert.ok(!(await c.text('[data-stage="clicks"]')).includes("of previous"), "no % of a stage that can't be filtered");
+      assert.match(await c.page.getAttribute('[data-paid="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
+      assert.match(await c.page.getAttribute('[data-stage="visitors"] .funnel-info', "title"), /people who viewed this industry's pages/i);
+      // GA4's per-industry visitors and its event users count separately: a step over the one above is capped and flagged.
+      assert.ok((await c.text('[data-stage="engaged"] .funnel-rate-over')).includes("100% of previous"), "capped at 100%");
+      assert.match(await c.page.getAttribute('[data-stage="engaged"] .funnel-info', "title"), /More than the step above \(30 against 7\)/, "and flagged in the tooltip");
       await c.page.click("#funnel-clear-all");
-      await until(async () => (await counts()).startsWith("impressions=1500,"), "Clear all restores the unfiltered numbers", 5000);
+      await until(async () => (await counts()).startsWith("visitors=120,"), "Clear all restores the unfiltered numbers", 5000);
       await setRange("2025-01-01", "2025-01-31");
       await c.visible("#funnel-empty", "the empty state for a range with no data");
       assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
@@ -4036,8 +4055,10 @@ const scenarios = [
       assert.strictEqual(span, 89, "90 days, today included");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
-      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
-      assert.ok((await c.text('[data-stage="impressions"] .funnel-delta')).includes("+1,100"), "change against the previous period");
+      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 7, "a change per stage when comparing", 5000);
+      assert.ok((await c.text('[data-stage="visitors"] .funnel-delta')).includes("+80"), "change against the previous period");
+      assert.ok((await c.text('[data-paid="impressions"] .funnel-delta')).includes("+1,100"), "the Paid card's change against the previous period");
+      assert.ok((await c.text('[data-paid="ctr"] .funnel-delta')).includes("pts"), "CTR changes in points");
       assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 4, "each headline card shows its change");
       assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
       assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");

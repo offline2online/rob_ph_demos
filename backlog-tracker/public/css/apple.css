@@ -333,6 +333,19 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-delta .material-symbols-outlined { font-size: 15px; }
 .funnel-delta.up { color: var(--ap-up); } .funnel-delta.down { color: var(--ap-down); }
 
+/* the Paid card (MWRXUX47SRq2J69GoYnu): ad impressions, clicks, CTR and paid visitors above the funnel */
+.funnel-paid { margin-bottom: var(--ap-s3); padding: var(--ap-s2); border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
+.funnel-paid:empty { display: none; }
+.funnel-paid-head { display: flex; align-items: center; gap: 4px; margin-bottom: var(--ap-s1); }
+.funnel-paid-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.funnel-paid-head .funnel-info { font-size: 16px; }
+.funnel-paid-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ap-s2); }
+.funnel-paid-metric { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.funnel-paid-metric + .funnel-paid-metric { padding-left: var(--ap-s2); border-left: .5px solid var(--ap-divider); }
+.funnel-paid-value { font-size: 22px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); }
+.funnel-card-na .funnel-paid-value { color: var(--text-muted); }
+.funnel-rate-over { color: var(--ap-down); }
+
 /* the funnel: label left, bar centre, count and conversion right; one hue, no gradient, no clip-path */
 .funnel-stages { list-style: none; margin: 0; padding: var(--ap-s1) var(--ap-s2); display: flex; flex-direction: column; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
 .funnel-stages[hidden] { display: none; }
@@ -374,6 +387,8 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
   .funnel-controls { width: 100%; }
   .funnel-filter-btn { margin-left: auto; }
   .funnel-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ap-s1); }
+  .funnel-paid-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ap-s2) var(--ap-s1); }
+  .funnel-paid-metric:nth-child(odd) { padding-left: 0; border-left: 0; }
   .funnel-card-value { font-size: 22px; white-space: normal; overflow-wrap: break-word; }
   .funnel-spark { width: 100%; flex-basis: 100%; }
   .funnel-card-foot { flex-wrap: wrap; }

@@ -1,14 +1,18 @@
 // Promote › Conversion Funnel: the rules behind the page (funnel-page.js).
 // Pure functions, no DOM and no Firestore, so test/funnel.test.mjs drives them.
 //
-// Stages 1-5 (the marketing half) are daily rows in `funnelDaily`, written only
-// by the server-side ingest (functions/funnel-ingest.js) from GA4 and the Google
-// Ads account linked to it; the console reads them. Stages 6-9 come from what the console
-// already holds: AWS ACE opportunities, joined to Leads and Prospects (TAM) on
-// company name. A row of `funnelDaily`:
+// The funnel (ticket MWRXUX47SRq2J69GoYnu) is the usual B2B website funnel, each
+// step a subset of the one above so "% of previous" is a real conversion rate:
+// Visitors → Engaged visitors → Tried a tool (GA4 people, daily rows in
+// `funnelDaily` written only by the server-side ingest, functions/funnel-ingest.js)
+// → Leads (the console's website leads) → ACE opportunities → Won (launched)
+// (AWS ACE opportunities joined to Leads and Prospects (TAM) on company name)
+// → Revenue. Ad impressions and clicks are not steps: they are the Paid card above
+// the funnel (buildPaid). A row of `funnelDaily`:
 //   date "YYYY-MM-DD" (a calendar day in the reporting property's time zone),
 //   channel, campaign, adGroup, creative, industry, country, content, company,
 //   impressions, clicks, visits, demoRequests, downloads  (numbers)
+//   engagedUsers, toolUsers  (ga4-events: GA4 people, de-duplicated over the step's events)
 //   source ("ga4-total" | "ga4-site" | "ga4-industry" | "ga4-industry-total" |
 //   "ga4-industry-users" | "ga4-events" |
 //   "google-ads" | "leads" | "ace" | "pc-export", functions/funnel-ingest.js), and per source
@@ -20,17 +24,16 @@
 // Dates are calendar days and the page works in the viewer's local days; nothing
 // here formats or compares a UTC instant.
 
+import { isWebsiteLead } from "./leads-core.js";
+
 export const STAGES = [
-  { key: "impressions", label: "Ad impressions", source: "Google Ads", icon: "ads_click", info: "Times a Personalisation Hub ad was shown (Google Ads, through the account linked to GA4)." },
-  { key: "clicks", label: "Click-throughs", source: "Google Ads", icon: "touch_app", info: "Clicks on those ads (Google Ads)." },
-  { key: "visits", label: "Site visits", source: "GA4", icon: "language", info: "Sessions on personalisationhub.com (GA4, imported daily)." },
-  { key: "demos", label: "Demo requests", source: "GA4", icon: "event_available", info: "Demo request form submissions (GA4)." },
-  { key: "downloads", label: "Calculator / model downloads", source: "GA4", icon: "download", info: "Benefits calculator uses and file downloads, such as the business model (GA4)." },
-  { key: "aceCreated", label: "ACE opportunities created", source: "Console", icon: "add_business", info: "AWS ACE opportunities created in the period (console, from Partner Central)." },
-  { key: "aceOpen", label: "ACE opportunities open", source: "Console", icon: "pending_actions", info: "Of those created, the ones still open (not Launched and not Closed Lost)." },
-  { key: "aceClosed", label: "ACE opportunities closed", source: "Console", icon: "task_alt", info: "Won (Launched) or lost (Closed Lost). Measured against the opportunities created, since an opportunity leaves 'open' when it closes.", from: "aceCreated" },
-  { key: "deployed", label: "Deployed", source: "Console", icon: "rocket_launch", info: "Closed-won opportunities that have launched." },
-  { key: "revenue", label: "Revenue", source: "Partner Central", icon: "payments", money: true, info: "Revenue from the Partner Central data export: AWS Revenue Measurement attributed revenue where an opportunity has it, otherwise its AWS Marketplace revenue. An amount, so it has no % of the stage above." },
+  { key: "visitors", label: "Visitors", source: "GA4", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily)." },
+  { key: "engaged", label: "Engaged visitors", source: "GA4", info: "People who engaged with an industry page, started the product tour or used a tool (GA4 users, counted once however many of these they did)." },
+  { key: "tools", label: "Tried a tool", source: "GA4", info: "People who started the product tour, used the benefits calculator or downloaded the business model (GA4 users, counted once)." },
+  { key: "leads", label: "Leads", source: "Console", info: "Website leads created in the period (console Leads that came in from the website; test and archived leads are left out). Campaign comes from the company's Prospects (TAM) record." },
+  { key: "aceCreated", label: "ACE opportunities", source: "Console", info: "AWS ACE opportunities created in the period (console, from Partner Central)." },
+  { key: "won", label: "Won (launched)", source: "Console", info: "Of the ACE opportunities created in the period, the ones won and launched." },
+  { key: "revenue", label: "Revenue", source: "Partner Central", money: true, info: "Revenue from the Partner Central data export: AWS Revenue Measurement attributed revenue where an opportunity has it, otherwise its AWS Marketplace revenue. An amount, so it has no % of the stage above." },
 ];
 export const STAGE_KEYS = STAGES.map((s) => s.key);
 
@@ -83,18 +86,14 @@ const SOURCE_DIMS = {
   // "ga4-total" (the site's GA4 users per day) has no dimension at all.
 };
 export const INDUSTRY_PAGE = "Industry page";
-const VISITS_INFO = STAGES.find((s) => s.key === "visits").info;
-// Stage -> { source, fields summed, info } under filter f.
+// Stage -> { source, fields summed, info } under filter f. `needs`: a field only
+// rows from a newer ingest carry; rows without it read "–", never a silent 0.
 export function stageSource(key, f) {
   switch (key) {
-    case "impressions": return { source: "google-ads", fields: ["impressions"] };
-    case "clicks": return { source: "google-ads", fields: ["clicks"] };
-    case "visits":
-      if (f.industry) return { source: "ga4-industry-users", fields: ["users"], info: "People who viewed this industry's pages (GA4 users per industry, imported daily)." };
-      if (eq(f.content, INDUSTRY_PAGE)) return { source: "ga4-industry-total", fields: ["users"], info: "People who viewed any industry page (GA4 users over every industry page, imported daily)." };
-      return { source: "ga4-site", fields: ["visits"], info: VISITS_INFO };
-    case "demos": return { source: "ga4-events", fields: ["demoRequests"] };
-    case "downloads": return { source: "ga4-events", fields: ["downloads", "calculatorUses"] };
+    case "visitors": { const v = visitorsSource(f); return { source: v.source, fields: ["users"], info: v.info }; }
+    case "engaged": return { source: "ga4-events", fields: ["engagedUsers"], needs: "engagedUsers" };
+    case "tools": return { source: "ga4-events", fields: ["toolUsers"], needs: "toolUsers" };
+    case "leads": return { source: "leads", fields: [] };
     case "revenue": return { source: "pc-export", fields: [] };
     default: return { source: "ace", fields: [] };
   }
@@ -199,9 +198,15 @@ const aceMatches = (o, f) => (!f.industry || eq(o.industry, f.industry)) && (!f.
   && (!f.campaign || o.campaigns.some((c) => eq(c, f.campaign)))
   && (!f.company || eq(o.company, f.company)) && (!f.country || eq(o.country, f.country)) && (!f.content || eq(o.content, f.content));
 
+// GA4 event counts shown in the tooltips: GA4 counts each event, not each person.
+export const EVENT_LABELS = { industryEngaged: "industry page engaged", walkthroughs: "product tour starts", calculatorUses: "calculator uses", downloads: "model downloads", demoRequests: "demo requests" };
+const EVENTS_NOTE = "GA4 event counts, not people";
+
 // Counts for one range. A stage whose source cannot apply an active filter is
 // null (`unapplied[stage]` names the filters); otherwise its real count, 0 when
-// nothing matches. `hasData` says which half had anything.
+// nothing matches. A GA4 step whose rows predate its people count (`needs`) is
+// null too, with a tooltip saying so. `detail` carries what the tooltips add:
+// sessions, the GA4 event counts, the leads not from the website, the ACE split.
 export function stageCounts(f, range, data) {
   const out = Object.fromEntries(STAGE_KEYS.map((k) => [k, 0]));
   const plan = Object.fromEntries(STAGE_KEYS.map((k) => [k, stageSource(k, f)]));
@@ -210,6 +215,10 @@ export function stageCounts(f, range, data) {
     const missing = unappliedFilters(plan[k].source, f);
     if (missing.length) { unapplied[k] = missing; out[k] = null; }
   }
+  // Sessions under Visitors (ga4-site), and the event counts (ga4-events), where their source can apply the filters.
+  let sessions = unappliedFilters("ga4-site", f).length || plan.visitors.source !== "ga4-total" ? null : 0;
+  const events = unappliedFilters("ga4-events", f).length ? null : Object.fromEntries(Object.keys(EVENT_LABELS).map((k) => [k, 0]));
+  const needRows = {}, needSeen = {};
   let webRows = 0, fundingUsed = 0, currency = "";
   for (const r of data.web || []) {
     if (!r.source || !inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
@@ -219,59 +228,107 @@ export function stageCounts(f, range, data) {
       continue;
     }
     let used = false;
+    if (r.source === "ga4-site" && sessions !== null) { sessions += num(r.visits); used = true; }
+    if (r.source === "ga4-events" && events) { for (const k of Object.keys(events)) events[k] += num(r[k]); used = true; }
     for (const k of STAGE_KEYS) {
-      if (out[k] === null || plan[k].source !== r.source || !plan[k].fields.length) continue;
-      for (const field of plan[k].fields) out[k] += num(r[field]);
+      const p = plan[k];
+      if (out[k] === null || p.source !== r.source || !p.fields.length) continue;
+      for (const field of p.fields) out[k] += num(r[field]);
+      if (p.needs) { needRows[k] = (needRows[k] || 0) + 1; if (r[p.needs] != null) needSeen[k] = true; }
       used = true;
     }
     if (used) webRows++;
   }
+  const notImported = {};
+  for (const k of STAGE_KEYS) if (plan[k].needs && needRows[k] && !needSeen[k]) { out[k] = null; notImported[k] = true; }
+  let otherLeads = 0;
+  if (out.leads !== null) {
+    for (const l of data.leads || []) {
+      if (!inRange(l.day, range.from, range.to) || !aceMatches(l, f)) continue;
+      if (l.website) out.leads++; else otherLeads++;
+    }
+  }
+  const ace = { open: 0, won: 0, lost: 0 };
   if (out.aceCreated !== null) {
     for (const o of data.ace || []) {
       if (!inRange(o.day, range.from, range.to) || !aceMatches(o, f)) continue;
       out.aceCreated++;
-      if (!o.won && !o.lost) out.aceOpen++;
-      if (o.won || o.lost) out.aceClosed++;
-      if (o.won) out.deployed++;
+      if (o.won) { out.won++; ace.won++; } else if (o.lost) ace.lost++; else ace.open++;
     }
   }
   if (out.revenue !== null) out.revenue = Math.round(out.revenue * 100) / 100;
-  const info = Object.fromEntries(STAGE_KEYS.map((k) => [k, unapplied[k] ? unappliedInfo(plan[k].source, unapplied[k]) : plan[k].info || null]).filter(([, v]) => v));
-  return { counts: out, unapplied, info, webRows, fundingUsed: Math.round(fundingUsed * 100) / 100, currency: currency || "USD" };
+  const info = Object.fromEntries(STAGE_KEYS.map((k) => [k,
+    unapplied[k] ? unappliedInfo(plan[k].source, unapplied[k])
+      : notImported[k] ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step. The next import fills them in."
+        : plan[k].info || null]).filter(([, v]) => v));
+  return { counts: out, unapplied, info, webRows, fundingUsed: Math.round(fundingUsed * 100) / 100, currency: currency || "USD", detail: { sessions, events, otherLeads, ace } };
 }
 
 const pct = (n, d) => (n != null && d != null && d > 0 ? (n / d) * 100 : null);
+const cap = (p) => (p == null ? null : Math.min(100, p));
+const listEvents = (ev, keys) => keys.map((k) => `${fmtCount(ev[k])} ${EVENT_LABELS[k]}`).join(", ");
+
+// The lines a stage's tooltip adds below its info: the people it is made of,
+// as GA4 event counts (labelled as events, not people), and the split of its count.
+export function stageNotes(key, detail, count) {
+  const d = detail || {};
+  const ev = d.events;
+  if (count == null) return [];
+  switch (key) {
+    case "visitors": return d.sessions == null ? [] : [`Sessions: ${fmtCount(d.sessions)}.`];
+    case "engaged": return ev ? [`${EVENTS_NOTE}: ${listEvents(ev, ["industryEngaged", "walkthroughs", "calculatorUses", "downloads"])}.`] : [];
+    case "tools": return ev ? [`${EVENTS_NOTE}: ${listEvents(ev, ["walkthroughs", "calculatorUses", "downloads"])}.`] : [];
+    case "leads": return [
+      ...(ev ? [`Demo requests: ${fmtCount(ev.demoRequests)} (${EVENTS_NOTE}).`] : []),
+      ...(d.otherLeads ? [`${fmtCount(d.otherLeads)} other ${d.otherLeads === 1 ? "lead" : "leads"} (not from the website) ${d.otherLeads === 1 ? "is" : "are"} not in the funnel.`] : []),
+    ];
+    case "aceCreated": return d.ace ? [`Open ${fmtCount(d.ace.open)} · won ${fmtCount(d.ace.won)} · lost ${fmtCount(d.ace.lost)}.`] : [];
+    default: return [];
+  }
+}
 
 // The funnel as the page draws it: per stage the count (null when a filter
-// can't be applied to it), the % of the previous stage (or the stage named by
-// `from`), the % of the top, and, when compare is on, the previous period's
-// count and the change.
+// can't be applied to it), the % of the previous stage, the % of the top, and,
+// when compare is on, the previous period's count and the change. Every step is
+// a subset of the one above, so neither rate can pass 100%: where the sources
+// still make a step larger (GA4 sampling and rounding, or two sources counting
+// separately) the rate is capped at 100% and the row is flagged (`over`).
+function rates(stages, counts) {
+  const top = counts[STAGES[0].key];
+  return stages.map((s, i) => {
+    const count = counts[s.key];
+    const base = s.money || i === 0 ? null : counts[STAGES[i - 1].key];
+    const over = count != null && base != null && count > base ? { count, base } : null;
+    return { count, base, over, fromPrev: base == null ? null : cap(pct(count, base)), ofTop: s.money ? null : i === 0 ? (count == null ? null : 100) : cap(pct(count, top)) };
+  });
+}
+export function overNote(over) {
+  return over ? `More than the step above (${fmtCount(over.count)} against ${fmtCount(over.base)}): the sources count separately, so GA4 sampling or rounding can push a step over. The rate is shown as 100%.` : "";
+}
 export function buildFunnel(f, data) {
   const range = { from: f.from, to: f.to };
   const cur = stageCounts(f, range, data);
   const prevRange = f.compare ? previousRange(f.from, f.to) : null;
   const prev = prevRange ? stageCounts(f, prevRange, data) : null;
-  const top = cur.counts[STAGES[0].key];
-  const prevTop = prev ? prev.counts[STAGES[0].key] : 0;
+  const curRates = rates(STAGES, cur.counts);
+  const prevRates = prev ? rates(STAGES, prev.counts) : null;
   const stages = STAGES.map((s, i) => {
-    const count = cur.counts[s.key];
-    // An amount (Revenue) has no % of a count above it, nor of the top.
-    const base = s.money ? null : s.from ? cur.counts[s.from] : i > 0 ? cur.counts[STAGES[i - 1].key] : null;
-    const row = { key: s.key, label: s.label, icon: s.icon, source: s.source, info: cur.info[s.key] || s.info, unapplied: cur.unapplied[s.key] || null, money: !!s.money, count, fromPrev: base == null ? null : pct(count, base), ofTop: s.money ? null : i === 0 ? (count == null ? null : 100) : pct(count, top), width: 0 };
+    const r = curRates[i];
+    const notes = [...stageNotes(s.key, cur.detail, r.count), ...(r.over ? [overNote(r.over)] : [])];
+    const row = { key: s.key, label: s.label, source: s.source, info: cur.info[s.key] || s.info, notes, unapplied: cur.unapplied[s.key] || null, money: !!s.money, count: r.count, fromPrev: r.fromPrev, ofTop: r.ofTop, over: r.over, width: 0 };
     if (s.money) { row.currency = cur.currency; row.fundingUsed = cur.fundingUsed; }
     if (prev) {
-      const pCount = prev.counts[s.key];
-      const pBase = s.money ? null : s.from ? prev.counts[s.from] : i > 0 ? prev.counts[STAGES[i - 1].key] : null;
-      row.prev = { count: pCount, fromPrev: pBase == null ? null : pct(pCount, pBase), ofTop: s.money ? null : i === 0 ? (pCount == null ? null : 100) : pct(pCount, prevTop) };
-      row.change = count == null || pCount == null ? null
-        : { count: count - pCount, countPct: pct(count - pCount, pCount), points: row.fromPrev == null || row.prev.fromPrev == null ? null : row.fromPrev - row.prev.fromPrev };
+      const p = prevRates[i];
+      row.prev = { count: p.count, fromPrev: p.fromPrev, ofTop: p.ofTop };
+      row.change = r.count == null || p.count == null ? null
+        : { count: r.count - p.count, countPct: pct(r.count - p.count, p.count), points: r.fromPrev == null || p.fromPrev == null ? null : r.fromPrev - p.fromPrev };
     }
     return row;
   });
   // Bar width: log-ish scale would hide drop-off, so it is each stage's share of
   // the widest counted stage, floored so a tiny stage is still a visible bar.
   // Revenue is an amount, not a count, so it is not on the counts' scale: its
-  // bar is as wide as the Deployed bar it follows (or the narrowest bar).
+  // bar is as wide as the Won bar it follows (or the narrowest bar).
   // A stage that can't be filtered (null) has no bar.
   const counted = stages.filter((s) => !s.money);
   const max = Math.max(...counted.map((s) => s.count || 0), 0);
@@ -280,6 +337,49 @@ export function buildFunnel(f, data) {
   // Nothing matches only when every stage is a real 0: a "–" stage is drawn so its tooltip can say why.
   const empty = stages.every((s) => s.count === 0);
   return { stages, empty, prevRange, hasWebData: cur.webRows > 0, hasAceData: (data.ace || []).length > 0, hasExportData: (data.web || []).some((r) => r.source === "pc-export") };
+}
+
+// ── Paid acquisition card (ticket MWRXUX47SRq2J69GoYnu) ────────────────────
+// Ad impressions and click-throughs are not funnel steps (most visitors never
+// saw an ad), so they sit in a Paid card above the funnel with the CTR and the
+// paid visitors: GA4 users on the Google Ads channel, who are among the funnel's
+// Visitors. Same rule as the stages: a filter a metric's source can't apply
+// (Google Ads and GA4's channel rows have no industry) shows "–", never a 0.
+export const PAID = [
+  { key: "impressions", label: "Impressions", info: "Times a Personalisation Hub ad was shown (Google Ads, through the account linked to GA4)." },
+  { key: "clicks", label: "Clicks", info: "Clicks on those ads (Google Ads)." },
+  { key: "ctr", label: "CTR", rate: true, info: "Click-through rate: clicks as a share of impressions." },
+  { key: "paidVisitors", label: "Paid visitors", info: "Visitors who arrived through Google Ads (GA4 users on the Google Ads channel). They are among the funnel's Visitors." },
+];
+export function paidCounts(f, range, data) {
+  const adsMissing = unappliedFilters("google-ads", f), siteMissing = unappliedFilters("ga4-site", f);
+  let impressions = adsMissing.length ? null : 0, clicks = impressions, paidVisitors = siteMissing.length ? null : 0;
+  for (const r of data.web || []) {
+    if (!inRange(r.date, range.from, range.to) || !webMatches(r, f)) continue;
+    if (r.source === "google-ads" && impressions !== null) { impressions += num(r.impressions); clicks += num(r.clicks); }
+    else if (r.source === "ga4-site" && paidVisitors !== null && eq(r.channel, "Google Ads")) paidVisitors += num(r.users);
+  }
+  const ads = adsMissing.length ? unappliedInfo("google-ads", adsMissing) : null;
+  return {
+    values: { impressions, clicks, ctr: pct(clicks, impressions), paidVisitors },
+    info: { impressions: ads, clicks: ads, ctr: ads, paidVisitors: siteMissing.length ? unappliedInfo("ga4-site", siteMissing) : null },
+  };
+}
+export function buildPaid(f, data) {
+  const cur = paidCounts(f, { from: f.from, to: f.to }, data);
+  const prevRange = f.compare ? previousRange(f.from, f.to) : null;
+  const prev = prevRange ? paidCounts(f, prevRange, data) : null;
+  const metrics = PAID.map((m) => {
+    const value = cur.values[m.key];
+    const row = { key: m.key, label: m.label, rate: !!m.rate, value, info: cur.info[m.key] || m.info };
+    if (prev) {
+      const p = prev.values[m.key];
+      row.prev = p;
+      row.change = value == null || p == null ? null : m.rate ? { count: value - p, countPct: null, points: true } : { count: value - p, countPct: pct(value - p, p) };
+    }
+    return row;
+  });
+  return { metrics, prevRange };
 }
 
 // ── Headline cards (Apple-style layout, ticket pBLrPIJ6NoXQO5arTg3z) ───────
@@ -314,6 +414,7 @@ export function joinLeads(leads, prospects) {
       channel: channelOf(l.source),
       campaigns: p && Array.isArray(p.campaigns) ? p.campaigns : [],
       content: String(l.sourceLabel || l.sourcePage || ""),
+      website: isWebsiteLead(l),
     };
   });
 }
@@ -422,7 +523,9 @@ export function normaliseWebRow(id, d) {
     id, date: dayOfInstant(s(x.date)), channel: s(x.channel), campaign: s(x.campaign), adGroup: s(x.adGroup), creative: s(x.creative),
     industry: s(x.industry), country: s(x.country), content: s(x.content), company: s(x.company),
     impressions: num(x.impressions), clicks: num(x.clicks), visits: num(x.visits), users: num(x.users), demoRequests: num(x.demoRequests), downloads: num(x.downloads),
-    calculatorUses: num(x.calculatorUses),
+    calculatorUses: num(x.calculatorUses), industryEngaged: num(x.industryEngaged), walkthroughs: num(x.walkthroughs),
+    // People per step (ga4-events): null on a row from before the ingest counted them, so the step reads "–", not 0.
+    engagedUsers: x.engagedUsers == null ? null : num(x.engagedUsers), toolUsers: x.toolUsers == null ? null : num(x.toolUsers),
     source: s(x.source), aceId: s(x.aceId), currency: s(x.currency).toUpperCase().slice(0, 3),
     attributedRevenue: num(x.attributedRevenue), marketplaceRevenue: num(x.marketplaceRevenue), fundingUsed: num(x.fundingUsed),
   };

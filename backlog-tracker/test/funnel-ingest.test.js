@@ -84,6 +84,13 @@ function ga4Answers({ failWith = null, noIndustryDim = false } = {}) {
       const row = (ev, c) => R(["20261118", ev, "United Kingdom", ...(ind ? ["telco"] : [])], [c]);
       return json(200, { ...H(dims, ["eventCount"]), rows: [row("product_tour_start", 7), row("demo_request", 2), row("file_download", 3), row("lead_created", 4), row("page_view", 999)], rowCount: 5 });
     }
+    // The people behind the Engaged visitors and Tried a tool steps (MWRXUX47SRq2J69GoYnu): no eventName dimension.
+    if (key === "date,country,customEvent:industry" || key === "date,country") {
+      if (noIndustryDim && dims.includes("customEvent:industry")) return json(400, { error: { message: "Field customEvent:industry is not a valid dimension." } });
+      const evs = body.dimensionFilter.filter.inListFilter.values;
+      const users = evs.includes("industry_page_engaged") ? 8 : 5;
+      return json(200, { ...H(dims, ["totalUsers"]), rows: [R(["20261118", "United Kingdom", ...(dims.length === 3 ? ["telco"] : [])], [users])], rowCount: 1 });
+    }
     if (dims[1] === "sessionGoogleAdsCampaignName") {
       return json(200, { ...H(dims, ["advertiserAdImpressions", "advertiserAdClicks"]), rows: [R(["20261118", "Brand AU", "Retail media"], [5000, 150])], rowCount: 1 });
     }
@@ -157,7 +164,7 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const fetch = ga4Answers();
     const out = await job(db, fetch, { partnerCentral: { aceOpportunities: async () => ({ catalog: "AWS", opportunities: [{ id: "O1", industry: "Telco", createdDate: "2026-11-18T01:00:00Z" }] }) } }).run({ mode: "backfill" });
     assert.deepStrictEqual(out.failed, []);
-    assert.strictEqual(fetch.calls.length, 7);
+    assert.strictEqual(fetch.calls.length, 9, "seven reports, plus the two people-per-step reports with the events");
     for (const c of fetch.calls) {
       assert.deepStrictEqual(c.body.dateRanges, [{ startDate: "2026-08-22", endDate: "2026-11-19" }]);
       assert.strictEqual(c.auth, "Bearer TOKEN");
@@ -182,6 +189,9 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const ev = rowsOf(db, "ga4-events");
     assert.deepStrictEqual([sum(ev, "walkthroughs"), sum(ev, "demoRequests"), sum(ev, "downloads"), sum(ev, "leadForms"), sum(ev, "calculatorUses")], [7, 2, 3, 4, 0]);
     assert.strictEqual(ev[0].industry, "Telco");
+    // People per step, on the same day × country × industry row: GA4 counts each person once over the step's events.
+    assert.deepStrictEqual([sum(ev, "engagedUsers"), sum(ev, "toolUsers")], [8, 5]);
+    assert.strictEqual(ev.length, 1);
     const ads = rowsOf(db, "google-ads");
     assert.deepStrictEqual([ads[0].impressions, ads[0].clicks, ads[0].channel, ads[0].campaign], [5000, 150, "Google Ads", "Brand AU"]);
     assert.strictEqual(sum(rowsOf(db, "leads"), "leads"), 2);
