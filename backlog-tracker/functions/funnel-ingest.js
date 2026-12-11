@@ -150,17 +150,29 @@ function dayWindow(nowMs, timeZone, days) {
   return { from: addDays(today, -(days - 1)), to: today };
 }
 
-/** "/industries/quick-service-restaurants/" → "Quick Service Restaurants"; "" off an industry page. */
+/** personalisationhub.com's /industries/<slug>/ pages → the name the funnel shows. The same
+ * entries as public/js/funnel-core.js INDUSTRY_NAMES (test/funnel.test.mjs checks they match). */
+const INDUSTRY_NAMES = {
+  banking: "Banking", convenience: "Convenience", fashion: "Fashion", grocery: "Grocery", hospitality: "Hospitality",
+  pharmacy: "Pharmacy", qsr: "QSR", "retail-media": "Retail media", telco: "Telco",
+};
+/** "qsr" → "QSR"; a slug not in the map reads as its words, capitalised. */
+function industryName(slug) {
+  const k = s(slug).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!k) return "";
+  return INDUSTRY_NAMES[k] || k.split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+
+/** "/industries/qsr/" → "QSR"; "/industries/quick-service-restaurants/" → "Quick Service Restaurants"; "" off an industry page. */
 function industryOfPath(path) {
   const m = /^\/industries\/([a-z0-9-]+)\/?/i.exec(s(path).split("?")[0]);
-  if (!m) return "";
-  return m[1].split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+  return m ? industryName(m[1]) : "";
 }
 
 /** A GA4 `industry` parameter value (a slug, or "none") → a display name. */
 function industryOfParam(v) {
   const t = clean(v);
-  return t ? industryOfPath(`/industries/${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/`) : "";
+  return t ? industryName(t) : "";
 }
 
 /** GA4's session default channel group → the funnel page's channels. */
@@ -594,6 +606,6 @@ function createFunnelIngestJob({
 
 module.exports = {
   createFunnelIngestJob, createGa4Client, ga4AccessProblem, ga4Rows, leadRows, aceRows, reportRows, makeRow,
-  industryOfPath, industryOfParam, channelOfGroup, channelOfLeadSource, gaDate, dayIn, addDays, dayWindow, clean,
+  INDUSTRY_NAMES, industryName, industryOfPath, industryOfParam, channelOfGroup, channelOfLeadSource, gaDate, dayIn, addDays, dayWindow, clean,
   GA4_REPORTS, GA4_SOURCES, EVENT_FIELDS, EVENT_METRICS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
 };

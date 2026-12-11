@@ -6691,7 +6691,7 @@ opportunities, Benefits API for funding drafts) with no long-lived AWS keys.
 
 - Keyless: Google OIDC -> `AssumeRoleWithWebIdentity` -> short-lived credentials; the IAM role is code in `deploy/aws/partner-central-role.yaml`, least privilege (AWS-managed opportunity policy; benefits create/update only, submit denied).
 - Wrappers: list/get/create/update opportunity; create draft benefit application only, never submit.
-- Sandbox catalogue by default; the live AWS catalogue only by an explicit admin `LIVE` confirmation.
+- Sandbox catalogue by default; the live AWS catalogue only by an explicit admin `LIVE` confirmation. Settings → Integrations & MCP → AWS Partner Central shows, under "Catalogue in use", **Switch to live (AWS)** (on Sandbox) or **Switch back to Sandbox** (on AWS), admins only. Going live opens a dialog saying ACE opportunities, funding drafts and agent writes will then go to the real AWS Partner Central; its confirm button stays disabled until `LIVE` is typed exactly, then it posts `{catalog: "AWS", confirm: "LIVE"}` to `POST /partnerCentral/v1/config`. Going back is a plain confirm posting `{catalog: "Sandbox"}`. After either the status and audit table reload (the server writes `config:set-catalog`); a failed call shows the server's error text and changes nothing. The server keeps enforcing `LIVE` (ticket cddUB2GQu0NoEXeARD3L; test `test/ui/console-click.test.mjs`, "switch the catalogue" scenarios).
 - Settings shows connected / not linked yet / error, the catalogue, the last successful call and an audit log of every call (`partnerCentralAudit`); CloudTrail records the AWS side.
 - Dependency (manual): link the Partner Central account to the AWS account and map the role to a Partner Central user role.
 - **ACE opportunities table (Promote › Leads, 6 Nov 2026)**: under the leads board, `#ace-section` lists PH's AWS ACE opportunities laid out like Partner Central's opportunities list: opportunity, customer, ACE stage, review status, opportunity score, expected monthly AWS revenue, target close date and AWS account manager (with a mailto icon, subject "<opportunity> – <customer>"). A summary block counts rows by ACE stage and by review status. Each row opens the matching lead card (customer name = lead company name) and the opportunity in Partner Central. Rows come from `GET /partnerCentral/v1/ace` (list + per-opportunity detail through the Selling API, normalised in `normaliseOpportunity`, cached 60 s); that one read route is open to editors and admins, every write stays admin only. Rules in `public/js/ace-core.js`; tests `test/ace.test.mjs`, `test/partner-central.test.js`. **Restyled as the PH list page (7 Nov 2026)**: title row like the other list pages: "AWS ACE opportunities", ONE count pill (`5`, with a muted `Sandbox` flag on the Sandbox catalogue, `first 100 shown` when truncated) and a Refresh text button (`refresh` icon) on the right, no divider (8 Nov 2026: the count was shown three times, as "5 Opportunities", an Opportunities KPI and a "Prospect 5" stage pill, so the Opportunities KPI and the stage pills were removed); three KPI cards in one row: Expected monthly AWS revenue (one figure per currency), Approved, Needs action (Action Required + Rejected). The table is an AG Grid (`ag-theme-alpine um-grid`, `public/js/ace-grid.js`, lazy loader from `docs-grid.js`; 40px header and floating filter row, 42px rows, no checkbox column, pagination of **50** only above 50 rows, auto height so the page scrolls, not the grid; the ACE stage and Review status select filters list every value, not only those present). Columns: Opportunity (one line, ellipsis, full title in a tooltip, teal link to Partner Central in a new tab, pinned left on phones), Customer, ACE stage (pill, select filter), Review status (dot: green Approved; amber Pending Submission/Submitted/In review; red Action Required/Rejected; select filter), Score (hidden when no row has one), Monthly AWS revenue, Target close date (past dates in the error colour with the tooltip "Past target close date"), AWS account manager (name + email icon; "Not assigned" muted), Lead ("Lead card" link or muted "No lead"), and a pinned-right ⋯ menu (View in Partner Central, Email AWS account manager, Open lead card; unavailable items are hidden). The row menu button is `.ace-manage`, not `.um-manage`, which `permissions.js` hides for people without User Management edit rights. States: grid loading overlay; empty state (`handshake` icon, "No ACE opportunities yet."); error or 403 as an alert with Retry. Works in light and dark (text contrast ≥ 4.5:1) with no horizontal page overflow at 375px. Pure rules (`kpis`, `reviewTone`, `isPastDate`) are in `ace-core.js`.
@@ -7279,14 +7279,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   site visits, demo requests, calculator / model downloads (GA4); ACE
   opportunities created, open, closed (won or lost); deployed (Launched); then
   **Revenue** (24 Nov 2026), from the Partner Central S3 data export. Each
-  count row shows the count, the % of the previous stage, the % of the top, and a
-  funnel bar. Revenue is an amount, not a count: it shows the currency amount
+  count row shows the stage label, a funnel bar, then the count and the % of the
+  previous stage right-aligned; the % of the top is in the row's tooltip. Revenue is an amount, not a count: it shows the currency amount
   (AWS Revenue Measurement attributed revenue where the opportunity has it,
   otherwise its AWS Marketplace revenue), the Partner Central funding used in
   the period and when the export was written, with no % of the stage above or
   of the top; its bar is as wide as Deployed's. Until the export is set up it
-  reads "Not set up yet", which is not a failure. The count line adds the
-  revenue once there is export data. "Closed" is measured against "created" (an opportunity leaves
+  reads "Not set up yet", which is not a failure. "Closed" is measured against "created" (an opportunity leaves
   "open" when it closes), and its tooltip says so. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
@@ -7294,8 +7293,79 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   stage the previous count, the change and the change in percentage points),
   industry, channel / source (Google Ads, Organic, Direct, Referral, AWS
   Marketplace), campaign, ad group / creative, company, region / country,
-  content touched. An ad group / creative filter only exists in the ad data, so
-  it empties the ACE stages. No match shows an empty state, not an error.
+  content touched. No match shows an empty state, not an error.
+- **Layout (Apple-style, 11 Dec 2026, ticket pBLrPIJ6NoXQO5arTg3z; rules in
+  `public/css/apple.css` → "Promote › Conversion Funnel", `--ap-*` tokens).**
+  Presentation and controls only; every figure is still on the page or in a
+  tooltip.
+  - **Header row:** the title with its info tooltip and a **status pill**; on
+    the right a segmented date control **7D · 30D · 90D · MTD · Custom**
+    (default 30D; Custom opens the from / to dates in a popover, and typing a
+    date selects Custom), a **Compare** switch and one **Filter** button (with
+    the number of applied filters).
+  - **Filter sheet:** Filter opens a sheet holding Industry, Channel / source,
+    Campaign, Ad group / creative, Company, Region / country and Content
+    touched (each with its info tooltip), Clear all and Done. A side sheet on
+    desktop, a bottom sheet at 1024 px and narrower (iPad, phone). Escape, the
+    backdrop, × and Done close it. Changes apply as they are made.
+  - **Chips:** each applied filter shows under the header as a removable chip
+    ("Telco ✕"), then **Clear all** (filters only; the dates stay). No filter,
+    no chips. No dropdown is on the page itself.
+  - **Headline cards:** Visitors, Leads, ACE opportunities, Revenue: a large
+    number (tabular figures), a small grey label with an info tooltip, the change
+    against the previous period when Compare is on (green up, red down; the
+    previous period's dates and figure in its tooltip) and a sparkline of the
+    range's days (none for an open range or one over a year). Visitors are GA4
+    `ga4-total` users; under an Industry filter, or Content = "Industry page",
+    they read the same industry-page users as Site visits and the tooltip says
+    so. Leads are the console's `leads` created in the range (test and archived
+    left out), filtered on the lead's own industry, country, company, channel
+    (its source) and content, with Campaign through its Prospects (TAM) record.
+    ACE opportunities and Revenue are the ACE-created and Revenue stages. The
+    same rule as the stages: a filter a card's source can't apply (any filter
+    but Industry / "Industry page" for Visitors; Ad group for the other three)
+    shows "–" with a tooltip naming it (`buildHeadlines` / `headlineCounts` in
+    `funnel-core.js`).
+  - **Funnel:** the one accent (`--primary`) at decreasing opacity per stage,
+    rounded rectangles (no gradient, no trapezoid `clip-path`), no stage icons.
+    A "–" stage has no bar.
+  - **Status pill:** "Updated <time>" in the viewer's local time, grey when
+    fine, red ("Source failed · Updated …") when an ingest source failed or
+    the ACE opportunities didn't load. Clicking it opens the detail (the failure
+    text, "No Google Ads or GA4 rows match these filters.") and the GA4 access
+    fix buttons. The figures summary is a screen-reader live region only.
+  - **Rules:** no explanatory copy under charts, only info tooltips; any
+    per-row action goes under a three-dots menu (the funnel has none today);
+    light and dark; 44 px touch targets; reduced motion respected. The
+    Dashboard's Conversion funnel tile is unchanged.
+- **Which source each stage reads, and filters a source can't apply (10 Dec
+  2026, ticket r6ZZkO9xljg1sl51B7Z1; `stageSource` / `unappliedFilters` in
+  `funnel-core.js`).** Each stage reads one `funnelDaily` source, and a source
+  only has some dimensions:
+
+  | Stage | Source | Filters it can apply |
+  |---|---|---|
+  | Ad impressions, click-throughs | `google-ads` | channel, campaign, ad group |
+  | Site visits, no industry or "Industry page" filter | `ga4-site` `visits` (sessions) | channel, campaign, country |
+  | Site visits, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
+  | Site visits, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
+  | Demo requests, calculator / model downloads | `ga4-events` | industry, country |
+  | ACE stages | ACE opportunities | all but ad group |
+  | Revenue | `pc-export` | all but ad group |
+
+  A filter on a dimension a stage's source lacks never becomes a silent 0: the
+  stage shows **"–"** with no bar and no %, and its info tooltip names the
+  filter it can't apply ("Google Ads has no industry to filter by…"). Stages
+  below it show no "% of previous" against a "–", and with Ad impressions "–"
+  no stage shows "% of top". A source that can apply every filter shows its
+  real count, 0 included (an industry with no rows reads 0). The empty state
+  shows only when every stage is a real 0. A row with no `source` is not an
+  ingest row and is not counted.
+- **Industry names** come from one map, `INDUSTRY_NAMES` in `funnel-core.js`,
+  with the same entries in `functions/funnel-ingest.js` (`test/funnel.test.mjs`
+  checks they match): `qsr` → "QSR", `retail-media` → "Retail media"; a slug not
+  in the map reads as its words, capitalised. Stored rows and the industry
+  filter's options therefore read the same.
 - **Data:** stages 1-5 are daily rows in the **`funnelDaily`** collection
   (`{date "YYYY-MM-DD", source, channel, campaign, adGroup, creative, industry,
   country, content, company}` plus the source's numbers), readable by members,
