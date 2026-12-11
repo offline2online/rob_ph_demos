@@ -2723,9 +2723,18 @@ const scenarios = [
       await c.page.click('.lead-card[data-lead-id="pe"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the summary has the AWS Partner Central section");
       const pc = await c.text("#lead-sum-pc");
-      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "Email · Tue 09:00–11:00 UTC", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
+      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
         assert.ok(pc.includes(want), `the section shows ${want}: ${pc}`);
       }
+      // The outreach window (Tuesday 09:00 UTC from AWS) is shown in the browser's own time, never in UTC.
+      const localStart = await c.page.evaluate(() => {
+        const now = new Date();
+        const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+        const start = new Date(base + ((2 - new Date(base).getUTCDay() + 7) % 7) * 86400000 + 9 * 3600000);
+        return `${new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(start)} ${start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[AP]M$/i, "")}`;
+      });
+      assert.ok(pc.includes(`Email · ${localStart}`), `the best outreach window is in local time (${localStart}): ${pc}`);
+      assert.ok(!/UTC/.test(pc), "no time is shown in UTC: " + pc);
       await c.page.keyboard.press("Escape");
       await c.page.click('.lead-card[data-lead-id="pt"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the test lead has the section too");
@@ -2735,6 +2744,71 @@ const scenarios = [
       await until(async () => posts.length === 1, "Send again to call the console's endpoint", 5000);
       assert.strictEqual(posts[0], "/partnerCentral/v1/leads/pt/enrich");
       await c.waitText("#lead-sum-status", "Sent to Partner Central", "the drawer says it was sent");
+    },
+  },
+  {
+    // PAJVE60hdXcK3JKO27xo: Send all to Partner Central and the "Not sent: contact incomplete" filter.
+    name: "Promote: Leads - Send all to Partner Central: the dialog states the catalogue and the counts, the summary lists sent, skipped and failed; the contact-incomplete filter",
+    seed: () => seed({ leads: {
+      sa: { company: { name: "Ready Grocer", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k1", name: "Ann Able", jobTitle: "", buyingRole: "", email: "ann@ready.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+      sb: { company: { name: "No Email Ltd", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k2", name: "Bo Brown", jobTitle: "", buyingRole: "", email: "", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "not-sent", reason: "contact incomplete" } },
+      sc: { company: { name: "Done Foods", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k3", name: "Cy Cole", jobTitle: "", buyingRole: "", email: "cy@done.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "done", catalog: "AWS", customer: {}, insights: {} } },
+    } }),
+    async run(c) {
+      const calls = [];
+      await c.page.route("**/partnerCentral/v1/leads/enrich-all", async (route) => {
+        const body = JSON.parse(route.request().postData() || "{}");
+        calls.push(body);
+        const answer = body.dryRun
+          ? { ok: true, dryRun: true, catalog: "AWS", toSend: 1, testLeads: 0, skipped: { "contact incomplete": 1, "already enriched": 1 } }
+          : { ok: true, catalog: "AWS", toSend: 1, testLeads: 0, sent: 0, skipped: { "contact incomplete": 1, "already enriched": 1 }, failed: [{ id: "sa", name: "Ready Grocer", reason: "ThrottlingException: Rate exceeded" }], notReached: 0 };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) });
+      });
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.visible('.lead-card[data-lead-id="sa"]', "the leads are on the board");
+      // The filter: only the lead waiting for a contact email.
+      assert.strictEqual((await c.text("#leads-filter-contact-count")).trim(), "1", "the chip counts the leads waiting for a contact");
+      await c.click("#leads-filter-contact", "Not sent: contact incomplete");
+      await until(async () => (await c.page.getAttribute("#leads-filter-contact", "aria-pressed")) === "true", "the filter to switch on", 3000);
+      const shown = await c.page.evaluate(() => [...document.querySelectorAll("#leads-board .lead-card")].map((e) => e.dataset.leadId));
+      assert.deepStrictEqual(shown, ["sb"], "the filter lists only the lead with no contact email");
+      await c.click("#leads-filter-contact", "the filter off again");
+      await until(async () => (await c.page.locator("#leads-board .lead-card").count()) === 3, "every lead back", 3000);
+      // Send all: the confirm dialog, then the summary.
+      await c.click("#leads-send-all-btn", "Send all to Partner Central");
+      await c.visible("#dialog-message", "the confirm dialog");
+      const ask = await c.text("#dialog-message");
+      for (const want of ["Catalogue: AWS live", "To send: 1 lead", "Skipped: 2 leads", "1: contact incomplete", "1: already enriched", "first contact name and email go to AWS"]) assert.ok(ask.includes(want), `the dialog says ${want}: ${ask}`);
+      assert.deepStrictEqual(calls, [{ dryRun: true }], "the dialog is filled from a dry run; nothing sent yet");
+      await c.click("#dialog-ok", "Send 1 lead");
+      await until(async () => calls.length === 2, "the batch to be sent", 5000);
+      assert.deepStrictEqual(calls[1], {}, "the real run");
+      await until(async () => (await c.text("#dialog-title")).includes("Sent to Partner Central"), "the summary", 5000);
+      const sum = await c.text("#dialog-message");
+      for (const want of ["Sent: 0 leads", "Skipped: 2 leads", "Failed: 1 lead", "Ready Grocer: ThrottlingException: Rate exceeded"]) assert.ok(sum.includes(want), `the summary says ${want}: ${sum}`);
+      await c.click("#dialog-ok", "close the summary");
+    },
+  },
+  {
+    name: "Promote: Leads - a viewer has no Send all to Partner Central",
+    hash: "#promote/leads",
+    seed: () => {
+      const s = seed({ leads: { va: { company: { name: "Viewer Co", website: "", industry: "", countries: [], storeCount: null }, contacts: [], stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) } } });
+      s.user = { email: "viewer@ph.example", role: "viewer" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible("#leads-page", "Leads opens for a viewer");
+      await c.visible('.lead-card[data-lead-id="va"]', "a viewer sees the board");
+      assert.ok(await c.page.locator("#leads-send-all-btn").isHidden(), "no Send all for a viewer");
+      assert.ok(await c.page.locator("#leads-filter-contact").isVisible(), "a viewer can still filter");
     },
   },
   {
@@ -3943,9 +4017,15 @@ const scenarios = [
     },
   },
   {
-    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, chips, one-hue funnel, compare, bottom sheet",
+    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, Paid card, visitor-first funnel, chips, compare, bottom sheet",
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+      // MWRXUX47SRq2J69GoYnu: two website leads (the funnel's Leads step) and one typed in (not a funnel lead).
+      leads: {
+        fl1: { company: { name: "Alpha Grocer", industry: "Grocery", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/grocery/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        fl2: { company: { name: "Beta Foods", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+        fl3: { company: { name: "Gamma Ltd", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "Manual", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
       funnelDaily: {
         // Rows as the ingest writes them: each source carries only its own dimensions.
         a: { date: "2026-11-02", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100 },
@@ -3954,9 +4034,12 @@ const scenarios = [
         s1: { date: "2026-11-02", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 80, users: 70 },
         s2: { date: "2026-11-03", source: "ga4-site", channel: "Organic", campaign: "", country: "United Kingdom", visits: 20, users: 18 },
         s3: { date: "2026-10-10", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 30, users: 25 },
-        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5 },
-        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1 },
-        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2 },
+        t1: { date: "2026-11-02", source: "ga4-total", users: 90 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 30 },
+        t3: { date: "2026-10-10", source: "ga4-total", users: 40 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5, engagedUsers: 30, toolUsers: 12 },
+        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1, engagedUsers: 6, toolUsers: 2 },
+        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2, engagedUsers: 8, toolUsers: 3 },
         // r6ZZkO9xljg1sl51B7Z1: an industry's visitors, read by Site visits under an industry filter.
         iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
         // The Partner Central S3 export: one opportunity's revenue (attributed first) and funding.
@@ -3988,44 +4071,54 @@ const scenarios = [
       await setRange("2026-11-01", "2026-11-30");
       assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
       const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
-      await until(async () => (await counts()) === "impressions=1500,clicks=120,visits=100,demos=12,downloads=6,aceCreated=2,aceOpen=1,aceClosed=1,deployed=1,revenue=US$12400", "all nine stages with their counts, then Revenue", 8000);
+      await until(async () => (await counts()) === "visitors=120,engaged=36,tools=14,leads=2,aceCreated=2,won=1,revenue=US$12400", "the funnel starts at Visitors, then Revenue", 8000);
+      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card above the funnel, not funnel steps.
+      const paid = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-paid [data-paid]")].map((el) => el.dataset.paid + "=" + el.querySelector(".funnel-paid-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await paid()) === "impressions=1500,clicks=120,ctr=8%,paidVisitors=70", "the Paid card: impressions, clicks, CTR and paid visitors", 5000);
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-paid").compareDocumentPosition(document.getElementById("funnel-stages")) & Node.DOCUMENT_POSITION_FOLLOWING), "the Paid card sits above the funnel");
+      assert.strictEqual(await c.page.$eval("#funnel-stages .funnel-stage", (li) => li.dataset.stage), "visitors", "the funnel's first row is Visitors");
+      assert.match(await c.page.getAttribute('[data-stage="leads"] .funnel-info', "title"), /Demo requests: 12 \(GA4 event counts, not people\).*1 other lead \(not from the website\)/, "demo requests and the leads not in the funnel in the Leads tooltip");
+      assert.match(await c.page.getAttribute('[data-stage="aceCreated"] .funnel-info', "title"), /Open 1 · won 1 · lost 0/, "the ACE row's tooltip splits open / won / lost");
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
       assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
-      // Headline cards: Visitors, Leads, ACE opportunities, Revenue.
+      // Headline cards: Human visitors, AI agent requests ("–" until the website sends its count), Leads, ACE opportunities, Revenue.
       const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
-      await until(async () => (await cards()) === "visitors=0,leads=0,ace=2,revenue=US$12400", "the four headline cards", 5000);
+      await until(async () => (await cards()) === "visitors=120,aiAgents=–,leads=3,ace=2,revenue=US$12400", "the five headline cards", 5000);
       // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
       await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
       await closeFilters();
       await c.visible('#funnel-chips [data-clear="campaign"]', "the campaign chip");
       assert.ok((await c.text("#funnel-chips")).includes("DC Launch"));
-      await until(async () => (await counts()).endsWith("aceCreated=1,aceOpen=0,aceClosed=1,deployed=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
+      await until(async () => (await counts()).endsWith("aceCreated=1,won=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
       await c.page.click('#funnel-chips [data-clear="campaign"]');
       await until(async () => c.page.locator("#funnel-chips").isHidden(), "no chips without a filter", 3000);
-      assert.ok((await c.text("#funnel-stages")).includes("8% of previous"), "clicks are 8% of impressions");
-      assert.strictEqual(await c.page.getAttribute('[data-stage="clicks"]', "title"), "Click-throughs: 8% of top", "% of top is in the row's tooltip");
+      assert.ok((await c.text("#funnel-stages")).includes("30% of previous"), "engaged visitors are 30% of visitors");
+      assert.strictEqual(await c.page.getAttribute('[data-stage="engaged"]', "title"), "Engaged visitors: 30% of top", "% of top is in the row's tooltip");
       assert.ok(!(await c.text("#funnel-stages")).includes("of top"), "% of top is not on the row itself");
       // One hue at decreasing opacity, no gradient, no clip-path, rounded corners; no stage icons.
       const bars = await c.page.$$eval("#funnel-stages .funnel-bar:not(.funnel-bar-na)", (els) => els.map((b) => { const cs = getComputedStyle(b); return { bg: cs.backgroundColor, img: cs.backgroundImage, clip: cs.clipPath, radius: parseFloat(cs.borderTopLeftRadius), o: +cs.opacity }; }));
-      assert.ok(bars.length === 10 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
-      assert.ok(bars[0].o > bars[8].o, "lighter down the funnel");
+      assert.ok(bars.length === 7 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
+      assert.ok(bars[0].o > bars[5].o, "lighter down the funnel");
       assert.strictEqual(await c.page.locator("#funnel-stages .funnel-stage-name .material-symbols-outlined:not(.funnel-info)").count(), 0, "no stage icons");
       assert.strictEqual(await c.page.locator("#funnel-page p:visible:not(.promote-empty)").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
-      // An industry: Site visits reads that industry's visitors; Google Ads has no industry, so its stages read "–"
-      // with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
+      // An industry: every funnel row recalculates, Visitors reading that industry's visitors; Google Ads has no
+      // industry, so the Paid card reads "–" with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
       await openFilters();
       await c.page.selectOption("#funnel-industry", "Grocery");
       await closeFilters();
-      await until(async () => (await counts()).startsWith("impressions=–,clicks=–,visits=7,demos=10,downloads=5,"), "the industry filter to narrow the funnel", 5000);
+      await until(async () => (await counts()).startsWith("visitors=7,engaged=30,tools=12,leads=1,aceCreated=0,won=0,"), "the industry filter to narrow every funnel row", 5000);
+      await until(async () => (await paid()) === "impressions=–,clicks=–,ctr=–,paidVisitors=–", "and the Paid card", 5000);
       assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"), "a chip for the industry");
-      assert.match(await c.page.getAttribute('[data-stage="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
-      assert.match(await c.page.getAttribute('[data-stage="visits"] .funnel-info', "title"), /people who viewed this industry's pages/i);
-      assert.ok(!(await c.text('[data-stage="clicks"]')).includes("of previous"), "no % of a stage that can't be filtered");
+      assert.match(await c.page.getAttribute('[data-paid="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
+      assert.match(await c.page.getAttribute('[data-stage="visitors"] .funnel-info', "title"), /people who viewed this industry's pages/i);
+      // GA4's per-industry visitors and its event users count separately: a step over the one above is capped and flagged.
+      assert.ok((await c.text('[data-stage="engaged"] .funnel-rate-over')).includes("100% of previous"), "capped at 100%");
+      assert.match(await c.page.getAttribute('[data-stage="engaged"] .funnel-info', "title"), /More than the step above \(30 against 7\)/, "and flagged in the tooltip");
       await c.page.click("#funnel-clear-all");
-      await until(async () => (await counts()).startsWith("impressions=1500,"), "Clear all restores the unfiltered numbers", 5000);
+      await until(async () => (await counts()).startsWith("visitors=120,"), "Clear all restores the unfiltered numbers", 5000);
       await setRange("2025-01-01", "2025-01-31");
       await c.visible("#funnel-empty", "the empty state for a range with no data");
       assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
@@ -4036,9 +4129,11 @@ const scenarios = [
       assert.strictEqual(span, 89, "90 days, today included");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
-      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
-      assert.ok((await c.text('[data-stage="impressions"] .funnel-delta')).includes("+1,100"), "change against the previous period");
-      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 4, "each headline card shows its change");
+      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 7, "a change per stage when comparing", 5000);
+      assert.ok((await c.text('[data-stage="visitors"] .funnel-delta')).includes("+80"), "change against the previous period");
+      assert.ok((await c.text('[data-paid="impressions"] .funnel-delta')).includes("+1,100"), "the Paid card's change against the previous period");
+      assert.ok((await c.text('[data-paid="ctr"] .funnel-delta')).includes("pts"), "CTR changes in points");
+      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 5, "each headline card shows its change");
       assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
       assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");
       // Dark mode at iPad portrait width: the Filter sheet is a bottom sheet.
@@ -4055,10 +4150,278 @@ const scenarios = [
     },
   },
   {
-    // suRWbzW1CX0TSvHMNDr3: Promote › License Manager. Each Marketplace agreement shows the buyer's company and
-    // contact (GetAgreementContacts, stored raw by the sync), linked to the TAM company and its lead; a partial match
-    // waits in the review queue; a won lead with no agreement yet is listed.
-    name: "Promote: License Manager - licence shows company and contact, linked to TAM and lead, review queue links by hand, sync",
+    // CSmAMuwbwDkJjybn9oct: Conversion Funnel › By industry, under the headline cards. Visitors by GA4's
+    // industry_interest (the last industry page viewed), a stacked mix bar, a sortable table, a row click that filters
+    // the page, and a "⋯" menu per industry; with the custom dimension not registered it falls back with a tooltip.
+    name: "Conversion Funnel: By industry - mix bar, sortable table, row click filters the page, three-dots menu, compare, fallback",
+    seed: () => ({ ...seed({
+      leads: {
+        il1: { company: { name: "Tel One", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        il2: { company: { name: "Shop Two", industry: "Grocery & Supermarkets", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 40, visits: 50 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Grocery", country: "United Kingdom", users: 25, visits: 30 },
+        n3: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 135, visits: 150 },
+        n4: { date: "2026-10-20", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 10, visits: 12 },
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 44 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 12, toolUsers: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible("#funnel-ind", "the By industry section");
+      const pos = await c.page.evaluate(() => { const ind = document.getElementById("funnel-ind"); return { afterCards: !!(document.getElementById("funnel-cards").compareDocumentPosition(ind) & Node.DOCUMENT_POSITION_FOLLOWING), beforePaid: !!(ind.compareDocumentPosition(document.getElementById("funnel-paid")) & Node.DOCUMENT_POSITION_FOLLOWING) }; });
+      assert.deepStrictEqual(pos, { afterCards: true, beforePaid: true }, "directly under the headline cards, above the Paid card and the funnel");
+      const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
+      await until(async () => JSON.stringify((await rows()).slice(0, 2)) === JSON.stringify([["Telco", "40", "20%"], ["Grocery", "25", "13%"]]), "rows by visitors with their share", 8000);
+      let r = await rows();
+      assert.strictEqual(r.length, 10, "the nine industries and No industry yet");
+      assert.deepStrictEqual(r[r.length - 1], ["No industry yet", "135", "68%"], "No industry yet last");
+      const telco = await c.page.$$eval('#funnel-ind tr[data-ind="Telco"] td', (tds) => tds.slice(0, 7).map((td) => td.textContent.trim()));
+      assert.deepStrictEqual(telco, ["40", "20%", "12", "5", "1", "2.5%", "0"], "Telco: visitors, share, engaged, tried a tool, leads, visitor → lead %, ACE");
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-spark').count(), 1, "a trend line");
+      // The mix bar: one hue at decreasing opacity, No industry yet grey.
+      const segs = await c.page.$$eval("#funnel-ind .funnel-ind-seg", (els) => els.map((e) => ({ k: e.dataset.indSeg, bg: getComputedStyle(e).backgroundColor, o: +getComputedStyle(e).opacity })));
+      assert.deepStrictEqual(segs.map((x) => x.k), ["Telco", "Grocery", "No industry yet"]);
+      assert.ok(segs[0].bg === segs[1].bg && segs[0].o > segs[1].o && segs[2].bg !== segs[0].bg, `one hue at decreasing opacity, grey for no industry: ${JSON.stringify(segs)}`);
+      assert.strictEqual(await c.page.locator("#funnel-ind p").count(), 0, "no copy under the chart or table");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /last industry page they viewed.*company's industry/, "the Visitors tooltip says how a visitor's industry is set");
+      // Sorting: a header sorts; No industry yet stays last.
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      await until(async () => (await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"]', "aria-sort")) === "ascending", "Visitors to sort ascending", 3000);
+      r = await rows();
+      assert.strictEqual(r[r.length - 1][0], "No industry yet", "still last");
+      assert.strictEqual(r[r.length - 2][0], "Telco", "the most visitors last of the nine when ascending");
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      // Click a row: the page filters to that industry (chip) and the funnel recalculates; a second click clears it.
+      const visitorsStage = () => c.page.$eval('#funnel-stages [data-stage="visitors"] .funnel-stage-count', (el) => el.textContent.trim());
+      assert.strictEqual(await visitorsStage(), "200");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] td[data-ind-col="engaged"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "the Telco chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Telco"));
+      await until(async () => (await visitorsStage()) === "44", "the funnel to recalculate for Telco", 5000);
+      assert.strictEqual(await c.page.locator("#funnel-ind tbody tr").count(), 10, "the table keeps every row");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name', "aria-pressed"), "true", "and marks the selected one");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "a second click to clear the filter", 3000);
+      // The three-dots menu: three actions; the industry page opens in a new tab.
+      await c.page.click('#funnel-ind [data-ind-menu="Telco"]');
+      await c.visible("#funnel-ind-pop", "the row's menu");
+      const items = await c.page.$$eval("#funnel-ind-pop [role=menuitem]", (els) => els.map((e) => e.textContent.trim()));
+      assert.deepStrictEqual(items, ["filter_altFilter funnel to this industry", "open_in_newOpen industry page on personalisationhub.com", "groupOpen GA4 audience"]);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "href"), "https://personalisationhub.com/industries/telco/");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "target"), "_blank");
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "href"), /analytics\.google\.com\/analytics\/web\/#\/p\d+\/admin\/audiences$/);
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "title"), /Industry: Telco/);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind [data-ind-menu="Telco"]', "aria-expanded"), "true");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-ind-pop").isHidden(), "Escape closes the menu", 3000);
+      await c.page.click('#funnel-ind [data-ind-menu="Grocery"]');
+      await c.page.click('#funnel-ind-pop [data-ind-act="filter"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "Filter funnel to this industry adds the chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"));
+      assert.ok(await c.page.locator("#funnel-ind-pop").isHidden(), "and closes the menu");
+      await c.page.click("#funnel-clear-all");
+      // No industry yet has no menu and can't be clicked.
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="No industry yet"] [data-ind-menu]').count(), 0);
+      // Compare: each row's change in visitors.
+      await c.page.check("#funnel-compare");
+      await until(async () => (await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta').count()) === 1, "a change per row", 5000);
+      assert.ok((await c.text('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta')).includes("+30"), "Telco up 30 on the previous period");
+      assert.strictEqual((await c.text('#funnel-ind tr[data-ind="Grocery"] .funnel-ind-delta')).trim(), "–", "– when the previous period was 0");
+      await c.page.uncheck("#funnel-compare");
+      assert.strictEqual(await c.page.$eval("#funnel-ind", (el) => el.dataset.mode), "interest");
+    },
+  },
+  {
+    // CSmAMuwbwDkJjybn9oct: the industry_interest custom dimension is not registered in GA4 (the ingest recorded it):
+    // the rows read the industry-page users and the Visitors tooltip says so, never a silent 0.
+    name: "Conversion Funnel: By industry falls back to industry-page visitors when industry_interest is not registered",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 100 },
+        it: { date: "2026-11-02", source: "ga4-industry-total", content: "Industry page", users: 30 },
+        iu1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 20 },
+        iu2: { date: "2026-11-02", source: "ga4-industry-users", industry: "QSR", content: "Industry page", users: 15 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible("#funnel-ind", "the By industry section");
+      await until(async () => (await c.page.$eval("#funnel-ind", (el) => el.dataset.mode)) === "industry-pages", "the industry-page fallback", 8000);
+      const v = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="visitors"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await v("Telco"), await v("QSR"), await v("No industry yet")], ["20", "15", "70"], "industry-page users; No industry yet is the site's visitors less the industry-page visitors");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /not registered in GA4.*several industries/, "the tooltip says so");
+    },
+  },
+  {
+    // SBi128WQUaJjtgIUx5Ku: visitors referred by an AI assistant's answer are their own channel, AI assistants. The Channel
+    // filter lists it; selecting it filters the headline cards, the funnel and the By industry table (through the
+    // channel-split sources); the Paid area's Visitors by channel card lists every channel and marks the selected one.
+    name: "Conversion Funnel: AI assistants channel - filter lists it and filters cards, funnel and industry table; Visitors by channel card",
+    seed: () => ({ ...seed({
+      leads: {
+        al1: { company: { name: "Bot Ref", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", gaClientIds: [{ clientId: "123.1700000000", leadSource: "chatgpt.com" }], createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        al2: { company: { name: "Plain Co", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Organic", users: 150, visits: 170 },
+        s2: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30, visits: 34 },
+        s3: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Referral", users: 20, visits: 21 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60, visits: 70 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 140, visits: 150 },
+        c1: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", users: 12, visits: 13 },
+        c2: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "", country: "United Kingdom", channel: "AI assistants", users: 18, visits: 20 },
+        c3: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", users: 50, visits: 58 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 40, toolUsers: 10 },
+        ec1: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", engagedUsers: 9, toolUsers: 4 },
+        ec2: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", engagedUsers: 33, toolUsers: 7 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const ind = (k, col) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="${col}"]`, (td) => (td.querySelector(".funnel-ind-num") || td).textContent.trim());
+      await until(async () => (await stage("visitors")) === "200", "the unfiltered funnel", 8000);
+      assert.deepStrictEqual([await card("visitors"), await card("leads"), await ind("Telco", "visitors"), await ind("Telco", "engaged")], ["200", "2", "60", "40"], "unfiltered: each visitor once");
+      // Visitors by channel: every channel, in the Paid / acquisition area.
+      await c.visible("#funnel-paid .funnel-chan", "the Visitors by channel card");
+      const chans = await c.page.$$eval("#funnel-paid .funnel-chan-row", (els) => els.map((e) => [e.dataset.chan, e.querySelector(".funnel-chan-count").textContent.trim()]));
+      assert.deepStrictEqual(chans, [["Google Ads", "0"], ["Organic", "150"], ["Direct", "0"], ["Referral", "20"], ["AI assistants", "30"], ["AWS Marketplace", "0"]]);
+      assert.match(await c.page.getAttribute('#funnel-paid .funnel-chan-row[data-chan="AI assistants"] .funnel-info', "title"), /AI assistant's answer.*people, counted in Visitors/);
+      // Filter → Channel lists AI assistants.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      const options = await c.page.$$eval("#funnel-channel option", (os) => os.map((o) => o.value).filter(Boolean));
+      assert.ok(options.includes("AI assistants"), `Channel lists AI assistants: ${options}`);
+      await c.page.selectOption("#funnel-channel", "AI assistants");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000);
+      await c.visible('#funnel-chips [data-clear="channel"]', "the AI assistants chip");
+      // Headline cards, funnel and industry table all follow it.
+      await until(async () => (await stage("visitors")) === "30", "the funnel to filter to AI assistants", 5000);
+      assert.deepStrictEqual([await stage("engaged"), await stage("tools"), await stage("leads")], ["9", "4", "1"]);
+      assert.deepStrictEqual([await card("visitors"), await card("leads")], ["30", "1"], "the headline cards filter by channel");
+      assert.deepStrictEqual([await ind("Telco", "visitors"), await ind("Telco", "engaged"), await ind("Telco", "leads"), await ind("No industry yet", "visitors")], ["12", "9", "1", "18"], "the industry table filters by channel");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /once per channel/);
+      assert.match(await c.page.getAttribute("#funnel-ind .funnel-ind-head .funnel-info", "title"), /AI assistants/, "the By industry tooltip names the channel");
+      assert.ok(await c.page.locator('#funnel-paid .funnel-chan-row.funnel-chan-sel[data-chan="AI assistants"]').count() === 1, "the card marks the selected channel");
+      await c.page.click('#funnel-chips [data-clear="channel"]');
+      await until(async () => (await stage("visitors")) === "200", "clearing the chip to restore the unfiltered funnel", 5000);
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: Human vs AI. The website's AI agent count (ai-agents rows) beside the human visitors: the
+    // AI agent requests card, the line chart, the purpose breakdown and the operator table; "⋯" on OpenAI → Filter to
+    // this operator narrows the section only; Industry = Telco limits AI requests to Telco pages; the By industry table
+    // has an AI requests column. The funnel itself counts humans only.
+    name: "Conversion Funnel: Human vs AI - AI agent requests card, chart, purposes, operators, filter to an operator, industry",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 100 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 240 },
+        u1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", users: 60 },
+        a1: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: true, hits: 30 },
+        a2: { date: "2026-11-03", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "blog", industry: "", verified: false, hits: 20 },
+        a3: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "ChatGPT-User", purpose: "user-fetch", pageGroup: "industry page", industry: "Grocery", verified: true, hits: 12 },
+        a4: { date: "2026-11-03", source: "ai-agents", operator: "Unidentified", agent: "Unidentified", purpose: "agent-endpoint", pageGroup: "agent endpoint", industry: "", verified: false, hits: 8 },
+        a5: { date: "2026-11-03", source: "ai-agents", operator: "Anthropic", agent: "ClaudeBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: false, hits: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() }, "ai-agents": { ok: true, lastSuccessAt: new Date().toISOString(), lastDate: "2026-11-03" } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      await until(async () => (await card("aiAgents")) === "75", "the AI agent requests card", 8000);
+      assert.strictEqual(await card("visitors"), "300", "Human visitors: GA4, unchanged");
+      assert.match(await c.page.textContent('#funnel-cards [data-card="visitors"] .funnel-card-label'), /Human visitors/);
+      assert.strictEqual(await stage("visitors"), "300", "the funnel counts humans only");
+      // The section sits under the headline cards: chart, three lines, purposes, operators.
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-cards").compareDocumentPosition(document.getElementById("funnel-ai")) & Node.DOCUMENT_POSITION_FOLLOWING));
+      await c.visible("#funnel-ai .funnel-ai-chart", "the Human vs AI chart");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai", "fromAi"]);
+      assert.match(await c.page.getAttribute("#funnel-ai .funnel-ai-head .funnel-info", "title"), /different units/);
+      const purposes = () => c.page.$$eval("#funnel-ai [data-ai-purpose]", (els) => els.map((e) => `${e.dataset.aiPurpose}=${e.querySelector(".funnel-chan-count").textContent.trim()}`).join());
+      assert.strictEqual(await purposes(), "training=55,ai-search=0,user-fetch=12,agent-endpoint=8,signed-agent=0");
+      const ops = () => c.page.$$eval("#funnel-ai tr[data-ai-op]", (els) => els.map((e) => `${e.dataset.aiOp}=${e.querySelector('[data-ai-col="count"]').textContent.trim()}`).join());
+      assert.strictEqual(await ops(), "OpenAI=62,Anthropic=5,Apple=0,Google=0,Meta=0,Perplexity=0,Others=8");
+      assert.strictEqual(await c.page.textContent('#funnel-ai tr[data-ai-op="OpenAI"] [data-ai-col="verifiedPct"]'), "68%");
+      assert.strictEqual(await c.page.locator("#funnel-ai p:visible").count(), 0, "no copy under the charts or tables");
+      // "⋯" on OpenAI → Filter to this operator: the section follows, the card stays site-wide.
+      await c.page.click('#funnel-ai [data-ai-menu="OpenAI"]');
+      await c.visible("#funnel-ai-pop", "the operator menu");
+      await c.page.click('#funnel-ai-pop [data-ai-act="filter"]');
+      await c.visible('#funnel-ai [data-ai-clear]', "the operator chip");
+      await until(async () => (await purposes()) === "training=50,ai-search=0,user-fetch=12,agent-endpoint=0,signed-agent=0", "the section to follow the operator", 5000);
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai"]);
+      assert.strictEqual(await c.page.locator('#funnel-ai tr.funnel-ai-op-sel[data-ai-op="OpenAI"]').count(), 1);
+      assert.strictEqual(await card("aiAgents"), "75");
+      await c.page.click('#funnel-ai [data-ai-clear]');
+      await until(async () => (await purposes()).startsWith("training=55"), "clearing the operator", 5000);
+      // Industry = Telco: AI requests limited to Telco pages; the By industry table's AI requests column.
+      const ind = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="aiRequests"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await ind("Telco"), await ind("Grocery"), await ind("No industry yet")], ["35", "12", "–"]);
+      await c.page.click('#funnel-ind [data-ind-row="Telco"] .funnel-ind-name');
+      await until(async () => (await card("aiAgents")) === "35", "the Telco filter to limit AI requests", 5000);
+      assert.strictEqual(await purposes(), "training=35,ai-search=0,user-fetch=0,agent-endpoint=0,signed-agent=0");
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: before the website sends its AI agent counts the section reads "Not set up yet" and the
+    // status pill is not red.
+    name: "Conversion Funnel: Human vs AI - Not set up yet before the website's data, status not red",
+    seed: () => ({ ...seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-total": { ok: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-ai [data-ai-state="not-set-up"]', "Not set up yet");
+      assert.strictEqual((await c.text('#funnel-ai [data-ai-state="not-set-up"]')).trim(), "Not set up yet");
+      assert.strictEqual(await c.page.locator("#funnel-ai .funnel-ai-chart").count(), 0);
+      assert.strictEqual(await c.page.locator("#funnel-pill.funnel-pill-flag").count(), 0, "the status is not red");
+      assert.strictEqual(await c.page.$eval('#funnel-cards [data-card="aiAgents"] .funnel-card-value', (el) => el.textContent.trim()), "–");
+      assert.match(await c.page.getAttribute('#funnel-cards [data-card="aiAgents"] .funnel-info', "title"), /Not set up yet/);
+    },
+  },
+  {
+    // suRWbzW1CX0TSvHMNDr3 + Rl7ZQICSrSg80xLmTeLv: Promote › License Manager, one row per buyer AWS account. Each
+    // account appears once, with its licences (AWS License Manager) and agreements (AWS Marketplace, ended ones too)
+    // in a dropdown; a summary of trials and paid accounts filters the table; PH's own account is marked, last, and can
+    // be hidden; editors name an account's company and link it to a TAM company; the review queue links accounts.
+    name: "Promote: License Manager - one row per AWS account, dropdown with licences and agreements, summary filters, company name, review queue, sync",
     seed: () => seed({
       prospects: {
         "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "https://acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "converted", leadId: "prospect-acme-united-kingdom", createdAt: t(T0), updatedAt: t(T0) },
@@ -4071,13 +4434,24 @@ const scenarios = [
       licences: {
         "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Ann Smith", emailAddress: "ann@acme-retail.example", companyName: "Acme Retail", country: "United Kingdom" }] }) },
         "agmt-globex": { agreementId: "agmt-globex", awsAccountId: "210987654321", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Gus", emailAddress: "gus@gmail.com", companyName: "Globex", country: "Australia" }] }) },
+        // The live case: two agreements for one account, and its Trial and Paid licences naming neither.
+        "agmt-270-new": { agreementId: "agmt-270-new", awsAccountId: "270431303334", status: "ACTIVE", startTime: "2026-11-01T00:00:00Z" },
+        "agmt-270-old": { agreementId: "agmt-270-old", awsAccountId: "270431303334", status: "REPLACED", startTime: "2026-10-01T00:00:00Z", endTime: "2026-11-01T00:00:00Z" },
+        // PH's own test purchases.
+        "agmt-own-1": { agreementId: "agmt-own-1", awsAccountId: "817173160653", status: "ACTIVE" },
+        "agmt-own-2": { agreementId: "agmt-own-2", awsAccountId: "817173160653", status: "CANCELLED" },
+        // An account with an agreement and no licence: hidden until Show all accounts.
+        "agmt-444": { agreementId: "agmt-444", awsAccountId: "444455556666", status: "ENDED" },
       },
-      // AWS License Manager (functions/license-manager.js): acme's Trial (ending in 3 days) and Paid licence.
       licenceTerms: {
         "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Trial", licenceTypeSource: "metadata LicenseType", validityBegin: new Date(Date.now() - 27 * 86400000).toISOString(), validityEnd: LICENCE_TRIAL_END, entitlements: [{ name: "Users", value: "10", unit: "Count", maxCount: 10 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "2", versions: [{ version: "1" }, { version: "2" }] },
         "l-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-paid", licenceName: "PH", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [{ name: "Users", value: "200", unit: "Count", maxCount: 200 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "1" },
+        "l-globex": { licenceArn: "arn:aws:license-manager::817173160653:license:l-globex", licenceName: "PH Free Trial", recipientAccountId: "210987654321", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-trial", licenceName: "PH Free Trial 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-paid", licenceName: "PH 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
+        "l-own": { licenceArn: "arn:aws:license-manager::817173160653:license:l-own", licenceName: "PH", recipientAccountId: "817173160653", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
       },
-      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 2, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
+      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 7, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
     }),
     async run(c) {
       const awsCalls = [];
@@ -4087,53 +4461,108 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/license-manager", "the page has its own URL");
       const order = await c.page.evaluate(() => document.getElementById("promote-funnel-btn").nextElementSibling === document.getElementById("promote-licences-btn"));
       assert.ok(order, "License Manager sits directly below the Conversion Funnel");
-      await until(async () => (await c.page.locator("#licences-grid .ag-row").count()) === 3, "two licences and one won lead awaiting an agreement", 8000);
-      const acme = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
-      const acmeText = await acme.innerText();
-      for (const want of ["Acme Retail", "Ann Smith", "United Kingdom", "123456789012", "Linked", "Ready for onboarding", "Trial + Paid", "AVAILABLE", "2 entitlements"]) assert.ok(acmeText.includes(want), `the licence shows ${want}: ${acmeText}`);
+      const ROWS = "#licences-grid .ag-center-cols-container .ag-row";
+      const rowIds = () => c.page.$$eval(ROWS, (els) => els.map((e) => e.getAttribute("row-id")));
+      const row = (acct) => c.page.locator(`${ROWS}[row-id="acct:${acct}"]`);
+      await until(async () => (await rowIds()).length === 4, "four AWS accounts with a licence", 8000);
+      let ids = await rowIds();
+      assert.strictEqual(new Set(ids).size, ids.length, "each AWS account appears once");
+      assert.deepStrictEqual(ids.slice().sort(), ["acct:123456789012", "acct:210987654321", "acct:270431303334", "acct:817173160653"], `accounts with a licence, by default: ${ids}`);
+      assert.strictEqual(ids[ids.length - 1], "acct:817173160653", "PH's own account sorts last");
+      assert.ok((await row("817173160653").innerText()).includes("PH (own account)"), "and is marked as ours");
+      const acmeText = await row("123456789012").innerText();
+      for (const want of ["Acme Retail", "123456789012", "Trial + Paid", "Acme Retail · United Kingdom", "Ready for onboarding"]) assert.ok(acmeText.includes(want), `the account shows ${want}: ${acmeText}`);
+      const r270 = await row("270431303334").innerText();
+      assert.ok(r270.includes("Trial + Paid"), `270431303334 is one row with Trial + Paid: ${r270}`);
+      const gridText = await c.text("#licences-grid");
+      assert.ok(!gridText.includes("No agreement matched") && !gridText.includes("No licence\n"), "no licence row of its own, no repeated No licence");
       // Trial ends in the viewer's local time (never UTC), amber within 7 days.
       const localEnd = await c.page.evaluate((iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), LICENCE_TRIAL_END);
-      const trialEnd = acme.locator(".licences-trial-end");
+      const trialEnd = row("123456789012").locator(".licences-trial-end");
       assert.strictEqual((await trialEnd.innerText()).trim(), localEnd, "the trial's end date, local");
       assert.strictEqual(await trialEnd.getAttribute("data-tone"), "warn", "amber: it ends within 7 days");
       // A failed License Manager read is said at the top, with AWS's reason.
       await c.visible("#licences-alert", "the License Manager failure shows at the top");
       assert.ok((await c.text("#licences-alert")).includes("AccessDeniedException: not authorised"), "with AWS's reason");
-      // Both licences' conditions, read-only.
-      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "view the licence terms");
+
+      // The summary, per AWS account, PH's own left out; pressing a figure filters the table.
+      const fig = (k) => c.page.locator(`#licences-summary [data-figure="${k}"] .licences-figure-value`).innerText();
+      assert.deepStrictEqual([await fig("trialOnly"), await fig("paid"), await fig("licences"), await fig("endingSoon")], ["1", "2", "5", "1"], "trial only, paid, licences, trials ending in 14 days");
+      await c.click('#licences-summary [data-figure="paid"]', "show the paid accounts");
+      await until(async () => (await rowIds()).length === 2, "the paid accounts only", 5000);
+      assert.deepStrictEqual((await rowIds()).sort(), ["acct:123456789012", "acct:270431303334"]);
+      assert.strictEqual(await c.page.getAttribute('#licences-summary [data-figure="paid"]', "aria-pressed"), "true");
+      await c.click('#licences-summary [data-figure="trialOnly"]', "show the trial-only accounts");
+      await until(async () => JSON.stringify(await rowIds()) === JSON.stringify(["acct:210987654321"]), "the trial-only account", 5000);
+      await c.click('#licences-summary [data-figure="trialOnly"]', "press it again to show every account");
+      await until(async () => (await rowIds()).length === 4, "back to every account with a licence", 5000);
+      // Hide PH's own account; Show all accounts adds an account with no licence and the won lead awaiting an agreement.
+      await c.click("#licences-hide-own", "hide PH's own account");
+      await until(async () => !(await rowIds()).includes("acct:817173160653"), "PH's own account is hidden", 5000);
+      await c.click("#licences-hide-own", "show it again");
+      await c.click("#licences-show-all", "show all accounts");
+      await until(async () => (await rowIds()).includes("acct:444455556666"), "an account with no licence", 5000);
+      assert.ok((await rowIds()).includes("lead:prospect-hooli"), "a won lead awaiting an agreement");
+      assert.ok((await row("444455556666").innerText()).includes("No active licence"));
+      await c.click("#licences-show-all", "back to accounts with a licence");
+      await until(async () => (await rowIds()).length === 4, "four again", 5000);
+
+      // The dropdown: the account's licences and its agreements, the replaced one included.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "open 270431303334's dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:270431303334"]';
+      await c.visible(detail, "the dropdown opens under the row");
+      const detailText = await c.text(detail);
+      for (const want of ["Trial licence", "Paid licence", "agmt-270-new", "agmt-270-old", "Replaced", "Active"]) assert.ok(detailText.includes(want), `the dropdown shows ${want}: ${detailText}`);
+      assert.strictEqual(await c.page.getAttribute(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "aria-expanded"), "true");
+      await c.click(`${ROWS}[row-id="acct:123456789012"] [data-act="expand"]`, "open Acme's dropdown");
+      await c.click('#licences-grid [row-id="detail:acct:123456789012"] [data-terms="l-trial"]', "view the trial licence terms");
       await c.visible("#licences-terms", "the licence terms panel opens");
       const termsText = await c.text("#licences-terms");
-      for (const want of ["Trial licence", "Paid licence", "PH Free Trial", "Users: 10 Count (max 10)", "Users: 200 Count (max 200)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
+      for (const want of ["Trial licence", "PH Free Trial", "Users: 10 Count (max 10)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
       assert.strictEqual(await c.page.locator("#licences-terms input, #licences-terms select, #licences-terms textarea, #licences-terms [contenteditable]").count(), 0, "nothing in the terms can be edited");
-      // No control anywhere on the page changes a licence term: the only actions are Sync, Link, Unlink, the tabs and viewing.
-      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
-      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
       await c.click("#licences-terms-close", "close the licence terms");
       await until(async () => c.page.locator("#licences-terms").isHidden(), "the panel closes", 3000);
-      assert.ok((await c.text("#licences-count")).includes("1 linked"), "the count line says how many are linked");
-      assert.ok((await c.text("#licences-count")).includes("1 to review"), "and how many wait for review");
-      const awaiting = await c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="lead:prospect-hooli"]').innerText();
-      assert.ok(awaiting.includes("Awaiting agreement"), "a won lead without an agreement is listed");
-      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
+      // No control anywhere on the page changes a licence term or an agreement.
+      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
+      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change|cancel|accept)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
+
+      // An editor names the account's company and links it to a TAM company; both go to the account route.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="name"]`, "name 270431303334's company");
+      const editor = c.page.locator("#licences-grid .licences-name-input");
+      await editor.waitFor({ state: "visible", timeout: 5000 });
+      await editor.fill("Hooli Retail");
+      await editor.press("Enter");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.companyName === "Hooli Retail"), "the name is sent to the server", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/account").body, { accountId: "270431303334", companyName: "Hooli Retail" });
+      await until(async () => (await row("270431303334").innerText()).includes("Hooli Retail"), "the row shows the name", 5000);
+      await c.page.selectOption("#licences-tam-270431303334", "acme-united-kingdom");
+      await c.click('#licences-grid [row-id="detail:acct:270431303334"] [data-act="link-tam"]', "link the account to a TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.prospectId === "acme-united-kingdom"), "the link is sent", 5000);
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="copy"]`, "copy the AWS account ID");
+      await until(async () => (await c.text("#licences-status")).includes("270431303334"), "the ID is copied (or shown to copy)", 3000);
+
+      // The review queue: an account linked by name only waits there; its suggestion links the account.
+      assert.ok(/\d+<\/b> to review/.test(await c.page.innerHTML("#licences-count")), "the count line says how many wait for review");
       await c.click("#licences-tab-review", "open the review queue");
-      await c.visible("#licences-review .licences-review-item", "the partial match waits for review");
-      assert.strictEqual(await c.page.locator("#licences-review .licences-review-item").count(), 1);
+      await c.visible('#licences-review .licences-review-item[data-account="210987654321"]', "Globex waits for review");
       assert.ok((await c.text("#licences-review")).includes("Company name only"), "it says why it wasn't linked");
-      await c.click('#licences-review [data-link="agmt-globex"][data-prospect="globex-australia"]', "link the suggested TAM company");
-      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/link"), "the link is sent to the server", 5000);
-      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/link").body, { agreementId: "agmt-globex", prospectId: "globex-australia" });
+      await c.click('#licences-review [data-link-account="210987654321"][data-prospect="globex-australia"]', "link the suggested TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.accountId === "210987654321"), "the account link is sent", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.body.accountId === "210987654321").body, { accountId: "210987654321", prospectId: "globex-australia" });
       await until(async () => (await c.text("#licences-status")).includes("Linked to Globex"), "the page confirms the link", 5000);
+      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
       await c.click("#licences-sync-btn", "sync from AWS Marketplace");
       await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/sync"), "the sync is requested", 5000);
       await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements and 2 licences from AWS License Manager"), "the page says what the sync did", 5000);
-      assert.deepStrictEqual(awsCalls, [], "Link and Sync go through the console's server, never straight to AWS");
-      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|link)$/.test(w.path)), "only Sync and Link were sent");
+      assert.deepStrictEqual(awsCalls, [], "nothing goes straight to AWS");
+      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|account)$/.test(w.path)), "only Sync and the account route were sent");
       const overflow = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `no sideways page scroll (${overflow}px)`);
     },
   },
   {
-    // uw4mtDdZ1tcQlIKa2XoD: a viewer reads the AWS License Manager licence terms, with no Sync, Link or Unlink.
+    // uw4mtDdZ1tcQlIKa2XoD + Rl7ZQICSrSg80xLmTeLv: a viewer reads an account's licences and terms, with no Sync,
+    // naming or linking. An ended trial reads "No active licence", its date red, and stays listed.
     name: "Promote: License Manager - a viewer only reads licence terms",
     hash: "#promote/license-manager",
     seed: () => {
@@ -4141,6 +4570,7 @@ const scenarios = [
         licences: { "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", manualLink: { prospectId: "acme-united-kingdom" } } },
         prospects: { "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
         licenceTerms: { "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", recipientAccountId: "123456789012", status: "EXPIRED", licenceType: "Trial", validityEnd: "2026-01-01T12:00:00Z", entitlements: [] } },
+        awsAccounts: { "123456789012": { accountId: "123456789012", companyName: "Acme Retail Group", updatedBy: "ed@ph.example" } },
       });
       s.user = { email: "viewer@ph.example", role: "viewer" };
       return s;
@@ -4148,13 +4578,19 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await c.visible("#licences-page", "the License Manager opens for a viewer");
-      await until(async () => (await c.page.locator('#licences-grid .ag-row[row-id="agmt-acme"]').count()) > 0, "the licence row", 8000);
-      const row = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
-      assert.ok((await row.innerText()).includes("EXPIRED"), "the licence status");
-      assert.strictEqual(await row.locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
+      const sel = '#licences-grid .ag-center-cols-container .ag-row[row-id="acct:123456789012"]';
+      await until(async () => (await c.page.locator(sel).count()) > 0, "the account row", 8000);
+      const text = await c.page.locator(sel).innerText();
+      assert.ok(text.includes("No active licence"), `an ended trial only: ${text}`);
+      assert.ok(text.includes("Acme Retail Group"), "the company name people gave the account");
+      assert.strictEqual(await c.page.locator(sel).locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
       assert.ok(await c.page.locator("#licences-sync-btn").isHidden(), "no Sync for a viewer");
-      assert.strictEqual(await c.page.locator("#licences-page .licences-unlink:visible").count(), 0, "no Unlink for a viewer");
-      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "a viewer can read the terms");
+      assert.strictEqual(await c.page.locator('#licences-page [data-act="name"]').count(), 0, "no naming for a viewer");
+      await c.click(`${sel} [data-act="expand"]`, "open the dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:123456789012"]';
+      await c.visible(detail, "the dropdown opens");
+      assert.strictEqual(await c.page.locator(`${detail} select, ${detail} .licences-unlink`).count(), 0, "no linking or Unlink for a viewer");
+      await c.click(`${detail} [data-terms="l-trial"]`, "a viewer can read the terms");
       await c.visible("#licences-terms", "the terms panel opens");
       assert.ok((await c.text("#licences-terms")).includes("PH Free Trial"));
     },

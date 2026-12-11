@@ -1,5 +1,7 @@
-// Promote › Conversion Funnel (#promote/conversion-funnel): ad impression to
-// deployed opportunity as one funnel graphic. Rules are in funnel-core.js.
+// Promote › Conversion Funnel (#promote/conversion-funnel): visitor to won ACE
+// opportunity and revenue as one funnel graphic, with paid acquisition (ad
+// impressions, clicks, CTR, paid visitors) in its own card above it (ticket
+// MWRXUX47SRq2J69GoYnu). Rules are in funnel-core.js.
 // Reads `funnelDaily` (GA4 + Google Ads, written by the server-side ingest,
 // functions/funnel-ingest.js; its "pc-export" rows, from the Partner Central S3
 // data export, feed the Revenue stage), the ingest's status (consoleConfig/funnelIngest:
@@ -9,23 +11,35 @@
 // row (title, status pill, date segments, Compare, Filter), applied filters as
 // chips, headline cards, then the funnel in one accent. No explanatory copy on
 // the page: help is in the info tooltips.
+// By industry (ticket CSmAMuwbwDkJjybn9oct): under the headline cards, the
+// visitors' industry mix as one stacked bar and a sortable table (buildIndustries
+// in funnel-core.js). A row click toggles the page's Industry filter; each site
+// industry's "⋯" menu filters the funnel, opens its page on personalisationhub.com
+// or the GA4 Audiences list.
+// Human vs AI (ticket NWV0Ey4VthY6yRVkvwxV): under the headline cards, human
+// visitors and AI agent requests (the website's own server count, `ai-agents`
+// rows) on one line chart, the AI requests by purpose and the top AI operators
+// (buildAiTraffic in funnel-core.js). A row's "⋯" menu filters the section, and
+// only the section, to that operator (a chip in the section clears it).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
 import {
-  EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, filterOptions, presetRange, previousRange,
+  EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, buildPaid, filterOptions, presetRange, previousRange,
   fmtCount, fmtPct, fmtChange, fmtDay, fmtMoney, ingestStatusView, ingestFailureText, fmtUpdated, ga4AccessLinks,
-  RANGE_PRESETS, activeFilterChips, sparkPoints,
+  RANGE_PRESETS, activeFilterChips, sparkPoints, overNote,
+  buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl, buildChannels, CHANNELS, AI_CHANNEL,
+  buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
 
 const SELECTS = [
-  ["industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the ad stages show – while it is set."],
-  ["channel", "Where the visit or lead came from. For opportunities this comes from the lead's source."],
+  ["industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the Paid card shows – while it is set."],
+  ["channel", `Where the visit or lead came from. For opportunities this comes from the lead's source. ${AI_CHANNEL} is visitors who clicked a link in an AI assistant's answer.`],
   ["campaign", "An ad campaign. For opportunities, a campaign on the company's Prospects (TAM) record."],
-  ["adGroup", "Only applies to the ad stages: the website and company-level stages have no ad group, so they show – while it is set."],
+  ["adGroup", "Only applies to the Paid card's impressions, clicks and CTR: the funnel's steps have no ad group, so they show – while it is set."],
   ["company", "A single Prospects (TAM) company."],
   ["country", "Country of the company or visitor."],
   ["content", "The product tour, calculator or industry page the visitor used."],
@@ -40,6 +54,12 @@ export function mountFunnelPage({ db, apiHeaders }) {
   let preset = "30d";
   let unsubs = [], started = false, built = false;
   let optionsKey = "";
+  // By industry: the table's sort, and which row's "⋯" menu is open.
+  let indSort = { key: "visitors", dir: "desc" };
+  let indMenu = null;
+  // Human vs AI: the section's own operator filter, and which operator row's "⋯" menu is open.
+  let aiOperator = "";
+  let aiMenu = null;
 
   function start() {
     if (started) return;
@@ -89,6 +109,78 @@ export function mountFunnelPage({ db, apiHeaders }) {
   function closePops() {
     setPop($("funnel-status-pop"), $("funnel-pill"), false);
     setPop($("funnel-custom-pop"), $("funnel-custom"), false);
+    closeIndMenu();
+    closeAiMenu();
+  }
+
+  // ── Human vs AI: the per-operator "⋯" menu ──────────────────────────────
+  function closeAiMenu(focusBack = false) {
+    const pop = $("funnel-ai-pop");
+    if (!pop || pop.hidden) { aiMenu = null; return; }
+    pop.hidden = true;
+    const btn = aiMenu ? $("funnel-ai-body").querySelector(`[data-ai-menu="${CSS.escape(aiMenu)}"]`) : null;
+    if (btn) { btn.setAttribute("aria-expanded", "false"); if (focusBack) btn.focus(); }
+    aiMenu = null;
+  }
+  function openAiMenu(btn) {
+    const name = btn.dataset.aiMenu;
+    if (aiMenu === name) { closeAiMenu(); return; }
+    closeAiMenu();
+    closeIndMenu();
+    setPop($("funnel-status-pop"), $("funnel-pill"), false);
+    setPop($("funnel-custom-pop"), $("funnel-custom"), false);
+    const pop = $("funnel-ai-pop");
+    pop.innerHTML = aiOperator === name
+      ? `<button type="button" role="menuitem" class="funnel-ind-item" data-ai-act="clear"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Clear operator filter</span></button>`
+      : `<button type="button" role="menuitem" class="funnel-ind-item" data-ai-act="filter" data-ai-name="${esc(name)}"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Filter to this operator</span></button>`;
+    pop.setAttribute("aria-label", `${name} actions`);
+    const sec = $("funnel-ai").getBoundingClientRect(), b = btn.getBoundingClientRect();
+    pop.style.top = `${Math.round(b.bottom - sec.top + 4)}px`;
+    pop.style.right = `${Math.max(0, Math.round(sec.right - b.right))}px`;
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    aiMenu = name;
+    const first = pop.querySelector("[role=menuitem]");
+    if (first) first.focus();
+  }
+
+  // ── By industry: row click, sort headers and the per-row "⋯" menu ─────────
+  // A row (or its name) toggles the page's Industry filter: a second click clears it.
+  function toggleIndustry(name) {
+    filter.industry = filter.industry === name ? "" : name;
+    closeIndMenu();
+    render();
+  }
+  function closeIndMenu(focusBack = false) {
+    const pop = $("funnel-ind-pop");
+    if (!pop || pop.hidden) { indMenu = null; return; }
+    pop.hidden = true;
+    const btn = indMenu ? $("funnel-ind-body").querySelector(`[data-ind-menu="${CSS.escape(indMenu)}"]`) : null;
+    if (btn) { btn.setAttribute("aria-expanded", "false"); if (focusBack) btn.focus(); }
+    indMenu = null;
+  }
+  function openIndMenu(btn) {
+    const name = btn.dataset.indMenu;
+    if (indMenu === name) { closeIndMenu(); return; }
+    closeIndMenu();
+    setPop($("funnel-status-pop"), $("funnel-pill"), false);
+    setPop($("funnel-custom-pop"), $("funnel-custom"), false);
+    const pop = $("funnel-ind-pop");
+    const page = btn.dataset.indPage || "";
+    pop.innerHTML =
+      `<button type="button" role="menuitem" class="funnel-ind-item" data-ind-act="filter" data-ind-name="${esc(name)}"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Filter funnel to this industry</span></button>`
+      + (page ? `<a role="menuitem" class="funnel-ind-item" data-ind-act="page" href="${esc(page)}" target="_blank" rel="noopener noreferrer" title="${esc(page)}"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span><span>Open industry page on personalisationhub.com</span></a>` : "")
+      + `<a role="menuitem" class="funnel-ind-item" data-ind-act="audience" href="${esc(ga4AudiencesUrl((ingest && ingest.ga4Access && ingest.ga4Access.propertyId) || ""))}" target="_blank" rel="noopener noreferrer" title="${esc(`Opens the GA4 property's Audiences; this industry's audience is "Industry: ${name}".`)}"><span class="material-symbols-outlined" aria-hidden="true">group</span><span>Open GA4 audience</span></a>`;
+    pop.setAttribute("aria-label", `${name} actions`);
+    // Under the button, right-aligned to it, inside the section (position: relative).
+    const sec = $("funnel-ind").getBoundingClientRect(), b = btn.getBoundingClientRect();
+    pop.style.top = `${Math.round(b.bottom - sec.top + 4)}px`;
+    pop.style.right = `${Math.max(0, Math.round(sec.right - b.right))}px`;
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    indMenu = name;
+    const first = pop.querySelector("[role=menuitem]");
+    if (first) first.focus();
   }
 
   function build() {
@@ -150,6 +242,61 @@ export function mountFunnelPage({ db, apiHeaders }) {
       const next = $("funnel-chips").querySelector("button");
       (next || $("funnel-filter-btn")).focus();
     });
+    // By industry: sort headers, row clicks (and the name button), the "⋯" menus.
+    on("funnel-ind", "click", (ev) => {
+      const t = ev.target;
+      const sortBtn = t.closest("[data-ind-sort]");
+      if (sortBtn) {
+        const k = sortBtn.dataset.indSort;
+        indSort = indSort.key === k ? { key: k, dir: indSort.dir === "desc" ? "asc" : "desc" } : { key: k, dir: k === "label" ? "asc" : "desc" };
+        render();
+        const again = $("funnel-ind").querySelector(`[data-ind-sort="${CSS.escape(k)}"]`);
+        if (again) again.focus();
+        return;
+      }
+      const more = t.closest("[data-ind-menu]");
+      if (more) { openIndMenu(more); return; }
+      const act = t.closest("[data-ind-act]");
+      if (act) {
+        if (act.dataset.indAct === "filter") { filter.industry = act.dataset.indName; closeIndMenu(); render(); }
+        else closeIndMenu();
+        return;
+      }
+      if (t.closest("#funnel-ind-pop") || t.closest(".funnel-info")) return;
+      const row = t.closest("tr[data-ind-row]");
+      if (row) toggleIndustry(row.dataset.indRow);
+    });
+    // Human vs AI: the operator rows' "⋯" menus and the section's operator chip.
+    on("funnel-ai", "click", (ev) => {
+      const t = ev.target;
+      const more = t.closest("[data-ai-menu]");
+      if (more) { openAiMenu(more); return; }
+      const act = t.closest("[data-ai-act]");
+      if (act) {
+        aiOperator = act.dataset.aiAct === "filter" ? act.dataset.aiName : "";
+        closeAiMenu();
+        render();
+        const chip = $("funnel-ai-body").querySelector("[data-ai-clear]");
+        if (chip) chip.focus();
+        return;
+      }
+      if (t.closest("[data-ai-clear]")) {
+        aiOperator = "";
+        render();
+        const back = $("funnel-ai-body").querySelector("[data-ai-menu]");
+        if (back) back.focus();
+      }
+    });
+    on("funnel-ai-pop", "keydown", (ev) => { if (ev.key === "Tab") closeAiMenu(); });
+    on("funnel-ind-pop", "keydown", (ev) => {
+      const items = [...$("funnel-ind-pop").querySelectorAll("[role=menuitem]")];
+      const i = items.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const n = items.length;
+        items[(i + (ev.key === "ArrowDown" ? 1 : n - 1)) % n].focus();
+      } else if (ev.key === "Tab") closeIndMenu();
+    });
     on("funnel-pill", "click", () => {
       const open = $("funnel-status-pop").hidden;
       setPop($("funnel-custom-pop"), $("funnel-custom"), false);
@@ -163,7 +310,10 @@ export function mountFunnelPage({ db, apiHeaders }) {
     // Escape and a click outside close whatever is open (listening only: nothing is stopped).
     document.addEventListener("keydown", (ev) => {
       if (ev.key !== "Escape" || $("funnel-page").hidden) return;
-      if (!$("funnel-sheet").hidden) closeSheet(); else closePops();
+      if (!$("funnel-sheet").hidden) closeSheet();
+      else if (!$("funnel-ind-pop").hidden) closeIndMenu(true);
+      else if (!$("funnel-ai-pop").hidden) closeAiMenu(true);
+      else closePops();
     });
     document.addEventListener("click", (ev) => {
       if ($("funnel-page").hidden) return;
@@ -171,6 +321,8 @@ export function mountFunnelPage({ db, apiHeaders }) {
       if (!t || !t.closest) return;
       if (!$("funnel-status-pop").hidden && !t.closest(".funnel-status-wrap")) setPop($("funnel-status-pop"), $("funnel-pill"), false);
       if (!$("funnel-custom-pop").hidden && !t.closest(".funnel-range-wrap")) setPop($("funnel-custom-pop"), $("funnel-custom"), false);
+      if (!$("funnel-ind-pop").hidden && !t.closest("#funnel-ind-pop") && !t.closest("[data-ind-menu]")) closeIndMenu();
+      if (!$("funnel-ai-pop").hidden && !t.closest("#funnel-ai-pop") && !t.closest("[data-ai-menu]")) closeAiMenu();
     });
   }
 
@@ -258,6 +410,119 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<div class="funnel-card-foot">${delta}${spark}</div></div>`;
   }
 
+  // The Paid card: impressions, clicks, CTR and paid visitors in one card above the funnel.
+  function paidHtml(p, compare) {
+    const shown = (m, v) => (m.rate ? fmtPct(v) : fmtCount(v));
+    const metric = (m) => {
+      let delta = "";
+      if (compare && p.prevRange) {
+        const was = `${rangeText(p.prevRange)}: ${shown(m, m.prev)}`;
+        delta = !m.change ? `<span class="funnel-delta" title="${esc(was)}">–</span>`
+          : `<span class="funnel-delta ${deltaClass(m.change.count)}" title="${esc(was)}"><span class="material-symbols-outlined" aria-hidden="true">${m.change.count > 0 ? "arrow_upward" : m.change.count < 0 ? "arrow_downward" : "remove"}</span>`
+            + `${esc(m.rate ? `${m.change.count > 0 ? "+" : m.change.count < 0 ? "−" : ""}${Math.abs(m.change.count).toFixed(1)} pts` : fmtChange(m.change) || "0")}</span>`;
+      } else if (compare) delta = `<span class="funnel-delta" title="Set both dates to compare">–</span>`;
+      return `<div class="funnel-paid-metric${m.value == null ? " funnel-card-na" : ""}" role="listitem" data-paid="${m.key}">`
+        + `<div class="funnel-card-label">${esc(m.label)} ${tip(m.info)}</div>`
+        + `<div class="funnel-paid-value">${esc(shown(m, m.value))}</div>${delta}</div>`;
+    };
+    return `<div class="funnel-paid-head"><h3 id="funnel-paid-title">Paid</h3>${tip("Paid acquisition from Google Ads, through the account linked to GA4. Not a funnel step: most visitors never saw an ad. Paid visitors are among the funnel's Visitors.")}</div>`
+      + `<div class="funnel-paid-grid" role="list" aria-labelledby="funnel-paid-title">${p.metrics.map(metric).join("")}</div>`;
+  }
+
+  // Visitors by channel: every channel with its visitors and share, in the Paid / acquisition area.
+  function channelsHtml(ch) {
+    const row = (r) => `<li class="funnel-chan-row${r.selected ? " funnel-chan-sel" : ""}${r.visitors == null ? " funnel-card-na" : ""}" data-chan="${esc(r.key)}">`
+      + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
+      + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
+      + `<b class="funnel-chan-count">${esc(fmtCount(r.visitors))}</b><span class="funnel-chan-share">${esc(r.visitors == null ? "" : fmtPct(r.shareOf))}</span></li>`;
+    return `<div class="funnel-chan"><div class="funnel-paid-head"><h3 id="funnel-chan-title">Visitors by channel</h3>${tip(ch.info)}</div>`
+      + `<ul class="funnel-chan-list" aria-labelledby="funnel-chan-title">${ch.rows.map(row).join("")}</ul></div>`;
+  }
+
+  // By industry: the mix bar and the table (no copy: the help is in the tooltips).
+  const IND_HELP = `Where the website's visitors come from, by industry, and how each converts. Click a row to filter the page to that industry; click it again to clear. The table itself always lists every industry and follows the other filters, including Channel (${CHANNELS.join(", ")}): ${AI_CHANNEL} is visitors who clicked a link in an AI assistant's answer.`;
+  function industriesHtml(ind, compare) {
+    const mixLabel = ind.mix.map((m) => `${m.label} ${fmtPct(m.shareOf)}`).join(", ");
+    const mix = ind.mix.length
+      ? `<div class="funnel-ind-mix" role="img" aria-label="${esc(`Visitors by industry: ${mixLabel}`)}">`
+        + ind.mix.map((m) => `<span class="funnel-ind-seg${m.grey ? " funnel-ind-seg-grey" : ""}" data-ind-seg="${esc(m.key)}" style="flex-grow:${m.visitors};--funnel-o:${m.opacity.toFixed(2)}" title="${esc(`${m.label}: ${fmtCount(m.visitors)} (${fmtPct(m.shareOf)})`)}"></span>`).join("")
+        + `</div>` : "";
+    const sortState = (k) => (indSort.key === k ? (indSort.dir === "asc" ? "ascending" : "descending") : "none");
+    const arrow = (k) => (indSort.key === k ? `<span class="material-symbols-outlined funnel-ind-arrow" aria-hidden="true">${indSort.dir === "asc" ? "arrow_upward" : "arrow_downward"}</span>` : "");
+    const head = `<th scope="col" class="funnel-ind-name-col" aria-sort="${sortState("label")}"><button type="button" class="funnel-ind-sort" data-ind-sort="label">Industry${arrow("label")}</button></th>`
+      + INDUSTRY_COLUMNS.map((c) => `<th scope="col" aria-sort="${sortState(c.key)}" data-ind-col="${c.key}"><span class="funnel-ind-th"><button type="button" class="funnel-ind-sort" data-ind-sort="${c.key}">${esc(c.label)}${arrow(c.key)}</button>${tip(ind.info[c.key])}</span></th>`).join("")
+      + `<th scope="col" class="funnel-ind-trend-col"><span class="funnel-ind-th">Trend${tip("Visitors per day in the range.")}</span></th>`
+      + `<th scope="col" class="funnel-ind-act-col"><span class="funnel-sr">Actions</span></th>`;
+    const cell = (r, c) => {
+      const v = r[c.key];
+      const text = c.rate ? fmtPct(v) : fmtCount(v);
+      if (c.key !== "visitors" || !compare) return `<td data-ind-col="${c.key}">${esc(text)}</td>`;
+      const was = `${rangeText(ind.prevRange)}: ${fmtCount(r.prev)}`;
+      const delta = r.change
+        ? `<span class="funnel-delta funnel-ind-delta ${deltaClass(r.change.count)}" title="${esc(was)}"><span class="material-symbols-outlined" aria-hidden="true">${r.change.count > 0 ? "arrow_upward" : r.change.count < 0 ? "arrow_downward" : "remove"}</span>${esc(fmtChange(r.change) || "0")}</span>`
+        : `<span class="funnel-delta funnel-ind-delta" title="${esc(ind.prevRange ? was : "Set both dates to compare")}">–</span>`;
+      return `<td data-ind-col="visitors"><span class="funnel-ind-num">${esc(text)}</span>${delta}</td>`;
+    };
+    const body = ind.rows.map((r) => {
+      const pts = sparkPoints(r.series, 64, 20);
+      const spark = pts ? `<svg class="funnel-ind-spark" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="${pts}"/></svg>` : "";
+      const name = r.site
+        ? `<button type="button" class="funnel-ind-name" data-ind-filter="${esc(r.label)}" aria-pressed="${r.selected ? "true" : "false"}" title="${esc(r.selected ? `Clear the ${r.label} filter` : `Filter the page to ${r.label}`)}">${esc(r.label)}</button>`
+        : `<span class="funnel-ind-name funnel-ind-name-plain">${esc(r.label)}</span>${tip(r.info)}`;
+      const more = r.site
+        ? `<button type="button" class="funnel-ind-more" data-ind-menu="${esc(r.label)}" data-ind-page="${esc(r.pageUrl)}" aria-haspopup="menu" aria-expanded="${indMenu === r.label ? "true" : "false"}" aria-controls="funnel-ind-pop" aria-label="${esc(`${r.label} actions`)}"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button>` : "";
+      return `<tr class="${[r.site ? "funnel-ind-click" : "funnel-ind-static", r.selected ? "funnel-ind-sel" : ""].filter(Boolean).join(" ")}"${r.site ? ` data-ind-row="${esc(r.label)}" data-touch-tap` : ""} data-ind="${esc(r.label)}">`
+        + `<th scope="row" class="funnel-ind-name-col">${name}</th>`
+        + INDUSTRY_COLUMNS.map((c) => cell(r, c)).join("")
+        + `<td class="funnel-ind-trend-col">${spark}</td><td class="funnel-ind-act-col">${more}</td></tr>`;
+    }).join("");
+    return `<div class="funnel-ind-head"><h3 id="funnel-ind-title">By industry</h3>${tip(IND_HELP)}</div>${mix}`
+      + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ind-title"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  // Human vs AI: the chart, the AI requests by purpose and the top AI operators (no copy: help is in the tooltips).
+  function aiHtml(ai, compare) {
+    const chip = ai.operator
+      ? `<button type="button" class="funnel-chip" data-ai-clear="operator" aria-label="${esc(`Remove operator filter: ${ai.operator}`)}">${esc(ai.operator)}<span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : "";
+    let delta = "";
+    if (compare && ai.prevRange) {
+      const was = `${rangeText(ai.prevRange)}: ${fmtCount(ai.prev)}`;
+      delta = ai.change
+        ? `<span class="funnel-delta ${deltaClass(ai.change.count)}" data-ai-delta title="${esc(was)}"><span class="material-symbols-outlined" aria-hidden="true">${ai.change.count > 0 ? "arrow_upward" : ai.change.count < 0 ? "arrow_downward" : "remove"}</span>${esc(fmtChange(ai.change) || "0")}</span>`
+        : `<span class="funnel-delta" data-ai-delta title="${esc(was)}">–</span>`;
+    }
+    const head = `<div class="funnel-ai-head"><h3 id="funnel-ai-title">Human vs AI</h3>${tip(AI_CHART_INFO)}${chip}${delta}</div>`;
+    if (!ai.setUp) return head + `<span class="funnel-ai-state" data-ai-state="not-set-up">Not set up yet</span>${tip(ai.info || "")}`;
+    const { points, max } = aiChartPoints(ai.lines);
+    const legend = `<ul class="funnel-ai-legend" aria-label="Lines">${ai.lines.map((l) => `<li data-ai-line="${l.key}"><span class="funnel-ai-swatch" data-line="${l.key}" aria-hidden="true"></span><span>${esc(l.label)}</span><b>${esc(fmtCount(l.total))}</b>${l.key === "ai" && ai.info ? tip(ai.info) : l.info ? tip(l.info) : ""}</li>`).join("")}</ul>`;
+    const label = ai.lines.map((l) => `${l.label} ${fmtCount(l.total)}`).join(", ");
+    const chart = Object.keys(points).length
+      ? `<svg class="funnel-ai-chart" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="${esc(`Per day, ${rangeText(filter)}: ${label}`)}" focusable="false">`
+        + ai.lines.filter((l) => points[l.key]).map((l) => `<polyline data-line="${l.key}" points="${points[l.key]}"><title>${esc(l.label)}</title></polyline>`).join("") + `</svg>`
+        + `<div class="funnel-ai-axis" aria-hidden="true"><span>${esc(fmtDay(ai.days[0]))}</span><span>Max ${esc(fmtCount(max))} a day</span><span>${esc(fmtDay(ai.days[ai.days.length - 1]))}</span></div>` : "";
+    const purpose = (r) => `<li class="funnel-chan-row${r.count == null ? " funnel-card-na" : ""}" data-ai-purpose="${esc(r.key)}">`
+      + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
+      + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
+      + `<b class="funnel-chan-count">${esc(fmtCount(r.count))}</b><span class="funnel-chan-share">${esc(r.count == null ? "" : fmtPct(r.shareOf))}</span></li>`;
+    const purposes = `<div class="funnel-ai-purposes"><h4 class="funnel-ai-sub" id="funnel-ai-purpose-title">AI requests by purpose${tip(ai.info || "AI agent requests in the range by why the agent came. User-triggered fetches are an AI reading the site for a person right now.")}</h4>`
+      + `<ul class="funnel-chan-list" aria-labelledby="funnel-ai-purpose-title">${ai.purposes.map(purpose).join("")}</ul></div>`;
+    const opRow = (r) => {
+      const pts = sparkPoints(r.series, 64, 20);
+      const spark = pts ? `<svg class="funnel-ind-spark" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="${pts}"/></svg>` : "";
+      return `<tr data-ai-op="${esc(r.key)}"${r.selected ? ' class="funnel-ai-op-sel"' : ""}><th scope="row" class="funnel-ind-name-col">${esc(r.label)}</th>`
+        + `<td data-ai-col="count">${esc(fmtCount(r.count))}</td><td data-ai-col="share">${esc(fmtPct(r.shareOf))}</td><td data-ai-col="verifiedPct">${esc(fmtPct(r.verifiedPct))}</td>`
+        + `<td class="funnel-ind-trend-col">${spark}</td>`
+        + `<td class="funnel-ind-act-col"><button type="button" class="funnel-ind-more" data-ai-menu="${esc(r.key)}" aria-haspopup="menu" aria-expanded="${aiMenu === r.key ? "true" : "false"}" aria-controls="funnel-ai-pop" aria-label="${esc(`${r.label} actions`)}"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button></td></tr>`;
+    };
+    const th = (label, t) => `<th scope="col"><span class="funnel-ind-th">${esc(label)}${t ? tip(t) : ""}</span></th>`;
+    const ops = `<div class="funnel-ai-ops"><h4 class="funnel-ai-sub" id="funnel-ai-ops-title">Top AI operators${tip(ai.info || "AI agent requests by the company running the agent, over the whole range (the operator filter narrows the chart and purposes, not this table). Others is every other operator and agents the site could not name.")}</h4>`
+      + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ai-ops-title"><thead><tr>`
+      + `<th scope="col" class="funnel-ind-name-col">Operator</th>${th("Requests")}${th("Share", "This operator's share of the AI agent requests in the range.")}${th("Verified", "Requests from inside the operator's published IP ranges. The rest are claimed: the user agent says so, but it could be copied.")}`
+      + `<th scope="col" class="funnel-ind-trend-col"><span class="funnel-ind-th">Trend${tip("Requests per day in the range.")}</span></th><th scope="col" class="funnel-ind-act-col"><span class="funnel-sr">Actions</span></th>`
+      + `</tr></thead><tbody>${ai.operators.map(opRow).join("")}</tbody></table></div></div>`;
+    return head + legend + chart + `<div class="funnel-ai-grid">${purposes}${ops}</div>`;
+  }
+
   function stageHtml(s, i, compare, pc) {
     const cur = s.money ? s.currency : "";
     const shown = (v) => (s.money ? fmtMoney(v, cur) : fmtCount(v));
@@ -270,23 +535,25 @@ export function mountFunnelPage({ db, apiHeaders }) {
         ? `<span class="funnel-rate">Not set up yet</span>`
         : `<span class="funnel-rate" title="Partner Central funding used in the period">${esc(fmtMoney(s.fundingUsed, cur))} <small>funding used</small></span>`
           + (pc && pc.exportedAt ? `<span class="funnel-rate" title="When Partner Central wrote the export"><small>Export ${esc(fmtUpdated(pc.exportedAt))}</small></span>` : ""))
-      : s.fromPrev == null ? "" : `<span class="funnel-rate" title="Of the previous stage">${fmtPct(s.fromPrev)} <small>of previous</small></span>`;
+      : s.fromPrev == null ? "" : `<span class="funnel-rate${s.over ? " funnel-rate-over" : ""}" title="${esc(s.over ? `Of the previous stage, capped at 100%. ${overNote(s.over)}` : "Of the previous stage")}">${fmtPct(s.fromPrev)} <small>of previous</small></span>`;
     const na = s.count == null;
     const rowTip = !na && !s.money && s.ofTop != null ? `${s.label}: ${fmtPct(s.ofTop)} of top` : "";
     // One accent, a little lighter per stage down the funnel; Revenue matches the stage above it.
-    const opacity = Math.max(0.3, 1 - Math.min(i, 8) * 0.085).toFixed(3);
+    const opacity = Math.max(0.3, 1 - Math.min(i, 5) * 0.12).toFixed(3);
     return `<li class="funnel-stage${s.money ? " funnel-stage-money" : ""}${na ? " funnel-stage-na" : ""}" data-stage="${s.key}"${rowTip ? ` title="${esc(rowTip)}"` : ""}>`
-      + `<div class="funnel-stage-name"><span>${esc(s.label)}</span>${tip(s.info)}</div>`
+      + `<div class="funnel-stage-name"><span>${esc(s.label)}</span>${tip([s.info, ...(s.notes || [])].join(" "))}</div>`
       + `<div class="funnel-bar-wrap"><div class="funnel-bar${na ? " funnel-bar-na" : ""}" style="width:${s.width}%;--funnel-o:${opacity}"></div></div>`
       + `<div class="funnel-stage-rates"><b class="funnel-stage-count">${esc(shown(s.count))}</b>${rate}${compare ? change : ""}</div></li>`;
   }
 
   function render() {
     if (!built) return;
-    const data = { web, ace: joinOpportunities(opps, leads, prospects, web.filter((r) => r.source === "pc-export")), leads: joinLeads(leads, prospects) };
+    const aiStatus = ingest && ingest.sources && ingest.sources["ai-agents"];
+    const data = { web, ace: joinOpportunities(opps, leads, prospects, web.filter((r) => r.source === "pc-export")), leads: joinLeads(leads, prospects), aiSetUp: !!aiStatus };
     syncControls(data);
     const f = buildFunnel(filter, data);
     const h = buildHeadlines(filter, data);
+    const paid = buildPaid(filter, data);
     const iv = ingestStatusView(ingest);
     // Status pill: when the data was updated (local time), red when a source failed.
     const notes = [];
@@ -306,11 +573,21 @@ export function mountFunnelPage({ db, apiHeaders }) {
     renderAccess(iv.flagged ? iv.ga4Access : null);
     if (pill.hidden) setPop($("funnel-status-pop"), pill, false);
     // Screen readers hear what recalculated; the numbers themselves are on the cards and the funnel.
-    const deployed = f.stages.find((s) => s.key === "deployed"), revenue = f.stages.find((s) => s.key === "revenue");
+    const won = f.stages.find((s) => s.key === "won"), revenue = f.stages.find((s) => s.key === "revenue");
     const prev = f.prevRange ? ` vs ${rangeText(f.prevRange)}` : filter.compare && !previousRange(filter.from, filter.to) ? " (set both dates to compare)" : "";
     const money = f.hasExportData ? `, ${fmtMoney(revenue.count, revenue.currency)} revenue` : "";
-    $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} impressions, ${fmtCount(deployed.count)} deployed${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
+    $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} visitors, ${fmtCount(won.count)} won${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
     $("funnel-cards").innerHTML = h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join("");
+    $("funnel-ai-body").innerHTML = aiHtml(buildAiTraffic(filter, data, aiOperator), filter.compare);
+    if (aiMenu && !$("funnel-ai-body").querySelector(`[data-ai-menu="${CSS.escape(aiMenu)}"]`)) closeAiMenu();
+    $("funnel-paid").innerHTML = paidHtml(paid, filter.compare) + channelsHtml(buildChannels(filter, data));
+    // By industry: hidden only when no row has anything to show.
+    const ind = buildIndustries(filter, data, iv, indSort);
+    const indEmpty = ind.rows.every((r) => ["visitors", "engaged", "tools", "leads", "ace", "aiRequests"].every((k) => !r[k]));
+    $("funnel-ind").hidden = indEmpty;
+    $("funnel-ind").dataset.mode = ind.mode;
+    if (indEmpty) closeIndMenu();
+    $("funnel-ind-body").innerHTML = indEmpty ? "" : industriesHtml(ind, filter.compare);
     $("funnel-empty").hidden = !f.empty;
     $("funnel-empty-text").textContent = !web.length && !opps.length ? "No funnel data yet." : "Nothing matches these filters.";
     const list = $("funnel-stages");

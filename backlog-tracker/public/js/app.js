@@ -12631,7 +12631,7 @@ function ensureLeadsUi() {
   if (leadsUi) return Promise.resolve(leadsUi);
   if (!leadsUiLoading) {
     leadsUiLoading = import(`./leads-page.js${pageRetrySuffix("leads")}`).then(({ mountLeadsPage }) => {
-      leadsUi = mountLeadsPage({ db, auth, canEdit: () => canEditSection("promote"), apiHeaders: consoleApiHeaders });
+      leadsUi = mountLeadsPage({ db, auth, canEdit: () => canEditSection("promote"), apiHeaders: consoleApiHeaders, alert: (m, opts) => showAlert(m, opts), confirm: (m, opts) => showConfirmDialog(m, opts) });
       return leadsUi;
     });
   }

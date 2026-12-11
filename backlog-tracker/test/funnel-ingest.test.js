@@ -46,7 +46,7 @@ function fakeDb(seed = {}) {
 // GA4 runReport answers, keyed by the report's first non-date dimension.
 const H = (dims, mets) => ({ dimensionHeaders: dims.map((name) => ({ name })), metricHeaders: mets.map((name) => ({ name })) });
 const R = (dims, mets) => ({ dimensionValues: dims.map((value) => ({ value })), metricValues: mets.map((v) => ({ value: String(v) })) });
-function ga4Answers({ failWith = null, noIndustryDim = false } = {}) {
+function ga4Answers({ failWith = null, noIndustryDim = false, noInterestDim = false } = {}) {
   const calls = [];
   const f = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -66,10 +66,32 @@ function ga4Answers({ failWith = null, noIndustryDim = false } = {}) {
     }
     if (key === "date") return json(200, { ...H(dims, ["totalUsers"]), rows: [R(["20261117"], [120]), R(["20261118"], [140])], rowCount: 2 });
     if (dims[1] === "country" && dims[2] === "sessionDefaultChannelGroup") {
+      // SBi128WQUaJjtgIUx5Ku: source and medium too; a session from an AI assistant is its own channel.
       return json(200, { ...H(dims, ["sessions", "totalUsers"]), rows: [
-        R(["20261118", "United Kingdom", "Organic Search", "(not set)"], [90, 80]),
-        R(["20261118", "Australia", "Paid Search", "Brand AU"], [70, 65]),
-      ], rowCount: 2 });
+        R(["20261118", "United Kingdom", "Organic Search", "(not set)", "google", "organic"], [90, 80]),
+        R(["20261118", "Australia", "Paid Search", "Brand AU", "google", "cpc"], [70, 65]),
+        R(["20261118", "United Kingdom", "Referral", "(not set)", "chat.openai.com", "referral"], [12, 10]),
+        R(["20261118", "United Kingdom", "Unassigned", "(not set)", "chatgpt.com", "(not set)"], [6, 5]),
+        R(["20261118", "United Kingdom", "Referral", "(not set)", "linkedin.com", "referral"], [4, 3]),
+      ], rowCount: 5 });
+    }
+    // The channel-split copies (SBi128WQUaJjtgIUx5Ku): the same reports plus the session's channel group, source and medium.
+    if (dims.slice(-3).join(",") === "sessionDefaultChannelGroup,sessionSource,sessionMedium") {
+      const base = dims.slice(0, -3);
+      const ch = [["Referral", "perplexity.ai", "referral"], ["Organic Search", "google", "organic"]];
+      if (base[1] === "customUser:industry_interest") {
+        if (noInterestDim) return json(400, { error: { message: "Field customUser:industry_interest is not a valid dimension." } });
+        return json(200, { ...H(dims, ["totalUsers", "sessions"]), rows: [
+          R(["20261118", "telco", "Australia", ...ch[0]], [9, 11]), R(["20261118", "telco", "Australia", ...ch[1]], [33, 43]),
+        ], rowCount: 2 });
+      }
+      if (noIndustryDim && base.includes("customEvent:industry")) return json(400, { error: { message: "Field customEvent:industry is not a valid dimension." } });
+      const ind = base.includes("customEvent:industry") ? ["telco"] : [];
+      if (base[1] === "eventName") {
+        return json(200, { ...H(dims, ["eventCount"]), rows: [R(["20261118", "product_tour_start", "United Kingdom", ...ind, ...ch[0]], [2]), R(["20261118", "product_tour_start", "United Kingdom", ...ind, ...ch[1]], [5])], rowCount: 2 });
+      }
+      const evs = body.dimensionFilter.filter.inListFilter.values;
+      return json(200, { ...H(dims, ["totalUsers"]), rows: [R(["20261118", "United Kingdom", ...ind, ...ch[0]], [evs.includes("industry_page_engaged") ? 3 : 1])], rowCount: 1 });
     }
     if (dims[1] === "pagePath") {
       return json(200, { ...H(dims, ["screenPageViews", "totalUsers"]), rows: [
@@ -83,6 +105,22 @@ function ga4Answers({ failWith = null, noIndustryDim = false } = {}) {
       const ind = dims.includes("customEvent:industry");
       const row = (ev, c) => R(["20261118", ev, "United Kingdom", ...(ind ? ["telco"] : [])], [c]);
       return json(200, { ...H(dims, ["eventCount"]), rows: [row("product_tour_start", 7), row("demo_request", 2), row("file_download", 3), row("lead_created", 4), row("page_view", 999)], rowCount: 5 });
+    }
+    // The people behind the Engaged visitors and Tried a tool steps (MWRXUX47SRq2J69GoYnu): no eventName dimension.
+    if (key === "date,country,customEvent:industry" || key === "date,country") {
+      if (noIndustryDim && dims.includes("customEvent:industry")) return json(400, { error: { message: "Field customEvent:industry is not a valid dimension." } });
+      const evs = body.dimensionFilter.filter.inListFilter.values;
+      const users = evs.includes("industry_page_engaged") ? 8 : 5;
+      return json(200, { ...H(dims, ["totalUsers"]), rows: [R(["20261118", "United Kingdom", ...(dims.length === 3 ? ["telco"] : [])], [users])], rowCount: 1 });
+    }
+    // CSmAMuwbwDkJjybn9oct: visitors by the user-scoped industry_interest (the last industry page viewed), whole site.
+    if (dims[1] === "customUser:industry_interest") {
+      if (noInterestDim) return json(400, { error: { message: "Field customUser:industry_interest is not a valid dimension. For a list of valid dimensions and metrics, see https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema" } });
+      return json(200, { ...H(dims, ["totalUsers", "sessions"]), rows: [
+        R(["20261118", "telco", "Australia"], [40, 52]),
+        R(["20261118", "grocery", "United Kingdom"], [25, 30]),
+        R(["20261118", "(not set)", "United Kingdom"], [135, 160]),
+      ], rowCount: 3 });
     }
     if (dims[1] === "sessionGoogleAdsCampaignName") {
       return json(200, { ...H(dims, ["advertiserAdImpressions", "advertiserAdClicks"]), rows: [R(["20261118", "Brand AU", "Retail media"], [5000, 150])], rowCount: 1 });
@@ -157,7 +195,7 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const fetch = ga4Answers();
     const out = await job(db, fetch, { partnerCentral: { aceOpportunities: async () => ({ catalog: "AWS", opportunities: [{ id: "O1", industry: "Telco", createdDate: "2026-11-18T01:00:00Z" }] }) } }).run({ mode: "backfill" });
     assert.deepStrictEqual(out.failed, []);
-    assert.strictEqual(fetch.calls.length, 7);
+    assert.strictEqual(fetch.calls.length, 14, "ten reports, plus the two people-per-step reports with each events report");
     for (const c of fetch.calls) {
       assert.deepStrictEqual(c.body.dateRanges, [{ startDate: "2026-08-22", endDate: "2026-11-19" }]);
       assert.strictEqual(c.auth, "Bearer TOKEN");
@@ -166,7 +204,23 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     // Unique visitors = GA4 totalUsers on the one total row per day, never a sum of slices.
     const total = rowsOf(db, "ga4-total").find((r) => r.date === "2026-11-18");
     assert.strictEqual(total.users, 140);
-    assert.strictEqual(sum(rowsOf(db, "ga4-site"), "visits"), 160);
+    assert.strictEqual(sum(rowsOf(db, "ga4-site"), "visits"), 182);
+    // SBi128WQUaJjtgIUx5Ku: the site report reads the session's source and medium; AI assistants by source.
+    const siteCall = fetch.calls.find((c) => c.body.dimensions.some((d) => d.name === "sessionCampaignName"));
+    assert.deepStrictEqual(siteCall.body.dimensions.map((d) => d.name), ["date", "country", "sessionDefaultChannelGroup", "sessionCampaignName", "sessionSource", "sessionMedium"]);
+    const byChannel = (src) => Object.fromEntries([...new Set(rowsOf(db, src).map((r) => r.channel))].map((c) => [c, sum(rowsOf(db, src).filter((r) => r.channel === c), "users")]));
+    assert.deepStrictEqual(byChannel("ga4-site"), { Organic: 80, "Google Ads": 65, "AI assistants": 15, Referral: 3 }, "chat.openai.com / referral and chatgpt.com / (not set) are AI assistants; linkedin.com stays Referral");
+    assert.ok(rowsOf(db, "ga4-site").every((r) => !("sessionSource" in r) && !("sessionMedium" in r)), "source and medium are not stored");
+    // The channel-split copies: industry interest and events by the session's channel, read under the page's Channel filter.
+    assert.deepStrictEqual(byChannel("ga4-industry-interest-channel"), { "AI assistants": 9, Organic: 33 });
+    assert.ok(rowsOf(db, "ga4-industry-interest-channel").every((r) => r.industry === "Telco"));
+    const evc = rowsOf(db, "ga4-events-channel");
+    const aiEv = evc.find((r) => r.channel === "AI assistants");
+    assert.deepStrictEqual([aiEv.walkthroughs, aiEv.engagedUsers, aiEv.toolUsers, aiEv.industry], [2, 3, 1, "Telco"]);
+    assert.deepStrictEqual([sum(evc, "walkthroughs"), sum(evc, "engagedUsers")], [7, 3]);
+    for (const k of ["industryInterestChannel", "eventsChannel", "engagedChannel", "toolsChannel"]) {
+      assert.deepStrictEqual(fi.GA4_REPORTS[k].dimensions.slice(-3), ["sessionDefaultChannelGroup", "sessionSource", "sessionMedium"], k);
+    }
     // Industry visits are real page views of /industries/* pages.
     const ind = rowsOf(db, "ga4-industry");
     assert.strictEqual(sum(ind.filter((r) => r.industry === "Quick Service Restaurants"), "pageViews"), 35);
@@ -179,9 +233,20 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     // Users per industry, no country split.
     const indUsers = rowsOf(db, "ga4-industry-users");
     assert.deepStrictEqual(indUsers.map((r) => [r.industry, r.users, r.country]).sort(), [["Quick Service Restaurants", 23, ""], ["Telco", 9, ""]]);
+    // Visitors by industry_interest: one industry per person, the whole site, "(not set)" is no industry yet (CSmAMuwbwDkJjybn9oct).
+    const interest = rowsOf(db, "ga4-industry-interest");
+    assert.deepStrictEqual(interest.map((r) => [r.industry, r.country, r.users, r.visits]).sort(), [["", "United Kingdom", 135, 160], ["Grocery", "United Kingdom", 25, 30], ["Telco", "Australia", 40, 52]]);
+    const intCall = fetch.calls.find((c) => c.body.dimensions.some((d) => d.name === "customUser:industry_interest"));
+    assert.deepStrictEqual(intCall.body.dimensions.map((d) => d.name), ["date", "customUser:industry_interest", "country"]);
+    assert.deepStrictEqual(intCall.body.metrics.map((m) => m.name), ["totalUsers", "sessions"]);
+    assert.strictEqual(intCall.body.dimensionFilter, undefined, "the whole site, not only industry pages");
+    assert.strictEqual(db.col("consoleConfig").get("funnelIngest").sources["ga4-industry-interest"].notRegistered, false);
     const ev = rowsOf(db, "ga4-events");
     assert.deepStrictEqual([sum(ev, "walkthroughs"), sum(ev, "demoRequests"), sum(ev, "downloads"), sum(ev, "leadForms"), sum(ev, "calculatorUses")], [7, 2, 3, 4, 0]);
     assert.strictEqual(ev[0].industry, "Telco");
+    // People per step, on the same day × country × industry row: GA4 counts each person once over the step's events.
+    assert.deepStrictEqual([sum(ev, "engagedUsers"), sum(ev, "toolUsers")], [8, 5]);
+    assert.strictEqual(ev.length, 1);
     const ads = rowsOf(db, "google-ads");
     assert.deepStrictEqual([ads[0].impressions, ads[0].clicks, ads[0].channel, ads[0].campaign], [5000, 150, "Google Ads", "Brand AU"]);
     assert.strictEqual(sum(rowsOf(db, "leads"), "leads"), 2);
@@ -197,7 +262,11 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const db = fakeDb({ leads: LEADS, funnelDaily: { "2026-11-18_ga4-site_deadbeef": { date: "2026-11-18", source: "ga4-site", visits: 999 }, "2026-11-18_manual": { date: "2026-11-18", visits: 1 } } });
     await job(db, ga4Answers()).run({ mode: "daily" });
     await job(db, ga4Answers()).run({ mode: "daily" });
-    assert.strictEqual(sum(rowsOf(db, "ga4-site"), "visits"), 160);
+    assert.strictEqual(sum(rowsOf(db, "ga4-site"), "visits"), 182);
+    // SBi128WQUaJjtgIUx5Ku: re-running the same days never double counts the AI assistants channel or the channel-split sources.
+    assert.strictEqual(sum(rowsOf(db, "ga4-site").filter((r) => r.channel === "AI assistants"), "users"), 15);
+    assert.strictEqual(sum(rowsOf(db, "ga4-industry-interest-channel"), "users"), 42);
+    assert.strictEqual(sum(rowsOf(db, "ga4-events-channel"), "engagedUsers"), 3);
     assert.ok(db.col("funnelDaily").has("2026-11-18_manual"), "a row of no source is left alone");
     assert.strictEqual(sum(rowsOf(db, "leads"), "leads"), 2);
   });
@@ -208,7 +277,7 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const before = sum(rowsOf(db, "ga4-site"), "visits");
     const later = new Date(NOW.getTime() + 7 * 3600e3);
     const out = await fi.createFunnelIngestJob({ db, fetch: ga4Answers({ failWith: 401 }), ga4AccessToken: async () => "BAD", logger: quiet, now: () => later }).run({ mode: "daily" });
-    assert.deepStrictEqual(out.failed, ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-events", "google-ads"]);
+    assert.deepStrictEqual(out.failed, ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-industry-interest", "ga4-events", "google-ads", "ga4-industry-interest-channel", "ga4-events-channel"]);
     assert.strictEqual(sum(rowsOf(db, "ga4-site"), "visits"), before);
     const st = db.col("consoleConfig").get("funnelIngest");
     assert.strictEqual(st.ok, false);
@@ -231,6 +300,33 @@ const sum = (rows, f) => rows.reduce((n, r) => n + (r[f] || 0), 0);
     const out = await job(db, ga4Answers({ noIndustryDim: true })).run({ mode: "daily" });
     assert.ok(!out.failed.includes("ga4-events"));
     assert.strictEqual(sum(rowsOf(db, "ga4-events"), "walkthroughs"), 7);
+  });
+
+  await test("industry_interest not registered: recorded in the status, no rows, not a failure; the backfill still completes", async () => {
+    const db = fakeDb({ leads: {} });
+    const out = await job(db, ga4Answers({ noInterestDim: true })).run({ mode: "backfill" });
+    assert.deepStrictEqual(out.failed, [], "not a failure");
+    assert.strictEqual(rowsOf(db, "ga4-industry-interest").length, 0, "no rows written");
+    let st = db.col("consoleConfig").get("funnelIngest");
+    assert.strictEqual(st.sources["ga4-industry-interest"].ok, true);
+    assert.strictEqual(st.sources["ga4-industry-interest"].notRegistered, true);
+    assert.strictEqual(st.sources["ga4-industry-interest-channel"].notRegistered, true, "its channel-split copy too (SBi128WQUaJjtgIUx5Ku)");
+    assert.strictEqual(rowsOf(db, "ga4-industry-interest-channel").length, 0);
+    assert.ok(st.backfilledAt, "the backfill still completes");
+    assert.strictEqual(st.ok, true);
+    assert.strictEqual(rowsOf(db, "ga4-industry-users").length, 2, "the industry-page users the page falls back to are still imported");
+    // Once the custom dimension is registered, the next run imports it and clears the flag.
+    await job(db, ga4Answers()).run({ mode: "daily" });
+    st = db.col("consoleConfig").get("funnelIngest");
+    assert.strictEqual(st.sources["ga4-industry-interest"].notRegistered, false);
+    assert.strictEqual(sum(rowsOf(db, "ga4-industry-interest"), "users"), 200);
+    // Any other GA4 error on this report is a real failure.
+    const other = async (url, init) => (JSON.parse(init.body).dimensions.some((d) => d.name === "customUser:industry_interest")
+      ? { ok: false, status: 500, text: async () => JSON.stringify({ error: { message: "backend error" } }) } : ga4Answers()(url, init));
+    const out2 = await job(fakeDb({ leads: {} }), other).run({ mode: "daily" });
+    assert.deepStrictEqual(out2.failed, ["ga4-industry-interest", "ga4-industry-interest-channel"]);
+    assert.strictEqual(fi.notRegisteredError(Object.assign(new Error("GA4 answered 400: Field customUser:industry_interest is not a valid dimension."), { status: 400 })), true);
+    assert.strictEqual(fi.notRegisteredError(Object.assign(new Error("GA4 answered 400: Field customEvent:industry is not a valid dimension."), { status: 400 })), false);
   });
 
   await test("due: first run backfills, then nothing for 6 hours, then a 3-day refresh", async () => {

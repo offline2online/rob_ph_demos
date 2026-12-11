@@ -11,7 +11,10 @@
 //                 unique visitors figure (users are not additive across rows,
 //                 so this is the only row that carries the day's total)
 //   ga4-site      day × country × channel × campaign: `visits` (GA4 sessions)
-//                 and `users` (GA4 users for that slice)
+//                 and `users` (GA4 users for that slice). The channel is the
+//                 session's: AI assistants when its source is on the list in
+//                 ai-sources.js (ticket SBi128WQUaJjtgIUx5Ku), else its default
+//                 channel group (channelOfSession)
 //   ga4-industry  day × industry × country: real page views of /industries/<slug>/
 //                 pages (`pageViews`, GA4 screenPageViews) and the users who
 //                 viewed them (`users`); the industry is read from the page path.
@@ -23,10 +26,32 @@
 //                 industry, from a date × pagePath report folded into its
 //                 industry (a person who views several pages of one industry
 //                 may still count once per page)
+//   ga4-industry-interest  day × industry × country (ticket CSmAMuwbwDkJjybn9oct):
+//                 GA4 `totalUsers` (`users`) and `sessions` (`visits`) by the
+//                 user-scoped custom dimension `industry_interest` (the last
+//                 industry page a person viewed, set by the PH GA4 snippet), so
+//                 each person counts under one industry, unlike the per-page
+//                 ga4-industry-users. "(not set)" is industry "": no industry yet.
+//                 If the custom dimension is not registered on the property, GA4
+//                 answers 400 naming it: the source records `notRegistered: true`
+//                 (not a failure) and writes no rows; the page then falls back to
+//                 the industry-page users and says so in a tooltip
+//   ga4-industry-interest-channel  day × industry × country × channel: the same
+//                 report split by the session's channel (channelOfSession), read
+//                 only while the page's Channel filter is set. A person who came by
+//                 two channels is in both, so the unsplit source stays the one the
+//                 unfiltered page reads (each visitor counted once)
 //   ga4-events    day × country × industry (the event's own `industry`
-//                 parameter): `walkthroughs` (product_tour_start),
+//                 parameter): event counts `industryEngaged`
+//                 (industry_page_engaged), `walkthroughs` (product_tour_start),
 //                 `calculatorUses`, `demoRequests` (demo_request), `downloads`
-//                 (file_download) and `leadForms` (lead_created)
+//                 (file_download) and `leadForms` (lead_created); and the people
+//                 behind two funnel steps (ticket MWRXUX47SRq2J69GoYnu), each from
+//                 its own report with no eventName dimension so GA4 counts a person
+//                 once over the step's events: `engagedUsers` (STEP_EVENTS.engaged)
+//                 and `toolUsers` (STEP_EVENTS.tools)
+//   ga4-events-channel  ga4-events split by the session's channel, the same
+//                 fields: read only while the Channel filter is set
 //   google-ads    day × campaign × ad group: `impressions` and `clicks`, read
 //                 through GA4's linked Google Ads account (advertiser metrics)
 //   leads         day × industry × country × channel: `leads`, from the
@@ -42,6 +67,11 @@
 //                 row; an export whose files are unchanged is not re-read. Until
 //                 consoleConfig/funnelIngest.pcExportBucket is set the source is
 //                 "not set up yet" (notSetUp: true), which is not a failure
+//   ai-agents     day × operator × agent × purpose × pageGroup × industry × verified:
+//                 `hits`, AI agent and crawler requests counted on the website's
+//                 server. Not read here: personalisationhub.com pushes each day to
+//                 agentTrafficIngest (agent-traffic-ingest.js), which replaces that
+//                 day's rows and owns sources["ai-agents"]; this job never rewrites it
 //
 // Days: GA4 reports dates in the property's time zone; the console's own
 // records (leads, ACE) are bucketed in the same zone (`timeZone`, default
@@ -77,6 +107,7 @@
 
 const crypto = require("crypto");
 const pcExport = require("./pc-export");
+const { AI_CHANNEL, isAiSource } = require("./ai-sources");
 
 // The board key check (the same as lead-ingest.js keyMatches, kept here so this
 // module needs no Firebase SDK and test/funnel-ingest.test.js can load it bare).
@@ -97,12 +128,17 @@ const DUE_BUDGET_MS = 150e3;
 // While GA4 refuses on access: retry on every hourly call (a little under an hour, for the call's jitter).
 const ACCESS_RETRY_MS = 50 * 60e3;
 // The GA4 Data API sources (Google Ads included: it is read through GA4), with their report.
-const GA4_SOURCES = [["ga4-total", "total"], ["ga4-site", "site"], ["ga4-industry", "industry"], ["ga4-industry-total", "industryTotal"], ["ga4-industry-users", "industryUsers"], ["ga4-events", "events"], ["google-ads", "ads"]];
+const GA4_SOURCES = [["ga4-total", "total"], ["ga4-site", "site"], ["ga4-industry", "industry"], ["ga4-industry-total", "industryTotal"], ["ga4-industry-users", "industryUsers"], ["ga4-industry-interest", "industryInterest"], ["ga4-events", "events"], ["google-ads", "ads"], ["ga4-industry-interest-channel", "industryInterestChannel"], ["ga4-events-channel", "eventsChannel"]];
+// The reports read with the user-scoped industry_interest dimension (not registered: recorded, not a failure).
+const INTEREST_KEYS = ["industryInterest", "industryInterestChannel"];
+// The reports carrying the `industry` event parameter (read without it when it is not registered).
+const EVENT_KEYS = ["events", "engaged", "tools", "eventsChannel", "engagedChannel", "toolsChannel"];
 const SOURCES = [...GA4_SOURCES.map(([src]) => src), "leads", "ace", "pc-export"];
-const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-events": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export", "ai-agents": "AI agents (website)" };
 
 // GA4 event name → funnelDaily field. Several names may feed one field.
 const EVENT_FIELDS = {
+  industry_page_engaged: "industryEngaged",
   product_tour_start: "walkthroughs",
   calculator_use: "calculatorUses",
   ph_ind_calculator: "calculatorUses",
@@ -111,7 +147,13 @@ const EVENT_FIELDS = {
   file_download: "downloads",
   lead_created: "leadForms",
 };
-const EVENT_METRICS = ["walkthroughs", "calculatorUses", "demoRequests", "downloads", "leadForms"];
+const EVENT_METRICS = ["industryEngaged", "walkthroughs", "calculatorUses", "demoRequests", "downloads", "leadForms"];
+// The GA4 events behind the funnel's people steps. "Tried a tool" is product tour
+// starts, calculator uses and model downloads; "Engaged visitors" is an engaged
+// industry page view or any of those, so Tried a tool is a subset of it by construction.
+const TOOL_EVENTS = ["product_tour_start", "calculator_use", "ph_ind_calculator", "benefits_calculator", "file_download"];
+const STEP_EVENTS = { engaged: ["industry_page_engaged", ...TOOL_EVENTS], tools: TOOL_EVENTS };
+const STEP_FIELDS = { engaged: "engagedUsers", tools: "toolUsers" };
 
 // ── Pure helpers ──────────────────────────────────────────────────────────
 const s = (v) => String(v == null ? "" : v).trim();
@@ -186,16 +228,34 @@ function channelOfGroup(group) {
   return clean(group);
 }
 
-/** Leads' free-text source → a channel (same rules as public/js/funnel-core.js channelOf). */
+/** A GA4 session → its channel: AI assistants when its source (the utm_source, else the
+ * referring host) is on the ai-sources.js list, whatever its medium or channel group says;
+ * otherwise its default channel group (channelOfGroup). */
+function channelOfSession(r) {
+  const x = r || {};
+  return isAiSource(x.sessionSource) ? AI_CHANNEL : channelOfGroup(x.sessionDefaultChannelGroup);
+}
+
+/** Leads' free-text source → a channel (same rules as public/js/funnel-core.js channelOf).
+ * A source naming an AI assistant's host (a stored leadSource or first referrer) is AI assistants. */
 function channelOfLeadSource(source) {
   const t = s(source).toLowerCase();
   if (!t) return "";
+  if (isAiSource(t)) return AI_CHANNEL;
   if (/marketplace|aws/.test(t)) return "AWS Marketplace";
   if (/google|paid|ad(s|words)?\b/.test(t)) return "Google Ads";
   if (/organic|seo|search/.test(t)) return "Organic";
   if (/referr|partner/.test(t)) return "Referral";
   if (/direct|manual|website|form/.test(t)) return "Direct";
   return "";
+}
+
+/** A lead → its channel: AI assistants when its first referrer or a stored GA4 leadSource is an
+ * AI assistant's host, else its source text (channelOfLeadSource). Same rule as funnel-core.js leadChannel. */
+function leadChannel(l) {
+  const x = l || {};
+  const seen = [x.firstReferrer, x.referrer, ...(Array.isArray(x.gaClientIds) ? x.gaClientIds.map((g) => g && g.leadSource) : [])];
+  return seen.some((v) => isAiSource(v)) ? AI_CHANNEL : channelOfLeadSource(x.source);
 }
 
 /** A short, stable id fragment for a row's dimensions (FNV-1a, hex). */
@@ -236,12 +296,15 @@ function reportRows(report) {
 }
 
 /** GA4 reports → funnelDaily rows, by source. Pure. */
-function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], industryUsers = [], events = [], ads = [] }) {
-  const out = { "ga4-total": new Map(), "ga4-site": new Map(), "ga4-industry": new Map(), "ga4-industry-total": new Map(), "ga4-industry-users": new Map(), "ga4-events": new Map(), "google-ads": new Map() };
+function ga4Rows({
+  total = [], site = [], industry = [], industryTotal = [], industryUsers = [], industryInterest = [], events = [], engaged = null, tools = null, ads = [],
+  industryInterestChannel = [], eventsChannel = [], engagedChannel = null, toolsChannel = null,
+}) {
+  const out = { "ga4-total": new Map(), "ga4-site": new Map(), "ga4-industry": new Map(), "ga4-industry-total": new Map(), "ga4-industry-users": new Map(), "ga4-industry-interest": new Map(), "ga4-events": new Map(), "google-ads": new Map(), "ga4-industry-interest-channel": new Map(), "ga4-events-channel": new Map() };
   for (const r of total) { const d = gaDate(r.date); if (d) accumulate(out["ga4-total"], "ga4-total", d, {}, { users: r.totalUsers }); }
   for (const r of site) {
     const d = gaDate(r.date); if (!d) continue;
-    accumulate(out["ga4-site"], "ga4-site", d, { country: clean(r.country), channel: channelOfGroup(r.sessionDefaultChannelGroup), campaign: clean(r.sessionCampaignName) },
+    accumulate(out["ga4-site"], "ga4-site", d, { country: clean(r.country), channel: channelOfSession(r), campaign: clean(r.sessionCampaignName) },
       { visits: r.sessions, users: r.totalUsers });
   }
   for (const r of industry) {
@@ -256,19 +319,50 @@ function ga4Rows({ total = [], site = [], industry = [], industryTotal = [], ind
     if (!d || !ind) continue;
     accumulate(out["ga4-industry-users"], "ga4-industry-users", d, { industry: ind, content: "Industry page" }, { users: r.totalUsers });
   }
-  for (const r of events) {
-    const d = gaDate(r.date); const field = EVENT_FIELDS[s(r.eventName)];
-    if (!d || !field) continue;
-    accumulate(out["ga4-events"], "ga4-events", d, { country: clean(r.country), industry: industryOfParam(r["customEvent:industry"]) }, { [field]: r.eventCount });
+  // Every visitor under the one industry GA4 holds for them (the last industry page viewed); "(not set)" -> "".
+  for (const r of industryInterest) {
+    const d = gaDate(r.date); if (!d) continue;
+    accumulate(out["ga4-industry-interest"], "ga4-industry-interest", d, { industry: industryOfParam(r[INTEREST_DIM]), country: clean(r.country) }, { users: r.totalUsers, visits: r.sessions });
   }
+  // The same, split by the session's channel (read only under the page's Channel filter).
+  for (const r of industryInterestChannel) {
+    const d = gaDate(r.date); if (!d) continue;
+    accumulate(out["ga4-industry-interest-channel"], "ga4-industry-interest-channel", d, { industry: industryOfParam(r[INTEREST_DIM]), country: clean(r.country), channel: channelOfSession(r) }, { users: r.totalUsers, visits: r.sessions });
+  }
+  // Event counts and the people per step (users over the step's events), on the same day × country × industry
+  // rows; the -channel source adds the session's channel to those dimensions.
+  const eventRows = (map, source, evs, steps, withChannel) => {
+    const dims = (r) => ({ country: clean(r.country), industry: industryOfParam(r["customEvent:industry"]), ...(withChannel ? { channel: channelOfSession(r) } : {}) });
+    for (const r of evs) {
+      const d = gaDate(r.date); const field = EVENT_FIELDS[s(r.eventName)];
+      if (!d || !field) continue;
+      accumulate(map, source, d, dims(r), { [field]: r.eventCount });
+    }
+    for (const [step, list] of steps) {
+      for (const r of list) {
+        const d = gaDate(r.date); if (!d) continue;
+        accumulate(map, source, d, dims(r), { [STEP_FIELDS[step]]: r.totalUsers });
+      }
+    }
+    // Every event row carries all five event metrics so a reader can sum any of them.
+    for (const row of map.values()) for (const k of EVENT_METRICS) row[k] = n(row[k]);
+    // Once the step reports were read, every event row carries their people counts (0 where none).
+    for (const row of map.values()) for (const [step] of steps) row[STEP_FIELDS[step]] = n(row[STEP_FIELDS[step]]);
+  };
+  const stepsOf = (e, t) => Object.entries({ engaged: e, tools: t }).filter(([, list]) => Array.isArray(list));
+  eventRows(out["ga4-events"], "ga4-events", events, stepsOf(engaged, tools), false);
+  eventRows(out["ga4-events-channel"], "ga4-events-channel", eventsChannel, stepsOf(engagedChannel, toolsChannel), true);
   for (const r of ads) {
     const d = gaDate(r.date); if (!d) continue;
     accumulate(out["google-ads"], "google-ads", d, { channel: "Google Ads", campaign: clean(r.sessionGoogleAdsCampaignName), adGroup: clean(r.sessionGoogleAdsAdGroupName) },
       { impressions: r.advertiserAdImpressions, clicks: r.advertiserAdClicks });
   }
-  // Every event row carries all five event metrics so a reader can sum any of them.
-  for (const row of out["ga4-events"].values()) for (const k of EVENT_METRICS) row[k] = n(row[k]);
   return Object.fromEntries(Object.entries(out).map(([k, m]) => [k, [...m.entries()].map(([id, row]) => ({ id, row }))]));
+}
+
+/** GA4 refused the industry_interest dimension because it is not a registered custom dimension. Pure. */
+function notRegisteredError(err) {
+  return Number(err && err.status) === 400 && /customUser:industry_interest/.test(String((err && err.message) || ""));
 }
 
 /** Why GA4 refused, from its error: "no-access", "api-disabled", or "" for anything else. Pure. */
@@ -306,7 +400,7 @@ function leadRows(leads, { timeZone, from, to }) {
     accumulate(map, "leads", d, {
       industry: s(c.industry || l.sourceIndustry),
       country: s((Array.isArray(c.countries) && c.countries[0]) || l.country || ""),
-      channel: channelOfLeadSource(l.source),
+      channel: leadChannel(l),
       content: s(l.sourceLabel || l.sourcePage),
     }, { leads: 1 });
   }
@@ -325,10 +419,16 @@ function aceRows(opps, { timeZone, from, to }) {
 }
 
 // ── GA4 Data API ──────────────────────────────────────────────────────────
+// The user-scoped custom dimension the PH GA4 snippet sets on industry pages (docs/ga4-industry-attribution.md).
+const INTEREST_DIM = "customUser:industry_interest";
+// What a session's channel is read from (channelOfSession): its default channel group, source and medium.
+const SESSION_SOURCE_DIMS = ["sessionSource", "sessionMedium"];
+const CHANNEL_DIMS = ["sessionDefaultChannelGroup", ...SESSION_SOURCE_DIMS];
 const INDUSTRY_PAGES = { filter: { fieldName: "pagePath", stringFilter: { matchType: "BEGINS_WITH", value: "/industries/" } } };
 const GA4_REPORTS = {
   total: { dimensions: ["date"], metrics: ["totalUsers"] },
-  site: { dimensions: ["date", "country", "sessionDefaultChannelGroup", "sessionCampaignName"], metrics: ["sessions", "totalUsers"] },
+  // The session's source and medium too: a source on the ai-sources.js list is the AI assistants channel.
+  site: { dimensions: ["date", "country", "sessionDefaultChannelGroup", "sessionCampaignName", ...SESSION_SOURCE_DIMS], metrics: ["sessions", "totalUsers"] },
   industry: {
     dimensions: ["date", "pagePath", "country"], metrics: ["screenPageViews", "totalUsers"],
     dimensionFilter: INDUSTRY_PAGES,
@@ -337,12 +437,28 @@ const GA4_REPORTS = {
   industryTotal: { dimensions: ["date"], metrics: ["totalUsers"], dimensionFilter: INDUSTRY_PAGES },
   // No country, so a person in two countries is not counted twice for an industry.
   industryUsers: { dimensions: ["date", "pagePath"], metrics: ["totalUsers"], dimensionFilter: INDUSTRY_PAGES },
+  // The whole site (no filter), one industry per person: the By industry overview's visitors.
+  industryInterest: { dimensions: ["date", INTEREST_DIM, "country"], metrics: ["totalUsers", "sessions"] },
   events: {
     dimensions: ["date", "eventName", "country", "customEvent:industry"], metrics: ["eventCount"],
     dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: Object.keys(EVENT_FIELDS) } } },
   },
+  // No eventName dimension: GA4 counts each person once over the step's events.
+  engaged: {
+    dimensions: ["date", "country", "customEvent:industry"], metrics: ["totalUsers"],
+    dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: STEP_EVENTS.engaged } } },
+  },
+  tools: {
+    dimensions: ["date", "country", "customEvent:industry"], metrics: ["totalUsers"],
+    dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: STEP_EVENTS.tools } } },
+  },
   ads: { dimensions: ["date", "sessionGoogleAdsCampaignName", "sessionGoogleAdsAdGroupName"], metrics: ["advertiserAdImpressions", "advertiserAdClicks"] },
 };
+// The channel-split copies (ticket SBi128WQUaJjtgIUx5Ku): the same reports with the session's channel group,
+// source and medium, for the -channel sources the page reads under its Channel filter.
+for (const k of ["industryInterest", "events", "engaged", "tools"]) {
+  GA4_REPORTS[`${k}Channel`] = { ...GA4_REPORTS[k], dimensions: [...GA4_REPORTS[k].dimensions, ...CHANNEL_DIMS] };
+}
 
 function createGa4Client({ propertyId, accessToken, fetch: fetchImpl = globalThis.fetch }) {
   async function runReport(spec, { from, to }) {
@@ -452,7 +568,7 @@ function createFunnelIngestJob({
         : { ok: false, at: startedAt.toISOString(), lastSuccessAt: prev.lastSuccessAt || null, error: String(extra.error || "failed").slice(0, 300) };
     };
 
-    // GA4 (four reports) and Google Ads (through GA4's link) — each report on its own.
+    // GA4 (one report per source, three for ga4-events) and Google Ads (through GA4's link) — each report on its own.
     let token = null;
     const accessProblems = [];
     let ga4Succeeded = false;
@@ -460,16 +576,30 @@ function createFunnelIngestJob({
     for (const [source, key] of GA4_SOURCES) {
       if (!wanted(source) || !timeLeft(source)) continue;
       try {
-        let report;
-        try { report = await ga4.runReport(GA4_REPORTS[key], window); }
-        catch (err) {
-          // The `industry` event parameter is a registered custom dimension; without it, read events with no industry.
-          if (key !== "events" || err.status !== 400 || !/customEvent:industry/.test(err.message)) throw err;
-          report = await ga4.runReport({ ...GA4_REPORTS.events, dimensions: GA4_REPORTS.events.dimensions.filter((d) => d !== "customEvent:industry") }, window);
+        const read = async (k) => {
+          try { return await ga4.runReport(GA4_REPORTS[k], window); }
+          catch (err) {
+            // The `industry` event parameter is a registered custom dimension; without it, read events with no industry.
+            if (!EVENT_KEYS.includes(k) || err.status !== 400 || !/customEvent:industry/.test(err.message)) throw err;
+            return ga4.runReport({ ...GA4_REPORTS[k], dimensions: GA4_REPORTS[k].dimensions.filter((d) => d !== "customEvent:industry") }, window);
+          }
+        };
+        // ga4-events also carries the people behind the Engaged and Tried a tool steps (two more reports).
+        let reports;
+        try {
+          reports = { [key]: await read(key) };
+        } catch (err) {
+          // industry_interest not registered as a custom dimension: recorded, not a failure, and no rows written.
+          if (!INTEREST_KEYS.includes(key) || !notRegisteredError(err)) throw err;
+          record(source, true, { rows: 0, notRegistered: true });
+          ga4Succeeded = true;
+          continue;
         }
-        const rows = ga4Rows({ [key]: report })[source];
+        if (key === "events") { reports.engaged = await read("engaged"); reports.tools = await read("tools"); }
+        if (key === "eventsChannel") { reports.engagedChannel = await read("engagedChannel"); reports.toolsChannel = await read("toolsChannel"); }
+        const rows = ga4Rows(reports)[source];
         const res = await replaceRows(source, window, rows);
-        record(source, true, { rows: res.written });
+        record(source, true, { rows: res.written, ...(INTEREST_KEYS.includes(key) ? { notRegistered: false } : {}) });
         ga4Succeeded = true;
       } catch (err) {
         record(source, false, { error: (err && err.message) || err });
@@ -550,7 +680,8 @@ function createFunnelIngestJob({
       timeZone: cfg.timeZone,
       ok: failed.length === 0,
       failed,
-      sources: { ...prevSources, ...sources },
+      // "ai-agents" is written by agent-traffic-ingest.js alone: never rewritten here (merge leaves it as it is).
+      sources: Object.fromEntries(Object.entries({ ...prevSources, ...sources }).filter(([k]) => k !== "ai-agents")),
       ...(failed.length === 0 ? { lastSuccessAt: startedAt.toISOString() } : {}),
       deferred,
       deferredMode: deferred.length ? mode : "",
@@ -605,7 +736,7 @@ function createFunnelIngestJob({
 }
 
 module.exports = {
-  createFunnelIngestJob, createGa4Client, ga4AccessProblem, ga4Rows, leadRows, aceRows, reportRows, makeRow,
-  INDUSTRY_NAMES, industryName, industryOfPath, industryOfParam, channelOfGroup, channelOfLeadSource, gaDate, dayIn, addDays, dayWindow, clean,
-  GA4_REPORTS, GA4_SOURCES, EVENT_FIELDS, EVENT_METRICS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
+  createFunnelIngestJob, createGa4Client, ga4AccessProblem, notRegisteredError, ga4Rows, leadRows, aceRows, reportRows, makeRow,
+  INDUSTRY_NAMES, industryName, industryOfPath, industryOfParam, channelOfGroup, channelOfSession, channelOfLeadSource, leadChannel, AI_CHANNEL, gaDate, dayIn, addDays, dayWindow, clean,
+  GA4_REPORTS, GA4_SOURCES, INTEREST_DIM, EVENT_FIELDS, EVENT_METRICS, STEP_EVENTS, STEP_FIELDS, SOURCES, SOURCE_LABELS, DEFAULT_PROPERTY_ID, DEFAULT_TIME_ZONE, BACKFILL_DAYS, DAILY_DAYS, DUE_AFTER_MS, DUE_BUDGET_MS, ACCESS_RETRY_MS,
 };

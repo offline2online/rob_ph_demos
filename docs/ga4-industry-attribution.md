@@ -29,6 +29,14 @@ the Google tag `GT-WPDXCSKF`, which routes to `G-LBEF15GKVQ`. Property changes w
 | `ace_stage` | event | qualified, launched, won (offline only) |
 | `company_name` | event | Offline ACE events only. Never sent from the browser |
 
+The console's Conversion Funnel reads `industry_interest` as `customUser:industry_interest`
+(funnel ingest source `ga4-industry-interest`, `backlog-tracker/functions/funnel-ingest.js`)
+for its **By industry** overview: each visitor counts once, under the last industry page they
+viewed, and "(not set)" is "No industry yet". Until `industry_interest` is registered as a
+user-scoped custom dimension on the property, GA4 refuses the report; the ingest records that
+(`notRegistered`) instead of failing and the overview shows industry-page visitors with a tooltip
+saying so. See `backlog-tracker/REQUIREMENTS.md` → "Promote section: Conversion Funnel".
+
 ## Key events
 
 Website: `industry_page_engaged` (on industry pages: 30 s visible or 75% scroll, counted once per session), `product_tour_start`

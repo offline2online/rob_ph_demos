@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600&display=swap">
   <!-- Roboto: the platform's type (ph-designer), for Aidan's chat panel. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0..1,0&icon_names=accessibility,account_circle,add,add_a_photo,add_business,add_photo_alternate,ads_click,anchor,apartment,api,archive,arrow_back,arrow_downward,arrow_drop_down,arrow_forward,arrow_upward,article,attach_file,attachment,auto_awesome,auto_fix_high,automation,autorenew,badge,block,bolt,bookmark,brush,bug_report,build,business,call_split,campaign,cancel,cards,category,center_focus_strong,chat_bubble,check_box,check_circle,checklist,chevron_right,class,clear,close,cloud,code,comment,construction,contacts,content_copy,content_cut,contract,crop,dashboard,deck,delete,delete_sweep,description,details,devices,do_not_disturb_on,docs,done,download,draft,drafts,drag_handle,draw,drive_file_move,edit,email,error,event,event_available,expand_less,expand_more,fact_check,filter,filter_alt,fit_screen,flag,folder,folder_copy,folder_shared,forum,function,functions,gavel,grocery,group,groups,handshake,healing,help,help_center,history,hourglass_empty,hourglass_top,how_to_reg,iframe,image,inbox,info,ink_eraser,input,insights,install_desktop,integration_instructions,inventory_2,ios_share,keyboard_arrow_down,keyboard_arrow_up,keyboard_double_arrow_down,keyboard_double_arrow_up,label,language,left_panel_close,left_panel_open,license,light,lightbulb,link,link_off,list,list_alt,local_offer,lock,logout,loop,mail,manage_accounts,map,mark_email_unread,menu,menu_book,merge_type,message,mic,monitoring,more_horiz,more_vert,mouse,move,movie,navigation,note,notes,notifications,open_in_new,palette,pan_tool,password,payments,pending,pending_actions,people,person,person_add,photo,picture_as_pdf,preview,priority,progress_activity,psychology,public,publish,queue,radio,radio_button_unchecked,refresh,remove,replay,report,resize,right_panel_close,right_panel_open,rocket_launch,routine,rule,schedule,screenshot,script,search,security,select,send,settings,share,smart_toy,smartphone,source,sprint,star,start,stop,storage,store,storefront,subdirectory_arrow_right,subject,support,support_agent,swap_horiz,sync,sync_problem,tab,table,table_chart,target,task,task_alt,title,toolbar,tooltip,touch_app,train,travel_explore,trending_up,try,tune,tv,unarchive,undo,unfold_more,update,upload,view_agenda,view_kanban,visibility,visibility_off,volume_off,volume_up,warning,width&display=block">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0..1,0&icon_names=accessibility,account_circle,add,add_a_photo,add_business,add_photo_alternate,ads_click,anchor,apartment,api,archive,arrow_back,arrow_downward,arrow_drop_down,arrow_forward,arrow_upward,article,attach_file,attachment,auto_awesome,auto_fix_high,automation,autorenew,badge,block,bolt,bookmark,brush,bug_report,build,business,call_split,campaign,cancel,cards,category,center_focus_strong,chat_bubble,check_box,check_circle,checklist,chevron_right,class,clear,close,cloud,code,comment,construction,contacts,content_copy,content_cut,contract,crop,dashboard,deck,delete,delete_sweep,description,details,devices,do_not_disturb_on,docs,done,download,draft,drafts,drag_handle,draw,drive_file_move,edit,edit_note,email,error,event,event_available,expand,expand_less,expand_more,fact_check,filter,filter_alt,fit_screen,flag,folder,folder_copy,folder_shared,forum,function,functions,gavel,grocery,group,groups,handshake,healing,help,help_center,history,hourglass_empty,hourglass_top,how_to_reg,iframe,image,inbox,info,ink_eraser,input,insights,install_desktop,integration_instructions,inventory_2,ios_share,keyboard_arrow_down,keyboard_arrow_up,keyboard_double_arrow_down,keyboard_double_arrow_up,label,language,left_panel_close,left_panel_open,license,light,lightbulb,link,link_off,list,list_alt,local_offer,lock,logout,loop,mail,manage_accounts,map,mark_email_unread,menu,menu_book,merge_type,message,mic,monitoring,more_horiz,more_vert,mouse,move,movie,navigation,note,notes,notifications,open_in_new,paid,palette,pan_tool,password,payments,pending,pending_actions,people,person,person_add,photo,picture_as_pdf,preview,priority,progress_activity,psychology,public,publish,queue,radio,radio_button_unchecked,refresh,remove,replay,report,resize,right_panel_close,right_panel_open,rocket_launch,routine,rule,schedule,screenshot,script,search,security,select,send,settings,share,smart_toy,smartphone,source,sprint,star,start,stop,storage,store,storefront,subdirectory_arrow_right,subject,support,support_agent,swap_horiz,sync,sync_problem,tab,table,table_chart,target,task,task_alt,title,toolbar,tooltip,touch_app,train,travel_explore,trending_up,try,tune,tv,unarchive,undo,unfold_more,update,upload,view_agenda,view_kanban,visibility,visibility_off,volume_off,volume_up,warning,width&display=block">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/apple.css">
   <link rel="stylesheet" href="css/kanban.css">
@@ -1369,6 +1369,8 @@
     <section class="faq-admin-page leads-page" id="leads-page" hidden>
       <div class="page-header leads-header">
         <h2>Leads<button type="button" class="info-tip" data-tip="One card per company, in its stage of the sales pipeline. Drag a card to another stage, or open it to change the stage, edit the lead or refresh its company research. Network operator inquiries are people, not companies, and have their own pipeline." aria-label="About Leads">i</button></h2>
+        <!-- Send every eligible company lead to AWS Partner Central lead enrichment at once (POST /partnerCentral/v1/leads/enrich-all). -->
+        <button type="button" class="btn-ghost leads-send-all" id="leads-send-all-btn" data-editor-only><span class="material-symbols-outlined" aria-hidden="true">send</span>Send all to Partner Central</button>
         <button type="button" class="btn-primary leads-add" id="leads-add-btn" data-editor-only><span class="material-symbols-outlined" aria-hidden="true">add</span>New lead</button>
       </div>
       <!-- Lead type: company leads and network operator inquiries (individuals, key "operator") are separate pipelines. -->
@@ -1376,6 +1378,8 @@
         <button type="button" role="tab" id="leads-type-company" data-lead-type="company" aria-selected="true">Companies <span class="leads-type-count" id="leads-type-company-count"></span></button>
         <button type="button" role="tab" id="leads-type-operator" data-lead-type="operator" aria-selected="false">Network operators <span class="leads-type-count" id="leads-type-operator-count"></span></button>
       </div>
+      <!-- Company leads Partner Central has not taken for want of a contact with a name and an email (leads-core.js pcContactIncomplete). -->
+      <div class="leads-filters" id="leads-filters"><button type="button" class="leads-filter-chip" id="leads-filter-contact" aria-pressed="false">Not sent: contact incomplete <span class="leads-filter-count" id="leads-filter-contact-count"></span></button></div>
       <div class="ap-empty" id="leads-empty" hidden><p class="ap-empty-text" id="leads-empty-text">No leads yet</p><button type="button" class="btn-ghost ap-accent-btn" id="leads-empty-add" data-editor-only>New lead</button></div>
       <!-- People from AWS: contacts on the AWS TAM record, never customer leads (js/leads-page.js). -->
       <section class="leads-aws" id="leads-aws" aria-label="AWS" hidden></section>
@@ -1402,12 +1406,12 @@
       </section>
     </section>
 
-    <!-- Promote › Conversion Funnel (#promote/conversion-funnel): ad impression to deployed opportunity
+    <!-- Promote › Conversion Funnel (#promote/conversion-funnel): visitor to won opportunity, paid acquisition in its own card
          (js/funnel-page.js, rules in js/funnel-core.js). Help lives in the info tooltips. -->
     <section class="faq-admin-page funnel-ap" id="funnel-page" hidden>
       <div class="page-header funnel-head">
         <div class="funnel-title">
-          <h2>Conversion Funnel <span class="material-symbols-outlined prospects-info" id="funnel-info" tabindex="0" role="img" aria-label="About the Conversion Funnel" title="Ad impression to deployed opportunity. Impressions and clicks come from Google Ads, visits, demo requests and downloads from GA4 (read daily through the Google Analytics Data API), the ACE stages from the console's opportunities joined to Leads and Prospects (TAM) by company. Every filter combines with the others and the funnel recalculates as you change them. Times and days are your local time.">info</span></h2>
+          <h2>Conversion Funnel <span class="material-symbols-outlined prospects-info" id="funnel-info" tabindex="0" role="img" aria-label="About the Conversion Funnel" title="Visitor to won opportunity, each step a share of the one above. Visitors, engaged visitors and tool use come from GA4 (read daily through the Google Analytics Data API), leads from the console's website leads, the ACE steps from the console's opportunities joined to Leads and Prospects (TAM) by company. Ad impressions and clicks are in the Paid card. Every filter combines with the others and everything recalculates as you change them. Times and days are your local time.">info</span></h2>
           <div class="funnel-status-wrap">
             <button type="button" class="funnel-pill" id="funnel-pill" aria-haspopup="dialog" aria-expanded="false" aria-controls="funnel-status-pop" hidden><span class="funnel-pill-dot" aria-hidden="true"></span><span id="funnel-pill-text"></span></button>
             <div class="funnel-pop funnel-status-pop" id="funnel-status-pop" role="dialog" aria-label="Data status" hidden>
@@ -1421,23 +1425,36 @@
       <div class="funnel-chips" id="funnel-chips" role="group" aria-label="Applied filters" hidden></div>
       <div class="funnel-sr" id="funnel-count" role="status" aria-live="polite"></div>
       <div class="funnel-cards" id="funnel-cards" role="list" aria-label="Headline numbers"></div>
+      <section class="funnel-ai" id="funnel-ai" aria-labelledby="funnel-ai-title">
+        <div id="funnel-ai-body"></div>
+        <div class="funnel-pop funnel-ind-pop" id="funnel-ai-pop" role="menu" hidden></div>
+      </section>
+      <!-- By industry (ticket CSmAMuwbwDkJjybn9oct): visitors' industry mix and a sortable table; a row click filters the page. -->
+      <section class="funnel-ind" id="funnel-ind" aria-labelledby="funnel-ind-title" hidden>
+        <div id="funnel-ind-body"></div>
+        <div class="funnel-pop funnel-ind-pop" id="funnel-ind-pop" role="menu" hidden></div>
+      </section>
       <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
+      <section class="funnel-paid" id="funnel-paid" aria-label="Paid acquisition"></section>
       <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>
       <div class="funnel-sheet-backdrop" id="funnel-sheet-backdrop" hidden></div>
       <div class="funnel-sheet" id="funnel-sheet" role="dialog" aria-modal="true" aria-labelledby="funnel-sheet-title" hidden></div>
     </section>
 
-    <!-- Promote › License Manager (#promote/license-manager): each AWS Marketplace agreement (licence) with its
-         seller-issued AWS License Manager licences (read-only, functions/license-manager.js) and its
-         buyer's company and contact, linked to Prospects (TAM) and Leads (js/licences-page.js, rules in
-         js/licences-core.js, sync in functions/marketplace-agreements.js). Help lives in the info tooltip. -->
-    <section class="faq-admin-page" id="licences-page" hidden>
+    <!-- Promote › License Manager (#promote/license-manager): one row per buyer AWS account (ticket
+         Rl7ZQICSrSg80xLmTeLv) with its company, licence, trial end, TAM company / lead and onboarding; a
+         dropdown under each row lists its AWS License Manager licences (read-only, functions/license-manager.js)
+         and its AWS Marketplace agreements (functions/marketplace-agreements.js), ended ones included. A
+         summary of trials and paid accounts sits at the top; each figure filters the table. Page in
+         js/licences-page.js, rules in js/licences-core.js. Help lives in the info tooltip. -->
+    <section class="faq-admin-page licences-ap" id="licences-page" hidden>
       <div class="page-header">
-        <h2>License Manager <span class="material-symbols-outlined prospects-info" id="licences-info" tabindex="0" role="img" aria-label="About the License Manager" title="Every AWS Marketplace subscription to Personalisation Hub, shown with the buyer's company and contact from the agreement. A licence links itself to a Prospects (TAM) company by the buyer's AWS account ID, or by company name together with the email domain (the company's website or an email format on its profile), and so to that company's lead. Anything less certain waits in the Review queue for a person to link. A linked licence with a buyer contact is ready for onboarding. Won leads without an agreement yet are listed too. Each row also shows its Trial and Paid licences from AWS License Manager: when the trial ends (in your local time; red once ended, amber within 7 days), the licence status and the entitlements. Licence terms are read-only here: to extend a trial, use the AWS License Manager console.">info</span></h2>
+        <h2>License Manager <span class="material-symbols-outlined prospects-info" id="licences-info" tabindex="0" role="img" aria-label="About the License Manager" title="Every buyer AWS account that subscribed to Personalisation Hub on AWS Marketplace, once, with its licences from AWS License Manager and its agreements in the dropdown under it (ended, cancelled and replaced agreements are only there). Licence reads Trial, Paid or Trial + Paid from the active licences, and No active licence when none is active. Trial ends is in your local time: red once ended, amber within 7 days. The figures at the top count AWS accounts, leaving out PH's own account (our test purchases, shown last as PH (own account)); press one to show those accounts. By default the table shows accounts with at least one licence; Show all accounts adds the rest and won leads awaiting an agreement. Editors can name an account's company and link it to a TAM company or lead: it is kept per AWS account and survives every sync. An account links itself to a Prospects (TAM) company by its AWS account ID, or by company name together with the email domain; anything less certain waits in the Review queue. A linked account with a buyer contact is ready for onboarding. Nothing here changes anything in AWS: to extend a trial, use the AWS License Manager console.">info</span></h2>
         <div class="page-header-action" data-editor-only>
           <button type="button" class="btn-ghost" id="licences-sync-btn"><span class="material-symbols-outlined" aria-hidden="true">sync</span>Sync from AWS Marketplace</button>
         </div>
       </div>
+      <div class="licences-figures" id="licences-summary" role="group" aria-label="Licence summary, per AWS account"></div>
       <nav class="pd-tabs prospects-tabs" id="licences-tabs" role="tablist" aria-label="License Manager views">
         <button type="button" role="tab" class="pd-tab" id="licences-tab-all" aria-selected="true" aria-controls="licences-grid" data-licences-tab="all">Licences</button>
         <button type="button" role="tab" class="pd-tab" id="licences-tab-review" aria-selected="false" aria-controls="licences-review" tabindex="-1" data-licences-tab="review">Review queue <span class="licences-tab-count" id="licences-review-count"></span></button>
@@ -1445,8 +1462,13 @@
       <div class="um-count" id="licences-count" role="status" aria-live="polite"></div>
       <div class="ace-alert licences-alert" id="licences-alert" role="alert" hidden><span class="material-symbols-outlined" aria-hidden="true">error</span><span class="ace-alert-text" id="licences-alert-text"></span></div>
       <p class="field-hint" id="licences-status" role="status" aria-live="polite"></p>
-      <p class="promote-empty" id="licences-empty" hidden>No licences yet.</p>
-      <div id="licences-grid" class="ag-theme-alpine um-grid ace-grid licences-grid" role="tabpanel" aria-labelledby="licences-tab-all" aria-label="Licences" hidden></div>
+      <div class="licences-toolbar" id="licences-toolbar" hidden>
+        <label class="licences-search"><span class="material-symbols-outlined" aria-hidden="true">search</span><input type="search" id="licences-search" placeholder="Search accounts" aria-label="Search by company, AWS account ID, contact, TAM company or lead" autocomplete="off"></label>
+        <label class="licences-toggle"><input type="checkbox" id="licences-show-all"> Show all accounts</label>
+        <label class="licences-toggle"><input type="checkbox" id="licences-hide-own"> Hide PH's own account</label>
+      </div>
+      <p class="promote-empty" id="licences-empty" hidden>No AWS accounts yet. Sync from AWS Marketplace to bring them in.</p>
+      <div id="licences-grid" class="ag-theme-alpine um-grid ace-grid licences-grid" role="tabpanel" aria-labelledby="licences-tab-all" aria-label="AWS accounts" hidden></div>
       <div class="licences-review" id="licences-review" role="tabpanel" aria-labelledby="licences-tab-review" hidden></div>
       <section class="licences-terms" id="licences-terms" aria-labelledby="licences-terms-title" hidden></section>
     </section>

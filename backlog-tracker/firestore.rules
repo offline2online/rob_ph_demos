@@ -1005,6 +1005,14 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
+    // Promote › License Manager: what people add to a buyer AWS account (company name, TAM company,
+    // lead; ticket Rl7ZQICSrSg80xLmTeLv). Written only by the editor route
+    // /partnerCentral/v1/licences/account (functions/marketplace-agreements.js), never by a sync,
+    // so it survives every sync. Members read.
+    match /awsAccounts/{accountId} {
+      allow read: if isBoardReader();
+      allow write: if false;
+    }
     match /prospects/{prospectId} {
       allow read: if isBoardReader();
       // A new record names its country; older ones without one still update (they read as their first market).

@@ -24,6 +24,13 @@
 //   POST /v1/licences/sync                         pull agreements + contacts now, then the
 //                                                  License Manager licences (license-manager.js)
 //   POST /v1/licences/link {agreementId, prospectId}  link a licence to a TAM record by hand ("" clears it)
+//   POST /v1/licences/account {accountId, companyName?, prospectId?, leadId?}
+//                                                  what people add to a buyer AWS account: a company
+//                                                  name, a TAM company and/or a lead ("" clears one).
+//                                                  Kept in `awsAccounts/{accountId}`, which no sync
+//                                                  touches, so it survives every sync and applies to
+//                                                  all of that account's agreements. Console data
+//                                                  only: nothing is sent to AWS.
 
 const AGREEMENTS = {
   host: "agreement-marketplace.us-east-1.amazonaws.com",
@@ -33,6 +40,7 @@ const AGREEMENTS = {
 };
 const LICENCE_OPERATIONS = { SearchAgreements: { readOnly: true }, GetAgreementContacts: { readOnly: true } };
 const COLLECTION = "licences";
+const ACCOUNTS = "awsAccounts";
 const STATUS_DOC = ["consoleConfig", "licenceSync"];
 const MAX_PAGES = 10; // 50 a page
 const MAX_RAW = 20000;
@@ -164,13 +172,36 @@ function createLicenceSync({ db, credentials, sign, audit = async () => {}, fetc
     return { ok: true, agreementId: id, prospectId: pid };
   }
 
+  // A person's company name, TAM company or lead for a buyer AWS account. Only the fields
+  // sent change (merge); "" clears one.
+  async function saveAccount(body = {}, by) {
+    const accountId = String(body.accountId == null ? "" : body.accountId).replace(/[\s-]/g, "");
+    if (!/^\d{12}$/.test(accountId)) throw Object.assign(new Error("accountId must be a 12-digit AWS account ID"), { status: 400 });
+    const fields = {};
+    if (body.companyName !== undefined) {
+      if (body.companyName !== null && typeof body.companyName !== "string") throw Object.assign(new Error("companyName must be text"), { status: 400 });
+      fields.companyName = text(body.companyName, 120);
+    }
+    for (const [key, col, label] of [["prospectId", "prospects", "TAM record"], ["leadId", "leads", "lead"]]) {
+      if (body[key] === undefined) continue;
+      const id = text(body[key], 200);
+      if (id && !/^[A-Za-z0-9_-]+$/.test(id)) throw Object.assign(new Error(`${key} is not a ${label} id`), { status: 400 });
+      if (id && !(await db.collection(col).doc(id).get()).exists) throw Object.assign(new Error(`no ${label} with that id`), { status: 404 });
+      fields[key] = id;
+    }
+    if (!Object.keys(fields).length) throw Object.assign(new Error("send companyName, prospectId or leadId"), { status: 400 });
+    await db.collection(ACCOUNTS).doc(accountId).set({ accountId, ...fields, updatedBy: by || null, updatedAt: now() }, { merge: true });
+    return { ok: true, accountId, ...fields };
+  }
+
   async function handle(path, req, ctx) {
     if (path === "/v1/licences/sync" && req.method === "POST") return sync(ctx.by);
     if (path === "/v1/licences/link" && req.method === "POST") return link(req.body || {}, ctx.by);
+    if (path === "/v1/licences/account" && req.method === "POST") return saveAccount(req.body || {}, ctx.by);
     return null;
   }
 
-  return { handle, sync, link, searchAgreements, getAgreementContacts };
+  return { handle, sync, link, saveAccount, searchAgreements, getAgreementContacts };
 }
 
-module.exports = { createLicenceSync, licenceFromSummary, licenceDocId, AGREEMENTS, LICENCE_OPERATIONS, COLLECTION, STATUS_DOC };
+module.exports = { createLicenceSync, licenceFromSummary, licenceDocId, AGREEMENTS, LICENCE_OPERATIONS, COLLECTION, ACCOUNTS, STATUS_DOC };

@@ -3123,6 +3123,16 @@ exports.leadIngest = onRequest({ secrets: [LEAD_INGEST_KEY], cors: false, timeou
   return leadIngestApi.handle(req, res);
 });
 
+// Promote › Conversion Funnel: AI agent and crawler requests, one day at a time, from
+// personalisationhub.com's PH AI Traffic snippet (agent-traffic-ingest.js). Server to
+// server, the same LEAD_INGEST_KEY as leadIngest; replaces the day's "ai-agents" rows.
+const { createAgentTrafficIngest } = require("./agent-traffic-ingest");
+let agentTrafficIngestApi = null;
+exports.agentTrafficIngest = onRequest({ secrets: [LEAD_INGEST_KEY], cors: false, timeoutSeconds: 60, maxInstances: 2, concurrency: 1 }, (req, res) => {
+  if (!agentTrafficIngestApi) agentTrafficIngestApi = createAgentTrafficIngest({ db: getFirestore(), key: () => LEAD_INGEST_KEY.value(), logger, serverTimestamp: () => FieldValue.serverTimestamp() });
+  return agentTrafficIngestApi.handle(req, res);
+});
+
 // Public, read-only help search for AI agents (no sign-in) — see help-search.js.
 // Served at /help-api/** on the console's Hosting site (firebase.json rewrite).
 // Alerts (abuse = many 429s, errors = 5xx) go to NOTIFY_WEBHOOK_URL, the same

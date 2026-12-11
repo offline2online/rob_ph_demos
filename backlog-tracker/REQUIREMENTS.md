@@ -6755,8 +6755,30 @@ submits, accepts or rejects). The IAM role needs the `LeadEnrichmentAndProspecti
   `autoPromote: false` on `partnerCentralState/config`.
 - **Send again / Refresh** (editors, in the summary): `POST /partnerCentral/v1/leads/{id}/enrich`
   reuses the engagement and starts a new prospecting task.
+- **Send all to Partner Central** (editors, the Leads title row; 11 Dec 2026): sends every eligible
+  lead in one go. The button first asks `POST /partnerCentral/v1/leads/enrich-all` with
+  `{dryRun: true}` and shows a confirm dialog stating the catalogue in use (Sandbox or AWS live; test
+  leads still go to the Sandbox), how many leads will be sent, how many are skipped and why, and that
+  each sent lead's first contact name and email go to AWS. Only a lead never sent, or whose status is
+  `not-sent` or `error`, is sent; one done, sending or running is left alone (no force). Skipped reasons
+  are `notSendable`'s (network operator inquiries, archived, no company name, contact incomplete) plus
+  "already enriched" and "being enriched now" (`batchPlan` in `functions/pc-lead-enrich.js`). On
+  confirm the route runs the same `send()` as one lead, one lead at a time, 1.5 seconds apart for
+  Partner Central's rate limits; each lead keeps its own `partnerCentral` status. It stops before the
+  function's time limit (150 seconds) and reports how many it did not reach, so a second press sends
+  the rest. The answer (sent; skipped by reason; failed, each with AWS's error text) is shown in the
+  console's alert dialog and the cards refresh.
+- **"Not sent: contact incomplete"** (a chip under the Companies / Network operators switch, with a
+  count): filters the company board to the leads Partner Central has not taken because no contact has
+  a name and an email (`pcContactIncomplete` in `public/js/leads-core.js`), so the ones that need a
+  contact email are easy to find. Not kept between visits.
+- **Best outreach times in local time**: AWS sends the best outreach windows in UTC and they are stored
+  as sent; the summary's Best channel row shows each in the viewer's own time zone, never in UTC
+  (`outreachWindowText`, e.g. "Mon 9:00–11:00 AM", or "Mon 11:00 AM–1:00 PM" across noon; the day is the
+  local day the window starts on, with the daylight saving in force in the coming week).
 - Tests: `node test/pc-lead-enrich.test.js`, `node test/leads.test.mjs` (the score), and the
-  console-click scenario "Promote: Leads - AWS Partner Central enrichment".
+  console-click scenarios "Promote: Leads - AWS Partner Central enrichment", "Promote: Leads - Send all
+  to Partner Central" and "Promote: Leads - a viewer has no Send all to Partner Central".
 
 ### Company logo standard (4 Dec 2026, ticket xNX4mjO3ARjxkPLwyDj0)
 
@@ -7275,24 +7297,222 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   tests `test/funnel.test.mjs` and the "Conversion Funnel" click-through
   scenario). Its own permission section (`conversion-funnel`, inherits
   Prospects (TAM)), read-only.
-- **Nine stages, top to bottom:** ad impressions, click-throughs (Google Ads);
-  site visits, demo requests, calculator / model downloads (GA4); ACE
-  opportunities created, open, closed (won or lost); deployed (Launched); then
-  **Revenue** (24 Nov 2026), from the Partner Central S3 data export. Each
-  count row shows the stage label, a funnel bar, then the count and the % of the
+- **Stages, top to bottom (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu): the usual
+  B2B website funnel, visitor → engaged → lead → opportunity → won.** Every step
+  is a subset of the step above, so each "% of previous" is a real conversion
+  rate and never passes 100% (`STAGES`, `buildFunnel` in `funnel-core.js`):
+  1. **Visitors**: unique users (`ga4-total`; under an Industry filter, or
+     Content = "Industry page", the industry pages' users as below). Sessions
+     (`ga4-site`) are in the tooltip.
+  2. **Engaged visitors**: GA4 people who sent `industry_page_engaged`,
+     `product_tour_start` or any "Tried a tool" event (`ga4-events`
+     `engagedUsers`). The tool events are included so the next step is a subset
+     by construction.
+  3. **Tried a tool**: GA4 people who started the product tour, used the
+     benefits calculator or downloaded the business model (`ga4-events`
+     `toolUsers`).
+  4. **Leads**: the console's **website** leads created in the range (the
+     Dashboard tile's `isWebsiteLead` rule, `leads-core.js`; test and archived
+     never counted). A lead typed in by hand never visited the site, so it is
+     not a funnel lead; the row's tooltip says how many such leads there were,
+     and the demo requests (GA4 events) as a sub-count.
+  5. **ACE opportunities**: created in the range; the tooltip splits open / won /
+     lost.
+  6. **Won (launched)**: of those, the ones Launched (replaces "Deployed").
+  7. **Revenue** (24 Nov 2026), unchanged: from the Partner Central S3 data export.
+
+  Steps are people at every GA4 level: Engaged and Tried a tool are GA4
+  `totalUsers` from reports with no `eventName` dimension, so a person who sent
+  two of a step's events counts once. The per-event counts GA4 reports are
+  shown in the tooltips labelled "GA4 event counts, not people". GA4 rows
+  written before the ingest counted people per step read "–" ("Not imported
+  yet"), never 0. Where the sources still make a step larger than the one above
+  (GA4 sampling and rounding, or two sources counting separately), its "% of
+  previous" and "% of top" are capped at 100%, the rate is red and the tooltip
+  says "More than the step above (N against M)".
+
+  Each count row shows the stage label, a funnel bar, then the count and the % of the
   previous stage right-aligned; the % of the top is in the row's tooltip. Revenue is an amount, not a count: it shows the currency amount
   (AWS Revenue Measurement attributed revenue where the opportunity has it,
   otherwise its AWS Marketplace revenue), the Partner Central funding used in
   the period and when the export was written, with no % of the stage above or
-  of the top; its bar is as wide as Deployed's. Until the export is set up it
-  reads "Not set up yet", which is not a failure. "Closed" is measured against "created" (an opportunity leaves
-  "open" when it closes), and its tooltip says so. Counts recalculate live as
+  of the top; its bar is as wide as Won's. Until the export is set up it
+  reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
+- **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
+  in `funnel-core.js`, `#funnel-ind`):** which industries the website's
+  visitors come from and how each converts, directly under the headline cards
+  (above the Paid card and the funnel).
+  - **Rows:** the nine site industries (Banking, Convenience, Fashion,
+    Grocery, Hospitality, Pharmacy, QSR, Retail media, Telco), **Other
+    industries** only when a lead or ACE opportunity's industry is none of the
+    nine (no visitors, "–" with a tooltip; not clickable), and **No industry
+    yet** last. Industries are matched through the Prospects (TAM) taxonomy
+    (`industryBucket`), so "Grocery & Supermarkets" counts as Grocery.
+  - **Columns:** Visitors, Share (of the visitors in the range), Engaged and
+    Tried a tool (`ga4-events` `engagedUsers` / `toolUsers` by the event's
+    `industry` parameter), Leads (**website** leads only, by the company's
+    industry, so Visitor → lead % compares like with like), Visitor → lead %,
+    ACE opportunities (the joined opportunities by industry) and a trend line
+    of the range's daily visitors. Sorted by Visitors, most first; every
+    column header sorts (both ways); Other industries then No industry yet
+    always stay last.
+  - **Visitors** are `ga4-industry-interest` users: each visitor counts once,
+    under the last industry page they viewed (the GA4 user property
+    `industry_interest`); "(not set)" is No industry yet, so the rows add up
+    to the site's visitors. The Visitors tooltip says how a visitor's
+    industry is set (last industry page viewed; leads and ACE use the
+    company's industry). **Fallback:** when the ingest recorded the custom
+    dimension as not registered (`sources.ga4-industry-interest.notRegistered`
+    in `consoleConfig/funnelIngest`), or its rows were never imported, the
+    nine rows read the industry-page users (`ga4-industry-users`), No industry
+    yet is `ga4-total` less `ga4-industry-total` (floored at 0), shares and
+    the bar use the sum of the rows, and the tooltip says the numbers are by
+    industry page and a visitor can count in several industries. Never a
+    silent 0.
+  - **Mix bar:** one stacked bar above the table, one segment per industry
+    with visitors, in visitors order, in the one accent at decreasing
+    opacity; No industry yet grey. Each segment's tooltip gives its count and
+    share.
+  - **Filters:** the table ignores the page's Industry filter (it keeps every
+    row and marks the selected one) and honours the others, by the same "–"
+    rule as the stages (a country or channel filter applies to Visitors,
+    Engaged and Tried a tool, the channel one through the channel-split
+    sources below; a campaign filter makes them "–").
+  - **Row click** toggles the page's Industry filter (the chip appears and
+    the whole page recalculates; a second click clears it). **Three-dots menu**
+    per site industry: Filter funnel to this industry; Open industry page on
+    personalisationhub.com (`/industries/<slug>/`, new tab); Open GA4
+    audience (the property's Audiences list, new tab; its tooltip names the
+    audience "Industry: <Name>", since the audience ids are not recorded).
+  - **Compare** on: each row's Visitors shows its change against the previous
+    period, "–" when the previous period was 0 or can't be counted.
+  - Help only in info tooltips; no copy under the bar or the table. The
+    industry column stays put while the numbers scroll on a narrow screen.
+- **Paid card (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu):** ad impressions and
+  click-throughs are not funnel steps (most visitors never saw an ad, and
+  site visits include organic, direct and referral). They sit in a **Paid**
+  card between the headline cards and the funnel: **Impressions**, **Clicks**
+  (`google-ads`), **CTR** (clicks / impressions) and **Paid visitors** (`ga4-site`
+  users on the Google Ads channel, who are among the funnel's Visitors), each
+  with the change against the previous period when Compare is on (CTR in
+  points) (`buildPaid` in `funnel-core.js`). Campaign and ad group filters apply
+  to impressions, clicks and CTR; campaign to Paid visitors. Google Ads and
+  GA4's channel rows have no industry, so under an Industry filter every Paid
+  metric reads "–" with a tooltip naming the filter; industry is never guessed
+  from campaign names (a maintained campaign-to-industry map would be a
+  follow-up).
+- **Visitors by channel (11 Dec 2026, ticket SBi128WQUaJjtgIUx5Ku):** a small
+  card in the Paid / acquisition area, under the Paid metrics, listing every
+  channel (`CHANNELS`) with its visitors (`ga4-site` users of that channel's
+  sessions) and their share, each with an info tooltip (`buildChannels` in
+  `funnel-core.js`). Like By industry it ignores the page's own Channel filter
+  (it marks that row) and honours the others; a filter `ga4-site` can't apply
+  (industry, ad group, company, content) makes every value "–" with a tooltip.
+  A visitor who came by two channels is in both, so the shares are of the
+  channels' sum, and its tooltip says so. AWS Marketplace is a lead channel:
+  GA4 sessions never carry it.
+- **The AI assistants channel (11 Dec 2026, ticket SBi128WQUaJjtgIUx5Ku).**
+  People who reach personalisationhub.com by clicking a link in an AI
+  assistant's answer are their own channel, **AI assistants**, instead of
+  being lost inside Referral or Direct. GA4 has no default channel for them, so
+  it is a custom channel built from the session source (industry practice):
+  - **The list** is one maintained module, `functions/ai-sources.js`
+    (`AI_SOURCE_HOSTS`), read by the ingest and the tests, matched on the
+    host (the host itself or any subdomain of it, so `chat.openai.com` matches
+    `openai.com` and `box.ai` does not match `x.ai`): chatgpt.com,
+    chat.openai.com, openai.com, perplexity.ai, claude.ai, gemini.google.com,
+    bard.google.com, copilot.microsoft.com, copilot.cloud.microsoft, meta.ai,
+    chat.deepseek.com, grok.com, x.ai, chat.mistral.ai, you.com, poe.com,
+    phind.com. `public/js/funnel-core.js` carries the same list for the page's
+    lead channels, and `test/funnel.test.mjs` checks the two are identical.
+  - **The rule:** a GA4 session is AI assistants when its `sessionSource` is on
+    the list, whatever its medium or default channel group says (medium
+    `referral` with source `chat.openai.com`, or `utm_source=chatgpt.com` with
+    medium "(not set)", are both AI assistants). GA4's `sessionSource` is the
+    link's `utm_source` when it has one (ChatGPT adds `utm_source=chatgpt.com`
+    to its links) and the referring host otherwise, so the one list covers
+    both. Any other session keeps its default channel group mapping
+    (`channelOfGroup`: Paid / Cross-network / Display → Google Ads, Organic,
+    Direct, Referral / Affiliates → Referral). The ingest classifies once and
+    stores the channel on the row (`channelOfSession`).
+  - **Leads:** a lead whose first referrer or stored GA4 lead source is one of
+    these hosts, or whose source text names one, is AI assistants
+    (`leadChannel` / `channelOfLeadSource` in the ingest, `leadChannel` /
+    `channelOf` on the page).
+  - These visitors are **people**: they stay in Visitors and every step below
+    it. They are a source, not AI agent traffic.
+  - **Under a Channel filter** the page reads channel-split sources: Visitors
+    (headline and funnel) is `ga4-site` users of that channel's sessions
+    (`ga4-industry-interest-channel` with an Industry filter too), Engaged
+    visitors and Tried a tool `ga4-events-channel`, and the By industry table
+    `ga4-industry-interest-channel` and `ga4-events-channel`. Unfiltered, the
+    page reads the unsplit sources as before, so each visitor still counts
+    once; under the filter a visitor counts once per channel they arrived
+    through, and the tooltips say so. A channel-split source with no rows yet
+    (before the first import that writes it) reads "–" with "Not imported
+    yet", never a silent 0.
+- **Human vs AI traffic (11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV).** The page
+  shows human visitors and AI agent traffic side by side, so it is plain how
+  much of the site's audience is people and how much is AI agents and
+  crawlers, and which industries each reads. AI agents and crawlers run no
+  GA4, so personalisationhub.com counts their requests on its own server (PH
+  Website: `ph-website/snippets/ph-ai-traffic/`) and pushes each finished day
+  to the console:
+  - **Ingest:** HTTP function `agentTrafficIngest`
+    (`functions/agent-traffic-ingest.js`), `POST /agentTrafficIngest/v1/submit`
+    with header `X-Lead-Key`, the same `LEAD_INGEST_KEY` secret as `leadIngest`.
+    Body `{site, schema: 1, date, timeZone, rows: [{date, operator, agent,
+    purpose, pageGroup, industry (slug or null), verified, hits}]}`; the date is
+    the website's calendar day (Australia/Sydney), never UTC. It writes
+    `funnelDaily` rows with `source: "ai-agents"`: `{date, operator, agent,
+    purpose, pageGroup, industry (the funnel's industry name), verified, hits}`
+    plus the funnel's other dimensions empty. Each request **replaces** that
+    day's `ai-agents` rows (a re-send never double counts; a day with no rows
+    clears it); rows with the same dimensions are folded. Purposes:
+    `training`, `ai-search`, `user-fetch`, `agent-endpoint`, `signed-agent`
+    (anything else is stored as `other`). Server-written only. Its status is
+    `consoleConfig/funnelIngest.sources["ai-agents"]` (`ok`, `at`,
+    `lastSuccessAt`, `lastDate`, `rows`, `hits`, `error`), like every other
+    source; the GA4 ingest never rewrites that entry.
+  - **Headline cards:** "Visitors" is now **Human visitors** (GA4, the same
+    figure), followed by **AI agent requests** (the sum of `ai-agents` hits),
+    each with its change and sparkline.
+  - **Human vs AI section**, under the headline cards (`buildAiTraffic` in
+    `funnel-core.js`): a line chart over the range with human visitors and AI
+    agent requests in two tones of the accent on one scale (its tooltip says
+    they are different units: people vs requests), plus a third, dashed line,
+    **Humans from AI assistants** (`ga4-site` users of the AI assistants
+    channel), who stay in Human visitors, so the full AI influence is visible;
+    **AI requests by purpose**: Training crawlers, AI search crawlers,
+    User-triggered fetches (an AI reading the site for a person right now),
+    Agent endpoints (llms.txt, Markdown, MCP / WebMCP, the help API, from an
+    agent the site can't name) and Signed AI agents; **Top AI operators**
+    (OpenAI, Anthropic, Perplexity, Google, Meta, Apple, then Others for every
+    other operator and Unidentified): requests, share, verified % (requests
+    from inside the operator's published IP ranges) and a trend sparkline.
+    Each operator row's "⋯" menu has **Filter to this operator**, which
+    narrows the section only (chart and purposes; the row is marked and a chip
+    in the section clears it; the Humans from AI assistants line is left out
+    while it is set). The headline card and the rest of the page follow the
+    page's filters only.
+  - **By industry** gets an **AI requests** column: `ai-agents` rows with an
+    industry (pages under `/industries/<slug>/`), by industry; No industry yet
+    reads "–". Not in Share or Visitor → lead %.
+  - **Filters:** only Industry applies to AI rows (the industry of the page
+    requested; Industry = Telco limits AI requests to Telco pages). Any other
+    filter makes the AI figures "–" with a tooltip naming it, never a silent 0.
+  - **The funnel counts only humans**: no stage reads `ai-agents` rows.
+  - **Before the website's data arrives** (no `ai-agents` rows and no status
+    entry) the section reads **Not set up yet** and the card "–" with that in
+    its tooltip: neutral, never a failure, so the status pill is not red. A
+    failed write (`ok: false`) is a failure like any other source's.
+  - Help only in info tooltips; no copy under the chart or tables.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
-  industry, channel / source (Google Ads, Organic, Direct, Referral, AWS
-  Marketplace), campaign, ad group / creative, company, region / country,
+  industry, channel / source (Google Ads, Organic, Direct, Referral, AI
+  assistants, AWS Marketplace), campaign, ad group / creative, company, region / country,
   content touched. No match shows an empty state, not an error.
 - **Layout (Apple-style, 11 Dec 2026, ticket pBLrPIJ6NoXQO5arTg3z; rules in
   `public/css/apple.css` → "Promote › Conversion Funnel", `--ap-*` tokens).**
@@ -7325,7 +7545,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     same rule as the stages: a filter a card's source can't apply (any filter
     but Industry / "Industry page" for Visitors; Ad group for the other three)
     shows "–" with a tooltip naming it (`buildHeadlines` / `headlineCounts` in
-    `funnel-core.js`).
+    `funnel-core.js`). The Leads card counts every real lead; the funnel's
+    Leads step only the website ones.
   - **Funnel:** the one accent (`--primary`) at decreasing opacity per stage,
     rounded rectangles (no gradient, no trapezoid `clip-path`), no stage icons.
     A "–" stage has no bar.
@@ -7337,7 +7558,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Rules:** no explanatory copy under charts, only info tooltips; any
     per-row action goes under a three-dots menu (the funnel has none today);
     light and dark; 44 px touch targets; reduced motion respected. The
-    Dashboard's Conversion funnel tile is unchanged.
+    Dashboard's Conversion funnel tile is unchanged; its visitor-to-lead % is
+    the funnel's Visitors → Leads rate for the same 7 days (both count website
+    leads, `isWebsiteLead` in `leads-core.js`).
 - **Which source each stage reads, and filters a source can't apply (10 Dec
   2026, ticket r6ZZkO9xljg1sl51B7Z1; `stageSource` / `unappliedFilters` in
   `funnel-core.js`).** Each stage reads one `funnelDaily` source, and a source
@@ -7345,18 +7568,23 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 
   | Stage | Source | Filters it can apply |
   |---|---|---|
-  | Ad impressions, click-throughs | `google-ads` | channel, campaign, ad group |
-  | Site visits, no industry or "Industry page" filter | `ga4-site` `visits` (sessions) | channel, campaign, country |
-  | Site visits, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
-  | Site visits, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
-  | Demo requests, calculator / model downloads | `ga4-events` | industry, country |
-  | ACE stages | ACE opportunities | all but ad group |
+  | Visitors, no industry or "Industry page" filter | `ga4-total` `users` | none |
+  | Visitors, channel filter | `ga4-site` `users` (with an industry filter: `ga4-industry-interest-channel`) | channel, campaign, country (industry, country, channel) |
+  | Visitors, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
+  | Visitors, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
+  | By industry: Visitors | `ga4-industry-interest` `users` (fallback `ga4-industry-users`, No industry yet `ga4-total` − `ga4-industry-total`); under a channel filter `ga4-industry-interest-channel` | country (fallback: none); channel too under the filter |
+  | Engaged visitors, Tried a tool | `ga4-events` `engagedUsers` / `toolUsers`; under a channel filter `ga4-events-channel` | industry, country; channel too under the filter |
+  | Visitors by channel card | `ga4-site` `users` per channel | campaign, country |
+  | Leads | the console's website leads | all but ad group |
+  | ACE opportunities, Won | ACE opportunities | all but ad group |
   | Revenue | `pc-export` | all but ad group |
+  | Paid card: impressions, clicks, CTR | `google-ads` | channel, campaign, ad group |
+  | Paid card: paid visitors | `ga4-site` `users`, channel Google Ads | channel, campaign, country |
 
   A filter on a dimension a stage's source lacks never becomes a silent 0: the
   stage shows **"–"** with no bar and no %, and its info tooltip names the
   filter it can't apply ("Google Ads has no industry to filter by…"). Stages
-  below it show no "% of previous" against a "–", and with Ad impressions "–"
+  below it show no "% of previous" against a "–", and with Visitors "–"
   no stage shows "% of top". A source that can apply every filter shows its
   real count, 0 included (an industry with no rows reads 0). The empty state
   shows only when every stage is a real 0. A row with no `source` is not an
@@ -7366,20 +7594,24 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   checks they match): `qsr` → "QSR", `retail-media` → "Retail media"; a slug not
   in the map reads as its words, capitalised. Stored rows and the industry
   filter's options therefore read the same.
-- **Data:** stages 1-5 are daily rows in the **`funnelDaily`** collection
+- **Data:** Visitors, Engaged visitors, Tried a tool and the Paid card are daily
+  rows in the **`funnelDaily`** collection
   (`{date "YYYY-MM-DD", source, channel, campaign, adGroup, creative, industry,
   country, content, company}` plus the source's numbers), readable by members,
-  **writable only by the server** (rules deny clients). Stages 6-9 use the
-  console's ACE opportunities (`/partnerCentral/v1/ace`) joined by company name
-  to Leads (channel, content) and Prospects (TAM) (industry, country, campaigns).
-  "Calculator / model downloads" counts file downloads plus benefits calculator uses.
+  **writable only by the server** (rules deny clients). Leads are the console's
+  `leads`; the ACE steps use the console's ACE opportunities
+  (`/partnerCentral/v1/ace`) joined by company name to Leads (channel, content)
+  and Prospects (TAM) (industry, country, campaigns).
 - **The daily ingest (19 Nov 2026, ticket T6f4GeJZGg0OgntUpzPq;
   `functions/funnel-ingest.js`, HTTP function `funnelIngest`)** fills
   `funnelDaily`. Each row names its `source`:
   - `ga4-total`: one row a day, GA4 `users` for the whole site. Unique visitors
     are this figure, never a sum of slices (users are not additive).
   - `ga4-site`: day × country × channel × campaign: `visits` (GA4 sessions) and
-    `users`.
+    `users`. The report reads `sessionSource` and `sessionMedium` as well as
+    the default channel group, so the channel is the session's: AI assistants
+    when its source is on the list, else its channel group (see "The AI
+    assistants channel"). Source and medium are not stored.
   - `ga4-industry`: day × industry × country: real page views of
     `/industries/<slug>/` pages (`pageViews`) and their `users`; the industry is
     read from the page path, not inferred from a dimension. Page views add up
@@ -7389,11 +7621,34 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page together (GA4 de-duplicates them): the people who saw an industry page.
   - `ga4-industry-users`: day × industry, no country: GA4 `users` per industry.
     GA4 cannot group pages by industry, so a person who views several pages of
-    one industry may still count once per page here.
+    one industry may still count once per page here. Kept for the industry
+    filter's Visitors; the By industry overview reads the next source.
+  - `ga4-industry-interest` (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct): day ×
+    industry × country, the whole site: GA4 `totalUsers` (`users`) and
+    `sessions` (`visits`) by the user-scoped custom dimension
+    `customUser:industry_interest` (the last industry page a person viewed,
+    set by the PH GA4 snippet), so a person counts under one industry, unlike
+    the per-page `ga4-industry-users`. An empty or "(not set)" value is
+    industry "" (No industry yet). If the custom dimension is not registered
+    on the property, GA4 answers 400 naming it: the source records
+    `{ok: true, notRegistered: true}` in `consoleConfig/funnelIngest` and
+    writes no rows (not a failure; the backfill still completes), and a later
+    successful run sets `notRegistered: false`.
   - `ga4-events`: day × country × industry (the event's `industry` parameter):
-    `walkthroughs` (product_tour_start), `calculatorUses` (calculator_use),
-    `demoRequests` (demo_request), `downloads` (file_download), `leadForms`
-    (lead_created).
+    event counts `industryEngaged` (industry_page_engaged), `walkthroughs`
+    (product_tour_start), `calculatorUses` (calculator_use), `demoRequests`
+    (demo_request), `downloads` (file_download), `leadForms` (lead_created);
+    and the people behind two funnel steps, each from its own GA4 report with
+    no `eventName` dimension (`STEP_EVENTS`, 11 Dec 2026): `engagedUsers`
+    (industry_page_engaged, product_tour_start, the calculator events,
+    file_download) and `toolUsers` (product_tour_start, the calculator
+    events, file_download).
+  - `ga4-industry-interest-channel` and `ga4-events-channel` (11 Dec 2026,
+    ticket SBi128WQUaJjtgIUx5Ku): the same reports as `ga4-industry-interest`
+    and `ga4-events` (its two people reports included) with the session's
+    default channel group, source and medium added, stored with the row's
+    `channel`. Read by the page only under a Channel filter. The interest
+    copy follows the same not-registered rule as `ga4-industry-interest`.
   - `google-ads`: day × campaign × ad group: `impressions`, `clicks`, read
     through the Google Ads account linked to the GA4 property (no country:
     Google Ads metrics have none in GA4).
@@ -7421,6 +7676,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `ExportBucketName`, `consoleConfig/funnelIngest.pcExportBucket` /
     `pcExportPrefix` / `pcExportRegion`) is in `deploy/aws/README.md`; S3 is
     read with the Partner Central role's short-lived credentials, never a key.
+  - `ai-agents` (11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV): day × operator ×
+    agent × purpose × page group × industry × verified, `hits`: AI agent and
+    crawler requests. Not read by this ingest: the website pushes each day to
+    `agentTrafficIngest`, which owns these rows and `sources["ai-agents"]` (see
+    "Human vs AI traffic" above).
 - **Days** are calendar days in the configured zone (`timeZone`, default
   Australia/Sydney, set to match the GA4 property's zone, which is the zone GA4
   reports its dates in); the console's own records are bucketed in that zone
@@ -7451,18 +7711,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   Analytics Data API is off for the project). While GA4 refuses on access, a due
   run comes every hour (50 minutes, `ACCESS_RETRY_MS`) instead of every 6, so the
   data follows within the hour of access being granted; once GA4 answers the
-  6-hour rhythm returns. The page's status line then says which account has no
-  access to which property and that it needs Viewer (or that the API is off), in
-  place of the raw 403 on the GA4 and Google Ads lines, and a row under it offers
-  Copy service account, Copy property ID, Copy role and Open GA4 access
-  management (or Enable the Data API). The Dashboard tile's panel carries the
+  6-hour rhythm returns. The page's status pill then turns red, and its detail
+  says which account has no access to which property and that it needs Viewer
+  (or that the API is off), in place of the raw 403 on the GA4 and Google Ads
+  lines, with Copy service account, Copy property ID, Copy role and Open GA4
+  access management (or Enable the Data API) under it. The Dashboard tile's panel carries the
   same sentence. A status written before `ga4Access` existed is read from the
   sources' errors, without the account.
 - **A failed source is flagged, never a silent 0.** `consoleConfig/funnelIngest`
   records each source's `ok`, `error` and `lastSuccessAt`. A failing source
-  keeps its earlier rows. The page's count line ends "Updated <local date and
-  time>" (GA4's last good update), and a failure shows in the status line
-  ("GA4 didn't update (…); last good update …"); the Dashboard tile shows
+  keeps its earlier rows. The page's status pill reads "Updated <local date and
+  time>" (GA4's last good update), and a failure turns it red ("Source failed ·
+  Updated …"), its detail carrying the text ("GA4 didn't update (…); last good
+  update …"; see "Layout" → "Status pill" above); the Dashboard tile shows
   "Data not updated" in place of its trend, its status turns red, and its
   summary panel carries the same text; the earlier figures stay.
 - **Times:** days and dates are the viewer's local time, never UTC.
@@ -7505,20 +7766,71 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   record's website or an email format on the company's profile
   (`prospectCompanies/{id}.profile.emailFormats`). The buyer's country picks that
   country's record. The AWS record is never a customer. The lead is the TAM record's lead.
-- **Review queue** (the second tab, with its count): a licence matched by name only, by
-  domain only, or not at all. Each item shows the company, contact, country, AWS account
-  and agreement, why it wasn't linked, up to three suggested TAM companies (one click
-  links) and a picker of every TAM company with **Link**
-  (`POST /partnerCentral/v1/licences/link {agreementId, prospectId}`, editors; the server
-  records who and when). A manual link shows **Unlink** in the grid.
-- **Grid** (the console's AG Grid pattern, as ACE opportunities): Company, Contact (name
-  and email icon), Country, AWS account ID, Status (Linked / Needs review / Awaiting
-  agreement; the reason in a tooltip), TAM company, Lead (opens the lead card), Onboarding,
-  Agreement. The count line: licences, linked, to review, ready for onboarding, won leads
-  awaiting an agreement.
+- **One row per buyer AWS account (11 Dec 2026, ticket Rl7ZQICSrSg80xLmTeLv;
+  `buildAccountRows` in `licences-core.js`).** The Licences table shows each buyer AWS
+  account once (it used to show one row per agreement, so 9 accounts read as 18 rows).
+  - **Grouping**: every agreement joins its account's row. A licence that
+    `joinLicenceTerms` ties to one agreement joins that agreement's account; one it can't
+    (no agreement, or several for the account) joins the row of its Beneficiary / grant
+    recipient account, never a row of its own. A licence with no AWS account at all waits in
+    the Review queue.
+  - **Parent row** (fewer columns): an expand control, **Company**, **AWS account ID** (in
+    full, monospaced, selectable, with a copy button), **Licence**, **Trial ends**, **TAM
+    company / lead** (the lead opens its card) and **Onboarding**. No column sorting or
+    filter row; a search field (company, account ID, contact, TAM company, lead, agreement ID)
+    instead. Accounts with a company name come first (A–Z), then unnamed ones by account ID,
+    won leads awaiting an agreement, and PH's own account last.
+  - **Dropdown** (a full-width row under the account; AG Grid Community has no master/detail):
+    **Licences** (type pill, status, trial end or valid until, entitlements, **View terms**),
+    **Agreements** (agreement ID, status pill, start and end; ended, cancelled and replaced
+    agreements appear only here) and **Account** (contact, country, how it is linked, and for
+    editors the TAM company and lead pickers and Unlink).
+  - **Licence column**: Trial, Paid, Trial + Paid from the account's **active** licences
+    (status not EXPIRED, DEACTIVATED, SUSPENDED, PENDING_DELETE or DELETED, and validity end
+    not passed), else **No active licence**, once per account. Trial ends shows the active
+    trial's end, else the latest trial's (red once ended).
+  - **Default filter**: accounts with at least one licence (an ended one counts); **Show all
+    accounts** adds accounts with agreements only and won leads awaiting an agreement.
+  - **PH's own AWS account** (`PH_OWN_ACCOUNT`, 817173160653, where the
+    PH-Console-PartnerCentral role lives): shown as **PH (own account)**, sorted last, left out
+    of the summary, the review queue and onboarding; **Hide PH's own account** hides it.
+  - **Summary** at the top, per AWS account, PH's own left out (`accountSummary`): **Free
+    trial only** (an active trial and no active paid licence), **Paid** (an active paid
+    licence, with or without a trial), **Licences** (every licence on those accounts, ended
+    ones included) and **Trials ending in 14 days** (an active trial ending within 14 days).
+    Each figure is a button: pressing it shows only those accounts (Licences: every account
+    with a licence), pressing it again clears it.
+  - **Company name and links per account**: `awsAccounts/{accountId}` `{accountId,
+    companyName, prospectId, leadId, updatedBy, updatedAt}`, written only by
+    `POST /partnerCentral/v1/licences/account {accountId, companyName?, prospectId?, leadId?}`
+    (editors and admins; only the fields sent change, "" clears one; the TAM record and lead
+    must exist; members read, no browser writes). No sync writes it, so it survives every
+    sync and applies to all of that account's agreements. Editors name the company in the row
+    (the name button opens a field in the Company cell; Enter or leaving the field saves,
+    Escape cancels) and link a TAM company or lead in the dropdown. The company shown is the
+    typed name, else the linked TAM company's, else the lead's, else the agreement contact's
+    company.
+  - **Linking per account**, strongest first: the account's own TAM company, then its lead
+    ("Lead linked by hand"), then a person's link on one of its agreements (`manualLink`,
+    kept and still honoured), then the automatic match on any of its agreements; otherwise
+    the account waits for review.
+- **Review queue** (the second tab, with its count): AWS accounts (PH's own left out) matched
+  by name only, by domain only, or not at all, and licences that name no AWS account. Each
+  account shows its company, contact, country, AWS account, licence and number of
+  agreements, why it wasn't linked, up to three suggested TAM companies (one click links)
+  and a picker of every TAM company with **Link**, all through the account route above (the
+  server records who and when). The older per-agreement route
+  (`POST /partnerCentral/v1/licences/link {agreementId, prospectId}`) stays for Unlink of a
+  link made with it. A manual link shows **Unlink** in the account's dropdown.
+- **Layout** (Apple-style, `public/css/apple.css` → "Promote › License Manager", `--ap-*`
+  tokens): the summary figures as cards with large tabular numbers, the tabs, a count line
+  (AWS accounts, to review, won leads awaiting an agreement), the search and two toggles,
+  then the table in one card with hairline rows (56 px), soft status pills and the dropdown
+  as inset grouped cards. Help is in the info tooltip; empty states are one short line.
 - **Won leads**: every Closed Won lead (test and archived ones left out) appears — on its
-  licence's row once one links to it, otherwise as its own "Awaiting agreement" row.
-- **Onboarding**: a linked licence with a buyer email is **Ready for onboarding** (that
+  account's row once one links to it (or carries its AWS account ID), otherwise as its own
+  "Awaiting agreement" row (shown with **Show all accounts**).
+- **Onboarding**: a linked account with a buyer email is **Ready for onboarding** (that
   contact is who the onboarding and registration go to); linked without one is **No buyer
   contact**. The console has no install wizard yet, so nothing is sent from here: starting
   the RevOps install wizard from a ready licence is a follow-up.
@@ -7552,27 +7864,28 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Join** (on the page, `joinLicenceTerms` in `licences-core.js`, so it changes with no
     re-sync): a licence naming an agreement joins it; otherwise the buyer's AWS account ID, and
     the product where several agreements share the account. A licence matching no agreement (or
-    several) is its own row, **No agreement matched**, with the TAM company holding that AWS
-    account when there is one.
-  - **Grid**: **Licence** (Trial / Paid / Trial + Paid), **Trial ends** (the date in the viewer's
-    local time, never UTC; red once ended, amber within 7 days), **Licence status**,
-    **Entitlements** (a count, the list in its tooltip) and **View terms**, which opens a
-    read-only panel listing both licences' full conditions (product, status, validity, recipient,
-    issuer, home region, version and versions, ARN, entitlements). No edit, extend, renew or
-    delete control exists for licence terms anywhere; the only actions stay Sync, Link and
-    Unlink, and Link / Unlink are console data (`manualLink` and the matching rules), never
-    written to AWS.
+    several) joins its AWS account's row (11 Dec 2026; it used to be its own "No agreement
+    matched" row).
+  - **Shown**: **Licence** and **Trial ends** (the date in the viewer's local time, never UTC;
+    red once ended, amber within 7 days) on the account row; each licence's status and
+    entitlements in the dropdown, with **View terms**, which opens a read-only panel with that
+    licence's full conditions (product, status, validity, recipient, issuer, home region,
+    version and versions, ARN, entitlements). No edit, extend, renew or delete control exists
+    for licence terms or agreements anywhere; the only actions are Sync, naming an account's
+    company, Link and Unlink, and those are console data (`awsAccounts`, `manualLink`),
+    never written to AWS.
   - **Failure**: a failed License Manager call keeps the earlier licence data (nothing is
     deleted; a failed detail read keeps that licence's last good conditions) and shows AWS's
     reason at the top of the page; the agreements still sync.
   - **Live**: needs the CloudFormation stack redeployed with the new policy, then a Sync; check
     each customer's trial end date against the AWS License Manager console
     (`deploy/aws/README.md` → "License Manager: seller-issued licences").
-- Tests: `test/licences.test.mjs` (contacts, matching, rows, the License Manager join, Trial ends),
-  `test/marketplace-agreements.test.js` (sync and link routes, stubbed AWS; the License Manager
+- Tests: `test/licences.test.mjs` (contacts, matching, rows, the License Manager join, Trial ends;
+  one row per account, active licences, PH's own account, the summary and filters),
+  `test/marketplace-agreements.test.js` (sync, link and account routes, stubbed AWS; the License Manager
   read: refusals before any call, the role's allow and deny lists, Trial and Paid stored, a
   failed read keeps the data), the "Promote: License Manager" click-through scenarios (editor
-  and viewer), `test/firestore-rules.test.js` (no browser writes `licenceTerms`),
+  and viewer), `test/firestore-rules.test.js` (no browser writes `licenceTerms` or `awsAccounts`),
   `test/permissions.test.mjs`, `test/promote-section.test.mjs`.
 
 ## PH Agent Context (19 Nov 2026)
@@ -9242,7 +9555,7 @@ tiles. A tile never opens its section (see "Dashboard v2"); the panel's
 | Internal | Flow & blockers | Tickets stuck now, split blocked / failed testing / waiting to test; beside them, how many tickets went back through retesting ("N retested") | Each stuck ticket with its project, the reason and how long it has waited, longest first; then each retested ticket with its project, round and how many times it was retested, most first, with **Open list** to `#testing-loops?view=retested` | `#board` |
 | Internal | Staff Kanban | Open tasks of the current release split To do (Backlog, Ready for Dev) / In progress / Testing (Ready for Testing, Approved); the release's name and % done; amber flags for overdue, unassigned, unestimated and waiting on you in Testing | Workload per person: remaining effort as hours with days in brackets at 8 h a day ("24h (3d)"), open tasks, overdue, and which tasks have no estimate | `#staff-kanban` |
 | External | Leads | New leads in the last 7 days against the 7 days before, with a 7-day line and yesterday's count; the company pipeline Lead → Hot Lead → Demo → Post-demo → Closed Won with the count at each stage now and the conversion from the stage before; stale and not-contacted flags | The last 7 days' leads by source (Website, Network operator, Partner, Other), industry and market, with names; the pipeline with conversion; the stale and not-contacted leads by name | `#promote/leads` |
-| External | Conversion funnel | Unique visitors over the last 7 days against the 7 days before, with a 7-day line; visitor-to-lead %; a mini funnel Visitors → Industry → Engaged → Leads → Opps with the biggest drop-off in amber; the top-moving industry and market | The full funnel with count and drop-off at each step; industries and markets ranked by visitors with the change on the week before; traffic sources | `#promote/conversion-funnel` |
+| External | Conversion funnel | Unique (human) visitors over the last 7 days against the 7 days before, with a 7-day line; visitor-to-lead %; a mini funnel Visitors → Industry → Engaged → Leads → Opps with the biggest drop-off in amber; the top-moving industry and market | AI agent requests over the same 7 days with the change on the week before ("Not set up yet" until the website sends them; never in Visitors, 11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV); the full funnel with count and drop-off at each step; industries and markets ranked by visitors with the change on the week before; traffic sources | `#promote/conversion-funnel` |
 | Support | Needs a person | The Support Inbox's Needs a person queue count, and the age of the oldest | Each ticket with the customer and its wait, longest first (the first 10) | `#support` |
 | Support | AI drafts to approve | Drafts waiting for approval in every inbox (or the inbox chosen in the panel's filter), and how many are high confidence (80% or more) | The inbox filter (All inboxes, Support Inbox, Hello, Aidan, each with its count); each draft with the customer, its inbox and its confidence, most confident first (the first 10) | `#support?queue=ai-drafts`; with Hello or Aidan chosen, that inbox's tab |
 | Support | Resolved & automation | Tickets resolved yesterday in every inbox (or the chosen one) against the day before; the % resolved by the AI with no person involved | The inbox filter; FAQ gaps: questions from the last 30 days the Help Centre couldn't answer, each with its inbox (the first 10) | `#support?queue=resolved`; with Hello or Aidan chosen, that inbox's tab |

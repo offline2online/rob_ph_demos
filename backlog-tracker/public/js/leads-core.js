@@ -714,3 +714,51 @@ export function partnerCentralStatusText(pc) {
   if (p.status === "not-sent") return `Not sent: ${p.reason || "no reason given"}`;
   return `Enrichment failed: ${p.reason || "no reason given"}`;
 }
+
+// A lead Partner Central has not taken because no contact has a name and an email: the Leads
+// page's "Not sent: contact incomplete" filter. The same rule as functions/pc-lead-enrich.js
+// notSendable (a company lead with a name, not archived, not a test lead), and only while
+// Partner Central has not enriched it or got it in hand.
+const PC_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function pcContactIncomplete(lead) {
+  const l = lead || {};
+  if (l.leadType === "operator" || l.test === true || l.archived || l.archivedAt) return false;
+  if (!String((l.company && l.company.name) || "").trim()) return false;
+  const pc = l.partnerCentral && l.partnerCentral.insights ? l.partnerCentral : normalisePartnerCentral(l.partnerCentral);
+  if (pc && (pc.status === "done" || pc.status === "sending" || pc.status === "running")) return false;
+  return !(Array.isArray(l.contacts) ? l.contacts : []).some((k) => k && String(k.name || "").trim() && PC_EMAIL.test(String(k.email || "").trim()));
+}
+
+// One of AWS's best outreach windows ({day: "MONDAY", start: "09:00", end: "11:00"}, in UTC as
+// AWS sends it) in the viewer's own time zone, never in UTC: "Mon 9:00–11:00 AM", or
+// "Mon 11:00 AM–1:00 PM" across noon. The day is the local day the window starts on, taken in
+// the coming week so daylight saving is the one in force. `timeZone` is for tests.
+const PC_DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+export function outreachWindowText(w, { now = new Date(), timeZone } = {}) {
+  const day = PC_DAYS.findIndex((d) => d.startsWith(String((w && w.day) || "").toUpperCase().slice(0, 3)) && String((w && w.day) || "").length >= 3);
+  const hm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim()); return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? [Number(m[1]), Number(m[2])] : null; };
+  const a = hm(w && w.start);
+  const b = hm(w && w.end);
+  if (day < 0 || !a) return "";
+  const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const ahead = (day - base.getUTCDay() + 7) % 7;
+  const at = (h, m) => new Date(base.getTime() + ahead * 86400000 + (h * 60 + m) * 60000);
+  const opts = timeZone ? { timeZone } : {};
+  const start = at(a[0], a[1]);
+  const end = b ? at(b[0], b[1]) : null;
+  const wd = new Intl.DateTimeFormat("en-GB", { weekday: "short", ...opts }).format(start);
+  const parts = (d) => {
+    const p = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, ...opts }).formatToParts(d);
+    const get = (t) => (p.find((x) => x.type === t) || {}).value || "";
+    return { time: `${get("hour")}:${get("minute")}`, half: get("dayPeriod").toUpperCase() };
+  };
+  const s = parts(start);
+  if (!end) return `${wd} ${s.time} ${s.half}`;
+  const e = parts(end);
+  return s.half === e.half ? `${wd} ${s.time}–${e.time} ${e.half}` : `${wd} ${s.time} ${s.half}–${e.time} ${e.half}`;
+}
+
+// A lead that came in from the website (a form submission), not one typed in. One rule for the
+// Dashboard's Conversion funnel tile (dashboard-core.js) and the Conversion Funnel's Leads step
+// (funnel-core.js), so the two visitor-to-lead rates can't drift apart.
+export const isWebsiteLead = (l) => !!l && (/website/i.test(String(l.source || "")) || !!l.sourcePage || (Array.isArray(l.websiteActivity) && l.websiteActivity.length > 0));
