@@ -263,6 +263,7 @@ body {
   padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
 }
 .btn-danger:hover { opacity: .92; }
+.btn-danger:disabled, .btn-danger:disabled:hover { opacity: .4; cursor: not-allowed; }
 /* Below 1024px the pipeline wraps two columns wide and scrolls only up and down; four 260px columns forced a sideways scroll on tablets (A1l8wgedyShuqXX5mL3G). */
 .board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; overflow-x: visible; }
 .column { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 0; display: flex; flex-direction: column; max-height: calc(100vh - 200px); }
@@ -1757,6 +1758,8 @@ html:not([data-console-role="admin"]) [data-admin-only] { display: none !importa
 .lead-ace-recs li { overflow-wrap: anywhere; }
 .lead-ace-message { color: var(--text-muted, rgba(0,0,0,.45)); font-size: 13px; }
 .pca-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Settings → AWS Partner Central: the Sandbox ⇄ live catalogue switch under "Catalogue in use". */
+.partner-central-catalog-row { margin: 8px 0 4px; }
 .media-key-state { font-size: 12.5px; color: var(--text-muted, #6b7280); margin-top: 2px; }
 .media-key-state .material-symbols-outlined { font-size: 16px; vertical-align: -3px; }
 .media-key-state.is-set .media-key-dot { background: #52c41a; }

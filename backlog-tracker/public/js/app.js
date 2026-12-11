@@ -293,6 +293,7 @@ const dialogOkBtn = document.getElementById("dialog-ok");
 function closeDialogWith(result) {
   dialogBackdrop.hidden = true;
   dialogFieldsEl.innerHTML = "";
+  dialogOkBtn.disabled = false;
   const resolve = dialogResolve;
   dialogResolve = null;
   if (resolve) resolve(result);
@@ -305,7 +306,9 @@ function closeDialogWith(result) {
 // structured Failed testing / Eject from train reason (see failTesting).
 // Resolves with `true` (OK, no fields), `null` (cancelled/closed), or an
 // object keyed by each field's `id` (OK, with fields).
-function openDialog({ title, message, fields, okLabel, cancelLabel, danger, showCancel }) {
+// requireText: OK stays disabled until the first field holds exactly this text
+// (the AWS Partner Central switch to the live catalogue needs "LIVE").
+function openDialog({ title, message, fields, okLabel, cancelLabel, danger, showCancel, requireText }) {
   return new Promise((resolve) => {
     dialogResolve = resolve;
     dialogTitleEl.textContent = title || "";
@@ -334,6 +337,10 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
     dialogCancelBtn.textContent = cancelLabel || "Cancel";
     dialogOkBtn.classList.toggle("btn-danger", !!danger);
     dialogOkBtn.classList.toggle("btn-primary", !danger);
+    const gate = requireText ? dialogFieldsEl.querySelector(".dialog-field-input") : null;
+    const syncGate = () => { dialogOkBtn.disabled = !!gate && gate.value !== requireText; };
+    if (gate) gate.addEventListener("input", syncGate);
+    syncGate();
     dialogBackdrop.hidden = false;
     const firstField = dialogFieldsEl.querySelector("input, textarea");
     (firstField || dialogOkBtn).focus();
@@ -341,7 +348,7 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
 }
 
 function submitDialog() {
-  if (!dialogResolve) return;
+  if (!dialogResolve || dialogOkBtn.disabled) return;
   const fieldEls = Array.from(dialogFieldsEl.querySelectorAll(".dialog-field-input"));
   if (!fieldEls.length) { closeDialogWith(true); return; }
   const result = {};
@@ -13447,8 +13454,11 @@ async function loadPartnerCentral({ agent = true } = {}) {
     const label = { connected: "Connected", "not-linked": "Not linked yet", error: "Error" }[s.state] || s.state;
     const icon = s.state === "connected" ? "check_circle" : "error";
     box.innerHTML = `<div class="media-key-state ${s.state === "connected" ? "media-key-test-ok" : "media-key-test-bad"}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${escapeHTML(label)}</div>
-      <p class="field-hint">Catalogue in use: <strong>${escapeHTML(s.catalog)}</strong>${s.catalog === "AWS" ? " (live)" : " (sandbox)"} · Role <code>${escapeHTML(s.roleArn)}</code><br>
-      Last successful call: ${s.lastSuccessAt ? `${escapeHTML(s.lastSuccessOperation || "")} · ${escapeHTML(mediaKeyDate(s.lastSuccessAt))}` : "none yet"}${s.lastError ? `<br>Last error: ${escapeHTML(s.lastError)}` : ""}${s.note ? `<br>${escapeHTML(s.note)}` : ""}</p>`;
+      <p class="field-hint">Catalogue in use: <strong id="partner-central-catalog-name">${escapeHTML(s.catalog)}</strong>${s.catalog === "AWS" ? " (live)" : " (sandbox)"} · Role <code>${escapeHTML(s.roleArn)}</code><br>
+      Last successful call: ${s.lastSuccessAt ? `${escapeHTML(s.lastSuccessOperation || "")} · ${escapeHTML(mediaKeyDate(s.lastSuccessAt))}` : "none yet"}${s.lastError ? `<br>Last error: ${escapeHTML(s.lastError)}` : ""}${s.note ? `<br>${escapeHTML(s.note)}` : ""}</p>
+      <div class="partner-central-catalog-row" data-admin-only>${s.catalog === "AWS"
+        ? '<button type="button" class="btn-ghost" id="partner-central-catalog" data-catalog-to="Sandbox">Switch back to Sandbox</button>'
+        : '<button type="button" class="btn-ghost" id="partner-central-catalog" data-catalog-to="AWS">Switch to live (AWS)</button>'}</div>`;
     const rows = (a.entries || []).slice(0, 20).map((e) => `<tr><td>${escapeHTML(mediaKeyDate(e.at))}</td><td>${escapeHTML(e.operation || "")}</td><td>${escapeHTML(e.catalog || "")}</td><td>${escapeHTML(e.by || "")}</td><td>${e.ok ? "OK" : escapeHTML(e.error || "failed")}</td></tr>`).join("");
     if (auditBox) auditBox.innerHTML = rows ? `<table class="data-table"><thead><tr><th>When</th><th>Call</th><th>Catalogue</th><th>By</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="field-hint">No calls yet.</p>';
   } catch (err) {
@@ -13599,6 +13609,38 @@ document.getElementById("pca-approvals")?.addEventListener("click", async (e) =>
     pcaSetStatus(err.message, true);
   }
   loadPartnerCentral({ agent: false });
+});
+
+// Sandbox ⇄ live catalogue (POST /partnerCentral/v1/config). Going live needs
+// LIVE typed exactly; the server enforces the same check (confirm: "LIVE").
+async function switchPartnerCentralCatalog(to) {
+  let body;
+  if (to === "AWS") {
+    const typed = await openDialog({
+      title: "Switch to the live AWS catalogue?",
+      message: "ACE opportunities, funding drafts and agent writes will then go to the real AWS Partner Central, not the Sandbox. Type LIVE to confirm.",
+      fields: [{ id: "confirm", label: "Type LIVE", placeholder: "LIVE" }],
+      okLabel: "Switch to live", danger: true, showCancel: true, requireText: "LIVE",
+    });
+    if (!typed || typed.confirm !== "LIVE") return;
+    body = { catalog: "AWS", confirm: "LIVE" };
+  } else {
+    const ok = await showConfirmDialog("ACE opportunities, funding drafts and agent writes will go to the Partner Central Sandbox again.", { title: "Switch back to Sandbox?", okLabel: "Switch to Sandbox" });
+    if (!ok) return;
+    body = { catalog: "Sandbox" };
+  }
+  try {
+    await partnerCentralCall("config", { method: "POST", body: JSON.stringify(body) });
+  } catch (err) {
+    await showAlert(`Couldn't switch the catalogue: ${err.message}`, { title: "Catalogue not changed" });
+  }
+  loadPartnerCentral({ agent: false });
+}
+document.getElementById("partner-central-status")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("#partner-central-catalog");
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  switchPartnerCentralCatalog(btn.getAttribute("data-catalog-to")).finally(() => { btn.disabled = false; });
 });
 
 document.getElementById("partner-central-test")?.addEventListener("click", async (e) => {

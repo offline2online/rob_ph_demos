@@ -5276,6 +5276,100 @@ const scenarios = [
     },
   },
   {
+    // cddUB2GQu0NoEXeARD3L: Settings › Integrations › AWS Partner Central › Sandbox / live catalogue switch.
+    // Going live needs LIVE typed exactly (Cancel changes nothing); switching back is a plain confirm.
+    name: "Settings › Integrations › Partner Central: switch the catalogue to live (LIVE typed) and back to Sandbox",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      return s;
+    },
+    run: async (c) => {
+      const configPosts = () => c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config");
+      c.at("Sandbox shows the switch to live");
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+
+      c.at("cancel leaves Sandbox");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.visible("#dialog-backdrop", "the LIVE confirmation");
+      assert.match(await c.text("#dialog-message"), /real AWS Partner Central/);
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "confirm is disabled before anything is typed");
+      await c.page.fill("#dialog-fields .dialog-field-input", "live");
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "lower-case live does not enable it");
+      await c.page.press("#dialog-fields .dialog-field-input", "Enter");
+      assert.ok(await c.page.isVisible("#dialog-backdrop"), "Enter does not confirm while it is disabled");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(configPosts().length, 0, "nothing sent on Cancel");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+
+      c.at("LIVE switches to AWS");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      assert.ok(!(await c.page.isDisabled("#dialog-ok")), "LIVE enables confirm");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "AWS", "the catalogue reads AWS", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body), [{ catalog: "AWS", confirm: "LIVE" }]);
+      assert.match(await c.text("#partner-central-status"), /AWS \(live\)/);
+      assert.match(await c.text("#partner-central-audit"), /config:set-catalog\s+AWS\s+admin@ph\.example/);
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch back to Sandbox");
+
+      c.at("switch back to Sandbox");
+      await c.click("#partner-central-catalog", "Switch back to Sandbox");
+      await c.visible("#dialog-backdrop", "the plain confirm");
+      assert.strictEqual(await c.page.locator("#dialog-fields .dialog-field-input").count(), 0, "nothing to type");
+      await c.click("#dialog-ok", "Switch to Sandbox");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "Sandbox", "the catalogue reads Sandbox", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body)[1], { catalog: "Sandbox" });
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: a failed switch shows the server's error text; the catalogue is unchanged.
+    name: "Settings › Integrations › Partner Central: a failed catalogue switch shows the server's error",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      s.pcConfigError = "Partner Central config could not be saved";
+      return s;
+    },
+    run: async (c) => {
+      c.expectProblem(/500/);
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => /Partner Central config could not be saved/.test(await c.text("#dialog-message")), "the server's error shows", 5000);
+      c.expectProblem(/500/);
+      await c.click("#dialog-ok", "OK");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox", "still Sandbox");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: the switch is admin only, like the whole Partner Central block.
+    name: "Settings › Integrations › Partner Central: an editor sees no catalogue switch",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "ed@ph.example", role: "editor" };
+      s.docs.consoleUsers = { "ed@ph.example": { email: "ed@ph.example", role: "editor", displayName: "Ed Editor" } };
+      return s;
+    },
+    run: async (c) => {
+      await c.page.waitForTimeout(500);
+      assert.ok(!(await c.page.isVisible("#partner-central-block")), "the block is hidden");
+      assert.strictEqual(await c.page.locator("#partner-central-catalog:visible").count(), 0, "no switch shows");
+      assert.strictEqual(c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config").length, 0);
+    },
+  },
+  {
     // Eo1w5YvY0Xw8YhHDalWj: Settings › Integrations › AWS Partner Central › Ask the Partner Central agent.
     // A write the agent proposes shows as an approval card, and nothing is sent until Approve is clicked.
     name: "Settings › Integrations › Partner Central agent: a draft waits for Approve, then shows approved",

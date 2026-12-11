@@ -2099,7 +2099,13 @@ including Rob's manual Partner Central account link and role mapping, are in
 `deploy/aws/README.md`. The catalogue is **Sandbox** until an admin switches to
 **AWS** with an explicit `LIVE` confirmation. Settings → Integrations & MCP →
 **AWS Partner Central** shows Connected / Not linked yet / Error, the catalogue,
-the last successful call and the last 20 calls; every call is in
+the last successful call and the last 20 calls, and (10 Dec 2026, ticket
+cddUB2GQu0NoEXeARD3L) a **Switch to live (AWS)** / **Switch back to Sandbox**
+button under "Catalogue in use": going live opens a dialog whose confirm
+button stays disabled until `LIVE` is typed exactly, then posts
+`POST /partnerCentral/v1/config {catalog: "AWS", confirm: "LIVE"}`; going back
+is a plain confirm (`{catalog: "Sandbox"}`); the status and audit table reload
+after either, and a refused call shows the server's error text. Every call is in
 `partnerCentralAudit` (server-only), CloudTrail has the AWS side. Test:
 `node test/partner-central.test.js`. **ACE table (6 Nov 2026)**: Promote › Leads shows the
 opportunities under the board (`ace-core.js`, `leads-page.js`, `ace-grid.js`) from
