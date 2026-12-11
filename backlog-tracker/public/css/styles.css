@@ -2958,6 +2958,17 @@ body { overflow-x: clip; }
 .leads-type > button { min-height: 44px; } /* 44px touch targets, like every control on the board */
 .leads-type .leads-type-count { color: var(--text-muted); font-weight: 400; }
 .leads-type .leads-type-count:empty { display: none; }
+/* Send all to Partner Central: a secondary action beside New lead. */
+.leads-send-all { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.leads-send-all .material-symbols-outlined { font-size: 20px; }
+/* "Not sent: contact incomplete": a pill that filters the company board. */
+.leads-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; }
+.leads-filters[hidden] { display: none; }
+.leads-filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9999px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.leads-filter-chip:hover { border-color: var(--primary); }
+.leads-filter-chip[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary-text); }
+.leads-filter-count { color: var(--text-muted); font-weight: 400; }
+.leads-filter-count:empty { display: none; }
 /* The board: lanes wrap into rows instead of scrolling sideways (6 across on a wide screen, 3 on a tablet, 1 on a phone). */
 .leads-board-wrap { container-type: inline-size; min-width: 0; }
 .leads-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -3136,6 +3147,7 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
   #leads-page:not([hidden]) { display: flex; flex-direction: column; }
   .leads-header { display: contents; }
   .leads-header h2 { margin-bottom: 24px; }
+  .leads-send-all { align-self: flex-start; margin: 0 0 16px; }
   #leads-add-btn { order: 99; position: sticky; bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px)); z-index: 5; width: 100%; margin-top: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); }
   /* Sheets rise from the bottom, above the tab bar. */
   #lead-backdrop, #lead-summary-backdrop { z-index: 40; align-items: flex-end; padding: 0; }

@@ -2723,9 +2723,18 @@ const scenarios = [
       await c.page.click('.lead-card[data-lead-id="pe"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the summary has the AWS Partner Central section");
       const pc = await c.text("#lead-sum-pc");
-      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "Email · Tue 09:00–11:00 UTC", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
+      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
         assert.ok(pc.includes(want), `the section shows ${want}: ${pc}`);
       }
+      // The outreach window (Tuesday 09:00 UTC from AWS) is shown in the browser's own time, never in UTC.
+      const localStart = await c.page.evaluate(() => {
+        const now = new Date();
+        const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+        const start = new Date(base + ((2 - new Date(base).getUTCDay() + 7) % 7) * 86400000 + 9 * 3600000);
+        return `${new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(start)} ${start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[AP]M$/i, "")}`;
+      });
+      assert.ok(pc.includes(`Email · ${localStart}`), `the best outreach window is in local time (${localStart}): ${pc}`);
+      assert.ok(!/UTC/.test(pc), "no time is shown in UTC: " + pc);
       await c.page.keyboard.press("Escape");
       await c.page.click('.lead-card[data-lead-id="pt"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the test lead has the section too");
@@ -2735,6 +2744,71 @@ const scenarios = [
       await until(async () => posts.length === 1, "Send again to call the console's endpoint", 5000);
       assert.strictEqual(posts[0], "/partnerCentral/v1/leads/pt/enrich");
       await c.waitText("#lead-sum-status", "Sent to Partner Central", "the drawer says it was sent");
+    },
+  },
+  {
+    // PAJVE60hdXcK3JKO27xo: Send all to Partner Central and the "Not sent: contact incomplete" filter.
+    name: "Promote: Leads - Send all to Partner Central: the dialog states the catalogue and the counts, the summary lists sent, skipped and failed; the contact-incomplete filter",
+    seed: () => seed({ leads: {
+      sa: { company: { name: "Ready Grocer", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k1", name: "Ann Able", jobTitle: "", buyingRole: "", email: "ann@ready.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+      sb: { company: { name: "No Email Ltd", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k2", name: "Bo Brown", jobTitle: "", buyingRole: "", email: "", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "not-sent", reason: "contact incomplete" } },
+      sc: { company: { name: "Done Foods", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k3", name: "Cy Cole", jobTitle: "", buyingRole: "", email: "cy@done.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "done", catalog: "AWS", customer: {}, insights: {} } },
+    } }),
+    async run(c) {
+      const calls = [];
+      await c.page.route("**/partnerCentral/v1/leads/enrich-all", async (route) => {
+        const body = JSON.parse(route.request().postData() || "{}");
+        calls.push(body);
+        const answer = body.dryRun
+          ? { ok: true, dryRun: true, catalog: "AWS", toSend: 1, testLeads: 0, skipped: { "contact incomplete": 1, "already enriched": 1 } }
+          : { ok: true, catalog: "AWS", toSend: 1, testLeads: 0, sent: 0, skipped: { "contact incomplete": 1, "already enriched": 1 }, failed: [{ id: "sa", name: "Ready Grocer", reason: "ThrottlingException: Rate exceeded" }], notReached: 0 };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) });
+      });
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.visible('.lead-card[data-lead-id="sa"]', "the leads are on the board");
+      // The filter: only the lead waiting for a contact email.
+      assert.strictEqual((await c.text("#leads-filter-contact-count")).trim(), "1", "the chip counts the leads waiting for a contact");
+      await c.click("#leads-filter-contact", "Not sent: contact incomplete");
+      await until(async () => (await c.page.getAttribute("#leads-filter-contact", "aria-pressed")) === "true", "the filter to switch on", 3000);
+      const shown = await c.page.evaluate(() => [...document.querySelectorAll("#leads-board .lead-card")].map((e) => e.dataset.leadId));
+      assert.deepStrictEqual(shown, ["sb"], "the filter lists only the lead with no contact email");
+      await c.click("#leads-filter-contact", "the filter off again");
+      await until(async () => (await c.page.locator("#leads-board .lead-card").count()) === 3, "every lead back", 3000);
+      // Send all: the confirm dialog, then the summary.
+      await c.click("#leads-send-all-btn", "Send all to Partner Central");
+      await c.visible("#dialog-message", "the confirm dialog");
+      const ask = await c.text("#dialog-message");
+      for (const want of ["Catalogue: AWS live", "To send: 1 lead", "Skipped: 2 leads", "1: contact incomplete", "1: already enriched", "first contact name and email go to AWS"]) assert.ok(ask.includes(want), `the dialog says ${want}: ${ask}`);
+      assert.deepStrictEqual(calls, [{ dryRun: true }], "the dialog is filled from a dry run; nothing sent yet");
+      await c.click("#dialog-ok", "Send 1 lead");
+      await until(async () => calls.length === 2, "the batch to be sent", 5000);
+      assert.deepStrictEqual(calls[1], {}, "the real run");
+      await until(async () => (await c.text("#dialog-title")).includes("Sent to Partner Central"), "the summary", 5000);
+      const sum = await c.text("#dialog-message");
+      for (const want of ["Sent: 0 leads", "Skipped: 2 leads", "Failed: 1 lead", "Ready Grocer: ThrottlingException: Rate exceeded"]) assert.ok(sum.includes(want), `the summary says ${want}: ${sum}`);
+      await c.click("#dialog-ok", "close the summary");
+    },
+  },
+  {
+    name: "Promote: Leads - a viewer has no Send all to Partner Central",
+    hash: "#promote/leads",
+    seed: () => {
+      const s = seed({ leads: { va: { company: { name: "Viewer Co", website: "", industry: "", countries: [], storeCount: null }, contacts: [], stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) } } });
+      s.user = { email: "viewer@ph.example", role: "viewer" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible("#leads-page", "Leads opens for a viewer");
+      await c.visible('.lead-card[data-lead-id="va"]', "a viewer sees the board");
+      assert.ok(await c.page.locator("#leads-send-all-btn").isHidden(), "no Send all for a viewer");
+      assert.ok(await c.page.locator("#leads-filter-contact").isVisible(), "a viewer can still filter");
     },
   },
   {

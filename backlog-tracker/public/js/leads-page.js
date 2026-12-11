@@ -24,7 +24,11 @@
 // every new company lead by itself; its answer arrives through the same
 // snapshot. A card shows the lead score (leads-core.js leadScore) and the
 // drawer's Partner Central section shows what AWS said, the score breakdown
-// and, for editors, Send again (POST /partnerCentral/v1/leads/{id}/enrich).
+// and, for editors, Send again (POST /partnerCentral/v1/leads/{id}/enrich). Send all to
+// Partner Central (editors, the title row) asks the server what it would send
+// (POST /partnerCentral/v1/leads/enrich-all {dryRun}), confirms the catalogue and the counts,
+// sends, and shows what happened; "Not sent: contact incomplete" filters the company board to
+// the leads that need a contact email. AWS's best outreach windows are shown in local time.
 // Network operator inquiries (leadType "operator", from the Run Your Own RMN
 // page's product tour gate) are people, not companies: the Companies / Network
 // operators switch shows one pipeline at a time, each with its own lanes,
@@ -36,7 +40,7 @@ import {
   BUYING_ROLES, normaliseLead, groupByStage, leadFromForm, blankContact, stageLabel, roleLabel,
   companyLine, conversionFields, isStageFor, mergeInbound, inboundLabel,
   stagesFor, defaultStageFor, leadName, leadTypeLabel, BACKGROUNDS, backgroundLabel, AUDIENCES, audienceLabel, planLaneOrder, topRank,
-  leadScore, partnerCentralStatusText, HOT_LEAD_SCORE,
+  leadScore, partnerCentralStatusText, HOT_LEAD_SCORE, outreachWindowText, pcContactIncomplete,
 } from "./leads-core.js";
 import { normaliseProspect, planInbound, awsContactFrom, mergeContact, isAwsProspect, companyKey, AWS_PROSPECT_ID } from "./prospects-core.js";
 import { kpis, formatMonthly } from "./ace-core.js";
@@ -54,7 +58,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</
 const safeUrl = (u) => { try { const x = new URL(String(u)); return x.protocol === "https:" || x.protocol === "http:" ? x.href : ""; } catch { return ""; } };
 const $ = (id) => document.getElementById(id);
 
-export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
+export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert = async (m) => window.alert(m), confirm: showConfirm = async (m) => window.confirm(m) }) {
   const page = $("leads-page");
   const board = $("leads-board");
   const backdrop = $("lead-backdrop");
@@ -75,6 +79,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
   let view = "company";
   try { if (localStorage.getItem("bt-leads-type") === "operator") view = "operator"; } catch { /* storage blocked */ }
   let formType = "company"; // the type of the lead in the form
+  let contactFilter = false; // "Not sent: contact incomplete" (company board only, not kept)
   const isOperator = (l) => !!l && l.leadType === "operator";
   const detailCache = new Map(); // companyDocId -> the company's shared detail (org chart, AWS team), read once
 
@@ -285,13 +290,23 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
       $(`leads-type-${t}-count`).textContent = n ? String(n) : "";
     }
   }
+  function renderFilters() {
+    const n = leads.filter(pcContactIncomplete).length;
+    $("leads-filters").hidden = view !== "company";
+    const chip = $("leads-filter-contact");
+    chip.setAttribute("aria-pressed", String(contactFilter));
+    $("leads-filter-contact-count").textContent = n ? String(n) : "";
+    chip.title = contactFilter ? "Show every company lead" : "Show only the leads AWS Partner Central has not taken because no contact has a name and an email";
+  }
   function render() {
     if (page.hidden) return;
     renderTypeSwitch();
-    const shown = leads.filter((l) => l.leadType === view);
+    renderFilters();
+    const filtered = view === "company" && contactFilter;
+    const shown = leads.filter((l) => l.leadType === view && (!filtered || pcContactIncomplete(l)));
     const lanes = groupByStage(shown, view);
-    $("leads-empty-text").textContent = view === "operator" ? "No network operator inquiries yet" : "No leads yet";
-    $("leads-empty-add").hidden = !canEdit();
+    $("leads-empty-text").textContent = filtered ? "No leads waiting for a contact email" : view === "operator" ? "No network operator inquiries yet" : "No leads yet";
+    $("leads-empty-add").hidden = !canEdit() || filtered;
     $("leads-empty").hidden = shown.length > 0;
     board.dataset.leadType = view;
     board.innerHTML = stagesFor(view).map((s) => `<section class="lead-lane lead-lane-${s.key}" data-stage="${s.key}" aria-label="${esc(s.label)}">
@@ -303,6 +318,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     if (openId && !backdrop.hidden) { const open = leads.find((x) => x.id === openId); if (open) renderEnrichment(open); }
     if (aceRows) renderAce();
   }
+  $("leads-filter-contact").addEventListener("click", () => { contactFilter = !contactFilter; render(); });
   $("leads-type").addEventListener("click", (e) => {
     const tab = e.target.closest && e.target.closest("[data-lead-type]");
     if (!tab || tab.dataset.leadType === view) return;
@@ -583,7 +599,8 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     const done = !!(pc && pc.status === "done");
     const busy = !!(pc && (pc.status === "sending" || pc.status === "running"));
     const programs = done && c.eligiblePrograms.length ? c.eligiblePrograms.map((p) => pill(p)).join(" ") : "";
-    const windows = done && i.outreachWindows.length ? i.outreachWindows.map((w) => `${w.day.charAt(0)}${w.day.slice(1, 3).toLowerCase()} ${w.start}–${w.end}`).join(", ") + " UTC" : "";
+    // AWS sends the windows in UTC; the console shows them in the viewer's own time, never UTC.
+    const windows = done && i.outreachWindows.length ? i.outreachWindows.map((w) => outreachWindowText(w)).filter(Boolean).join(", ") : "";
     const rows = [
       row("Lead score", `<span class="lead-score${s.hot ? " lead-score-hot" : ""}${s.enriched ? "" : " lead-score-pending"}">${s.score} of 100</span>${s.hot ? ` <span class="ap-row-sub">Hot Lead from ${HOT_LEAD_SCORE}</span>` : ""}`),
       row("Status", esc(partnerCentralStatusText(pc)) + (pc && pc.catalog === "Sandbox" ? ' <span class="lead-test-badge">Sandbox</span>' : "")),
@@ -607,6 +624,49 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders }) {
     if (!resp.ok) return body.reason || body.error || `Partner Central didn't take it (HTTP ${resp.status}).`;
     return body.ok ? "Sent to Partner Central. The enrichment appears here when AWS has finished it." : `Not sent: ${body.reason || "no reason given"}`;
   }
+  // Send all to Partner Central: preview, confirm, send, summarise.
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const catalogText = (c) => (c === "AWS" ? "AWS live" : "Sandbox");
+  const skippedLines = (skipped) => Object.entries(skipped || {}).sort((a, b) => b[1] - a[1]).map(([why, n]) => `• ${n}: ${why}`);
+  async function postSendAll(dryRun) {
+    const resp = await fetch("/partnerCentral/v1/leads/enrich-all", { method: "POST", headers: await apiHeaders(), body: JSON.stringify(dryRun ? { dryRun: true } : {}) });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok || !body.ok) throw new Error(body.reason || body.error || `HTTP ${resp.status}`);
+    return body;
+  }
+  async function sendAllToPartnerCentral() {
+    if (!canEdit()) return;
+    const btn = $("leads-send-all-btn");
+    btn.disabled = true;
+    try {
+      let plan;
+      try { plan = await postSendAll(true); } catch (err) { await showAlert(`Couldn't check the leads: ${err.message}`, { title: "Send all to Partner Central" }); return; }
+      const skippedN = Object.values(plan.skipped || {}).reduce((a, n) => a + n, 0);
+      const lines = [`Catalogue: ${catalogText(plan.catalog)}${plan.testLeads ? ` (${plural(plan.testLeads, "test lead goes", "test leads go")} to the Sandbox)` : ""}`, ""];
+      lines.push(`To send: ${plural(plan.toSend, "lead", "leads")}`);
+      if (skippedN) lines.push(`Skipped: ${plural(skippedN, "lead", "leads")}`, ...skippedLines(plan.skipped));
+      if (!plan.toSend) { await showAlert(lines.concat("", "No lead needs sending.").join("\n"), { title: "Send all to Partner Central" }); return; }
+      lines.push("", "Each sent lead's first contact name and email go to AWS.");
+      const ok = await showConfirm(lines.join("\n"), { title: "Send all to Partner Central", okLabel: `Send ${plural(plan.toSend, "lead", "leads")}` });
+      if (!ok) return;
+      btn.textContent = "Sending…";
+      let out;
+      try { out = await postSendAll(false); } catch (err) { await showAlert(`Send all didn't finish: ${err.message}`, { title: "Send all to Partner Central" }); return; }
+      const skippedAfter = Object.values(out.skipped || {}).reduce((a, n) => a + n, 0);
+      const failed = Array.isArray(out.failed) ? out.failed : [];
+      const sum = [`Catalogue: ${catalogText(out.catalog)}`, "", `Sent: ${plural(out.sent || 0, "lead", "leads")}`];
+      if (skippedAfter) sum.push(`Skipped: ${plural(skippedAfter, "lead", "leads")}`, ...skippedLines(out.skipped));
+      sum.push(`Failed: ${plural(failed.length, "lead", "leads")}`, ...failed.map((f) => `• ${f.name || f.id}: ${f.reason || "no reason given"}`));
+      if (out.notReached) sum.push("", `${plural(out.notReached, "lead was", "leads were")} not reached in time. Press Send all to Partner Central again to send the rest.`);
+      if (out.sent) sum.push("", "Each lead's enrichment appears on its card when AWS has finished it.");
+      render();
+      await showAlert(sum.join("\n"), { title: "Sent to Partner Central" });
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">send</span>Send all to Partner Central';
+    }
+  }
+  $("leads-send-all-btn").addEventListener("click", () => { sendAllToPartnerCentral(); });
   // A network operator inquiry's summary: the person, their details, the pipeline, website activity and history.
   function renderOperatorSummary(l) {
     const stageOptions = stagesFor(l.leadType).map((s) => `<option value="${s.key}"${s.key === l.stage ? " selected" : ""}>${esc(s.label)}</option>`).join("");

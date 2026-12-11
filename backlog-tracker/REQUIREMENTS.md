@@ -6755,8 +6755,30 @@ submits, accepts or rejects). The IAM role needs the `LeadEnrichmentAndProspecti
   `autoPromote: false` on `partnerCentralState/config`.
 - **Send again / Refresh** (editors, in the summary): `POST /partnerCentral/v1/leads/{id}/enrich`
   reuses the engagement and starts a new prospecting task.
+- **Send all to Partner Central** (editors, the Leads title row; 11 Dec 2026): sends every eligible
+  lead in one go. The button first asks `POST /partnerCentral/v1/leads/enrich-all` with
+  `{dryRun: true}` and shows a confirm dialog stating the catalogue in use (Sandbox or AWS live; test
+  leads still go to the Sandbox), how many leads will be sent, how many are skipped and why, and that
+  each sent lead's first contact name and email go to AWS. Only a lead never sent, or whose status is
+  `not-sent` or `error`, is sent; one done, sending or running is left alone (no force). Skipped reasons
+  are `notSendable`'s (network operator inquiries, archived, no company name, contact incomplete) plus
+  "already enriched" and "being enriched now" (`batchPlan` in `functions/pc-lead-enrich.js`). On
+  confirm the route runs the same `send()` as one lead, one lead at a time, 1.5 seconds apart for
+  Partner Central's rate limits; each lead keeps its own `partnerCentral` status. It stops before the
+  function's time limit (150 seconds) and reports how many it did not reach, so a second press sends
+  the rest. The answer (sent; skipped by reason; failed, each with AWS's error text) is shown in the
+  console's alert dialog and the cards refresh.
+- **"Not sent: contact incomplete"** (a chip under the Companies / Network operators switch, with a
+  count): filters the company board to the leads Partner Central has not taken because no contact has
+  a name and an email (`pcContactIncomplete` in `public/js/leads-core.js`), so the ones that need a
+  contact email are easy to find. Not kept between visits.
+- **Best outreach times in local time**: AWS sends the best outreach windows in UTC and they are stored
+  as sent; the summary's Best channel row shows each in the viewer's own time zone, never in UTC
+  (`outreachWindowText`, e.g. "Mon 9:00–11:00 AM", or "Mon 11:00 AM–1:00 PM" across noon; the day is the
+  local day the window starts on, with the daylight saving in force in the coming week).
 - Tests: `node test/pc-lead-enrich.test.js`, `node test/leads.test.mjs` (the score), and the
-  console-click scenario "Promote: Leads - AWS Partner Central enrichment".
+  console-click scenarios "Promote: Leads - AWS Partner Central enrichment", "Promote: Leads - Send all
+  to Partner Central" and "Promote: Leads - a viewer has no Send all to Partner Central".
 
 ### Company logo standard (4 Dec 2026, ticket xNX4mjO3ARjxkPLwyDj0)
 
