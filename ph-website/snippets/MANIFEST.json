@@ -301,5 +301,23 @@
         "liveSha256": "66b39514b4362311d82a05a874905167d5fd1bf9d0bf48517221322a37fce7cc"
       }
     ]
+  },
+  {
+    "id": null,
+    "title": "PH AI Traffic",
+    "version": "1.0.0",
+    "folder": "ph-ai-traffic",
+    "files": [
+      {
+        "name": "agents.php",
+        "bytes": 4309,
+        "sha256": "d60c16379115d30a82e546f00c960d6c2939bd12ebe215ff2277e923748ad9b0"
+      },
+      {
+        "name": "main.php",
+        "bytes": 18853,
+        "sha256": "fe928f542c3e83f904e3f9d9a5e05cd58024a6d0adffe8a7ead878966b79d708"
+      }
+    ]
   }
 ]
