@@ -7531,22 +7531,24 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Chips:** each applied filter shows under the header as a removable chip
     ("Telco ✕"), then **Clear all** (filters only; the dates stay). No filter,
     no chips. No dropdown is on the page itself.
-  - **Headline cards:** Visitors, Leads, ACE opportunities, Revenue: a large
-    number (tabular figures), a small grey label with an info tooltip, the change
-    against the previous period when Compare is on (green up, red down; the
-    previous period's dates and figure in its tooltip) and a sparkline of the
-    range's days (none for an open range or one over a year). Visitors are GA4
-    `ga4-total` users; under an Industry filter, or Content = "Industry page",
-    they read the same industry-page users as Site visits and the tooltip says
-    so. Leads are the console's `leads` created in the range (test and archived
-    left out), filtered on the lead's own industry, country, company, channel
-    (its source) and content, with Campaign through its Prospects (TAM) record.
-    ACE opportunities and Revenue are the ACE-created and Revenue stages. The
-    same rule as the stages: a filter a card's source can't apply (any filter
-    but Industry / "Industry page" for Visitors; Ad group for the other three)
-    shows "–" with a tooltip naming it (`buildHeadlines` / `headlineCounts` in
-    `funnel-core.js`). The Leads card counts every real lead; the funnel's
-    Leads step only the website ones.
+  - **Headline cards:** Human visitors, AI agent requests, Leads, ACE
+    opportunities, Revenue: a large number (tabular figures), a small grey label
+    with an info tooltip, the change against the previous period when Compare is
+    on (green up, red down; the previous period's dates and figure in its
+    tooltip) and a sparkline of the range's days (none for an open range or one
+    over a year). Human visitors are GA4 `ga4-total` users; under an Industry
+    filter, or Content = "Industry page", they read the industry-page users
+    (`ga4-industry-users`, `ga4-industry-total`) and the tooltip says so. AI
+    agent requests are the `ai-agents` hits, filtered as the Human vs AI bullet
+    above says. Leads are the console's `leads` created in the range (test and
+    archived left out), filtered on the lead's own industry, country, company,
+    channel (its source) and content, with Campaign through its Prospects (TAM)
+    record. ACE opportunities and Revenue are the ACE-created and Revenue
+    stages. The same rule as the stages: a filter a card's source can't apply
+    (any filter but Industry / "Industry page" for Human visitors; Ad group for
+    Leads, ACE opportunities and Revenue) shows "–" with a tooltip naming it
+    (`buildHeadlines` / `headlineCounts` in `funnel-core.js`). The Leads card
+    counts every real lead; the funnel's Leads step only the website ones.
   - **Funnel:** the one accent (`--primary`) at decreasing opacity per stage,
     rounded rectangles (no gradient, no trapezoid `clip-path`), no stage icons.
     A "–" stage has no bar.
