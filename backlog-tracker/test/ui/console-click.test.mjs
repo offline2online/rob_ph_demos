@@ -3943,7 +3943,7 @@ const scenarios = [
     },
   },
   {
-    name: "Promote: Conversion Funnel - sits below Prospects, nine stages and Revenue, filters recalculate, empty state, compare",
+    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, chips, one-hue funnel, compare, bottom sheet",
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
       funnelDaily: {
@@ -3972,37 +3972,86 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel", "the page has its own URL");
       const order = await c.page.evaluate(() => { const a = document.getElementById("promote-prospects-btn"), b = document.getElementById("promote-funnel-btn"); return a.nextElementSibling === b; });
       assert.ok(order, "Conversion Funnel sits directly below Prospects (TAM)");
-      const setRange = async (from, to) => { await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change"); };
+      // pBLrPIJ6NoXQO5arTg3z: Apple-style header - date segments, Compare and Filter; no dropdowns on the page.
+      await c.visible("#funnel-filters .funnel-seg", "the date segments");
+      await c.visible("#funnel-compare", "the Compare switch");
+      await c.visible("#funnel-filter-btn", "the Filter button");
+      assert.strictEqual(await c.page.locator("#funnel-page select:visible").count(), 0, "no dropdowns on the page");
+      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "true", "30D is the default");
+      const setRange = async (from, to) => {
+        if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+        await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+        await c.page.keyboard.press("Escape");
+      };
+      const openFilters = async () => { await c.page.click("#funnel-filter-btn"); await c.visible("#funnel-sheet", "the Filter sheet"); };
+      const closeFilters = async () => { await c.page.click("#funnel-sheet-done"); await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000); };
       await setRange("2026-11-01", "2026-11-30");
-      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-bar b").textContent.replace(/,/g, "")).join());
+      assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
+      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
       await until(async () => (await counts()) === "impressions=1500,clicks=120,visits=100,demos=12,downloads=6,aceCreated=2,aceOpen=1,aceClosed=1,deployed=1,revenue=US$12400", "all nine stages with their counts, then Revenue", 8000);
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
-      assert.ok((await c.text("#funnel-count")).includes("US$12,400 revenue"), "the count line carries revenue");
-      // A Demand Center campaign on the export traces to its opportunity.
+      assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
+      // Headline cards: Visitors, Leads, ACE opportunities, Revenue.
+      const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await cards()) === "visitors=0,leads=0,ace=2,revenue=US$12400", "the four headline cards", 5000);
+      // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
+      await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
+      await closeFilters();
+      await c.visible('#funnel-chips [data-clear="campaign"]', "the campaign chip");
+      assert.ok((await c.text("#funnel-chips")).includes("DC Launch"));
       await until(async () => (await counts()).endsWith("aceCreated=1,aceOpen=0,aceClosed=1,deployed=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
-      await c.page.selectOption("#funnel-campaign", "");
+      await c.page.click('#funnel-chips [data-clear="campaign"]');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "no chips without a filter", 3000);
       assert.ok((await c.text("#funnel-stages")).includes("8% of previous"), "clicks are 8% of impressions");
-      const cut = await c.page.$$eval("#funnel-stages .funnel-bar", (bars) => bars.filter((b) => b.scrollWidth > b.clientWidth + 1 || b.querySelector("b").getBoundingClientRect().width > b.getBoundingClientRect().width).map((b) => b.textContent));
-      assert.deepStrictEqual(cut, [], "every count fits inside its bar (a small stage was drawn ~28px wide, cutting 1,100 to ,100)");
-      assert.strictEqual(await c.page.locator("#funnel-page > p:not(.field-hint):not(.promote-empty):not([hidden])").count(), 0, "no explanatory copy under the chart");
+      assert.strictEqual(await c.page.getAttribute('[data-stage="clicks"]', "title"), "Click-throughs: 8% of top", "% of top is in the row's tooltip");
+      assert.ok(!(await c.text("#funnel-stages")).includes("of top"), "% of top is not on the row itself");
+      // One hue at decreasing opacity, no gradient, no clip-path, rounded corners; no stage icons.
+      const bars = await c.page.$$eval("#funnel-stages .funnel-bar:not(.funnel-bar-na)", (els) => els.map((b) => { const cs = getComputedStyle(b); return { bg: cs.backgroundColor, img: cs.backgroundImage, clip: cs.clipPath, radius: parseFloat(cs.borderTopLeftRadius), o: +cs.opacity }; }));
+      assert.ok(bars.length === 10 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
+      assert.ok(bars[0].o > bars[8].o, "lighter down the funnel");
+      assert.strictEqual(await c.page.locator("#funnel-stages .funnel-stage-name .material-symbols-outlined:not(.funnel-info)").count(), 0, "no stage icons");
+      assert.strictEqual(await c.page.locator("#funnel-page p:visible:not(.promote-empty)").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
       // An industry: Site visits reads that industry's visitors; Google Ads has no industry, so its stages read "–"
       // with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
+      await openFilters();
       await c.page.selectOption("#funnel-industry", "Grocery");
+      await closeFilters();
       await until(async () => (await counts()).startsWith("impressions=–,clicks=–,visits=7,demos=10,downloads=5,"), "the industry filter to narrow the funnel", 5000);
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"), "a chip for the industry");
       assert.match(await c.page.getAttribute('[data-stage="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
       assert.match(await c.page.getAttribute('[data-stage="visits"] .funnel-info', "title"), /people who viewed this industry's pages/i);
       assert.ok(!(await c.text('[data-stage="clicks"]')).includes("of previous"), "no % of a stage that can't be filtered");
-      await c.page.click("#funnel-reset");
+      await c.page.click("#funnel-clear-all");
+      await until(async () => (await counts()).startsWith("impressions=1500,"), "Clear all restores the unfiltered numbers", 5000);
       await setRange("2025-01-01", "2025-01-31");
       await c.visible("#funnel-empty", "the empty state for a range with no data");
       assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
+      // 90D: selected, and the range is the 90 days ending today.
+      await c.page.click('[data-preset="90d"]');
+      assert.strictEqual(await c.page.getAttribute('[data-preset="90d"]', "aria-pressed"), "true", "90D is selected");
+      const span = await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000);
+      assert.strictEqual(span, 89, "90 days, today included");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
-      await until(async () => (await c.page.locator(".funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
+      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
       assert.ok((await c.text('[data-stage="impressions"] .funnel-delta')).includes("+1,100"), "change against the previous period");
+      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 4, "each headline card shows its change");
+      assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
+      assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");
+      // Dark mode at iPad portrait width: the Filter sheet is a bottom sheet.
+      await c.page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+      await c.page.setViewportSize({ width: 820, height: 1180 });
+      await openFilters();
+      await c.page.evaluate(() => Promise.all(document.getElementById("funnel-sheet").getAnimations().map((a) => a.finished))); // the slide-up has landed
+      const box = await c.page.$eval("#funnel-sheet", (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
+      assert.ok(Math.abs(box.bottom - 1180) < 2 && box.top > 0 && Math.abs(box.width - 820) < 2, `a bottom sheet on iPad portrait: ${JSON.stringify(box)}`);
+      const fg = await c.page.$eval('[data-card="ace"] .funnel-card-value', (el) => getComputedStyle(el).color);
+      assert.notStrictEqual(fg, "rgb(51, 51, 51)", "the numbers are light on dark");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "Escape closes the sheet", 3000);
     },
   },
   {
@@ -4161,11 +4210,15 @@ const scenarios = [
       assert.strictEqual(industryStep, "70", "the Industry page step is GA4's de-duplicated industry-page users, not the per-industry sum");
       await c.click("#dash-panel .dash-panel-open", "Open section");
       await c.visible("#funnel-page", "the panel opens the Conversion Funnel");
-      await c.visible("#funnel-status", "the ingest failure is flagged on the page");
+      // pBLrPIJ6NoXQO5arTg3z: the failure is a red status pill by the title; it opens the detail.
+      await c.visible("#funnel-pill", "the status pill");
+      assert.ok(await c.page.locator("#funnel-pill.funnel-pill-flag").count() === 1, "the pill is red while a source failed");
+      assert.ok((await c.text("#funnel-pill")).includes("Updated"), "the pill says when the data was last updated");
+      await c.page.click("#funnel-pill");
+      await c.visible("#funnel-status", "the ingest failure detail");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("GA4 didn't update") && status.includes("last good update"), `the failure and the last good update: ${status}`);
-      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the line is styled as a failure");
-      assert.ok((await c.text("#funnel-count")).includes("Updated"), "the count line says when the data was last updated");
+      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the detail is styled as a failure");
     },
   },
   {
@@ -4185,6 +4238,8 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-pill.funnel-pill-flag", "the red status pill");
+      await c.page.click("#funnel-pill");
       await c.visible("#funnel-access", "the fix's values and link show under the failure");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("123-compute@developer.gserviceaccount.com") && status.includes("473743482") && status.includes("Viewer"), `names the account, property and role: ${status}`);

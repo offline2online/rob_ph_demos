@@ -7279,14 +7279,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   site visits, demo requests, calculator / model downloads (GA4); ACE
   opportunities created, open, closed (won or lost); deployed (Launched); then
   **Revenue** (24 Nov 2026), from the Partner Central S3 data export. Each
-  count row shows the count, the % of the previous stage, the % of the top, and a
-  funnel bar. Revenue is an amount, not a count: it shows the currency amount
+  count row shows the stage label, a funnel bar, then the count and the % of the
+  previous stage right-aligned; the % of the top is in the row's tooltip. Revenue is an amount, not a count: it shows the currency amount
   (AWS Revenue Measurement attributed revenue where the opportunity has it,
   otherwise its AWS Marketplace revenue), the Partner Central funding used in
   the period and when the export was written, with no % of the stage above or
   of the top; its bar is as wide as Deployed's. Until the export is set up it
-  reads "Not set up yet", which is not a failure. The count line adds the
-  revenue once there is export data. "Closed" is measured against "created" (an opportunity leaves
+  reads "Not set up yet", which is not a failure. "Closed" is measured against "created" (an opportunity leaves
   "open" when it closes), and its tooltip says so. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
@@ -7295,6 +7294,50 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   industry, channel / source (Google Ads, Organic, Direct, Referral, AWS
   Marketplace), campaign, ad group / creative, company, region / country,
   content touched. No match shows an empty state, not an error.
+- **Layout (Apple-style, 11 Dec 2026, ticket pBLrPIJ6NoXQO5arTg3z; rules in
+  `public/css/apple.css` → "Promote › Conversion Funnel", `--ap-*` tokens).**
+  Presentation and controls only; every figure is still on the page or in a
+  tooltip.
+  - **Header row:** the title with its info tooltip and a **status pill**; on
+    the right a segmented date control **7D · 30D · 90D · MTD · Custom**
+    (default 30D; Custom opens the from / to dates in a popover, and typing a
+    date selects Custom), a **Compare** switch and one **Filter** button (with
+    the number of applied filters).
+  - **Filter sheet:** Filter opens a sheet holding Industry, Channel / source,
+    Campaign, Ad group / creative, Company, Region / country and Content
+    touched (each with its info tooltip), Clear all and Done. A side sheet on
+    desktop, a bottom sheet at 1024 px and narrower (iPad, phone). Escape, the
+    backdrop, × and Done close it. Changes apply as they are made.
+  - **Chips:** each applied filter shows under the header as a removable chip
+    ("Telco ✕"), then **Clear all** (filters only; the dates stay). No filter,
+    no chips. No dropdown is on the page itself.
+  - **Headline cards:** Visitors, Leads, ACE opportunities, Revenue: a large
+    number (tabular figures), a small grey label with an info tooltip, the change
+    against the previous period when Compare is on (green up, red down; the
+    previous period's dates and figure in its tooltip) and a sparkline of the
+    range's days (none for an open range or one over a year). Visitors are GA4
+    `ga4-total` users; under an Industry filter, or Content = "Industry page",
+    they read the same industry-page users as Site visits and the tooltip says
+    so. Leads are the console's `leads` created in the range (test and archived
+    left out), filtered on the lead's own industry, country, company, channel
+    (its source) and content, with Campaign through its Prospects (TAM) record.
+    ACE opportunities and Revenue are the ACE-created and Revenue stages. The
+    same rule as the stages: a filter a card's source can't apply (any filter
+    but Industry / "Industry page" for Visitors; Ad group for the other three)
+    shows "–" with a tooltip naming it (`buildHeadlines` / `headlineCounts` in
+    `funnel-core.js`).
+  - **Funnel:** the one accent (`--primary`) at decreasing opacity per stage,
+    rounded rectangles (no gradient, no trapezoid `clip-path`), no stage icons.
+    A "–" stage has no bar.
+  - **Status pill:** "Updated <time>" in the viewer's local time, grey when
+    fine, red ("Source failed · Updated …") when an ingest source failed or
+    the ACE opportunities didn't load. Clicking it opens the detail (the failure
+    text, "No Google Ads or GA4 rows match these filters.") and the GA4 access
+    fix buttons. The figures summary is a screen-reader live region only.
+  - **Rules:** no explanatory copy under charts, only info tooltips; any
+    per-row action goes under a three-dots menu (the funnel has none today);
+    light and dark; 44 px touch targets; reduced motion respected. The
+    Dashboard's Conversion funnel tile is unchanged.
 - **Which source each stage reads, and filters a source can't apply (10 Dec
   2026, ticket r6ZZkO9xljg1sl51B7Z1; `stageSource` / `unappliedFilters` in
   `funnel-core.js`).** Each stage reads one `funnelDaily` source, and a source

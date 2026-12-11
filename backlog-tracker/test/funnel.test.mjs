@@ -214,4 +214,58 @@ assert.strictEqual(notSetUp.pcExport.notSetUp, true);
 const pcFail = ingestStatusView({ lastRunAt: "2026-11-19T06:00:00Z", sources: { "pc-export": { ok: false, error: "S3 answered AccessDenied", lastSuccessAt: null } } });
 assert.strictEqual(pcFail.flagged, true);
 assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \(S3 answered AccessDenied\)/);
+// ── Apple-style layout (pBLrPIJ6NoXQO5arTg3z): headline cards, chips, sparkline ──
+{
+  const { buildHeadlines, joinLeads, activeFilterChips, sparkPoints, rangeDays, RANGE_PRESETS, HEADLINES } = await import("../public/js/funnel-core.js");
+  assert.deepStrictEqual(HEADLINES.map((h) => h.key), ["visitors", "leads", "ace", "revenue"], "four cards: Visitors, Leads, ACE opportunities, Revenue");
+  assert.deepStrictEqual(RANGE_PRESETS.map(([, l]) => l), ["7D", "30D", "90D", "MTD", "Custom"]);
+  const wrows = [
+    row("ga4-total", "2026-11-02", { users: 50 }), row("ga4-total", "2026-11-03", { users: 30 }), row("ga4-total", "2026-10-31", { users: 40 }),
+    row("ga4-industry-users", "2026-11-02", { industry: "Telco", content: "Industry page", users: 9 }),
+  ];
+  const at = (d) => Date.parse(`${d}T12:00:00`);
+  const lrecs = joinLeads([
+    { id: "l1", company: { name: "Tel Co", industry: "Telco", countries: ["UK"] }, source: "Google Ads", sourceLabel: "", sourcePage: "", prospectId: "", createdAtMs: at("2026-11-02") },
+    { id: "l2", company: { name: "Burger Co", industry: "", countries: [] }, source: "Website form", sourceLabel: "Calculator", sourcePage: "", prospectId: "", createdAtMs: at("2026-11-03") },
+    { id: "l3", company: { name: "Old Co", industry: "QSR", countries: ["UK"] }, source: "", sourceLabel: "", sourcePage: "", prospectId: "", createdAtMs: at("2026-10-31") },
+  ], prospects);
+  assert.deepStrictEqual(lrecs[1], { id: "l2", company: "Burger Co", day: "2026-11-03", industry: "QSR", country: "UK", channel: "Direct", campaigns: ["Spring"], content: "Calculator" }, "a lead takes industry, country and campaigns from its Prospects (TAM) record when it has none");
+  const data = { web: wrows, ace: [], leads: lrecs };
+  const base = { ...EMPTY_FILTER, from: "2026-11-02", to: "2026-11-03" };
+  const h = buildHeadlines(base, data);
+  const card = (k, x = h) => x.cards.find((c) => c.key === k);
+  assert.strictEqual(card("visitors").value, 80, "Visitors are GA4's site total users");
+  assert.strictEqual(card("leads").value, 2);
+  assert.deepStrictEqual(card("visitors").series, [50, 30], "one value per day for the sparkline");
+  assert.deepStrictEqual(card("leads").series, [1, 1]);
+  assert.strictEqual(card("visitors").change, undefined, "no change without Compare");
+  const cmp2 = buildHeadlines({ ...base, compare: true }, data);
+  assert.deepStrictEqual(cmp2.prevRange, { from: "2026-10-31", to: "2026-11-01" });
+  assert.strictEqual(card("visitors", cmp2).prev, 40);
+  assert.deepStrictEqual(card("visitors", cmp2).change, { count: 40, countPct: 100 });
+  assert.strictEqual(card("leads", cmp2).change.count, 1);
+  // Industry: Visitors read that industry's page users (as Site visits does) and say so; Leads filter by the lead's industry.
+  const tel = buildHeadlines({ ...base, industry: "Telco" }, data);
+  assert.strictEqual(card("visitors", tel).value, 9);
+  assert.match(card("visitors", tel).info, /this industry's pages/);
+  assert.strictEqual(card("leads", tel).value, 1);
+  // A filter the source can't apply: "–" (null) with a tooltip naming it, never a silent 0.
+  const ch = buildHeadlines({ ...base, channel: "Organic" }, data);
+  assert.strictEqual(card("visitors", ch).value, null);
+  assert.match(card("visitors", ch).info, /GA4's site total has no channel \/ source/);
+  assert.deepStrictEqual(card("visitors", ch).series, []);
+  const ag = buildHeadlines({ ...base, adGroup: "Menus" }, data);
+  assert.strictEqual(card("leads", ag).value, null);
+  assert.match(card("leads", ag).info, /A lead has no ad group/);
+  assert.strictEqual(card("ace", ag).value, null);
+  const camp = buildHeadlines({ ...base, campaign: "Spring" }, data);
+  assert.strictEqual(card("leads", camp).value, 1, "a campaign reaches a lead through its Prospects (TAM) record");
+  // Chips, in the sheet's order; none without a filter.
+  assert.deepStrictEqual(activeFilterChips(EMPTY_FILTER), []);
+  assert.deepStrictEqual(activeFilterChips({ ...EMPTY_FILTER, country: "UK", industry: "Telco" }), [{ key: "industry", label: "Industry", value: "Telco" }, { key: "country", label: "Region / country", value: "UK" }]);
+  assert.strictEqual(sparkPoints([1]), "");
+  assert.strictEqual(sparkPoints([0, 10], 100, 28), "0,27 100,1");
+  assert.strictEqual(rangeDays("2026-11-30", "2026-12-02").join(), "2026-11-30,2026-12-01,2026-12-02");
+  assert.deepStrictEqual(rangeDays("", "2026-12-02"), []);
+}
 console.log("funnel.test.mjs: ok");

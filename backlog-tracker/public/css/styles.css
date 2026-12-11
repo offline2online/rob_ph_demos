@@ -3245,41 +3245,6 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .whiteboard-top-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; }
 .whiteboard-top-btn .material-symbols-outlined { font-size: 26px; }
 
-/* Promote › Conversion Funnel (funnel-page.js) */
-.funnel-filters { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin: 0 0 18px; }
-.funnel-filter { display: flex; flex-direction: column; gap: 4px; min-width: 150px; font-size: 13px; }
-.funnel-filter-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; }
-.funnel-filter select, .funnel-filter input[type="date"] { min-height: 36px; }
-.funnel-dates { min-width: 280px; }
-.funnel-date-row { display: flex; align-items: center; gap: 6px; }
-.funnel-presets { display: flex; flex-wrap: wrap; gap: 4px; }
-.funnel-presets .btn-ghost { min-height: 28px; padding: 2px 10px; font-size: 12px; }
-.funnel-compare { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.funnel-info { font-size: 16px; color: var(--text-muted); cursor: help; text-transform: none; }
-.funnel-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.funnel-stage { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 2fr) minmax(190px, 1fr); gap: 14px; align-items: center; }
-.funnel-stage-name { display: flex; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
-.funnel-stage-name .material-symbols-outlined:first-child { font-size: 20px; color: var(--primary); }
-.funnel-bar-wrap { display: flex; justify-content: center; }
-/* min-width: the count always fits; a small stage would otherwise be ~28px wide and cut "1,100" to ",100". */
-.funnel-bar { min-height: 44px; min-width: max-content; box-sizing: border-box; padding: 0 14px; white-space: nowrap; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; border-radius: 6px; background: var(--primary); transition: width .25s ease; clip-path: polygon(0 0, 100% 0, 97% 100%, 3% 100%); }
-.funnel-bar-0 { background: #169bc2; } .funnel-bar-1 { background: #1f93c0; } .funnel-bar-2 { background: #3a8bc4; }
-.funnel-bar-3 { background: #5a82c9; } .funnel-bar-4 { background: #7a79d0; } .funnel-bar-5 { background: #9747ff; }
-.funnel-bar-6 { background: #8c52e6; } .funnel-bar-7 { background: #7d5bc9; } .funnel-bar-8 { background: #3d9970; }
-.funnel-bar-revenue { background: #09759c; } /* Revenue: an amount, drawn as wide as Deployed, in primary-active */
-/* A stage a filter can't be applied to: "–", no data bar (its info tooltip names the filter). */
-.funnel-bar.funnel-bar-na { background: transparent; color: var(--text-muted); border: 1px dashed var(--border, #d9d9d9); clip-path: none; }
-.funnel-stage-rates { display: flex; flex-direction: column; gap: 1px; font-size: 14px; font-weight: 600; }
-.funnel-rate small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
-.funnel-rate-top { color: var(--text-muted); font-weight: 500; }
-.funnel-delta { font-size: 12px; font-weight: 600; color: var(--text-muted); }
-.funnel-delta.up { color: #2e8b1a; } .funnel-delta.down { color: #d13b3b; }
-@media (max-width: 640px) {
-  .funnel-stage { grid-template-columns: 1fr; gap: 4px; margin-bottom: 8px; }
-  .funnel-stage-rates { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
-  .funnel-filter { min-width: 100%; }
-}
-
 /* A Promote page whose code failed to load (showPageLoadError in app.js): the error, in words, with Try again. */
 .page-load-error { margin: 16px 0; padding: 16px; border-radius: 8px; border: 1px solid #f5c2c0; background: #fdecea; color: #611a15; }
 .page-load-error-title { margin: 0 0 6px; font-weight: 600; }
@@ -3498,13 +3463,7 @@ a.dash-go:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px
 .dash-list-count { margin: 4px 0 12px; font-size: 13px; color: var(--text-muted); }
 .dash-list-count b { color: var(--text); font-variant-numeric: tabular-nums; }
 .dash-list-rows > li { padding: 8px 0; }
-/* Conversion Funnel: a source failed on the last ingest (funnel-page.js). */
-#funnel-status.funnel-status-flag { color: var(--danger); font-weight: 500; }
-/* GA4 access problem: the values and the link the fix needs (funnel-page.js renderAccess). */
-.funnel-access { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 12px; }
-.funnel-access[hidden] { display: none; }
-.funnel-access-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-.funnel-access-btn .material-symbols-outlined { font-size: 16px; }
+/* Conversion Funnel rules live in apple.css (ticket pBLrPIJ6NoXQO5arTg3z). */
 /* Tile content (cMyA3FMlUUrSjGtPkLZC): Staff Kanban's columns, the Leads
    pipeline and the mini funnel, a row of small cells under the headline.
    The biggest drop-off in the funnel is amber. */

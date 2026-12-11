@@ -78,6 +78,9 @@ const SOURCE_DIMS = {
   // Company-level records: everything but the ad data's ad group / creative.
   "pc-export": ["industry", "channel", "campaign", "company", "country", "content"],
   ace: ["industry", "channel", "campaign", "company", "country", "content"],
+  // The console's leads (joinLeads): the same company-level dimensions.
+  leads: ["industry", "channel", "campaign", "company", "country", "content"],
+  // "ga4-total" (the site's GA4 users per day) has no dimension at all.
 };
 export const INDUSTRY_PAGE = "Industry page";
 const VISITS_INFO = STAGES.find((s) => s.key === "visits").info;
@@ -101,7 +104,7 @@ export function unappliedFilters(source, f) {
   const dims = SOURCE_DIMS[source] || [];
   return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim() && !dims.includes(k)).map((k) => FILTER_LABELS[k]);
 }
-const SOURCE_NAMES_SHORT = { "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+const SOURCE_NAMES_SHORT = { "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
 const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 export function unappliedInfo(source, labels) {
   return `Not filtered: ${SOURCE_NAMES_SHORT[source] || "This source"} has no ${listOf(labels.map((l) => l.toLowerCase()))} to filter by, so this stage can't be filtered by ${listOf(labels)}.`;
@@ -277,6 +280,123 @@ export function buildFunnel(f, data) {
   // Nothing matches only when every stage is a real 0: a "–" stage is drawn so its tooltip can say why.
   const empty = stages.every((s) => s.count === 0);
   return { stages, empty, prevRange, hasWebData: cur.webRows > 0, hasAceData: (data.ace || []).length > 0, hasExportData: (data.web || []).some((r) => r.source === "pc-export") };
+}
+
+// ── Headline cards (Apple-style layout, ticket pBLrPIJ6NoXQO5arTg3z) ───────
+// Up to four big numbers above the funnel: Visitors, Leads, ACE opportunities,
+// Revenue. Each follows the stages' rule: a filter its source can't apply makes
+// it null ("–", the tooltip names the filter), never a silent 0.
+export const HEADLINES = [
+  { key: "visitors", label: "Visitors", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily)." },
+  { key: "leads", label: "Leads", info: "Leads created in the period (console Leads; test and archived leads are left out). Campaign comes from the company's Prospects (TAM) record, so a lead with none drops out under a campaign filter." },
+  { key: "ace", label: "ACE opportunities", info: "AWS ACE opportunities created in the period (console, from Partner Central)." },
+  { key: "revenue", label: "Revenue", money: true, info: STAGES.find((s) => s.key === "revenue").info },
+];
+
+// One record per lead, with what the filters need (as joinOpportunities): its own
+// industry, country, company, channel and content, campaigns from its prospect.
+// leads: normalised leads (leads-core.js normaliseLead).
+export function joinLeads(leads, prospects) {
+  const byId = new Map(), byName = new Map();
+  for (const p of prospects || []) {
+    if (p.id) byId.set(p.id, p);
+    const k = normName(p.name); if (k && !byName.has(k)) byName.set(k, p);
+  }
+  return (leads || []).map((l) => {
+    const c = l.company || {};
+    const p = (l.prospectId && byId.get(l.prospectId)) || byName.get(normName(c.name)) || null;
+    return {
+      id: String(l.id || ""),
+      company: String(c.name || ""),
+      day: l.createdAtMs ? dayOfInstant(new Date(l.createdAtMs)) : "",
+      industry: String(c.industry || l.sourceIndustry || (p && p.industry) || ""),
+      country: String((c.countries && c.countries[0]) || (p && (p.country || p.hqCountry)) || ""),
+      channel: channelOf(l.source),
+      campaigns: p && Array.isArray(p.campaigns) ? p.campaigns : [],
+      content: String(l.sourceLabel || l.sourcePage || ""),
+    };
+  });
+}
+
+// Which source the Visitors card reads: the site total, or (as Site visits does)
+// the industry pages' users under an Industry or "Industry page" filter.
+export function visitorsSource(f) {
+  if (f.industry) return { source: "ga4-industry-users", info: "People who viewed this industry's pages (GA4 users per industry, imported daily), not the whole site." };
+  if (eq(f.content, INDUSTRY_PAGE)) return { source: "ga4-industry-total", info: "People who viewed any industry page (GA4 users over every industry page, imported daily), not the whole site." };
+  return { source: "ga4-total", info: null };
+}
+
+// The four figures for one range. data: { web, ace, leads } (leads from joinLeads).
+export function headlineCounts(f, range, data) {
+  const st = stageCounts(f, range, data);
+  const vs = visitorsSource(f);
+  const vMissing = unappliedFilters(vs.source, f);
+  let visitors = vMissing.length ? null : 0;
+  if (visitors !== null) for (const r of data.web || []) if (r.source === vs.source && inRange(r.date, range.from, range.to) && webMatches(r, f)) visitors += num(r.users);
+  const lMissing = unappliedFilters("leads", f);
+  let leads = lMissing.length ? null : 0;
+  if (leads !== null) for (const l of data.leads || []) if (inRange(l.day, range.from, range.to) && aceMatches(l, f)) leads++;
+  return {
+    values: { visitors, leads, ace: st.counts.aceCreated, revenue: st.counts.revenue },
+    info: {
+      visitors: vMissing.length ? unappliedInfo(vs.source, vMissing) : vs.info,
+      leads: lMissing.length ? unappliedInfo("leads", lMissing) : null,
+      ace: st.unapplied.aceCreated ? st.info.aceCreated : null,
+      revenue: st.unapplied.revenue ? st.info.revenue : null,
+    },
+    currency: st.currency,
+  };
+}
+
+// The days of a range, oldest first; [] when either end is open or it is longer than a year.
+export function rangeDays(from, to, max = 366) {
+  const n = daysBetween(from, to);
+  if (n < 1 || n > max) return [];
+  return Array.from({ length: n }, (_, i) => addDays(from, i));
+}
+
+// The cards as the page draws them: value, the previous period's value and the
+// change when Compare is on, and one value per day for the sparkline.
+export function buildHeadlines(f, data) {
+  const range = { from: f.from, to: f.to };
+  const cur = headlineCounts(f, range, data);
+  const prevRange = f.compare ? previousRange(f.from, f.to) : null;
+  const prev = prevRange ? headlineCounts(f, prevRange, data) : null;
+  // Per day: bucket every record once, then count each day's own bucket.
+  const days = rangeDays(f.from, f.to);
+  const buckets = new Map(days.map((d) => [d, { web: [], ace: [], leads: [] }]));
+  if (days.length) {
+    for (const r of data.web || []) { const b = buckets.get(r.date); if (b) b.web.push(r); }
+    for (const o of data.ace || []) { const b = buckets.get(o.day); if (b) b.ace.push(o); }
+    for (const l of data.leads || []) { const b = buckets.get(l.day); if (b) b.leads.push(l); }
+  }
+  const perDay = days.map((d) => headlineCounts(f, { from: d, to: d }, buckets.get(d)).values);
+  const cards = HEADLINES.map((h) => {
+    const value = cur.values[h.key];
+    const card = { key: h.key, label: h.label, money: !!h.money, currency: cur.currency, value, info: cur.info[h.key] || h.info, series: value == null ? [] : perDay.map((v) => v[h.key] || 0) };
+    if (prev) {
+      const p = prev.values[h.key];
+      card.prev = p;
+      card.change = value == null || p == null ? null : { count: value - p, countPct: pct(value - p, p) };
+    }
+    return card;
+  });
+  return { cards, prevRange };
+}
+
+// ── Header controls ────────────────────────────────────────────────────────
+export const RANGE_PRESETS = [["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["month", "MTD"], ["custom", "Custom"]];
+// The applied filters as removable chips, in the Filter sheet's order: [{key, label, value}].
+export function activeFilterChips(f) {
+  return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim()).map((k) => ({ key: k, label: FILTER_LABELS[k], value: String(f[k]).trim() }));
+}
+// A sparkline's polyline points in a w x h box; "" for fewer than two values.
+export function sparkPoints(series, w = 100, h = 28) {
+  const xs = (series || []).map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 0));
+  if (xs.length < 2) return "";
+  const max = Math.max(...xs), min = Math.min(...xs);
+  const span = max - min || 1;
+  return xs.map((v, i) => `${Math.round((i / (xs.length - 1)) * w * 10) / 10},${Math.round((h - 1 - ((v - min) / span) * (h - 2)) * 10) / 10}`).join(" ");
 }
 
 // ── Filter options (from what exists, so a choice always has data behind it) ──
