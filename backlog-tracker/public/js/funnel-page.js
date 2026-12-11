@@ -16,6 +16,11 @@
 // in funnel-core.js). A row click toggles the page's Industry filter; each site
 // industry's "⋯" menu filters the funnel, opens its page on personalisationhub.com
 // or the GA4 Audiences list.
+// Human vs AI (ticket NWV0Ey4VthY6yRVkvwxV): under the headline cards, human
+// visitors and AI agent requests (the website's own server count, `ai-agents`
+// rows) on one line chart, the AI requests by purpose and the top AI operators
+// (buildAiTraffic in funnel-core.js). A row's "⋯" menu filters the section, and
+// only the section, to that operator (a chip in the section clears it).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
@@ -24,6 +29,7 @@ import {
   fmtCount, fmtPct, fmtChange, fmtDay, fmtMoney, ingestStatusView, ingestFailureText, fmtUpdated, ga4AccessLinks,
   RANGE_PRESETS, activeFilterChips, sparkPoints, overNote,
   buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl, buildChannels, CHANNELS, AI_CHANNEL,
+  buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -51,6 +57,9 @@ export function mountFunnelPage({ db, apiHeaders }) {
   // By industry: the table's sort, and which row's "⋯" menu is open.
   let indSort = { key: "visitors", dir: "desc" };
   let indMenu = null;
+  // Human vs AI: the section's own operator filter, and which operator row's "⋯" menu is open.
+  let aiOperator = "";
+  let aiMenu = null;
 
   function start() {
     if (started) return;
@@ -101,6 +110,38 @@ export function mountFunnelPage({ db, apiHeaders }) {
     setPop($("funnel-status-pop"), $("funnel-pill"), false);
     setPop($("funnel-custom-pop"), $("funnel-custom"), false);
     closeIndMenu();
+    closeAiMenu();
+  }
+
+  // ── Human vs AI: the per-operator "⋯" menu ──────────────────────────────
+  function closeAiMenu(focusBack = false) {
+    const pop = $("funnel-ai-pop");
+    if (!pop || pop.hidden) { aiMenu = null; return; }
+    pop.hidden = true;
+    const btn = aiMenu ? $("funnel-ai-body").querySelector(`[data-ai-menu="${CSS.escape(aiMenu)}"]`) : null;
+    if (btn) { btn.setAttribute("aria-expanded", "false"); if (focusBack) btn.focus(); }
+    aiMenu = null;
+  }
+  function openAiMenu(btn) {
+    const name = btn.dataset.aiMenu;
+    if (aiMenu === name) { closeAiMenu(); return; }
+    closeAiMenu();
+    closeIndMenu();
+    setPop($("funnel-status-pop"), $("funnel-pill"), false);
+    setPop($("funnel-custom-pop"), $("funnel-custom"), false);
+    const pop = $("funnel-ai-pop");
+    pop.innerHTML = aiOperator === name
+      ? `<button type="button" role="menuitem" class="funnel-ind-item" data-ai-act="clear"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Clear operator filter</span></button>`
+      : `<button type="button" role="menuitem" class="funnel-ind-item" data-ai-act="filter" data-ai-name="${esc(name)}"><span class="material-symbols-outlined" aria-hidden="true">filter_alt</span><span>Filter to this operator</span></button>`;
+    pop.setAttribute("aria-label", `${name} actions`);
+    const sec = $("funnel-ai").getBoundingClientRect(), b = btn.getBoundingClientRect();
+    pop.style.top = `${Math.round(b.bottom - sec.top + 4)}px`;
+    pop.style.right = `${Math.max(0, Math.round(sec.right - b.right))}px`;
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    aiMenu = name;
+    const first = pop.querySelector("[role=menuitem]");
+    if (first) first.focus();
   }
 
   // ── By industry: row click, sort headers and the per-row "⋯" menu ─────────
@@ -225,6 +266,28 @@ export function mountFunnelPage({ db, apiHeaders }) {
       const row = t.closest("tr[data-ind-row]");
       if (row) toggleIndustry(row.dataset.indRow);
     });
+    // Human vs AI: the operator rows' "⋯" menus and the section's operator chip.
+    on("funnel-ai", "click", (ev) => {
+      const t = ev.target;
+      const more = t.closest("[data-ai-menu]");
+      if (more) { openAiMenu(more); return; }
+      const act = t.closest("[data-ai-act]");
+      if (act) {
+        aiOperator = act.dataset.aiAct === "filter" ? act.dataset.aiName : "";
+        closeAiMenu();
+        render();
+        const chip = $("funnel-ai-body").querySelector("[data-ai-clear]");
+        if (chip) chip.focus();
+        return;
+      }
+      if (t.closest("[data-ai-clear]")) {
+        aiOperator = "";
+        render();
+        const back = $("funnel-ai-body").querySelector("[data-ai-menu]");
+        if (back) back.focus();
+      }
+    });
+    on("funnel-ai-pop", "keydown", (ev) => { if (ev.key === "Tab") closeAiMenu(); });
     on("funnel-ind-pop", "keydown", (ev) => {
       const items = [...$("funnel-ind-pop").querySelectorAll("[role=menuitem]")];
       const i = items.indexOf(document.activeElement);
@@ -249,6 +312,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       if (ev.key !== "Escape" || $("funnel-page").hidden) return;
       if (!$("funnel-sheet").hidden) closeSheet();
       else if (!$("funnel-ind-pop").hidden) closeIndMenu(true);
+      else if (!$("funnel-ai-pop").hidden) closeAiMenu(true);
       else closePops();
     });
     document.addEventListener("click", (ev) => {
@@ -258,6 +322,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       if (!$("funnel-status-pop").hidden && !t.closest(".funnel-status-wrap")) setPop($("funnel-status-pop"), $("funnel-pill"), false);
       if (!$("funnel-custom-pop").hidden && !t.closest(".funnel-range-wrap")) setPop($("funnel-custom-pop"), $("funnel-custom"), false);
       if (!$("funnel-ind-pop").hidden && !t.closest("#funnel-ind-pop") && !t.closest("[data-ind-menu]")) closeIndMenu();
+      if (!$("funnel-ai-pop").hidden && !t.closest("#funnel-ai-pop") && !t.closest("[data-ai-menu]")) closeAiMenu();
     });
   }
 
@@ -415,6 +480,49 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ind-title"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
+  // Human vs AI: the chart, the AI requests by purpose and the top AI operators (no copy: help is in the tooltips).
+  function aiHtml(ai, compare) {
+    const chip = ai.operator
+      ? `<button type="button" class="funnel-chip" data-ai-clear="operator" aria-label="${esc(`Remove operator filter: ${ai.operator}`)}">${esc(ai.operator)}<span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : "";
+    let delta = "";
+    if (compare && ai.prevRange) {
+      const was = `${rangeText(ai.prevRange)}: ${fmtCount(ai.prev)}`;
+      delta = ai.change
+        ? `<span class="funnel-delta ${deltaClass(ai.change.count)}" data-ai-delta title="${esc(was)}"><span class="material-symbols-outlined" aria-hidden="true">${ai.change.count > 0 ? "arrow_upward" : ai.change.count < 0 ? "arrow_downward" : "remove"}</span>${esc(fmtChange(ai.change) || "0")}</span>`
+        : `<span class="funnel-delta" data-ai-delta title="${esc(was)}">–</span>`;
+    }
+    const head = `<div class="funnel-ai-head"><h3 id="funnel-ai-title">Human vs AI</h3>${tip(AI_CHART_INFO)}${chip}${delta}</div>`;
+    if (!ai.setUp) return head + `<span class="funnel-ai-state" data-ai-state="not-set-up">Not set up yet</span>${tip(ai.info || "")}`;
+    const { points, max } = aiChartPoints(ai.lines);
+    const legend = `<ul class="funnel-ai-legend" aria-label="Lines">${ai.lines.map((l) => `<li data-ai-line="${l.key}"><span class="funnel-ai-swatch" data-line="${l.key}" aria-hidden="true"></span><span>${esc(l.label)}</span><b>${esc(fmtCount(l.total))}</b>${l.key === "ai" && ai.info ? tip(ai.info) : l.info ? tip(l.info) : ""}</li>`).join("")}</ul>`;
+    const label = ai.lines.map((l) => `${l.label} ${fmtCount(l.total)}`).join(", ");
+    const chart = Object.keys(points).length
+      ? `<svg class="funnel-ai-chart" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="${esc(`Per day, ${rangeText(filter)}: ${label}`)}" focusable="false">`
+        + ai.lines.filter((l) => points[l.key]).map((l) => `<polyline data-line="${l.key}" points="${points[l.key]}"><title>${esc(l.label)}</title></polyline>`).join("") + `</svg>`
+        + `<div class="funnel-ai-axis" aria-hidden="true"><span>${esc(fmtDay(ai.days[0]))}</span><span>Max ${esc(fmtCount(max))} a day</span><span>${esc(fmtDay(ai.days[ai.days.length - 1]))}</span></div>` : "";
+    const purpose = (r) => `<li class="funnel-chan-row${r.count == null ? " funnel-card-na" : ""}" data-ai-purpose="${esc(r.key)}">`
+      + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
+      + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
+      + `<b class="funnel-chan-count">${esc(fmtCount(r.count))}</b><span class="funnel-chan-share">${esc(r.count == null ? "" : fmtPct(r.shareOf))}</span></li>`;
+    const purposes = `<div class="funnel-ai-purposes"><h4 class="funnel-ai-sub" id="funnel-ai-purpose-title">AI requests by purpose${tip(ai.info || "AI agent requests in the range by why the agent came. User-triggered fetches are an AI reading the site for a person right now.")}</h4>`
+      + `<ul class="funnel-chan-list" aria-labelledby="funnel-ai-purpose-title">${ai.purposes.map(purpose).join("")}</ul></div>`;
+    const opRow = (r) => {
+      const pts = sparkPoints(r.series, 64, 20);
+      const spark = pts ? `<svg class="funnel-ind-spark" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="${pts}"/></svg>` : "";
+      return `<tr data-ai-op="${esc(r.key)}"${r.selected ? ' class="funnel-ai-op-sel"' : ""}><th scope="row" class="funnel-ind-name-col">${esc(r.label)}</th>`
+        + `<td data-ai-col="count">${esc(fmtCount(r.count))}</td><td data-ai-col="share">${esc(fmtPct(r.shareOf))}</td><td data-ai-col="verifiedPct">${esc(fmtPct(r.verifiedPct))}</td>`
+        + `<td class="funnel-ind-trend-col">${spark}</td>`
+        + `<td class="funnel-ind-act-col"><button type="button" class="funnel-ind-more" data-ai-menu="${esc(r.key)}" aria-haspopup="menu" aria-expanded="${aiMenu === r.key ? "true" : "false"}" aria-controls="funnel-ai-pop" aria-label="${esc(`${r.label} actions`)}"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button></td></tr>`;
+    };
+    const th = (label, t) => `<th scope="col"><span class="funnel-ind-th">${esc(label)}${t ? tip(t) : ""}</span></th>`;
+    const ops = `<div class="funnel-ai-ops"><h4 class="funnel-ai-sub" id="funnel-ai-ops-title">Top AI operators${tip(ai.info || "AI agent requests by the company running the agent, over the whole range (the operator filter narrows the chart and purposes, not this table). Others is every other operator and agents the site could not name.")}</h4>`
+      + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ai-ops-title"><thead><tr>`
+      + `<th scope="col" class="funnel-ind-name-col">Operator</th>${th("Requests")}${th("Share", "This operator's share of the AI agent requests in the range.")}${th("Verified", "Requests from inside the operator's published IP ranges. The rest are claimed: the user agent says so, but it could be copied.")}`
+      + `<th scope="col" class="funnel-ind-trend-col"><span class="funnel-ind-th">Trend${tip("Requests per day in the range.")}</span></th><th scope="col" class="funnel-ind-act-col"><span class="funnel-sr">Actions</span></th>`
+      + `</tr></thead><tbody>${ai.operators.map(opRow).join("")}</tbody></table></div></div>`;
+    return head + legend + chart + `<div class="funnel-ai-grid">${purposes}${ops}</div>`;
+  }
+
   function stageHtml(s, i, compare, pc) {
     const cur = s.money ? s.currency : "";
     const shown = (v) => (s.money ? fmtMoney(v, cur) : fmtCount(v));
@@ -440,7 +548,8 @@ export function mountFunnelPage({ db, apiHeaders }) {
 
   function render() {
     if (!built) return;
-    const data = { web, ace: joinOpportunities(opps, leads, prospects, web.filter((r) => r.source === "pc-export")), leads: joinLeads(leads, prospects) };
+    const aiStatus = ingest && ingest.sources && ingest.sources["ai-agents"];
+    const data = { web, ace: joinOpportunities(opps, leads, prospects, web.filter((r) => r.source === "pc-export")), leads: joinLeads(leads, prospects), aiSetUp: !!aiStatus };
     syncControls(data);
     const f = buildFunnel(filter, data);
     const h = buildHeadlines(filter, data);
@@ -469,10 +578,12 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const money = f.hasExportData ? `, ${fmtMoney(revenue.count, revenue.currency)} revenue` : "";
     $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} visitors, ${fmtCount(won.count)} won${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
     $("funnel-cards").innerHTML = h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join("");
+    $("funnel-ai-body").innerHTML = aiHtml(buildAiTraffic(filter, data, aiOperator), filter.compare);
+    if (aiMenu && !$("funnel-ai-body").querySelector(`[data-ai-menu="${CSS.escape(aiMenu)}"]`)) closeAiMenu();
     $("funnel-paid").innerHTML = paidHtml(paid, filter.compare) + channelsHtml(buildChannels(filter, data));
     // By industry: hidden only when no row has anything to show.
     const ind = buildIndustries(filter, data, iv, indSort);
-    const indEmpty = ind.rows.every((r) => ["visitors", "engaged", "tools", "leads", "ace"].every((k) => !r[k]));
+    const indEmpty = ind.rows.every((r) => ["visitors", "engaged", "tools", "leads", "ace", "aiRequests"].every((k) => !r[k]));
     $("funnel-ind").hidden = indEmpty;
     $("funnel-ind").dataset.mode = ind.mode;
     if (indEmpty) closeIndMenu();

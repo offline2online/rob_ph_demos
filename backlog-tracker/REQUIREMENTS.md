@@ -7452,6 +7452,62 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     through, and the tooltips say so. A channel-split source with no rows yet
     (before the first import that writes it) reads "–" with "Not imported
     yet", never a silent 0.
+- **Human vs AI traffic (11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV).** The page
+  shows human visitors and AI agent traffic side by side, so it is plain how
+  much of the site's audience is people and how much is AI agents and
+  crawlers, and which industries each reads. AI agents and crawlers run no
+  GA4, so personalisationhub.com counts their requests on its own server (PH
+  Website: `ph-website/snippets/ph-ai-traffic/`) and pushes each finished day
+  to the console:
+  - **Ingest:** HTTP function `agentTrafficIngest`
+    (`functions/agent-traffic-ingest.js`), `POST /agentTrafficIngest/v1/submit`
+    with header `X-Lead-Key`, the same `LEAD_INGEST_KEY` secret as `leadIngest`.
+    Body `{site, schema: 1, date, timeZone, rows: [{date, operator, agent,
+    purpose, pageGroup, industry (slug or null), verified, hits}]}`; the date is
+    the website's calendar day (Australia/Sydney), never UTC. It writes
+    `funnelDaily` rows with `source: "ai-agents"`: `{date, operator, agent,
+    purpose, pageGroup, industry (the funnel's industry name), verified, hits}`
+    plus the funnel's other dimensions empty. Each request **replaces** that
+    day's `ai-agents` rows (a re-send never double counts; a day with no rows
+    clears it); rows with the same dimensions are folded. Purposes:
+    `training`, `ai-search`, `user-fetch`, `agent-endpoint`, `signed-agent`
+    (anything else is stored as `other`). Server-written only. Its status is
+    `consoleConfig/funnelIngest.sources["ai-agents"]` (`ok`, `at`,
+    `lastSuccessAt`, `lastDate`, `rows`, `hits`, `error`), like every other
+    source; the GA4 ingest never rewrites that entry.
+  - **Headline cards:** "Visitors" is now **Human visitors** (GA4, the same
+    figure), followed by **AI agent requests** (the sum of `ai-agents` hits),
+    each with its change and sparkline.
+  - **Human vs AI section**, under the headline cards (`buildAiTraffic` in
+    `funnel-core.js`): a line chart over the range with human visitors and AI
+    agent requests in two tones of the accent on one scale (its tooltip says
+    they are different units: people vs requests), plus a third, dashed line,
+    **Humans from AI assistants** (`ga4-site` users of the AI assistants
+    channel), who stay in Human visitors, so the full AI influence is visible;
+    **AI requests by purpose**: Training crawlers, AI search crawlers,
+    User-triggered fetches (an AI reading the site for a person right now),
+    Agent endpoints (llms.txt, Markdown, MCP / WebMCP, the help API, from an
+    agent the site can't name) and Signed AI agents; **Top AI operators**
+    (OpenAI, Anthropic, Perplexity, Google, Meta, Apple, then Others for every
+    other operator and Unidentified): requests, share, verified % (requests
+    from inside the operator's published IP ranges) and a trend sparkline.
+    Each operator row's "⋯" menu has **Filter to this operator**, which
+    narrows the section only (chart and purposes; the row is marked and a chip
+    in the section clears it; the Humans from AI assistants line is left out
+    while it is set). The headline card and the rest of the page follow the
+    page's filters only.
+  - **By industry** gets an **AI requests** column: `ai-agents` rows with an
+    industry (pages under `/industries/<slug>/`), by industry; No industry yet
+    reads "–". Not in Share or Visitor → lead %.
+  - **Filters:** only Industry applies to AI rows (the industry of the page
+    requested; Industry = Telco limits AI requests to Telco pages). Any other
+    filter makes the AI figures "–" with a tooltip naming it, never a silent 0.
+  - **The funnel counts only humans**: no stage reads `ai-agents` rows.
+  - **Before the website's data arrives** (no `ai-agents` rows and no status
+    entry) the section reads **Not set up yet** and the card "–" with that in
+    its tooltip: neutral, never a failure, so the status pill is not red. A
+    failed write (`ok: false`) is a failure like any other source's.
+  - Help only in info tooltips; no copy under the chart or tables.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
@@ -7620,6 +7676,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `ExportBucketName`, `consoleConfig/funnelIngest.pcExportBucket` /
     `pcExportPrefix` / `pcExportRegion`) is in `deploy/aws/README.md`; S3 is
     read with the Partner Central role's short-lived credentials, never a key.
+  - `ai-agents` (11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV): day × operator ×
+    agent × purpose × page group × industry × verified, `hits`: AI agent and
+    crawler requests. Not read by this ingest: the website pushes each day to
+    `agentTrafficIngest`, which owns these rows and `sources["ai-agents"]` (see
+    "Human vs AI traffic" above).
 - **Days** are calendar days in the configured zone (`timeZone`, default
   Australia/Sydney, set to match the GA4 property's zone, which is the zone GA4
   reports its dates in); the console's own records are bucketed in that zone
@@ -9494,7 +9555,7 @@ tiles. A tile never opens its section (see "Dashboard v2"); the panel's
 | Internal | Flow & blockers | Tickets stuck now, split blocked / failed testing / waiting to test; beside them, how many tickets went back through retesting ("N retested") | Each stuck ticket with its project, the reason and how long it has waited, longest first; then each retested ticket with its project, round and how many times it was retested, most first, with **Open list** to `#testing-loops?view=retested` | `#board` |
 | Internal | Staff Kanban | Open tasks of the current release split To do (Backlog, Ready for Dev) / In progress / Testing (Ready for Testing, Approved); the release's name and % done; amber flags for overdue, unassigned, unestimated and waiting on you in Testing | Workload per person: remaining effort as hours with days in brackets at 8 h a day ("24h (3d)"), open tasks, overdue, and which tasks have no estimate | `#staff-kanban` |
 | External | Leads | New leads in the last 7 days against the 7 days before, with a 7-day line and yesterday's count; the company pipeline Lead → Hot Lead → Demo → Post-demo → Closed Won with the count at each stage now and the conversion from the stage before; stale and not-contacted flags | The last 7 days' leads by source (Website, Network operator, Partner, Other), industry and market, with names; the pipeline with conversion; the stale and not-contacted leads by name | `#promote/leads` |
-| External | Conversion funnel | Unique visitors over the last 7 days against the 7 days before, with a 7-day line; visitor-to-lead %; a mini funnel Visitors → Industry → Engaged → Leads → Opps with the biggest drop-off in amber; the top-moving industry and market | The full funnel with count and drop-off at each step; industries and markets ranked by visitors with the change on the week before; traffic sources | `#promote/conversion-funnel` |
+| External | Conversion funnel | Unique (human) visitors over the last 7 days against the 7 days before, with a 7-day line; visitor-to-lead %; a mini funnel Visitors → Industry → Engaged → Leads → Opps with the biggest drop-off in amber; the top-moving industry and market | AI agent requests over the same 7 days with the change on the week before ("Not set up yet" until the website sends them; never in Visitors, 11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV); the full funnel with count and drop-off at each step; industries and markets ranked by visitors with the change on the week before; traffic sources | `#promote/conversion-funnel` |
 | Support | Needs a person | The Support Inbox's Needs a person queue count, and the age of the oldest | Each ticket with the customer and its wait, longest first (the first 10) | `#support` |
 | Support | AI drafts to approve | Drafts waiting for approval in every inbox (or the inbox chosen in the panel's filter), and how many are high confidence (80% or more) | The inbox filter (All inboxes, Support Inbox, Hello, Aidan, each with its count); each draft with the customer, its inbox and its confidence, most confident first (the first 10) | `#support?queue=ai-drafts`; with Hello or Aidan chosen, that inbox's tab |
 | Support | Resolved & automation | Tickets resolved yesterday in every inbox (or the chosen one) against the day before; the % resolved by the AI with no person involved | The inbox filter; FAQ gaps: questions from the last 30 days the Help Centre couldn't answer, each with its inbox (the first 10) | `#support?queue=resolved`; with Hello or Aidan chosen, that inbox's tab |

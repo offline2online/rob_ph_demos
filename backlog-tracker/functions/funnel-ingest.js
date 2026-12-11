@@ -67,6 +67,11 @@
 //                 row; an export whose files are unchanged is not re-read. Until
 //                 consoleConfig/funnelIngest.pcExportBucket is set the source is
 //                 "not set up yet" (notSetUp: true), which is not a failure
+//   ai-agents     day × operator × agent × purpose × pageGroup × industry × verified:
+//                 `hits`, AI agent and crawler requests counted on the website's
+//                 server. Not read here: personalisationhub.com pushes each day to
+//                 agentTrafficIngest (agent-traffic-ingest.js), which replaces that
+//                 day's rows and owns sources["ai-agents"]; this job never rewrites it
 //
 // Days: GA4 reports dates in the property's time zone; the console's own
 // records (leads, ACE) are bucketed in the same zone (`timeZone`, default
@@ -129,7 +134,7 @@ const INTEREST_KEYS = ["industryInterest", "industryInterestChannel"];
 // The reports carrying the `industry` event parameter (read without it when it is not registered).
 const EVENT_KEYS = ["events", "engaged", "tools", "eventsChannel", "engagedChannel", "toolsChannel"];
 const SOURCES = [...GA4_SOURCES.map(([src]) => src), "leads", "ace", "pc-export"];
-const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_LABELS = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export", "ai-agents": "AI agents (website)" };
 
 // GA4 event name → funnelDaily field. Several names may feed one field.
 const EVENT_FIELDS = {
@@ -675,7 +680,8 @@ function createFunnelIngestJob({
       timeZone: cfg.timeZone,
       ok: failed.length === 0,
       failed,
-      sources: { ...prevSources, ...sources },
+      // "ai-agents" is written by agent-traffic-ingest.js alone: never rewritten here (merge leaves it as it is).
+      sources: Object.fromEntries(Object.entries({ ...prevSources, ...sources }).filter(([k]) => k !== "ai-agents")),
       ...(failed.length === 0 ? { lastSuccessAt: startedAt.toISOString() } : {}),
       deferred,
       deferredMode: deferred.length ? mode : "",

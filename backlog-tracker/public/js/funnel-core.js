@@ -16,12 +16,17 @@
 //   source ("ga4-total" | "ga4-site" | "ga4-industry" | "ga4-industry-total" |
 //   "ga4-industry-users" | "ga4-industry-interest" | "ga4-industry-interest-channel" |
 //   "ga4-events" | "ga4-events-channel" |
-//   "google-ads" | "leads" | "ace" | "pc-export", functions/funnel-ingest.js), and per source
+//   "google-ads" | "leads" | "ace" | "pc-export" | "ai-agents", functions/funnel-ingest.js and
+//   functions/agent-traffic-ingest.js), and per source
 //   users, pageViews, walkthroughs, calculatorUses, leadForms, leads, aceCreated;
 //   a "pc-export" row (the Partner Central S3 data export, functions/pc-export.js)
 //   is one ACE opportunity's revenue on a day: aceId, stage, currency,
 //   attributedRevenue, marketplaceRevenue, fundingUsed. It feeds the Revenue
-//   stage only, never the counts above it.
+//   stage only, never the counts above it. An "ai-agents" row (personalisationhub.com's
+//   own server count, ticket NWV0Ey4VthY6yRVkvwxV) is AI agent and crawler requests:
+//   operator, agent, purpose, pageGroup, industry, verified, hits. Requests, not
+//   people: they feed the AI agent requests card and the Human vs AI section
+//   (buildAiTraffic), never a funnel stage.
 // Dates are calendar days and the page works in the viewer's local days; nothing
 // here formats or compares a UTC instant.
 
@@ -123,6 +128,8 @@ const SOURCE_DIMS = {
   ace: ["industry", "channel", "campaign", "company", "country", "content"],
   // The console's leads (joinLeads): the same company-level dimensions.
   leads: ["industry", "channel", "campaign", "company", "country", "content"],
+  // AI agent and crawler requests (agent-traffic-ingest.js): the industry of the page requested.
+  "ai-agents": ["industry"],
   // "ga4-total" (the site's GA4 users per day) has no dimension at all.
 };
 export const INDUSTRY_PAGE = "Industry page";
@@ -143,7 +150,7 @@ export function unappliedFilters(source, f) {
   const dims = SOURCE_DIMS[source] || [];
   return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim() && !dims.includes(k)).map((k) => FILTER_LABELS[k]);
 }
-const SOURCE_NAMES_SHORT = { "ga4-industry-interest": "GA4's visitors by industry", "ga4-industry-interest-channel": "GA4's visitors by industry", "ga4-events-channel": "GA4", "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity" };
+const SOURCE_NAMES_SHORT = { "ga4-industry-interest": "GA4's visitors by industry", "ga4-industry-interest-channel": "GA4's visitors by industry", "ga4-events-channel": "GA4", "ga4-total": "GA4's site total", leads: "A lead", "google-ads": "Google Ads", "ga4-site": "GA4", "ga4-industry-users": "GA4", "ga4-industry-total": "GA4", "ga4-events": "GA4", "pc-export": "The Partner Central export", ace: "An ACE opportunity", "ai-agents": "The website's AI agent count" };
 // A channel-split source the ingest has not written yet (rows from before it existed): "–", never a silent 0.
 const NOT_IMPORTED_CHANNEL = "Not imported yet: GA4's rows by channel arrive with the next import.";
 const channelSourceMissing = (src, web) => Object.values(CHANNEL_SOURCES).includes(src) && !(web || []).some((r) => r.source === src);
@@ -478,7 +485,8 @@ export function buildChannels(f, data) {
 // Revenue. Each follows the stages' rule: a filter its source can't apply makes
 // it null ("–", the tooltip names the filter), never a silent 0.
 export const HEADLINES = [
-  { key: "visitors", label: "Visitors", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily)." },
+  { key: "visitors", label: "Human visitors", info: "Unique visitors to personalisationhub.com (GA4 users for the whole site, imported daily). People only: AI agents and crawlers run no GA4, and people who came from an AI assistant's answer are counted here." },
+  { key: "aiAgents", label: "AI agent requests", info: "Requests from AI agents and crawlers (training and AI search crawlers, AI assistants fetching a page for a person, agent endpoints and signed agents), counted on personalisationhub.com's server each day. Requests, not people, so not part of the funnel." },
   { key: "leads", label: "Leads", info: "Leads created in the period (console Leads; test and archived leads are left out). Campaign comes from the company's Prospects (TAM) record, so a lead with none drops out under a campaign filter." },
   { key: "ace", label: "ACE opportunities", info: "AWS ACE opportunities created in the period (console, from Partner Central)." },
   { key: "revenue", label: "Revenue", money: true, info: STAGES.find((s) => s.key === "revenue").info },
@@ -531,12 +539,14 @@ export function headlineCounts(f, range, data) {
   const vNotImported = !vMissing.length && channelSourceMissing(vs.source, data.web);
   let visitors = vMissing.length || vNotImported ? null : 0;
   if (visitors !== null) for (const r of data.web || []) if (r.source === vs.source && inRange(r.date, range.from, range.to) && webMatches(r, f)) visitors += num(r.users);
+  const ai = aiRequests(f, range, data);
   const lMissing = unappliedFilters("leads", f);
   let leads = lMissing.length ? null : 0;
   if (leads !== null) for (const l of data.leads || []) if (inRange(l.day, range.from, range.to) && aceMatches(l, f)) leads++;
   return {
-    values: { visitors, leads, ace: st.counts.aceCreated, revenue: st.counts.revenue },
+    values: { visitors, aiAgents: ai.count, leads, ace: st.counts.aceCreated, revenue: st.counts.revenue },
     info: {
+      aiAgents: ai.info,
       visitors: vMissing.length ? unappliedInfo(vs.source, vMissing) : vNotImported ? NOT_IMPORTED_CHANNEL : vs.info,
       leads: lMissing.length ? unappliedInfo("leads", lMissing) : null,
       ace: st.unapplied.aceCreated ? st.info.aceCreated : null,
@@ -562,7 +572,7 @@ export function buildHeadlines(f, data) {
   const prev = prevRange ? headlineCounts(f, prevRange, data) : null;
   // Per day: bucket every record once, then count each day's own bucket.
   const days = rangeDays(f.from, f.to);
-  const buckets = new Map(days.map((d) => [d, { web: [], ace: [], leads: [] }]));
+  const buckets = new Map(days.map((d) => [d, { web: [], ace: [], leads: [], aiSetUp: aiSetUp(data) }]));
   if (days.length) {
     for (const r of data.web || []) { const b = buckets.get(r.date); if (b) b.web.push(r); }
     for (const o of data.ace || []) { const b = buckets.get(o.day); if (b) b.ace.push(o); }
@@ -580,6 +590,109 @@ export function buildHeadlines(f, data) {
     return card;
   });
   return { cards, prevRange };
+}
+
+// ── Human vs AI traffic (ticket NWV0Ey4VthY6yRVkvwxV) ────────────────────────
+// AI agents and crawlers run no GA4, so personalisationhub.com counts their
+// requests on its own server (ph-website/snippets/ph-ai-traffic) and pushes each
+// day to agentTrafficIngest: `ai-agents` rows. They are requests, not people:
+// the AI agent requests card and the Human vs AI section show them beside the
+// human visitors, and no funnel stage ever reads them. Of the page's filters
+// only Industry applies (the industry of the page requested); any other makes
+// the AI figures "–" with a tooltip, never a silent 0. Until the website has
+// sent anything (no rows and no status) the section reads "Not set up yet":
+// neutral, not a failure. The section's own operator filter ("Filter to this
+// operator" on a row of Top AI operators) narrows the section only.
+export const AI_SOURCE = "ai-agents";
+export const AI_NOT_SET_UP = "Not set up yet: personalisationhub.com has not sent its AI agent counts yet.";
+export const AI_PURPOSES = [
+  { key: "training", label: "Training crawlers", info: "Crawlers collecting pages to train AI models (GPTBot, ClaudeBot, CCBot, Applebot and others)." },
+  { key: "ai-search", label: "AI search crawlers", info: "Crawlers indexing pages for AI search answers (OAI-SearchBot, Claude-SearchBot, PerplexityBot and others)." },
+  { key: "user-fetch", label: "User-triggered fetches", info: "An AI assistant reading the site for a person right now (ChatGPT-User, Claude-User, Perplexity-User and others): the closest AI signal to a visitor." },
+  { key: "agent-endpoint", label: "Agent endpoints", info: "Calls to the site's endpoints for agents (llms.txt, Markdown pages, the MCP and WebMCP tools, the help API) from an agent the site does not recognise by name." },
+  { key: "signed-agent", label: "Signed AI agents", info: "Requests carrying a signed agent identity (Web Bot Auth) with no known AI user agent. The signature is claimed, not checked." },
+];
+const AI_PURPOSE_KEYS = AI_PURPOSES.map((p) => p.key);
+// The operators the Top AI operators table names; every other one (and Unidentified) is Others.
+export const AI_OPERATORS = ["OpenAI", "Anthropic", "Perplexity", "Google", "Meta", "Apple"];
+export const AI_OTHER_OPERATORS = "Others";
+export const aiOperatorOf = (name) => AI_OPERATORS.find((o) => eq(o, name)) || AI_OTHER_OPERATORS;
+// The website has sent its counts (rows in funnelDaily, or a status entry).
+export const aiSetUp = (data) => !!(data && (data.aiSetUp === true || (data.web || []).some((r) => r.source === AI_SOURCE)));
+const aiMatches = (r, f, operator) => r.source === AI_SOURCE && webMatches(r, f) && (!operator || aiOperatorOf(r.operator) === operator);
+// AI agent requests in a range: { count | null, info }.
+export function aiRequests(f, range, data, operator = "") {
+  const missing = unappliedFilters(AI_SOURCE, f);
+  if (missing.length) return { count: null, info: unappliedInfo(AI_SOURCE, missing) };
+  if (!aiSetUp(data)) return { count: null, info: AI_NOT_SET_UP };
+  let count = 0;
+  for (const r of data.web || []) if (inRange(r.date, range.from, range.to) && aiMatches(r, f, operator)) count += num(r.hits);
+  return { count, info: null };
+}
+const HUMANS_FROM_AI_INFO = `People who clicked a link in an AI assistant's answer (GA4 users of the ${AI_CHANNEL} channel's sessions). Counted in Human visitors too.`;
+export const AI_CHART_INFO = "Human visitors are people (GA4 unique visitors per day); AI agent requests are requests (one agent can make many), so the two lines are different units on one scale. Humans from AI assistants are among the human visitors.";
+// The Human vs AI section as the page draws it. operator: the section's own operator filter ("" for all).
+export function buildAiTraffic(f, data, operator = "") {
+  const range = { from: f.from, to: f.to };
+  const setUp = aiSetUp(data);
+  const op = operator ? aiOperatorOf(operator) : "";
+  const missing = unappliedFilters(AI_SOURCE, f);
+  const info = missing.length ? unappliedInfo(AI_SOURCE, missing) : setUp ? null : AI_NOT_SET_UP;
+  const days = rangeDays(f.from, f.to);
+  const index = new Map(days.map((d, i) => [d, i]));
+  const zeros = () => days.map(() => 0);
+  // Lines: human visitors (the headline card's source), AI agent requests, humans from AI assistants (ga4-site).
+  const vs = visitorsSource(f);
+  const humanOk = !unappliedFilters(vs.source, f).length && !channelSourceMissing(vs.source, data.web);
+  const g = { ...f, channel: "" };
+  const fromAiOk = !op && !unappliedFilters("ga4-site", g).length && (!f.channel || eq(f.channel, AI_CHANNEL));
+  const human = zeros(), ai = zeros(), fromAi = zeros();
+  const purposes = new Map(AI_PURPOSE_KEYS.map((k) => [k, 0]));
+  const ops = new Map([...AI_OPERATORS, AI_OTHER_OPERATORS].map((o) => [o, { hits: 0, verified: 0, series: zeros() }]));
+  let total = 0;
+  for (const r of data.web || []) {
+    if (!inRange(r.date, range.from, range.to)) continue;
+    const i = index.has(r.date) ? index.get(r.date) : -1;
+    if (humanOk && r.source === vs.source && webMatches(r, f)) { if (i >= 0) human[i] += num(r.users); }
+    if (fromAiOk && r.source === "ga4-site" && eq(r.channel, AI_CHANNEL) && webMatches(r, g)) { if (i >= 0) fromAi[i] += num(r.users); }
+    if (info || r.source !== AI_SOURCE || !webMatches(r, f)) continue;
+    const o = ops.get(aiOperatorOf(r.operator));
+    const h = num(r.hits);
+    o.hits += h; if (r.verified) o.verified += h; if (i >= 0) o.series[i] += h;
+    if (op && aiOperatorOf(r.operator) !== op) continue;
+    total += h;
+    if (i >= 0) ai[i] += h;
+    const pk = AI_PURPOSE_KEYS.includes(r.purpose) ? r.purpose : "other";
+    purposes.set(pk, (purposes.get(pk) || 0) + h);
+  }
+  const lines = [
+    { key: "human", label: "Human visitors", values: humanOk ? human : null, total: humanOk ? human.reduce((a, n) => a + n, 0) : null },
+    { key: "ai", label: "AI agent requests", values: info ? null : ai, total: info ? null : total },
+    ...(fromAiOk ? [{ key: "fromAi", label: "Humans from AI assistants", values: fromAi, total: fromAi.reduce((a, n) => a + n, 0), info: HUMANS_FROM_AI_INFO }] : []),
+  ];
+  const share = (n, of) => (n == null ? null : of ? (n / of) * 100 : 0);
+  const purposeRows = [...AI_PURPOSES, ...(purposes.get("other") ? [{ key: "other", label: "Other", info: "Requests the website could not place in a purpose." }] : [])]
+    .map((p) => { const count = info ? null : purposes.get(p.key) || 0; return { ...p, count, shareOf: share(count, total) }; });
+  const opTotal = [...ops.values()].reduce((a, o) => a + o.hits, 0);
+  const operatorRows = [...ops.entries()].map(([name, o]) => ({
+    key: name, label: name, count: info ? null : o.hits, shareOf: info ? null : share(o.hits, opTotal),
+    verifiedPct: info || !o.hits ? null : (o.verified / o.hits) * 100, series: info ? [] : o.series, selected: op === name,
+  })).sort((a, b) => (a.key === AI_OTHER_OPERATORS) - (b.key === AI_OTHER_OPERATORS) || (b.count || 0) - (a.count || 0) || a.label.localeCompare(b.label));
+  const prevRange = f.compare ? previousRange(f.from, f.to) : null;
+  const prev = prevRange ? aiRequests(f, prevRange, data, op).count : null;
+  return {
+    setUp, info, operator: op, days, lines, total: info ? null : total, prevRange, prev,
+    change: prevRange && !info && prev != null ? { count: total - prev, countPct: pct(total - prev, prev) } : null,
+    purposes: purposeRows, operators: operatorRows,
+  };
+}
+// The polylines of the Human vs AI chart, all lines on one scale in a w x h box: { [key]: "x,y …" }.
+export function aiChartPoints(lines, w = 600, h = 160) {
+  const drawn = (lines || []).filter((l) => Array.isArray(l.values) && l.values.length > 1);
+  const max = Math.max(1, ...drawn.flatMap((l) => l.values));
+  const out = {};
+  for (const l of drawn) out[l.key] = l.values.map((v, i) => `${Math.round((i / (l.values.length - 1)) * w * 10) / 10},${Math.round((h - 2 - (v / max) * (h - 4)) * 10) / 10}`).join(" ");
+  return { points: out, max };
 }
 
 // ── By industry (ticket CSmAMuwbwDkJjybn9oct) ──────────────────────────────
@@ -633,6 +746,7 @@ export const INDUSTRY_COLUMNS = [
   { key: "leads", label: "Leads", info: "Website leads created in the range, by the company's industry (test and archived leads left out). Website leads only, so Visitor → lead % compares like with like." },
   { key: "leadRate", label: "Visitor → lead %", rate: true, info: "Leads as a share of the industry's visitors." },
   { key: "ace", label: "ACE opportunities", info: "AWS ACE opportunities created in the range, by the company's industry." },
+  { key: "aiRequests", label: "AI requests", info: "AI agent and crawler requests for this industry's pages in the range (counted on personalisationhub.com's server). Requests, not people, so not in Share or Visitor → lead %." },
 ];
 const VISITORS_INFO = {
   interest: "Unique visitors by the industry GA4 holds for each of them: the last industry page they viewed on personalisationhub.com (GA4 user property industry_interest). Each visitor counts once. Visitors who have not viewed an industry page are No industry yet. Leads and ACE opportunities use the company's industry.",
@@ -675,7 +789,7 @@ function industryCounts(f, range, data, mode) {
   const evSrc = bySession("ga4-events", g);
   const evMissing = unappliedFilters(evSrc, g), evNotImported = !evMissing.length && channelSourceMissing(evSrc, data.web), leadMissing = unappliedFilters("leads", g), aceMissing = unappliedFilters("ace", g);
   const rows = new Map();
-  const at = (b) => { if (!rows.has(b)) rows.set(b, { visitors: 0, engaged: 0, tools: 0, leads: 0, ace: 0 }); return rows.get(b); };
+  const at = (b) => { if (!rows.has(b)) rows.set(b, { visitors: 0, engaged: 0, tools: 0, leads: 0, ace: 0, aiRequests: 0 }); return rows.get(b); };
   [...SITE_INDUSTRIES, NO_INDUSTRY, ...(v.counts ? v.counts.keys() : [])].forEach(at);
   let evRows = 0, engagedSeen = false, toolsSeen = false;
   if (!evMissing.length && !evNotImported) for (const r of data.web || []) {
@@ -693,6 +807,12 @@ function industryCounts(f, range, data, mode) {
     if (!inRange(o.day, range.from, range.to) || !aceMatches(o, g)) continue;
     at(industryBucket(o.industry)).ace++;
   }
+  // AI requests: ai-agents rows with an industry (pages under /industries/<slug>/); none for No industry yet.
+  const aiMissing = unappliedFilters("ai-agents", g), aiReady = aiSetUp(data);
+  if (!aiMissing.length && aiReady) for (const r of data.web || []) {
+    if (r.source !== "ai-agents" || !r.industry || !inRange(r.date, range.from, range.to) || !webMatches(r, g)) continue;
+    at(industryBucket(r.industry)).aiRequests += num(r.hits);
+  }
   // Visitors: the bucket's count; Other industries has visitors only if GA4 ever holds an industry outside the nine.
   for (const [b, row] of rows) {
     if (!v.counts) row.visitors = null;
@@ -702,6 +822,7 @@ function industryCounts(f, range, data, mode) {
     else { if (evRows && !engagedSeen) row.engaged = null; if (evRows && !toolsSeen) row.tools = null; }
     if (leadMissing.length) row.leads = null;
     if (aceMissing.length) row.ace = null;
+    if (aiMissing.length || !aiReady || b === NO_INDUSTRY) row.aiRequests = null;
   }
   const notes = {
     visitors: v.counts ? null : v.notImported ? NOT_IMPORTED_CHANNEL : unappliedInfo(v.src, v.missing),
@@ -709,6 +830,7 @@ function industryCounts(f, range, data, mode) {
     tools: evMissing.length ? unappliedInfo(evSrc, evMissing) : evNotImported ? NOT_IMPORTED_CHANNEL : evRows && !toolsSeen ? "Not imported yet: these days' GA4 rows came from the ingest before it counted people for this step." : null,
     leads: leadMissing.length ? unappliedInfo("leads", leadMissing) : null,
     ace: aceMissing.length ? unappliedInfo("ace", aceMissing) : null,
+    aiRequests: aiMissing.length ? unappliedInfo("ai-agents", aiMissing) : !aiReady ? AI_NOT_SET_UP : null,
   };
   return { rows, notes };
 }
@@ -742,7 +864,7 @@ export function buildIndustries(f, data, status, sort = { key: "visitors", dir: 
   const prev = prevRange ? industryCounts(f, prevRange, data, mode) : null;
   const days = rangeDays(f.from, f.to);
   const perDay = days.map((d) => industryVisitors({ ...f, industry: "" }, { from: d, to: d }, data.web || [], mode).counts);
-  const showOther = [...cur.rows.entries()].some(([b, r]) => b === OTHER_INDUSTRIES && (r.leads || r.ace || r.visitors));
+  const showOther = [...cur.rows.entries()].some(([b, r]) => b === OTHER_INDUSTRIES && (r.leads || r.ace || r.visitors || r.aiRequests));
   const buckets = [...SITE_INDUSTRIES, ...(showOther ? [OTHER_INDUSTRIES] : []), NO_INDUSTRY];
   const counted = buckets.map((b) => cur.rows.get(b).visitors).filter((n) => n != null);
   const total = cur.notes.visitors ? null : counted.reduce((a, n) => a + n, 0);
@@ -752,7 +874,7 @@ export function buildIndustries(f, data, status, sort = { key: "visitors", dir: 
     const row = {
       key: b, label: b, site: SITE_INDUSTRIES.includes(b),
       visitors: r.visitors, shareOf: r.visitors != null && total ? (r.visitors / total) * 100 : r.visitors != null && total === 0 ? 0 : null,
-      engaged: r.engaged, tools: r.tools, leads: r.leads, ace: r.ace,
+      engaged: r.engaged, tools: r.tools, leads: r.leads, ace: r.ace, aiRequests: r.aiRequests,
       leadRate: r.leads != null && r.visitors ? (r.leads / r.visitors) * 100 : null,
       series: r.visitors == null || !days.length ? [] : perDay.map((m) => (m && m.get(b)) || 0),
       selected: !!f.industry && SITE_INDUSTRIES.includes(b) && selected === b,
@@ -825,6 +947,8 @@ export function normaliseWebRow(id, d) {
     engagedUsers: x.engagedUsers == null ? null : num(x.engagedUsers), toolUsers: x.toolUsers == null ? null : num(x.toolUsers),
     source: s(x.source), aceId: s(x.aceId), currency: s(x.currency).toUpperCase().slice(0, 3),
     attributedRevenue: num(x.attributedRevenue), marketplaceRevenue: num(x.marketplaceRevenue), fundingUsed: num(x.fundingUsed),
+    // ai-agents (agent-traffic-ingest.js): AI agent and crawler requests.
+    operator: s(x.operator), agent: s(x.agent), purpose: s(x.purpose), pageGroup: s(x.pageGroup), verified: x.verified === true, hits: num(x.hits),
   };
 }
 
@@ -832,7 +956,7 @@ export function normaliseWebRow(id, d) {
 // What the pages show about the data behind the funnel: when it was last
 // updated and which sources failed on the last run, so a broken credential
 // reads as a flagged failure rather than a silent 0.
-const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export" };
+const SOURCE_NAMES = { "ga4-total": "GA4", "ga4-site": "GA4", "ga4-industry": "GA4", "ga4-industry-total": "GA4", "ga4-industry-users": "GA4", "ga4-industry-interest": "GA4", "ga4-industry-interest-channel": "GA4", "ga4-events": "GA4", "ga4-events-channel": "GA4", "google-ads": "Google Ads", leads: "Leads", ace: "ACE", "pc-export": "Partner Central export", "ai-agents": "AI agents (website)" };
 const isoMs = (v) => {
   if (!v) return 0;
   if (typeof v.toMillis === "function") return v.toMillis();
@@ -852,7 +976,7 @@ export function ga4AccessProblemOf(error) {
 const GA4_READ_SOURCES = ["ga4-total", "ga4-site", "ga4-industry", "ga4-industry-total", "ga4-industry-users", "ga4-industry-interest", "ga4-events", "google-ads", "ga4-industry-interest-channel", "ga4-events-channel"];
 export function ingestStatusView(status) {
   const st = status && typeof status === "object" ? status : null;
-  if (!st || !st.lastRunAt) return { known: false, updatedAt: 0, failures: [], flagged: false };
+  if (!st || (!st.lastRunAt && !(st.sources && st.sources["ai-agents"]))) return { known: false, updatedAt: 0, failures: [], flagged: false };
   const sources = st.sources && typeof st.sources === "object" ? st.sources : {};
   // Last updated: the newest success of any GA4 source (the site's own data), else of anything.
   const okAt = (keys) => Math.max(0, ...keys.map((k) => isoMs(sources[k] && sources[k].lastSuccessAt)));
@@ -885,7 +1009,10 @@ export function ingestStatusView(status) {
   // ga4-industry-interest: GA4 refused the industry_interest custom dimension as not registered (By industry falls back).
   const ii = sources["ga4-industry-interest"] || null;
   const industryInterest = { notRegistered: !!(ii && ii.notRegistered === true) };
-  return { known: true, updatedAt, failures, flagged: failures.length > 0, pcExport, ga4Access, industryInterest };
+  // ai-agents: the website's AI agent count. No entry yet is "not set up yet", neutral, never a failure.
+  const ag = sources["ai-agents"] || null;
+  const aiAgents = !ag ? null : { ok: ag.ok !== false, lastSuccessAt: isoMs(ag.lastSuccessAt), lastDate: String(ag.lastDate || "") };
+  return { known: true, updatedAt, failures, flagged: failures.length > 0, pcExport, ga4Access, industryInterest, aiAgents };
 }
 // Where to fix a GA4 access problem: the property's access management, or the
 // Data API's page in the Google Cloud console.

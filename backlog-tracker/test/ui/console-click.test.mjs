@@ -4082,9 +4082,9 @@ const scenarios = [
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
       assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
-      // Headline cards: Visitors, Leads, ACE opportunities, Revenue.
+      // Headline cards: Human visitors, AI agent requests ("–" until the website sends its count), Leads, ACE opportunities, Revenue.
       const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
-      await until(async () => (await cards()) === "visitors=120,leads=3,ace=2,revenue=US$12400", "the four headline cards", 5000);
+      await until(async () => (await cards()) === "visitors=120,aiAgents=–,leads=3,ace=2,revenue=US$12400", "the five headline cards", 5000);
       // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
       await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
@@ -4133,7 +4133,7 @@ const scenarios = [
       assert.ok((await c.text('[data-stage="visitors"] .funnel-delta')).includes("+80"), "change against the previous period");
       assert.ok((await c.text('[data-paid="impressions"] .funnel-delta')).includes("+1,100"), "the Paid card's change against the previous period");
       assert.ok((await c.text('[data-paid="ctr"] .funnel-delta')).includes("pts"), "CTR changes in points");
-      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 4, "each headline card shows its change");
+      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 5, "each headline card shows its change");
       assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
       assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");
       // Dark mode at iPad portrait width: the Filter sheet is a bottom sheet.
@@ -4330,6 +4330,90 @@ const scenarios = [
       assert.ok(await c.page.locator('#funnel-paid .funnel-chan-row.funnel-chan-sel[data-chan="AI assistants"]').count() === 1, "the card marks the selected channel");
       await c.page.click('#funnel-chips [data-clear="channel"]');
       await until(async () => (await stage("visitors")) === "200", "clearing the chip to restore the unfiltered funnel", 5000);
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: Human vs AI. The website's AI agent count (ai-agents rows) beside the human visitors: the
+    // AI agent requests card, the line chart, the purpose breakdown and the operator table; "⋯" on OpenAI → Filter to
+    // this operator narrows the section only; Industry = Telco limits AI requests to Telco pages; the By industry table
+    // has an AI requests column. The funnel itself counts humans only.
+    name: "Conversion Funnel: Human vs AI - AI agent requests card, chart, purposes, operators, filter to an operator, industry",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 100 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 240 },
+        u1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", users: 60 },
+        a1: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: true, hits: 30 },
+        a2: { date: "2026-11-03", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "blog", industry: "", verified: false, hits: 20 },
+        a3: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "ChatGPT-User", purpose: "user-fetch", pageGroup: "industry page", industry: "Grocery", verified: true, hits: 12 },
+        a4: { date: "2026-11-03", source: "ai-agents", operator: "Unidentified", agent: "Unidentified", purpose: "agent-endpoint", pageGroup: "agent endpoint", industry: "", verified: false, hits: 8 },
+        a5: { date: "2026-11-03", source: "ai-agents", operator: "Anthropic", agent: "ClaudeBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: false, hits: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() }, "ai-agents": { ok: true, lastSuccessAt: new Date().toISOString(), lastDate: "2026-11-03" } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      await until(async () => (await card("aiAgents")) === "75", "the AI agent requests card", 8000);
+      assert.strictEqual(await card("visitors"), "300", "Human visitors: GA4, unchanged");
+      assert.match(await c.page.textContent('#funnel-cards [data-card="visitors"] .funnel-card-label'), /Human visitors/);
+      assert.strictEqual(await stage("visitors"), "300", "the funnel counts humans only");
+      // The section sits under the headline cards: chart, three lines, purposes, operators.
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-cards").compareDocumentPosition(document.getElementById("funnel-ai")) & Node.DOCUMENT_POSITION_FOLLOWING));
+      await c.visible("#funnel-ai .funnel-ai-chart", "the Human vs AI chart");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai", "fromAi"]);
+      assert.match(await c.page.getAttribute("#funnel-ai .funnel-ai-head .funnel-info", "title"), /different units/);
+      const purposes = () => c.page.$$eval("#funnel-ai [data-ai-purpose]", (els) => els.map((e) => `${e.dataset.aiPurpose}=${e.querySelector(".funnel-chan-count").textContent.trim()}`).join());
+      assert.strictEqual(await purposes(), "training=55,ai-search=0,user-fetch=12,agent-endpoint=8,signed-agent=0");
+      const ops = () => c.page.$$eval("#funnel-ai tr[data-ai-op]", (els) => els.map((e) => `${e.dataset.aiOp}=${e.querySelector('[data-ai-col="count"]').textContent.trim()}`).join());
+      assert.strictEqual(await ops(), "OpenAI=62,Anthropic=5,Apple=0,Google=0,Meta=0,Perplexity=0,Others=8");
+      assert.strictEqual(await c.page.textContent('#funnel-ai tr[data-ai-op="OpenAI"] [data-ai-col="verifiedPct"]'), "68%");
+      assert.strictEqual(await c.page.locator("#funnel-ai p:visible").count(), 0, "no copy under the charts or tables");
+      // "⋯" on OpenAI → Filter to this operator: the section follows, the card stays site-wide.
+      await c.page.click('#funnel-ai [data-ai-menu="OpenAI"]');
+      await c.visible("#funnel-ai-pop", "the operator menu");
+      await c.page.click('#funnel-ai-pop [data-ai-act="filter"]');
+      await c.visible('#funnel-ai [data-ai-clear]', "the operator chip");
+      await until(async () => (await purposes()) === "training=50,ai-search=0,user-fetch=12,agent-endpoint=0,signed-agent=0", "the section to follow the operator", 5000);
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai"]);
+      assert.strictEqual(await c.page.locator('#funnel-ai tr.funnel-ai-op-sel[data-ai-op="OpenAI"]').count(), 1);
+      assert.strictEqual(await card("aiAgents"), "75");
+      await c.page.click('#funnel-ai [data-ai-clear]');
+      await until(async () => (await purposes()).startsWith("training=55"), "clearing the operator", 5000);
+      // Industry = Telco: AI requests limited to Telco pages; the By industry table's AI requests column.
+      const ind = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="aiRequests"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await ind("Telco"), await ind("Grocery"), await ind("No industry yet")], ["35", "12", "–"]);
+      await c.page.click('#funnel-ind [data-ind-row="Telco"] .funnel-ind-name');
+      await until(async () => (await card("aiAgents")) === "35", "the Telco filter to limit AI requests", 5000);
+      assert.strictEqual(await purposes(), "training=35,ai-search=0,user-fetch=0,agent-endpoint=0,signed-agent=0");
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: before the website sends its AI agent counts the section reads "Not set up yet" and the
+    // status pill is not red.
+    name: "Conversion Funnel: Human vs AI - Not set up yet before the website's data, status not red",
+    seed: () => ({ ...seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-total": { ok: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-ai [data-ai-state="not-set-up"]', "Not set up yet");
+      assert.strictEqual((await c.text('#funnel-ai [data-ai-state="not-set-up"]')).trim(), "Not set up yet");
+      assert.strictEqual(await c.page.locator("#funnel-ai .funnel-ai-chart").count(), 0);
+      assert.strictEqual(await c.page.locator("#funnel-pill.funnel-pill-flag").count(), 0, "the status is not red");
+      assert.strictEqual(await c.page.$eval('#funnel-cards [data-card="aiAgents"] .funnel-card-value', (el) => el.textContent.trim()), "–");
+      assert.match(await c.page.getAttribute('#funnel-cards [data-card="aiAgents"] .funnel-info', "title"), /Not set up yet/);
     },
   },
   {

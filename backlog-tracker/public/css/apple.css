@@ -399,6 +399,29 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-ind-item:hover, .funnel-ind-item:focus-visible { background: rgba(120, 120, 128, .12); outline: none; }
 
 /* the funnel: label left, bar centre, count and conversion right; one hue, no gradient, no clip-path */
+/* Human vs AI (ticket NWV0Ey4VthY6yRVkvwxV): the same card as By industry; two tones of the accent. */
+.funnel-ai { position: relative; margin-bottom: var(--ap-s3); padding: var(--ap-s2); border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
+.funnel-ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--ap-s1); margin-bottom: var(--ap-s1); }
+.funnel-ai-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.funnel-ai .funnel-info { font-size: 16px; }
+.funnel-ai-state { font-size: 14px; color: var(--text-muted); }
+.funnel-ai-legend { display: flex; flex-wrap: wrap; gap: 4px var(--ap-s2); margin: 0 0 var(--ap-s1); padding: 0; list-style: none; font-size: 13px; color: var(--text-muted); }
+.funnel-ai-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.funnel-ai-legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.funnel-ai-swatch { width: 16px; height: 0; border-top: 2px solid var(--primary); }
+.funnel-ai-swatch[data-line="ai"] { opacity: .45; border-top-width: 3px; }
+.funnel-ai-swatch[data-line="fromAi"] { border-top-style: dashed; }
+.funnel-ai-chart { display: block; width: 100%; height: 160px; margin-bottom: 4px; }
+.funnel-ai-chart polyline { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.funnel-ai-chart polyline[data-line="ai"] { opacity: .45; stroke-width: 3; }
+.funnel-ai-chart polyline[data-line="fromAi"] { stroke-width: 1.5; stroke-dasharray: 5 4; }
+.funnel-ai-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.funnel-ai-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--ap-s3); margin-top: var(--ap-s2); padding-top: var(--ap-s2); border-top: .5px solid var(--ap-divider); }
+.funnel-ai-sub { display: flex; align-items: center; gap: 4px; margin: 0 0 var(--ap-s1); font-size: 14px; font-weight: 600; }
+.funnel-ai-ops .funnel-ind-table th:first-child, .funnel-ai-ops .funnel-ind-table td:first-child { text-align: left; }
+.funnel-ai-op-sel > * { box-shadow: inset 0 0 0 100vmax var(--primary-tint); }
+@media (max-width: 900px) { .funnel-ai-grid { grid-template-columns: minmax(0, 1fr); } }
+
 .funnel-stages { list-style: none; margin: 0; padding: var(--ap-s1) var(--ap-s2); display: flex; flex-direction: column; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
 .funnel-stages[hidden] { display: none; }
 .funnel-stage { display: grid; grid-template-columns: minmax(190px, 1.1fr) minmax(0, 3fr) minmax(150px, 1fr); gap: var(--ap-s2); align-items: center; min-height: 48px; padding: 2px 0; }

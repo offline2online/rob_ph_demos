@@ -303,7 +303,8 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
 // ── Apple-style layout (pBLrPIJ6NoXQO5arTg3z): headline cards, chips, sparkline ──
 {
   const { buildHeadlines, joinLeads, activeFilterChips, sparkPoints, rangeDays, RANGE_PRESETS, HEADLINES } = await import("../public/js/funnel-core.js");
-  assert.deepStrictEqual(HEADLINES.map((h) => h.key), ["visitors", "leads", "ace", "revenue"], "four cards: Visitors, Leads, ACE opportunities, Revenue");
+  assert.deepStrictEqual(HEADLINES.map((h) => h.key), ["visitors", "aiAgents", "leads", "ace", "revenue"], "five cards: Human visitors, AI agent requests, Leads, ACE opportunities, Revenue");
+  assert.deepStrictEqual(HEADLINES.slice(0, 2).map((h) => h.label), ["Human visitors", "AI agent requests"], "NWV0Ey4VthY6yRVkvwxV: Visitors reads Human visitors");
   assert.deepStrictEqual(RANGE_PRESETS.map(([, l]) => l), ["7D", "30D", "90D", "MTD", "Custom"]);
   const wrows = [
     row("ga4-total", "2026-11-02", { users: 50 }), row("ga4-total", "2026-11-03", { users: 30 }), row("ga4-total", "2026-10-31", { users: 40 }),
@@ -538,5 +539,94 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   const oldInd = fc.buildIndustries(AI, old, null).rows.find((r) => r.label === "Telco");
   assert.deepStrictEqual([oldInd.visitors, oldInd.engaged], [null, null]);
   assert.ok(filterOptions({ web, ace: [] }, []).channel.includes("AI assistants"));
+}
+// NWV0Ey4VthY6yRVkvwxV: Human vs AI. ai-agents rows (the website's own server count) are requests, not people.
+{
+  const fc = await import("../public/js/funnel-core.js");
+  const D1 = "2026-12-01", D2 = "2026-12-02";
+  const R = { ...EMPTY_FILTER, from: D1, to: D2 };
+  const ag = (date, o) => row("ai-agents", date, o);
+  const human = [
+    row("ga4-total", D1, { users: 100 }), row("ga4-total", D2, { users: 60 }),
+    row("ga4-site", D1, { country: "UK", channel: "Organic", users: 80 }), row("ga4-site", D1, { country: "UK", channel: "AI assistants", users: 20 }),
+    row("ga4-site", D2, { country: "UK", channel: "AI assistants", users: 5 }),
+    row("ga4-events", D1, { industry: "Telco", country: "UK", engagedUsers: 30, toolUsers: 10 }),
+    row("ga4-industry-users", D1, { industry: "Telco", users: 25 }),
+    row("ga4-industry-interest", D1, { industry: "Telco", country: "UK", users: 25 }), row("ga4-industry-interest", D1, { industry: "", country: "UK", users: 75 }),
+  ];
+  // Test step 1: GPTBot 50 (training), ChatGPT-User 12 (user-triggered), /llms.txt 8 (agent endpoint).
+  const ai = [
+    ag(D1, { operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: true, hits: 30 }),
+    ag(D2, { operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "blog", industry: "", verified: false, hits: 20 }),
+    ag(D1, { operator: "OpenAI", agent: "ChatGPT-User", purpose: "user-fetch", pageGroup: "industry page", industry: "Grocery", verified: true, hits: 12 }),
+    ag(D2, { operator: "Unidentified", agent: "Unidentified", purpose: "agent-endpoint", pageGroup: "agent endpoint", industry: "", verified: false, hits: 8 }),
+  ];
+  const leadsJ = [];
+  const without = { web: human, leads: leadsJ, ace: [] };
+  const withAi = { web: [...human, ...ai], leads: leadsJ, ace: [] };
+  const card = (f, data) => fc.buildHeadlines(f, data).cards.find((c) => c.key === "aiAgents");
+  assert.strictEqual(card(R, withAi).value, 70, "AI agent requests: 50 + 12 + 8");
+  assert.deepStrictEqual(card(R, withAi).series, [42, 28], "one value per day");
+  assert.strictEqual(fc.buildHeadlines(R, withAi).cards.find((c) => c.key === "visitors").value, 160, "Human visitors unchanged by AI rows");
+  const t = fc.buildAiTraffic(R, withAi);
+  const purpose = Object.fromEntries(t.purposes.map((p) => [p.key, p.count]));
+  assert.deepStrictEqual([purpose.training, purpose["user-fetch"], purpose["agent-endpoint"], purpose["ai-search"], purpose["signed-agent"]], [50, 12, 8, 0, 0], "by purpose 50 / 12 / 8");
+  assert.deepStrictEqual(t.purposes.map((p) => p.label), ["Training crawlers", "AI search crawlers", "User-triggered fetches", "Agent endpoints", "Signed AI agents"]);
+  assert.deepStrictEqual(t.lines.map((l) => [l.key, l.total]), [["human", 160], ["ai", 70], ["fromAi", 25]], "human, AI and humans from AI assistants");
+  assert.deepStrictEqual(t.lines[1].values, [42, 28]);
+  const op = Object.fromEntries(t.operators.map((o) => [o.key, o]));
+  assert.deepStrictEqual([op.OpenAI.count, op.Others.count, op.Anthropic.count], [62, 8, 0]);
+  assert.strictEqual(Math.round(op.OpenAI.verifiedPct), 68, "verified: 42 of 62");
+  assert.strictEqual(t.operators[t.operators.length - 1].key, "Others", "Others last");
+  assert.strictEqual(t.operators[0].key, "OpenAI", "most requests first");
+  // Test step 3: the funnel is identical with and without ai-agents rows.
+  assert.deepStrictEqual(buildFunnel(R, withAi).stages.map((s) => s.count), buildFunnel(R, without).stages.map((s) => s.count), "funnel stages count humans only");
+  // Filter to this operator: the section only (the card stays site-wide).
+  const o = fc.buildAiTraffic(R, withAi, "OpenAI");
+  assert.deepStrictEqual([o.operator, o.total, o.lines.map((l) => l.key)], ["OpenAI", 62, ["human", "ai"]], "operator filter narrows the AI line; humans from AI assistants left out");
+  assert.strictEqual(o.purposes.find((p) => p.key === "agent-endpoint").count, 0);
+  assert.strictEqual(o.operators.find((r) => r.key === "OpenAI").selected, true);
+  assert.strictEqual(card(R, withAi).value, 70);
+  assert.strictEqual(fc.buildAiTraffic(R, withAi, "Mistral").operator, "Others", "an unnamed operator is Others");
+  // Test step 5: Industry = Telco → AI requests limited to Telco pages.
+  const tel = { ...R, industry: "Telco" };
+  assert.strictEqual(card(tel, withAi).value, 30);
+  assert.strictEqual(fc.buildAiTraffic(tel, withAi).total, 30);
+  const ind = fc.buildIndustries(R, withAi, null);
+  const irow = (k) => ind.rows.find((r) => r.label === k);
+  assert.deepStrictEqual([irow("Telco").aiRequests, irow("Grocery").aiRequests, irow("Banking").aiRequests, irow(fc.NO_INDUSTRY).aiRequests], [30, 12, 0, null], "By industry: AI requests from rows with an industry");
+  assert.ok(fc.INDUSTRY_COLUMNS.some((c) => c.key === "aiRequests" && c.label === "AI requests"));
+  assert.strictEqual(irow("Telco").shareOf, 25, "Share is of the visitors only");
+  // A filter the AI rows can't apply: "–" with a tooltip, never a silent 0.
+  const cmp = { ...R, country: "UK" };
+  assert.strictEqual(card(cmp, withAi).value, null);
+  assert.match(card(cmp, withAi).info, /no region \/ country/);
+  assert.strictEqual(fc.buildAiTraffic(cmp, withAi).total, null);
+  assert.ok(fc.buildAiTraffic(cmp, withAi).purposes.every((p) => p.count === null));
+  // Test step 6: before the website sends anything: "Not set up yet", and the status is not a failure.
+  const nothing = fc.buildAiTraffic(R, without);
+  assert.deepStrictEqual([nothing.setUp, nothing.total], [false, null]);
+  assert.match(nothing.info, /Not set up yet/);
+  assert.strictEqual(card(R, without).value, null);
+  assert.match(card(R, without).info, /Not set up yet/);
+  assert.strictEqual(fc.buildIndustries(R, without, null).rows.find((r) => r.label === "Telco").aiRequests, null);
+  const st = ingestStatusView({ lastRunAt: "2026-12-02T01:00:00Z", sources: { "ga4-total": { ok: true, lastSuccessAt: "2026-12-02T01:00:00Z" } } });
+  assert.deepStrictEqual([st.flagged, st.aiAgents], [false, null], "no ai-agents entry: neutral");
+  const sent = ingestStatusView({ sources: { "ai-agents": { ok: true, lastSuccessAt: "2026-12-02T01:00:00Z", lastDate: D2 } } });
+  assert.deepStrictEqual([sent.known, sent.flagged, sent.aiAgents.ok, sent.aiAgents.lastDate], [true, false, true, D2]);
+  assert.strictEqual(fc.buildAiTraffic(R, { ...without, aiSetUp: true }).total, 0, "set up, nothing sent for these days: 0");
+  const bad = ingestStatusView({ sources: { "ai-agents": { ok: false, error: "boom", lastSuccessAt: null } } });
+  assert.deepStrictEqual([bad.flagged, bad.failures[0].name], [true, "AI agents (website)"], "a failed write is a failure");
+  // Rows normalise with their AI fields.
+  assert.deepStrictEqual([ai[0].operator, ai[0].purpose, ai[0].pageGroup, ai[0].verified, ai[0].hits], ["OpenAI", "training", "industry page", true, 30]);
+  // Chart: every line on one scale.
+  const ch = fc.aiChartPoints(t.lines, 100, 20);
+  assert.strictEqual(ch.max, 100);
+  assert.deepStrictEqual(Object.keys(ch.points), ["human", "ai", "fromAi"]);
+  // Dashboard tile: the headline stays human visitors; the summary adds AI agent requests.
+  const NOW2 = Date.parse("2026-12-03T09:00:00");
+  const k = funnelKpi([{ date: D1, source: "ga4-total", users: 100 }, { date: D2, source: "ga4-total", users: 60 }, ...[...ai].map((r) => ({ date: r.date, source: "ai-agents", hits: r.hits }))], [], NOW2);
+  assert.deepStrictEqual([k.value, k.aiRequests], [160, 70]);
+  assert.strictEqual(funnelKpi([{ date: D1, source: "ga4-total", users: 100 }], [], NOW2).aiRequests, null, "no AI rows: not set up");
 }
 console.log("funnel.test.mjs: ok");
