@@ -7294,8 +7294,35 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   stage the previous count, the change and the change in percentage points),
   industry, channel / source (Google Ads, Organic, Direct, Referral, AWS
   Marketplace), campaign, ad group / creative, company, region / country,
-  content touched. An ad group / creative filter only exists in the ad data, so
-  it empties the ACE stages. No match shows an empty state, not an error.
+  content touched. No match shows an empty state, not an error.
+- **Which source each stage reads, and filters a source can't apply (10 Dec
+  2026, ticket r6ZZkO9xljg1sl51B7Z1; `stageSource` / `unappliedFilters` in
+  `funnel-core.js`).** Each stage reads one `funnelDaily` source, and a source
+  only has some dimensions:
+
+  | Stage | Source | Filters it can apply |
+  |---|---|---|
+  | Ad impressions, click-throughs | `google-ads` | channel, campaign, ad group |
+  | Site visits, no industry or "Industry page" filter | `ga4-site` `visits` (sessions) | channel, campaign, country |
+  | Site visits, industry filter | `ga4-industry-users` `users`: people who viewed this industry's pages (its tooltip says so) | industry, content |
+  | Site visits, content "Industry page" (no industry) | `ga4-industry-total` `users` | content |
+  | Demo requests, calculator / model downloads | `ga4-events` | industry, country |
+  | ACE stages | ACE opportunities | all but ad group |
+  | Revenue | `pc-export` | all but ad group |
+
+  A filter on a dimension a stage's source lacks never becomes a silent 0: the
+  stage shows **"–"** with no bar and no %, and its info tooltip names the
+  filter it can't apply ("Google Ads has no industry to filter by…"). Stages
+  below it show no "% of previous" against a "–", and with Ad impressions "–"
+  no stage shows "% of top". A source that can apply every filter shows its
+  real count, 0 included (an industry with no rows reads 0). The empty state
+  shows only when every stage is a real 0. A row with no `source` is not an
+  ingest row and is not counted.
+- **Industry names** come from one map, `INDUSTRY_NAMES` in `funnel-core.js`,
+  with the same entries in `functions/funnel-ingest.js` (`test/funnel.test.mjs`
+  checks they match): `qsr` → "QSR", `retail-media` → "Retail media"; a slug not
+  in the map reads as its words, capitalised. Stored rows and the industry
+  filter's options therefore read the same.
 - **Data:** stages 1-5 are daily rows in the **`funnelDaily`** collection
   (`{date "YYYY-MM-DD", source, channel, campaign, adGroup, creative, industry,
   country, content, company}` plus the source's numbers), readable by members,

@@ -3947,9 +3947,18 @@ const scenarios = [
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
       funnelDaily: {
-        a: { date: "2026-11-02", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 1000, clicks: 100, visits: 80, demoRequests: 10, downloads: 5 },
-        b: { date: "2026-11-03", channel: "Organic", campaign: "", industry: "QSR", country: "United Kingdom", impressions: 500, clicks: 20, visits: 20, demoRequests: 2, downloads: 1 },
-        c: { date: "2026-10-10", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 400, clicks: 40, visits: 30, demoRequests: 4, downloads: 2 },
+        // Rows as the ingest writes them: each source carries only its own dimensions.
+        a: { date: "2026-11-02", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100 },
+        b: { date: "2026-11-03", source: "google-ads", channel: "Google Ads", campaign: "Autumn", adGroup: "Totems", impressions: 500, clicks: 20 },
+        c: { date: "2026-10-10", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 400, clicks: 40 },
+        s1: { date: "2026-11-02", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 80, users: 70 },
+        s2: { date: "2026-11-03", source: "ga4-site", channel: "Organic", campaign: "", country: "United Kingdom", visits: 20, users: 18 },
+        s3: { date: "2026-10-10", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 30, users: 25 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5 },
+        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1 },
+        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2 },
+        // r6ZZkO9xljg1sl51B7Z1: an industry's visitors, read by Site visits under an industry filter.
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
         // The Partner Central S3 export: one opportunity's revenue (attributed first) and funding.
         x: { date: "2026-11-04", source: "pc-export", aceId: "F2", company: "Alpha Grocer", channel: "", campaign: "DC Launch", industry: "Grocery", country: "United Kingdom", currency: "USD", attributedRevenue: 12400, marketplaceRevenue: 9000, fundingUsed: 2500 },
       },
@@ -3979,12 +3988,17 @@ const scenarios = [
       assert.deepStrictEqual(cut, [], "every count fits inside its bar (a small stage was drawn ~28px wide, cutting 1,100 to ,100)");
       assert.strictEqual(await c.page.locator("#funnel-page > p:not(.field-hint):not(.promote-empty):not([hidden])").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
+      // An industry: Site visits reads that industry's visitors; Google Ads has no industry, so its stages read "–"
+      // with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
       await c.page.selectOption("#funnel-industry", "Grocery");
-      await until(async () => (await counts()).startsWith("impressions=1000,"), "the industry filter to narrow the funnel", 5000);
-      await c.page.selectOption("#funnel-channel", "Organic");
-      await c.visible("#funnel-empty", "the empty state for a combination with no data");
-      assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
+      await until(async () => (await counts()).startsWith("impressions=–,clicks=–,visits=7,demos=10,downloads=5,"), "the industry filter to narrow the funnel", 5000);
+      assert.match(await c.page.getAttribute('[data-stage="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
+      assert.match(await c.page.getAttribute('[data-stage="visits"] .funnel-info', "title"), /people who viewed this industry's pages/i);
+      assert.ok(!(await c.text('[data-stage="clicks"]')).includes("of previous"), "no % of a stage that can't be filtered");
       await c.page.click("#funnel-reset");
+      await setRange("2025-01-01", "2025-01-31");
+      await c.visible("#funnel-empty", "the empty state for a range with no data");
+      assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
       await until(async () => (await c.page.locator(".funnel-delta").count()) === 10, "a change per stage when comparing", 5000);

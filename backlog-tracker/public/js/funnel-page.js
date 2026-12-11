@@ -18,10 +18,10 @@ const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</
 const $ = (id) => document.getElementById(id);
 
 const SELECTS = [
-  ["industry", "Industry", "Company industry, from the Prospects (TAM) record, the lead or the ad data."],
+  ["industry", "Industry", "Company industry, from the Prospects (TAM) record or the lead, or the industry pages a visitor viewed. Google Ads has no industry, so the ad stages show – while it is set."],
   ["channel", "Channel / source", "Where the visit or lead came from. For opportunities this comes from the lead's source."],
   ["campaign", "Campaign", "An ad campaign. For opportunities, a campaign on the company's Prospects (TAM) record."],
-  ["adGroup", "Ad group / creative", "Only applies to the ad and website stages: a company-level opportunity has no ad group, so these stages show 0 while it is set."],
+  ["adGroup", "Ad group / creative", "Only applies to the ad stages: the website and company-level stages have no ad group, so they show – while it is set."],
   ["company", "Company", "A single Prospects (TAM) company."],
   ["country", "Region / country", "Country of the company or visitor."],
   ["content", "Content touched", "The product tour, calculator or industry page the visitor used."],
@@ -135,17 +135,19 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const change = s.change
       ? `<span class="funnel-delta ${s.change.count > 0 ? "up" : s.change.count < 0 ? "down" : ""}" title="Previous period: ${esc(shown(s.prev.count))}">${esc(fmtChange(s.change, cur))}${s.change.points == null ? "" : ` · ${s.change.points > 0 ? "+" : s.change.points < 0 ? "−" : ""}${Math.abs(s.change.points).toFixed(1)} pts`}</span>` : "";
     // Revenue is an amount: no % of the stage above or of the top; funding used and the export's state instead.
-    const rates = s.money
+    const rates = s.count == null ? "" : s.money
       ? (pc && pc.notSetUp
         ? `<span class="funnel-rate funnel-rate-top">Not set up yet</span>`
         : `<span class="funnel-rate" title="Partner Central funding used in the period">${esc(fmtMoney(s.fundingUsed, cur))} <small>funding used</small></span>`
           + (pc && pc.exportedAt ? `<span class="funnel-rate funnel-rate-top" title="When Partner Central wrote the export">Export ${esc(fmtUpdated(pc.exportedAt))}</span>` : ""))
       : `<span class="funnel-rate" title="Of the previous stage">${s.fromPrev == null ? "" : `${fmtPct(s.fromPrev)} <small>of previous</small>`}</span>`
         + `<span class="funnel-rate funnel-rate-top" title="Of the top of the funnel">${fmtPct(s.ofTop)} <small>of top</small></span>`;
-    return `<li class="funnel-stage${s.money ? " funnel-stage-money" : ""}" data-stage="${s.key}">`
+    // A stage a filter can't be applied to reads "–"; its info tooltip names the filter.
+    const na = s.count == null;
+    return `<li class="funnel-stage${s.money ? " funnel-stage-money" : ""}${na ? " funnel-stage-na" : ""}" data-stage="${s.key}">`
       + `<div class="funnel-stage-name"><span class="material-symbols-outlined" aria-hidden="true">${s.icon}</span><span>${esc(s.label)}</span>`
       + `<span class="material-symbols-outlined funnel-info" tabindex="0" role="img" aria-label="${esc(s.info)}" title="${esc(s.info)}">info</span></div>`
-      + `<div class="funnel-bar-wrap"><div class="funnel-bar ${s.money ? "funnel-bar-revenue" : `funnel-bar-${i % 9}`}" style="width:${s.width}%"><b>${esc(shown(s.count))}</b></div></div>`
+      + `<div class="funnel-bar-wrap"><div class="funnel-bar ${na ? "funnel-bar-na" : s.money ? "funnel-bar-revenue" : `funnel-bar-${i % 9}`}" style="width:${s.width}%"><b>${esc(shown(s.count))}</b></div></div>`
       + `<div class="funnel-stage-rates">${rates}${compare ? change : ""}</div></li>`;
   }
 
@@ -164,7 +166,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const notes = [];
     if (iv.flagged) notes.push(ingestFailureText(iv));
     if (aceError) notes.push(aceError);
-    if (!f.hasWebData && !f.empty) notes.push("No Google Ads or GA4 rows match these filters, so the first five stages are 0.");
+    if (!f.hasWebData && !f.empty) notes.push("No Google Ads or GA4 rows match these filters.");
     $("funnel-status").textContent = notes.join(" ");
     $("funnel-status").hidden = notes.length === 0;
     $("funnel-status").classList.toggle("funnel-status-flag", iv.flagged);

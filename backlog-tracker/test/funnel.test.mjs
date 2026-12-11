@@ -1,5 +1,6 @@
 import assert from "node:assert";
-import { STAGES, buildFunnel, previousRange, addDays, daysBetween, joinOpportunities, dayOfInstant, normaliseWebRow, channelOf, fmtPct, fmtChange, EMPTY_FILTER, filterOptions, ingestStatusView, ingestFailureText, fmtUpdated, fmtMoney, revenueOf, ga4AccessProblemOf, ga4AccessLinks } from "../public/js/funnel-core.js";
+import { STAGES, buildFunnel, previousRange, addDays, daysBetween, joinOpportunities, dayOfInstant, normaliseWebRow, channelOf, fmtPct, fmtChange, EMPTY_FILTER, filterOptions, ingestStatusView, ingestFailureText, fmtUpdated, fmtMoney, revenueOf, ga4AccessProblemOf, ga4AccessLinks, industryOfPath, industryName, INDUSTRY_NAMES, fmtCount } from "../public/js/funnel-core.js";
+import { createRequire } from "node:module";
 
 assert.deepStrictEqual(STAGES.map((s) => s.key), ["impressions", "clicks", "visits", "demos", "downloads", "aceCreated", "aceOpen", "aceClosed", "deployed", "revenue"], "nine counted stages, then Revenue");
 assert.strictEqual(STAGES[STAGES.length - 1].money, true, "Revenue is an amount");
@@ -10,8 +11,19 @@ assert.strictEqual(previousRange("", ""), null);
 assert.strictEqual(dayOfInstant("2026-11-05"), "2026-11-05");
 assert.strictEqual(dayOfInstant("nonsense"), "");
 
-const w = (date, o) => normaliseWebRow(date, { date, impressions: 1000, clicks: 100, visits: 80, demoRequests: 10, downloads: 5, channel: "Google Ads", campaign: "Spring", industry: "QSR", country: "UK", ...o });
-const web = [w("2026-11-02", {}), w("2026-11-03", { industry: "Grocery", channel: "Organic", campaign: "" }), w("2026-10-20", {})];
+// Rows as the ingest writes them (functions/funnel-ingest.js): each source carries only its own dimensions.
+const row = (source, date, o) => normaliseWebRow(`${source}-${date}-${JSON.stringify(o)}`, { date, source, ...o });
+const ads = (date, o) => row("google-ads", date, { channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100, ...o });
+const site = (date, o) => row("ga4-site", date, { channel: "Google Ads", campaign: "Spring", country: "UK", visits: 80, users: 70, ...o });
+const events = (date, o) => row("ga4-events", date, { industry: "QSR", country: "UK", demoRequests: 10, downloads: 5, ...o });
+const web = [
+  ads("2026-11-02", {}), ads("2026-11-03", { campaign: "Autumn", adGroup: "Totems" }), ads("2026-10-20", {}),
+  site("2026-11-02", {}), site("2026-11-03", { channel: "Organic", campaign: "", visits: 20 }), site("2026-10-20", {}),
+  events("2026-11-02", {}), events("2026-11-03", { industry: "Grocery", demoRequests: 2, downloads: 1 }), events("2026-10-20", {}),
+  row("ga4-industry-users", "2026-11-02", { industry: "QSR", content: "Industry page", users: 12 }),
+  // A row with no source is not an ingest row: never counted.
+  normaliseWebRow("legacy", { date: "2026-11-02", industry: "QSR", impressions: 9999, visits: 9999 }),
+];
 const prospects = [{ name: "Burger Co Ltd", industry: "QSR", country: "UK", hqCountry: "UK", campaigns: ["Spring"] }];
 const leads = [{ company: { name: "Burger Co", industry: "QSR", countries: ["UK"] }, source: "Google Ads", sourceLabel: "Calculator", sourcePage: "" }];
 const noon = (d) => `${d}T12:00:00`;
@@ -39,17 +51,64 @@ assert.strictEqual(by.aceClosed.fromPrev, (2 / 3) * 100, "closed is measured aga
 assert.strictEqual(by.deployed.count, 1);
 assert.strictEqual(by.deployed.fromPrev, 50);
 
+assert.strictEqual(by.visits.count, 100, "Site visits: ga4-site sessions, the sourceless row not counted");
+assert.strictEqual(by.demos.count, 12);
+assert.strictEqual(by.downloads.count, 6);
+
+// An industry filter: Google Ads has no industry, so its stages are "–" (null) with a tooltip naming the filter;
+// Site visits reads that industry's GA4 users.
 f = buildFunnel({ ...F, industry: "QSR" }, data);
-assert.strictEqual(f.stages[0].count, 1000, "industry narrows the web stages");
-assert.strictEqual(f.stages[5].count, 2, "and the opportunities");
-f = buildFunnel({ ...F, channel: "Google Ads", campaign: "Spring", country: "UK" }, data);
-assert.strictEqual(f.stages[0].count, 1000);
-assert.strictEqual(f.stages[5].count, 2);
+let st = Object.fromEntries(f.stages.map((s) => [s.key, s]));
+assert.strictEqual(st.impressions.count, null, "Google Ads cannot be filtered by industry");
+assert.deepStrictEqual(st.impressions.unapplied, ["Industry"]);
+assert.match(st.impressions.info, /Google Ads has no industry.*can't be filtered by Industry/);
+assert.strictEqual(st.impressions.width, 0);
+assert.strictEqual(st.clicks.fromPrev, null, "no % of a stage that can't be filtered");
+assert.strictEqual(st.visits.count, 12, "industry narrows Site visits to that industry's visitors");
+assert.match(st.visits.info, /people who viewed this industry's pages/i);
+assert.strictEqual(st.demos.count, 10, "and the events");
+assert.strictEqual(st.aceCreated.count, 2, "and the opportunities");
+assert.strictEqual(f.empty, false);
+f = buildFunnel({ ...F, channel: "Google Ads", campaign: "Spring" }, data);
+st = Object.fromEntries(f.stages.map((s) => [s.key, s]));
+assert.strictEqual(st.impressions.count, 1000);
+assert.strictEqual(st.visits.count, 80);
+assert.strictEqual(st.demos.count, null, "GA4 events have no channel or campaign");
+assert.deepStrictEqual(st.demos.unapplied, ["Channel / source", "Campaign"]);
+assert.strictEqual(st.aceCreated.count, 2);
 f = buildFunnel({ ...F, adGroup: "x" }, data);
-assert.ok(f.empty, "an ad-group filter that matches nothing is empty, not an error");
+st = Object.fromEntries(f.stages.map((s) => [s.key, s]));
+assert.strictEqual(st.impressions.count, 0, "an ad group that matches nothing is a real 0 on the ad stages");
+assert.ok(["visits", "demos", "downloads", "aceCreated", "aceOpen", "aceClosed", "deployed", "revenue"].every((k) => st[k].count === null), "and '–' on every stage with no ad group");
+assert.ok(!f.empty, "a '–' stage is drawn, not hidden behind the empty state");
 f = buildFunnel({ ...F, company: "Nobody" }, data);
-assert.ok(f.empty);
-assert.ok(f.stages.every((s) => s.count === 0 && s.width === 0 && s.fromPrev == null || s.fromPrev == null));
+assert.ok(f.stages.slice(0, 5).every((s) => s.count === null && s.unapplied[0] === "Company"));
+assert.strictEqual(f.stages[5].count, 0);
+f = buildFunnel({ ...F, from: "2025-01-01", to: "2025-01-31" }, data);
+assert.ok(f.empty, "nothing in the range is the empty state, not an error");
+assert.ok(f.stages.every((s) => s.count === 0 && s.width === 0 && s.fromPrev == null));
+assert.strictEqual(fmtCount(null), "–");
+
+// Site visits under an industry or content filter (r6ZZkO9xljg1sl51B7Z1).
+const vis = (filter, rows) => buildFunnel({ ...EMPTY_FILTER, ...filter }, { web: rows, ace: [] }).stages.find((s) => s.key === "visits").count;
+const siteRows = [row("ga4-site", "2026-11-02", { visits: 100 }), row("ga4-industry-users", "2026-11-02", { industry: "Telco", content: "Industry page", users: 12 })];
+assert.strictEqual(vis({}, siteRows), 100, "no filter: ga4-site sessions");
+assert.strictEqual(vis({ industry: "Telco" }, siteRows), 12, "industry: that industry's users");
+assert.strictEqual(vis({ industry: "Grocery" }, siteRows), 0, "a real 0 when the source has rows but none for the industry");
+assert.strictEqual(vis({ content: "Industry page" }, [...siteRows, row("ga4-industry-total", "2026-11-02", { content: "Industry page", users: 30 })]), 30, "content Industry page: ga4-industry-total users");
+assert.strictEqual(vis({ content: "Calculator" }, siteRows), null, "a content ga4-site has no dimension for is '–', not 0");
+assert.strictEqual(vis({ industry: "Telco", country: "UK" }, siteRows), null, "GA4's per-industry users have no country");
+
+// Industry names: one map, the same in the ingest.
+assert.strictEqual(industryOfPath("/industries/qsr/"), "QSR");
+assert.strictEqual(industryOfPath("/industries/retail-media/"), "Retail media");
+assert.strictEqual(industryOfPath("/industries/telco"), "Telco");
+assert.strictEqual(industryOfPath("/blog/telco/"), "");
+assert.strictEqual(industryName("quick-service-restaurants"), "Quick Service Restaurants", "a slug not in the map reads as its words");
+const ingest = createRequire(import.meta.url)("../functions/funnel-ingest.js");
+assert.deepStrictEqual(ingest.INDUSTRY_NAMES, INDUSTRY_NAMES, "the ingest names industries from the same map");
+assert.strictEqual(ingest.industryOfPath("/industries/qsr/"), "QSR");
+assert.strictEqual(ingest.industryOfPath("/industries/retail-media/"), "Retail media");
 
 f = buildFunnel({ ...F, from: "2026-11-01", to: "2026-11-30", compare: true }, data);
 assert.deepStrictEqual(f.prevRange, { from: "2026-10-02", to: "2026-10-31" });
@@ -67,7 +126,7 @@ assert.strictEqual(fmtPct(2.5), "2.5%");
 assert.strictEqual(fmtChange({ count: -5, countPct: -10 }), "−5 (−10%)");
 assert.ok(filterOptions(data, prospects).industry.includes("Grocery"));
 // Calculator uses count in the calculator / model downloads stage.
-const calc = buildFunnel({ ...EMPTY_FILTER }, { web: [normaliseWebRow("c", { date: "2026-11-01", downloads: 2, calculatorUses: 3 })], ace: [] });
+const calc = buildFunnel({ ...EMPTY_FILTER }, { web: [normaliseWebRow("c", { date: "2026-11-01", source: "ga4-events", downloads: 2, calculatorUses: 3 })], ace: [] });
 assert.strictEqual(calc.stages.find((x) => x.key === "downloads").count, 5);
 
 // The ingest's status (consoleConfig/funnelIngest): last updated, and failures flagged.
@@ -141,7 +200,7 @@ assert.strictEqual(f.stages[0].count, 2000, "export rows never add to the counte
 assert.strictEqual(f.hasExportData, true);
 assert.strictEqual(buildFunnel({ ...F, campaign: "DC Spring" }, withPc).stages.find((s) => s.key === "aceCreated").count, 2, "the campaign filter reaches the opportunities through the export");
 assert.strictEqual(buildFunnel({ ...F, industry: "Grocery" }, withPc).stages.find((s) => s.key === "revenue").count, 0, "filters apply to revenue");
-assert.strictEqual(buildFunnel({ ...F, adGroup: "x" }, withPc).stages.find((s) => s.key === "revenue").count, 0, "an ad group filter empties revenue like the ACE stages");
+assert.strictEqual(buildFunnel({ ...F, adGroup: "x" }, withPc).stages.find((s) => s.key === "revenue").count, null, "an ad group filter can't be applied to revenue, like the ACE stages");
 const cmp = buildFunnel({ ...F, compare: true }, withPc).stages.find((s) => s.key === "revenue");
 assert.strictEqual(cmp.prev.count, 400);
 assert.strictEqual(cmp.change.count, 1300);
