@@ -4259,10 +4259,11 @@ const scenarios = [
     },
   },
   {
-    // suRWbzW1CX0TSvHMNDr3: Promote › License Manager. Each Marketplace agreement shows the buyer's company and
-    // contact (GetAgreementContacts, stored raw by the sync), linked to the TAM company and its lead; a partial match
-    // waits in the review queue; a won lead with no agreement yet is listed.
-    name: "Promote: License Manager - licence shows company and contact, linked to TAM and lead, review queue links by hand, sync",
+    // suRWbzW1CX0TSvHMNDr3 + Rl7ZQICSrSg80xLmTeLv: Promote › License Manager, one row per buyer AWS account. Each
+    // account appears once, with its licences (AWS License Manager) and agreements (AWS Marketplace, ended ones too)
+    // in a dropdown; a summary of trials and paid accounts filters the table; PH's own account is marked, last, and can
+    // be hidden; editors name an account's company and link it to a TAM company; the review queue links accounts.
+    name: "Promote: License Manager - one row per AWS account, dropdown with licences and agreements, summary filters, company name, review queue, sync",
     seed: () => seed({
       prospects: {
         "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "https://acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "converted", leadId: "prospect-acme-united-kingdom", createdAt: t(T0), updatedAt: t(T0) },
@@ -4275,13 +4276,24 @@ const scenarios = [
       licences: {
         "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Ann Smith", emailAddress: "ann@acme-retail.example", companyName: "Acme Retail", country: "United Kingdom" }] }) },
         "agmt-globex": { agreementId: "agmt-globex", awsAccountId: "210987654321", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Gus", emailAddress: "gus@gmail.com", companyName: "Globex", country: "Australia" }] }) },
+        // The live case: two agreements for one account, and its Trial and Paid licences naming neither.
+        "agmt-270-new": { agreementId: "agmt-270-new", awsAccountId: "270431303334", status: "ACTIVE", startTime: "2026-11-01T00:00:00Z" },
+        "agmt-270-old": { agreementId: "agmt-270-old", awsAccountId: "270431303334", status: "REPLACED", startTime: "2026-10-01T00:00:00Z", endTime: "2026-11-01T00:00:00Z" },
+        // PH's own test purchases.
+        "agmt-own-1": { agreementId: "agmt-own-1", awsAccountId: "817173160653", status: "ACTIVE" },
+        "agmt-own-2": { agreementId: "agmt-own-2", awsAccountId: "817173160653", status: "CANCELLED" },
+        // An account with an agreement and no licence: hidden until Show all accounts.
+        "agmt-444": { agreementId: "agmt-444", awsAccountId: "444455556666", status: "ENDED" },
       },
-      // AWS License Manager (functions/license-manager.js): acme's Trial (ending in 3 days) and Paid licence.
       licenceTerms: {
         "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Trial", licenceTypeSource: "metadata LicenseType", validityBegin: new Date(Date.now() - 27 * 86400000).toISOString(), validityEnd: LICENCE_TRIAL_END, entitlements: [{ name: "Users", value: "10", unit: "Count", maxCount: 10 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "2", versions: [{ version: "1" }, { version: "2" }] },
         "l-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-paid", licenceName: "PH", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [{ name: "Users", value: "200", unit: "Count", maxCount: 200 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "1" },
+        "l-globex": { licenceArn: "arn:aws:license-manager::817173160653:license:l-globex", licenceName: "PH Free Trial", recipientAccountId: "210987654321", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-trial", licenceName: "PH Free Trial 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-paid", licenceName: "PH 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
+        "l-own": { licenceArn: "arn:aws:license-manager::817173160653:license:l-own", licenceName: "PH", recipientAccountId: "817173160653", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
       },
-      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 2, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
+      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 7, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
     }),
     async run(c) {
       const awsCalls = [];
@@ -4291,53 +4303,108 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/license-manager", "the page has its own URL");
       const order = await c.page.evaluate(() => document.getElementById("promote-funnel-btn").nextElementSibling === document.getElementById("promote-licences-btn"));
       assert.ok(order, "License Manager sits directly below the Conversion Funnel");
-      await until(async () => (await c.page.locator("#licences-grid .ag-row").count()) === 3, "two licences and one won lead awaiting an agreement", 8000);
-      const acme = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
-      const acmeText = await acme.innerText();
-      for (const want of ["Acme Retail", "Ann Smith", "United Kingdom", "123456789012", "Linked", "Ready for onboarding", "Trial + Paid", "AVAILABLE", "2 entitlements"]) assert.ok(acmeText.includes(want), `the licence shows ${want}: ${acmeText}`);
+      const ROWS = "#licences-grid .ag-center-cols-container .ag-row";
+      const rowIds = () => c.page.$$eval(ROWS, (els) => els.map((e) => e.getAttribute("row-id")));
+      const row = (acct) => c.page.locator(`${ROWS}[row-id="acct:${acct}"]`);
+      await until(async () => (await rowIds()).length === 4, "four AWS accounts with a licence", 8000);
+      let ids = await rowIds();
+      assert.strictEqual(new Set(ids).size, ids.length, "each AWS account appears once");
+      assert.deepStrictEqual(ids.slice().sort(), ["acct:123456789012", "acct:210987654321", "acct:270431303334", "acct:817173160653"], `accounts with a licence, by default: ${ids}`);
+      assert.strictEqual(ids[ids.length - 1], "acct:817173160653", "PH's own account sorts last");
+      assert.ok((await row("817173160653").innerText()).includes("PH (own account)"), "and is marked as ours");
+      const acmeText = await row("123456789012").innerText();
+      for (const want of ["Acme Retail", "123456789012", "Trial + Paid", "Acme Retail · United Kingdom", "Ready for onboarding"]) assert.ok(acmeText.includes(want), `the account shows ${want}: ${acmeText}`);
+      const r270 = await row("270431303334").innerText();
+      assert.ok(r270.includes("Trial + Paid"), `270431303334 is one row with Trial + Paid: ${r270}`);
+      const gridText = await c.text("#licences-grid");
+      assert.ok(!gridText.includes("No agreement matched") && !gridText.includes("No licence\n"), "no licence row of its own, no repeated No licence");
       // Trial ends in the viewer's local time (never UTC), amber within 7 days.
       const localEnd = await c.page.evaluate((iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), LICENCE_TRIAL_END);
-      const trialEnd = acme.locator(".licences-trial-end");
+      const trialEnd = row("123456789012").locator(".licences-trial-end");
       assert.strictEqual((await trialEnd.innerText()).trim(), localEnd, "the trial's end date, local");
       assert.strictEqual(await trialEnd.getAttribute("data-tone"), "warn", "amber: it ends within 7 days");
       // A failed License Manager read is said at the top, with AWS's reason.
       await c.visible("#licences-alert", "the License Manager failure shows at the top");
       assert.ok((await c.text("#licences-alert")).includes("AccessDeniedException: not authorised"), "with AWS's reason");
-      // Both licences' conditions, read-only.
-      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "view the licence terms");
+
+      // The summary, per AWS account, PH's own left out; pressing a figure filters the table.
+      const fig = (k) => c.page.locator(`#licences-summary [data-figure="${k}"] .licences-figure-value`).innerText();
+      assert.deepStrictEqual([await fig("trialOnly"), await fig("paid"), await fig("licences"), await fig("endingSoon")], ["1", "2", "5", "1"], "trial only, paid, licences, trials ending in 14 days");
+      await c.click('#licences-summary [data-figure="paid"]', "show the paid accounts");
+      await until(async () => (await rowIds()).length === 2, "the paid accounts only", 5000);
+      assert.deepStrictEqual((await rowIds()).sort(), ["acct:123456789012", "acct:270431303334"]);
+      assert.strictEqual(await c.page.getAttribute('#licences-summary [data-figure="paid"]', "aria-pressed"), "true");
+      await c.click('#licences-summary [data-figure="trialOnly"]', "show the trial-only accounts");
+      await until(async () => JSON.stringify(await rowIds()) === JSON.stringify(["acct:210987654321"]), "the trial-only account", 5000);
+      await c.click('#licences-summary [data-figure="trialOnly"]', "press it again to show every account");
+      await until(async () => (await rowIds()).length === 4, "back to every account with a licence", 5000);
+      // Hide PH's own account; Show all accounts adds an account with no licence and the won lead awaiting an agreement.
+      await c.click("#licences-hide-own", "hide PH's own account");
+      await until(async () => !(await rowIds()).includes("acct:817173160653"), "PH's own account is hidden", 5000);
+      await c.click("#licences-hide-own", "show it again");
+      await c.click("#licences-show-all", "show all accounts");
+      await until(async () => (await rowIds()).includes("acct:444455556666"), "an account with no licence", 5000);
+      assert.ok((await rowIds()).includes("lead:prospect-hooli"), "a won lead awaiting an agreement");
+      assert.ok((await row("444455556666").innerText()).includes("No active licence"));
+      await c.click("#licences-show-all", "back to accounts with a licence");
+      await until(async () => (await rowIds()).length === 4, "four again", 5000);
+
+      // The dropdown: the account's licences and its agreements, the replaced one included.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "open 270431303334's dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:270431303334"]';
+      await c.visible(detail, "the dropdown opens under the row");
+      const detailText = await c.text(detail);
+      for (const want of ["Trial licence", "Paid licence", "agmt-270-new", "agmt-270-old", "Replaced", "Active"]) assert.ok(detailText.includes(want), `the dropdown shows ${want}: ${detailText}`);
+      assert.strictEqual(await c.page.getAttribute(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "aria-expanded"), "true");
+      await c.click(`${ROWS}[row-id="acct:123456789012"] [data-act="expand"]`, "open Acme's dropdown");
+      await c.click('#licences-grid [row-id="detail:acct:123456789012"] [data-terms="l-trial"]', "view the trial licence terms");
       await c.visible("#licences-terms", "the licence terms panel opens");
       const termsText = await c.text("#licences-terms");
-      for (const want of ["Trial licence", "Paid licence", "PH Free Trial", "Users: 10 Count (max 10)", "Users: 200 Count (max 200)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
+      for (const want of ["Trial licence", "PH Free Trial", "Users: 10 Count (max 10)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
       assert.strictEqual(await c.page.locator("#licences-terms input, #licences-terms select, #licences-terms textarea, #licences-terms [contenteditable]").count(), 0, "nothing in the terms can be edited");
-      // No control anywhere on the page changes a licence term: the only actions are Sync, Link, Unlink, the tabs and viewing.
-      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
-      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
       await c.click("#licences-terms-close", "close the licence terms");
       await until(async () => c.page.locator("#licences-terms").isHidden(), "the panel closes", 3000);
-      assert.ok((await c.text("#licences-count")).includes("1 linked"), "the count line says how many are linked");
-      assert.ok((await c.text("#licences-count")).includes("1 to review"), "and how many wait for review");
-      const awaiting = await c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="lead:prospect-hooli"]').innerText();
-      assert.ok(awaiting.includes("Awaiting agreement"), "a won lead without an agreement is listed");
-      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
+      // No control anywhere on the page changes a licence term or an agreement.
+      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
+      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change|cancel|accept)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
+
+      // An editor names the account's company and links it to a TAM company; both go to the account route.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="name"]`, "name 270431303334's company");
+      const editor = c.page.locator("#licences-grid .licences-name-input");
+      await editor.waitFor({ state: "visible", timeout: 5000 });
+      await editor.fill("Hooli Retail");
+      await editor.press("Enter");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.companyName === "Hooli Retail"), "the name is sent to the server", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/account").body, { accountId: "270431303334", companyName: "Hooli Retail" });
+      await until(async () => (await row("270431303334").innerText()).includes("Hooli Retail"), "the row shows the name", 5000);
+      await c.page.selectOption("#licences-tam-270431303334", "acme-united-kingdom");
+      await c.click('#licences-grid [row-id="detail:acct:270431303334"] [data-act="link-tam"]', "link the account to a TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.prospectId === "acme-united-kingdom"), "the link is sent", 5000);
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="copy"]`, "copy the AWS account ID");
+      await until(async () => (await c.text("#licences-status")).includes("270431303334"), "the ID is copied (or shown to copy)", 3000);
+
+      // The review queue: an account linked by name only waits there; its suggestion links the account.
+      assert.ok(/\d+<\/b> to review/.test(await c.page.innerHTML("#licences-count")), "the count line says how many wait for review");
       await c.click("#licences-tab-review", "open the review queue");
-      await c.visible("#licences-review .licences-review-item", "the partial match waits for review");
-      assert.strictEqual(await c.page.locator("#licences-review .licences-review-item").count(), 1);
+      await c.visible('#licences-review .licences-review-item[data-account="210987654321"]', "Globex waits for review");
       assert.ok((await c.text("#licences-review")).includes("Company name only"), "it says why it wasn't linked");
-      await c.click('#licences-review [data-link="agmt-globex"][data-prospect="globex-australia"]', "link the suggested TAM company");
-      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/link"), "the link is sent to the server", 5000);
-      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/link").body, { agreementId: "agmt-globex", prospectId: "globex-australia" });
+      await c.click('#licences-review [data-link-account="210987654321"][data-prospect="globex-australia"]', "link the suggested TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.accountId === "210987654321"), "the account link is sent", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.body.accountId === "210987654321").body, { accountId: "210987654321", prospectId: "globex-australia" });
       await until(async () => (await c.text("#licences-status")).includes("Linked to Globex"), "the page confirms the link", 5000);
+      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
       await c.click("#licences-sync-btn", "sync from AWS Marketplace");
       await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/sync"), "the sync is requested", 5000);
       await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements and 2 licences from AWS License Manager"), "the page says what the sync did", 5000);
-      assert.deepStrictEqual(awsCalls, [], "Link and Sync go through the console's server, never straight to AWS");
-      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|link)$/.test(w.path)), "only Sync and Link were sent");
+      assert.deepStrictEqual(awsCalls, [], "nothing goes straight to AWS");
+      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|account)$/.test(w.path)), "only Sync and the account route were sent");
       const overflow = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `no sideways page scroll (${overflow}px)`);
     },
   },
   {
-    // uw4mtDdZ1tcQlIKa2XoD: a viewer reads the AWS License Manager licence terms, with no Sync, Link or Unlink.
+    // uw4mtDdZ1tcQlIKa2XoD + Rl7ZQICSrSg80xLmTeLv: a viewer reads an account's licences and terms, with no Sync,
+    // naming or linking. An ended trial reads "No active licence", its date red, and stays listed.
     name: "Promote: License Manager - a viewer only reads licence terms",
     hash: "#promote/license-manager",
     seed: () => {
@@ -4345,6 +4412,7 @@ const scenarios = [
         licences: { "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", manualLink: { prospectId: "acme-united-kingdom" } } },
         prospects: { "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
         licenceTerms: { "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", recipientAccountId: "123456789012", status: "EXPIRED", licenceType: "Trial", validityEnd: "2026-01-01T12:00:00Z", entitlements: [] } },
+        awsAccounts: { "123456789012": { accountId: "123456789012", companyName: "Acme Retail Group", updatedBy: "ed@ph.example" } },
       });
       s.user = { email: "viewer@ph.example", role: "viewer" };
       return s;
@@ -4352,13 +4420,19 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await c.visible("#licences-page", "the License Manager opens for a viewer");
-      await until(async () => (await c.page.locator('#licences-grid .ag-row[row-id="agmt-acme"]').count()) > 0, "the licence row", 8000);
-      const row = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
-      assert.ok((await row.innerText()).includes("EXPIRED"), "the licence status");
-      assert.strictEqual(await row.locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
+      const sel = '#licences-grid .ag-center-cols-container .ag-row[row-id="acct:123456789012"]';
+      await until(async () => (await c.page.locator(sel).count()) > 0, "the account row", 8000);
+      const text = await c.page.locator(sel).innerText();
+      assert.ok(text.includes("No active licence"), `an ended trial only: ${text}`);
+      assert.ok(text.includes("Acme Retail Group"), "the company name people gave the account");
+      assert.strictEqual(await c.page.locator(sel).locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
       assert.ok(await c.page.locator("#licences-sync-btn").isHidden(), "no Sync for a viewer");
-      assert.strictEqual(await c.page.locator("#licences-page .licences-unlink:visible").count(), 0, "no Unlink for a viewer");
-      await c.click('#licences-grid .ag-row[row-id="agmt-acme"] [data-terms="agmt-acme"]', "a viewer can read the terms");
+      assert.strictEqual(await c.page.locator('#licences-page [data-act="name"]').count(), 0, "no naming for a viewer");
+      await c.click(`${sel} [data-act="expand"]`, "open the dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:123456789012"]';
+      await c.visible(detail, "the dropdown opens");
+      assert.strictEqual(await c.page.locator(`${detail} select, ${detail} .licences-unlink`).count(), 0, "no linking or Unlink for a viewer");
+      await c.click(`${detail} [data-terms="l-trial"]`, "a viewer can read the terms");
       await c.visible("#licences-terms", "the terms panel opens");
       assert.ok((await c.text("#licences-terms")).includes("PH Free Trial"));
     },

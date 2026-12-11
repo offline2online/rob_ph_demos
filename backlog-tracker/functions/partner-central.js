@@ -49,7 +49,7 @@
 //   GET   /v1/leads/{id}/ace  POST /v1/leads/{id}/ace/draft  GET|POST /v1/ace-sync
 //                                          Hot Lead → ACE opportunity draft and queued ACE stages
 //                                          (answered by ace-draft.js, wired in index.js; through agentMessage)
-//   POST  /v1/licences/sync  POST /v1/licences/link   Promote › License Manager (editors; the
+//   POST  /v1/licences/sync  POST /v1/licences/link  POST /v1/licences/account   Promote › License Manager (editors; the
 //                                          AWS Marketplace agreements and their buyer contacts, read-only
 //                                          on the AWS side; marketplace-agreements.js has its own closed list)
 //                                          and the AWS License Manager licences' terms (license-manager.js,

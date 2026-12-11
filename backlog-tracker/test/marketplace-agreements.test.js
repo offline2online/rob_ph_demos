@@ -167,6 +167,35 @@ check("a person links a licence to a TAM record, and can clear it", async () => 
   assert.strictEqual(db.state.licences["agmt-1"].manualLink, null);
 });
 
+check("a person names a buyer AWS account and links it to a TAM company or lead; a sync keeps it", async () => {
+  const { api, db } = makeApi({ seed: { prospects: { "acme-united-kingdom": { name: "Acme Retail" } }, leads: { "prospect-hooli": { company: { name: "Hooli" } } } } });
+  let res = await call(api, "POST", "/v1/licences/account", { body: { accountId: "2704-3130-3334", companyName: "  Hooli Retail  " } });
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+  let saved = db.state.awsAccounts["270431303334"];
+  assert.deepStrictEqual([saved.accountId, saved.companyName, saved.updatedBy], ["270431303334", "Hooli Retail", "ed@ph.example"]);
+  assert.ok(saved.updatedAt instanceof Date);
+  res = await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", prospectId: "acme-united-kingdom", leadId: "prospect-hooli" } });
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+  saved = db.state.awsAccounts["270431303334"];
+  assert.deepStrictEqual([saved.companyName, saved.prospectId, saved.leadId], ["Hooli Retail", "acme-united-kingdom", "prospect-hooli"], "only the fields sent change");
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", prospectId: "nope" } })).statusCode, 404);
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", leadId: "nope" } })).statusCode, 404);
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", prospectId: "../x" } })).statusCode, 400);
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "12345", companyName: "X" } })).statusCode, 400);
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334" } })).statusCode, 400, "nothing to save");
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", companyName: { x: 1 } } })).statusCode, 400);
+  assert.strictEqual((await call(api, "POST", "/v1/licences/account", { token: "vi@ph.example", body: { accountId: "270431303334", companyName: "X" } })).statusCode, 403, "viewers can't");
+  res = await call(api, "POST", "/v1/licences/account", { body: { accountId: "270431303334", prospectId: "", companyName: "" } });
+  assert.strictEqual(res.statusCode, 200);
+  assert.deepStrictEqual([db.state.awsAccounts["270431303334"].prospectId, db.state.awsAccounts["270431303334"].companyName, db.state.awsAccounts["270431303334"].leadId], ["", "", "prospect-hooli"], "\"\" clears one");
+  // The sync never writes awsAccounts, so what people added survives it.
+  await call(api, "POST", "/v1/licences/account", { body: { accountId: "123456789012", companyName: "Acme Retail" } });
+  const before = JSON.stringify(db.state.awsAccounts);
+  const { api: api2, db: db2 } = makeApi({ seed: { awsAccounts: JSON.parse(before) } });
+  assert.strictEqual((await call(api2, "POST", "/v1/licences/sync")).statusCode, 200);
+  assert.strictEqual(JSON.stringify(db2.state.awsAccounts), before, "a sync leaves awsAccounts alone");
+});
+
 check("an unknown licence route is a 404, and the rest of Partner Central stays admin-only", async () => {
   const { api } = makeApi();
   assert.strictEqual((await call(api, "GET", "/v1/licences/sync")).statusCode, 404);

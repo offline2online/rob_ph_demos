@@ -7,6 +7,7 @@ import {
   normaliseAgreementContacts, buyerOf, normaliseLicence, emailFormatDomains, companyDomainIndex,
   matchLicence, buildRows, reviewQueue, summary, onboardingOf, syncStatusView, MATCH,
   normaliseLicenceTerms, joinLicenceTerms, licenceTermsView, trialEndsView, entitlementText,
+  buildAccountRows, accountSummary, filterAccountRows, licenceStateOf, isActiveLicence, normaliseAwsAccount, PH_OWN_ACCOUNT, PH_OWN_LABEL, LICENCE_STATE_LABELS,
 } from "../public/js/licences-core.js";
 import { normaliseProspect } from "../public/js/prospects-core.js";
 import { normaliseLead } from "../public/js/leads-core.js";
@@ -193,5 +194,99 @@ const lmFailed = syncStatusView({ lastSyncAt: "2026-12-10T10:00:00Z", count: 2, 
 assert.equal(lmFailed.state, "ok", "the agreements synced");
 assert.match(lmFailed.termsError, /AWS License Manager failed: AccessDeniedException: not authorised\. The licence terms shown are from the last good sync/);
 assert.equal(syncStatusView({ lastSyncAt: "2026-12-10T10:00:00Z", termsLastSyncAt: "2026-12-10T10:00:02Z", termsLastErrorAt: "2026-12-10T10:00:01Z" }).termsError, undefined, "a later good read clears it");
+
+// ── One row per buyer AWS account (Rl7ZQICSrSg80xLmTeLv) ──
+// The live page on 11 Dec 2026: 270431303334 had two agreements and a Trial and a Paid licence
+// naming no agreement (so joinLicenceTerms() couldn't pick one); PH's own account had four
+// agreements; 836149533032 three, two of them ended; nobody had a contact.
+{
+  const NOW = Date.parse("2026-12-11T12:00:00Z");
+  const day = 86400000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const A = [
+    lic("a-270-1", { awsAccountId: "270431303334", status: "ACTIVE", startTime: "2026-11-01T00:00:00Z" }),
+    lic("a-270-2", { awsAccountId: "270431303334", status: "REPLACED", startTime: "2026-10-01T00:00:00Z" }),
+    lic("a-own-1", { awsAccountId: PH_OWN_ACCOUNT, status: "ACTIVE" }),
+    lic("a-own-2", { awsAccountId: PH_OWN_ACCOUNT, status: "CANCELLED" }),
+    lic("a-own-3", { awsAccountId: PH_OWN_ACCOUNT, status: "ENDED" }),
+    lic("a-own-4", { awsAccountId: PH_OWN_ACCOUNT, status: "ENDED" }),
+    lic("a-836-1", { awsAccountId: "836149533032", status: "ACTIVE", startTime: "2026-12-01T00:00:00Z" }),
+    lic("a-836-2", { awsAccountId: "836149533032", status: "ENDED", startTime: "2026-09-01T00:00:00Z" }),
+    lic("a-836-3", { awsAccountId: "836149533032", status: "ENDED", startTime: "2026-08-01T00:00:00Z" }),
+    lic("a-297-1", { awsAccountId: "297512042063", status: "ACTIVE" }),
+    lic("a-297-2", { awsAccountId: "297512042063", status: "ENDED" }),
+    lic("a-111", { awsAccountId: "111122223333", status: "ACTIVE" }),
+  ];
+  const T = [
+    terms("t-270-trial", { licenceType: "Trial", recipientAccountId: "270431303334", validityEnd: iso(NOW + 5 * day) }),
+    terms("t-270-paid", { licenceType: "Paid", recipientAccountId: "270431303334", validityEnd: iso(NOW + 365 * day) }),
+    terms("t-836-trial", { licenceType: "Trial", recipientAccountId: "836149533032", validityEnd: iso(NOW + 20 * day) }),
+    terms("t-297-old", { licenceType: "Trial", recipientAccountId: "297512042063", status: "EXPIRED", validityEnd: iso(NOW - 3 * day) }),
+    terms("t-own", { licenceType: "Paid", recipientAccountId: PH_OWN_ACCOUNT, validityEnd: iso(NOW + 30 * day) }),
+    terms("t-nobody", { licenceType: "Trial" }),
+    terms("t-555", { licenceType: "Paid", recipientAccountId: "555566667777", validityEnd: iso(NOW - day) }),
+  ];
+  const acct = normaliseAwsAccount("836149533032", { companyName: " Hooli Retail ", updatedBy: "ed@ph.example", updatedAt: "2026-12-11T10:00:00Z" });
+  assert.deepEqual([acct.accountId, acct.companyName, acct.prospectId], ["836149533032", "Hooli Retail", ""]);
+  const out = buildAccountRows({ licences: A, terms: T, prospects: PROSPECTS, leads: LEADS, companies, accounts: [acct, normaliseAwsAccount("297512042063", { leadId: "prospect-hooli" })], nowMs: NOW });
+  const acc = out.rows.filter((r) => r.kind === "account");
+  const ids = acc.map((r) => r.awsAccountId);
+  assert.equal(new Set(ids).size, ids.length, "each AWS account appears once");
+  assert.deepEqual(ids.slice().sort(), ["111122223333", "270431303334", "297512042063", "555566667777", "836149533032", PH_OWN_ACCOUNT].sort());
+  const r270 = acc.find((r) => r.awsAccountId === "270431303334");
+  assert.equal(r270.licenceKind, "Trial + Paid", "Trial and Paid naming no agreement join their account's row");
+  assert.deepEqual(r270.terms.map((t) => t.id), ["t-270-trial", "t-270-paid"]);
+  assert.deepEqual(r270.agreements.map((a) => a.agreementId), ["a-270-1", "a-270-2"], "the active agreement first, the replaced one in the dropdown");
+  assert.ok(!out.rows.some((r) => r.kind === "terms"), "no licence of an account appears as its own row");
+  const own = acc[acc.length - 1];
+  assert.equal(own.awsAccountId, PH_OWN_ACCOUNT, "PH's own account sorts last");
+  assert.equal(own.company, PH_OWN_LABEL);
+  assert.equal(own.agreementCount, 4);
+  assert.equal(own.onboarding, "");
+  const r836 = acc.find((r) => r.awsAccountId === "836149533032");
+  assert.equal(r836.company, "Hooli Retail", "a typed company name applies to the whole account");
+  assert.equal(r836.companySource, "manual");
+  assert.equal(r836.licenceKind, "Trial");
+  assert.equal(r836.activeAgreementCount, 1);
+  const r297 = acc.find((r) => r.awsAccountId === "297512042063");
+  assert.equal(r297.licenceKind, LICENCE_STATE_LABELS.none, "an expired trial only: No active licence, once");
+  assert.equal(r297.hasLicence, true, "but it still has a licence for the default filter");
+  assert.ok(r297.trialEndMs < NOW, "its ended trial's date shows (red)");
+  assert.deepEqual([r297.match, r297.leadId, r297.company, r297.how], [MATCH.linked, "prospect-hooli", "Hooli", "Lead linked by hand"], "an account linked to a lead");
+  const r111 = acc.find((r) => r.awsAccountId === "111122223333");
+  assert.deepEqual([r111.licenceKind, r111.hasLicence, r111.prospectId, r111.how], ["No active licence", false, "globex-australia", "AWS account ID"]);
+  assert.equal(acc.find((r) => r.awsAccountId === "555566667777").agreementCount, 0, "a licence whose account has no agreement still gets its account's row");
+  assert.deepEqual(out.noAccount.map((r) => r.id), ["terms:t-nobody"], "a licence with no AWS account at all waits in the review queue");
+  assert.ok(!out.review.some((r) => r.own), "PH's own account is never to review");
+  assert.ok(!out.rows.some((r) => r.id === "lead:prospect-hooli"), "a won lead linked to an account isn't also an awaiting row");
+  assert.ok(out.rows.some((r) => r.id === "lead:prospect-umbrella"), "other won leads still await an agreement");
+
+  // The summary, per account, PH's own left out.
+  const sum = accountSummary(out.rows, NOW);
+  assert.deepEqual(sum, { accounts: 5, trialOnly: 1, paid: 1, licences: 5, endingSoon: 1, review: sum.review, awaiting: 2 });
+  // Filters: by default accounts with a licence; Show all; Hide PH's own; each figure.
+  const shown = (o) => filterAccountRows(out.rows, { nowMs: NOW, ...o }).map((r) => r.awsAccountId || r.id);
+  assert.deepEqual(shown({}).sort(), ["270431303334", "297512042063", "555566667777", "836149533032", PH_OWN_ACCOUNT].sort());
+  assert.ok(shown({ showAll: true }).includes("111122223333") && filterAccountRows(out.rows, { nowMs: NOW, showAll: true }).some((r) => r.id === "lead:prospect-umbrella"));
+  assert.ok(!shown({ hideOwn: true }).includes(PH_OWN_ACCOUNT));
+  assert.deepEqual(shown({ figure: "trialOnly" }), ["836149533032"]);
+  assert.deepEqual(shown({ figure: "paid" }), ["270431303334"], "Trial + Paid counts as paid; PH's own never does");
+  assert.deepEqual(shown({ figure: "endingSoon" }), ["270431303334"], "a trial ending in 5 days, not one in 20");
+  assert.equal(shown({ figure: "licences" }).length, 4);
+  assert.deepEqual(shown({ query: "hooli r" }), ["836149533032"]);
+  assert.deepEqual(shown({ query: "2704 3130" }), ["270431303334"], "an account ID typed with spaces");
+
+  // Active means AWS hasn't ended it and its validity hasn't passed.
+  assert.equal(isActiveLicence(terms("x", { status: "AVAILABLE", validityEnd: iso(NOW - 1) }), NOW), false);
+  assert.equal(isActiveLicence(terms("x", { status: "DEACTIVATED" }), NOW), false);
+  assert.equal(isActiveLicence(terms("x", { status: "AVAILABLE" }), NOW), true);
+  assert.equal(licenceStateOf([], NOW), "none");
+
+  // A person's link to the account wins over an agreement's, and an agreement's link still counts.
+  const linked = buildAccountRows({ licences: [lic("a-1", { awsAccountId: "999911112222", manualLink: { prospectId: "acme-germany" } })], prospects: PROSPECTS, leads: [], nowMs: NOW });
+  assert.deepEqual([linked.rows[0].prospectId, linked.rows[0].manual, linked.rows[0].manualAgreementIds], ["acme-germany", "agreement", ["a-1"]]);
+  const over = buildAccountRows({ licences: [lic("a-1", { awsAccountId: "999911112222", manualLink: { prospectId: "acme-germany" } })], accounts: [normaliseAwsAccount("999911112222", { prospectId: "initech-united-states" })], prospects: PROSPECTS, leads: [], nowMs: NOW });
+  assert.deepEqual([over.rows[0].prospectId, over.rows[0].manual, over.rows[0].company], ["initech-united-states", "account", "Initech"]);
+}
 
 console.log("licences.test.mjs: ok");

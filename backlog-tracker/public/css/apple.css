@@ -455,3 +455,88 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
   .funnel-date-row { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .funnel-bar, .funnel-sheet, .funnel-pop { transition: none !important; animation: none !important; } }
+
+/* ── Promote › License Manager (js/licences-page.js; ticket Rl7ZQICSrSg80xLmTeLv).
+   One row per buyer AWS account, a dropdown (full-width grid row) for its licences and
+   agreements, a summary of figures that filter the table, soft status pills, quiet
+   toolbar. Calm: hairlines instead of grid lines, 56px rows, 8pt spacing, one accent. ── */
+:root { --lic-ok: #248a3d; --lic-ok-bg: rgba(52, 199, 89, .14); --lic-info: #0a6e8c; --lic-info-bg: rgba(22, 155, 194, .12); --lic-warn: #a05a00; --lic-warn-bg: rgba(255, 159, 10, .16); --lic-bad: #c4001a; --lic-bad-bg: rgba(255, 59, 48, .12); --lic-grey-bg: rgba(120, 120, 128, .14); }
+:root[data-theme="dark"] { --lic-ok: #30d158; --lic-ok-bg: rgba(48, 209, 88, .18); --lic-info: #4cc3e6; --lic-info-bg: rgba(22, 155, 194, .24); --lic-warn: #ffb340; --lic-warn-bg: rgba(255, 159, 10, .2); --lic-bad: #ff6961; --lic-bad-bg: rgba(255, 69, 58, .2); --lic-grey-bg: rgba(120, 120, 128, .28); }
+
+/* summary figures: big tabular numbers on cards; pressed = the table shows those accounts */
+.licences-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; margin: var(--ap-s1) 0 var(--ap-s3); }
+.licences-figures:empty { display: none; }
+.licences-figure { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 88px; padding: var(--ap-s2); border: 0; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: box-shadow var(--ap-fast) ease, background var(--ap-fast) ease; }
+.licences-figure:hover { box-shadow: 0 0 0 .5px var(--ap-divider), 0 4px 16px rgba(0, 0, 0, .06); }
+.licences-figure:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.licences-figure[aria-pressed="true"] { background: var(--primary-tint); box-shadow: 0 0 0 1.5px var(--primary); }
+.licences-figure-value { font-size: clamp(26px, 2.8vw, 34px); line-height: 1.15; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.licences-figure-label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+
+/* toolbar: search and two toggles */
+.licences-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ap-s1) var(--ap-s2); margin: 0 0 12px; }
+.licences-toolbar[hidden] { display: none; }
+.licences-search { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; max-width: 420px; min-width: 0; min-height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: var(--ap-radius-sm); background: rgba(120, 120, 128, .12); color: var(--text-muted); }
+.licences-search input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; outline: none; }
+.licences-search:focus-within { box-shadow: 0 0 0 2px var(--primary); }
+.licences-search .material-symbols-outlined { font-size: 20px; }
+.licences-toggle { display: inline-flex; align-items: center; gap: var(--ap-s1); min-height: 44px; font-size: 14px; color: var(--text); cursor: pointer; }
+
+/* the grid: calm, hairlines only */
+.licences-grid.ag-theme-alpine { --ag-borders: none; --ag-border-color: transparent; --ag-row-border-color: var(--ap-divider); --ag-header-background-color: transparent; --ag-odd-row-background-color: transparent; --ag-row-hover-color: rgba(120, 120, 128, .06); --ag-font-size: 14px; --ag-cell-horizontal-padding: 12px; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); overflow: hidden; }
+.licences-grid .ag-root-wrapper { border: 0; background: transparent; }
+.licences-grid .ag-header { border-bottom: .5px solid var(--ap-divider); }
+.licences-grid .ag-header-cell-text { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.licences-grid .ag-cell { display: flex; align-items: center; }
+.licences-grid .licences-expand-cell { padding: 0 6px; justify-content: center; }
+.licences-grid .licences-own-row { background: rgba(120, 120, 128, .05); }
+.licences-icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; position: relative; }
+.licences-icon-btn::before { content: ""; position: absolute; inset: -4px; } /* 44px hit area */
+.licences-icon-btn:hover { background: rgba(120, 120, 128, .12); color: var(--primary-text); }
+.licences-icon-btn .material-symbols-outlined { font-size: 20px; }
+.licences-expand[aria-expanded="true"] { color: var(--primary-text); }
+.licences-company, .licences-account, .licences-tam { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.licences-company-name { font-weight: 500; color: var(--text); }
+.licences-company-name.is-own { color: var(--text-muted); }
+.licences-name-btn { width: 32px; height: 32px; min-height: 32px; opacity: .7; }
+.licences-account-id { font-family: var(--ap-mono); font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--text); user-select: all; white-space: nowrap; }
+.licences-copy { width: 32px; height: 32px; min-height: 32px; }
+.licences-copy .material-symbols-outlined { font-size: 16px; }
+.licences-lead-btn { flex: none; font-size: 14px; }
+
+/* soft status pills */
+.licences-pill { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 10px; box-sizing: border-box; border-radius: 999px; background: var(--lic-grey-bg); color: var(--text-muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.licences-pill-sm { height: 22px; padding: 0 8px; font-size: 12px; }
+.licences-pill-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+.licences-pill[data-tone="ok"] { background: var(--lic-ok-bg); color: var(--lic-ok); }
+.licences-pill[data-tone="info"] { background: var(--lic-info-bg); color: var(--lic-info); }
+.licences-pill[data-tone="warn"] { background: var(--lic-warn-bg); color: var(--lic-warn); }
+.licences-pill[data-tone="bad"] { background: var(--lic-bad-bg); color: var(--lic-bad); }
+
+/* the dropdown under an account row */
+.licences-grid .licences-detail-ag-row, .licences-grid .licences-detail-ag-row:hover { background: rgba(120, 120, 128, .05); }
+.licences-detail-host { box-sizing: border-box; padding: var(--ap-s2) var(--ap-s2) var(--ap-s3) 56px; white-space: normal; line-height: 1.4; cursor: default; }
+.licences-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--ap-s2) var(--ap-s3); align-items: start; }
+.licences-detail .ap-group-title { padding: 0 4px; margin-top: 0; }
+.licences-detail .ap-row { font-size: 14px; }
+.licences-detail-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ap-s1); min-width: 0; }
+.licences-detail-status { font-size: 13px; color: var(--text-muted); }
+.licences-agreement-id { font-family: var(--ap-mono); font-size: 13px; color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.licences-link-row { gap: var(--ap-s1); }
+.licences-link-row .ap-row-label { flex: 0 0 88px; }
+.licences-link-row .ap-accent-btn { flex: none; }
+.licences-select { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: rgba(120, 120, 128, .12); color: var(--text); font: inherit; font-size: 14px; }
+.licences-detail .licences-terms-btn, .licences-detail .ap-accent-btn, .licences-detail .licences-unlink { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.licences-detail .licences-unlink { color: var(--danger); }
+
+/* the terms panel and review queue follow the same cards */
+.licences-ap .licences-terms { padding: var(--ap-s2) var(--ap-s3); border: 0; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
+.licences-ap .licences-review-item { padding: var(--ap-s2); border: 0; border-radius: var(--ap-radius); background: var(--ap-card); box-shadow: 0 0 0 .5px var(--ap-divider); }
+
+@media (max-width: 640px) {
+  .licences-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ap-s1); }
+  .licences-figure { min-height: 76px; padding: 12px; }
+  .licences-detail-host { padding-left: var(--ap-s2); }
+}
+@media (prefers-reduced-motion: reduce) { .licences-figure { transition: none; } }
+.licences-name-input { width: 100%; min-width: 0; min-height: 36px; padding: 0 10px; box-sizing: border-box; border: 0; border-radius: 8px; background: rgba(120, 120, 128, .12); color: var(--text); font: inherit; font-size: 14px; box-shadow: 0 0 0 2px var(--primary); outline: none; }

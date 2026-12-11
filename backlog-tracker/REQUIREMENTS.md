@@ -7683,20 +7683,71 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   record's website or an email format on the company's profile
   (`prospectCompanies/{id}.profile.emailFormats`). The buyer's country picks that
   country's record. The AWS record is never a customer. The lead is the TAM record's lead.
-- **Review queue** (the second tab, with its count): a licence matched by name only, by
-  domain only, or not at all. Each item shows the company, contact, country, AWS account
-  and agreement, why it wasn't linked, up to three suggested TAM companies (one click
-  links) and a picker of every TAM company with **Link**
-  (`POST /partnerCentral/v1/licences/link {agreementId, prospectId}`, editors; the server
-  records who and when). A manual link shows **Unlink** in the grid.
-- **Grid** (the console's AG Grid pattern, as ACE opportunities): Company, Contact (name
-  and email icon), Country, AWS account ID, Status (Linked / Needs review / Awaiting
-  agreement; the reason in a tooltip), TAM company, Lead (opens the lead card), Onboarding,
-  Agreement. The count line: licences, linked, to review, ready for onboarding, won leads
-  awaiting an agreement.
+- **One row per buyer AWS account (11 Dec 2026, ticket Rl7ZQICSrSg80xLmTeLv;
+  `buildAccountRows` in `licences-core.js`).** The Licences table shows each buyer AWS
+  account once (it used to show one row per agreement, so 9 accounts read as 18 rows).
+  - **Grouping**: every agreement joins its account's row. A licence that
+    `joinLicenceTerms` ties to one agreement joins that agreement's account; one it can't
+    (no agreement, or several for the account) joins the row of its Beneficiary / grant
+    recipient account, never a row of its own. A licence with no AWS account at all waits in
+    the Review queue.
+  - **Parent row** (fewer columns): an expand control, **Company**, **AWS account ID** (in
+    full, monospaced, selectable, with a copy button), **Licence**, **Trial ends**, **TAM
+    company / lead** (the lead opens its card) and **Onboarding**. No column sorting or
+    filter row; a search field (company, account ID, contact, TAM company, lead, agreement ID)
+    instead. Accounts with a company name come first (A–Z), then unnamed ones by account ID,
+    won leads awaiting an agreement, and PH's own account last.
+  - **Dropdown** (a full-width row under the account; AG Grid Community has no master/detail):
+    **Licences** (type pill, status, trial end or valid until, entitlements, **View terms**),
+    **Agreements** (agreement ID, status pill, start and end; ended, cancelled and replaced
+    agreements appear only here) and **Account** (contact, country, how it is linked, and for
+    editors the TAM company and lead pickers and Unlink).
+  - **Licence column**: Trial, Paid, Trial + Paid from the account's **active** licences
+    (status not EXPIRED, DEACTIVATED, SUSPENDED, PENDING_DELETE or DELETED, and validity end
+    not passed), else **No active licence**, once per account. Trial ends shows the active
+    trial's end, else the latest trial's (red once ended).
+  - **Default filter**: accounts with at least one licence (an ended one counts); **Show all
+    accounts** adds accounts with agreements only and won leads awaiting an agreement.
+  - **PH's own AWS account** (`PH_OWN_ACCOUNT`, 817173160653, where the
+    PH-Console-PartnerCentral role lives): shown as **PH (own account)**, sorted last, left out
+    of the summary, the review queue and onboarding; **Hide PH's own account** hides it.
+  - **Summary** at the top, per AWS account, PH's own left out (`accountSummary`): **Free
+    trial only** (an active trial and no active paid licence), **Paid** (an active paid
+    licence, with or without a trial), **Licences** (every licence on those accounts, ended
+    ones included) and **Trials ending in 14 days** (an active trial ending within 14 days).
+    Each figure is a button: pressing it shows only those accounts (Licences: every account
+    with a licence), pressing it again clears it.
+  - **Company name and links per account**: `awsAccounts/{accountId}` `{accountId,
+    companyName, prospectId, leadId, updatedBy, updatedAt}`, written only by
+    `POST /partnerCentral/v1/licences/account {accountId, companyName?, prospectId?, leadId?}`
+    (editors and admins; only the fields sent change, "" clears one; the TAM record and lead
+    must exist; members read, no browser writes). No sync writes it, so it survives every
+    sync and applies to all of that account's agreements. Editors name the company in the row
+    (the name button opens a field in the Company cell; Enter or leaving the field saves,
+    Escape cancels) and link a TAM company or lead in the dropdown. The company shown is the
+    typed name, else the linked TAM company's, else the lead's, else the agreement contact's
+    company.
+  - **Linking per account**, strongest first: the account's own TAM company, then its lead
+    ("Lead linked by hand"), then a person's link on one of its agreements (`manualLink`,
+    kept and still honoured), then the automatic match on any of its agreements; otherwise
+    the account waits for review.
+- **Review queue** (the second tab, with its count): AWS accounts (PH's own left out) matched
+  by name only, by domain only, or not at all, and licences that name no AWS account. Each
+  account shows its company, contact, country, AWS account, licence and number of
+  agreements, why it wasn't linked, up to three suggested TAM companies (one click links)
+  and a picker of every TAM company with **Link**, all through the account route above (the
+  server records who and when). The older per-agreement route
+  (`POST /partnerCentral/v1/licences/link {agreementId, prospectId}`) stays for Unlink of a
+  link made with it. A manual link shows **Unlink** in the account's dropdown.
+- **Layout** (Apple-style, `public/css/apple.css` → "Promote › License Manager", `--ap-*`
+  tokens): the summary figures as cards with large tabular numbers, the tabs, a count line
+  (AWS accounts, to review, won leads awaiting an agreement), the search and two toggles,
+  then the table in one card with hairline rows (56 px), soft status pills and the dropdown
+  as inset grouped cards. Help is in the info tooltip; empty states are one short line.
 - **Won leads**: every Closed Won lead (test and archived ones left out) appears — on its
-  licence's row once one links to it, otherwise as its own "Awaiting agreement" row.
-- **Onboarding**: a linked licence with a buyer email is **Ready for onboarding** (that
+  account's row once one links to it (or carries its AWS account ID), otherwise as its own
+  "Awaiting agreement" row (shown with **Show all accounts**).
+- **Onboarding**: a linked account with a buyer email is **Ready for onboarding** (that
   contact is who the onboarding and registration go to); linked without one is **No buyer
   contact**. The console has no install wizard yet, so nothing is sent from here: starting
   the RevOps install wizard from a ready licence is a follow-up.
@@ -7730,27 +7781,28 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Join** (on the page, `joinLicenceTerms` in `licences-core.js`, so it changes with no
     re-sync): a licence naming an agreement joins it; otherwise the buyer's AWS account ID, and
     the product where several agreements share the account. A licence matching no agreement (or
-    several) is its own row, **No agreement matched**, with the TAM company holding that AWS
-    account when there is one.
-  - **Grid**: **Licence** (Trial / Paid / Trial + Paid), **Trial ends** (the date in the viewer's
-    local time, never UTC; red once ended, amber within 7 days), **Licence status**,
-    **Entitlements** (a count, the list in its tooltip) and **View terms**, which opens a
-    read-only panel listing both licences' full conditions (product, status, validity, recipient,
-    issuer, home region, version and versions, ARN, entitlements). No edit, extend, renew or
-    delete control exists for licence terms anywhere; the only actions stay Sync, Link and
-    Unlink, and Link / Unlink are console data (`manualLink` and the matching rules), never
-    written to AWS.
+    several) joins its AWS account's row (11 Dec 2026; it used to be its own "No agreement
+    matched" row).
+  - **Shown**: **Licence** and **Trial ends** (the date in the viewer's local time, never UTC;
+    red once ended, amber within 7 days) on the account row; each licence's status and
+    entitlements in the dropdown, with **View terms**, which opens a read-only panel with that
+    licence's full conditions (product, status, validity, recipient, issuer, home region,
+    version and versions, ARN, entitlements). No edit, extend, renew or delete control exists
+    for licence terms or agreements anywhere; the only actions are Sync, naming an account's
+    company, Link and Unlink, and those are console data (`awsAccounts`, `manualLink`),
+    never written to AWS.
   - **Failure**: a failed License Manager call keeps the earlier licence data (nothing is
     deleted; a failed detail read keeps that licence's last good conditions) and shows AWS's
     reason at the top of the page; the agreements still sync.
   - **Live**: needs the CloudFormation stack redeployed with the new policy, then a Sync; check
     each customer's trial end date against the AWS License Manager console
     (`deploy/aws/README.md` → "License Manager: seller-issued licences").
-- Tests: `test/licences.test.mjs` (contacts, matching, rows, the License Manager join, Trial ends),
-  `test/marketplace-agreements.test.js` (sync and link routes, stubbed AWS; the License Manager
+- Tests: `test/licences.test.mjs` (contacts, matching, rows, the License Manager join, Trial ends;
+  one row per account, active licences, PH's own account, the summary and filters),
+  `test/marketplace-agreements.test.js` (sync, link and account routes, stubbed AWS; the License Manager
   read: refusals before any call, the role's allow and deny lists, Trial and Paid stored, a
   failed read keeps the data), the "Promote: License Manager" click-through scenarios (editor
-  and viewer), `test/firestore-rules.test.js` (no browser writes `licenceTerms`),
+  and viewer), `test/firestore-rules.test.js` (no browser writes `licenceTerms` or `awsAccounts`),
   `test/permissions.test.mjs`, `test/promote-section.test.mjs`.
 
 ## PH Agent Context (19 Nov 2026)
