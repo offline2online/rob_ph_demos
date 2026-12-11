@@ -7566,18 +7566,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   Analytics Data API is off for the project). While GA4 refuses on access, a due
   run comes every hour (50 minutes, `ACCESS_RETRY_MS`) instead of every 6, so the
   data follows within the hour of access being granted; once GA4 answers the
-  6-hour rhythm returns. The page's status line then says which account has no
-  access to which property and that it needs Viewer (or that the API is off), in
-  place of the raw 403 on the GA4 and Google Ads lines, and a row under it offers
-  Copy service account, Copy property ID, Copy role and Open GA4 access
-  management (or Enable the Data API). The Dashboard tile's panel carries the
+  6-hour rhythm returns. The page's status pill then turns red, and its detail
+  says which account has no access to which property and that it needs Viewer
+  (or that the API is off), in place of the raw 403 on the GA4 and Google Ads
+  lines, with Copy service account, Copy property ID, Copy role and Open GA4
+  access management (or Enable the Data API) under it. The Dashboard tile's panel carries the
   same sentence. A status written before `ga4Access` existed is read from the
   sources' errors, without the account.
 - **A failed source is flagged, never a silent 0.** `consoleConfig/funnelIngest`
   records each source's `ok`, `error` and `lastSuccessAt`. A failing source
-  keeps its earlier rows. The page's count line ends "Updated <local date and
-  time>" (GA4's last good update), and a failure shows in the status line
-  ("GA4 didn't update (…); last good update …"); the Dashboard tile shows
+  keeps its earlier rows. The page's status pill reads "Updated <local date and
+  time>" (GA4's last good update), and a failure turns it red ("Source failed ·
+  Updated …"), its detail carrying the text ("GA4 didn't update (…); last good
+  update …"; see "Layout" → "Status pill" above); the Dashboard tile shows
   "Data not updated" in place of its trend, its status turns red, and its
   summary panel carries the same text; the earlier figures stay.
 - **Times:** days and dates are the viewer's local time, never UTC.
