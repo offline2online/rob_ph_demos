@@ -11,40 +11,91 @@
 //     surface; validates industry, surface and question ids; idempotent per
 //     question, surface and run date (the row's id is runDate_surface_questionId).
 // The rules are in visibility-core.js, a generated copy of the page's module.
-// Each tool first seeds the 16 baseline questions and the 12 Dec 2026 baseline run
-// once (ensureVisibilitySeed): fixed ids, create-only, so an edited or deactivated
-// question is never put back.
+// Each tool first runs the seed steps (ensureVisibilitySeed), each once, under its own
+// marker in consoleConfig: the 16 Fuel & Convenience and Grocery questions with the
+// 12 Dec 2026 baseline run; the 10 Retail Media questions with their baseline; the
+// swap of two questions nobody asks for two they do; and the correction of the AI
+// answer baseline to the checks actually run (ticket CijQ5fl92AcNG140iE9x). Fixed
+// ids, create-only, so an edited or deactivated question is never put back; the
+// swap and the correction change only what the seed itself wrote, so a person's
+// edit, deactivation or later run is left as it is.
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./visibility-core");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const QUESTIONS = "visibilityQuestions";
 const CHECKS = "visibilityChecks";
-const SEED_MARKER = ["consoleConfig", "visibilitySeed"];
+const MARKERS = "consoleConfig";
+const SEED = "seed"; // createdByEmail / updatedByEmail / recordedByEmail of what a seed step wrote
+
+const questionDoc = (q) => { const { id, ...fields } = q; return { ...fields, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: SEED, updatedByEmail: SEED }; };
+const checkDoc = (r) => { const { id, ...fields } = r; return { ...fields, recordedAt: FieldValue.serverTimestamp(), recordedByEmail: SEED }; };
+// A row this seed wrote for the 12 Dec baseline (not a person's or agent's run).
+const isSeedBaselineRow = (d) => !!d && d.recordedByEmail === SEED && d.runDate === core.BASELINE_DATE;
+
+// Each step: (store, existing {questions: Map id -> data, checks: Map id -> data}, batch) -> counts.
+const SEED_STEPS = [
+  { marker: "visibilitySeed", meta: { questions: core.SEED_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0, checks: 0 };
+      for (const q of core.SEED_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      for (const r of core.seedChecks()) if (!have.checks.has(r.id)) { batch.set(store.collection(CHECKS).doc(r.id), checkDoc(r)); out.checks++; }
+      return out;
+    } },
+  { marker: "visibilitySeedRetailMedia", meta: { questions: core.RETAIL_MEDIA_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0, checks: 0 };
+      for (const q of core.RETAIL_MEDIA_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      for (const r of core.retailMediaSeedChecks()) if (!have.checks.has(r.id)) { batch.set(store.collection(CHECKS).doc(r.id), checkDoc(r)); out.checks++; }
+      return out;
+    } },
+  { marker: "visibilitySeedQuestionSwap", meta: { swapped: core.SWAP_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0, deactivated: 0 };
+      for (const { retire, add } of core.SWAP_QUESTIONS) {
+        const d = have.questions.get(retire.id);
+        // Only the seed's own, untouched, still-active question; never deleted.
+        if (d && d.active !== false && d.updatedByEmail === SEED && d.text === retire.text) {
+          batch.update(store.collection(QUESTIONS).doc(retire.id), { active: false, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: SEED });
+          out.deactivated++;
+        }
+        if (!have.questions.has(add.id)) { batch.set(store.collection(QUESTIONS).doc(add.id), questionDoc(add)); out.questions++; }
+      }
+      return out;
+    } },
+  { marker: "visibilitySeedAiBaseline", meta: { baselineDate: core.BASELINE_DATE },
+    apply(store, have, batch) {
+      const out = { checks: 0, corrected: 0, removed: 0 };
+      for (const r of core.baselineAiChecks()) {
+        const d = have.checks.get(r.id);
+        if (!d) { batch.set(store.collection(CHECKS).doc(r.id), checkDoc(r)); out.checks++; }
+        else if (isSeedBaselineRow(d) && JSON.stringify([d.named, d.cited, d.otherVendors, d.citedSources, d.notes]) !== JSON.stringify([r.named, r.cited, r.otherVendors, r.citedSources, r.notes])) {
+          batch.set(store.collection(CHECKS).doc(r.id), checkDoc(r)); out.corrected++;
+        }
+      }
+      for (const id of core.uncheckedAiCheckIds()) if (isSeedBaselineRow(have.checks.get(id))) { batch.delete(store.collection(CHECKS).doc(id)); out.removed++; }
+      return out;
+    } },
+];
 
 async function ensureVisibilitySeed(store = db()) {
-  const marker = store.collection(SEED_MARKER[0]).doc(SEED_MARKER[1]);
-  const m = await marker.get();
-  if (m.exists) return { seeded: false };
-  const [qs, cs] = await Promise.all([store.collection(QUESTIONS).get(), store.collection(CHECKS).get()]);
-  const haveQ = new Set(qs.docs.map((d) => d.id)), haveC = new Set(cs.docs.map((d) => d.id));
-  const batch = store.batch();
-  let questions = 0, checks = 0;
-  for (const q of core.SEED_QUESTIONS) {
-    if (haveQ.has(q.id)) continue;
-    const { id, ...fields } = q;
-    batch.set(store.collection(QUESTIONS).doc(id), { ...fields, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: "seed", updatedByEmail: "seed" });
-    questions++;
+  const markers = await Promise.all(SEED_STEPS.map((s) => store.collection(MARKERS).doc(s.marker).get()));
+  const todo = SEED_STEPS.filter((s, i) => !markers[i].exists);
+  if (!todo.length) return { seeded: false };
+  const totals = { seeded: true, steps: [], questions: 0, checks: 0, deactivated: 0, corrected: 0, removed: 0 };
+  // One step at a time, in order, each in its own batch with its marker, re-reading
+  // the collections so a step sees what the one before it wrote.
+  for (const step of todo) {
+    const [qs, cs] = await Promise.all([store.collection(QUESTIONS).get(), store.collection(CHECKS).get()]);
+    const have = { questions: new Map(qs.docs.map((d) => [d.id, d.data()])), checks: new Map(cs.docs.map((d) => [d.id, d.data()])) };
+    const batch = store.batch();
+    const out = step.apply(store, have, batch);
+    batch.set(store.collection(MARKERS).doc(step.marker), { seededAt: FieldValue.serverTimestamp(), baselineDate: core.BASELINE_DATE, ...step.meta, ...out });
+    await batch.commit();
+    totals.steps.push(step.marker);
+    for (const [k, v] of Object.entries(out)) totals[k] += v;
   }
-  for (const r of core.seedChecks()) {
-    if (haveC.has(r.id)) continue;
-    const { id, ...fields } = r;
-    batch.set(store.collection(CHECKS).doc(id), { ...fields, recordedAt: FieldValue.serverTimestamp(), recordedByEmail: "seed" });
-    checks++;
-  }
-  batch.set(marker, { seededAt: FieldValue.serverTimestamp(), baselineDate: core.BASELINE_DATE, questions: core.SEED_QUESTIONS.length });
-  await batch.commit();
-  return { seeded: true, questions, checks };
+  return totals;
 }
 
 async function loadAll(store = db()) {
@@ -148,4 +199,4 @@ function visibilityTools(h) {
   ];
 }
 
-module.exports = { visibilityTools, ensureVisibilitySeed, loadAll, QUESTIONS, CHECKS };
+module.exports = { visibilityTools, ensureVisibilitySeed, loadAll, QUESTIONS, CHECKS, SEED_STEPS };

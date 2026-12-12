@@ -29,7 +29,12 @@ const VIS_INDUSTRY_NAMES = {
   banking: "Banking", convenience: "Convenience", fashion: "Fashion", grocery: "Grocery", hospitality: "Hospitality",
   pharmacy: "Pharmacy", qsr: "QSR", "retail-media": "Retail media", telco: "Telco",
 };
-const VIS_INDUSTRIES = Object.keys(VIS_INDUSTRY_NAMES);
+// Retail media is the top priority for search and AI visibility, then Fuel &
+// Convenience, then Grocery & Supermarkets (ticket CijQ5fl92AcNG140iE9x): the
+// section, the question lists and the industry pickers follow this order, the
+// other industries after them in the website's order.
+const VIS_PRIORITY = ["retail-media", "convenience", "grocery"];
+const VIS_INDUSTRIES = VIS_PRIORITY.concat(Object.keys(VIS_INDUSTRY_NAMES).filter((s) => !VIS_PRIORITY.includes(s)));
 // The surfaces checked so far. The list is open: any lower-case slug is accepted
 // (perplexity, chatgpt, ...), these only get a friendlier label.
 const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Google AI Overview", "web-search": "Web search" };
@@ -62,6 +67,8 @@ const checkId = (runDate, surface, questionId) => `${runDate}_${surface}_${quest
 // The 12 Dec 2026 baseline: 8 buyer questions each for Fuel & Convenience and
 // Grocery & Supermarkets (the same questions as the PH Website ticket "Fuel &
 // Convenience and Grocery pages: answer-first questions for search and AI answers").
+// Two of them were later swapped out (SWAP_QUESTIONS); they stay in this first
+// seed so its ids and history never change.
 const SEED_QUESTIONS = [
   ["convenience", "What software can a convenience store chain use to personalise offers in store?"],
   ["convenience", "Can fuel pump and forecourt screens show personalised offers?"],
@@ -83,20 +90,65 @@ const SEED_QUESTIONS = [
   const n = industry === "convenience" ? i + 1 : i - 7;
   return { id: `${industry}-${String(n).padStart(2, "0")}`, industry, text, active: true, order: n };
 });
-// Which three questions were checked in Google AI Overviews on 12 Dec was not
-// recorded, so the baseline puts the three AI Overview rows on the first two
-// Fuel & Convenience questions and the first Grocery one, each saying so.
-const BASELINE_AI_QUESTIONS = ["convenience-01", "convenience-02", "grocery-01"];
-const AI_NOTE = "12 Dec 2026 baseline: three questions were checked in Google AI Overviews and none named or cited Personalisation Hub; which three was not recorded, so these rows are placed on the first questions of each set.";
+// The Retail Media questions buyers ask (research of 12 Dec 2026: Google People also
+// ask and related searches, industry-body and trade Q&A), seeded by their own step.
+const RETAIL_MEDIA_QUESTIONS = [
+  "Retail media network software for retailers",
+  "In-store retail media platform for retailers",
+  "How to start your own retail media network with in-store screens",
+  "White label retail media platform for in-store screens",
+  "Should a retailer build, buy or join a retail media network?",
+  "How to sell in-store screen advertising to brands and suppliers",
+  "Closed-loop measurement for in-store retail media",
+  "Connecting in-store screens to DSPs",
+  "How much to charge brands for in-store screen ads",
+  "Best in-store retail media software 2026",
+].map((text, i) => ({ id: `retail-media-${String(i + 1).padStart(2, "0")}`, industry: "retail-media", text, active: true, order: i + 1 }));
+// Two questions nobody was found asking, deactivated (never deleted) and replaced by
+// what buyers ask instead. A question someone already edited or deactivated is left
+// as it is; the replacement is added either way.
+const SWAP_QUESTIONS = [
+  { retire: { id: "convenience-07", text: SEED_QUESTIONS.find((q) => q.id === "convenience-07").text },
+    add: { id: "convenience-09", industry: "convenience", text: "How do you advertise on fuel pump screens?", active: true, order: 9 } },
+  { retire: { id: "grocery-05", text: SEED_QUESTIONS.find((q) => q.id === "grocery-05").text },
+    add: { id: "grocery-09", industry: "grocery", text: "How much does supermarket digital signage cost?", active: true, order: 9 } },
+];
+// The Google AI Overview checks actually run on 12 Dec 2026, by question.
+const AI = (questionId, named, cited, otherVendors, citedSources, notes) => ({ questionId, named, cited, otherVendors, citedSources, notes: notes || "12 Dec 2026 baseline." });
+const BASELINE_AI_ROWS = [
+  AI("convenience-01", false, false, ["Eagle Eye", "PDI", "FTx POS", "NCC", "Yodeck", "OptiSigns", "L Squared", "Skoop"], []),
+  AI("convenience-04", false, false, [], ["digitalsignage.com"], "12 Dec 2026 baseline: the check was worded as fuel signage plus retail media. Cited: Convenience Store News, OmmaWorks, DigitalSignage.com (only digitalsignage.com is stored as a domain; the other two were recorded by name)."),
+  AI("grocery-03", false, false, ["Swiftly", "Quad In-Store Connect", "Instacart", "Criteo", "Epsilon/CitrusAd"], []),
+];
+// The first seed's placeholder AI rows on questions that were never checked; the
+// correction step removes them when they are still the seed's own.
+const UNCHECKED_AI_QUESTIONS = ["convenience-02", "grocery-01"];
+const RETAIL_MEDIA_AI_ROWS = [
+  AI("retail-media-02", false, false, ["Broadsign", "Craneworks", "Criteo", "Citrus", "Dunnhumby", "Mercatus"], []),
+  AI("retail-media-03", false, false, [], ["adopsmedia.net", "occstrategy.com", "topsort.com"]),
+  AI("retail-media-04", true, true, ["42 Digital Signage", "Adtelligent", "Koddi", "Epsilon/CitrusAd", "NoviSign", "ScreenManager", "Look Digital Signage"], ["personalisationhub.com"],
+    "12 Dec 2026 baseline: named, and cited the personalisationhub.com white label retail media platform page."),
+];
+// Retail Media questions 5 and 9 were added after the check, so they have no baseline.
+const RETAIL_MEDIA_WEB_CHECKED = ["retail-media-01", "retail-media-02", "retail-media-03", "retail-media-04", "retail-media-06", "retail-media-07", "retail-media-08", "retail-media-10"];
 const WEB_NOTE = "12 Dec 2026 baseline: personalisationhub.com was in none of the 16 buyer searches.";
-function seedChecks() {
-  const rows = SEED_QUESTIONS.map((q) => ({ runDate: BASELINE_DATE, surface: "web-search", questionId: q.id, industry: q.industry, question: q.text, siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [], notes: WEB_NOTE }));
-  for (const id of BASELINE_AI_QUESTIONS) {
-    const q = SEED_QUESTIONS.find((x) => x.id === id);
-    rows.push({ runDate: BASELINE_DATE, surface: "google-ai-overview", questionId: q.id, industry: q.industry, question: q.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: AI_NOTE });
-  }
-  return rows.map((r) => ({ id: checkId(r.runDate, r.surface, r.questionId), ...r }));
+const RM_WEB_NOTE = "12 Dec 2026 baseline: personalisationhub.com was not in the top 10.";
+const questionOf = (id) => SEED_QUESTIONS.concat(RETAIL_MEDIA_QUESTIONS, SWAP_QUESTIONS.map((s) => s.add)).find((q) => q.id === id);
+const webRow = (q, notes) => ({ runDate: BASELINE_DATE, surface: "web-search", questionId: q.id, industry: q.industry, question: q.text, siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [], notes });
+function aiRow(a) {
+  const q = questionOf(a.questionId);
+  return { runDate: BASELINE_DATE, surface: "google-ai-overview", questionId: q.id, industry: q.industry, question: q.text, siteRank: null, named: a.named, cited: a.cited, otherVendors: a.otherVendors.slice(), citedSources: a.citedSources.slice(), notes: a.notes };
 }
+const withIds = (rows) => rows.map((r) => ({ id: checkId(r.runDate, r.surface, r.questionId), ...r }));
+// The first seed's rows: the 16 web searches and the AI answers actually checked.
+function seedChecks() {
+  return withIds(SEED_QUESTIONS.map((q) => webRow(q, WEB_NOTE)).concat(BASELINE_AI_ROWS.map(aiRow)));
+}
+function retailMediaSeedChecks() {
+  return withIds(RETAIL_MEDIA_WEB_CHECKED.map((id) => webRow(questionOf(id), RM_WEB_NOTE)).concat(RETAIL_MEDIA_AI_ROWS.map(aiRow)));
+}
+const baselineAiChecks = () => withIds(BASELINE_AI_ROWS.map(aiRow));
+const uncheckedAiCheckIds = () => UNCHECKED_AI_QUESTIONS.map((id) => checkId(BASELINE_DATE, "google-ai-overview", id));
 
 // ── Normalising stored documents ─────────────────────────────────────────────
 const str = (v) => (v == null ? "" : String(v));
@@ -354,4 +406,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, BASELINE_AI_QUESTIONS, seedChecks, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
