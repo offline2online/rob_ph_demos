@@ -597,6 +597,28 @@ ok( $llms === operator_llms_filter( $llms, false ), 'hidden: llms.txt unchanged'
 $ll = operator_llms_filter( $llms, true );
 ok( false !== strpos( $ll, "## Run your own RMN\n\n- [Run your own retail media network (RMN)](https://personalisationhub.com/run-your-own-rmn/?format=md): " ) && strpos( $ll, '## Run your own RMN' ) < strpos( $ll, '## Pricing and trial' ), 'live: llms.txt has a "Run your own RMN" section with the one entry, before Pricing and trial' );
 ok( $ll === operator_llms_filter( $ll, true ) && 1 === substr_count( $ll, 'run-your-own-rmn' ), 'live: llms.txt section added once' );
+/* 12 Dec 2026 (NKsbVxtSD10s3zFU3JFJ): the earnings calculator joins llms.txt's calculator section, generated from the block's own fields */
+$calc_llms = "# PH\n\n## Business model calculator\n\n- [Telco Retail business model calculator](https://personalisationhub.com/industries/telco/): x\n\nSupported industries: Telco Retail. Agents: ...\n\n## Pricing and trial\n";
+$cl = operator_llms_filter( $calc_llms, true );
+preg_match( '/## Business model calculator\n\n(.*?)\n\nSupported industries:/s', $cl, $clm );
+ok( isset( $clm[1] ) && false !== strpos( $clm[1], "\n" . operator_calc_llms_line() ) && 1 === substr_count( $cl, 'Run Your Own RMN earnings calculator' ), 'live: llms.txt lists the Run Your Own RMN earnings calculator in the calculator section, once' );
+foreach ( operator_calc_fields() as $f ) {
+	ok( false !== stripos( operator_calc_llms_line(), $f['label'] ), 'RMN calculator line names the input: ' . $f['label'] );
+}
+foreach ( operator_calc_outputs( 'operator' ) as $l ) {
+	ok( false !== stripos( operator_calc_llms_line(), $l ), 'RMN calculator line names the output: ' . $l );
+}
+ok( $cl === operator_llms_filter( $cl, true ) && $calc_llms === operator_llms_filter( $calc_llms, false ), 'RMN calculator line: once when live, never when hidden' );
+ok( ! preg_match( '/\b(dsp|dsps|programmatic)\b/i', operator_calc_llms_line() . OPERATOR_LLMS_SUMMARY ), 'RMN calculator line and summary: no DSP or programmatic wording' );
+foreach ( array( 'start their own retail media network', 'venues', 'white-label', 'earnings estimator', 'own AWS account' ) as $term ) {
+	ok( false !== stripos( OPERATOR_LLMS_SUMMARY, $term ), 'llms.txt RMN line says: ' . $term );
+}
+$twd = operator_twin( '11 December 2026' );
+ok( 1 === substr_count( $twd, "\nLast updated: 11 December 2026\n" ) && strpos( $twd, 'Last updated: ' ) < strpos( $twd, '## Key facts' ) && false === strpos( operator_twin(), 'Last updated' ), 'twin: Last updated from the page\'s modified date, before the first section; none without a date' );
+foreach ( operator_faq() as $qa ) {
+	ok( false !== strpos( $twd, '### ' . $qa[0] . "\n" ), 'twin carries the closing-FAQ question: ' . $qa[0] );
+}
+ok( false !== strpos( $twd, '## Benefits calculator' ) && false !== strpos( $twd, '## Interactive product tour' ), 'twin: calculator and tour sections' );
 $GLOBALS['pages'] = array(); $mkpage( 10900 );
 ok( null === operator_agent_page( false ), 'hidden: the agent endpoint gets nothing' );
 $ap = operator_agent_page( true );

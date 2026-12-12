@@ -143,19 +143,94 @@ function ai_enrich_twin( $key, $md, ?array $cals = null, ?array $tours = null ) 
 }
 
 /**
- * The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. Once the page
- * shows the generated FAQ (industry-answers.php, ind_faq_live()), the twin's "## FAQ" is generated from the same list (industry-faq.php).
- * A page whose entry has a main question or pointers (Retail Media) also gets the definition, the pointers and the main question with
- * its numbered steps before its first section (ind_twin_with_answers()), as the page shows them under the H1.
+ * The twin's "## FAQ" generated from the FAQPage node the page's head JSON-LD prints until the generated FAQ is mounted (ld.php), so
+ * before the mount the twin and the JSON-LD are one list; null when that page's JSON-LD has no FAQPage (the hub).
  */
-function industry_twin( $key ) {
+function ai_ld_faq_md( $key, ?array $ld = null ) {
+	$ld = null === $ld ? data( 'ld.php' ) : $ld;
+	$g  = isset( $ld[ $key ] ) ? json_decode( (string) $ld[ $key ], true ) : null;
+	foreach ( (array) ( is_array( $g ) && isset( $g['@graph'] ) ? $g['@graph'] : array() ) as $n ) {
+		if ( is_array( $n ) && 'FAQPage' === ( $n['@type'] ?? '' ) && ! empty( $n['mainEntity'] ) ) {
+			$md = "## FAQ\n";
+			foreach ( (array) $n['mainEntity'] as $q ) {
+				$md .= '**' . $q['name'] . "**\n" . $q['acceptedAnswer']['text'] . "\n\n";
+			}
+			return $md;
+		}
+	}
+	return null;
+}
+
+/** A twin with its "## FAQ" section (up to the next "## " heading or the closing "Try it:" line) replaced by $faq; appended when absent. */
+function ai_twin_set_faq( $md, $faq ) {
+	$md = (string) $md;
+	$re = '/^## FAQ[ \t]*\n.*?(?=^## |^Try it:|\z)/ms';
+	if ( 1 === preg_match( $re, $md ) ) {
+		return preg_replace_callback( $re, function () use ( $faq ) {
+			return rtrim( $faq ) . "\n\n\n";
+		}, $md, 1 );
+	}
+	return rtrim( $md ) . "\n\n" . $faq;
+}
+
+/**
+ * A twin with a "Last updated: <date>" line (the page's modified date, as the page shows it under the H1) before its first "## "
+ * section, after the definition and pointers where the twin has them. Unchanged when there is no date or the twin already has the line.
+ */
+function ai_twin_with_updated( $md, $date ) {
+	$md   = (string) $md;
+	$date = trim( (string) $date );
+	if ( '' === $date || 1 === preg_match( '/^Last updated: /m', $md ) ) {
+		return $md;
+	}
+	$line = 'Last updated: ' . $date . "\n\n";
+	$at   = strpos( $md, "\n## " );
+	return false === $at ? rtrim( $md ) . "\n\n" . $line : substr( $md, 0, $at + 1 ) . $line . substr( $md, $at + 1 );
+}
+
+/** A post's modified date as the pages print it ("12 December 2026"), or '' without a post. */
+function ai_post_modified_date( $post ) {
+	if ( ! is_object( $post ) ) {
+		return '';
+	}
+	if ( function_exists( 'get_the_modified_date' ) && $post instanceof \WP_Post ) {
+		return (string) get_the_modified_date( 'j F Y', $post );
+	}
+	$m = (string) ( $post->post_modified_gmt ?? ( $post->post_modified ?? '' ) );
+	$t = '' !== $m ? strtotime( $m ) : false;
+	return false === $t ? '' : gmdate( 'j F Y', $t );
+}
+
+/** The industry page's (or the hub's) modified date, or '' when the page is not found. */
+function ai_industry_modified_date( $key ) {
+	if ( ! function_exists( 'get_page_by_path' ) ) {
+		return '';
+	}
+	return ai_post_modified_date( get_page_by_path( 'industries' === $key ? 'industries' : 'industries/' . $key ) );
+}
+
+/**
+ * The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. Its "## FAQ"
+ * is generated from the same list the page's closing FAQ and FAQPage JSON-LD print: industry-faq.php once the page shows the generated
+ * FAQ (industry-answers.php, ind_faq_live()), until then the FAQPage in ld.php. A page whose entry has a main question or pointers
+ * (Retail Media) also gets the definition, the pointers and the main question with its numbered steps before its first section
+ * (ind_twin_with_answers()), as the page shows them under the H1, and every twin carries "Last updated: <date>", the page's modified
+ * date ($updated; null reads it from the page).
+ */
+function industry_twin( $key, $updated = null ) {
 	$all = data( 'md.php' );
 	if ( ! isset( $all[ $key ] ) ) {
 		return null;
 	}
 	$md = ai_enrich_twin( $key, $all[ $key ] );
 	$md = function_exists( __NAMESPACE__ . '\\ind_twin_with_answers' ) ? ind_twin_with_answers( $md, $key ) : $md;
-	return function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ? ind_twin_with_faq( $md, $key ) : $md;
+	if ( function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ) {
+		$md = ind_twin_with_faq( $md, $key );
+	} else {
+		$faq = ai_ld_faq_md( $key );
+		$md  = null === $faq ? $md : ai_twin_set_faq( $md, $faq );
+	}
+	return ai_twin_with_updated( $md, null === $updated ? ai_industry_modified_date( $key ) : $updated );
 }
 
 /* ------------------------------------------------------------------ llms.txt */
@@ -186,6 +261,41 @@ function ai_tours_llms_filter( $text, ?array $tours = null ) {
 	return false === $at ? rtrim( (string) $text ) . "\n\n" . rtrim( $sec ) . "\n" : substr( $text, 0, $at ) . $sec . substr( $text, $at );
 }
 
+/**
+ * llms.txt: the main question each answer-first page answers (industry-faq.php 'howto'), added to that page's own line, so llms.txt
+ * says what the page answers in the words the page uses. Lines in the tours and calculator sections are left alone; a line already
+ * carrying its question is unchanged (running the filter twice changes nothing).
+ */
+function ai_answers_llms_filter( $text, ?array $all = null ) {
+	$text = (string) $text;
+	if ( ! function_exists( __NAMESPACE__ . '\\ind_answers_all' ) ) {
+		return $text;
+	}
+	$parts = preg_split( '/(?=^## )/m', $text );
+	foreach ( ind_answers_all( $all ) as $key => $e ) {
+		if ( ! is_array( $e ) || empty( $e['howto']['q'] ) ) {
+			continue;
+		}
+		$url = preg_quote( ind_answers_url( (string) $key, $all ), '/' );
+		$add = ' Main question answered: ' . $e['howto']['q'];
+		foreach ( $parts as $i => $part ) {
+			if ( 0 === strpos( $part, '## Interactive product tours' ) || 0 === strpos( $part, '## Business model calculator' ) ) {
+				continue;
+			}
+			$re = '/^(- \[[^\]]+\]\(' . $url . '(?:\?format=md)?\): .*)$/m';
+			if ( 1 === preg_match( $re, $part, $m ) ) {
+				if ( false === strpos( $m[1], $add ) ) {
+					$parts[ $i ] = preg_replace_callback( $re, function ( $mm ) use ( $add ) {
+						return rtrim( $mm[1] ) . $add;
+					}, $part, 1 );
+				}
+				break;
+			}
+		}
+	}
+	return implode( '', $parts );
+}
+
 /* ------------------------------------------------------------------ WordPress glue */
 
 if ( function_exists( 'add_filter' ) ) {
@@ -196,4 +306,9 @@ if ( function_exists( 'add_filter' ) ) {
 	add_filter( 'ph_llms_txt', function ( $text ) {
 		return ai_tours_llms_filter( $text );
 	}, 26 );
+
+	// After the RMN section (operator.php, 27) and the platform links (PH Agent Endpoint, 20), so every answer-first page's line is there.
+	add_filter( 'ph_llms_txt', function ( $text ) {
+		return ai_answers_llms_filter( $text );
+	}, 28 );
 }

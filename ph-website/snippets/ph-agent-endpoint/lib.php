@@ -308,12 +308,16 @@ function html_to_markdown( $html ) {
 	return trim( $text ) . "\n";
 }
 
-function markdown_twin( $title, $summary, $canonical, $body_html ) {
+/** $updated: the page's modified date ("12 December 2026"), printed as "Last updated: <date>" under the source line; '' for none. */
+function markdown_twin( $title, $summary, $canonical, $body_html, $updated = '' ) {
 	$md = '# ' . trim( $title ) . "\n\n";
 	if ( trim( $summary ) !== '' ) {
 		$md .= '> ' . trim( preg_replace( '/\s+/', ' ', $summary ) ) . "\n\n";
 	}
 	$md .= 'Source: ' . $canonical . "\n\n";
+	if ( trim( (string) $updated ) !== '' ) {
+		$md .= 'Last updated: ' . trim( (string) $updated ) . "\n\n";
+	}
 	$body = html_to_markdown( $body_html );
 	// The page's own H1 duplicates the title line.
 	$body = preg_replace( '/^# [^\n]*\n+/', '', $body, 1 );

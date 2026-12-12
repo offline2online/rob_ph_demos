@@ -21,12 +21,12 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 ## Industries
 
 - [Personalisation Hub by industry](https://personalisationhub.com/industries/?format=md): overview of every industry.
-- [Fuel & Convenience](https://personalisationhub.com/industries/convenience/?format=md): Fuel stops into baskets, plus supplier-funded media.
+- [Fuel & Convenience](https://personalisationhub.com/industries/convenience/?format=md): For fuel and convenience retailers: in-store personalisation on personalised forecourt and store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
 - [Pubs & Hospitality](https://personalisationhub.com/industries/hospitality/?format=md): Higher revenue per head, every session.
 - [Telco Retail](https://personalisationhub.com/industries/telco/?format=md): More walk-ins and post-pay conversions.
 - [Pharmacy](https://personalisationhub.com/industries/pharmacy/?format=md): Contextual campaigns and a seamless pharmacist handover.
-- [Retail Media](https://personalisationhub.com/industries/retail-media/?format=md): Every screen, sold as targeted, measurable media.
-- [Grocery & Supermarkets](https://personalisationhub.com/industries/grocery/?format=md): Bigger baskets and new retail media revenue.
+- [Retail Media](https://personalisationhub.com/industries/retail-media/?format=md): For retailers with their own stores: an in-store retail media platform with advertiser self-service, first-party data targeting and closed-loop measurement against sales, self-hosted in your own AWS account.
+- [Grocery & Supermarkets](https://personalisationhub.com/industries/grocery/?format=md): For grocery and supermarket retailers: in-store personalisation on personalised store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
 - [Fashion & Department Stores](https://personalisationhub.com/industries/fashion/?format=md): More browsers become buyers in store.
 - [Quick Service Restaurants](https://personalisationhub.com/industries/qsr/?format=md): Higher order value from every screen.
 - [Banking](https://personalisationhub.com/industries/banking/?format=md): More home loan applications from branches.
@@ -40,7 +40,7 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 - [Digital Signage](https://personalisationhub.com/digital-signage/): AI-native digital signage for any screen, with playlists, scheduling and AI-assisted campaign creation.
 - [Queue Management](https://personalisationhub.com/retail-queue-management/): virtual store queue with QR check-in, SMS updates and a staff tablet.
 - [Appointment Booking](https://personalisationhub.com/retail-appointment-bookings/): customers book a store visit or order collection, with reminders and QR check-in.
-- [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/): run your own retail media network under your own brand, self-hosted in your AWS VPC, with advertiser self-service and closed loop measurement.
+- [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/): for buyers comparing retail media platforms: a white-label retail media platform to run your own retail media network under your own brand, self-hosted in your AWS VPC, with advertiser self-service and closed-loop measurement.
 - [Store Sites](https://personalisationhub.com/store-sites/): a mobile web page for every store that changes with the visitor\'s context, no app to install.
 - [Personalisation](https://personalisationhub.com/personalisation/): in-store personalisation across phone, screens and staff tablet, using your first-party data.
 - [Localisation and Geo-Targeting](https://personalisationhub.com/localisation-geo-targeting/): target campaigns by store segment, location, weather and stock.

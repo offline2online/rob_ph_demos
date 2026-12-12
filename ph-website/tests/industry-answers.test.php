@@ -177,7 +177,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.45'" ), 'assets version 1.9.45' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.46'" ), 'assets version 1.9.46' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
@@ -258,7 +258,7 @@ ok( false === strpos( $rmt, 'How do we launch our own in-store retail media netw
 ok( false !== strpos( $rmt, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), 'Retail Media twin: the CTA is unchanged' );
 /* Wiring for the two pages outside /industries/ */
 $op = file_get_contents( $dir . '/operator.php' );
-ok( false !== strpos( $op, "require_once __DIR__ . '/industry-answers.php';" ) && false !== strpos( $op, 'return ind_twin_with_answers( $md, OPERATOR_SLUG );' ), 'operator.php: the RMN twin opens with the same answers' );
+ok( false !== strpos( $op, "require_once __DIR__ . '/industry-answers.php';" ) && false !== strpos( $op, '$md = ind_twin_with_answers( $md, OPERATOR_SLUG );' ), 'operator.php: the RMN twin opens with the same answers' );
 ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.php: enhance.css on the two answer pages outside /industries/' );
 ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
 ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
