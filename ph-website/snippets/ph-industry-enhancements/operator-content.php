@@ -171,7 +171,8 @@ const OPERATOR_PER_DISPLAY_TIP   = 'Your potential income a year ÷ the displays
  * client or brand names other than Amazon Signage in "What hardware do I need?" and those three in that answer,
  * no country positioning. The same ticket added four answer-first questions before "How do I get started?": how to start (the page's
  * main question, also its H2 with numbered steps, industry-faq.php 'run-your-own-rmn'), how long a launch takes, measurement to industry
- * standards and programmatic buying. The visible accordion, the
+ * standards and programmatic buying. 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): "Should I join an existing network or run my own retail
+ * media network?" before "How do I get started?". The visible accordion, the
  * FAQPage JSON-LD and the twin's FAQ (so the agent endpoint and llms-full.txt) all print this list, so they always match.
  */
 function operator_faq() {
@@ -192,6 +193,7 @@ function operator_faq() {
 		array( 'How long does it take to launch?', 'The platform installs in your own AWS account in about 1 hour 15 minutes, as stated on the AWS Marketplace listing, so the technology is not what holds you back. How fast your network launches depends on how quickly you sign up venues, put players on their screens and win your first advertisers, and the free roll-out runway gives you time to do that before monthly platform fees apply.' ),
 		array( 'How are in-store ads measured to industry standards?', 'Impressions, audiences and outcomes are measured in line with the IAB and MRC in-store retail media standards, so results stand up next to every other channel. Every campaign reports plays and views by screen and venue, with the same formats and definitions in every venue, and where a venue shares its sales data, campaigns are measured from screen to sale to show what was truly incremental.' ),
 		array( 'Can brands buy my network programmatically?', 'No. Today brands buy your network through direct advertiser deals, by slot, at a fixed CPM over an agreed period, and those relationships stay with you. Programmatic reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming, as an extra revenue stream on the screens you already sell, not a replacement for selling direct.' ),
+		array( 'Should I join an existing network or run my own retail media network?', 'Run your own if you know an industry and its venues and want to own the network, its advertisers and its income. Joining an existing network is simpler, but its owner sets the prices, keeps the advertiser relationships and decides what your venues earn. On the white-label platform your network carries your brand and runs in your own AWS account, and you have time to sign up venues and win advertisers before monthly platform fees apply.' ),
 		array( 'How do I get started?', 'Register your interest and tell us your industry and the relationships you have in it. There\'s no commitment: we\'ll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now.', true ),
 	);
 }

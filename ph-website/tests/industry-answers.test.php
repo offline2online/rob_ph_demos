@@ -37,6 +37,12 @@ $asked = array(
 		'What should a convenience chain look for in a digital signage platform?',
 		'Can we run our own in-store media network in our own AWS account?',
 		'How is in-store media measured against sales?',
+		/* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): what fuel and convenience buyers ask */
+		'How do you advertise on fuel pump screens?',
+		'Should a fuel retailer join a forecourt media network or run its own?',
+		'Does pump and forecourt media drive in-store sales?',
+		'How often should a convenience retailer message loyalty members?',
+		'How do you stop pump screens annoying drivers?',
 		/* already on the page, merged */
 		'Do we need new screens?',
 		'Can we run it across thousands of stores?',
@@ -49,7 +55,12 @@ $asked = array(
 		'How do grocers prove in-store media drove sales (closed-loop measurement)?',
 		'Can supermarket digital signage be personalised with AI?',
 		'Can a grocer run a white-label retail media network themselves?',
-		'How do virtual queues work at deli and service counters?',
+		/* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): "How do virtual queues work at deli and service counters?" merged into the buyer's wording */
+		'Can shoppers leave a deli or service counter queue and come back when called?',
+		'How much does supermarket digital signage cost, and how fast does it pay back?',
+		'Where should screens go in a supermarket?',
+		'Can an independent or regional grocer run its own retail media network?',
+		'What happens to shoppers\' loyalty data?',
 		'Do we need new screens?',
 		'How do we get started?',
 	),
@@ -58,7 +69,13 @@ $asked = array(
 		'How does a retailer launch an in-store retail media network?',
 		'How do brands and suppliers buy screen time in our stores?',
 		'How is in-store retail media measured against sales (closed-loop measurement)?',
-		'Should we run our in-store media ourselves or hand it to a media partner?',
+		/* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): "Should we run our in-store media ourselves or hand it to a media partner?" merged into build, buy or join */
+		'Should a retailer build, buy or join a retail media network?',
+		'How much should a retailer charge brands for in-store screen ads?',
+		'How do you prove in-store media drove extra sales, not sales that would have happened anyway?',
+		'How much loyalty data or audience does a retailer need to start?',
+		'Who runs a retail media network day to day?',
+		'Will in-store ads annoy shoppers?',
 		'Can in-store screens be sold programmatically through DSPs?',
 		/* already on the page, merged ("How do we launch our own in-store retail media network?" became the launch question) */
 		'Do we need new screens?',
@@ -254,7 +271,7 @@ ok( false !== strpos( $rt, "> summary\n\n" . $rmn['definition'] . "\n\n" ) && st
 ok( ind_twin_with_answers( $rt, 'run-your-own-rmn' ) === $rt, 'RMN twin: adding twice changes nothing' );
 $rmt = ind_twin_with_faq( ind_twin_with_answers( $md['retail-media'], 'retail-media' ), 'retail-media' );
 ok( false !== strpos( $rmt, "## How does a retailer launch an in-store retail media network?\n\n1. **Install it in your own AWS account:**" ) && strpos( $rmt, '## How does a retailer launch' ) < strpos( $rmt, '## Key facts' ), 'Retail Media twin: the main question with its steps before Key facts' );
-ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 9 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, nine questions' );
+ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 14 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, fourteen questions' );
 ok( false !== strpos( $rmt, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), 'Retail Media twin: the CTA is unchanged' );
 /* Wiring for the two pages outside /industries/ */
 $op = file_get_contents( $dir . '/operator.php' );
@@ -263,6 +280,14 @@ ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.
 ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
 ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
 ok( false === stripos( $ia . json_encode( $all ), 'backlog-tracker-e4ed2' ) && false === stripos( $ia . json_encode( $all ), 'web.app' ), 'no console host' );
+
+/* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): only live features. No control-store or lift reporting is claimed, no competitive separation, no invented prices */
+$newCopy = json_encode( array( $all['retail-media']['faq'], $all['convenience']['faq'], $all['grocery']['faq'] ) );
+ok( ! preg_match( '/competitive separation|competitor separation|control stores? (is|are) (built|included)|reports? (the )?lift/i', $newCopy ), 'no claim of competitive separation or built-in lift reporting' );
+ok( ! preg_match( '/\\$\s?\d|\d+\s?%|\bCPM of\b/i', json_encode( array( $all['retail-media']['faq'], $all['grocery']['faq'] ) ) ), 'retail media and grocery: no prices or percentages' );
+ok( 0 === strpos( ind_answers( 'grocery' )['faq'][10][1], 'It stays in your own AWS account.' ) && false !== strpos( ind_answers( 'grocery' )['faq'][10][1], 'never the underlying shopper data' ), 'grocery: loyalty data stays in your AWS account; advertisers never see the underlying data (as the Retail Media answer says)' );
+ok( '/run-your-own-rmn/' === ind_answers( 'grocery' )['faq'][9][2][1], 'grocery: the independent grocer question links to Run Your Own RMN' );
+ok( false !== strpos( ind_answers( 'grocery' )['faq'][7][1], 'calculator on this page' ), 'grocery: cost and payback point to the page calculator' );
 
 fwrite( STDOUT, $GLOBALS['ia_fails'] ? "industry-answers: {$GLOBALS['ia_fails']} of {$GLOBALS['ia_n']} checks FAILED\n" : "industry-answers: all {$GLOBALS['ia_n']} checks passed\n" );
 exit( $GLOBALS['ia_fails'] ? 1 : 0 );

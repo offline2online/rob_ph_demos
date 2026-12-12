@@ -52,6 +52,26 @@ return [
 				'In-store media is measured by matching every exposure to sales. Personalisation Hub links each campaign and screen to the purchases that followed, so you and your suppliers see the incremental result, store by store, rather than a count of plays. The same closed loop optimises each campaign\'s next version, and suppliers who can see what sold are more likely to book again.',
 			],
 			[
+				'How do you advertise on fuel pump screens?',
+				'You book screen time on the pump screens of the sites you want, by daypart, through the retailer\'s self-service. With Personalisation Hub, suppliers and brands choose sites, screens and dates, upload their creative and book the campaign themselves, while the retailer decides which screens and dayparts can be sold. Ads can change with the time of day, weather and stock, and app members can be offered something to buy inside.',
+			],
+			[
+				'Should a fuel retailer join a forecourt media network or run its own?',
+				'Run its own if it wants to keep the media revenue, the loyalty data and the supplier relationships. Joining a forecourt media network is less work, but that network sells your screens, sets the prices and pays you a share. Running your own on a self-service platform means suppliers book the pump, shopfront and counter screens themselves, so a small team can sell and report campaigns across every site.',
+			],
+			[
+				'Does pump and forecourt media drive in-store sales?',
+				'Yes. Pump and forecourt screens drive in-store sales when they give drivers a reason to walk in, such as a coffee or meal deal that fits the time of day and the weather. Personalisation Hub follows the offer through to the shopfront and counter screens, matches every exposure to sales and measures fuel-to-store conversion, so you can see which offers bring drivers inside and which don\'t.',
+			],
+			[
+				'How often should a convenience retailer message loyalty members?',
+				'Message loyalty members when there is a reason to, not on a fixed schedule. The best moment is when they are on site, at the pump, the shopfront or the counter, where an offer that fits the time, weather and stock can be used straight away. Personalisation Hub picks those moments from your own loyalty data and measures what each offer sold, so you can drop the messages that don\'t sell.',
+			],
+			[
+				'How do you stop pump screens annoying drivers?',
+				'Mix useful content with the ads and make every message fit the moment. Pump screens can show today\'s offers, local information and products from inside the store alongside paid supplier ads, and you decide how many campaigns play in each rotation and how many slots suppliers can buy. Content changes by site, daypart, weather and stock, so drivers see fewer, more relevant messages during the fill.',
+			],
+			[
 				'Do we need new screens?',
 				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. Its player runs on the signage hardware you have, so you can start with the pump, window and counter screens already in your stores and add screens only where you want more reach.',
 			],
@@ -94,8 +114,25 @@ return [
 				[ 'How the retail media platform works', '/white-label-retail-media-platform/' ],
 			],
 			[
-				'How do virtual queues work at deli and service counters?',
-				'Shoppers scan the QR code on the counter display, join the queue from their phone and pick what they are there to buy, such as sliced meats or cheese, then keep shopping until they are called. Staff see each reason, and screens can play offers that match what the people in the queue want, so waiting time becomes shopping time.',
+				'Can shoppers leave a deli or service counter queue and come back when called?',
+				'Yes. Shoppers scan the QR code on the counter display, join the queue from their phone and pick what they are there to buy, such as sliced meats or cheese, then keep shopping until they are called back to the counter. Staff see each reason, and screens can play offers that match what the people in the queue want, so waiting time becomes shopping time.',
+			],
+			[
+				'How much does supermarket digital signage cost, and how fast does it pay back?',
+				'It depends on how many stores and screens you run, so use the calculator on this page to estimate the return for your own stores. Personalisation Hub runs on the screens you already have, which keeps the hardware cost down. Start with a 30-day free trial on AWS Marketplace; after the trial it is added to your AWS bill, so you can see it pay back in one store before you roll out.',
+			],
+			[
+				'Where should screens go in a supermarket?',
+				'Put screens where shoppers make decisions: at the entrance, at the end of aisles, on the shelf edge and at deli and service counters. Entrance screens set out the day\'s offers, aisle and shelf-edge screens reach shoppers next to the product, and counter screens turn waiting time into shopping time. Start with the screens you already have, then add more where suppliers want to book and where results show they sell.',
+			],
+			[
+				'Can an independent or regional grocer run its own retail media network?',
+				'Yes. A regional grocer can run its own network without an ad operations team, because Personalisation Hub works on the screens it already has and suppliers book campaigns through self-service. Start in one store on the 30-day free trial, prove the results to your first suppliers and roll out store by store. Independent grocers can also be brought together into one network by an operator.',
+				[ 'Run your own retail media network', '/run-your-own-rmn/' ],
+			],
+			[
+				'What happens to shoppers\' loyalty data?',
+				'It stays in your own AWS account. Personalisation Hub is self-hosted, so audiences are built and activated inside your own cloud from your CDP, CRM and loyalty data, and the data is never shared. Suppliers and advertisers see reach and sales results, never the underlying shopper data, which keeps you in control of who can reach which audiences and protects the trust of your shoppers.',
 			],
 			[
 				'Do we need new screens?',
@@ -141,8 +178,28 @@ return [
 				'In-store retail media is measured with closed-loop measurement: every exposure is matched back to checkout and sales data. Personalisation Hub links each sale to the campaigns and screens that drove it, so advertisers see the incremental result rather than a count of plays or the raw data, and you see which screens pay for themselves. The same loop optimises each campaign\'s next version.',
 			],
 			[
-				'Should we run our in-store media ourselves or hand it to a media partner?',
-				'Run it yourselves if you want to keep the media revenue, the shopper data and the advertiser relationships. A platform makes that practical: Personalisation Hub runs in your own AWS account and advertisers book through self-service, so a small team can sell and report campaigns. A media partner suits a retailer that wants no part in selling media, at the cost of a share of the revenue and less control.',
+				'Should a retailer build, buy or join a retail media network?',
+				'Most retailers with their own stores should buy a platform and run the network themselves. Building the software in-house is a large engineering project, and joining a network or handing it to a media partner gives away control of the screens, inventory, shopper data and a share of the revenue. A self-hosted platform such as Personalisation Hub runs in your own AWS account, so you keep all four and advertisers book through self-service.',
+			],
+			[
+				'How much should a retailer charge brands for in-store screen ads?',
+				'Charge what your audience and its proven sales are worth to the brands that sell in your stores. Today the platform sells through direct deals: a brand buys slots in your screen rotation, by store, screen and daypart, at a fixed price over an agreed period, and you set the price of each deal. Closed-loop sales results are what support a higher price when the brand renews.',
+			],
+			[
+				'How do you prove in-store media drove extra sales, not sales that would have happened anyway?',
+				'You compare sales of the advertised products with what they would have been without the campaign, which is called incremental lift. That comparison needs a baseline, such as similar stores that did not run the campaign or the same stores in a period without it. Personalisation Hub supplies the data it is built on: every exposure matched to checkout and sales of the advertised products, store by store and screen by screen.',
+			],
+			[
+				'How much loyalty data or audience does a retailer need to start?',
+				'You can start with no loyalty data at all, because screens can already change content by store, time of day, weather and stock. Connecting your loyalty, CRM and CDP data later adds audiences that advertisers can target and sales they can be measured against, all inside your own AWS account. Start in one store on the 30-day free trial and connect more data as the network grows.',
+			],
+			[
+				'Who runs a retail media network day to day?',
+				'A small team inside the retailer runs it: someone who sells to brands and suppliers, and someone who plans the screens and reports results. Personalisation Hub handles most of the rest. Advertisers choose stores, screens and dates, upload their creative and book campaigns themselves, campaigns keep optimising as results come in, and the AI campaign agent can build creative from a brief, so you need no extra ad operations team.',
+			],
+			[
+				'Will in-store ads annoy shoppers?',
+				'No. In-store ads don\'t annoy shoppers when they are relevant and mixed with useful content. You decide how many campaigns play in each screen rotation and how many of those slots brands can buy, so your own offers, services and store information keep their place. Content changes with the time of day, weather, stock and the shoppers in front of the screen, so people see fewer, better-matched messages instead of the same ad on repeat.',
 			],
 			[
 				'Can in-store screens be sold programmatically through DSPs?',
