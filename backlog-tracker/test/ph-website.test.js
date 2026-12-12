@@ -94,6 +94,9 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // off by default, one line at a time, cued lines in step, captions are script lines, toggle saved; the preview path) skip themselves when FAST.
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour-vo-std.test.mjs")], { encoding: "utf8", timeout: 30 * 60 * 1000 });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 12 Dec 2026: PH User Privacy (no usernames for anonymous visitors: the users REST routes, author archives, author names).
+{ const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "user-privacy.test.php")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 const fp = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "operator.test.php")], { encoding: "utf8" });
 process.stdout.write(fp.stdout || "");
 process.stderr.write(fp.stderr || "");

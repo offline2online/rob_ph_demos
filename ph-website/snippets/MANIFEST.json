@@ -332,5 +332,19 @@
         "sha256": "5a1b1d202286d3b942275b8281942fee440b82a34afe7cccd432384f6a09dc02"
       }
     ]
+  },
+  {
+    "id": null,
+    "title": "PH User Privacy",
+    "version": "1.0.0",
+    "folder": "ph-user-privacy",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 5829,
+        "sha256": "e3c47e61e5240d505b40136ce38e017479ce2cee5573e89338df4a46744bc008"
+      }
+    ],
+    "note": "main.php carries __ID__ once (namespace AngieSnippets\\PhUserPrivacy___ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256."
   }
 ]
