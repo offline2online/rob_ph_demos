@@ -61,7 +61,7 @@ function twin_for( $post ) {
 		if ( trim( (string) $html ) === '' ) {
 			$html = apply_filters( 'the_content', $post->post_content );
 		}
-		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_url( $post->ID ), $html . faq_html( $post->ID ) );
+		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_url( $post->ID ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
 		set_transient( $key, $md, 300 );
 	}
 	return $md;

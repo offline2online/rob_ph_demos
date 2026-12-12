@@ -319,5 +319,58 @@
         "sha256": "fe928f542c3e83f904e3f9d9a5e05cd58024a6d0adffe8a7ead878966b79d708"
       }
     ]
+  },
+  {
+    "id": null,
+    "title": "PH Security Headers",
+    "version": "1.0.0",
+    "folder": "ph-security-headers",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 4409,
+        "sha256": "5a1b1d202286d3b942275b8281942fee440b82a34afe7cccd432384f6a09dc02"
+      }
+    ]
+  },
+  {
+    "id": null,
+    "title": "PH User Privacy",
+    "version": "1.0.0",
+    "folder": "ph-user-privacy",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 5829,
+        "sha256": "e3c47e61e5240d505b40136ce38e017479ce2cee5573e89338df4a46744bc008"
+      }
+    ],
+    "note": "main.php carries __ID__ once (namespace AngieSnippets\\PhUserPrivacy___ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256."
+  },
+  {
+    "id": null,
+    "title": "PH Quiet Versions",
+    "version": "1.0.0",
+    "folder": "ph-quiet-versions",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 6506,
+        "sha256": "ad7285e53fad68d1365a5ecdee03874446a77689f59cbd5cd6dcbd30b7d4a9ef"
+      }
+    ]
+  },
+  {
+    "id": null,
+    "title": "PH Login Guard",
+    "version": "1.0.0",
+    "folder": "ph-login-guard",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 10201,
+        "sha256": "49e1ec45a94d97efb18dc74c68c47973dcbb1626bc81c91d32b53e625c118195"
+      }
+    ]
   }
 ]

@@ -543,7 +543,7 @@ foreach ( $px->query( '//section[@id="faq"]//details' ) as $det ) {
 }
 // The JSON-LD answer may carry the CTA as an <a>; its text without tags is what the page shows.
 $ldq = array_map( function ( $q ) { return array( $q['name'], trim( strip_tags( $q['acceptedAnswer']['text'] ) ) ); }, $byType['FAQPage']['mainEntity'] );
-ok( 17 === count( $visible ) && $visible === $ldq, 'FAQPage equals the visible FAQ (' . count( $visible ) . ' questions)' );
+ok( 18 === count( $visible ) && $visible === $ldq, 'FAQPage equals the visible FAQ (' . count( $visible ) . ' questions)' );
 ok( 'Running your own RMN' === trim( $px->query( '//section[@id="faq"]//h2' )->item( 0 )->textContent ), 'FAQ titled "Running your own RMN"' );
 // Rob's 15 Nov 2026 rewrite (B9eyzr7i3Rgkl7EQ5idN): thirteen questions and answers, word for word and in this order.
 $faqWant = array(
@@ -563,18 +563,19 @@ $faqWant = array(
 	array( 'How long does it take to launch?', 'The platform installs in your own AWS account in about 1 hour 15 minutes, as stated on the AWS Marketplace listing, so the technology is not what holds you back. How fast your network launches depends on how quickly you sign up venues, put players on their screens and win your first advertisers, and the free roll-out runway gives you time to do that before monthly platform fees apply.' ),
 	array( 'How are in-store ads measured to industry standards?', 'Impressions, audiences and outcomes are measured in line with the IAB and MRC in-store retail media standards, so results stand up next to every other channel. Every campaign reports plays and views by screen and venue, with the same formats and definitions in every venue, and where a venue shares its sales data, campaigns are measured from screen to sale to show what was truly incremental.' ),
 	array( 'Can brands buy my network programmatically?', 'No. Today brands buy your network through direct advertiser deals, by slot, at a fixed CPM over an agreed period, and those relationships stay with you. Programmatic reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming, as an extra revenue stream on the screens you already sell, not a replacement for selling direct.' ),
+	array( 'Should I join an existing network or run my own retail media network?', 'Run your own if you know an industry and its venues and want to own the network, its advertisers and its income. Joining an existing network is simpler, but its owner sets the prices, keeps the advertiser relationships and decides what your venues earn. On the white-label platform your network carries your brand and runs in your own AWS account, and you have time to sign up venues and win advertisers before monthly platform fees apply.' ),
 	array( 'How do I get started?', 'Register your interest and tell us your industry and the relationships you have in it. There\'s no commitment: we\'ll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now.' ),
 );
-ok( array_column( $faqWant, 0 ) === array_column( $visible, 0 ), 'FAQ: the thirteen questions in the brief\'s order, then (12 Dec 2026, 18TIejjalRgqyUgGvkFJ) the four answer-first questions before "How do I get started?"' );
+ok( array_column( $faqWant, 0 ) === array_column( $visible, 0 ), 'FAQ: the thirteen questions in the brief\'s order, then (12 Dec 2026, 18TIejjalRgqyUgGvkFJ) the four answer-first questions, then (12 Dec 2026, lDrVicSGTQbXXuFAQSHj) join or run your own, before "How do I get started?"' );
 foreach ( $faqWant as $i => $want ) {
 	ok( $want === array_slice( operator_faq()[ $i ], 0, 2 ), 'FAQ copy word for word: ' . $want[0] );
-	ok( ( 16 === $i ? $want[1] . ' Register your interest' : $want[1] ) === $visible[ $i ][1], 'FAQ shows, word for word: ' . $want[0] );
+	ok( ( 17 === $i ? $want[1] . ' Register your interest' : $want[1] ) === $visible[ $i ][1], 'FAQ shows, word for word: ' . $want[0] );
 }
-$faqCopy = array( 16 => $faqWant[16][1] );
-ok( $visible[16][1] === $faqCopy[16] . ' Register your interest', '"How do I get started?" shows its answer, then the "Register your interest" link' );
-ok( array( '#request-info', 'Register your interest', 'phf-pill', 1 ) === $faqCta[16] && 16 === count( array_filter( array_slice( $faqCta, 0, 16 ), 'is_null' ) ), 'FAQ: only "How do I get started?" has a link, one pink pill "Register your interest" to #request-info' );
-$lastLd = $byType['FAQPage']['mainEntity'][16]['acceptedAnswer']['text'];
-ok( $faqCopy[16] . ' <a href="https://personalisationhub.com/run-your-own-rmn/#request-info">Register your interest</a>' === $lastLd, 'FAQ JSON-LD: the last answer carries the same link, absolute: ' . substr( $lastLd, -110 ) );
+$faqCopy = array( 17 => $faqWant[17][1] );
+ok( $visible[17][1] === $faqCopy[17] . ' Register your interest', '"How do I get started?" shows its answer, then the "Register your interest" link' );
+ok( array( '#request-info', 'Register your interest', 'phf-pill', 1 ) === $faqCta[17] && 17 === count( array_filter( array_slice( $faqCta, 0, 17 ), 'is_null' ) ), 'FAQ: only "How do I get started?" has a link, one pink pill "Register your interest" to #request-info' );
+$lastLd = $byType['FAQPage']['mainEntity'][17]['acceptedAnswer']['text'];
+ok( $faqCopy[17] . ' <a href="https://personalisationhub.com/run-your-own-rmn/#request-info">Register your interest</a>' === $lastLd, 'FAQ JSON-LD: the last answer carries the same link, absolute: ' . substr( $lastLd, -110 ) );
 ok( 1 === count( array_filter( $byType['FAQPage']['mainEntity'], function ( $q ) { return false !== strpos( $q['acceptedAnswer']['text'], '<' ); } ) ), 'FAQ JSON-LD: no other answer carries markup' );
 $faqText = implode( ' ', array_merge( ...$visible ) );
 // 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): only "Can brands buy my network programmatically?" may say "programmatic" or "DSP", as coming; every other rule holds for the rest.
@@ -597,6 +598,28 @@ ok( $llms === operator_llms_filter( $llms, false ), 'hidden: llms.txt unchanged'
 $ll = operator_llms_filter( $llms, true );
 ok( false !== strpos( $ll, "## Run your own RMN\n\n- [Run your own retail media network (RMN)](https://personalisationhub.com/run-your-own-rmn/?format=md): " ) && strpos( $ll, '## Run your own RMN' ) < strpos( $ll, '## Pricing and trial' ), 'live: llms.txt has a "Run your own RMN" section with the one entry, before Pricing and trial' );
 ok( $ll === operator_llms_filter( $ll, true ) && 1 === substr_count( $ll, 'run-your-own-rmn' ), 'live: llms.txt section added once' );
+/* 12 Dec 2026 (NKsbVxtSD10s3zFU3JFJ): the earnings calculator joins llms.txt's calculator section, generated from the block's own fields */
+$calc_llms = "# PH\n\n## Business model calculator\n\n- [Telco Retail business model calculator](https://personalisationhub.com/industries/telco/): x\n\nSupported industries: Telco Retail. Agents: ...\n\n## Pricing and trial\n";
+$cl = operator_llms_filter( $calc_llms, true );
+preg_match( '/## Business model calculator\n\n(.*?)\n\nSupported industries:/s', $cl, $clm );
+ok( isset( $clm[1] ) && false !== strpos( $clm[1], "\n" . operator_calc_llms_line() ) && 1 === substr_count( $cl, 'Run Your Own RMN earnings calculator' ), 'live: llms.txt lists the Run Your Own RMN earnings calculator in the calculator section, once' );
+foreach ( operator_calc_fields() as $f ) {
+	ok( false !== stripos( operator_calc_llms_line(), $f['label'] ), 'RMN calculator line names the input: ' . $f['label'] );
+}
+foreach ( operator_calc_outputs( 'operator' ) as $l ) {
+	ok( false !== stripos( operator_calc_llms_line(), $l ), 'RMN calculator line names the output: ' . $l );
+}
+ok( $cl === operator_llms_filter( $cl, true ) && $calc_llms === operator_llms_filter( $calc_llms, false ), 'RMN calculator line: once when live, never when hidden' );
+ok( ! preg_match( '/\b(dsp|dsps|programmatic)\b/i', operator_calc_llms_line() . OPERATOR_LLMS_SUMMARY ), 'RMN calculator line and summary: no DSP or programmatic wording' );
+foreach ( array( 'start their own retail media network', 'venues', 'white-label', 'earnings estimator', 'own AWS account' ) as $term ) {
+	ok( false !== stripos( OPERATOR_LLMS_SUMMARY, $term ), 'llms.txt RMN line says: ' . $term );
+}
+$twd = operator_twin( '11 December 2026' );
+ok( 1 === substr_count( $twd, "\nLast updated: 11 December 2026\n" ) && strpos( $twd, 'Last updated: ' ) < strpos( $twd, '## Key facts' ) && false === strpos( operator_twin(), 'Last updated' ), 'twin: Last updated from the page\'s modified date, before the first section; none without a date' );
+foreach ( operator_faq() as $qa ) {
+	ok( false !== strpos( $twd, '### ' . $qa[0] . "\n" ), 'twin carries the closing-FAQ question: ' . $qa[0] );
+}
+ok( false !== strpos( $twd, '## Benefits calculator' ) && false !== strpos( $twd, '## Interactive product tour' ), 'twin: calculator and tour sections' );
 $GLOBALS['pages'] = array(); $mkpage( 10900 );
 ok( null === operator_agent_page( false ), 'hidden: the agent endpoint gets nothing' );
 $ap = operator_agent_page( true );
@@ -613,9 +636,9 @@ foreach ( array( '## Key facts', '**Your brand, your own AWS account:**', "**Wit
 }
 ok( false === strpos( $tw, 'which describes you' ) && false === strpos( $tw, 'individual operator, part of an operator team' ) && false === strpos( $tw, 'i_am' ), 'twin: the gate and the request form no longer mention the "I am" field' );
 foreach ( operator_faq() as $qa ) { ok( false !== strpos( $tw, '### ' . $qa[0] . "\n\n" . $qa[1] ), 'twin FAQ: ' . $qa[0] ); }
-ok( false !== strpos( $tw, '### How do I get started?' . "\n\n" . operator_faq()[16][1] . "\n\n[Register your interest](https://personalisationhub.com/run-your-own-rmn/#request-info)\n\n## Interactive product tour" ) && 1 === substr_count( $tw, '](https://personalisationhub.com/run-your-own-rmn/#request-info)' ), 'twin FAQ: "How do I get started?" ends with the same link, as markdown' );
+ok( false !== strpos( $tw, '### How do I get started?' . "\n\n" . operator_faq()[17][1] . "\n\n[Register your interest](https://personalisationhub.com/run-your-own-rmn/#request-info)\n\n## Interactive product tour" ) && 1 === substr_count( $tw, '](https://personalisationhub.com/run-your-own-rmn/#request-info)' ), 'twin FAQ: "How do I get started?" ends with the same link, as markdown' );
 $twFaq = substr( $tw, strpos( $tw, "## FAQ\n" ), strpos( $tw, "## Interactive product tour" ) - strpos( $tw, "## FAQ\n" ) );
-ok( 17 === substr_count( $twFaq, "\n### " ) && ! preg_match( '/lock-?in/i', $tw ), 'twin FAQ: seventeen questions, no "no lock-in"' );
+ok( 18 === substr_count( $twFaq, "\n### " ) && ! preg_match( '/lock-?in/i', $tw ), 'twin FAQ: eighteen questions, no "no lock-in"' );
 $twFaq = $noProg( $twFaq );
 foreach ( array( '/programmatic/i', '/\bDSPs?\b/', '/\bMCP\b/', '/%/', '/\$/', '/lock-?in/i' ) as $re ) { ok( ! preg_match( $re, $twFaq ), "twin FAQ: nothing matching $re" ); }
 foreach ( array( '/programmatic/i', '/\bDSPs?\b/', '/\bMCP\b/', '/%/', '/\$/', '/lock-?in/i' ) as $re ) { ok( ! preg_match( $re, $noProg( wp_json_encode( operator_faq_ld(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) ) && ! preg_match( $re, $noProg( implode( ' ', array_merge( ...operator_faq() ) ) ) ), "operator_faq() and its JSON-LD: nothing matching $re" ); }
@@ -639,7 +662,7 @@ ok( false !== strpos( $brief, '"Operator team": "' . $teamCard . '"' ), 'brief: 
 // 15 Nov 2026 (92tOS4qL1KqeOF3jPu24): Q2, Q8 and Q13 on expertise, existing relationships, and region and industry.
 ok( 'Whichever you are, the strongest applicants know their industry well and have existing relationships to build on.' === substr( operator_faq()[1][1], -strlen( 'Whichever you are, the strongest applicants know their industry well and have existing relationships to build on.' ) ), 'FAQ Q2 ends on knowing the industry and existing relationships' );
 ok( 'Can I get exclusive rights to an industry?' === operator_faq()[7][0] && 'Networks are set up by region and industry, and sized to the audience their venues reach. Exclusivity goes to people who know that industry and already have relationships with its venues and the brands that sell through them, because those relationships are what launch and grow a network. Places are limited, and you keep your exclusivity by hitting the agreed roll-out and growth milestones.' === operator_faq()[7][1], 'FAQ Q8 "Can I get exclusive rights to an industry?": region and industry, existing relationships, word for word' );
-ok( 'How do I get started?' === operator_faq()[16][0] && 'Register your interest and tell us your industry and the relationships you have in it. There\'s no commitment: we\'ll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now.' === operator_faq()[16][1] && true === ( operator_faq()[16][2] ?? null ), 'FAQ Q13 "How do I get started?": your industry and the relationships you have in it, word for word, still linking #request-info' );
+ok( 'How do I get started?' === operator_faq()[17][0] && 'Register your interest and tell us your industry and the relationships you have in it. There\'s no commitment: we\'ll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now.' === operator_faq()[17][1] && true === ( operator_faq()[17][2] ?? null ), 'FAQ Q13 "How do I get started?": your industry and the relationships you have in it, word for word, still linking #request-info' );
 $faqAll = implode( ' ', array_merge( ...operator_faq() ) ) . ' ' . (string) wp_json_encode( operator_faq_ld() ) . ' ' . $tw;
 ok( ! preg_match( '/industry first|then by region|first come, first served/i', $faqAll ), 'nothing in the FAQ, its JSON-LD or the twin says "industry first", "then by region" or "first come, first served"' );
 ok( false !== strpos( $tw, '### Can I get exclusive rights to an industry?' . "\n\n" . operator_faq()[7][1] ) && false !== strpos( (string) wp_json_encode( operator_faq_ld() ), 'already have relationships with its venues' ), 'twin and FAQPage JSON-LD: the new Q8' );

@@ -576,6 +576,10 @@ ok( 0 === $abl_rc, 'ph-blog-abilities.test.php: ' . implode( ' ', $abl_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/industry-answers.test.php' ) . ' 2>&1', $iaq_out, $iaq_rc );
 ok( 0 === $iaq_rc, 'industry-answers.test.php: ' . implode( ' ', $iaq_out ) );
 
+/* llms.txt and the markdown twins match the live pages (12 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/llms-twins.test.php' ) . ' 2>&1', $ltw_out, $ltw_rc );
+ok( 0 === $ltw_rc, 'llms-twins.test.php: ' . implode( ' ', $ltw_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );

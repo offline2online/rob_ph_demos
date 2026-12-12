@@ -49,7 +49,7 @@ const OPERATOR_META_DESC     = 'Run your own retail media network (RMN) on a whi
 const OPERATOR_OG_TITLE      = 'Run Your Own Retail Media Network (RMN)';
 /** Used for og:image only when neither the home page nor SEOPress names a social image: the home hero, which shows content. */
 const OPERATOR_OG_FALLBACK   = 'https://personalisationhub.com/wp-content/uploads/2026/11/home-hero-bg.webp';
-const OPERATOR_LLMS_SUMMARY  = 'run your own retail media network on a white-label platform with real-time in-store personalisation, in your own AWS account; estimate your earnings with the calculator and take the interactive product tour.';
+const OPERATOR_LLMS_SUMMARY  = 'for people who want to start their own retail media network across venues they don\'t own: a white-label retail media platform under your own brand with real-time in-store personalisation, in your own AWS account; estimate your earnings with the earnings estimator (benefits calculator) and take the interactive product tour.';
 /** The blocks' shortcodes: block => tag. */
 const OPERATOR_SHORTCODES    = array( 'calculator' => 'ph_operator_calculator', 'tour' => 'ph_operator_tour', 'faq' => 'ph_operator_faq', 'request' => 'ph_operator_request' );
 /** The page's empty Elementor mount containers, in page order: block => the container's CSS ID (operator_mount_blocks()). */
@@ -454,9 +454,9 @@ function operator_head_html( array $img, $live ) {
  * The markdown twin (?format=md), built from the lists in operator-content.php: the calculator and FAQ the blocks render, and the copy
  * the Elementor page carries (word for word from the build brief; tests/operator.test.php checks the brief holds every line).
  * The calculator is described by its inputs, outputs, the defaults' figures in both modes and the page's own "How it's calculated"
- * text; neither share constant is ever in it.
+ * text; neither share constant is ever in it. $updated: the page's modified date, printed as "Last updated: <date>" (ai-surface.php).
  */
-function operator_twin() {
+function operator_twin( $updated = '' ) {
 	$d     = operator_defaults();
 	$cards = function ( array $rows ) {
 		$md = '';
@@ -494,7 +494,31 @@ function operator_twin() {
 	$md .= "## Interactive product tour\n\n" . OPERATOR_TOUR_H . ': ' . OPERATOR_TOUR_P . ' Unlock it on the page (' . OPERATOR_URL . '#tour) with your full name, email, where you plan to operate, your background and your agreement to be contacted; our team will also follow up with more on the opportunity.' . "\n"
 		. "\n## " . OPERATOR_REQUEST_EB . "\n\n" . OPERATOR_REQUEST_H . ': ' . OPERATOR_REQUEST_P . ' To register your interest, use the form at the bottom of the page (' . OPERATOR_URL . '#request-info): your full name, email, where you plan to operate, the industry you want to run your network in (' . strtolower( implode( ', ', OPERATOR_VENUE_TYPES ) ) . ', or another you name), your background, anything you\'d like us to know (optional) and your agreement to be contacted.' . "\n";
 	// The definition, the pointers and "How do I start my own retail media network?" with its steps, before "## Key facts", as the page shows them under the H1.
-	return ind_twin_with_answers( $md, OPERATOR_SLUG );
+	$md = ind_twin_with_answers( $md, OPERATOR_SLUG );
+	return function_exists( __NAMESPACE__ . '\\ai_twin_with_updated' ) ? ai_twin_with_updated( $md, $updated ) : $md;
+}
+
+/** The page's modified date for its twin ("12 December 2026"), or '' when the page is not found. */
+function operator_updated_date() {
+	$id = operator_page_id();
+	return $id && function_exists( __NAMESPACE__ . '\\ai_post_modified_date' ) ? ai_post_modified_date( get_post( $id ) ) : '';
+}
+
+/**
+ * The page's earnings calculator as one line of llms.txt's "## Business model calculator" section, generated from the fields and
+ * outputs the calculator block renders (operator-content.php). It is not a calculators() entry: it has two modes and no workbook, so the
+ * calculate_business_model tool does not run it; browser agents run it on the page with estimate_rmn_earnings.
+ */
+function operator_calc_llms_line() {
+	$in = array();
+	foreach ( operator_calc_fields() as $f ) {
+		$in[] = lcfirst( $f['label'] );
+	}
+	$out = array();
+	foreach ( operator_calc_outputs( 'operator' ) as $l ) {
+		$out[] = lcfirst( $l );
+	}
+	return '- [Run Your Own RMN earnings calculator](' . OPERATOR_URL . '): Enter a few figures about a retail media network across venues (' . implode( ', ', $in ) . '), choose "' . OPERATOR_MODES['operator'] . '" or "' . OPERATOR_MODES['retailer'] . '", and get an instant estimate of what the network could earn. Outcome: ' . implode( ', ', $out ) . '. No workbook download; on the page, browser agents can run it with the WebMCP tool `estimate_rmn_earnings`.';
 }
 
 /** llms.txt: a "## Run your own RMN" section with the page's twin, only once the page is live. Placed before "## Pricing and trial". */
@@ -502,6 +526,12 @@ function operator_llms_filter( $text, $live ) {
 	$text = (string) $text;
 	if ( ! $live || false !== strpos( $text, '## Run your own RMN' ) ) {
 		return $text;
+	}
+	// The earnings calculator joins the "## Business model calculator" section (calculators.php, an earlier ph_llms_txt filter), after its last line.
+	$calc = strpos( $text, '## Business model calculator' );
+	$sup  = false === $calc ? false : strpos( $text, "\nSupported industries:", $calc );
+	if ( false !== $sup && false === strpos( $text, operator_calc_llms_line() ) ) {
+		$text = substr( $text, 0, $sup ) . operator_calc_llms_line() . "\n" . substr( $text, $sup );
 	}
 	$sec = "## Run your own RMN\n\n- [Run your own retail media network (RMN)](" . OPERATOR_URL . '?format=md): ' . OPERATOR_LLMS_SUMMARY . " On the page, browser agents can run its earnings calculator with the WebMCP tool estimate_rmn_earnings.\n\n";
 	$at  = strpos( $text, '## Pricing and trial' );
@@ -516,7 +546,7 @@ function operator_agent_page( $live ) {
 	if ( ! $live || ! operator_page_id() ) {
 		return null;
 	}
-	return array( 'title' => 'Run your own retail media network (RMN)', 'url' => OPERATOR_URL, 'summary' => ucfirst( OPERATOR_LLMS_SUMMARY ), 'md' => operator_twin() );
+	return array( 'title' => 'Run your own retail media network (RMN)', 'url' => OPERATOR_URL, 'summary' => ucfirst( OPERATOR_LLMS_SUMMARY ), 'md' => operator_twin( operator_updated_date() ) );
 }
 
 /** robots.txt: the page's path in the AI agents' allow group (ai-surface.php, ph_ai_robots_allow), only once live. */
@@ -818,7 +848,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_OPERATOR_TEST' ) ) {
 		header( 'Link: <' . OPERATOR_URL . '>; rel="canonical"' );
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Cache-Control: public, max-age=300' );
-		echo operator_twin(); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
+		echo operator_twin( operator_updated_date() ); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
 		exit;
 	}, -1 );
 	add_filter( 'pre_get_document_title', __NAMESPACE__ . '\\operator_document_title', 999 );
