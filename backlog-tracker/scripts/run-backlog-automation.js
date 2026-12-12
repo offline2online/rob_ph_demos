@@ -151,6 +151,41 @@ async function firestoreHeaders() {
   return { "Content-Type": "application/json", Authorization: `Bearer ${await getAccessToken()}` };
 }
 
+// Every network call in this script goes to Google (Firestore and the token
+// endpoint). A dropped connection used to end the whole run: six runs between
+// 25 Nov and 5 Dec 2026 died on "TypeError: fetch failed" in their first
+// query, one of them the run a Deploy to Main had just dispatched, and each
+// showed as a failed automation run until the next tick. So a call that never
+// got an answer (fetch threw), or was answered 502/503/504 or 429, is tried
+// again after a pause. Only requests that are safe to repeat are retried:
+// reads, PATCH/DELETE, :runQuery, :commit (its writes are sets and
+// appendMissingElements transforms) and the token exchange. A POST that
+// creates a document is not: its answer may have been lost after the write.
+// HTTP errors other than those four are returned to the caller as before.
+const NET_RETRY_DELAYS_MS = [1000, 4000, 10000];
+function netRetryable(url, opts) {
+  const method = String((opts && opts.method) || "GET").toUpperCase();
+  return method !== "POST" || /:(runQuery|commit|batchGet)$|oauth2\.googleapis\.com\/token$/.test(String(url).split("?")[0]);
+}
+async function fetchWithRetry(url, opts, { delays = NET_RETRY_DELAYS_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const tries = netRetryable(url, opts) ? delays.length + 1 : 1;
+  for (let i = 0; ; i++) {
+    const last = i >= tries - 1;
+    try {
+      const res = await globalThis.fetch(url, opts);
+      if (last || ![429, 502, 503, 504].includes(res.status)) return res;
+      console.log(`[net] ${String(url).split("?")[0].split("/").slice(-2).join("/")} answered ${res.status}; trying again in ${delays[i] / 1000}s`);
+    } catch (err) {
+      // undici reports a connection that failed as TypeError("fetch failed"); anything else is not the network.
+      if (last || !(err instanceof TypeError)) throw err;
+      console.log(`[net] ${String(url).split("?")[0].split("/").slice(-2).join("/")} got no answer (${(err && err.cause && err.cause.code) || (err && err.message) || err}); trying again in ${delays[i] / 1000}s`);
+    }
+    await sleep(delays[i]);
+  }
+}
+// Shadows the global for the rest of this file, so every call below retries.
+const fetch = (url, opts) => fetchWithRetry(url, opts);
+
 async function runQuery(structuredQuery) {
   const res = await fetch(`${FIRESTORE_BASE}:runQuery`, {
     method: "POST",
@@ -6822,8 +6857,13 @@ const VERSION_JS = "backlog-tracker/public/js/version.js";
 const PROTOTYPE_WORKFLOW = "dsp-prototype.yml";
 const FAQ_SYNC_WORKFLOW = "faq-content.yml";
 const CONSOLE_DEPLOY_WORKFLOW = "deploy-backlog-tracker.yml";
-// Workflows that deploy all of main, so a newer success carries this merge.
-const HEALABLE_DEPLOYS = new Set([CONSOLE_DEPLOY_WORKFLOW, "dsp-api-deploy.yml"]);
+// Workflows that deploy all of main, so a newer success carries this merge:
+// the console's, and every hosted service's (HOSTED_DEPLOYS; each checks out
+// main). deploy-pharmacy-screen.yml was missing from this set until 6 Dec
+// 2026: a failed Pharmacy Screen deploy was never re-run, and a later
+// successful one was never adopted, so twelve cards read "Live · deploy
+// failure" for up to ten days after the deploy that carried them had passed.
+const HEALABLE_DEPLOYS = new Set([CONSOLE_DEPLOY_WORKFLOW, ...HOSTED_DEPLOYS.map((d) => d.workflow)]);
 
 // Does this merge change what deploy-backlog-tracker.yml deploys (the console
 // and faq/), other than the version bump every train makes?
@@ -8431,13 +8471,16 @@ async function processRevertPr(item) {
 // within a couple of minutes of the run actually finishing even though
 // nothing pushes that update proactively.
 //
-// A card whose deploy FAILED is re-checked too, for a week after its merge:
+// A card whose deploy FAILED is re-checked too, for 30 days after its merge:
 // the fix for a transient deploy failure is re-running that same run, and
 // `gh run view` reports the latest attempt's conclusion, so the card turns
 // green on the next tick instead of saying "Deploy failure" forever
 // (10 Oct 2026, PR #359 — run 38087481082 failed on a Google blip and
 // passed on re-run).
-const DEPLOY_FAILURE_RECHECK_MS = 7 * 24 * 60 * 60 * 1000;
+// 30 days (7 until 6 Dec 2026): a failure that waits on a person, such as a
+// role the deploy account lacks, can take longer than a week to clear, and
+// the card must still turn green when it does.
+const DEPLOY_FAILURE_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
 
 // What to do about a deploy run that finished "failure". main is cumulative,
 // so a NEWER deploy of main that succeeded has shipped this merge too — the
@@ -9278,4 +9321,5 @@ module.exports = {
   healFailedDeploy, legacyDeployHealable,
   // test/deploy-tracking.test.js
   planDeployRuns, rollUpDeployRuns, resolveDeployRun, consoleDeployNeeded, prototypeSourceStamp, prototypeBuildCurrent, deployFailureNote, findDispatchedDeployRun,
+  HEALABLE_DEPLOYS, DEPLOY_FAILURE_RECHECK_MS, fetchWithRetry, netRetryable,
 };

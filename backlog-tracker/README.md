@@ -1707,8 +1707,9 @@ workflow, use Re-run jobs on the same run of a failed `faq-content.yml`
 (a new run started by hand is not looked at). The status stays Merged to Main — the merge
 happened. `reconcileDeployStatuses()` resolves entries each tick (one lookup
 per run, shared by a train's cards; a failed `deploy-backlog-tracker.yml` or
-`dsp-api-deploy.yml` goes through `healFailedDeploy(runId, cache, gh,
-workflow)`), re-checks failures for 7 days, and adds one note naming the
+hosted deploy (`HOSTED_DEPLOYS`: `dsp-api-deploy.yml`, `deploy-pharmacy-screen.yml`)
+goes through `healFailedDeploy(runId, cache, gh,
+workflow)`), re-checks failures for 30 days, and adds one note naming the
 workflow and run the first time a card turns to failure. The card's badge
 (`deployBadgeHTML`) reads "Deploying… (1 of 2 done)", "Live", "Deploy failed:
 <workflow> ↗" or "Merged · no deploy tracked"; `get_backlog_item`'s `train`
@@ -1728,9 +1729,20 @@ cumulative, so it shipped this merge too); if a newer one is still going,
 it waits; if the failed run is still the newest, it re-runs its failed job
 once and the card goes back to "Deploy running…". A failure on that
 re-attempt is reported as a real one. Failed cards are also re-checked for
-a week after merging, so re-running the run by hand turns them green on
+30 days after merging, so re-running the run by hand turns them green on
 the next tick. An older run is never re-run over a newer deploy — that
 would put older code live. Tests: `test/deploy-heal.test.js`.
+
+**Every hosted deploy heals, and a dropped connection is retried (6 Dec
+2026).** `deploy-pharmacy-screen.yml` was not in `HEALABLE_DEPLOYS`, so its
+failed runs (26 Nov and 5 Dec 2026, a role its deploy account lacked) were
+never re-run and the later successful deploy was never adopted: twelve
+cards read "Live · deploy failure" for up to ten days. The set is now the
+console deploy plus every `HOSTED_DEPLOYS` workflow. In the same fortnight
+six automation runs died on `TypeError: fetch failed` in their first
+Firestore query; `fetchWithRetry` now retries a call that got no answer (or
+502/503/504/429) three times, for requests that are safe to repeat (never a
+POST that creates a document).
 
 ### The New Item form nudges toward folding in a likely duplicate
 
