@@ -4,6 +4,10 @@
  * Every answer is a direct answer (1-2 sentences), then detail, then Help Centre links.
  * Live features only. Kept consistent with the Help Centre articles linked in each entry;
  * tests/run.php checks every link against faq/data/index.json.
+ * Page 3266 (White label retail media platform, 12 Dec 2026, ticket 18TIejjalRgqyUgGvkFJ) carries nine questions: the five it had
+ * and four answer-first ones (what it includes, which screens and players, pricing, DSPs). Each answer and its detail are 40 to 80
+ * words together; DSP reach is only described as coming soon, in "Can it sell to DSPs?". The page's definition, "If you are a ..."
+ * pointers and main question with numbered steps come from PH Industry Enhancements (industry-faq.php).
  */
 if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_AE_TESTS' ) ) {
 	return array();
@@ -404,6 +408,24 @@ return array(
 				),
 			),
 			array(
+				'q'     => 'What does a white-label retail media platform include?',
+				'a'     => 'It includes what you need to run a retail media network under your own brand: advertiser self-service, first-party audience targeting, campaigns on your screens, app and website, and closed loop measurement.',
+				'd'     => 'It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features for selling to outside buyers are coming soon.',
+				'links' => array(
+					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
+				),
+			),
+			array(
+				'q'     => 'Which in-store screens and players does it run on?',
+				'a'     => 'It runs on the screens and signage players you already have: the player is a progressive web app (PWA) that runs on any digital signage hardware.',
+				'd'     => 'It is easily extended to the players already in your stores, so you can start with your entrance, aisle and counter screens, see every display\'s status centrally and add screens only where you want more reach.',
+				'links' => array(
+					array( 'How displays and devices work in Personalisation Hub', '/support-centre/digital-signage/how-displays-and-devices-work-in-personalisation-hub/' ),
+					array( 'Register a new display or device', '/support-centre/digital-signage/register-a-new-display-or-device/' ),
+				),
+			),
+			array(
 				'q'     => 'Where does it run, and who owns the data?',
 				'a'     => 'It is self-hosted in your own AWS account and VPC, so shopper and sales data never leave your environment. There is no shared multi-tenant service.',
 				'd'     => 'Audiences are built from your own first-party customer data and kept secure inside your environment.',
@@ -421,6 +443,15 @@ return array(
 				),
 			),
 			array(
+				'q'     => 'How is it priced?',
+				'a'     => 'It is a subscription billed through your own AWS account on AWS Marketplace, after a 30-day free trial.',
+				'd'     => 'After the trial it is simply added to your AWS bill, alongside the AWS hosting for your own account, and you can cancel any time. That lets you run it in one store and prove the results to your first advertisers before you roll out.',
+				'links' => array(
+					array( 'Is there a free trial?', '/support-centre/getting-started/is-there-a-free-trial/' ),
+					array( 'Install Personalisation Hub from AWS Marketplace', '/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/' ),
+				),
+			),
+			array(
 				'q'     => 'How do advertisers create campaigns?',
 				'a'     => 'Advertisers create their own ads and campaigns, and the platform keeps optimising them as results come in. You stay in control of which audiences and screens they can reach.',
 				'd'     => 'Advertiser campaigns are targeted with the same rules as any other campaign, using the audiences and objectives you define.',
@@ -435,6 +466,15 @@ return array(
 				'd'     => 'Selling your inventory to outside buyers through built-in SSP features is coming soon.',
 				'links' => array(
 					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
+				),
+			),
+			array(
+				'q'     => 'Can it sell to DSPs?',
+				'a'     => 'Not yet: selling your inventory to the major DSPs through built-in SSP features is coming soon, with integrations for Google, The Trade Desk and Amazon DSP.',
+				'd'     => 'Today advertisers buy directly from you through self-service, so the pricing, the audiences and the relationships stay with you. DSP demand will add to that revenue, not replace it.',
+				'links' => array(
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
 					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
 				),
 			),

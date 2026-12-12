@@ -18,11 +18,21 @@ foreach ( $all as $id => $f ) {
 	ok( isset( $allowed[ $id ] ) && in_array( $allowed[ $id ][1], array( 'feature', 'home' ), true ), "faq: $id is an allow-listed feature (or home) page" );
 	ok( ! in_array( $allowed[ $id ][0], array( '/retail-media-platform/' ), true ), "faq: $id is not the old retail media slug" );
 	$qn = count( $f['questions'] );
-	ok( $qn >= 4 && $qn <= 6, "faq: $id has 4 to 6 questions ($qn)" );
+	ok( 3266 === $id ? 9 === $qn : ( $qn >= 4 && $qn <= 6 ), "faq: $id has 4 to 6 questions, the White Label page 9 ($qn)" );
 	foreach ( $f['questions'] as $q ) {
 		$txt = $q['q'] . ' ' . $q['a'] . ' ' . $q['d'];
 		ok( preg_match( '/personali[sz]/i', $txt ) ? stripos( $txt, 'personalization' ) === false && stripos( $txt, 'personalize' ) === false : true, 'faq: personalisation spelled with an S: ' . $q['q'] );
-		ok( ! preg_match( '/\b(dsp|programmatic|demand[- ]side)\b/i', $txt ), 'faq: no DSP / programmatic mention: ' . $q['q'] );
+		if ( 3266 === $id && 'Can it sell to DSPs?' === $q['q'] ) {
+			ok( 0 === strpos( $q['a'], 'Not yet: ' ) && false !== strpos( $q['a'], 'is coming soon, with integrations for Google, The Trade Desk and Amazon DSP.' ) && ! preg_match( '/programmatic/i', $txt ), 'faq: the White Label DSP answer says not yet, coming soon' );
+		} else {
+			ok( ! preg_match( '/\b(dsp|programmatic|demand[- ]side)\b/i', $txt ), 'faq: no DSP / programmatic mention: ' . $q['q'] );
+		}
+		if ( 3266 === $id ) {
+			$w = str_word_count( $q['a'] . ' ' . $q['d'] );
+			ok( $w >= 40 && $w <= 80, "faq: 3266 answer and detail are 40 to 80 words ($w): " . $q['q'] );
+			ok( preg_match( '/^[^.:]+[.:]/', $q['a'], $fs ) && str_word_count( $fs[0] ) <= 40, 'faq: 3266 first sentence answers on its own: ' . $q['q'] );
+			ok( ! preg_match( '/\b(Samsung|LG|BrightSign|Android|ChromeOS|Fire TV|Amazon Signage|Walmart|Tesco|Coles|Woolworths)\b/', $txt ), 'faq: 3266 names no client, prospect or signage vendor: ' . $q['q'] );
+		}
 		ok( preg_match_all( '/[.!?](\s|$)/', $q['a'] ) <= 2 && strlen( $q['a'] ) > 20, 'faq: direct answer is one or two sentences: ' . $q['q'] );
 		ok( count( $q['links'] ) >= 1, 'faq: has a Help Centre link: ' . $q['q'] );
 		foreach ( $q['links'] as $l ) {
@@ -34,6 +44,9 @@ foreach ( array( 7020, 3566, 6254, 2711, 3035, 3477, 3973, 2389, 3266 ) as $id )
 	ok( faq_for( $id ) !== null, "faq: page $id has a block" );
 }
 ok( faq_for( 3266 ) !== null && $allowed[3266][0] === '/white-label-retail-media-platform/', 'faq: the white label retail media platform page has a block' );
+ok( array( 'What is a white label retail media platform?', 'What does a white-label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ)' );
+$g3266 = faq_graph( 3266 );
+ok( array_column( faq_for( 3266 )['questions'], 'q' ) === array_column( $g3266['mainEntity'], 'name' ), 'faq: the White Label FAQPage lists exactly the visible questions' );
 ok( faq_for( 7062 ) === null && faq_graph( 7062 ) === null && faq_html( 7062 ) === '', 'faq: legal pages have none' );
 
 $g = faq_graph( 7020 );

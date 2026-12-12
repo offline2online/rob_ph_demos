@@ -159,15 +159,19 @@ const OPERATOR_PER_DISPLAY_TIP   = 'Your potential income a year ÷ the displays
 
 /**
  * "Running your own RMN": [question, answer] or [question, answer, true] when the answer ends with the OPERATOR_FAQ_CTA link. Plain
- * text, in Rob's order and word for word from the 15 Nov 2026 rewrite (ticket B9eyzr7i3Rgkl7EQ5idN): thirteen short answers for
+ * text, in Rob's order and word for word from the 15 Nov 2026 rewrite (ticket B9eyzr7i3Rgkl7EQ5idN): thirteen short answers (seventeen since 12 Dec 2026) for
  * operators, covering what an RMN is (first-party data, measured against sales), who can run one, making money (direct advertiser deals
  * at a fixed CPM: PH is not connected to any DSPs yet, ticket ayzaMouFF6U5CIsAMbSx), what venues get, costs, hardware (every screen
  * needs a media player; Amazon Signage is the one player named), who pays for it, exclusivity, industries, what you get, measurement,
  * the calculator and getting started. "What does it cost to get started?" opens with the one-off platform setup fee, which keeps places
  * for serious applicants (Rob, 15 Nov 2026, ticket 6YWM7TMlzJE704UwvIil); it says the fee exists and never its amount. Never a fee
  * amount, minimum guarantee, revenue-share percentage, runway length or "no lock-in";
- * never "DSP", "programmatic" or "MCP" (not live); no client or brand names other than Amazon Signage in "What hardware do I need?",
- * no country positioning. The visible accordion, the
+ * never "DSP", "programmatic" or "MCP" (not live), except in "Can brands buy my network programmatically?" (12 Dec 2026, ticket
+ * 18TIejjalRgqyUgGvkFJ), which says direct deals today and names the DSP reach (Google, The Trade Desk and Amazon DSP) as coming; no
+ * client or brand names other than Amazon Signage in "What hardware do I need?" and those three in that answer,
+ * no country positioning. The same ticket added four answer-first questions before "How do I get started?": how to start (the page's
+ * main question, also its H2 with numbered steps, industry-faq.php 'run-your-own-rmn'), how long a launch takes, measurement to industry
+ * standards and programmatic buying. The visible accordion, the
  * FAQPage JSON-LD and the twin's FAQ (so the agent endpoint and llms-full.txt) all print this list, so they always match.
  */
 function operator_faq() {
@@ -184,6 +188,10 @@ function operator_faq() {
 		array( 'What do I get?', 'The white-label platform, under your brand and in your own AWS account, with the playbooks, templates and sales framework to launch. Campaigns are created by talking a brief to the AI campaign agent, which builds the creative for every screen type, and they can adapt to context such as time, weather and local stock. Venue and customer data stays in your account, and the network and its advertiser relationships are yours.' ),
 		array( 'How do advertisers know it works?', 'Every campaign reports plays and views by screen and venue. Where a venue shares its sales data, results are matched to sales of the advertised products, which is what brands pay a premium for.' ),
 		array( 'How does the earnings estimate work?', 'The calculator multiplies venues, visitors per venue per day, the share who view the ads and displays per venue to get monthly ad views, then applies the CPM to get ad revenue. Your potential income is your share of that, before costs. It also estimates extra sales from personalised offers, which Retailer mode adds to the retailer\'s potential incremental income. It\'s an estimate to explore the opportunity, not a forecast.' ),
+		array( 'How do I start my own retail media network?', 'You start in five steps: register your interest, get set up on the white-label platform in your own AWS account, sign up venues, win your first advertisers and grow on outcomes. We onboard you with the playbooks, templates and sales framework to launch, and you have time to sign up venues and win advertisers before monthly platform fees apply.' ),
+		array( 'How long does it take to launch?', 'The platform installs in your own AWS account in about 1 hour 15 minutes, as stated on the AWS Marketplace listing, so the technology is not what holds you back. How fast your network launches depends on how quickly you sign up venues, put players on their screens and win your first advertisers, and the free roll-out runway gives you time to do that before monthly platform fees apply.' ),
+		array( 'How are in-store ads measured to industry standards?', 'Impressions, audiences and outcomes are measured in line with the IAB and MRC in-store retail media standards, so results stand up next to every other channel. Every campaign reports plays and views by screen and venue, with the same formats and definitions in every venue, and where a venue shares its sales data, campaigns are measured from screen to sale to show what was truly incremental.' ),
+		array( 'Can brands buy my network programmatically?', 'No. Today brands buy your network through direct advertiser deals, by slot, at a fixed CPM over an agreed period, and those relationships stay with you. Programmatic reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming, as an extra revenue stream on the screens you already sell, not a replacement for selling direct.' ),
 		array( 'How do I get started?', 'Register your interest and tell us your industry and the relationships you have in it. There\'s no commitment: we\'ll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now.', true ),
 	);
 }

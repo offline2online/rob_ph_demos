@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.43';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.45';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -57,6 +57,7 @@ function page_url( $key ) {
 	return 'industries' === $key ? home_url( '/industries/' ) : home_url( '/industries/' . $key . '/' );
 }
 
+require_once __DIR__ . '/industry-answers.php';
 require_once __DIR__ . '/ai-hygiene.php';
 require_once __DIR__ . '/ai-surface.php';
 
@@ -66,6 +67,10 @@ add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style( 'ph-ind-nav-10063', angie_cs_get_snippet_asset_url( __FILE__, 'nav.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
 	$key = page_key();
 	if ( '' === $key ) {
+		// Run Your Own RMN and the White Label page show the answer-first blocks (industry-answers.php): their styles only.
+		if ( '' !== ind_answers_current_key() ) {
+			wp_enqueue_style( 'ph-ind-enhance-10063', angie_cs_get_snippet_asset_url( __FILE__, 'enhance.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
+		}
 		return;
 	}
 	$ver = PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063;
@@ -81,7 +86,8 @@ add_action( 'wp_head', function () {
 	}
 	$ld = data( 'ld.php' );
 	if ( isset( $ld[ $key ] ) ) {
-		echo '<script type="application/ld+json">' . $ld[ $key ] . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		// The FAQPage follows the visible FAQ: generated from industry-faq.php once the page has the ph-ind-faq container (industry-answers.php).
+		echo '<script type="application/ld+json">' . ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
 	}
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( add_query_arg( 'format', 'md', page_url( $key ) ) ) . '">' . "\n";
 }, 20 );

@@ -77,6 +77,8 @@ const OPERATOR_INCOME_SHARE   = 0.5;
 const OPERATOR_RETAILER_SHARE = 0.7;
 
 require_once __DIR__ . '/operator-content.php';
+/* The page's definition, "If you are a ..." pointers and main question with its steps (industry-faq.php 'run-your-own-rmn'). */
+require_once __DIR__ . '/industry-answers.php';
 
 /* ---------- Calculator (mirrors operator.js) ---------- */
 
@@ -491,7 +493,8 @@ function operator_twin() {
 	}
 	$md .= "## Interactive product tour\n\n" . OPERATOR_TOUR_H . ': ' . OPERATOR_TOUR_P . ' Unlock it on the page (' . OPERATOR_URL . '#tour) with your full name, email, where you plan to operate, your background and your agreement to be contacted; our team will also follow up with more on the opportunity.' . "\n"
 		. "\n## " . OPERATOR_REQUEST_EB . "\n\n" . OPERATOR_REQUEST_H . ': ' . OPERATOR_REQUEST_P . ' To register your interest, use the form at the bottom of the page (' . OPERATOR_URL . '#request-info): your full name, email, where you plan to operate, the industry you want to run your network in (' . strtolower( implode( ', ', OPERATOR_VENUE_TYPES ) ) . ', or another you name), your background, anything you\'d like us to know (optional) and your agreement to be contacted.' . "\n";
-	return $md;
+	// The definition, the pointers and "How do I start my own retail media network?" with its steps, before "## Key facts", as the page shows them under the H1.
+	return ind_twin_with_answers( $md, OPERATOR_SLUG );
 }
 
 /** llms.txt: a "## Run your own RMN" section with the page's twin, only once the page is live. Placed before "## Pricing and trial". */

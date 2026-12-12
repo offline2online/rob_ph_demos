@@ -142,10 +142,20 @@ function ai_enrich_twin( $key, $md, ?array $cals = null, ?array $tours = null ) 
 	return $md;
 }
 
-/** The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. */
+/**
+ * The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. Once the page
+ * shows the generated FAQ (industry-answers.php, ind_faq_live()), the twin's "## FAQ" is generated from the same list (industry-faq.php).
+ * A page whose entry has a main question or pointers (Retail Media) also gets the definition, the pointers and the main question with
+ * its numbered steps before its first section (ind_twin_with_answers()), as the page shows them under the H1.
+ */
 function industry_twin( $key ) {
 	$all = data( 'md.php' );
-	return isset( $all[ $key ] ) ? ai_enrich_twin( $key, $all[ $key ] ) : null;
+	if ( ! isset( $all[ $key ] ) ) {
+		return null;
+	}
+	$md = ai_enrich_twin( $key, $all[ $key ] );
+	$md = function_exists( __NAMESPACE__ . '\\ind_twin_with_answers' ) ? ind_twin_with_answers( $md, $key ) : $md;
+	return function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ? ind_twin_with_faq( $md, $key ) : $md;
 }
 
 /* ------------------------------------------------------------------ llms.txt */
