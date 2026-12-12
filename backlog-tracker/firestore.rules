@@ -95,6 +95,14 @@ service cloud.firestore {
     // Change the board: everyone except an explicit "viewer". A viewer is
     // the read-only role an admin picks when someone (or someone's agent)
     // should see the board without being able to move anything on it.
+    // A Search & AI visibility question: one of the nine website industries, 1-300 characters of text.
+    function isVisibilityQuestion(d) {
+      return d.keys().hasOnly(["industry", "text", "active", "order", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+        && d.industry in ["banking", "convenience", "fashion", "grocery", "hospitality", "pharmacy", "qsr", "retail-media", "telco"]
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 300
+        && d.active is bool
+        && (!("order" in d) || d.order is number);
+    }
     function isEditor() {
       return isOwnerAccount() || isAutomationAccount()
         || (isMember() && memberRole() != "viewer");
@@ -988,6 +996,18 @@ service cloud.firestore {
     // Conversion Funnel's Google Ads + GA4 daily rows (public/js/funnel-core.js). Written only by the
     // server-side ingest (admin SDK bypasses rules); members read them.
     match /funnelDaily/{rowId} {
+      allow read: if isBoardReader();
+      allow write: if false;
+    }
+    // Conversion Funnel › Search & AI visibility (public/js/visibility-core.js). Editors add, edit and
+    // deactivate the buyer questions on the page; a question is never deleted, so every check row keeps
+    // its question. The check results are written only by the MCP tool record_visibility_check (admin SDK).
+    match /visibilityQuestions/{questionId} {
+      allow read: if isBoardReader();
+      allow create, update: if isEditor() && isVisibilityQuestion(incoming());
+      allow delete: if false;
+    }
+    match /visibilityChecks/{checkId} {
       allow read: if isBoardReader();
       allow write: if false;
     }

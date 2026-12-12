@@ -50,6 +50,7 @@ const kanban = require("./kanban");
 const identity = require("./identity");
 const leads = require("./leads");
 const prospects = require("./prospects");
+const visibility = require("./visibility");
 const releaseGroups = require("./release-groups");
 // Staff Kanban's voice agent fill (functions/kanban.js). "unset" until the
 // ANTHROPIC_API_KEY repo secret is added (the deploy workflow writes the
@@ -5986,6 +5987,8 @@ TOOLS.push(...kanbanAgent.agentTools({ textResult, toolError, audit, helpers: ka
 TOOLS.push(...leads.leadsTools({ textResult, toolError, audit }));
 // Promote › Prospects (TAM): read the database, add and enrich companies (functions/prospects.js).
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
+// Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
+TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
 // PH Agent Context (functions/context): search_console / get_topic_context
 // over one index of everything above, the Support Inbox and run history as
 // read tools. Read-only; each caller gets the sources their role may read.
@@ -6123,7 +6126,7 @@ const SERVER_INSTRUCTIONS = [
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
-  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead is admin only. Prospects: list_prospects, upsert_prospects.",
+  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead is admin only. Prospects: list_prospects, upsert_prospects. Visibility: record_visibility_check.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
   "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills build/deploy runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
 ].join(" ");

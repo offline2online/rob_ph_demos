@@ -1434,6 +1434,19 @@
         <div id="funnel-ind-body"></div>
         <div class="funnel-pop funnel-ind-pop" id="funnel-ind-pop" role="menu" hidden></div>
       </section>
+      <!-- Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1; js/visibility-section.js, rules in js/visibility-core.js):
+           per industry, search rank and AI answer mentions of the site's buyer questions, week by week. -->
+      <section class="funnel-ai funnel-vis" id="funnel-vis" aria-labelledby="funnel-vis-title">
+        <div id="funnel-vis-body"></div>
+        <div class="funnel-pop funnel-ind-pop" id="funnel-vis-pop" role="menu" hidden></div>
+        <form class="funnel-pop vis-form" id="funnel-vis-form" role="dialog" aria-labelledby="funnel-vis-form-title" data-editor-only hidden>
+          <h4 id="funnel-vis-form-title">Add question</h4>
+          <label class="vis-form-row" for="funnel-vis-form-industry"><span>Industry</span><select id="funnel-vis-form-industry"></select></label>
+          <label class="vis-form-row" for="funnel-vis-form-text"><span>Question</span><textarea id="funnel-vis-form-text" rows="3" maxlength="300"></textarea></label>
+          <div class="vis-form-error" id="funnel-vis-form-error" role="alert"></div>
+          <div class="vis-form-foot"><button type="button" class="btn-ghost" id="funnel-vis-form-cancel">Cancel</button><button type="submit" class="btn-primary" id="funnel-vis-form-save">Save</button></div>
+        </form>
+      </section>
       <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
       <section class="funnel-paid" id="funnel-paid" aria-label="Paid acquisition"></section>
       <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>

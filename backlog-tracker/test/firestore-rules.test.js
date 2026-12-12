@@ -556,6 +556,19 @@ async function main() {
   await check("A member may read a funnel row", "allow", () => getDoc(doc(as(MEMBER), "funnelDaily/2026-11-01_x")));
   await check("A stranger cannot read a funnel row", "deny", () => getDoc(doc(as(STRANGER), "funnelDaily/2026-11-01_x")));
   await check("An editor cannot write a funnel row (ingest only)", "deny", () => setDoc(doc(as(MEMBER), "funnelDaily/2026-11-01_x"), { date: "2026-11-01", impressions: 1 }));
+  // Search & AI visibility (iPMrZNcvSd43glBLa1e1): editors manage questions, never delete them; results are MCP-only.
+  const VQ = { industry: "grocery", text: "Do we need new screens?", active: true, order: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: "sam@ph.example", updatedByEmail: "sam@ph.example" };
+  await check("An editor may add a visibility question", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq1"), VQ));
+  await check("An editor may deactivate a visibility question", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq1"), { active: false, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" }));
+  await check("A viewer may read a visibility question", "allow", () => getDoc(doc(as(VIEWER), "visibilityQuestions/vq1")));
+  await check("A viewer cannot add a visibility question", "deny", () => setDoc(doc(as(VIEWER), "visibilityQuestions/vq2"), VQ));
+  await check("A stranger cannot read a visibility question", "deny", () => getDoc(doc(as(STRANGER), "visibilityQuestions/vq1")));
+  await check("A visibility question needs one of the nine industries", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
+  await check("A visibility question needs text", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq4"), { ...VQ, text: "" }));
+  await check("A visibility question takes no unknown fields", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq5"), { ...VQ, siteRank: 1 }));
+  await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
+  await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
+  await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
   await check("A member may read a licence", "allow", () => getDoc(doc(as(MEMBER), "licences/agmt-1")));
   await check("A viewer may read a licence", "allow", () => getDoc(doc(as(VIEWER), "licences/agmt-1")));
   await check("A stranger cannot read a licence", "deny", () => getDoc(doc(as(STRANGER), "licences/agmt-1")));

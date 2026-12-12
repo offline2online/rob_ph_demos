@@ -4417,6 +4417,89 @@ const scenarios = [
     },
   },
   {
+    // iPMrZNcvSd43glBLa1e1: Conversion Funnel › Search & AI visibility. Per industry: ranked / named / cited shares
+    // with the change against the previous run, the weekly trend, Named instead and the questions (history on
+    // expand); the page's Industry filter narrows it; an editor adds and deactivates questions under "⋯".
+    name: "Conversion Funnel: Search & AI visibility - per-industry shares and change, trend, named instead, drill-down, industry filter, add and deactivate a question",
+    seed: () => seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 } },
+      visibilityQuestions: {
+        "convenience-01": { industry: "convenience", text: "What software can a convenience store chain use to personalise offers in store?", active: true, order: 1 },
+        "grocery-01": { industry: "grocery", text: "What is an in-store personalisation platform for supermarkets?", active: true, order: 1 },
+        "grocery-02": { industry: "grocery", text: "How can supermarkets use loyalty data on in-store screens?", active: true, order: 2 },
+      },
+      visibilityChecks: {
+        "2026-12-12_web-search_convenience-01": { runDate: "2026-12-12", surface: "web-search", questionId: "convenience-01", industry: "convenience", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_web-search_grocery-02": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-02", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_google-ai-overview_grocery-01": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "grocery-01", industry: "grocery", siteRank: null, named: false, cited: false, otherVendors: ["VendorA"], citedSources: ["trade.example"], notes: "Baseline" },
+        "2026-12-19_web-search_grocery-01": { runDate: "2026-12-19", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: 7, named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-19_web-search_grocery-02": { runDate: "2026-12-19", surface: "web-search", questionId: "grocery-02", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+      },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-vis [data-vis-ind="grocery"]', "the Grocery block");
+      const inds = () => c.page.$$eval("#funnel-vis [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
+      assert.strictEqual(await inds(), "convenience,grocery", "one block per industry with questions, in the website's order");
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-ind").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under By industry");
+      const metric = (ind, m) => c.page.$eval(`#funnel-vis [data-vis-ind="${ind}"] [data-vis-metric="${m}"] .funnel-card-value`, (el) => el.textContent.trim());
+      assert.strictEqual(await metric("grocery", "ranked"), "50%", "1 of 2 grocery questions in the top 10");
+      assert.match(await c.text('#funnel-vis [data-vis-ind="grocery"] [data-vis-metric="ranked"] .funnel-delta'), /\+50\.0 pts/, "the change against the previous run");
+      assert.strictEqual(await metric("grocery", "named"), "0%");
+      assert.strictEqual(await metric("convenience", "ranked"), "0%");
+      assert.strictEqual(await metric("convenience", "named"), "–", "no AI answer checked yet");
+      await c.visible('#funnel-vis [data-vis-ind="grocery"] .vis-chart', "the weekly trend chart");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] .vis-chart polyline[data-line="ranked"]').count(), 1);
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-ind="grocery"] [data-vis-vendor]', "data-vis-vendor"), "VendorA", "Named instead");
+      // Drill-down: the latest result per surface; the history on expand.
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="grocery-01"] [data-vis-cell="web-search"]')).trim(), "#7");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="grocery-01"] [data-vis-cell="google-ai-overview"]')).trim(), "Not named, not cited");
+      await c.click('#funnel-vis [data-vis-expand="grocery-01"]', "expand a question");
+      await c.visible('#funnel-vis [data-vis-history="grocery-01"]', "its history");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-history="grocery-01"] li').count(), 3, "every run on every surface");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-expand="grocery-01"]', "aria-expanded"), "true");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      // The page's Industry filter narrows the section.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      await c.page.selectOption("#funnel-industry", "Grocery");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => (await inds()) === "grocery", "the section to narrow to Grocery", 5000);
+      // An editor adds a question (defaulting to the filtered industry) and deactivates one.
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "grocery", "the filtered industry is the default");
+      await c.page.fill("#funnel-vis-form-text", "Can supermarket screens show deli queue times?");
+      await c.click("#funnel-vis-form-save", "Save");
+      const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Can supermarket screens show deli queue times?"), "the new question's write", 5000);
+      assert.strictEqual(added.data.industry, "grocery");
+      assert.strictEqual(added.data.active, true);
+      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
+      await c.click('#funnel-vis [data-vis-menu="grocery-02"]', "the question's three-dots menu");
+      await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
+      await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/grocery-02" && w.data && w.data.active === false), "the deactivate write", 5000);
+      await c.visible('#funnel-vis [data-vis-question="grocery-02"] .vis-pill', "the Inactive pill");
+    },
+  },
+  {
+    // iPMrZNcvSd43glBLa1e1: a viewer sees the visibility section but neither Add question nor the questions' "⋯" menus.
+    name: "Conversion Funnel: Search & AI visibility - a viewer reads it but cannot edit questions",
+    seed: () => ({ ...seed({
+      visibilityQuestions: { "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 } },
+      visibilityChecks: { "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+    }), user: { email: "viewer@ph.example", role: "viewer" } }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-vis [data-vis-question="grocery-01"]', "the question row");
+      assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="grocery-01"]').isVisible(), false, "no three-dots menu for a viewer");
+      assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-metric="ranked"] .funnel-card-value', (el) => el.textContent.trim()), "0%");
+    },
+  },
+  {
     // suRWbzW1CX0TSvHMNDr3 + Rl7ZQICSrSg80xLmTeLv: Promote › License Manager, one row per buyer AWS account. Each
     // account appears once, with its licences (AWS License Manager) and agreements (AWS Marketplace, ended ones too)
     // in a dropdown; a summary of trials and paid accounts filters the table; PH's own account is marked, last, and can
