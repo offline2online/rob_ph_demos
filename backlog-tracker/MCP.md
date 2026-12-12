@@ -1623,9 +1623,10 @@ and a turn reads through the MCP server's own read tools as that member:
 
 (12 Dec 2026; `functions/visibility.js`, rules in
 `public/js/visibility-core.js`). Buyer questions per website industry (slugs
-`banking`, `convenience`, `fashion`, `grocery`, `hospitality`, `pharmacy`, `qsr`,
-`retail-media`, `telco`) and the weekly check's results, shown on Promote ›
-Conversion Funnel.
+`retail-media`, `convenience`, `grocery`, `banking`, `fashion`, `hospitality`,
+`pharmacy`, `qsr`, `telco`: Retail Media first, then Fuel & Convenience, then
+Grocery & Supermarkets, the order lists and summaries use) and the weekly
+check's results, shown on Promote › Conversion Funnel.
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
   `{id, industry, industryName, text, active}`.
@@ -1649,6 +1650,10 @@ Conversion Funnel.
   or an industry that is not the question's own refuses the whole call. A row's
   id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
   never counts them twice.
-- Each tool first seeds, once and create-only, the 16 baseline questions and
-  the 12 Dec 2026 baseline run (REQUIREMENTS.md → Conversion Funnel → "Search &
-  AI visibility"). Questions are edited on the page.
+- Each tool first runs the seed steps, each once under its own marker: the 16
+  Fuel & Convenience and Grocery questions, the 10 Retail Media questions, the
+  swap of two questions for two buyers ask (deactivated, never deleted), and the
+  12 Dec 2026 baseline with only the AI answer checks actually run (26 active
+  questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
+  AI visibility"). A question a person edited or deactivated, and any run but
+  the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.

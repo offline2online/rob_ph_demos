@@ -1162,7 +1162,7 @@ async function rpc(token, method, params, id = 1) {
     });
     const viewerToken = tok.body.access_token;
     const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
-    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 16, "the baseline questions are seeded on first use");
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 26, "the baseline questions are seeded on first use: 10 Retail Media, 8 Fuel & Convenience, 8 Grocery active");
     const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
     assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
     const before = env.store.col("visibilityChecks").size;

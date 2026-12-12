@@ -7526,17 +7526,46 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     recordedAt, recordedByEmail}`: members read; written only by the MCP tool
     `record_visibility_check` (rules deny clients). Surfaces are an open list:
     `google-web`, `google-ai-overview`, `web-search`, or any lower-case slug.
-  - **Seed:** the first call of any of the three MCP tools writes the 16
-    baseline questions (8 Fuel & Convenience, 8 Grocery & Supermarkets, the
-    questions of the PH Website ticket "answer-first questions for search and AI
-    answers") and the 12 Dec 2026 baseline run: all 16 on `web-search`, not in
-    the top 10; three on `google-ai-overview`, not named, not cited. Which three
-    questions were checked in AI Overviews was not recorded, so those rows sit
-    on the first two Fuel & Convenience questions and the first Grocery one and
-    their notes say so. Create-only with fixed ids and a marker
-    (`consoleConfig/visibilitySeed`), so it runs once and never puts back an
-    edited or deactivated question. Until a tool has run, the section reads
-    "No questions yet".
+  - **Seed:** the first call of any of the three MCP tools runs the seed steps,
+    each once, in order, each under its own marker in `consoleConfig`, with
+    fixed ids, so a step never runs twice and never puts back an edited or
+    deactivated question (ticket CijQ5fl92AcNG140iE9x added steps 2-4 for a
+    database where step 1 had already run):
+    1. `visibilitySeed`: the 16 Fuel & Convenience and Grocery & Supermarkets
+       questions (8 each, the questions of the PH Website ticket "answer-first
+       questions for search and AI answers") and the 12 Dec 2026 baseline: all 16
+       on `web-search`, not in the top 10, and the Google AI Overview checks
+       actually run (step 4's rows). Create-only.
+    2. `visibilitySeedRetailMedia`: the 10 Retail Media questions buyers ask
+       (`retail-media-01` to `-10`: retail media network software, in-store
+       retail media platform, starting your own network with in-store screens,
+       white label platform, build/buy/join, selling screen advertising to brands,
+       closed-loop measurement, connecting screens to DSPs, what to charge brands,
+       best software 2026) and their 12 Dec baseline: `web-search` not in the top
+       10 for all but questions 5 and 9 (added after the check, no rows);
+       `google-ai-overview` for 2 (not named, not cited), 3 (not named, not
+       cited; sources cited listed) and 4 (named and cited, the white label retail
+       media platform page), with the vendors named. Create-only.
+    3. `visibilitySeedQuestionSwap`: deactivates (never deletes)
+       `convenience-07` ("own AWS account") and `grocery-05` ("personalised with
+       AI"), which nobody was found asking, and adds `convenience-09` "How do you
+       advertise on fuel pump screens?" and `grocery-09` "How much does supermarket
+       digital signage cost?". A question someone already edited or deactivated
+       (not the seed's own text, or last updated by a person) is left as it is;
+       the replacement is added either way.
+    4. `visibilitySeedAiBaseline`: the 12 Dec Google AI Overview rows are the
+       checks actually run: Fuel & Convenience 1 (not named; vendors named) and 4
+       (not named; worded as fuel signage plus retail media; sources cited), and
+       Grocery 3 (not named; vendors named). It writes any of these missing,
+       corrects one still holding the first seed's "not recorded" placeholder,
+       and removes the placeholder rows on Fuel & Convenience 2 and Grocery 1.
+       It only changes rows the seed itself wrote for 12 Dec
+       (`recordedByEmail: "seed"`); a row re-recorded by a person or agent, and
+       every later run, is left as it is.
+    On a fresh database that gives 26 active questions (10 Retail Media, 8 Fuel &
+    Convenience, 8 Grocery) plus the 2 deactivated, 0% ranked for all three, and
+    Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
+    0 of 1. Until a tool has run, the section reads "No questions yet".
   - **Shares (per industry, latest run):** **Ranked top 10**: questions with a
     top-10 `siteRank` on any surface, of the questions whose ranking was checked
     (a non-null `siteRank`). **Named in AI answers** / **Site cited**: rows with
@@ -7551,7 +7580,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     when last) and **Questions** (the latest result per surface: "#7", "Not in
     top 10", "Not named, not cited"; a question opens to its every run with the
     vendors and sources named). Industries shown: every industry with a question
-    or a check, in the website's order; under the page's **Industry filter**,
+    or a check, Retail Media first, then Fuel & Convenience, then Grocery &
+    Supermarkets, then the rest in the website's order (the same order in the
+    question form's industry list and `list_visibility_questions`); under the
+    page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
   - **Editing:** editors get **Add question** (industry, defaulting to the

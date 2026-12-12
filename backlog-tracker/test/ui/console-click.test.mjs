@@ -4425,11 +4425,13 @@ const scenarios = [
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 } },
       visibilityQuestions: {
         "convenience-01": { industry: "convenience", text: "What software can a convenience store chain use to personalise offers in store?", active: true, order: 1 },
+        "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
         "grocery-01": { industry: "grocery", text: "What is an in-store personalisation platform for supermarkets?", active: true, order: 1 },
         "grocery-02": { industry: "grocery", text: "How can supermarkets use loyalty data on in-store screens?", active: true, order: 2 },
       },
       visibilityChecks: {
         "2026-12-12_web-search_convenience-01": { runDate: "2026-12-12", surface: "web-search", questionId: "convenience-01", industry: "convenience", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: ["personalisationhub.com"] },
         "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_web-search_grocery-02": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-02", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_google-ai-overview_grocery-01": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "grocery-01", industry: "grocery", siteRank: null, named: false, cited: false, otherVendors: ["VendorA"], citedSources: ["trade.example"], notes: "Baseline" },
@@ -4442,7 +4444,7 @@ const scenarios = [
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       await c.visible('#funnel-vis [data-vis-ind="grocery"]', "the Grocery block");
       const inds = () => c.page.$$eval("#funnel-vis [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
-      assert.strictEqual(await inds(), "convenience,grocery", "one block per industry with questions, in the website's order");
+      assert.strictEqual(await inds(), "retail-media,convenience,grocery", "one block per industry with questions: Retail Media first, then Fuel & Convenience, then Grocery (CijQ5fl92AcNG140iE9x)");
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-ind").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under By industry");
       const metric = (ind, m) => c.page.$eval(`#funnel-vis [data-vis-ind="${ind}"] [data-vis-metric="${m}"] .funnel-card-value`, (el) => el.textContent.trim());
       assert.strictEqual(await metric("grocery", "ranked"), "50%", "1 of 2 grocery questions in the top 10");
@@ -4450,6 +4452,7 @@ const scenarios = [
       assert.strictEqual(await metric("grocery", "named"), "0%");
       assert.strictEqual(await metric("convenience", "ranked"), "0%");
       assert.strictEqual(await metric("convenience", "named"), "–", "no AI answer checked yet");
+      assert.strictEqual(await metric("retail-media", "named"), "100%", "Retail Media named in its one AI answer");
       await c.visible('#funnel-vis [data-vis-ind="grocery"] .vis-chart', "the weekly trend chart");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] .vis-chart polyline[data-line="ranked"]').count(), 1);
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-ind="grocery"] [data-vis-vendor]', "data-vis-vendor"), "VendorA", "Named instead");
@@ -4471,6 +4474,7 @@ const scenarios = [
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
       assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "grocery", "the filtered industry is the default");
+      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.slice(0, 3).map((o) => o.value).join()), "retail-media,convenience,grocery", "the industry list starts with Retail Media");
       await c.page.fill("#funnel-vis-form-text", "Can supermarket screens show deli queue times?");
       await c.click("#funnel-vis-form-save", "Save");
       const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Can supermarket screens show deli queue times?"), "the new question's write", 5000);

@@ -1,4 +1,4 @@
-// Promote › Conversion Funnel › Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1;
+// Promote › Conversion Funnel › Search & AI visibility (tickets iPMrZNcvSd43glBLa1e1, CijQ5fl92AcNG140iE9x;
 // public/js/visibility-core.js, functions/visibility.js): the seed, the summary's
 // shares and changes, the MCP tools' validation and idempotency, and the page's
 // industry filter. No network, no Firebase: the tools run on an in-memory store.
@@ -31,6 +31,8 @@ function fakeDb() {
     id,
     get: async () => ({ id, exists: Boolean(col(c)[id]), data: () => col(c)[id] }),
     set: async (d) => { col(c)[id] = JSON.parse(JSON.stringify(d)); },
+    update: async (d) => { if (!col(c)[id]) throw new Error(`no document ${c}/${id}`); col(c)[id] = { ...col(c)[id], ...JSON.parse(JSON.stringify(d)) }; },
+    delete: async () => { delete col(c)[id]; },
   });
   return {
     state,
@@ -38,7 +40,7 @@ function fakeDb() {
       get: async () => { const docs = Object.keys(col(c)).map((id) => ({ id, data: () => col(c)[id] })); return { docs, forEach: (f) => docs.forEach(f) }; },
       doc: (id) => ref(c, id),
     }),
-    batch: () => { const ops = []; return { set: (r, d) => ops.push(() => r.set(d)), commit: async () => { for (const o of ops) await o(); } }; },
+    batch: () => { const ops = []; return { set: (r, d) => ops.push(() => r.set(d)), update: (r, d) => ops.push(() => r.update(d)), delete: (r) => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; },
   };
 }
 const audits = [];
@@ -71,38 +73,119 @@ await test("the tools are list_visibility_questions and get_visibility_summary (
   assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"]]);
 });
 
-await test("seeding creates the 16 questions and the 12 Dec baseline run, once; the summary reads 0% ranked and 0% named for both industries", async () => {
+const snapshot = (db) => JSON.stringify([db.state.visibilityQuestions, db.state.visibilityChecks, db.state.consoleConfig]);
+
+await test("a fresh database: the first call seeds 26 active questions (10 Retail Media, 8 Fuel & Convenience, 8 Grocery) plus 2 deactivated, and the corrected baseline", async () => {
   stubDb = fakeDb();
   const list = body(await tools.list_visibility_questions.run({}, editor));
-  assert.strictEqual(list.count, 16);
-  assert.deepStrictEqual([...new Set(list.questions.map((q) => q.industry))], ["convenience", "grocery"]);
-  assert.strictEqual(list.questions.filter((q) => q.industry === "grocery").length, 8);
-  assert.ok(list.questions.some((q) => q.text === "How do virtual queues work at deli and service counters?"));
+  assert.strictEqual(list.count, 26);
+  assert.deepStrictEqual([...new Set(list.questions.map((q) => q.industry))], ["retail-media", "convenience", "grocery"], "Retail Media first, then Fuel & Convenience, then Grocery");
+  assert.deepStrictEqual(["retail-media", "convenience", "grocery"].map((i) => list.questions.filter((q) => q.industry === i).length), [10, 8, 8]);
+  assert.deepStrictEqual(list.questions.slice(0, 10).map((q) => q.text), core.RETAIL_MEDIA_QUESTIONS.map((q) => q.text));
+  assert.ok(list.questions.some((q) => q.text === "How do you advertise on fuel pump screens?"));
+  assert.ok(list.questions.some((q) => q.text === "How much does supermarket digital signage cost?"));
+  assert.ok(!list.questions.some((q) => /own AWS account|personalised with AI/.test(q.text)), "the swapped-out questions are not active");
+  const all = body(await tools.list_visibility_questions.run({ includeInactive: true }, editor));
+  assert.strictEqual(all.count, 28);
+  assert.deepStrictEqual(all.questions.filter((q) => !q.active).map((q) => q.id).sort(), ["convenience-07", "grocery-05"]);
   const checks = Object.values(stubDb.state.visibilityChecks);
-  assert.strictEqual(checks.filter((c) => c.runDate === "2026-12-12" && c.surface === "web-search" && c.siteRank === "none").length, 16);
+  const web = checks.filter((c) => c.runDate === "2026-12-12" && c.surface === "web-search" && c.siteRank === "none");
+  assert.strictEqual(web.length, 24, "16 fuel and grocery searches plus 8 Retail Media");
+  assert.ok(!web.some((c) => ["retail-media-05", "retail-media-09"].includes(c.questionId)), "questions 5 and 9 were not checked");
   const ai = checks.filter((c) => c.surface === "google-ai-overview");
-  assert.strictEqual(ai.length, 3);
-  assert.ok(ai.every((c) => c.named === false && c.cited === false && c.siteRank === null && /not recorded/.test(c.notes)));
+  assert.deepStrictEqual(ai.map((c) => c.questionId).sort(), ["convenience-01", "convenience-04", "grocery-03", "retail-media-02", "retail-media-03", "retail-media-04"]);
+  assert.ok(!ai.some((c) => /not recorded/.test(c.notes)));
+  const rm4 = stubDb.state.visibilityChecks["2026-12-12_google-ai-overview_retail-media-04"];
+  assert.deepStrictEqual([rm4.named, rm4.cited, rm4.citedSources], [true, true, ["personalisationhub.com"]]);
+  assert.deepStrictEqual(stubDb.state.visibilityChecks["2026-12-12_google-ai-overview_retail-media-03"].citedSources, ["adopsmedia.net", "occstrategy.com", "topsort.com"]);
+  assert.match(stubDb.state.visibilityChecks["2026-12-12_google-ai-overview_convenience-04"].notes, /fuel signage plus retail media/);
   const s = await summaryOf();
-  assert.deepStrictEqual(s.map((i) => i.industry), ["convenience", "grocery"]);
+  assert.deepStrictEqual(s.map((i) => i.industry), ["retail-media", "convenience", "grocery"]);
   for (const i of s) {
     assert.strictEqual(i.ranked.share, 0, `${i.industry} ranked`);
-    assert.strictEqual(i.ranked.of, 8);
-    assert.strictEqual(i.named.share, 0, `${i.industry} named`);
-    assert.strictEqual(i.cited.share, 0, `${i.industry} cited`);
     assert.strictEqual(i.ranked.change, null, "no previous run to compare with");
     assert.strictEqual(i.latestRun, "2026-12-12");
-    assert.strictEqual(i.absentQuestions.length, 8, "every question is a content gap");
   }
-  // A second call seeds nothing, and an edited or deactivated question stays as it is.
+  const by = Object.fromEntries(s.map((i) => [i.industry, i]));
+  assert.deepStrictEqual([by["retail-media"].named.n, by["retail-media"].named.of, by["retail-media"].named.share], [1, 3, 33.3]);
+  assert.deepStrictEqual([by.convenience.named.n, by.convenience.named.of], [0, 2]);
+  assert.deepStrictEqual([by.grocery.named.n, by.grocery.named.of], [0, 1]);
+  assert.deepStrictEqual(by["retail-media"].uncheckedQuestions.map((q) => q.id), ["retail-media-05", "retail-media-09"]);
+  assert.ok(by.convenience.namedInstead.some((v) => v.vendor === "Eagle Eye"));
+  // A second call changes nothing.
+  const before = snapshot(stubDb);
+  assert.deepStrictEqual(await ensureVisibilitySeed(stubDb), { seeded: false });
+  await tools.get_visibility_summary.run({}, editor);
+  assert.strictEqual(snapshot(stubDb), before);
+  // Re-running the first step alone (its marker gone) is create-only: nothing comes back.
   stubDb.state.visibilityQuestions["grocery-08"].active = false;
   stubDb.state.visibilityQuestions["grocery-07"].text = "Edited";
-  assert.deepStrictEqual(await ensureVisibilitySeed(stubDb), { seeded: false });
-  delete stubDb.state.consoleConfig;
+  delete stubDb.state.consoleConfig.visibilitySeed;
   const again = await ensureVisibilitySeed(stubDb);
   assert.deepStrictEqual([again.questions, again.checks], [0, 0], "create-only: nothing already there is rewritten");
   assert.strictEqual(stubDb.state.visibilityQuestions["grocery-08"].active, false);
   assert.strictEqual(stubDb.state.visibilityQuestions["grocery-07"].text, "Edited");
+  assert.ok(!stubDb.state.visibilityChecks["2026-12-12_google-ai-overview_grocery-01"], "a removed baseline row is not put back");
+});
+
+// The live database: the first seed (before this ticket) already ran, with three AI rows
+// on convenience-01, convenience-02 and grocery-01 saying which three was not recorded.
+function firstSeedOnly() {
+  const db = fakeDb();
+  const q = (id, x) => ({ industry: x.industry, text: x.text, active: true, order: x.order, createdByEmail: "seed", updatedByEmail: "seed" });
+  db.state.visibilityQuestions = Object.fromEntries(core.SEED_QUESTIONS.map((x) => [x.id, q(x.id, x)]));
+  const OLD_NOTE = "12 Dec 2026 baseline: three questions were checked in Google AI Overviews and none named or cited Personalisation Hub; which three was not recorded, so these rows are placed on the first questions of each set.";
+  const rows = core.SEED_QUESTIONS.map((x) => ({ runDate: "2026-12-12", surface: "web-search", questionId: x.id, industry: x.industry, question: x.text, siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [], notes: "web", recordedByEmail: "seed" }));
+  for (const id of ["convenience-01", "convenience-02", "grocery-01"]) {
+    const x = core.SEED_QUESTIONS.find((y) => y.id === id);
+    rows.push({ runDate: "2026-12-12", surface: "google-ai-overview", questionId: id, industry: x.industry, question: x.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: OLD_NOTE, recordedByEmail: "seed" });
+  }
+  db.state.visibilityChecks = Object.fromEntries(rows.map((r) => [core.checkId(r.runDate, r.surface, r.questionId), r]));
+  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 } };
+  return db;
+}
+
+await test("the live database (first seed already run): the next call adds Retail Media, swaps two questions and corrects the AI rows, with no duplicates", async () => {
+  stubDb = firstSeedOnly();
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual(r.steps, ["visibilitySeedRetailMedia", "visibilitySeedQuestionSwap", "visibilitySeedAiBaseline"]);
+  assert.deepStrictEqual([r.questions, r.deactivated, r.corrected, r.removed], [12, 2, 1, 2]);
+  assert.strictEqual(r.checks, 11 + 2, "8 Retail Media searches, 3 Retail Media AI rows, convenience-04 and grocery-03");
+  const qs = stubDb.state.visibilityQuestions;
+  assert.strictEqual(Object.keys(qs).length, 28);
+  assert.strictEqual(Object.values(qs).filter((q) => q.active !== false).length, 26);
+  assert.deepStrictEqual([qs["convenience-07"].active, qs["grocery-05"].active], [false, false]);
+  assert.strictEqual(qs["convenience-07"].text, "Can we run our own in-store media network in our own AWS account?", "deactivated, never deleted");
+  const cs = stubDb.state.visibilityChecks;
+  const ai = Object.values(cs).filter((c) => c.surface === "google-ai-overview");
+  assert.deepStrictEqual(ai.map((c) => c.questionId).sort(), ["convenience-01", "convenience-04", "grocery-03", "retail-media-02", "retail-media-03", "retail-media-04"]);
+  assert.deepStrictEqual(cs["2026-12-12_google-ai-overview_convenience-01"].otherVendors, ["Eagle Eye", "PDI", "FTx POS", "NCC", "Yodeck", "OptiSigns", "L Squared", "Skoop"]);
+  assert.ok(!/not recorded/.test(cs["2026-12-12_google-ai-overview_convenience-01"].notes));
+  assert.strictEqual(Object.keys(cs).length, 16 + 3 - 2 + 2 + 11);
+  // Calling any tool again changes nothing.
+  const before = snapshot(stubDb);
+  for (const name of ["list_visibility_questions", "get_visibility_summary"]) await tools[name].run({}, editor);
+  assert.strictEqual(snapshot(stubDb), before);
+  const s = await summaryOf();
+  assert.deepStrictEqual(s.map((i) => [i.industry, i.named.n, i.named.of]), [["retail-media", 1, 3], ["convenience", 0, 2], ["grocery", 0, 1]]);
+});
+
+await test("the swap and the correction leave a person's edits, deactivations and later runs as they are", async () => {
+  stubDb = firstSeedOnly();
+  const qs = stubDb.state.visibilityQuestions, cs = stubDb.state.visibilityChecks;
+  qs["convenience-07"] = { ...qs["convenience-07"], text: "Edited by a person", updatedByEmail: "sam@ph.example" };
+  qs["grocery-05"] = { ...qs["grocery-05"], active: false, updatedByEmail: "sam@ph.example" };
+  // A person already re-recorded convenience-02's 12 Dec AI row, and a later run exists for grocery-01.
+  cs["2026-12-12_google-ai-overview_convenience-02"] = { ...cs["2026-12-12_google-ai-overview_convenience-02"], named: true, notes: "re-checked", recordedByEmail: "sam@ph.example" };
+  cs["2026-12-19_google-ai-overview_grocery-01"] = { runDate: "2026-12-19", surface: "google-ai-overview", questionId: "grocery-01", industry: "grocery", question: "q", siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: "", recordedByEmail: "sam@ph.example" };
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.strictEqual(r.deactivated, 0);
+  assert.deepStrictEqual([qs["convenience-07"].text, qs["convenience-07"].active], ["Edited by a person", true]);
+  assert.strictEqual(qs["grocery-05"].active, false);
+  assert.ok(qs["convenience-09"] && qs["grocery-09"], "the replacements are added either way");
+  assert.strictEqual(cs["2026-12-12_google-ai-overview_convenience-02"].notes, "re-checked", "a person's row is not removed");
+  assert.ok(!cs["2026-12-12_google-ai-overview_grocery-01"], "the seed's own row is removed");
+  assert.ok(cs["2026-12-19_google-ai-overview_grocery-01"], "a later run is left as it is");
 });
 
 const run2 = () => ({
@@ -125,8 +208,10 @@ await test("a second run with one grocery question at #7: grocery ranked 1 of 8 
   assert.strictEqual(g.named.share, 0);
   assert.strictEqual(g.named.of, 2, "the latest run that checked AI answers");
   assert.strictEqual(g.named.change, 0);
-  assert.deepStrictEqual(g.namedInstead.map((v) => [v.vendor, v.count]), [["VendorA", 2], ["VendorB", 1]]);
-  assert.strictEqual(g.absentQuestions.length, 7, "the question at #7 is no longer a gap");
+  assert.deepStrictEqual(g.namedInstead.slice(0, 1).map((v) => [v.vendor, v.count]), [["VendorA", 2]], "vendors are counted case-insensitively, most named first");
+  assert.deepStrictEqual(g.namedInstead.find((v) => v.vendor === "VendorB").count, 1);
+  assert.deepStrictEqual(g.namedInstead.find((v) => v.vendor === "Swiftly").lastSeen, "2026-12-12", "the baseline's vendors are counted too");
+  assert.strictEqual(g.absentQuestions.length, 6, "the question at #7 is no longer a gap; the deactivated one and the unchecked replacement are not gaps");
   assert.deepStrictEqual(g.trend.map((t) => [t.week, t.ranked]), [["2026-12-07", 0], ["2026-12-14", 12.5]]);
   const [c] = await summaryOf("convenience");
   assert.deepStrictEqual([c.ranked.share, c.ranked.change], [0, 0]);
@@ -175,7 +260,8 @@ await test("the page's industry filter narrows the section to that industry", ()
   stubDb = db;
   return ensureVisibilitySeed(db).then(() => {
     const { questions, checks } = fromStore(db);
-    assert.deepStrictEqual(core.buildVisibility(questions, checks, "").industries.map((i) => i.slug), ["convenience", "grocery"]);
+    assert.deepStrictEqual(core.buildVisibility(questions, checks, "").industries.map((i) => i.slug), ["retail-media", "convenience", "grocery"]);
+    assert.deepStrictEqual(core.buildVisibility(questions, checks, "Retail media").industries.map((i) => i.slug), ["retail-media"]);
     assert.deepStrictEqual(core.buildVisibility(questions, checks, "Grocery").industries.map((i) => i.slug), ["grocery"]);
     const tel = core.buildVisibility(questions, checks, "Telco");
     assert.deepStrictEqual(tel.industries.map((i) => [i.slug, i.questions, i.runs.length]), [["telco", 0, 0]], "a filtered industry with nothing in it still shows, empty");
