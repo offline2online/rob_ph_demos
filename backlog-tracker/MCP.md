@@ -495,6 +495,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
+| | `record_visibility_check` (Search & AI visibility: one run's rows) | `list_visibility_questions`, `get_visibility_summary` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose.** `create_backlog_item` and
@@ -1617,3 +1618,37 @@ and a turn reads through the MCP server's own read tools as that member:
   by 50 s; a member has at most two turns running at once.
 - Each turn is audited in `aidanChatRuns` (admins read it), without the
   message text. Rules in `REQUIREMENTS.md` → SUP-AID-54 to 66.
+
+## Search & AI visibility over MCP
+
+(12 Dec 2026; `functions/visibility.js`, rules in
+`public/js/visibility-core.js`). Buyer questions per website industry (slugs
+`banking`, `convenience`, `fashion`, `grocery`, `hospitality`, `pharmacy`, `qsr`,
+`retail-media`, `telco`) and the weekly check's results, shown on Promote ›
+Conversion Funnel.
+
+- `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
+  `{id, industry, industryName, text, active}`.
+- `get_visibility_summary` (viewer; optional `industry`): per industry,
+  `ranked` (questions with personalisationhub.com in the top 10 on any surface,
+  of the questions whose search results were checked), `named` and `cited` (AI
+  answers naming Personalisation Hub / citing personalisationhub.com, of the
+  answers checked), each `{n, of, share, date, prevShare, prevDate, change}`
+  (change in percentage points against the previous run that checked that
+  metric; null with none), the weekly `trend`, `namedInstead` (vendors with
+  counts), `absentQuestions` (active questions where the site is neither in the
+  top 10, named nor cited on any surface's latest result, for the weekly blog
+  routine's content gaps) and `uncheckedQuestions`.
+- `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
+  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
+  up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
+  or any other lower-case slug (`perplexity`, `chatgpt`); `siteRank` is 1-10,
+  `"none"` (not in the top 10) or null (the surface has no ranking); `named` /
+  `cited` true, false or null (not checked); `citedSources` are reduced to
+  domains. An unknown question id, an invalid surface, industry, rank or date,
+  or an industry that is not the question's own refuses the whole call. A row's
+  id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
+  never counts them twice.
+- Each tool first seeds, once and create-only, the 16 baseline questions and
+  the 12 Dec 2026 baseline run (REQUIREMENTS.md → Conversion Funnel → "Search &
+  AI visibility"). Questions are edited on the page.

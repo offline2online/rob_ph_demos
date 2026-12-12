@@ -7508,6 +7508,62 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     its tooltip: neutral, never a failure, so the status pill is not red. A
     failed write (`ok: false`) is a failure like any other source's.
   - Help only in info tooltips; no copy under the chart or tables.
+- **Search & AI visibility (12 Dec 2026, ticket iPMrZNcvSd43glBLa1e1;
+  `public/js/visibility-section.js`, rules in `visibility-core.js`, MCP tools in
+  `functions/visibility.js`, tests `test/visibility.test.mjs` and the "Search & AI
+  visibility" click-through scenario).** Per website industry, whether
+  personalisationhub.com ranks in search and whether AI answers name
+  Personalisation Hub for the questions buyers in that industry ask, week by
+  week, under By industry.
+  - **Data:** `visibilityQuestions/{id}` `{industry (site slug), text (1-300
+    characters), active, order, createdAt, updatedAt, createdByEmail,
+    updatedByEmail}`: members read; editors create and update on the page
+    (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
+    instead. `visibilityChecks/{runDate_surface_questionId}` `{runDate, surface,
+    questionId, industry, question (the text when checked), siteRank (1-10,
+    "none", or null when the surface has no ranking), named, cited (true, false,
+    or null when not checked), otherVendors[], citedSources[] (domains), notes,
+    recordedAt, recordedByEmail}`: members read; written only by the MCP tool
+    `record_visibility_check` (rules deny clients). Surfaces are an open list:
+    `google-web`, `google-ai-overview`, `web-search`, or any lower-case slug.
+  - **Seed:** the first call of any of the three MCP tools writes the 16
+    baseline questions (8 Fuel & Convenience, 8 Grocery & Supermarkets, the
+    questions of the PH Website ticket "answer-first questions for search and AI
+    answers") and the 12 Dec 2026 baseline run: all 16 on `web-search`, not in
+    the top 10; three on `google-ai-overview`, not named, not cited. Which three
+    questions were checked in AI Overviews was not recorded, so those rows sit
+    on the first two Fuel & Convenience questions and the first Grocery one and
+    their notes say so. Create-only with fixed ids and a marker
+    (`consoleConfig/visibilitySeed`), so it runs once and never puts back an
+    edited or deactivated question. Until a tool has run, the section reads
+    "No questions yet".
+  - **Shares (per industry, latest run):** **Ranked top 10**: questions with a
+    top-10 `siteRank` on any surface, of the questions whose ranking was checked
+    (a non-null `siteRank`). **Named in AI answers** / **Site cited**: rows with
+    `named` / `cited` true, of the rows where it was checked. Each metric reads
+    the latest run that checked it, and its change is in percentage points
+    against the previous run that checked it ("–" with none). Rows count by run,
+    whatever the question's current active flag.
+  - **Section:** per industry, three metric cards (share, "n of m · run date",
+    change), the **Weekly trend** chart (each week's latest run per metric, three
+    tones of the accent, 0-100%), **Named instead** (vendors named in the
+    industry's AI answers over every run, with how many answers named them and
+    when last) and **Questions** (the latest result per surface: "#7", "Not in
+    top 10", "Not named, not cited"; a question opens to its every run with the
+    vendors and sources named). Industries shown: every industry with a question
+    or a check, in the website's order; under the page's **Industry filter**,
+    that industry only (even if empty). The other filters and the date range do
+    not apply (runs are weekly checks, not GA4 days).
+  - **Editing:** editors get **Add question** (industry, defaulting to the
+    filtered one, and text) and, per question, a "⋯" menu with **Edit question**
+    and **Deactivate** / **Reactivate**; an inactive question stays listed with
+    an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
+    the conversion-funnel section's edit grant).
+  - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
+    `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
+    MCP". The summary lists the active questions where the site is absent, for
+    the weekly blog routine's content gaps.
+  - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),

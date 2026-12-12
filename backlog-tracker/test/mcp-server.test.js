@@ -1145,6 +1145,32 @@ async function rpc(token, method, params, id = 1) {
     for (const n of ["list_artifact_versions", "get_artifact_version"]) assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === n).scope, "board.read");
   });
 
+  // Search & AI visibility (functions/visibility.js): a viewer reads the questions and the summary, and record_visibility_check is refused.
+  await test("a viewer can read search and AI visibility but cannot record a check", async () => {
+    const VIEWER4 = "visibilityviewer@ph.example";
+    const idToken = signIn(VIEWER4);
+    addConsoleUser(VIEWER4, { role: "viewer" });
+    const v = b64url(crypto.randomBytes(32));
+    const ch = b64url(crypto.createHash("sha256").update(v).digest());
+    const auth = await call({
+      method: "POST", path: "/mcp/authorize/complete",
+      body: { idToken, clientId, redirectUri: REDIRECT, codeChallenge: ch, codeChallengeMethod: "S256", scope: "board.read board.write" },
+    });
+    const tok = await call({
+      method: "POST", path: "/mcp/token",
+      body: { grant_type: "authorization_code", code: new URL(auth.body.redirect).searchParams.get("code"), code_verifier: v, client_id: clientId, redirect_uri: REDIRECT },
+    });
+    const viewerToken = tok.body.access_token;
+    const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 16, "the baseline questions are seeded on first use");
+    const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
+    assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
+    const before = env.store.col("visibilityChecks").size;
+    const write = await rpc(viewerToken, "tools/call", { name: "record_visibility_check", arguments: { runDate: "2026-12-19", rows: [{ questionId: "grocery-01", surface: "google-web", siteRank: 4 }] } });
+    assert.ok(write.body.error || write.body.result.isError, "refused");
+    assert.strictEqual(env.store.col("visibilityChecks").size, before, "nothing written");
+  });
+
   await test("get_pipeline_health: train lines and Needs attention, viewers may call it, it writes nothing", async () => {
     const items = env.store.col("backlogItems");
     const H = 3600 * 1000;

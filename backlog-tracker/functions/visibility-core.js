@@ -1,0 +1,357 @@
+// GENERATED from public/js/visibility-core.js by test/visibility-core-copy.mjs.
+// Do not edit: change the source and run  node test/visibility-core-copy.mjs --write
+"use strict";
+// Promote › Conversion Funnel › Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1):
+// per industry, whether personalisationhub.com ranks in search and whether AI
+// answers name Personalisation Hub for the questions buyers in that industry
+// ask, week by week, and which vendors are named instead.
+// Pure functions only (no DOM, no Firestore): the page (visibility-section.js)
+// and, as a generated CommonJS copy (functions/visibility-core.js, made by
+// test/visibility-core-copy.mjs), the MCP tools (functions/visibility.js) use
+// the same rules. test/visibility.test.mjs drives them directly.
+//
+// Two collections:
+//   visibilityQuestions/{id}: {industry (site slug), text, active, order,
+//     createdAt, updatedAt, createdByEmail, updatedByEmail}. Editors add, edit
+//     and deactivate them on the page (firestore.rules); never deleted, so a
+//     check row's question always exists.
+//   visibilityChecks/{runDate_surface_questionId}: one row per question per
+//     surface per run: {runDate "YYYY-MM-DD", surface, questionId, industry,
+//     question (the text when checked), siteRank (1-10, "none" when the site is
+//     not in the top 10, null when the surface has no ranking), named / cited
+//     (true, false, or null when not checked), otherVendors[], citedSources[]
+//     (domains), notes}. Server-written only (MCP record_visibility_check); the
+//     doc id makes a re-sent run replace its rows instead of adding to them.
+
+// The nine website industries (personalisationhub.com/industries/<slug>/), the
+// same map as INDUSTRY_NAMES in funnel-core.js (test/visibility.test.mjs checks).
+const VIS_INDUSTRY_NAMES = {
+  banking: "Banking", convenience: "Convenience", fashion: "Fashion", grocery: "Grocery", hospitality: "Hospitality",
+  pharmacy: "Pharmacy", qsr: "QSR", "retail-media": "Retail media", telco: "Telco",
+};
+const VIS_INDUSTRIES = Object.keys(VIS_INDUSTRY_NAMES);
+// The surfaces checked so far. The list is open: any lower-case slug is accepted
+// (perplexity, chatgpt, ...), these only get a friendlier label.
+const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Google AI Overview", "web-search": "Web search" };
+const KNOWN_SURFACES = Object.keys(SURFACE_LABELS);
+const SURFACE_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500 };
+const BASELINE_DATE = "2026-12-12";
+
+const isIndustrySlug = (v) => Object.prototype.hasOwnProperty.call(VIS_INDUSTRY_NAMES, String(v || ""));
+const isSurface = (v) => SURFACE_RE.test(String(v || ""));
+const industryLabel = (slug) => VIS_INDUSTRY_NAMES[slug] || String(slug || "");
+const surfaceLabel = (s) => SURFACE_LABELS[s] || String(s || "").split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+// "Grocery" (the funnel's industry filter) or "grocery" -> "grocery"; "" for anything else.
+function industrySlugOf(v) {
+  const s = String(v || "").trim();
+  if (!s) return "";
+  if (isIndustrySlug(s)) return s;
+  const low = s.toLowerCase();
+  const hit = VIS_INDUSTRIES.find((k) => VIS_INDUSTRY_NAMES[k].toLowerCase() === low);
+  return hit || "";
+}
+function isValidDate(v) {
+  if (!DATE_RE.test(String(v || ""))) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+const checkId = (runDate, surface, questionId) => `${runDate}_${surface}_${questionId}`;
+
+// The 12 Dec 2026 baseline: 8 buyer questions each for Fuel & Convenience and
+// Grocery & Supermarkets (the same questions as the PH Website ticket "Fuel &
+// Convenience and Grocery pages: answer-first questions for search and AI answers").
+const SEED_QUESTIONS = [
+  ["convenience", "What software can a convenience store chain use to personalise offers in store?"],
+  ["convenience", "Can fuel pump and forecourt screens show personalised offers?"],
+  ["convenience", "How do convenience retailers turn fuel-only customers into in-store shoppers?"],
+  ["convenience", "What is a retail media network for convenience stores, and how do suppliers pay for screen time?"],
+  ["convenience", "How can loyalty app data personalise offers on store screens?"],
+  ["convenience", "What should a convenience chain look for in a digital signage platform?"],
+  ["convenience", "Can we run our own in-store media network in our own AWS account?"],
+  ["convenience", "How is in-store media measured against sales?"],
+  ["grocery", "What is an in-store personalisation platform for supermarkets?"],
+  ["grocery", "How can supermarkets use loyalty data on in-store screens?"],
+  ["grocery", "What is an in-store retail media platform for grocery retailers?"],
+  ["grocery", "How do grocers prove in-store media drove sales (closed-loop measurement)?"],
+  ["grocery", "Can supermarket digital signage be personalised with AI?"],
+  ["grocery", "Can a grocer run a white-label retail media network themselves?"],
+  ["grocery", "How do virtual queues work at deli and service counters?"],
+  ["grocery", "Do we need new screens?"],
+].map(([industry, text], i) => {
+  const n = industry === "convenience" ? i + 1 : i - 7;
+  return { id: `${industry}-${String(n).padStart(2, "0")}`, industry, text, active: true, order: n };
+});
+// Which three questions were checked in Google AI Overviews on 12 Dec was not
+// recorded, so the baseline puts the three AI Overview rows on the first two
+// Fuel & Convenience questions and the first Grocery one, each saying so.
+const BASELINE_AI_QUESTIONS = ["convenience-01", "convenience-02", "grocery-01"];
+const AI_NOTE = "12 Dec 2026 baseline: three questions were checked in Google AI Overviews and none named or cited Personalisation Hub; which three was not recorded, so these rows are placed on the first questions of each set.";
+const WEB_NOTE = "12 Dec 2026 baseline: personalisationhub.com was in none of the 16 buyer searches.";
+function seedChecks() {
+  const rows = SEED_QUESTIONS.map((q) => ({ runDate: BASELINE_DATE, surface: "web-search", questionId: q.id, industry: q.industry, question: q.text, siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [], notes: WEB_NOTE }));
+  for (const id of BASELINE_AI_QUESTIONS) {
+    const q = SEED_QUESTIONS.find((x) => x.id === id);
+    rows.push({ runDate: BASELINE_DATE, surface: "google-ai-overview", questionId: q.id, industry: q.industry, question: q.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: AI_NOTE });
+  }
+  return rows.map((r) => ({ id: checkId(r.runDate, r.surface, r.questionId), ...r }));
+}
+
+// ── Normalising stored documents ─────────────────────────────────────────────
+const str = (v) => (v == null ? "" : String(v));
+const tri = (v) => (v === true ? true : v === false ? false : null);
+function rankOf(v) {
+  if (v === "none") return "none";
+  const n = Number(v);
+  return v != null && v !== "" && Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
+}
+function normaliseQuestion(id, d) {
+  const x = d || {};
+  return { id: String(id), industry: str(x.industry), text: str(x.text), active: x.active !== false, order: Number.isFinite(Number(x.order)) ? Number(x.order) : 999 };
+}
+function normaliseCheck(id, d) {
+  const x = d || {};
+  return {
+    id: String(id), runDate: str(x.runDate), surface: str(x.surface), questionId: str(x.questionId), industry: str(x.industry), question: str(x.question),
+    siteRank: rankOf(x.siteRank), named: tri(x.named), cited: tri(x.cited),
+    otherVendors: Array.isArray(x.otherVendors) ? x.otherVendors.map(str).filter(Boolean) : [],
+    citedSources: Array.isArray(x.citedSources) ? x.citedSources.map(str).filter(Boolean) : [],
+    notes: str(x.notes),
+  };
+}
+
+// ── Validating what a person or agent sends ─────────────────────────────────
+// A question from the page or a tool: {industry, text, active?}.
+function questionFromInput(input) {
+  const x = input || {};
+  const errors = [];
+  const industry = String(x.industry || "").trim();
+  const text = String(x.text || "").replace(/\s+/g, " ").trim();
+  if (!isIndustrySlug(industry)) errors.push(`industry must be one of ${VIS_INDUSTRIES.join(", ")}.`);
+  if (!text) errors.push("text is required.");
+  if (text.length > VIS_LIMITS.text) errors.push(`text is at most ${VIS_LIMITS.text} characters.`);
+  return { errors, fields: { industry, text, active: x.active !== false } };
+}
+// "https://www.Example.com/a?b" -> "example.com"; "" when it is not a domain.
+function domainOf(v) {
+  let s = String(v || "").trim().toLowerCase();
+  if (!s) return "";
+  s = s.replace(/^[a-z]+:\/\//, "").split(/[/?#]/)[0].replace(/:\d+$/, "").replace(/^www\./, "");
+  return /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(s) ? s : "";
+}
+function cleanList(list, max, maxLen) {
+  const out = [], seen = new Set();
+  for (const v of Array.isArray(list) ? list : []) {
+    const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, maxLen);
+    if (!s || seen.has(s.toLowerCase())) continue;
+    seen.add(s.toLowerCase()); out.push(s);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+// record_visibility_check's input: {runDate, rows: [{questionId, surface, industry?,
+// siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]} against the
+// stored questions (a Map of id -> normalised question). Returns {errors, rows}:
+// rows are the documents to write, each with its id; nothing is written on an error.
+function checkRowsFromInput(input, questionsById) {
+  const x = input || {};
+  const errors = [];
+  const runDate = String(x.runDate || "").trim();
+  if (!isValidDate(runDate)) errors.push("runDate must be a date, YYYY-MM-DD.");
+  const list = Array.isArray(x.rows) ? x.rows : [];
+  if (!list.length) errors.push("rows must be a non-empty array.");
+  if (list.length > VIS_LIMITS.rows) errors.push(`Send at most ${VIS_LIMITS.rows} rows per call.`);
+  const rows = [], seen = new Set();
+  list.forEach((r0, i) => {
+    const r = r0 || {};
+    const at = `rows[${i}]`;
+    const surface = String(r.surface || "").trim();
+    const q = questionsById.get(String(r.questionId || ""));
+    const bad = [];
+    if (!isSurface(surface)) bad.push(`surface "${surface}" is not a surface (lower-case letters, digits and dashes, e.g. ${KNOWN_SURFACES.join(", ")}).`);
+    if (!q) bad.push(`questionId "${r.questionId || ""}" is not a question (list_visibility_questions).`);
+    if (r.industry != null && r.industry !== "") {
+      if (!isIndustrySlug(r.industry)) bad.push(`industry "${r.industry}" is not one of ${VIS_INDUSTRIES.join(", ")}.`);
+      else if (q && q.industry !== r.industry) bad.push(`industry "${r.industry}" does not match the question's industry "${q.industry}".`);
+    }
+    let siteRank = null;
+    if (r.siteRank === "none" || r.siteRank === 0) siteRank = "none";
+    else if (r.siteRank != null && r.siteRank !== "") {
+      const n = Number(r.siteRank);
+      if (!Number.isInteger(n) || n < 1 || n > 10) bad.push("siteRank is 1 to 10, \"none\" when the site is not in the top 10, or null when the surface has no ranking.");
+      else siteRank = n;
+    }
+    for (const k of ["named", "cited"]) if (r[k] != null && typeof r[k] !== "boolean") bad.push(`${k} is true, false or null.`);
+    const sources = [];
+    for (const s of Array.isArray(r.citedSources) ? r.citedSources : []) {
+      const d = domainOf(s);
+      if (!d) bad.push(`citedSources "${s}" is not a domain.`);
+      else if (!sources.includes(d)) sources.push(d);
+    }
+    if (bad.length) { errors.push(`${at}: ${bad.join(" ")}`); return; }
+    const id = checkId(runDate, surface, q.id);
+    if (seen.has(id)) { errors.push(`${at}: question ${q.id} on ${surface} is listed twice.`); return; }
+    seen.add(id);
+    rows.push({
+      id, runDate, surface, questionId: q.id, industry: q.industry, question: q.text, siteRank,
+      named: tri(r.named), cited: tri(r.cited),
+      otherVendors: cleanList(r.otherVendors, VIS_LIMITS.vendors, VIS_LIMITS.vendor),
+      citedSources: sources.slice(0, VIS_LIMITS.sources),
+      notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes),
+    });
+  });
+  return { errors, rows };
+}
+
+// ── The summary ─────────────────────────────────────────────────────────────
+const pct = (n, of) => (of ? Math.round((n / of) * 1000) / 10 : null);
+// One run's three shares for one industry's rows.
+//   ranked: questions with a top-10 rank on any surface, of the questions with a ranking checked.
+//   named / cited: AI answers naming / citing the site, of the answers where it was checked.
+function runShares(rows) {
+  const rankQ = new Map();
+  let named = 0, namedOf = 0, cited = 0, citedOf = 0;
+  for (const r of rows) {
+    if (r.siteRank != null) rankQ.set(r.questionId, rankQ.get(r.questionId) || typeof r.siteRank === "number");
+    if (r.named != null) { namedOf++; if (r.named) named++; }
+    if (r.cited != null) { citedOf++; if (r.cited) cited++; }
+  }
+  const ranked = [...rankQ.values()].filter(Boolean).length;
+  return {
+    ranked: { n: ranked, of: rankQ.size, share: pct(ranked, rankQ.size) },
+    named: { n: named, of: namedOf, share: pct(named, namedOf) },
+    cited: { n: cited, of: citedOf, share: pct(cited, citedOf) },
+  };
+}
+const METRICS = ["ranked", "named", "cited"];
+// Monday of the date's week, "YYYY-MM-DD".
+function weekOf(date) {
+  const d = new Date(`${date}T00:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// One industry's runs, latest shares with the change against the previous run
+// that checked the same metric, the weekly trend, "named instead" and the
+// question drill-down.
+function industrySummary(slug, questions, checks) {
+  const qs = questions.filter((q) => q.industry === slug).sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
+  const rows = checks.filter((r) => r.industry === slug && r.runDate);
+  const dates = [...new Set(rows.map((r) => r.runDate))].sort(byDate);
+  const runs = dates.map((date) => ({ date, ...runShares(rows.filter((r) => r.runDate === date)) }));
+  const latest = {};
+  for (const m of METRICS) {
+    const withIt = runs.filter((r) => r[m].of > 0);
+    const cur = withIt[withIt.length - 1] || null, prev = withIt[withIt.length - 2] || null;
+    latest[m] = cur
+      ? { ...cur[m], date: cur.date, prevShare: prev ? prev[m].share : null, prevDate: prev ? prev.date : null, change: prev ? Math.round((cur[m].share - prev[m].share) * 10) / 10 : null }
+      : { n: 0, of: 0, share: null, date: null, prevShare: null, prevDate: null, change: null };
+  }
+  // Weekly trend: the latest run in each week, per metric.
+  const weeks = new Map();
+  for (const r of runs) {
+    const w = weekOf(r.date);
+    const cur = weeks.get(w) || { week: w };
+    for (const m of METRICS) if (r[m].of > 0) cur[m] = r[m].share;
+    weeks.set(w, cur);
+  }
+  const trend = [...weeks.values()].sort((a, b) => byDate(a.week, b.week)).map((w) => ({ week: w.week, ranked: w.ranked ?? null, named: w.named ?? null, cited: w.cited ?? null }));
+  // Named instead: every vendor named in this industry's answers, with how many answers named it.
+  const vendors = new Map();
+  for (const r of rows) for (const v of r.otherVendors) {
+    const k = v.toLowerCase();
+    const cur = vendors.get(k) || { vendor: v, count: 0, lastSeen: "" };
+    cur.count++; if (r.runDate > cur.lastSeen) cur.lastSeen = r.runDate;
+    vendors.set(k, cur);
+  }
+  const namedInstead = [...vendors.values()].sort((a, b) => b.count - a.count || a.vendor.localeCompare(b.vendor));
+  // Drill-down: per question, the latest result on each surface and the full history.
+  const known = new Set(qs.map((q) => q.id));
+  const orphanIds = [...new Set(rows.filter((r) => !known.has(r.questionId)).map((r) => r.questionId))];
+  const allQs = qs.concat(orphanIds.map((id) => ({ id, industry: slug, text: (rows.find((r) => r.questionId === id) || {}).question || id, active: false, order: 1000 })));
+  const questionRows = allQs.map((q) => {
+    const history = rows.filter((r) => r.questionId === q.id).sort((a, b) => byDate(b.runDate, a.runDate) || a.surface.localeCompare(b.surface));
+    const bySurface = new Map();
+    for (const r of history) if (!bySurface.has(r.surface)) bySurface.set(r.surface, r);
+    const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
+    return { id: q.id, text: q.text, active: q.active, latest: latestRows, history, absent: isAbsent(latestRows) };
+  });
+  return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows };
+}
+const surfaceOrder = (s) => { const i = KNOWN_SURFACES.indexOf(s); return i < 0 ? KNOWN_SURFACES.length : i; };
+// Absent: checked, and on every surface's latest result the site is neither in the
+// top 10 nor named nor cited.
+function isAbsent(latestRows) {
+  if (!latestRows.length) return false;
+  return latestRows.every((r) => typeof r.siteRank !== "number" && r.named !== true && r.cited !== true);
+}
+// The section's industries: the filtered one only (even with nothing in it), or
+// every industry with a question or a check, in the website's order.
+function buildVisibility(questions, checks, filterIndustry) {
+  const only = industrySlugOf(filterIndustry);
+  const present = new Set([...questions.map((q) => q.industry), ...checks.map((r) => r.industry)]);
+  const slugs = only ? [only] : VIS_INDUSTRIES.filter((s) => present.has(s));
+  return { filtered: !!only, industries: slugs.map((s) => industrySummary(s, questions, checks)), empty: !questions.length && !checks.length };
+}
+// get_visibility_summary: per industry, the latest shares and changes, the trend,
+// the vendors named instead and the active questions where the site is absent
+// (or not checked yet), for the weekly blog routine's content gaps.
+function visibilitySummary(questions, checks, industry) {
+  const v = buildVisibility(questions, checks, industry);
+  return v.industries.map((s) => ({
+    industry: s.slug, name: s.name, questions: s.questions, activeQuestions: s.activeQuestions,
+    latestRun: s.runs.length ? s.runs[s.runs.length - 1].date : null,
+    ranked: s.latest.ranked, named: s.latest.named, cited: s.latest.cited,
+    trend: s.trend,
+    namedInstead: s.namedInstead.slice(0, 20),
+    absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, latest: q.latest.map(resultView) })),
+    uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text })),
+  }));
+}
+const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, notes: r.notes || null });
+
+// ── Display helpers ─────────────────────────────────────────────────────────
+const fmtShare = (s) => (s == null ? "–" : `${Number.isInteger(s) ? s : s.toFixed(1)}%`);
+function fmtPoints(c) {
+  if (c == null) return "";
+  if (c === 0) return "0 pts";
+  return `${c > 0 ? "+" : "−"}${Math.abs(c).toFixed(1)} pts`;
+}
+function rankText(r) {
+  if (!r) return "–";
+  return typeof r.siteRank === "number" ? `#${r.siteRank}` : r.siteRank === "none" ? "Not in top 10" : "";
+}
+function answerText(r) {
+  if (!r || (r.named == null && r.cited == null)) return "";
+  const parts = [];
+  if (r.named != null) parts.push(r.named ? "Named" : "Not named");
+  if (r.cited != null) parts.push(r.cited ? "cited" : "not cited");
+  return parts.join(", ");
+}
+// "#7" / "Not in top 10" / "Not named, not cited" / "#3 · Named, cited".
+function resultText(r) {
+  const parts = [rankText(r), answerText(r)].filter((s) => s && s !== "–");
+  return parts.length ? parts.join(" · ") : "–";
+}
+// SVG polyline points for a 0-100 share series over the trend's weeks (null breaks the line).
+function trendLines(trend, w, h) {
+  const n = trend.length;
+  const x = (i) => (n === 1 ? w / 2 : Math.round((i / (n - 1)) * w * 10) / 10);
+  const y = (v) => Math.round((h - (v / 100) * h) * 10) / 10;
+  const out = {};
+  for (const m of METRICS) {
+    const segs = [];
+    let cur = [];
+    trend.forEach((t, i) => {
+      if (t[m] == null) { if (cur.length) segs.push(cur); cur = []; return; }
+      cur.push(`${x(i)},${y(t[m])}`);
+    });
+    if (cur.length) segs.push(cur);
+    out[m] = segs.map((s) => s.join(" "));
+  }
+  return out;
+}
+
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, BASELINE_AI_QUESTIONS, seedChecks, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };

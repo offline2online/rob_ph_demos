@@ -29,7 +29,7 @@ export const SECTIONS = [
   // Leads used to sit under the single "promote" grant, so it inherits it.
   { key: "promote-leads", label: "Leads", nav: ["#promote-leads-btn"], inherits: "promote", edit: ["#leads-page [data-editor-only]", "#lead-backdrop [data-editor-only]"] },
   { key: "prospects", label: "Prospects (TAM)", nav: ["#promote-prospects-btn"], inherits: "promote-leads", edit: ["#prospects-page [data-editor-only]", "#prospects-grid [data-editor-only]", "#prospect-drawer-backdrop [data-editor-only]"] },
-  { key: "conversion-funnel", label: "Conversion Funnel", nav: ["#promote-funnel-btn"], inherits: "prospects", edit: [] },
+  { key: "conversion-funnel", label: "Conversion Funnel", nav: ["#promote-funnel-btn"], inherits: "prospects", edit: ["#funnel-page [data-editor-only]"] },
   // License Manager follows Prospects (TAM) until a role sets its own.
   { key: "license-manager", label: "License Manager", nav: ["#promote-licences-btn"], inherits: "prospects", edit: ["#licences-page [data-editor-only]"] },
   // Support Inbox sits above Help Centre in the Support group and follows its grant until a role sets its own.

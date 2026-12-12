@@ -21,6 +21,9 @@
 // rows) on one line chart, the AI requests by purpose and the top AI operators
 // (buildAiTraffic in funnel-core.js). A row's "⋯" menu filters the section, and
 // only the section, to that operator (a chip in the section clears it).
+// Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1): under By industry, per industry
+// whether the site ranks and AI answers name Personalisation Hub for buyer questions,
+// following the page's Industry filter (visibility-section.js, rules in visibility-core.js).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
@@ -31,6 +34,7 @@ import {
   buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl, buildChannels, CHANNELS, AI_CHANNEL,
   buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
+import { mountVisibilitySection } from "./visibility-section.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
@@ -48,6 +52,7 @@ const SELECTS = [
 const tip = (text, cls = "") => `<span class="material-symbols-outlined funnel-info${cls ? ` ${cls}` : ""}" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
 
 export function mountFunnelPage({ db, apiHeaders }) {
+  const visibility = mountVisibilitySection({ db, $ });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
   let filter = { ...EMPTY_FILTER, ...presetRange("30d"), compare: false };
@@ -72,6 +77,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
     unsubs.push(onSnapshot(doc(db, "consoleConfig", "funnelIngest"), (snap) => { ingest = snap.exists() ? snap.data() : null; render(); },
       (err) => console.warn("backlog-tracker: funnel ingest status", err)));
     loadAce();
+    visibility.start();
   }
   async function loadAce() {
     try {
@@ -593,8 +599,9 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const list = $("funnel-stages");
     list.hidden = f.empty;
     list.innerHTML = f.empty ? "" : f.stages.map((s, i) => stageHtml(s, i, !!f.prevRange, iv.pcExport)).join("");
+    visibility.render(filter.industry);
   }
 
-  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; if (built) { closeSheet(); closePops(); } }
+  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; visibility.stop(); if (built) { closeSheet(); closePops(); } }
   return { start, stop, render: () => { build(); render(); } };
 }
