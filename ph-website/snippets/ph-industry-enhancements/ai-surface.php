@@ -142,10 +142,17 @@ function ai_enrich_twin( $key, $md, ?array $cals = null, ?array $tours = null ) 
 	return $md;
 }
 
-/** The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. */
+/**
+ * The markdown twin of an industry page (hub or one of the nine): md.php, enriched from calculators() and TOUR_INDUSTRIES. Once the page
+ * shows the generated FAQ (industry-answers.php, ind_faq_live()), the twin's "## FAQ" is generated from the same list (industry-faq.php).
+ */
 function industry_twin( $key ) {
 	$all = data( 'md.php' );
-	return isset( $all[ $key ] ) ? ai_enrich_twin( $key, $all[ $key ] ) : null;
+	if ( ! isset( $all[ $key ] ) ) {
+		return null;
+	}
+	$md = ai_enrich_twin( $key, $all[ $key ] );
+	return function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ? ind_twin_with_faq( $md, $key ) : $md;
 }
 
 /* ------------------------------------------------------------------ llms.txt */

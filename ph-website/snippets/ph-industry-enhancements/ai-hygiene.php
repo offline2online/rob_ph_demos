@@ -261,10 +261,12 @@ add_filter( 'the_content', function ( $html ) {
 	}
 	$post = get_queried_object();
 	$mod  = get_post_modified_time( 'c', true, $post );
+	/* The page already shows its Last updated date under the H1 (industry-answers.php): print it once per page. */
+	$upd  = false !== strpos( $html, 'data-phind="updated"' ) ? '' : '<p class="ph-ai-updated">Last updated <time datetime="' . esc_attr( $mod ) . '">' . esc_html( get_the_modified_date( 'j F Y', $post ) ) . '</time></p>';
 	$tail = '<section class="ph-ai-facts" aria-label="Key facts"><h2>' . esc_html( $name ? 'What should I know about Personalisation Hub for ' . $name . '?' : 'What should I know about Personalisation Hub?' ) . '</h2>'
 		. $lead
 		. $facts
 		. '<h3>Where can I read more?</h3><ul>' . $links . '</ul>'
-		. '<p class="ph-ai-updated">Last updated <time datetime="' . esc_attr( $mod ) . '">' . esc_html( get_the_modified_date( 'j F Y', $post ) ) . '</time></p></section>';
+		. $upd . '</section>';
 	return $html . $tail;
 }, 20 );
