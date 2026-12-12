@@ -1,0 +1,268 @@
+<?php
+/**
+ * Answer-first questions on the Fuel & Convenience and Grocery & Supermarkets pages (industry-faq.php, industry-answers.php, 12 Dec 2026):
+ * the definition sentence, every buyer question with a 40 to 80 word answer, one list printed as the visible FAQ, the FAQPage JSON-LD
+ * and the twin's FAQ, the Last updated date once per page, copy rules and the CTA. Own process (run from run.php); no WordPress.
+ * 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): the three retail media pages (Retail Media, Run Your Own RMN, White Label Retail Media Platform):
+ * their pointers to each other, each page's main question as an H2 with numbered steps, one H1 on the White Label page and the twins.
+ */
+define( 'PH_IND_ANSWERS_TEST', true );
+$GLOBALS['ia_n'] = 0;
+$GLOBALS['ia_fails'] = 0;
+function ok( $cond, $msg ) {
+	$GLOBALS['ia_n']++;
+	if ( ! $cond ) {
+		$GLOBALS['ia_fails']++;
+		fwrite( STDERR, "FAIL: $msg\n" );
+	}
+}
+$dir = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
+require_once $dir . '/industry-answers.php';
+use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_def_html,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_pointers_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers};
+
+$all = require $dir . '/industry-faq.php';
+$ld  = require $dir . '/ld.php';
+$md  = require $dir . '/md.php';
+ok( array_keys( $all ) === array( 'convenience', 'grocery', 'retail-media', 'run-your-own-rmn', 'white-label-retail-media-platform' ), 'entries for convenience, grocery and the three retail media pages only' );
+ok( ind_answers_all() === $all, 'ind_answers_all() reads industry-faq.php' );
+
+/* The ticket's questions, every one on its page */
+$asked = array(
+	'convenience' => array(
+		'What software can a convenience store chain use to personalise offers in store?',
+		'Can fuel pump and forecourt screens show personalised offers?',
+		'How do convenience retailers turn fuel-only customers into in-store shoppers?',
+		'What is a retail media network for convenience stores, and how do suppliers pay for screen time?',
+		'How can loyalty app data personalise offers on store screens?',
+		'What should a convenience chain look for in a digital signage platform?',
+		'Can we run our own in-store media network in our own AWS account?',
+		'How is in-store media measured against sales?',
+		/* already on the page, merged */
+		'Do we need new screens?',
+		'Can we run it across thousands of stores?',
+		'How do we get started?',
+	),
+	'grocery'     => array(
+		'What is an in-store personalisation platform for supermarkets?',
+		'How can supermarkets use loyalty data on in-store screens?',
+		'What is an in-store retail media platform for grocery retailers?',
+		'How do grocers prove in-store media drove sales (closed-loop measurement)?',
+		'Can supermarket digital signage be personalised with AI?',
+		'Can a grocer run a white-label retail media network themselves?',
+		'How do virtual queues work at deli and service counters?',
+		'Do we need new screens?',
+		'How do we get started?',
+	),
+	'retail-media' => array(
+		'What is an in-store retail media platform?',
+		'How does a retailer launch an in-store retail media network?',
+		'How do brands and suppliers buy screen time in our stores?',
+		'How is in-store retail media measured against sales (closed-loop measurement)?',
+		'Should we run our in-store media ourselves or hand it to a media partner?',
+		'Can in-store screens be sold programmatically through DSPs?',
+		/* already on the page, merged ("How do we launch our own in-store retail media network?" became the launch question) */
+		'Do we need new screens?',
+		'Do advertisers get access to our shopper data?',
+		'How do we get started?',
+	),
+);
+$dspQ = 'Can in-store screens be sold programmatically through DSPs?';
+$vendors = '/\b(Amazon Signage|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Broadsign|Scala|Stratacache|Vistar|Google|Trade Desk|Criteo|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|Larkspur|Fernhollow|Corvane)\b/';
+foreach ( $asked as $key => $qs ) {
+	$e   = ind_answers( $key );
+	$got = array_map( function ( $qa ) { return $qa[0]; }, $e['faq'] );
+	ok( $got === $qs, "$key: the FAQ is exactly the ticket's questions merged with the page's existing ones, in order" );
+	ok( count( array_unique( $got ) ) === count( $got ), "$key: no duplicate question" );
+	ok( 1 === preg_match( '/^Personalisation Hub is in-store personalisation and retail media software for .+, self-hosted in your own AWS account\.$/', $e['definition'] ), "$key: one-sentence definition" );
+	ok( 1 === substr_count( $e['definition'], '.' ), "$key: the definition is one sentence" );
+	foreach ( $e['faq'] as $qa ) {
+		$words = str_word_count( str_replace( array( "'", '-' ), '', $qa[1] ), 0, '0123456789$%()' );
+		ok( $words >= 40 && $words <= 80, "$key: 40 to 80 words ($words): {$qa[0]}" );
+		ok( preg_match( '/^(.+?[.:])(\s|$)/', $qa[1], $first ) && str_word_count( $first[1] ) <= 40, "$key: the first sentence is short and stands alone: {$qa[0]}" );
+		if ( preg_match( '/^(Can|Do|Does|Is|Are)\b/', $qa[0] ) ) {
+			ok( 1 === preg_match( '/^(Yes|No)\.\s/', $qa[1] ), "$key: a yes/no question is answered Yes. or No. first: {$qa[0]}" );
+		}
+		$txt = $qa[0] . ' ' . $qa[1] . ' ' . ( $qa[2][0] ?? '' );
+		ok( false === stripos( $txt, 'personaliz' ), "$key: personalisation spelled with an S: {$qa[0]}" );
+		if ( 'retail-media' === $key && $dspQ === $qa[0] ) {
+			/* The one answer about programmatic buying: direct deals today, the DSP reach named as coming (as the page already says). */
+			ok( 0 === strpos( $qa[1], 'No. Today you sell in-store screens to brands and suppliers through direct deals' ) && false !== strpos( $qa[1], 'Reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming' ), "$key: programmatic: direct deals today, DSP reach coming" );
+			ok( ! preg_match( '/\b(sms)\b/i', $txt ) && ! preg_match( '/\b(Amazon Signage|Samsung|LG|BrightSign|Broadsign|Vistar|Criteo|Walmart|Kroger|Tesco|Coles|Woolworths)\b/', $txt ), "$key: no SMS, client or signage vendor name: {$qa[0]}" );
+		} else {
+			ok( ! preg_match( $vendors, $txt ), "$key: no client, prospect or vendor name: {$qa[0]}" );
+			ok( ! preg_match( '/\b(dsp|programmatic|demand[- ]side|sms)\b/i', $txt ), "$key: no DSP, programmatic or SMS: {$qa[0]}" );
+		}
+		ok( false === stripos( $qa[1], 'white label retail media platform' ) && false === stripos( $qa[1], 'white-label retail media platform' ), "$key: the features page keyword is not used in an answer: {$qa[0]}" );
+		ok( false === strpos( $txt, '<' ) && false === strpos( $txt, '>' ), "$key: plain text: {$qa[0]}" );
+		if ( ! empty( $qa[2] ) ) {
+			ok( 1 === preg_match( '#^/[a-z0-9-]+/$#', $qa[2][1] ), "$key: link is a site path: {$qa[0]}" );
+		}
+	}
+	ok( false === stripos( $e['definition'], 'white label' ) && false === stripos( $e['definition'], 'personaliz' ), "$key: definition keeps the keyword split and the S" );
+}
+ok( 'convenience' !== '' && false === strpos( json_encode( $all['convenience'] ), 'white-label-retail-media-platform' ), 'convenience: no link to the features page keyword' );
+ok( '/white-label-retail-media-platform/' === $all['grocery']['faq'][5][2][1], 'grocery: the white-label question links to the features page' );
+
+/* Visible blocks */
+foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
+	$e = $all[ $key ];
+	$h = ind_faq_html( $key );
+	ok( count( $e['faq'] ) === substr_count( $h, '<details class="ph-ind-faq-i"' ), "$key: one <details> per question" );
+	foreach ( $e['faq'] as $qa ) {
+		ok( false !== strpos( $h, '<span>' . htmlspecialchars( $qa[0], ENT_QUOTES, 'UTF-8' ) . '</span>' ) && false !== strpos( $h, '<p>' . htmlspecialchars( $qa[1], ENT_QUOTES, 'UTF-8' ) . '</p>' ), "$key: visible Q and A: {$qa[0]}" );
+	}
+	ok( false === strpos( $h, '<h1' ) && false === strpos( $h, '<h2' ), "$key: the FAQ block adds no heading (the band keeps its own)" );
+	$d = ind_def_html( $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
+	ok( false !== strpos( $d, htmlspecialchars( $e['definition'], ENT_QUOTES, 'UTF-8' ) ) && false !== strpos( $d, 'Last updated <time datetime="2026-12-12T02:00:00+00:00">12 December 2026</time>' ), "$key: definition with the Last updated date" );
+	ok( false === strpos( ind_def_html( $key ), 'Last updated' ), "$key: no date given, no Last updated line" );
+
+	/* JSON-LD: exactly the visible FAQ once mounted; unchanged before */
+	ok( ind_ld_json( $ld[ $key ], $key, false ) === $ld[ $key ], "$key: JSON-LD unchanged until the page has the FAQ container" );
+	$j = ind_ld_json( $ld[ $key ], $key, true );
+	$g = json_decode( $j, true );
+	ok( is_array( $g ), "$key: generated JSON-LD decodes" );
+	$faqs = array_values( array_filter( $g['@graph'], function ( $n ) { return 'FAQPage' === $n['@type']; } ) );
+	ok( 1 === count( $faqs ), "$key: one FAQPage" );
+	$pairs = array_map( function ( $q ) { return array( $q['name'], $q['acceptedAnswer']['text'] ); }, $faqs[0]['mainEntity'] );
+	ok( $pairs === array_map( function ( $qa ) { return array( $qa[0], $qa[1] ); }, $e['faq'] ), "$key: FAQPage lists exactly the visible questions and answers" );
+	ok( "https://personalisationhub.com/industries/$key/#faq" === $faqs[0]['@id'], "$key: FAQPage id" );
+	$old = json_decode( $ld[ $key ], true );
+	foreach ( $old['@graph'] as $i => $n ) {
+		if ( 'FAQPage' !== $n['@type'] ) {
+			ok( $g['@graph'][ $i ] === $n, "$key: {$n['@type']} node unchanged (the shared Organization and SoftwareApplication stay identical)" );
+		}
+	}
+	ok( false === strpos( $j, '</' ) && false === strpos( $j, '<' ), "$key: JSON-LD has no raw <" );
+
+	/* Fill: mounts, fallback after the H1, once only, no FAQ without its container */
+	$page = '<div data-elementor-type="wp-page" data-elementor-id="9"><div class="e-con"><h1 class="elementor-heading-title">Fuel stops into baskets</h1></div><div class="e-con" id="ph-ind-faq"></div><div id="ph-ind-definition-x"></div></div>';
+	$f    = ind_answers_fill( $page, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
+	ok( false !== strpos( $f, '</h1><div class="ph-ind-def" data-phind="definition">' ), "$key: no definition container: the definition goes straight after the H1" );
+	ok( false !== strpos( $f, '<h1 class="elementor-heading-title">Fuel stops into baskets</h1>' ), "$key: the H1 is unchanged" );
+	ok( false !== strpos( $f, 'id="ph-ind-faq"><section class="ph-ind-faq" data-phind="faq"' ), "$key: the FAQ fills its container" );
+	ok( ( 'retail-media' === $key ? 1 : 0 ) === substr_count( $f, 'data-phind="howto"' ), "$key: the main question with its steps only where the entry has one" );
+	ok( 1 === substr_count( $f, 'data-phind="updated"' ), "$key: one Last updated line" );
+	ok( ind_answers_fill( $f, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' ) === $f, "$key: filling twice changes nothing" );
+	$m = ind_answers_fill( '<div><h1>T</h1><div id="ph-ind-definition"></div></div>', $key, 'x', 'y' );
+	ok( false !== strpos( $m, '<h1>T</h1><div id="ph-ind-definition"><div class="ph-ind-def"' ), "$key: the definition container is used when there is one" );
+	$n = ind_answers_fill( '<div><h1>T</h1><div class="faq">old</div></div>', $key, 'x', 'y' );
+	ok( false === strpos( $n, 'data-phind="faq"' ), "$key: no FAQ container, no generated FAQ (never two FAQs)" );
+
+	/* Twin (Retail Media also opens with its definition, pointers and main question, ind_twin_with_answers()) */
+	$t = ind_twin_with_faq( ind_twin_with_answers( $md[ $key ], $key ), $key );
+	ok( 1 === substr_count( $t, "\n## FAQ\n" ), "$key twin: one FAQ section" );
+	foreach ( $e['faq'] as $qa ) {
+		ok( false !== strpos( $t, '**' . $qa[0] . "**\n" . $qa[1] ), "$key twin: Q and A: {$qa[0]}" );
+	}
+	ok( false !== strpos( $t, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), "$key twin: the CTA is unchanged" );
+	ok( strstr( $t, "\n## FAQ\n", true ) === strstr( ind_twin_with_answers( $md[ $key ], $key ), "\n## FAQ\n", true ), "$key twin: everything before the FAQ is unchanged" );
+	ok( ( 'retail-media' === $key ) === ( ind_twin_with_answers( $md[ $key ], $key ) !== $md[ $key ] ), "$key twin: only Retail Media gains the opening answers" );
+	ok( ind_twin_with_faq( $t, $key ) === $t, "$key twin: generating twice changes nothing" );
+}
+ok( false !== strpos( ind_twin_faq_md( 'grocery' ), '[How the retail media platform works](https://personalisationhub.com/white-label-retail-media-platform/)' ), 'grocery twin: the link is absolute' );
+
+/* Other industries are untouched */
+foreach ( array( 'telco', 'pharmacy', 'hospitality', 'banking', 'industries' ) as $key ) {
+	ok( null === ind_answers( $key ) && '' === ind_faq_html( $key ) && '' === ind_def_html( $key, 'x', 'y' ), "$key: no entry" );
+	ok( ind_ld_json( $ld[ $key ], $key, true ) === $ld[ $key ], "$key: JSON-LD unchanged" );
+	ok( ind_twin_with_faq( $md[ $key ], $key ) === $md[ $key ], "$key: twin unchanged" );
+	ok( ind_answers_fill( '<h1>x</h1>', $key ) === '<h1>x</h1>', "$key: page unchanged" );
+}
+
+/* Mount detection on the Elementor data */
+ok( ind_faq_mounted_in( '[{"id":"a1","settings":{"_element_id":"ph-ind-faq"}}]' ), 'FAQ container found in _elementor_data' );
+ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) && ! ind_faq_mounted_in( '' ) && ! ind_faq_mounted_in( null ), 'no false positive' );
+
+/* Wiring */
+$mp = file_get_contents( $dir . '/main.php' );
+ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
+ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.45'" ), 'assets version 1.9.45' );
+$as = file_get_contents( $dir . '/ai-surface.php' );
+ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
+$ah = file_get_contents( $dir . '/ai-hygiene.php' );
+ok( false !== strpos( $ah, "false !== strpos( \$html, 'data-phind=\"updated\"' ) ? ''" ), 'ai-hygiene prints Last updated only when the page does not already show it' );
+$ia = file_get_contents( $dir . '/industry-answers.php' );
+ok( false !== strpos( $ia, "add_filter( 'elementor/frontend/the_content', __NAMESPACE__ . '\\\\ind_answers_mount', 20 )" ), 'fill registered on elementor/frontend/the_content' );
+ok( false !== strpos( $ia, "'data-elementor-id=\"' . (int) \$post->ID . '\"'" ), 'fill runs on the page\'s own document only' );
+$css = file_get_contents( $dir . '/enhance.css' );
+ok( false !== strpos( $css, '.ph-ind-faq .ph-ind-faq-q' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-updated' ), 'enhance.css styles the definition and the FAQ' );
+
+/* ---- The three retail media pages (12 Dec 2026, 18TIejjalRgqyUgGvkFJ) ---- */
+$rm  = $all['retail-media'];
+$rmn = $all['run-your-own-rmn'];
+$wl  = $all['white-label-retail-media-platform'];
+$paths = array( 'retail-media' => '/industries/retail-media/', 'run-your-own-rmn' => '/run-your-own-rmn/', 'white-label-retail-media-platform' => '/white-label-retail-media-platform/' );
+foreach ( $paths as $key => $path ) {
+	$e = $all[ $key ];
+	ok( 'https://personalisationhub.com' . $path === ind_answers_url( $key ), "$key: its own address" );
+	/* One reader each: pointers to the other two pages, with an "If you are a ..." line */
+	$to = array_column( $e['pointers'], 2 );
+	sort( $to );
+	$want = array_values( array_diff( array_values( $paths ), array( $path ) ) );
+	sort( $want );
+	ok( $to === $want, "$key: points to the other two pages" );
+	foreach ( $e['pointers'] as $pt ) {
+		ok( 0 === strpos( $pt[0], 'If you are ' ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: an \"If you are a ...\" pointer to a site path: {$pt[1]}" );
+	}
+	$ph = ind_pointers_html( $key );
+	ok( count( $e['pointers'] ) === substr_count( $ph, '<p class="ph-ind-for">' ) && false !== strpos( $ph, '<a href="' . $e['pointers'][0][2] . '">' ), "$key: pointers are visible links" );
+	/* The main question as an H2 with numbered steps */
+	$h = ind_howto_html( $key );
+	ok( 1 === substr_count( $h, '<h2' ) && false !== strpos( $h, '>' . htmlspecialchars( $e['howto']['q'], ENT_QUOTES, 'UTF-8' ) . '</h2>' ) && '?' === substr( $e['howto']['q'], -1 ), "$key: the main question is a question H2" );
+	ok( count( $e['howto']['steps'] ) >= 3 && count( $e['howto']['steps'] ) === substr_count( $h, '<li>' ) && false !== strpos( $h, '<ol class="ph-ind-steps">' ), "$key: numbered steps" );
+	$copy = json_encode( $e );
+	ok( false === stripos( $copy, 'personaliz' ), "$key: personalisation spelled with an S" );
+	ok( ! preg_match( '/\b(dsp|programmatic|sms|mcp)\b/i', json_encode( array( $e['howto'], $e['pointers'], $e['definition'] ?? '' ) ) ), "$key: the steps, pointers and definition say nothing about DSPs, programmatic, SMS or MCP" );
+	ok( ! preg_match( '/\b(Amazon Signage|Samsung|LG|BrightSign|ScreenCloud|Broadsign|Vistar|Walmart|Kroger|Tesco|Coles|Woolworths|Larkspur|Fernhollow|Corvane)\b/', $copy ), "$key: no client, prospect or signage vendor name" );
+	ok( ! preg_match( '/[$%]|\b\d+(\.\d+)?\s*(x|times)\b/i', json_encode( array( $e['howto'], $e['pointers'] ) ) ), "$key: no invented figures in the steps" );
+	ok( false === stripos( $copy, 'backlog-tracker-e4ed2' ) && false === stripos( $copy, 'web.app' ), "$key: no console host" );
+	/* The twin opens with the same answers */
+	$tm = ind_twin_answers_md( $key );
+	ok( false !== strpos( $tm, '## ' . $e['howto']['q'] . "\n\n1. **" . $e['howto']['steps'][0][0] . ':** ' . $e['howto']['steps'][0][1] . "\n" ), "$key twin: the main question and its first step" );
+	ok( false !== strpos( $tm, $e['pointers'][0][0] . ' [' . $e['pointers'][0][1] . '](https://personalisationhub.com' . $e['pointers'][0][2] . ').' ), "$key twin: the pointers, absolute" );
+}
+ok( 'How does a retailer launch an in-store retail media network?' === $rm['howto']['q'] && 'How do I start my own retail media network?' === $rmn['howto']['q'] && 'How do you launch a retail media network on a white-label platform?' === $wl['howto']['q'], 'each page has its own main question' );
+ok( 'Personalisation Hub is a white-label retail media and in-store personalisation platform, self-hosted in your own AWS account.' === $rmn['definition'], 'Run Your Own RMN: its one-sentence definition' );
+ok( ! isset( $wl['definition'] ) && ! isset( $wl['faq'] ) && ! isset( $rmn['faq'] ) && ! empty( $wl['one_h1'] ), 'White Label: its opening paragraph is its definition; its FAQ (PH Agent Endpoint) and the RMN FAQ (operator-content.php) are not duplicated here; one H1' );
+ok( '' === ind_faq_html( 'run-your-own-rmn' ) && null === ind_faq_ld_node( 'white-label-retail-media-platform' ) && null === ind_twin_faq_md( 'run-your-own-rmn' ), 'no second FAQ or FAQPage for the pages that have their own' );
+/* Keyword split: only the White Label page asks the white label question; the industry page's main question and steps never use the keyword */
+ok( false === stripos( json_encode( array( $rm['howto'], $rm['definition'], $rmn['howto'] ) ), 'white label retail media platform' ), 'keyword split: the Retail Media and RMN steps do not use the features page keyword' );
+/* Page matching outside /industries/ */
+ok( 'run-your-own-rmn' === ind_answers_key_for_path( 'run-your-own-rmn' ) && 'white-label-retail-media-platform' === ind_answers_key_for_path( '/white-label-retail-media-platform/' ) && '' === ind_answers_key_for_path( 'digital-signage' ) && '' === ind_answers_key_for_path( 'industries/retail-media' ), 'pages are matched by their own path' );
+ok( 3266 === ind_answers_doc_id( '<div data-elementor-type="wp-page" data-elementor-id="3266" class="elementor elementor-3266">' ) && 10785 === ind_answers_doc_id( '<div class="x" data-elementor-id="10785" data-elementor-type="wp-page">' ) && 0 === ind_answers_doc_id( '<div data-elementor-type="header" data-elementor-id="12">' ), 'the page document id is read from the page document only' );
+/* Fill: Run Your Own RMN, steps after the definition when there is no container, into the container when there is one */
+$rp = '<div data-elementor-type="wp-page" data-elementor-id="10785"><div class="e-con"><h1>Run your own retail media network</h1><p>Without the upfront cost</p></div><div id="ph-rmn-faq"></div></div>';
+$rf = ind_answers_fill( $rp, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' );
+ok( false !== strpos( $rf, '</h1><div class="ph-ind-def" data-phind="definition"><p class="ph-ind-def-s">' . $rmn['definition'] . '</p><p class="ph-ind-for">' ), 'RMN: the definition and pointers straight after the H1' );
+ok( false !== strpos( $rf, 'Last updated <time datetime="2026-12-12T03:00:00+00:00">12 December 2026</time></p></div><section class="ph-ind-howto" data-phind="howto"' ), 'RMN: no steps container, the main question follows the definition and Last updated' );
+ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && 1 === substr_count( $rf, 'data-phind="updated"' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps and date once, no FAQ added (operator-content.php prints it)' );
+ok( ind_answers_fill( $rf, 'run-your-own-rmn', 'x', 'y' ) === $rf, 'RMN: filling twice changes nothing' );
+$rc = ind_answers_fill( '<div><h1>T</h1><div class="e-con" id="ph-ind-howto"></div></div>', 'run-your-own-rmn', 'x', 'y' );
+ok( false !== strpos( $rc, 'id="ph-ind-howto"><section class="ph-ind-howto" data-phind="howto"' ) && 1 === substr_count( $rc, 'data-phind="howto"' ), 'the steps fill their container when the page has one' );
+/* White Label: one H1 */
+$wp = '<div data-elementor-type="wp-page" data-elementor-id="3266"><h1 class="elementor-heading-title">White label retail media platform, branded as your own</h1><div><h1 class="elementor-heading-title elementor-size-default">White label, branded as yours</h1></div><p>A white label retail media platform lets a retailer run its own retail media network under its own brand.</p></div>';
+$wf = ind_answers_fill( $wp, 'white-label-retail-media-platform', '2026-12-12T03:00:00+00:00', '12 December 2026' );
+ok( 1 === substr_count( $wf, '<h1' ) && 1 === substr_count( $wf, '</h1>' ), 'White Label: exactly one H1' );
+ok( false !== strpos( $wf, '<h1 class="elementor-heading-title">White label retail media platform, branded as your own</h1>' ) && false !== strpos( $wf, '<h2 class="elementor-heading-title elementor-size-default">White label, branded as yours</h2>' ), 'White Label: the first H1 is kept, the second becomes an H2 with its classes' );
+ok( false === strpos( $wf, 'class="ph-ind-def-s"' ) && false !== strpos( $wf, 'data-phind="updated"' ) && 2 === substr_count( $wf, 'class="ph-ind-for"' ) && 1 === substr_count( $wf, 'data-phind="howto"' ), 'White Label: Last updated, the two pointers and the steps; its own opening paragraph stays its definition' );
+ok( '<div><h1>One</h1><h2>Two</h2></div>' === ind_one_h1( '<div><h1>One</h1><h2>Two</h2></div>' ) && '<p>none</p>' === ind_one_h1( '<p>none</p>' ), 'one H1: unchanged with one H1 or none' );
+ok( false === strpos( ind_answers_fill( '<div><h1>A</h1><h1>B</h1></div>', 'retail-media', 'x', 'y' ), '<h2>B</h2>' ), 'one H1: only on a page whose entry asks for it' );
+/* Twins */
+$rt = ind_twin_with_answers( "# Run your own retail media network\n\n> summary\n\n## Key facts\n\n- x\n", 'run-your-own-rmn' );
+ok( false !== strpos( $rt, "> summary\n\n" . $rmn['definition'] . "\n\n" ) && strpos( $rt, '## How do I start my own retail media network?' ) < strpos( $rt, '## Key facts' ), 'RMN twin: the definition, pointers and main question before Key facts' );
+ok( ind_twin_with_answers( $rt, 'run-your-own-rmn' ) === $rt, 'RMN twin: adding twice changes nothing' );
+$rmt = ind_twin_with_faq( ind_twin_with_answers( $md['retail-media'], 'retail-media' ), 'retail-media' );
+ok( false !== strpos( $rmt, "## How does a retailer launch an in-store retail media network?\n\n1. **Install it in your own AWS account:**" ) && strpos( $rmt, '## How does a retailer launch' ) < strpos( $rmt, '## Key facts' ), 'Retail Media twin: the main question with its steps before Key facts' );
+ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 9 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, nine questions' );
+ok( false !== strpos( $rmt, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), 'Retail Media twin: the CTA is unchanged' );
+/* Wiring for the two pages outside /industries/ */
+$op = file_get_contents( $dir . '/operator.php' );
+ok( false !== strpos( $op, "require_once __DIR__ . '/industry-answers.php';" ) && false !== strpos( $op, 'return ind_twin_with_answers( $md, OPERATOR_SLUG );' ), 'operator.php: the RMN twin opens with the same answers' );
+ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.php: enhance.css on the two answer pages outside /industries/' );
+ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
+ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
+ok( false === stripos( $ia . json_encode( $all ), 'backlog-tracker-e4ed2' ) && false === stripos( $ia . json_encode( $all ), 'web.app' ), 'no console host' );
+
+fwrite( STDOUT, $GLOBALS['ia_fails'] ? "industry-answers: {$GLOBALS['ia_fails']} of {$GLOBALS['ia_n']} checks FAILED\n" : "industry-answers: all {$GLOBALS['ia_n']} checks passed\n" );
+exit( $GLOBALS['ia_fails'] ? 1 : 0 );

@@ -219,7 +219,11 @@ ok( array_keys( $og ) === array( '@type', '@id', 'name', 'legalName', 'url', 'lo
 $new_text = $llms . $full . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . robots_txt_text( $wp_default );
 ok( ! preg_match( '/personali[z]/i', $new_text ), 'no US spelling of personalisation' );
 ok( ! preg_match( '/\b(lindt|coca-cola|mipharmacy|australian-pork|webdemo|lego)\b/i', $new_text ), 'no client or demo names' );
-$mine = $llms . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . ai_tours_llms_md();
+// 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): the White Label page's "Can it sell to DSPs?" is the one place DSP reach is named, as coming soon.
+$wl_faq = ai_faq_for( 3266 );
+$wl_faq['questions'] = array_values( array_filter( $wl_faq['questions'], function ( $q ) { return 'Can it sell to DSPs?' !== $q['q']; } ) );
+ok( 8 === count( $wl_faq['questions'] ), 'the White Label FAQ has one DSP question, set aside for the check below' );
+$mine = $llms . json_encode( $card ) . json_encode( $wl_faq ) . ai_tours_llms_md();
 foreach ( array_keys( $cals ) as $k ) {
 	$mine .= ai_tour_section( $k ) . ai_calc_section( $k );
 }
