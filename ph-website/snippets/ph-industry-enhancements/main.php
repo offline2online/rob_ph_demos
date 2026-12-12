@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.44';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.45';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -67,6 +67,10 @@ add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style( 'ph-ind-nav-10063', angie_cs_get_snippet_asset_url( __FILE__, 'nav.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
 	$key = page_key();
 	if ( '' === $key ) {
+		// Run Your Own RMN and the White Label page show the answer-first blocks (industry-answers.php): their styles only.
+		if ( '' !== ind_answers_current_key() ) {
+			wp_enqueue_style( 'ph-ind-enhance-10063', angie_cs_get_snippet_asset_url( __FILE__, 'enhance.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
+		}
 		return;
 	}
 	$ver = PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063;

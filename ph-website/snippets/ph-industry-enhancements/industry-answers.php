@@ -14,6 +14,19 @@
  * The fill runs on elementor/frontend/the_content for the queried industry page's own document only (data-elementor-id), so the
  * header and footer templates are never touched. Pure functions first (tested offline by tests/industry-answers.test.php), then the
  * WordPress glue. An industry without an entry in industry-faq.php is left exactly as it was.
+ *
+ * Retail media pages (12 Dec 2026): an entry may also carry
+ * - 'pointers': [ [ lead, link text, path ], ... ], the one-line "If you are a ..." links to the sibling pages, printed with the
+ *   definition under the H1 (and in the twin);
+ * - 'howto': [ 'q' => the page's main question, 'steps' => [ [ title, text ], ... ] ], printed as a question H2 with a numbered list
+ *   into the empty Elementor container with CSS ID ph-ind-howto, or, without that container, straight after the definition block,
+ *   so the main question is always near the top and printed once (and in the twin, before its first "## " section);
+ * - 'path': the page's own path when it is not /industries/<key>/ (Run Your Own RMN and the White Label page, whose FAQs are printed
+ *   by operator-content.php and the PH Agent Endpoint snippet: those entries have no 'faq' and add no FAQ or FAQPage);
+ * - 'one_h1' => true: the page's own document keeps its first <h1> and any later <h1> is printed as an <h2> (attributes kept);
+ * 'definition' is optional for such a page (the White Label page's opening paragraph is its definition).
+ * A page outside /industries/ is matched from the Elementor document's own id (data-elementor-type="wp-page"), so the fill works on
+ * the page, its ?format=md twin and /llms-full.txt alike.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -21,6 +34,7 @@ const IND_ANSWERS_SITE      = 'https://personalisationhub.com';
 /** The Elementor mount containers' CSS IDs. */
 const IND_ANSWERS_DEF_MOUNT = 'ph-ind-definition';
 const IND_ANSWERS_FAQ_MOUNT = 'ph-ind-faq';
+const IND_ANSWERS_HOWTO_MOUNT = 'ph-ind-howto';
 const IND_ANSWERS_FAQ_LABEL = 'Frequently asked questions';
 
 /** All entries (key => [ definition, faq ]), from industry-faq.php unless a list is passed (tests). */
@@ -35,15 +49,36 @@ function ind_answers_all( ?array $all = null ) {
 	return $file;
 }
 
-/** One industry's entry, or null. */
+/** One page's entry (an industry key, or a page slug for an entry with its own 'path'), or null. */
 function ind_answers( $key, ?array $all = null ) {
 	$all = ind_answers_all( $all );
-	return isset( $all[ $key ]['definition'], $all[ $key ]['faq'] ) ? $all[ $key ] : null;
+	if ( ! is_string( $key ) || ! isset( $all[ $key ] ) || ! is_array( $all[ $key ] ) ) {
+		return null;
+	}
+	$e = $all[ $key ];
+	return ( isset( $e['definition'] ) || isset( $e['faq'] ) || isset( $e['howto'] ) || isset( $e['pointers'] ) ) ? $e : null;
+}
+
+/** The page's path: its entry's 'path', else /industries/<key>/. */
+function ind_answers_path( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	return ( $e && ! empty( $e['path'] ) ) ? $e['path'] : '/industries/' . $key . '/';
+}
+
+/** The key of the entry whose own 'path' is $path (pages outside /industries/), or ''. */
+function ind_answers_key_for_path( $path, ?array $all = null ) {
+	$path = '/' . trim( (string) $path, '/' ) . '/';
+	foreach ( ind_answers_all( $all ) as $k => $e ) {
+		if ( is_array( $e ) && ! empty( $e['path'] ) && $e['path'] === $path ) {
+			return (string) $k;
+		}
+	}
+	return '';
 }
 
 /** The page's public address. */
-function ind_answers_url( $key ) {
-	return IND_ANSWERS_SITE . '/industries/' . $key . '/';
+function ind_answers_url( $key, ?array $all = null ) {
+	return IND_ANSWERS_SITE . ind_answers_path( $key, $all );
 }
 
 /** An answer's link as an absolute URL, or ''. */
@@ -55,13 +90,23 @@ function ind_esc( $s ) {
 	return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' );
 }
 
-/** The definition sentence and, when a date is given, the "Last updated" line. */
+/** The "If you are a ..." pointers as HTML paragraphs, or ''. */
+function ind_pointers_html( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	$h = '';
+	foreach ( ( $e['pointers'] ?? [] ) as $p ) {
+		$h .= '<p class="ph-ind-for">' . ind_esc( $p[0] ) . ' <a href="' . ind_esc( $p[2] ) . '">' . ind_esc( $p[1] ) . '</a>.</p>';
+	}
+	return $h;
+}
+
+/** The definition sentence, the "If you are a ..." pointers and, when a date is given, the "Last updated" line. */
 function ind_def_html( $key, $iso = '', $date = '', ?array $all = null ) {
 	$e = ind_answers( $key, $all );
 	if ( ! $e ) {
 		return '';
 	}
-	$h = '<div class="ph-ind-def" data-phind="definition"><p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>';
+	$h = '<div class="ph-ind-def" data-phind="definition">' . ( isset( $e['definition'] ) ? '<p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>' : '' ) . ind_pointers_html( $key, $all );
 	if ( '' !== (string) $iso && '' !== (string) $date ) {
 		$h .= '<p class="ph-ind-updated" data-phind="updated">Last updated <time datetime="' . ind_esc( $iso ) . '">' . ind_esc( $date ) . '</time></p>';
 	}
@@ -71,7 +116,7 @@ function ind_def_html( $key, $iso = '', $date = '', ?array $all = null ) {
 /** The closing FAQ: one <details> per question, the answer's first sentence first. */
 function ind_faq_html( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );
-	if ( ! $e ) {
+	if ( ! $e || empty( $e['faq'] ) ) {
 		return '';
 	}
 	$h = '<section class="ph-ind-faq" data-phind="faq" aria-label="' . ind_esc( IND_ANSWERS_FAQ_LABEL ) . '">';
@@ -84,17 +129,30 @@ function ind_faq_html( $key, ?array $all = null ) {
 	return $h . '</section>';
 }
 
+/** The page's main question as an H2 with its numbered steps, or '' when the entry has none. */
+function ind_howto_html( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['howto']['q'] ) || empty( $e['howto']['steps'] ) ) {
+		return '';
+	}
+	$h = '<section class="ph-ind-howto" data-phind="howto" aria-labelledby="ph-ind-howto-h"><h2 class="ph-ind-howto-h" id="ph-ind-howto-h">' . ind_esc( $e['howto']['q'] ) . '</h2><ol class="ph-ind-steps">';
+	foreach ( $e['howto']['steps'] as $st ) {
+		$h .= '<li><strong>' . ind_esc( $st[0] ) . '.</strong> ' . ind_esc( $st[1] ) . '</li>';
+	}
+	return $h . '</ol></section>';
+}
+
 /** The FAQPage node for the page's graph: exactly the visible questions and answers (plain text). */
 function ind_faq_ld_node( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );
-	if ( ! $e ) {
+	if ( ! $e || empty( $e['faq'] ) ) {
 		return null;
 	}
 	$items = [];
 	foreach ( $e['faq'] as $qa ) {
 		$items[] = [ '@type' => 'Question', 'name' => $qa[0], 'acceptedAnswer' => [ '@type' => 'Answer', 'text' => $qa[1] ] ];
 	}
-	return [ '@type' => 'FAQPage', '@id' => ind_answers_url( $key ) . '#faq', 'mainEntity' => $items ];
+	return [ '@type' => 'FAQPage', '@id' => ind_answers_url( $key, $all ) . '#faq', 'mainEntity' => $items ];
 }
 
 /**
@@ -133,16 +191,30 @@ function ind_fill_mount( $content, $css_id, $html ) {
 }
 
 /**
- * The page document's rendered HTML with the definition (+ Last updated) and the FAQ filled in. Pure (HTML in, HTML out). Each
- * block goes in at most once (checked on the HTML, so a second render is filled the same way); a missing FAQ container adds no FAQ.
+ * The page's own document with every <h1> after the first printed as an <h2> (its attributes and text kept). Unchanged when the
+ * document has one <h1> or none.
+ */
+function ind_one_h1( $content ) {
+	$n = 0;
+	return (string) preg_replace_callback( '#<h1\b([^>]*)>(.*?)</h1\s*>#is', function ( $m ) use ( &$n ) {
+		$n++;
+		return 1 === $n ? $m[0] : '<h2' . $m[1] . '>' . $m[2] . '</h2>';
+	}, (string) $content );
+}
+
+/**
+ * The page document's rendered HTML with the definition (+ pointers, Last updated), the main question with its steps, and the FAQ
+ * filled in. Pure (HTML in, HTML out). Each block goes in at most once (checked on the HTML, so a second render is filled the same
+ * way); a missing FAQ container adds no FAQ; the steps go into their container, or straight after the definition block.
  */
 function ind_answers_fill( $content, $key, $iso = '', $date = '', ?array $all = null ) {
 	$content = (string) $content;
-	if ( ! ind_answers( $key, $all ) ) {
+	$e       = ind_answers( $key, $all );
+	if ( ! $e ) {
 		return $content;
 	}
+	$def = ind_def_html( $key, $iso, $date, $all );
 	if ( false === strpos( $content, 'data-phind="definition"' ) ) {
-		$def    = ind_def_html( $key, $iso, $date, $all );
 		$filled = ind_fill_mount( $content, IND_ANSWERS_DEF_MOUNT, $def );
 		if ( null === $filled ) {
 			$at     = stripos( $content, '</h1>' );
@@ -150,7 +222,19 @@ function ind_answers_fill( $content, $key, $iso = '', $date = '', ?array $all = 
 		}
 		$content = $filled;
 	}
-	if ( false === strpos( $content, 'data-phind="faq"' ) ) {
+	$howto = ind_howto_html( $key, $all );
+	if ( '' !== $howto && false === strpos( $content, 'data-phind="howto"' ) ) {
+		$filled = ind_fill_mount( $content, IND_ANSWERS_HOWTO_MOUNT, $howto );
+		if ( null === $filled ) {
+			$at     = strpos( $content, $def );
+			$filled = false === $at ? $content : substr( $content, 0, $at + strlen( $def ) ) . $howto . substr( $content, $at + strlen( $def ) );
+		}
+		$content = $filled;
+	}
+	if ( ! empty( $e['one_h1'] ) ) {
+		$content = ind_one_h1( $content );
+	}
+	if ( ! empty( $e['faq'] ) && false === strpos( $content, 'data-phind="faq"' ) ) {
 		$filled  = ind_fill_mount( $content, IND_ANSWERS_FAQ_MOUNT, ind_faq_html( $key, $all ) );
 		$content = null === $filled ? $content : $filled;
 	}
@@ -165,7 +249,7 @@ function ind_faq_mounted_in( $elementor_data ) {
 /** The twin's "## FAQ" section generated from the list (the format md.php uses), or null for an industry without an entry. */
 function ind_twin_faq_md( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );
-	if ( ! $e ) {
+	if ( ! $e || empty( $e['faq'] ) ) {
 		return null;
 	}
 	$md = "## FAQ\n";
@@ -189,6 +273,41 @@ function ind_twin_with_faq( $md, $key, ?array $all = null ) {
 		}, $md, 1 );
 	}
 	return rtrim( $md ) . "\n\n" . $faq;
+}
+
+/**
+ * The twin's opening answers for an entry with a main question or pointers: the definition, the "If you are a ..." pointers (absolute
+ * links) and the main question as a "## " section with its numbered steps. '' for an entry without either (so the Fuel & Convenience
+ * and Grocery twins are unchanged).
+ */
+function ind_twin_answers_md( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || ( empty( $e['howto'] ) && empty( $e['pointers'] ) ) ) {
+		return '';
+	}
+	$md = isset( $e['definition'] ) ? $e['definition'] . "\n\n" : '';
+	foreach ( ( $e['pointers'] ?? [] ) as $p ) {
+		$md .= $p[0] . ' [' . $p[1] . '](' . IND_ANSWERS_SITE . $p[2] . ").\n\n";
+	}
+	if ( ! empty( $e['howto']['q'] ) ) {
+		$md .= '## ' . $e['howto']['q'] . "\n\n";
+		foreach ( $e['howto']['steps'] as $i => $st ) {
+			$md .= ( $i + 1 ) . '. **' . $st[0] . ':** ' . $st[1] . "\n";
+		}
+		$md .= "\n";
+	}
+	return $md;
+}
+
+/** A twin with ind_twin_answers_md() inserted before its first "## " section (once; unchanged when there is nothing to add). */
+function ind_twin_with_answers( $md, $key, ?array $all = null ) {
+	$md  = (string) $md;
+	$add = ind_twin_answers_md( $key, $all );
+	if ( '' === $add || false !== strpos( $md, $add ) ) {
+		return $md;
+	}
+	$at = strpos( $md, "\n## " );
+	return false === $at ? rtrim( $md ) . "\n\n" . $add : substr( $md, 0, $at + 1 ) . $add . substr( $md, $at + 1 );
 }
 
 /* ------------------------------------------------------------------ WordPress glue */
@@ -217,18 +336,57 @@ function ind_faq_live( $key ) {
 	return $live;
 }
 
-/** elementor/frontend/the_content: on an industry page with an entry, fill its own document (never the header or footer). */
+/** The id of the page document (data-elementor-type="wp-page") a piece of Elementor HTML renders, or 0. Pure. */
+function ind_answers_doc_id( $content ) {
+	return 1 === preg_match( '/<[a-z]+\b[^<>]*?data-elementor-type="wp-page"[^<>]*?data-elementor-id="(\d+)"|<[a-z]+\b[^<>]*?data-elementor-id="(\d+)"[^<>]*?data-elementor-type="wp-page"/i', (string) $content, $m )
+		? (int) ( '' !== ( $m[1] ?? '' ) ? $m[1] : $m[2] ) : 0;
+}
+
+/** The entry key for a page outside /industries/ (an entry with its own 'path'), or ''. */
+function ind_answers_page_key( $post ) {
+	if ( ! ( $post instanceof \WP_Post ) || 'page' !== $post->post_type || ! function_exists( 'get_page_uri' ) ) {
+		return '';
+	}
+	return ind_answers_key_for_path( (string) get_page_uri( $post ) );
+}
+
+/** The entry key of the page being viewed (an industry with an entry, or a page with its own 'path'), or ''. */
+function ind_answers_current_key() {
+	if ( ! function_exists( 'is_page' ) || ! is_page() ) {
+		return '';
+	}
+	$key = function_exists( __NAMESPACE__ . '\\page_key' ) ? page_key() : '';
+	if ( '' !== $key ) {
+		return ind_answers( $key ) ? $key : '';
+	}
+	return ind_answers_page_key( get_queried_object() );
+}
+
+/**
+ * elementor/frontend/the_content: on an industry page with an entry, fill its own document (never the header or footer); on a page with
+ * its own entry path (Run Your Own RMN, the White Label page), fill that page's own document wherever it is rendered (the page, its
+ * twin, /llms-full.txt).
+ */
 function ind_answers_mount( $content ) {
 	if ( ! is_string( $content ) || ! function_exists( __NAMESPACE__ . '\\page_key' ) ) {
 		return $content;
 	}
 	$key = page_key();
-	if ( '' === $key || ! ind_answers( $key ) ) {
-		return $content;
-	}
-	$post = get_queried_object();
-	if ( ! ( $post instanceof \WP_Post ) || false === strpos( $content, 'data-elementor-id="' . (int) $post->ID . '"' ) ) {
-		return $content;
+	if ( '' !== $key ) {
+		if ( ! ind_answers( $key ) ) {
+			return $content;
+		}
+		$post = get_queried_object();
+		if ( ! ( $post instanceof \WP_Post ) || false === strpos( $content, 'data-elementor-id="' . (int) $post->ID . '"' ) ) {
+			return $content;
+		}
+	} else {
+		$id   = ind_answers_doc_id( $content );
+		$post = $id && function_exists( 'get_post' ) ? get_post( $id ) : null;
+		$key  = ind_answers_page_key( $post );
+		if ( '' === $key ) {
+			return $content;
+		}
 	}
 	return ind_answers_fill( $content, $key, (string) get_post_modified_time( 'c', true, $post ), (string) get_the_modified_date( 'j F Y', $post ) );
 }

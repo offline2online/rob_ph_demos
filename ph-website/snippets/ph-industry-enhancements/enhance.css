@@ -102,6 +102,14 @@
 .ph-ind-def{max-width:44em;margin:16px 0 0;font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:inherit}
 .ph-ind-def .ph-ind-def-s{margin:0;font-size:18px;line-height:1.55;color:inherit}
 .ph-ind-def .ph-ind-updated{margin:8px 0 0;font-size:14px;line-height:1.4;color:inherit;opacity:.75}
+.ph-ind-def .ph-ind-for{margin:8px 0 0;font-size:16px;line-height:1.5;color:inherit}
+.ph-ind-def .ph-ind-for a,.ph-ind-howto a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ph-ind-def .ph-ind-for a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
+.ph-ind-howto{max-width:44em;margin:32px 0 0;font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:left;color:inherit}
+.ph-ind-howto .ph-ind-howto-h{margin:0 0 16px;font-size:28px;font-weight:700;line-height:1.25;text-transform:none;color:inherit}
+.ph-ind-howto .ph-ind-steps{margin:0;padding:0 0 0 1.4em;list-style:decimal}
+.ph-ind-howto .ph-ind-steps li{margin:0 0 10px;padding-left:4px;font-size:18px;line-height:1.55}
+.ph-ind-howto .ph-ind-steps li::marker{color:var(--ph-ind-a,#179BC2);font-weight:700}
 .ph-ind-faq{max-width:960px;margin:0 auto;border-top:1px solid rgba(127,135,155,.35);font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:left}
 .ph-ind-faq .ph-ind-faq-i{border-bottom:1px solid rgba(127,135,155,.35)}
 .ph-ind-faq .ph-ind-faq-q{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:56px;padding:16px 4px;cursor:pointer;list-style:none;font-size:20px;font-weight:600;line-height:1.35;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -117,5 +125,5 @@
 .ph-ind-faq .ph-ind-faq-a p.ph-ind-faq-link{margin:12px 0 0}
 .ph-ind-faq .ph-ind-faq-a a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .ph-ind-faq .ph-ind-faq-a a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
-@media (max-width:767px){.ph-ind-def .ph-ind-def-s{font-size:16px}.ph-ind-faq .ph-ind-faq-q{font-size:18px}.ph-ind-faq .ph-ind-faq-a{padding:0 4px 20px}.ph-ind-faq .ph-ind-faq-a p{font-size:16px}}
+@media (max-width:767px){.ph-ind-def .ph-ind-def-s{font-size:16px}.ph-ind-howto{margin-top:24px}.ph-ind-howto .ph-ind-howto-h{font-size:24px}.ph-ind-howto .ph-ind-steps li{font-size:16px}.ph-ind-faq .ph-ind-faq-q{font-size:18px}.ph-ind-faq .ph-ind-faq-a{padding:0 4px 20px}.ph-ind-faq .ph-ind-faq-a p{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.ph-ind-faq .ph-ind-faq-x::before,.ph-ind-faq .ph-ind-faq-x::after{transition:none}}
