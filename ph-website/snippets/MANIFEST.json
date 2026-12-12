@@ -346,5 +346,18 @@
       }
     ],
     "note": "main.php carries __ID__ once (namespace AngieSnippets\\PhUserPrivacy___ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256."
+  },
+  {
+    "id": null,
+    "title": "PH Quiet Versions",
+    "version": "1.0.0",
+    "folder": "ph-quiet-versions",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 6506,
+        "sha256": "ad7285e53fad68d1365a5ecdee03874446a77689f59cbd5cd6dcbd30b7d4a9ef"
+      }
+    ]
   }
 ]

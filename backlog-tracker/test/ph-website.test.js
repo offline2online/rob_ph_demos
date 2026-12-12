@@ -97,6 +97,9 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 12 Dec 2026: PH User Privacy (no usernames for anonymous visitors: the users REST routes, author archives, author names).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "user-privacy.test.php")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 12 Dec 2026: PH Quiet Versions (no WordPress/Elementor version in pages or feeds; readme.html and license.txt deleted).
+{ const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "quiet-versions.test.php")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 const fp = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "operator.test.php")], { encoding: "utf8" });
 process.stdout.write(fp.stdout || "");
 process.stderr.write(fp.stderr || "");
