@@ -319,5 +319,18 @@
         "sha256": "fe928f542c3e83f904e3f9d9a5e05cd58024a6d0adffe8a7ead878966b79d708"
       }
     ]
+  },
+  {
+    "id": null,
+    "title": "PH Security Headers",
+    "version": "1.0.0",
+    "folder": "ph-security-headers",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 4409,
+        "sha256": "5a1b1d202286d3b942275b8281942fee440b82a34afe7cccd432384f6a09dc02"
+      }
+    ]
   }
 ]

@@ -242,6 +242,21 @@ add("security", "visitor logo route: no listing, no guessed id, 404 with no deta
     if (r.text.trim() === "Not found") ok(/no-store/.test(r.headers.get("cache-control") || "") && r.headers.get("x-content-type-options") === "nosniff", `${p} 404 is cacheable or sniffable`);
   }
 });
+/* ---- site-wide security headers (12 Dec 2026, PH Security Headers 1.0.0): home page and an industry page ---- */
+add("security", "site-wide security headers on the home page and an industry page (enforced frame-ancestors, nosniff, Referrer-Policy, Permissions-Policy, one-year HSTS)", async () => {
+  for (const p of ["/", "/industries/telco/"]) {
+    const r = await get(SITE + p);
+    ok(r.status === 200, `${p} answered ${r.status}`);
+    const h = (n) => r.headers.get(n) || "";
+    ok(/frame-ancestors 'self'/.test(h("content-security-policy")), `${p} has no enforced frame-ancestors: "${h("content-security-policy")}"`);
+    ok(!/frame-ancestors[^;]*(\s\*(\s|;|$)|https:(\s|;|$))/.test(h("content-security-policy")), `${p} frame-ancestors allows any site: ${h("content-security-policy")}`);
+    ok(h("x-content-type-options") === "nosniff", `${p} X-Content-Type-Options is "${h("x-content-type-options")}"`);
+    ok(h("referrer-policy") === "strict-origin-when-cross-origin", `${p} Referrer-Policy is "${h("referrer-policy")}"`);
+    ok(/camera=\(\)/.test(h("permissions-policy")) && /microphone=\(\)/.test(h("permissions-policy")) && /geolocation=\(\)/.test(h("permissions-policy")), `${p} Permissions-Policy is "${h("permissions-policy")}"`);
+    const age = Number((h("strict-transport-security").match(/max-age=(\d+)/) || [])[1] || 0);
+    ok(age >= 31536000, `${p} HSTS max-age is ${age} (want a year)`);
+  }
+});
 add("security", "walkthrough page: Content-Security-Policy limits images to this site, data: and blob: (plus the preview asset hosts)", async () => {
   const r = await get(`${SITE}/industries/telco/tour/?embed=1`);
   ok(r.status === 200, `tour answered ${r.status}`);
