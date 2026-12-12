@@ -71,6 +71,12 @@ process.stderr.write(at.stderr || "");
 const sh = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "security-headers.test.php")], { encoding: "utf8" });
 process.stdout.write(sh.stdout || "");
 process.stderr.write(sh.stderr || "");
+// 12 Dec 2026: PH Login Guard (Turnstile and a per-address throttle on /wp-login.php).
+const lg = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "login-guard.test.php")], { encoding: "utf8" });
+process.stdout.write(lg.stdout || "");
+process.stderr.write(lg.stderr || "");
+// A failure here fails the whole run (an added line, so parallel tickets editing the exit line below do not conflict).
+if (lg.status !== 0) process.on("exit", () => { process.exitCode = 1; });
 const tt = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.php")], { encoding: "utf8" });
 process.stdout.write(tt.stdout || "");
 process.stderr.write(tt.stderr || "");
