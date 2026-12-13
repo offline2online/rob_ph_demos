@@ -23,7 +23,7 @@ $TOURS = constant( AI_IND . 'TOUR_INDUSTRIES' );
 $wp_default = "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n";
 foreach ( array( 'WordPress default' => $wp_default, 'live today' => "User-agent: *\nAllow: /\n" ) as $label => $in ) {
 	$r = robots_txt_text( $in, true );
-	ok( 1 === substr_count( $r, "Sitemap: https://personalisationhub.com/sitemaps.xml" ), "robots.txt ($label): one Sitemap line" );
+	ok( 1 === substr_count( $r, "Sitemap: https://personalisationhub.com/sitemap_index.xml" ) && 1 === substr_count( $r, "Sitemap:" ), "robots.txt ($label): one Sitemap line, sitemap_index.xml" );
 	ok( false !== strpos( $r, "User-agent: *\n" ) && preg_match( '/^Allow: \/$/m', $r ), "robots.txt ($label): keeps the Allow: / group" );
 	foreach ( array( 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'Bingbot' ) as $a ) {
 		ok( 1 === preg_match( '/^User-agent: ' . preg_quote( $a, '/' ) . '$/m', $r ), "robots.txt ($label) names $a" );
@@ -223,7 +223,17 @@ ok( ! preg_match( '/\b(lindt|coca-cola|mipharmacy|australian-pork|webdemo|lego)\
 $wl_faq = ai_faq_for( 3266 );
 $wl_faq['questions'] = array_values( array_filter( $wl_faq['questions'], function ( $q ) { return 'Can it sell to DSPs?' !== $q['q']; } ) );
 ok( 8 === count( $wl_faq['questions'] ), 'the White Label FAQ has one DSP question, set aside for the check below' );
-$mine = $llms . json_encode( $card ) . json_encode( $wl_faq ) . ai_tours_llms_md();
+// 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): llms.txt's "## Retail media" section opens with three fact lines the ticket gives word for word,
+// two of which name DSPs and programmatic deals. They are checked exactly below and set aside here; nothing else may name them.
+$rm_lines = array(
+	'- Personalisation Hub is white-label retail media software that lets a retailer run its own retail media network on its store screens, self-hosted in its own AWS account.',
+	'- Retailers sell each screen slot three ways: direct to an advertiser, as a programmatic guaranteed deal through a DSP, or in open auction for slots left unsold.',
+	"- DSPs bid on the slot and the retailer's environment decides what plays. Bid requests never carry shopper or loyalty data.",
+);
+$rm_at = strpos( $llms, "## Retail media\n\n" );
+ok( false !== $rm_at && 0 === strpos( substr( $llms, $rm_at ), "## Retail media\n\n" . implode( "\n", $rm_lines ) . "\n" ), 'llms.txt: the Retail media section opens with the three fact lines, exactly' );
+ok( 1 === substr_count( $llms, "\n## Retail media\n" ), 'llms.txt: one Retail media section' );
+$mine = str_replace( $rm_lines, '', $llms ) . json_encode( $card ) . json_encode( $wl_faq ) . ai_tours_llms_md();
 foreach ( array_keys( $cals ) as $k ) {
 	$mine .= ai_tour_section( $k ) . ai_calc_section( $k );
 }

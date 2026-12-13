@@ -372,7 +372,8 @@ function operator_og_image() {
 }
 
 /**
- * The page's head JSON-LD: one @graph of Organization, WebSite, WebPage, Service and BreadcrumbList. The FAQPage is printed by the FAQ
+ * The page's head JSON-LD: one @graph of Organization (the shared node's name, url, logo and sameAs, ind_org_node()), WebSite, WebPage, SoftwareApplication
+ * (ind_retail_software_node()), Service and BreadcrumbList. The FAQPage is printed by the FAQ
  * block itself ([ph_operator_faq], operator_faq_ld()), from the same list as the visible questions, so the two cannot drift.
  */
 function operator_graph() {
@@ -380,7 +381,8 @@ function operator_graph() {
 	return array(
 		'@context' => 'https://schema.org',
 		'@graph'   => array(
-			array( '@type' => 'Organization', '@id' => $site . '/#organization', 'name' => 'Personalisation Hub', 'url' => $site . '/' ),
+			// The shared Organization's identity (name, url, logo, sameAs); not its areaServed, which this page has never declared.
+			array_merge( array( '@type' => 'Organization', '@id' => $site . '/#organization', 'name' => 'Personalisation Hub', 'url' => $site . '/' ), array_intersect_key( ind_org_node(), array_flip( array( 'name', 'url', 'logo', 'sameAs' ) ) ) ),
 			array( '@type' => 'WebSite', '@id' => $site . '/#website', 'url' => $site . '/', 'name' => 'Personalisation Hub', 'inLanguage' => 'en-GB', 'publisher' => array( '@id' => $site . '/#organization' ) ),
 			array(
 				'@type'       => 'WebPage',
@@ -394,6 +396,8 @@ function operator_graph() {
 				'breadcrumb'  => array( '@id' => OPERATOR_URL . '#breadcrumb' ),
 				'mainEntity'  => array( '@id' => OPERATOR_URL . '#service' ),
 			),
+			// The page's SoftwareApplication: its definition, self-hosted, no trial offer (the page does not show the trial).
+			ind_retail_software_node( 'run-your-own-rmn' ),
 			array(
 				'@type'       => 'Service',
 				'@id'         => OPERATOR_URL . '#service',
@@ -417,6 +421,9 @@ function operator_graph() {
 
 /** JSON for an inline script tag: no raw "</" or "&", so content can never end the tag. */
 function operator_json_ld( array $graph ) {
+	if ( isset( $graph['@graph'] ) && is_array( $graph['@graph'] ) ) {
+		$graph['@graph'] = array_values( array_filter( $graph['@graph'] ) ); // a node that could not be built (null) is left out.
+	}
 	$j = json_encode( $graph, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
 	return false === $j ? '' : $j;
 }
@@ -823,6 +830,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_OPERATOR_TEST' ) ) {
 	add_action( 'wp_head', function () {
 		if ( operator_is_page() ) {
 			echo operator_head_html( operator_og_image(), operator_is_live() ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in operator_head_html().
+			do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 		}
 	}, 1 );
 	foreach ( array( 'seopress_titles_desc', 'seopress_titles_canonical', 'seopress_social_og_title', 'seopress_social_og_desc', 'seopress_social_og_url', 'seopress_social_og_thumb', 'seopress_social_og_type', 'seopress_social_twitter_card_summary', 'seopress_social_twitter_card_title', 'seopress_social_twitter_card_desc', 'seopress_social_twitter_card_thumb' ) as $hook ) {
