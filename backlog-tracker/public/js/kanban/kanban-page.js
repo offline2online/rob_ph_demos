@@ -1725,7 +1725,7 @@ export function mountStaffKanban(ctx) {
         `${label("title")}<input type="text" id="f-title" class="kb-input kb-title-input" maxlength="200" value="${esc(d.title)}" placeholder="What needs doing?">`);
       case "description": return lockWrap("description",
         `<div class="kb-ro-head"><span class="field-label">${esc(FIELD_LABEL.description)}</span>${editBtn("description", "description")}</div>
-        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.sanitize(d.description) : '<span class="kb-none">No description</span>'}</div>
+        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.withCodeCopy(KBEditor.sanitize(d.description)) : '<span class="kb-none">No description</span>'}</div>
         <button type="button" class="kb-ro-more" data-ro-more="f-description-ro" aria-expanded="false" hidden>Show more</button>`,
         `${label("description")}<div class="desc-wrap kb-ed-wrap"><div class="kb-editor" id="f-description"></div>${draftIsNew ? "" : micBtn("f-desc-mic", "Dictate into the description")}</div>
         ${draftIsNew ? '<button type="button" class="kb-agent-link" id="f-agent-fill"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>Fill in the ticket from this description</span></button>' : '<p class="mic-error" id="f-desc-mic-error"></p>'}`);
@@ -2172,7 +2172,7 @@ export function mountStaffKanban(ctx) {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
     return items.map((c) => `<li class="kb-comment" data-comment="${esc(c.id || "")}">${avatar(c.author)}<div class="kb-comment-body"><div class="kb-comment-meta"><b>${esc(fullName(c.author))}</b> · ${fmtDate(c.at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${c.voice ? ' · <span class="kb-comment-voice" title="Added by voice"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span class="visually-hidden">Added by voice</span></span>' : ""}${c.edited ? ' · <span class="kb-comment-edited">edited</span>' : ""}${commentMenuHTML(c)}</div>${c.id && c.id === editingComment
         ? `<div class="kb-editor kb-editor-compact" id="f-comment-edit"></div><div class="kb-add-row kb-add-row-end"><button type="button" class="btn-ghost" data-comment-cancel>Cancel</button><button type="button" class="btn-ghost" data-comment-save disabled>Save</button></div>`
-        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.sanitize(c.html) : esc(c.text)}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
+        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.sanitize(c.html)) : esc(c.text)}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
   };
   // ── History (KB-HIST-1) ──────────────────────────────────────────────────
   // The ticket's audit trail, newest first, in the reader's own time zone, under the figures read from it:
@@ -2728,6 +2728,19 @@ export function mountStaffKanban(ctx) {
     edStale();
     drawVoiceReview();
   }
+  // A code block's Copy button (KB-MOD-3): the block's whole text, line breaks kept; the button says it worked.
+  async function copyCodeBlock(btn) {
+    const pre = btn.closest(".kb-code") && btn.closest(".kb-code").querySelector("pre");
+    if (!pre) return;
+    if (await copyText(KBEditor.codeText(pre))) {
+      toast("Copied");
+      btn.classList.add("on");
+      const lbl = btn.querySelector(".kb-code-copy-label");
+      if (lbl) lbl.textContent = "Copied";
+      clearTimeout(btn._copiedTimer);
+      btn._copiedTimer = setTimeout(() => { btn.classList.remove("on"); if (lbl) lbl.textContent = "Copy"; }, 1600);
+    } else toast("Couldn't copy. Select the text and copy it instead.");
+  }
   // The reading view's own controls: edit icons, "Show more", the Comments / History tabs, the names offered after dictation.
   function bindView(form) {
     if (form._viewBound) return;
@@ -2735,6 +2748,8 @@ export function mountStaffKanban(ctx) {
     form.addEventListener("click", (e) => {
       const ed = e.target.closest("[data-kb-edit]");
       if (ed) { e.preventDefault(); unlockField(ed.dataset.kbEdit, true); return; }
+      const code = e.target.closest("[data-copy-code]");
+      if (code) { e.preventDefault(); copyCodeBlock(code); return; }
       const more = e.target.closest("[data-ro-more]");
       if (more) {
         const box = $("#" + more.dataset.roMore), open = more.getAttribute("aria-expanded") !== "true";

@@ -683,6 +683,19 @@ body.kb-drag-active .kb-col[data-status="done"] .kb-res-split { visibility: hidd
 .kb-rich p { margin: 0 0 6px; }
 .kb-rich p:last-child { margin-bottom: 0; }
 .kb-rich a, .kb-ed-wrap .ql-editor a { color: var(--primary-text); }
+/* Code blocks in a shown description or comment (KB-MOD-3): every line wraps inside the panel, line breaks and
+   spacing kept and long words or links broken, so nothing runs past the edge or under the details column and
+   there is no sideways scroll. Each block has a Copy button in its top right corner (KBEditor.withCodeCopy). */
+.kb-code { position: relative; max-width: 100%; margin: 0 0 8px; }
+.kb-code:last-child { margin-bottom: 0; }
+.kb-rich .kb-code pre { margin: 0; max-width: 100%; box-sizing: border-box; padding: 34px 12px 10px; border-radius: 6px; background: #1f2429; color: #f2f4f5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow-x: hidden; }
+.kb-rich pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: hidden; }
+.kb-rich pre code { white-space: inherit; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+.kb-code-copy { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; gap: 4px; height: 26px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #f2f4f5; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.kb-code-copy:hover, .kb-code-copy.on { background: rgba(255, 255, 255, .22); }
+.kb-code-copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.kb-code-copy .material-symbols-outlined { font-size: 16px; }
+.kb-ed-wrap .ql-editor pre { overflow-wrap: anywhere; }
 .kb-agent-filled .ql-container, .kb-field-error .ql-container { box-shadow: 0 0 0 1.5px rgba(151, 71, 255, .55) !important; }
 .kb-field-error .ql-container { box-shadow: 0 0 0 1.5px var(--danger) !important; }
 
