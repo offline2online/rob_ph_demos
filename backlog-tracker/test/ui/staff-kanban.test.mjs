@@ -464,7 +464,7 @@ T("TC-11", "new task: required fields, type-specific button, starts in Backlog w
   await press(p, "#f-save");
   await until(async () => /PH-40 created in Backlog/.test(await p.textContent("#kb-toast")), "the created toast");
   assert.equal((await where(p, "PH-40")).status, "backlog");
-  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /1d 4h left/);
+  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /12h left/);
   const t = await stored(p, "PH-40");
   assert.equal(t.number, 40); assert.equal(t.estimate, 12); assert.equal(t.createdBy, ROB); assert.equal(t.release, "4-12");
   assert.ok(t.searchTokens.includes("ph-40") && t.searchTokens.includes("created"));
@@ -1445,6 +1445,45 @@ T("TC-72", "agent status roll-up: another member sees a ticket's agent tickets r
   await eventually(async () => assert.match(await p.textContent("#f-agent-count"), /2 of 2 done/));
   assert.equal(await p.$(`${row("ag-2")} [data-agent-blocked]`), null, "the blocked state clears live");
   assert.equal((await p.textContent(`${row("ag-2")} [data-agent-column]`)).trim(), "Ready for Testing");
+  await p.done();
+});
+
+T("TC-XB1", "cross-board dependencies: a ticket blocked by an Agent Board ticket shows a padlock, names its blocker, refuses In Progress, unlocks live, and an admin can unlock it with a reason", async (prof) => {
+  const AG = "D6vfWEpZiFLuXnqZ5ejK";
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true });
+  seed.docs.kanbanTasks["PH-20"].links = [{ type: "is blocked by", key: AG }];
+  const lock = (locked) => ({ key: "PH-20", locked, overridden: false, override: null, blocks: [],
+    waitingOn: [{ board: "agent", key: AG, title: "PH Website: WordPress MCP", column: locked ? "Backlog" : "Merged to Main (Live)", status: locked ? "backlog" : "published-live", delivered: !locked, closed: !locked, gone: false, withdrawn: false }] });
+  seed.docs.kanbanLocks = { "PH-20": lock(true) };
+  const p = await open(prof, "#staff-kanban", { seed });
+  await until(() => p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), "the padlock on the card");
+  assert.match(await p.getAttribute('.kb-card[data-key="PH-20"] .kb-lock-chip', "title"), /Locked: waiting on D6vfWEpZiFLuXnqZ5ejK \(Agent Board: PH Website: WordPress MCP, Backlog\)/);
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$('[data-field="deps"]'), "the Dependencies panel");
+  const deps = await p.textContent('[data-field="deps"]');
+  assert.match(deps, /Locked until its blocker is delivered/);
+  assert.match(deps, /Waiting on/); assert.match(deps, /Agent Board/); assert.match(deps, /PH Website: WordPress MCP/);
+  assert.equal(await p.getAttribute('[data-field="deps"] [data-dep-agent]', "href"), `#item-${AG}`);
+  assert.ok(await p.$("#f-unlock"), "an admin can unlock it");
+  // Moving it to In Progress is refused with the reason, and nothing is written.
+  await p.selectOption("#f-status", "in-progress");
+  await press(p, "#f-save");
+  await eventually(async () => assert.match(await p.textContent("#f-error"), /PH-20 is locked until its blocker is delivered: waiting on D6vfWEpZiFLuXnqZ5ejK/));
+  assert.equal((await stored(p, "PH-20")).status, "backlog");
+  // The admin unlocks it with a reason: written on the ticket and logged in its history.
+  await p.selectOption("#f-status", "backlog");
+  await press(p, "#f-unlock");
+  await until(() => p.$("#kb-unlock-reason"), "the unlock dialog");
+  await p.fill("#kb-unlock-reason", "Rob can start the setup now");
+  await press(p, "#kb-unlock-ok");
+  await eventually(async () => assert.equal(((await stored(p, "PH-20")).lockOverride || {}).reason, "Rob can start the setup now"));
+  assert.deepEqual((await stored(p, "PH-20")).lockOverride.blockers, [AG]);
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/activity\//)).some((w) => w.data.text === "unlocked by an admin: Rob can start the setup now")));
+  await press(p, "#f-cancel");
+  // The blocker goes live: the server's lock lifts and the padlock goes, live.
+  await p.evaluate((l) => { const b = globalThis.__fbStub; b.col("kanbanLocks").set("PH-20", l); b.notify(); }, lock(false));
+  await eventually(async () => assert.equal(await p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), null));
   await p.done();
 });
 
@@ -3061,6 +3100,36 @@ T("KB-C39", "a click outside the dialog keeps a new ticket or unsaved edit open;
   await press(p, "#task-close");
   await eventually(async () => assert.equal(await closed(), true, "× closes it"));
   assert.notEqual((await stored(p, "PH-34")).title, "Edited, not saved", "nothing was saved by clicking away");
+  await p.done();
+});
+T("KB-C42", "an estimate under an hour keeps its minutes: 20 entered in minutes shows 20m, switching to hours shows 0.33 without counting as a change, and saving keeps 20 minutes", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof);
+  await openNewTask(p);
+  await p.fill("#f-title", "Restock the leaflet stand");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.getAttribute('#f-estimate-unit .type-opt[data-unit="m"]', "aria-checked"), "true", "minutes chosen");
+  await p.fill("#f-estimate", "20");
+  await press(p, "#f-save");
+  let key = "";
+  await until(async () => { const m = /(PH-\d+) created/.exec(await toastText(p)); key = m ? m[1] : ""; return key; }, "the created toast");
+  assert.equal((await stored(p, key)).estimate * 60, 20, "stored as 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
+  // Reopen: a value under an hour opens in minutes; switching to hours converts what is shown, not the amount.
+  await p.evaluate((k) => document.querySelector(`.kb-card[data-key="${k}"]`).click(), key);
+  await until(() => p.$("#task-backdrop:not([hidden]) #f-estimate"), "the ticket's form");
+  await until(() => p.$("#f-estimate-unit"), "the unit switch");
+  assert.equal(await p.inputValue("#f-estimate"), "20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  assert.equal(await p.inputValue("#f-estimate"), "0.33", "20 minutes shown as 0.33 hours");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.inputValue("#f-estimate"), "20", "and back to exactly 20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  // Save writes what changed; 0.33 hours is still 20 minutes.
+  await p.fill("#f-title", "Restock the leaflet stand by the door");
+  await press(p, "#f-save");
+  await eventually(async () => assert.equal((await stored(p, key)).title, "Restock the leaflet stand by the door"));
+  assert.equal(Math.round((await stored(p, key)).estimate * 60), 20, "saving in hours keeps 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
   await p.done();
 });
 // ── run ──────────────────────────────────────────────────────────────────────

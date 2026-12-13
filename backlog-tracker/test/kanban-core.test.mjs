@@ -6,10 +6,24 @@ import * as k from "../public/js/kanban/kanban-core.js";
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
 
-t("durations: 1d = 8h; formats round to the half hour", () => {
+t("durations: 1d = 8h; kept to the minute; under an hour shows minutes, otherwise hours and minutes", () => {
   assert.equal(k.parseDur("1d 4h"), 12); assert.equal(k.parseDur("1d4h"), 12); assert.equal(k.parseDur("30m"), 0.5);
   assert.equal(k.parseDur("6"), 6); assert.equal(k.parseDur(""), null); assert.ok(Number.isNaN(k.parseDur("soon"))); assert.ok(Number.isNaN(k.parseDur("2h then 3x")));
-  assert.equal(k.fmtH(12), "1d 4h"); assert.equal(k.fmtH(0.5), "0.5h"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—");
+  assert.equal(k.fmtH(12), "12h"); assert.equal(k.fmtH(0.5), "30m"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—"); assert.equal(k.fmtH(3), "3h");
+  // Minutes (13 Dec 2026: "10m" and 0.17 both came back as 0h)
+  for (const [inp, shown] of [["10m", "10m"], ["4m", "4m"], ["45 min", "45m"], ["20 minutes", "20m"], ["1h 30m", "1h 30m"], ["1h30m", "1h 30m"], ["1.5h", "1h 30m"], ["2 hrs", "2h"], ["0.25", "15m"], ["0.17", "10m"], ["1d 4h", "12h"]]) assert.equal(k.fmtH(k.parseDur(inp)), shown, inp);
+  assert.equal(k.toMins(k.parseDur("10m")), 10); assert.equal(k.toMins(k.parseDur("0.17")), 10);
+  assert.ok(Number.isNaN(k.parseDur("-3h"))); assert.ok(Number.isNaN(k.parseDur("10 mice")));
+  // The panel's unit switch: a bare number in minutes; a typed unit wins
+  assert.equal(k.toMins(k.parseDur("20", "m")), 20); assert.equal(k.toMins(k.parseDur("1h", "m")), 60); assert.equal(k.parseDur("2", "h"), 2);
+  assert.equal(k.fmtUnit(k.parseDur("20", "m"), "h"), "0.33"); assert.equal(k.fmtUnit(1.5, "m"), "90"); assert.equal(k.fmtUnit(1.5, "h"), "1.5"); assert.equal(k.fmtUnit(null, "h"), "");
+  assert.equal(k.toMins(k.parseDur(k.fmtUnit(k.parseDur("20", "m"), "h"), "h")), 20, "0.33 h saves as 20 minutes");
+  // Totals add minutes: 10m + 20m + 2h = 2h 30m
+  assert.equal(k.fmtH(k.parseDur("10m") + k.parseDur("20m") + k.parseDur("2h")), "2h 30m");
+  // Fields: a number of hours or a duration, kept to the minute
+  assert.equal(k.toMins(k.cleanTaskFields({ estimate: 0.17, logged: "15m" }, true).value.estimate), 10);
+  assert.equal(k.cleanTaskFields({ logged: "15m" }, true).value.logged, 0.25);
+  assert.equal(k.cleanTaskFields({ estimate: 3 }, true).value.estimate, 3);
 });
 t("the testing hand-off: to the tester, and back to the developer", () => {
   const first = (e) => e.split("@")[0];
@@ -224,7 +238,7 @@ t("an edit writes one activity line per changed field, with old and new values",
   const before = { title: "A", priority: "medium", assignee: "", estimate: 8, labels: ["x"], links: [], flagged: false, release: "r1" };
   const after = { ...before, priority: "high", assignee: "d@x", estimate: 16, labels: ["y"], links: [{ type: "blocks", key: "PH-2" }], flagged: true, release: "" };
   const lines = k.editActivity(before, after, { person: (e) => e.split("@")[0].toUpperCase(), release: (id) => `Rel ${id}` });
-  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 1d to 2d", "changed Release from Rel r1 to none",
+  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 8h to 16h", "changed Release from Rel r1 to none",
     "added label y", "removed label x", "linked: blocks PH-2", "flagged this ticket"]);
   assert.deepEqual(k.editActivity(before, { ...before }), []);
   assert.deepEqual(k.editActivity({ ...before, assignee: "d@x" }, before, { person: () => "Duong" }), ["unassigned (was Duong)"]);
@@ -538,5 +552,33 @@ t("staff summary (KB-LANE-2): counts per column with epics apart, every move in 
   // The tester's card is unchanged: the ticket is in their column, and nothing is handed over by them.
   const t2 = k.staffSummary(handedCards, tester, { now });
   assert.deepEqual([t2.counts.tasks["ready-for-testing"], t2.counts.tasks.approved, t2.handed.total], [2, 1, 0]);
+});
+t("cross-board dependencies: delivered, lock, refusal, override (yrjTyVBTfy09asCsoxqN)", () => {
+  const AG = "D6vfWEpZiFLuXnqZ5ejK";
+  assert.ok(k.isAgentId(AG)); assert.ok(!k.isAgentId("PH-343")); assert.ok(!k.isAgentId("short"));
+  const links = k.cleanTaskFields({ links: [{ type: "is blocked by", key: AG }, { type: "relates to", key: AG }, { type: "blocks", key: "ph-2" }] }, { partial: true }).value.links;
+  assert.deepEqual(links, [{ type: "is blocked by", key: AG }, { type: "blocks", key: "PH-2" }], "an agent id is kept as typed, only on blocks / is blocked by");
+  assert.deepEqual(k.dependencyLinks(links), [{ dir: "waits", key: AG, board: "agent" }, { dir: "blocks", key: "PH-2", board: "kanban" }]);
+  const agentOpen = k.dependencyRef("agent", AG, { title: "WP MCP", status: "ready-to-publish" });
+  assert.deepEqual([agentOpen.delivered, agentOpen.closed, agentOpen.column], [false, false, "Approved for Deployment"], "only Merged to Main (Live) delivers an agent ticket");
+  assert.ok(k.dependencyRef("agent", AG, { status: "published-live" }).delivered);
+  assert.ok(k.dependencyRef("kanban", "PH-2", { status: "done", resolution: "completed" }).delivered);
+  const wd = k.dependencyRef("kanban", "PH-2", { status: "done", resolution: "withdrawn" });
+  assert.deepEqual([wd.delivered, wd.closed], [false, true], "withdrawn never delivers but no longer blocks");
+  const lock = k.lockOf([agentOpen], null);
+  assert.ok(lock.locked);
+  const task = { key: "PH-343", status: "backlog" };
+  for (const st of ["in-progress", "ready-for-testing", "approved"]) assert.match(k.moveRefusal(task, st, null, lock), /PH-343 is locked .* D6vfWEpZiFLuXnqZ5ejK \(Agent Board: WP MCP, Approved for Deployment\)/);
+  assert.ok(k.moveRefusal(task, "done", "completed", lock));
+  assert.equal(k.moveRefusal(task, "done", "withdrawn", lock), null, "withdrawing stays allowed");
+  assert.equal(k.moveRefusal(task, "ready-for-dev", null, lock), null);
+  const ov = { by: "ada@ph.example", at: "x", reason: "go", blockers: [AG] };
+  assert.equal(k.lockOf([agentOpen], ov).locked, false, "an admin's unlock covers the blockers it named");
+  assert.equal(k.lockOf([agentOpen, k.dependencyRef("kanban", "PH-9", { status: "backlog" })], ov).locked, true, "a new blocker locks again");
+  assert.equal(k.lockOf([agentOpen], { reason: "", blockers: [AG] }).locked, true, "an unlock needs a reason");
+  assert.equal(k.unlockedText("PH-343", [k.dependencyRef("agent", AG, { status: "published-live" })]), "PH-343 is ready to start: its blocker is live");
+  assert.match(k.unlockedText("PH-3", [wd]), /withdrawn or removed, not delivered/);
+  const doc = k.lockDoc("PH-343", [agentOpen], [], null);
+  assert.deepEqual([doc.locked, doc.waitingOn[0].board, doc.waitingOn[0].title], [true, "agent", "WP MCP"]);
 });
 console.log(`\n${n} passed`);

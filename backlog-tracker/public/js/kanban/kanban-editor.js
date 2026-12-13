@@ -532,8 +532,28 @@ export const KBEditor = (function () {
     return box.innerHTML;
   }
 
+  // A code block shown in a description or comment (KB-MOD-3) wraps inside the panel (kanban.css .kb-code) and
+  // carries a Copy button for its whole text, which the page's click handler copies (data-copy-code). Added to
+  // already-sanitised HTML: sanitize() refuses buttons in stored HTML, so this one is always the page's own.
+  const COPY_CODE_BTN = '<button type="button" class="kb-code-copy" data-copy-code title="Copy" aria-label="Copy this code block"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span><span class="kb-code-copy-label">Copy</span></button>';
+  function withCodeCopy(html) {
+    if (!html || !/<pre\b/i.test(html)) return html;
+    const t = document.createElement("template"); t.innerHTML = html;
+    t.content.querySelectorAll("pre").forEach((pre) => {
+      if (pre.parentElement && pre.parentElement.closest("pre, .kb-code")) return;
+      const box = document.createElement("div"); box.className = "kb-code";
+      pre.replaceWith(box);
+      box.innerHTML = COPY_CODE_BTN;
+      box.appendChild(pre);
+    });
+    return t.innerHTML;
+  }
+  // The text a code block's Copy button copies: exactly what the block shows, line breaks and blank lines kept
+  // (Quill ends a code block with one newline of its own, which is not part of what was typed).
+  const codeText = (pre) => (pre ? pre.textContent : "").replace(/\n$/, "");
+
   // Resolves once Quill is loaded; call before create().
   async function ready() { Quill = await loadQuill(); }
 
-  return { ready, create, setHtml, getHtml, getText, toText, sanitize, mentionsIn, looksLikeHtml, cssUrl };
+  return { ready, create, setHtml, getHtml, getText, toText, sanitize, withCodeCopy, codeText, mentionsIn, looksLikeHtml, cssUrl };
 })();

@@ -403,6 +403,25 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     assert.deepStrictEqual(upd2, { dependsOnSource: "manual" });
   });
 
+  await test("cross-board: a Staff Kanban ticket holds an agent ticket until it is Completed (yrjTyVBTfy09asCsoxqN)", async () => {
+    assert.ok(bo.isKanbanKey("PH-343") && bo.isKanbanKey("ph-3") && !bo.isKanbanKey("A0000000000000000000"));
+    const open = bo.kanbanDependency("PH-343", { title: "Rob's setup step", status: "in-progress" });
+    assert.deepStrictEqual([open.status, open.title], ["backlog", "PH-343 Rob's setup step"]);
+    assert.strictEqual(bo.kanbanDependency("PH-343", { status: "done", resolution: "completed" }).status, "published-live");
+    assert.strictEqual(bo.kanbanDependency("PH-343", { status: "done", resolution: "withdrawn" }).status, "archived");
+    const plan = bo.planBuildOrder([{ id: "W0000000000000000000", title: "W", dependsOnItemIds: ["PH-343"] }], { depsById: { "PH-343": open } });
+    assert.strictEqual(plan.held.length, 1);
+    assert.deepStrictEqual(plan.notSent, [], "a Kanban ticket is never 'not sent'");
+    assert.match(plan.summary, /Completed on the Staff Kanban/);
+    assert.match(bo.heldBlock(plan.held[0].waitingFor).note, /Completed on the Staff Kanban/);
+    assert.strictEqual(bo.dependencyWaitPlan({ id: "W", dependsOnItemIds: ["PH-343"], blocked: { reason: "waiting-on-dependency" } }, { "PH-343": open }, () => []).action, "wait");
+    assert.strictEqual(bo.dependencyWaitPlan({ id: "W", dependsOnItemIds: ["PH-343"], blocked: { reason: "waiting-on-dependency" } }, { "PH-343": bo.kanbanDependency("PH-343", { status: "done", resolution: "completed" }) }, () => []).action, "release");
+    const reads = [];
+    const got = await bo.readDependencies(["A0000000000000000000", "ph-343"], async (col, ids) => { reads.push([col, ids]); return ids.map(() => (col === "kanbanTasks" ? { title: "T", status: "backlog" } : { title: "A", status: "backlog" })); });
+    assert.deepStrictEqual(reads, [["backlogItems", ["A0000000000000000000"]], ["kanbanTasks", ["PH-343"]]]);
+    assert.strictEqual(got["ph-343"].board, "kanban");
+  });
+
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exit(1);
 })();

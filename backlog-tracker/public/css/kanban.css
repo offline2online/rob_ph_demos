@@ -333,6 +333,13 @@ textarea.kb-input { resize: vertical; line-height: 1.5; }
 .kb-type-toggle .type-opt { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 6px; border-radius: 0; background: var(--ap-card); }
 .kb-type-toggle .type-opt + .type-opt { border-left: .5px solid var(--ap-divider); }
 .kb-type-toggle .type-opt.active { background: var(--primary-tint); color: var(--primary-text); font-weight: 600; }
+/* Estimate: the value and its unit switch (min | h) on one row. */
+.kb-est-row { display: flex; align-items: stretch; gap: 8px; }
+.kb-est-row .kb-input { flex: 1; min-width: 0; }
+.kb-unit-toggle { flex: none; margin: 0; border: 0; box-shadow: 0 0 0 .5px var(--ap-divider); border-radius: var(--ap-radius-sm); }
+.kb-unit-toggle .type-opt { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: 0; background: var(--ap-card); }
+.kb-unit-toggle .type-opt + .type-opt { border-left: .5px solid var(--ap-divider); }
+.kb-unit-toggle .type-opt.active { background: var(--primary-tint); color: var(--primary-text); font-weight: 600; }
 .kb-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .kb-label-chip { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; background: var(--surface-2); border-radius: 4px; padding: 2px 4px 2px 8px; }
 .kb-label-chip button { border: 0; background: transparent; min-height: 20px; padding: 0 4px; font-size: 15px; line-height: 1; color: var(--text-muted); cursor: pointer; }
@@ -683,6 +690,19 @@ body.kb-drag-active .kb-col[data-status="done"] .kb-res-split { visibility: hidd
 .kb-rich p { margin: 0 0 6px; }
 .kb-rich p:last-child { margin-bottom: 0; }
 .kb-rich a, .kb-ed-wrap .ql-editor a { color: var(--primary-text); }
+/* Code blocks in a shown description or comment (KB-MOD-3): every line wraps inside the panel, line breaks and
+   spacing kept and long words or links broken, so nothing runs past the edge or under the details column and
+   there is no sideways scroll. Each block has a Copy button in its top right corner (KBEditor.withCodeCopy). */
+.kb-code { position: relative; max-width: 100%; margin: 0 0 8px; }
+.kb-code:last-child { margin-bottom: 0; }
+.kb-rich .kb-code pre { margin: 0; max-width: 100%; box-sizing: border-box; padding: 34px 12px 10px; border-radius: 6px; background: #1f2429; color: #f2f4f5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; overflow-x: hidden; }
+.kb-rich pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: hidden; }
+.kb-rich pre code { white-space: inherit; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+.kb-code-copy { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; gap: 4px; height: 26px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #f2f4f5; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.kb-code-copy:hover, .kb-code-copy.on { background: rgba(255, 255, 255, .22); }
+.kb-code-copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.kb-code-copy .material-symbols-outlined { font-size: 16px; }
+.kb-ed-wrap .ql-editor pre { overflow-wrap: anywhere; }
 .kb-agent-filled .ql-container, .kb-field-error .ql-container { box-shadow: 0 0 0 1.5px rgba(151, 71, 255, .55) !important; }
 .kb-field-error .ql-container { box-shadow: 0 0 0 1.5px var(--danger) !important; }
 
@@ -1027,3 +1047,21 @@ html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
   .kb-ro-edit, .kb-comment-fix, .kb-voice-skip { width: 44px; height: 44px; }
   .kb-voice-pick, .kb-ro-more { min-height: 44px; }
 }
+
+/* Cross-board dependencies (yrjTyVBTfy09asCsoxqN): the card's padlock, the
+   ticket's Waiting on / Blocks lists and the locked banner. Material Symbols
+   only; colours from the console's tokens. */
+.kb-lock-chip { color: #8a5a05; font-weight: 600; }
+.kb-deps .kb-deps-h { display: flex; align-items: center; gap: 4px; margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.kb-deps .kb-deps-h .material-symbols-outlined { font-size: 16px; }
+.kb-dep-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.kb-dep-row .kb-dep-ic { font-size: 16px; color: var(--text-muted); }
+.kb-dep-row .kb-dep-board { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.kb-dep-row .kb-status-pill { margin-left: auto; }
+.kb-dep-row.kb-dep-closed .kb-link-title { color: var(--text-muted); }
+.kb-lock-banner { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; background: rgba(250, 173, 20, .14); color: #8a5a05; }
+.kb-lock-banner .material-symbols-outlined { font-size: 16px; }
+.kb-lock-banner.kb-lock-open { background: rgba(82, 196, 26, .10); color: var(--success, #1a7f37); }
+.kb-link-agent .kb-agent-ic { font-size: 16px; color: var(--text-muted); }
+.kb-toast-ic { font-size: 16px; vertical-align: -3px; margin-right: 4px; }
+#kb-unlock-backdrop { z-index: 60; }

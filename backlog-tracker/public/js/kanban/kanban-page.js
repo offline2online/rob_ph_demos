@@ -12,9 +12,10 @@ import { createResultReader, useContinuousMode, isAndroidDevice } from "../dicta
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, attachmentContentType, isAllowedAttachmentType, attachmentKind } from "../item-attachments.js";
 import {
   STATUSES, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL,
-  res, statusLabel, statusShort, typeOf, prioOf, remaining, fmtH, parseDur, fmtDate, daysBetween, workingDaysUntil,
+  res, statusLabel, statusShort, typeOf, prioOf, remaining, fmtH, parseDur, fmtUnit, toMins, fmtDate, daysBetween, workingDaysUntil,
   statusChange, currentReleaseId, rankBetween, byBoardOrder, dropNeighbours, fold, searchTickets, hasInlineImages, PICK_LIMIT, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, agentDraft, keyNumber, isoDay,
   canonicalEmail, isAliasEmail, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
+  isAgentId, CROSS_LINK_TYPES, BOARD_LABEL, moveRefusal, LOCK_REASON_MAX,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
@@ -343,9 +344,23 @@ export function mountStaffKanban(ctx) {
       pick.focus();
     });
   }
+  // ── Cross-board dependencies (yrjTyVBTfy09asCsoxqN) ─────────────────────
+  // kanbanLocks, as the server keeps it: per ticket, what it waits on and
+  // blocks on either board and whether it is locked. A locked ticket stays in
+  // Backlog or Ready for Dev (it can still be withdrawn); the move is refused
+  // here with the reason, and by firestore.rules for any other writer.
+  let locks = new Map();
+  const lockFor = (key) => locks.get(key) || null;
+  const isLockedTicket = (key) => { const l = lockFor(key); return !!(l && l.locked); };
+  function refusedMove(task, status, resolution) {
+    const why = moveRefusal(task, status, resolution, lockFor(task.key));
+    if (why) { toast(`<span class="material-symbols-outlined kb-toast-ic" aria-hidden="true">lock</span>${esc(why)}`); renderCurrent(); }
+    return why;
+  }
   function moveTask(key, status, beforeKey, lane, resolution) {
     const task = taskByKey(key);
     if (!task || !canWrite()) return;
+    if (refusedMove(task, status, resolution)) return;
     // A ticket sent back as Needs more work goes straight back to the tester who sent it (KB-BOARD-5a).
     if (status === "ready-for-testing" && task.status !== status && !task.tester && !(needsWork(task) && task.needsMoreWork.by)) {
       askTester(task).then((tester) => { if (tester) moveTaskTo(key, status, beforeKey, lane, resolution, tester); else renderCurrent(); });
@@ -356,6 +371,7 @@ export function mountStaffKanban(ctx) {
   function moveTaskTo(key, status, beforeKey, lane, resolution, tester, extra = {}) {
     const task = taskByKey(key);
     if (!task || !canWrite()) return;
+    if (moveRefusal(task, status, resolution, lockFor(key))) { refusedMove(task, status, resolution); return; }
     // The column as drawn (Needs more work first, then type in Ready for Testing,
     // then priority, then rank); the rank comes from the nearest tickets of the
     // same band either side of the drop (KB-BOARD-3, KB-BOARD-3b, KB-BOARD-5a),
@@ -445,6 +461,11 @@ export function mountStaffKanban(ctx) {
       const p = taskByKey(pk);
       const ch = p && statusChange(p, "ready-for-testing", { firstName: fullName });
       if (!ch) continue;
+      // A locked parent (KB-TASK-5b) waits for its blocker, not just its children.
+      if (moveRefusal(p, "ready-for-testing", null, lockFor(pk))) {
+        toast(`<b>${esc(pk)}</b> stays where it is: all its child tickets are done, but it is locked until its blocker is delivered`);
+        continue;
+      }
       const inCol = state.tasks.filter((x) => x.status === "ready-for-testing");
       const rank = inCol.length ? Math.max(...inCol.map((x) => x.rank)) + 10 : 10;
       await store.updateTask(pk, { ...ch.patch, rank }, [`${ch.activity} · all its child tickets are done`]);
@@ -1183,6 +1204,15 @@ export function mountStaffKanban(ctx) {
   addEventListener("scroll", updateLanePin, { passive: true });
   addEventListener("resize", updateLanePin);
 
+  // The card's lock: a padlock while an open blocker holds it, naming the first.
+  function lockChipHTML(t) {
+    const l = lockFor(t.key);
+    if (!l || !l.locked) return "";
+    const open = (l.waitingOn || []).filter((r) => !r.closed);
+    const first = open[0];
+    const hover = `Locked: waiting on ${open.map((r) => `${r.key} (${BOARD_LABEL[r.board] || r.board}: ${r.title || r.key}, ${r.column})`).join("; ")}`;
+    return `<span class="kb-meta-ic kb-lock-chip" title="${esc(hover)}" aria-label="${esc(hover)}"><span class="material-symbols-outlined" aria-hidden="true">lock</span>${first ? esc(first.key.length > 10 ? BOARD_LABEL[first.board] : first.key) : ""}${open.length > 1 ? ` +${open.length - 1}` : ""}</span>`;
+  }
   function cardHTML(t) {
     const ty = typeOf(t.type), pr = prioOf(t.priority);
     const overdue = t.due && t.status !== "done" && daysBetween(t.due, today()) < 0;
@@ -1217,6 +1247,7 @@ export function mountStaffKanban(ctx) {
           ${t.project && projectName(t.project) ? `<span class="card-cat kb-project-chip" title="Project: ${esc(projectName(t.project))}"><span class="material-symbols-outlined" aria-hidden="true">folder</span>${esc(projectName(t.project))}</span>` : ""}
           ${t.due && t.status !== "done" ? `<span class="card-cat kb-due${overdue ? " overdue" : dueSoon ? " soon" : ""}"><span class="material-symbols-outlined" aria-hidden="true">event</span>${fmtDate(t.due)}</span>` : ""}
           ${t.commentCount > 0 ? `<span class="kb-meta-ic kb-comment-chip" title="${t.commentCount} comment${t.commentCount > 1 ? "s" : ""}"><span class="material-symbols-outlined" aria-hidden="true">chat_bubble</span>${t.commentCount}</span>` : ""}
+          ${lockChipHTML(t)}
           ${t.agentTotal ? `<span class="kb-meta-ic kb-agent-chip${t.agentDone === t.agentTotal ? " done" : ""}" title="${t.agentDone || 0} of ${t.agentTotal} agent tickets built on the Agent Board"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>${t.agentDone || 0}/${t.agentTotal}</span>` : ""}
           ${t.acTotal ? `<span class="kb-meta-ic kb-ac-chip${t.acDone === t.acTotal ? " done" : ""}" title="${t.acDone} of ${t.acTotal} acceptance criteria done"><span class="material-symbols-outlined" aria-hidden="true">checklist</span>AC ${t.acDone}/${t.acTotal}</span>` : ""}
           ${t.attachmentCount ? `<span class="kb-meta-ic" title="${t.attachmentCount} attachment${t.attachmentCount > 1 ? "s" : ""}"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span>${t.attachmentCount}</span>` : ""}
@@ -1629,11 +1660,13 @@ export function mountStaffKanban(ctx) {
   // something on the page differs from what was loaded (KB-TASK: Save only when changed).
   const TRACKED = ["f-title", "f-assignee", "f-reporter", "f-release", "f-priority", "f-sprint", "f-project", "f-due", "f-epic", "f-estimate", "f-logged", "f-status"];
   let changeBase = null, changeTimer = 0;
+  // The estimate as an amount, so switching its unit (20 min ↔ 0.33 h) is not an unsaved change.
+  const estState = (el) => { const p = parseDur(el.value, el.dataset.unit); return p == null ? "" : Number.isNaN(p) ? el.value : "m" + toMins(p); };
   function formState() {
     const form = $("#task-form");
     if (!form || !draft) return "";
     return JSON.stringify({
-      v: TRACKED.map((id) => { const el = $("#" + id, form); return el ? el.value : null; }),
+      v: TRACKED.map((id) => { const el = $("#" + id, form); return !el ? null : id === "f-estimate" ? estState(el) : el.value; }),
       type: draft.type, labels: draft.labels, links: draft.links, flagged: !!draft.flagged,
       att: (draft.attachments || []).map((a) => a.url || a.name || ""),
       desc: editorHtml("desc", descQ),
@@ -1725,7 +1758,7 @@ export function mountStaffKanban(ctx) {
         `${label("title")}<input type="text" id="f-title" class="kb-input kb-title-input" maxlength="200" value="${esc(d.title)}" placeholder="What needs doing?">`);
       case "description": return lockWrap("description",
         `<div class="kb-ro-head"><span class="field-label">${esc(FIELD_LABEL.description)}</span>${editBtn("description", "description")}</div>
-        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.sanitize(d.description) : '<span class="kb-none">No description</span>'}</div>
+        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.withCodeCopy(KBEditor.sanitize(d.description)) : '<span class="kb-none">No description</span>'}</div>
         <button type="button" class="kb-ro-more" data-ro-more="f-description-ro" aria-expanded="false" hidden>Show more</button>`,
         `${label("description")}<div class="desc-wrap kb-ed-wrap"><div class="kb-editor" id="f-description"></div>${draftIsNew ? "" : micBtn("f-desc-mic", "Dictate into the description")}</div>
         ${draftIsNew ? '<button type="button" class="kb-agent-link" id="f-agent-fill"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>Fill in the ticket from this description</span></button>' : '<p class="mic-error" id="f-desc-mic-error"></p>'}`);
@@ -1733,7 +1766,13 @@ export function mountStaffKanban(ctx) {
       case "assignee": return `<div class="kb-field" data-field="assignee">${label("assignee")}<select id="f-assignee" class="kb-input">${opt("", "Unassigned", d.assignee)}${peopleWith(d.assignee).map((u) => opt(u.id, u.full, d.assignee)).join("")}</select></div>`;
       case "reporter": return `<div class="kb-field" data-field="reporter">${label("reporter")}<select id="f-reporter" class="kb-input">${opt("", "—", d.reporter)}${peopleWith(d.reporter).map((u) => opt(u.id, u.full, d.reporter)).join("")}</select></div>`;
       case "release": return `<div class="kb-field" data-field="release">${label("release")}<select id="f-release" class="kb-input">${opt("", "No release", d.release)}${releases().map((r) => opt(r.id, r.label + (r.released ? " (released)" : ""), d.release)).join("")}</select></div>`;
-      case "estimate": return `<div class="kb-field" data-field="estimate">${label("estimate")}<input type="text" id="f-estimate" class="kb-input" value="${esc(d.estimate === "" || d.estimate == null ? "" : fmtH(d.estimate))}" placeholder="e.g. 1d 4h" inputmode="text"></div>`;
+      case "estimate": {
+        // Bare numbers are read in the unit chosen beside the field; a unit typed in the text ("1h 30m") wins.
+        const has = !(d.estimate === "" || d.estimate == null), u = has && toMins(d.estimate) > 0 && toMins(d.estimate) < 60 ? "m" : "h";
+        const uBtn = (k, text, name) => `<button type="button" class="type-opt${u === k ? " active" : ""}" data-unit="${k}" role="radio" aria-checked="${u === k}" aria-label="${name}">${text}</button>`;
+        return `<div class="kb-field" data-field="estimate">${label("estimate")}<div class="kb-est-row"><input type="text" id="f-estimate" class="kb-input" data-unit="${u}" value="${esc(has ? fmtUnit(d.estimate, u) : "")}" placeholder="${u === "m" ? "e.g. 20" : "e.g. 1.5"}" inputmode="text">
+          <div class="type-toggle kb-unit-toggle" id="f-estimate-unit" role="radiogroup" aria-label="Estimate unit">${uBtn("m", "min", "Minutes")}${uBtn("h", "h", "Hours")}</div></div></div>`;
+      }
       case "type": return `<div class="kb-field" data-field="type">${label("type", "f-type-task")}<div class="type-toggle kb-type-toggle" role="radiogroup">${TYPES.map((t) => `<button type="button" class="type-opt${d.type === t.key ? " active" : ""}" id="f-type-${t.key}" data-type="${t.key}" role="radio" aria-checked="${d.type === t.key}"><span class="material-symbols-outlined kb-type-${t.key}" aria-hidden="true">${t.icon}</span>${t.label}</button>`).join("")}</div></div>`;
       case "priority": return `<div class="kb-field" data-field="priority">${label("priority")}<select id="f-priority" class="kb-input">${opt("", "—", d.priority)}${PRIORITIES.map((p) => opt(p.key, p.label, d.priority)).join("")}</select></div>`;
       case "sprint": return `<div class="kb-field" data-field="sprint">${label("sprint")}<select id="f-sprint" class="kb-input">${opt("", "No sprint", d.sprint)}${sprints().map((s) => opt(s.id, s.range ? `${s.name} · ${s.range}` : s.name, d.sprint)).join("")}</select></div>`;
@@ -1741,7 +1780,7 @@ export function mountStaffKanban(ctx) {
       case "due": return `<div class="kb-field" data-field="due">${label("due")}<input type="date" id="f-due" class="kb-input" value="${esc(d.due)}"></div>`;
       case "logged": {
         const est = +d.estimate || 0, log = +d.logged || 0;
-        return `<div class="kb-field" data-field="logged">${label("logged")}<input type="text" id="f-logged" class="kb-input" value="${log ? esc(fmtH(log)) : ""}" placeholder="e.g. 3h">
+        return `<div class="kb-field" data-field="logged">${label("logged")}<input type="text" id="f-logged" class="kb-input" value="${log ? esc(fmtH(log)) : ""}" placeholder="e.g. 15m or 3h">
           <div class="kb-logbar${est && log > est ? " over" : ""}" id="f-logbar"><span style="width:${est ? Math.min(100, (log / est) * 100) : 0}%"></span></div>
           <p class="kb-inline-note" id="f-logtext">${est ? `${fmtH(log)} of ${fmtH(est)} · ${fmtH(Math.max(est - log, 0))} remaining` : "No estimate"}</p></div>`;
       }
@@ -1777,6 +1816,7 @@ export function mountStaffKanban(ctx) {
       }
       case "interface": return interfaceHTML();
       case "agents": return agentsHTML();
+      case "deps": return depsHTML();
       case "links": return `<div class="kb-field${lockable() ? ` kb-lockable${isLocked("links") ? " kb-locked" : ""}` : ""}" data-field="links"><div class="kb-ro-head">${label("links", "f-link-key")}${lockable() ? editBtn("links", "linked tickets") : ""}</div>
         <ul class="kb-sublist" id="f-links">${linksHTML()}</ul>
         <div class="kb-add-row"><select id="f-link-type" class="kb-input" aria-label="Link type">${LINK_TYPES.map((x) => opt(x, x, "relates to")).join("")}</select>
@@ -2088,6 +2128,12 @@ export function mountStaffKanban(ctx) {
     if (form._agentBound) return;
     form._agentBound = true;
     form.addEventListener("click", (e) => {
+      if (e.target.closest("#f-unlock")) { e.preventDefault(); askUnlock(draft.key); return; }
+      if (e.target.closest("[data-dep-agent]")) { closeTask({ keepAddress: true }); return; }
+      const dk = e.target.closest("[data-dep-kanban]");
+      if (dk) { e.preventDefault(); openTaskByKey(dk.dataset.depKanban); return; }
+    });
+    form.addEventListener("click", (e) => {
       if (!e.target.closest('[data-field="agents"]')) return;
       if (e.target.closest("#f-agent-send")) { proposeAgentSplit(); return; }
       if (e.target.closest("#f-agent-cancel")) { agentSplit = null; redrawAgents(); return; }
@@ -2100,7 +2146,67 @@ export function mountStaffKanban(ctx) {
     // Enter in a title must not submit the ticket's own form.
     form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-agent-title]")) e.preventDefault(); });
   }
-  const linksHTML = () => (draft.links || []).map((l, i) => { const t = taskByKey(l.key); return `<li><span class="kb-link-type">${esc(l.type)}</span><span class="kb-link-key">${esc(l.key)}</span><span class="kb-link-title">${esc(t ? t.title : "")}</span>${t ? statusPill(t) : ""}${isLocked("links") ? "" : `<button type="button" class="icon-btn" data-rm-link="${i}" aria-label="Remove link">&times;</button>`}</li>`; }).join("") || '<li class="kb-none">No linked tickets</li>';
+  // A link to an Agent Board ticket: its title and column come from the lock doc
+  // (members can't read another member's agent tickets).
+  function agentLinkHTML(l, i) {
+    const l2 = draft.key ? lockFor(draft.key) : null;
+    const r = l2 ? [...(l2.waitingOn || []), ...(l2.blocks || [])].find((x) => x.key === l.key) : null;
+    return `<li class="kb-link-agent"><span class="kb-link-type">${esc(l.type)}</span><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-key" href="#item-${esc(l.key)}" data-dep-agent title="Agent Board ticket ${esc(l.key)}">Agent Board</a><span class="kb-link-title">${esc(r ? r.title || "" : "Saved with the ticket")}</span>${r ? `<span class="kb-status-pill kb-agent-status${r.delivered ? " built" : ""}">${esc(r.column)}</span>` : ""}${isLocked("links") ? "" : `<button type="button" class="icon-btn" data-rm-link="${i}" aria-label="Remove link">&times;</button>`}</li>`;
+  }
+  // Waiting on / Blocks (yrjTyVBTfy09asCsoxqN): both boards, with each
+  // ticket's board, title and column and a link that opens it; an admin can
+  // unlock a locked ticket with a reason.
+  function depsHTML() {
+    if (draftIsNew || !draft || !draft.key) return "";
+    const l = lockFor(draft.key);
+    const waiting = (l && l.waitingOn) || [], blocks = (l && l.blocks) || [];
+    if (!waiting.length && !blocks.length) return "";
+    const row = (r) => `<li class="kb-dep-row${r.closed ? " kb-dep-closed" : ""}">
+        <span class="material-symbols-outlined kb-dep-ic" aria-hidden="true">${r.board === "agent" ? "smart_toy" : "view_kanban"}</span>
+        <span class="kb-dep-board">${esc(BOARD_LABEL[r.board] || r.board)}</span>
+        ${r.board === "agent" ? `<a class="kb-link-title" href="#item-${esc(r.key)}" data-dep-agent>${esc(r.gone ? "Removed from the Agent Board" : r.title || r.key)}</a>` : `<a class="kb-link-key" href="${esc(ticketHash(r.key))}" data-dep-kanban="${esc(r.key)}">${esc(r.key)}</a><span class="kb-link-title">${esc(r.title || "")}</span>`}
+        <span class="kb-status-pill kb-agent-status${r.delivered ? " built" : ""}">${esc(r.column)}</span></li>`;
+    const openCount = waiting.filter((r) => !r.closed).length;
+    const head = l && l.locked
+      ? `<p class="kb-lock-banner" role="status"><span class="material-symbols-outlined" aria-hidden="true">lock</span>Locked until ${openCount === 1 ? "its blocker is" : "its blockers are"} delivered. It can stay in Backlog or Ready for Dev, or be withdrawn.${isAdmin() && canWrite() ? ' <button type="button" class="link-btn" id="f-unlock">Unlock…</button>' : ""}</p>`
+      : l && l.overridden && l.override ? `<p class="kb-lock-banner kb-lock-open" role="status"><span class="material-symbols-outlined" aria-hidden="true">lock_open</span>Unlocked by an admin: ${esc(l.override.reason)}</p>` : "";
+    return `<div class="kb-field kb-deps" data-field="deps"><span class="field-label">Dependencies</span>${head}
+      ${waiting.length ? `<p class="kb-deps-h"><span class="material-symbols-outlined" aria-hidden="true">${l && l.locked ? "lock" : "lock_open"}</span>Waiting on</p><ul class="kb-sublist">${waiting.map(row).join("")}</ul>` : ""}
+      ${blocks.length ? `<p class="kb-deps-h"><span class="material-symbols-outlined" aria-hidden="true">block</span>Blocks</p><ul class="kb-sublist">${blocks.map(row).join("")}</ul>` : ""}</div>`;
+  }
+  function redrawDeps() {
+    const form = $("#task-form");
+    if (!form || !draft || draftIsNew) return;
+    const el = $('[data-field="deps"]', form), html = depsHTML();
+    const box = document.createElement("div"); box.innerHTML = html;
+    if (el) { if (html) el.replaceWith(box.firstElementChild); else el.remove(); }
+    else if (html) { const links = $('[data-field="links"]', form); if (links) links.before(box.firstElementChild); }
+    const fl = $("#f-links"); if (fl) fl.innerHTML = linksHTML();
+  }
+  // An admin's unlock: a short reason, logged in the activity.
+  function askUnlock(key) {
+    const l = lockFor(key);
+    if (!l || !l.locked || !isAdmin()) return;
+    const open = (l.waitingOn || []).filter((r) => !r.closed);
+    const wrap = document.createElement("div");
+    wrap.className = "modal-backdrop"; wrap.id = "kb-unlock-backdrop";
+    wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="kb-unlock-h" style="max-width:460px"><div class="modal-body"><h3 id="kb-unlock-h">Unlock ${esc(key)}?</h3><p class="kb-none">It is waiting on ${esc(open.map((r) => `${r.key} (${BOARD_LABEL[r.board]}: ${r.title || r.key})`).join("; "))}. The reason is logged in its history.</p><label class="field-label" for="kb-unlock-reason">Reason</label><input type="text" id="kb-unlock-reason" class="kb-input" maxlength="${LOCK_REASON_MAX}" autocomplete="off" placeholder="Why it can start now"></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-unlock-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-unlock-ok" disabled>Unlock</button></div></div>`;
+    document.body.appendChild(wrap);
+    const input = wrap.querySelector("#kb-unlock-reason"), ok = wrap.querySelector("#kb-unlock-ok");
+    const done = () => wrap.remove();
+    input.addEventListener("input", () => { ok.disabled = !input.value.trim(); });
+    ok.addEventListener("click", () => {
+      const reason = input.value.trim();
+      if (!reason) return;
+      done();
+      store.unlockTask(key, reason, open.map((r) => r.key)).then(() => toast(`<b>${esc(key)}</b> unlocked`)).catch(fail);
+    });
+    wrap.querySelector("#kb-unlock-cancel").addEventListener("click", done);
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) done(); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") done(); });
+    input.focus();
+  }
+  const linksHTML = () => (draft.links || []).map((l, i) => { if (isAgentId(l.key)) return agentLinkHTML(l, i); const t = taskByKey(l.key); return `<li><span class="kb-link-type">${esc(l.type)}</span><span class="kb-link-key">${esc(l.key)}</span><span class="kb-link-title">${esc(t ? t.title : "")}</span>${t ? statusPill(t) : ""}${isLocked("links") ? "" : `<button type="button" class="icon-btn" data-rm-link="${i}" aria-label="Remove link">&times;</button>`}</li>`; }).join("") || '<li class="kb-none">No linked tickets</li>';
   const fmtSize = (n) => (typeof n === "number" ? (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB") : String(n || ""));
   // The icon for an attachment, from its stored content type (else its name).
   const attachmentIcon = (a) => {
@@ -2172,7 +2278,7 @@ export function mountStaffKanban(ctx) {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
     return items.map((c) => `<li class="kb-comment" data-comment="${esc(c.id || "")}">${avatar(c.author)}<div class="kb-comment-body"><div class="kb-comment-meta"><b>${esc(fullName(c.author))}</b> · ${fmtDate(c.at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${c.voice ? ' · <span class="kb-comment-voice" title="Added by voice"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span class="visually-hidden">Added by voice</span></span>' : ""}${c.edited ? ' · <span class="kb-comment-edited">edited</span>' : ""}${commentMenuHTML(c)}</div>${c.id && c.id === editingComment
         ? `<div class="kb-editor kb-editor-compact" id="f-comment-edit"></div><div class="kb-add-row kb-add-row-end"><button type="button" class="btn-ghost" data-comment-cancel>Cancel</button><button type="button" class="btn-ghost" data-comment-save disabled>Save</button></div>`
-        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.sanitize(c.html) : esc(c.text)}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
+        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.sanitize(c.html)) : esc(c.text)}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
   };
   // ── History (KB-HIST-1) ──────────────────────────────────────────────────
   // The ticket's audit trail, newest first, in the reader's own time zone, under the figures read from it:
@@ -2248,10 +2354,10 @@ export function mountStaffKanban(ctx) {
   function renderForm() {
     const form = $("#task-form");
     // A new task always starts in Backlog and has nothing to comment on yet.
-    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "description", "interface", "criteria", "children", "agents", "links", "attachments", "comments"];
+    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "description", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
     // Status sits under Type, above the parent and Assignee (a new task has none: it starts in Backlog).
     const side = ["priority", "type"].concat(draftIsNew ? [] : ["status"], ["epic", "assignee", "reporter", "release", "estimate", "logged", "sprint", "project", "due", "labels"]);
-    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
+    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
     const hidden = OPTIONAL_FIELDS.map((f) => f.key).filter((k) => k !== "flag" && !fieldOn(k) && !(draftIsNew && k === "comments"));
     // On an existing ticket, hidden fields stay editable below; a new task shows only the configured form.
     // "More fields" and the Created line close the left column, so the details column stays pinned beside
@@ -2296,13 +2402,24 @@ export function mountStaffKanban(ctx) {
     const est = $("#f-estimate"), lg = $("#f-logged");
     const syncLog = () => {
       const bar = $("#f-logbar"); if (!bar) return;
-      const e = parseDur(est ? est.value : draft.estimate) || 0, l = parseDur(lg.value) || 0;
+      const e = (est ? parseDur(est.value, est.dataset.unit) : +draft.estimate) || 0, l = parseDur(lg.value) || 0;
       bar.classList.toggle("over", e && l > e);
       bar.firstElementChild.style.width = (e ? Math.min(100, (l / e) * 100) : 0) + "%";
       $("#f-logtext").textContent = e ? `${fmtH(l)} of ${fmtH(e)} · ${fmtH(Math.max(e - l, 0))} remaining` : "No estimate";
     };
     if (lg) lg.addEventListener("input", syncLog);
     if (est) est.addEventListener("input", syncLog);
+    // Minutes ↔ hours: the amount stays the same, only how it is shown changes (90 min → 1.5 h).
+    $$("#f-estimate-unit .type-opt").forEach((b) => b.addEventListener("click", () => {
+      const to = b.dataset.unit, from = est.dataset.unit;
+      if (to === from) return;
+      const p = parseDur(est.value, from);
+      if (p != null && !Number.isNaN(p)) est.value = fmtUnit(p, to);
+      est.dataset.unit = to;
+      est.placeholder = to === "m" ? "e.g. 20" : "e.g. 1.5";
+      $$("#f-estimate-unit .type-opt").forEach((x) => { const on = x === b; x.classList.toggle("active", on); x.setAttribute("aria-checked", String(on)); });
+      syncLog();
+    }));
     const li = $("#f-label-input");
     if (li) li.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== ",") return;
@@ -2339,8 +2456,11 @@ export function mountStaffKanban(ctx) {
     form._rmBound = true;
     bindPicker("f-link-key", {
       candidates: () => knownTasks().filter((t) => t.key !== draft.key && !draft.links.some((l) => l.key === t.key)),
+      // An Agent Board ticket id, pasted whole, links across boards (blocks / is blocked by).
+      extra: (q) => (isAgentId(q) && !draft.links.some((l) => l.key === q.trim()) ? [{ key: q.trim(), title: "Agent Board ticket", type: "task", status: "backlog", agent: true }] : []),
       onPick: (t) => {
         const type = $("#f-link-type").value;
+        if (t.agent && !CROSS_LINK_TYPES.includes(type)) { toast("An Agent Board ticket can only be linked as <b>blocks</b> or <b>is blocked by</b>"); return; }
         draft.links.push({ type, key: t.key });
         $("#f-links").innerHTML = linksHTML();
         toast(`Linked: ${esc(type)} <b>${esc(t.key)}</b>`);
@@ -2728,6 +2848,19 @@ export function mountStaffKanban(ctx) {
     edStale();
     drawVoiceReview();
   }
+  // A code block's Copy button (KB-MOD-3): the block's whole text, line breaks kept; the button says it worked.
+  async function copyCodeBlock(btn) {
+    const pre = btn.closest(".kb-code") && btn.closest(".kb-code").querySelector("pre");
+    if (!pre) return;
+    if (await copyText(KBEditor.codeText(pre))) {
+      toast("Copied");
+      btn.classList.add("on");
+      const lbl = btn.querySelector(".kb-code-copy-label");
+      if (lbl) lbl.textContent = "Copied";
+      clearTimeout(btn._copiedTimer);
+      btn._copiedTimer = setTimeout(() => { btn.classList.remove("on"); if (lbl) lbl.textContent = "Copy"; }, 1600);
+    } else toast("Couldn't copy. Select the text and copy it instead.");
+  }
   // The reading view's own controls: edit icons, "Show more", the Comments / History tabs, the names offered after dictation.
   function bindView(form) {
     if (form._viewBound) return;
@@ -2735,6 +2868,8 @@ export function mountStaffKanban(ctx) {
     form.addEventListener("click", (e) => {
       const ed = e.target.closest("[data-kb-edit]");
       if (ed) { e.preventDefault(); unlockField(ed.dataset.kbEdit, true); return; }
+      const code = e.target.closest("[data-copy-code]");
+      if (code) { e.preventDefault(); copyCodeBlock(code); return; }
       const more = e.target.closest("[data-ro-more]");
       if (more) {
         const box = $("#" + more.dataset.roMore), open = more.getAttribute("aria-expanded") !== "true";
@@ -2931,7 +3066,7 @@ export function mountStaffKanban(ctx) {
     const j = i - from;
     return (from ? "…" : "") + esc(part.slice(0, j)) + "<mark>" + esc(part.slice(j, j + w.length)) + "</mark>" + esc(part.slice(j + w.length)) + "…";
   }
-  function bindPicker(id, { candidates, onPick, note }) {
+  function bindPicker(id, { candidates, onPick, note, extra }) {
     const root = $("#" + id);
     if (!root) return;
     const input = $(".kb-picker-input", root), box = $(".kb-picker-list", root);
@@ -2945,11 +3080,11 @@ export function mountStaffKanban(ctx) {
         asked = q;
         store.searchServer(q).then(() => { if (!box.hidden && input.value.trim() === q) draw(); }).catch(() => {});
       }, 250);
-      results = all.slice(0, PICK_LIMIT);
+      results = (extra ? extra(input.value).map((t) => ({ t, where: "" })) : []).concat(all).slice(0, PICK_LIMIT);
       active = Math.min(active, Math.max(0, results.length - 1));
       box.innerHTML = results.map(({ t, where }, i) => `<div class="kb-pick${i === active ? " on" : ""}" role="option" aria-selected="${i === active}" data-i="${i}">
           <span class="kb-type kb-type-${typeOf(t.type).key}"><span class="material-symbols-outlined" aria-hidden="true">${typeOf(t.type).icon}</span></span>
-          <span class="kb-link-key">${esc(t.key)}</span><span class="kb-pick-main"><span class="kb-pick-title">${esc(t.title)}</span>${where === "desc" ? `<span class="kb-pick-snip">${snippet(t, input.value)}</span>` : ""}</span>
+          <span class="kb-link-key">${esc(t.agent ? "Agent Board" : t.key)}</span><span class="kb-pick-main"><span class="kb-pick-title">${esc(t.title)}</span>${where === "desc" ? `<span class="kb-pick-snip">${snippet(t, input.value)}</span>` : ""}</span>
           ${note && note(t) ? `<span class="kb-pick-note">${esc(note(t))}</span>` : ""}${statusPill(t)}</div>`).join("")
         + (results.length ? `<div class="kb-pick-foot">${all.length > PICK_LIMIT ? `Showing ${PICK_LIMIT} of ${all.length} matches. Keep typing to narrow down` : `${all.length} match${all.length === 1 ? "" : "es"}`}</div>` : '<div class="kb-pick-foot">No tickets match. Try a number, or other words from the title or description</div>');
       box.hidden = false;
@@ -3078,12 +3213,12 @@ export function mountStaffKanban(ctx) {
     set("epic", val("f-epic"));
     const errors = [];
     if (val("f-estimate") !== undefined) {
-      const p = parseDur(val("f-estimate"));
-      if (Number.isNaN(p)) errors.push(["estimate", "Estimate: use a format like 1d 4h, 6h or 30m"]); else next.estimate = p == null ? "" : p;
+      const p = parseDur(val("f-estimate"), ($("#f-estimate", form) || {}).dataset?.unit);
+      if (Number.isNaN(p)) errors.push(["estimate", "Estimate: use a number, or a format like 20m, 1h 30m or 1d 4h"]); else next.estimate = p == null ? "" : p;
     }
     if (val("f-logged") !== undefined) {
       const p = parseDur(val("f-logged"));
-      if (Number.isNaN(p)) errors.push(["logged", "Time logged: use a format like 3h or 1d 2h"]); else next.logged = p || 0;
+      if (Number.isNaN(p)) errors.push(["logged", "Time logged: use a format like 15m, 3h or 1h 30m"]); else next.logged = p || 0;
     }
     if ((draft.attachments || []).some((a) => a.uploading)) errors.push(["attachments", "Wait for the attachments to finish uploading"]);
 
@@ -3135,6 +3270,8 @@ export function mountStaffKanban(ctx) {
         activity.push(...editActivity(existing, { ...existing, ...patch }, { person: fullName, release: (id) => (release(id) || {}).name || id, project: (id) => projectName(id) || id }));
         let ch = null;
         if (newStatus !== existing.status || (newStatus === "done" && newRes !== res(existing))) {
+          const refusal = moveRefusal(existing, newStatus, newRes, lockFor(existing.key));
+          if (refusal) { const e = new Error(refusal); e.lockRefusal = true; throw e; }
           ch = setStatus({ ...existing, ...patch }, newStatus, { resolution: newRes });
           if (ch) { patch.rank = endOf(newStatus); Object.assign(patch, ch.patch); activity.push(ch.activity); }
         }
@@ -3188,7 +3325,7 @@ export function mountStaffKanban(ctx) {
       saving = false;
       if (saveBtn) saveBtn.disabled = false;
       const err2 = $("#f-error");
-      if (err2) { err2.hidden = false; err2.textContent = e && e.code === "permission-denied" ? "You don't have permission to save this ticket." : "This ticket wasn't saved. Check your connection and try again."; }
+      if (err2) { err2.hidden = false; err2.textContent = e && e.lockRefusal ? e.message : e && e.code === "permission-denied" ? "You don't have permission to save this ticket." : "This ticket wasn't saved. Check your connection and try again."; }
       console.warn("staff kanban: save failed", e);
       return;
     }
@@ -3346,7 +3483,7 @@ export function mountStaffKanban(ctx) {
 
       <div class="kb-kpis">
         <div class="kb-kpi"><div class="kb-kpi-label">${epicView ? "Outstanding epics" : "Outstanding tasks"}${tip("Tasks in the selected release and filters that are not in Completed / Withdrawn.")}</div><div class="kb-kpi-value">${outstanding.length}</div><div class="kb-kpi-sub">${doneInRel} completed${withdrawnInRel ? ` · ${withdrawnInRel} withdrawn` : ""}${outstanding.filter((t) => t.flagged).length ? ` · <span class="kb-kpi-flag"><span class="material-symbols-outlined" aria-hidden="true">flag</span>${outstanding.filter((t) => t.flagged).length} flagged</span>` : ""}</div></div>
-        <div class="kb-kpi"><div class="kb-kpi-label">Remaining effort${tip("Sum of estimate minus time logged on each outstanding task, never below zero. 1d = 8h.")}</div><div class="kb-kpi-value">${fmtH(totalRem)}</div><div class="kb-kpi-sub">${noEstimate ? `${noEstimate} without estimate` : "All estimated"}</div></div>
+        <div class="kb-kpi"><div class="kb-kpi-label">Remaining effort${tip("Sum of estimate minus time logged on each outstanding task, never below zero.")}</div><div class="kb-kpi-value">${fmtH(totalRem)}</div><div class="kb-kpi-sub">${noEstimate ? `${noEstimate} without estimate` : "All estimated"}</div></div>
         <div class="kb-kpi"><div class="kb-kpi-label">Time logged${tip("Time logged against the filtered tasks, as a share of their total estimate.")}</div><div class="kb-kpi-value">${fmtH(totalLog)}</div><div class="kb-kpi-sub">${totalEst ? Math.round((totalLog / totalEst) * 100) + "% of " + fmtH(totalEst) : "—"}</div></div>
         <div class="kb-kpi"><div class="kb-kpi-label">Release date${tip("Working days (Mon–Fri) from today to the release date.")}</div><div class="kb-kpi-value">${rel && rel.date ? fmtDate(rel.date) : "—"}</div><div class="kb-kpi-sub">${rel ? (rel.released ? "Released" : rel.date ? `${wd} working days left` : "No date set (Kanban settings)") : "Pick a release"}</div></div>
       </div>
@@ -3821,6 +3958,16 @@ export function mountStaffKanban(ctx) {
   initTips();
   initStaffCard();
   store.start();
+  // Locks only change what the board's cards and an open ticket show: redraw those, and only on a change.
+  if (store.watchLocks) store.watchLocks((m) => {
+    const was = locks;
+    locks = m;
+    if (!was.size && !m.size) return;
+    try {
+      if (!pageEl.hidden && current.route === "kanban" && $("#kb-board")) renderKanbanBoard();
+      redrawDeps();
+    } catch (e) { console.warn("staff kanban: locks redraw", e); }
+  });
   return {
     show, hide,
     refresh: () => renderCurrent(),
