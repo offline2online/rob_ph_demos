@@ -289,5 +289,17 @@ ok( 0 === strpos( ind_answers( 'grocery' )['faq'][10][1], 'It stays in your own 
 ok( '/run-your-own-rmn/' === ind_answers( 'grocery' )['faq'][9][2][1], 'grocery: the independent grocer question links to Run Your Own RMN' );
 ok( false !== strpos( ind_answers( 'grocery' )['faq'][7][1], 'calculator on this page' ), 'grocery: cost and payback point to the page calculator' );
 
+/* 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): the Retail Media page's own SoftwareApplication, in place of the shared #software node */
+$rmj = \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_json( $ld['retail-media'], 'retail-media' );
+$rmg = json_decode( $rmj, true );
+$rms = array_values( array_filter( $rmg['@graph'], function ( $n ) { return 'SoftwareApplication' === $n['@type']; } ) );
+ok( 1 === count( $rms ) && 'https://personalisationhub.com/#software' === $rms[0]['@id'], 'retail media: one SoftwareApplication, the shared id' );
+ok( 'Personalisation Hub' === $rms[0]['name'] && 'BusinessApplication' === $rms[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $rms[0]['operatingSystem'] && $all['retail-media']['definition'] === $rms[0]['description'], "retail media: name, category, self-hosted, the page's definition" );
+ok( 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' === $rms[0]['offers']['url'] && '0' === $rms[0]['offers']['price'] && ! isset( $rms[0]['aggregateRating'] ) && ! isset( $rms[0]['review'] ), 'retail media: the free trial offer (the page shows it), no rating or review' );
+ok( false !== strpos( $all['retail-media']['faq'][ count( $all['retail-media']['faq'] ) - 1 ][1], '30-day free trial on AWS Marketplace' ), 'retail media: the page shows the trial (its FAQ)' );
+ok( $ld['grocery'] === \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_json( $ld['grocery'], 'grocery' ), 'other industries keep the shared #software node' );
+ok( null === \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_node( 'grocery' ), 'no retail node for another page' );
+ok( false !== strpos( file_get_contents( $dir . '/main.php' ), 'ind_retail_software_json( ind_ld_json(' ), 'main.php prints the retail media node' );
+
 fwrite( STDOUT, $GLOBALS['ia_fails'] ? "industry-answers: {$GLOBALS['ia_fails']} of {$GLOBALS['ia_n']} checks FAILED\n" : "industry-answers: all {$GLOBALS['ia_n']} checks passed\n" );
 exit( $GLOBALS['ia_fails'] ? 1 : 0 );

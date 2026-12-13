@@ -382,11 +382,10 @@ function org() {
 		'foundingDate' => '2018',
 		'founder'     => [ '@type' => 'Person', 'name' => 'Rob Geerdink' ],
 		'sameAs'      => [
-			'https://www.linkedin.com/company/personalisation-hub/',
+			'https://www.g2.com/products/personalisation-hub/reviews',
 			'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76',
 			'https://signage.amazon.com/cms-partners/personalisation-hub',
-			'https://twitter.com/Digital_retail',
-			'https://aws.amazon.com/marketplace/seller-profile?id=seller-ipgfe4tzltv24'
+			'https://www.producthunt.com/products/personalisation-hub',
 		],
 		'knowsAbout'  => [
 			'AI-native digital signage',
@@ -498,6 +497,7 @@ add_action( 'wp_head', function () {
 		$md    = add_query_arg( 'format', 'md', home_url( '/blog/' ) );
 	}
 	echo '<script type="application/ld+json">' . wp_json_encode( [ '@context' => 'https://schema.org', '@graph' => $graph ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+	do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( $md ) . '">' . "\n";
 }, 21 );
 

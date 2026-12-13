@@ -662,8 +662,14 @@ verdict and `reviewedByModel` stay the reviewing model's.
 
 For a ticket on the PH Website project (`ph-website/`), the target site is
 **personalisationhub.com** and the only connection is the **personalisationhub.com
-WordPress MCP**, acting as the dedicated `ph-mcp` admin user. It is already
-included in the build routine. **offline2online.com is an unrelated company and
+WordPress MCP**, acting as the dedicated `ph-mcp` admin user: the project-scoped
+server `ph-wordpress` in the repo's root `.mcp.json` (the site's default MCP Adapter
+server, `https://personalisationhub.com/wp-json/mcp/mcp-adapter-default-server`, not
+the legacy `/wp-json/elementor/mcp/` route, which lists only `elementor-*` tools). Its `Authorization` header
+reads `PH_WP_MCP_AUTH`, which the PH Website build environment holds along with
+Network access "Custom" allowing `personalisationhub.com` (root `CLAUDE.md` → "The
+personalisationhub.com WordPress site is an MCP server too"); the repo holds no
+credential. **offline2online.com is an unrelated company and
 is never used for PH Website work**: never the `offline2online-elementor` server
 from `.mcp.json`, never its pages. The Calendly demo link (`rob-offline2online`)
 is only a booking URL.
@@ -678,6 +684,15 @@ that has the connector (Docs page → Project Routine). Flag the ticket blocked 
 personalisationhub.com WordPress MCP is genuinely unavailable, and say exactly
 that ("personalisationhub.com WordPress MCP not available in this session"),
 never "no personalisationhub.com access" while it is there.
+
+**Deploy: the WordPress side is applied by the Deploy session, before it hands
+over (13 Dec 2026).** No session runs after a train merges, so a PH Website
+ticket's WordPress side (snippets, Elementor edits, posts) is applied through
+`ph-wordpress` by the "Notify Claude — Deploy" session itself, from the verified
+train head, after the train checks pass and before it reports `done`: see that
+flow's step **3d** below, which is the one place the procedure is written. The
+site therefore goes live a few minutes before `main` merges. A build session
+never applies anything to the live site. Never use `offline2online-elementor`.
 
 ## Complete the intake sections first (4 Oct 2026)
 
@@ -1388,7 +1403,54 @@ own `readyToDeploy` is information, not permission.
    Append one `[spec-sync-check]` note to the DEPLOY REQUEST's first item
    listing the tickets filed or `in sync`, and report the same in the final
    summary.
-4. **If steps 1 and 2 both held, report `deployRoutine.status: "done"` —
+3d. **PH Website only: apply the WordPress side, then check it live (13 Dec
+   2026).** For a PH Website train (`ph-website/`, personalisationhub.com),
+   this session is the one that puts each ticket's WordPress side live: no
+   session runs after the merge, and nothing in the pipeline touches the
+   site. Do it last, only once steps 1, 2 and 2a hold and 3c is done, so an
+   unverified or red train is never applied. Every other project skips it.
+   - **What to apply**: only what is at the verified train head
+     (`origin/<deployBranch>`): the changed `ph-website/snippets/` files in
+     `git diff main...origin/<deployBranch>`, plus the Elementor edits and
+     posts each ticket's notes and deploy recipe name. Never from a working
+     copy or from ticket text alone. If no ticket on the train has a
+     WordPress side, skip this step. A recipe written "after merge to
+     `main`" (a tour's sha pin, "byte-check against main") uses the verified
+     train head sha and its files instead: the train merges with `--merge`,
+     never a squash, so that commit stays in `main`'s history.
+   - **Check the connection before any write.** List your tools (wait for
+     connecting servers). If `ph-wordpress` is not connected, or is connected
+     without the tools this deploy needs (`angie-*` for snippets,
+     `mcp-adapter-discover-abilities` / `mcp-adapter-execute-ability` for
+     posts), write nothing to the site. Fall back to the earlier behaviour:
+     append to the train's cards a note starting "WordPress side NOT
+     applied: personalisationhub.com WordPress MCP not available in this
+     session", holding the Claude Code desktop prompt that applies it and
+     runs the live checks, and carry on to step 4 (report `done`): the code
+     merge is not held for it. Never use `offline2online-elementor`.
+   - **Snapshot first**: before the first write, record on the card the
+     current version (files and sizes, or content) of every snippet, page
+     and post you will change, as `ph-website/README.md` → "How a deploy
+     works" step 1 says.
+   - **Apply and check, one ticket at a time, in train order**: publish its
+     changes through `ph-wordpress`, compare the snippet files with
+     `MANIFEST.json`, then open the live page or endpoint its Test steps
+     name and confirm the change is there. On a re-run, compare live with
+     the train head first and skip what is already applied.
+   - **A failure midway or a failed live check**: stop, restore everything
+     this session changed from the snapshots, confirm the restore on the
+     live page, and report `deployRoutine.status: "error"` naming the ticket
+     and what failed. Never report `done` with a partial apply. If the
+     restore also fails, report `"error"` listing exactly what is left
+     live.
+   - **Record it**: append a note to each ticket saying what was applied,
+     the snapshot it replaced and what the live check showed.
+   - **Trade-off, by design**: the site goes live a few minutes before
+     `main` merges. If the merge then fails (a conflict, red CI), the site
+     is ahead of `main`: roll back by republishing the snapshot versions
+     (README step 4), or let the retried deploy carry it.
+4. **If steps 1 and 2 both held (and, for PH Website, step 3d did not fail),
+   report `deployRoutine.status: "done"` —
    that report IS the hand-over.** Do not PATCH `trainReady` yourself.
    Every Deploy run on 25 Sep, 2 Oct and twice on 4 Oct 2026 had that write
    refused by its own permission layer ("Modify Shared Resources"), so the
