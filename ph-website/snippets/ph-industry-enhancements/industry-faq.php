@@ -180,6 +180,7 @@ return [
 			[
 				'Should a retailer build, buy or join a retail media network?',
 				'Most retailers with their own stores should buy a platform and run the network themselves. Building the software in-house is a large engineering project, and joining a network or handing it to a media partner gives away control of the screens, inventory, shopper data and a share of the revenue. A self-hosted platform such as Personalisation Hub runs in your own AWS account, so you keep all four and advertisers book through self-service.',
+				[ 'Own it or outsource it? Choosing an in-store media model', '/own-or-outsource-in-store-media/' ],
 			],
 			[
 				'How much should a retailer charge brands for in-store screen ads?',

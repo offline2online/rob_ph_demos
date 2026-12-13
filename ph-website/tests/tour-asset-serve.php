@@ -50,7 +50,10 @@ function wp_remote_get( $u, $a = array() ) {
 }
 function wp_remote_retrieve_response_code( $r ) { return $r['code']; }
 function wp_remote_retrieve_body( $r ) { return $r['body']; }
-$src = (string) file_get_contents( dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/tour.php' );
+$sdir = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
+foreach ( array( 'tour.php', 'tour-assets-rmn.php', 'tour-assets-std.php' ) as $f ) { copy( $sdir . '/' . $f, $tmp . '/' . $f ); }
+$sfile = $std ? 'tour-assets-std.php' : ( $golf ? 'tour-assets-rmn.php' : 'tour.php' ); // the file holding the allow-list to swap (the generated ones were split out of tour.php)
+$src = (string) file_get_contents( $sdir . '/' . $sfile );
 $at  = $std ? strpos( $src, 'const TOUR_ASSETS_STD = array(' ) : ( $golf ? strpos( $src, $gv ? 'const TOUR_ASSETS_RMN_' . strtoupper( $gv ) . ' = array(' : 'const TOUR_ASSETS_RMN = array(' ) : 0 );
 $akey = 'img/01-advertiser.jpg';
 $sver = '';
@@ -61,7 +64,7 @@ if ( $std ) { // the first telco clip, and the telco version
 }
 $new = substr( $src, 0, (int) $at ) . preg_replace( '/' . preg_quote( "'" . $akey . "'", '/' ) . " => array\( '[0-9a-f]{64}', \d+ \)/", "'" . $akey . "' => array( '" . hash( 'sha256', $fixture ) . "', 1000 )", substr( $src, (int) $at ), 1, $n );
 if ( 1 !== $n ) { fwrite( STDERR, "fixture swap failed\n" ); exit( 2 ); }
-file_put_contents( $tmp . '/tour.php', $new );
+file_put_contents( $tmp . '/' . $sfile, $new );
 $cache = $std ? $tmp . '/uploads/ph-tour/std-tour/telco/' . $sver . '/' . $akey : $tmp . '/uploads/ph-tour/' . ( $golf ? 'rmn-golf' : 'retail-media' ) . ( $gv ? '/' . $gv : '/v1' ) . '/img/01-advertiser.jpg';
 $bkey  = 'ph_tour_asset_backoff_' . md5( $std ? 'std-telco/' . $akey : ( ( $gv ? 'rmn-golf-' . $gv . '/' : ( $golf ? 'rmn-golf/' : '' ) ) . 'img/01-advertiser.jpg' ) );
 if ( 'cached' === $mode || 'stale' === $mode ) { mkdir( dirname( $cache ), 0777, true ); file_put_contents( $cache, 'cached' === $mode ? $fixture : 'old bytes' ); }

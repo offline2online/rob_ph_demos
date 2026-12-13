@@ -15,14 +15,14 @@ function add_action( $n, $cb, $p = 10 ) { $GLOBALS['cbs'][ $n ][] = array( $p, $
 function wp_unslash( $v ) { return $v; } function sanitize_text_field( $v ) { return $v; }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function wp_json_encode( $v ) { return json_encode( $v ); }
-/* TOUR_MODE: tour-page.php absent (tour.php copied alone), wp_remote_get stubbed: ok | bad | 404 | cached | stale (not intact) | old404 | oldbad (an intact copy of an older tour is cached) | oldbackoff | backoff (a back-off transient is set; with an old copy cached, or with nothing). */
+/* TOUR_MODE: tour-page.php absent (tour.php copied with its two allow-list files only), wp_remote_get stubbed: ok | bad | 404 | cached | stale (not intact) | old404 | oldbad (an intact copy of an older tour is cached) | oldbackoff | backoff (a back-off transient is set; with an old copy cached, or with nothing). */
 $GLOBALS['logs'] = array(); $GLOBALS['http'] = 0; $GLOBALS['opts'] = array(); $GLOBALS['tr'] = array(); $GLOBALS['trttl'] = array();
 $mode = getenv( 'TOUR_MODE' );
 $src  = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
 $real = (string) file_get_contents( $src . '/tour/tour.html' );
 if ( $mode ) {
 	$tmp = sys_get_temp_dir() . '/tour-serve-' . getmypid(); @mkdir( $tmp );
-	copy( $src . '/tour.php', $tmp . '/tour.php' );
+	foreach ( array( 'tour.php', 'tour-assets-rmn.php', 'tour-assets-std.php' ) as $f ) { copy( $src . '/' . $f, $tmp . '/' . $f ); }
 	function get_option( $k, $d = false ) { return $GLOBALS['opts'][ $k ] ?? $d; }
 	function update_option( $k, $v, $a = null ) { $GLOBALS['opts'][ $k ] = $v; $GLOBALS['autoload'] = $a; }
 	function is_wp_error( $r ) { return false; }
@@ -35,7 +35,7 @@ if ( $mode ) {
 	if ( in_array( $mode, array( 'old404', 'oldbad', 'oldbackoff' ), true ) ) { $GLOBALS['opts']['ph_tour_page_html'] = array( 'sha' => hash( 'sha256', $old ), 'html' => $old ); }
 	if ( in_array( $mode, array( 'oldbackoff', 'backoff' ), true ) ) { $GLOBALS['tr']['ph_tour_page_backoff'] = 1; }
 	if ( 'stale' === $mode ) { $GLOBALS['opts']['ph_tour_page_html'] = array( 'sha' => 'old', 'html' => 'old html' ); }
-	register_shutdown_function( function () use ( $tmp ) { echo "\n##" . json_encode( array( 'http' => $GLOBALS['http'], 'logs' => $GLOBALS['logs'], 'backoff' => $GLOBALS['tr']['ph_tour_page_backoff'] ?? null, 'ttl' => $GLOBALS['trttl']['ph_tour_page_backoff'] ?? null, 'stored' => isset( $GLOBALS['opts']['ph_tour_page_html']['sha'] ) ? $GLOBALS['opts']['ph_tour_page_html']['sha'] : null, 'autoload' => $GLOBALS['autoload'] ?? null, 'url' => $GLOBALS['url'] ?? null, 'timeout' => $GLOBALS['timeout'] ?? null ) ); @unlink( $tmp . '/tour.php' ); @rmdir( $tmp ); } );
+	register_shutdown_function( function () use ( $tmp ) { echo "\n##" . json_encode( array( 'http' => $GLOBALS['http'], 'logs' => $GLOBALS['logs'], 'backoff' => $GLOBALS['tr']['ph_tour_page_backoff'] ?? null, 'ttl' => $GLOBALS['trttl']['ph_tour_page_backoff'] ?? null, 'stored' => isset( $GLOBALS['opts']['ph_tour_page_html']['sha'] ) ? $GLOBALS['opts']['ph_tour_page_html']['sha'] : null, 'autoload' => $GLOBALS['autoload'] ?? null, 'url' => $GLOBALS['url'] ?? null, 'timeout' => $GLOBALS['timeout'] ?? null ) ); foreach ( array( 'tour.php', 'tour-assets-rmn.php', 'tour-assets-std.php' ) as $f ) { @unlink( $tmp . '/' . $f ); } @rmdir( $tmp ); } );
 	require $tmp . '/tour.php';
 } else {
 	require $src . '/tour.php';
