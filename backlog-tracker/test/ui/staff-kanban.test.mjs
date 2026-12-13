@@ -1448,45 +1448,6 @@ T("TC-72", "agent status roll-up: another member sees a ticket's agent tickets r
   await p.done();
 });
 
-T("TC-XB1", "cross-board dependencies: a ticket blocked by an Agent Board ticket shows a padlock, names its blocker, refuses In Progress, unlocks live, and an admin can unlock it with a reason", async (prof) => {
-  const AG = "D6vfWEpZiFLuXnqZ5ejK";
-  const seed = kanbanSeed();
-  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true });
-  seed.docs.kanbanTasks["PH-20"].links = [{ type: "is blocked by", key: AG }];
-  const lock = (locked) => ({ key: "PH-20", locked, overridden: false, override: null, blocks: [],
-    waitingOn: [{ board: "agent", key: AG, title: "PH Website: WordPress MCP", column: locked ? "Backlog" : "Merged to Main (Live)", status: locked ? "backlog" : "published-live", delivered: !locked, closed: !locked, gone: false, withdrawn: false }] });
-  seed.docs.kanbanLocks = { "PH-20": lock(true) };
-  const p = await open(prof, "#staff-kanban", { seed });
-  await until(() => p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), "the padlock on the card");
-  assert.match(await p.getAttribute('.kb-card[data-key="PH-20"] .kb-lock-chip', "title"), /Locked: waiting on D6vfWEpZiFLuXnqZ5ejK \(Agent Board: PH Website: WordPress MCP, Backlog\)/);
-  await press(p, '.kb-card[data-key="PH-20"]');
-  await until(() => p.$('[data-field="deps"]'), "the Dependencies panel");
-  const deps = await p.textContent('[data-field="deps"]');
-  assert.match(deps, /Locked until its blocker is delivered/);
-  assert.match(deps, /Waiting on/); assert.match(deps, /Agent Board/); assert.match(deps, /PH Website: WordPress MCP/);
-  assert.equal(await p.getAttribute('[data-field="deps"] [data-dep-agent]', "href"), `#item-${AG}`);
-  assert.ok(await p.$("#f-unlock"), "an admin can unlock it");
-  // Moving it to In Progress is refused with the reason, and nothing is written.
-  await p.selectOption("#f-status", "in-progress");
-  await press(p, "#f-save");
-  await eventually(async () => assert.match(await p.textContent("#f-error"), /PH-20 is locked until its blocker is delivered: waiting on D6vfWEpZiFLuXnqZ5ejK/));
-  assert.equal((await stored(p, "PH-20")).status, "backlog");
-  // The admin unlocks it with a reason: written on the ticket and logged in its history.
-  await p.selectOption("#f-status", "backlog");
-  await press(p, "#f-unlock");
-  await until(() => p.$("#kb-unlock-reason"), "the unlock dialog");
-  await p.fill("#kb-unlock-reason", "Rob can start the setup now");
-  await press(p, "#kb-unlock-ok");
-  await eventually(async () => assert.equal(((await stored(p, "PH-20")).lockOverride || {}).reason, "Rob can start the setup now"));
-  assert.deepEqual((await stored(p, "PH-20")).lockOverride.blockers, [AG]);
-  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/activity\//)).some((w) => w.data.text === "unlocked by an admin: Rob can start the setup now")));
-  await press(p, "#f-cancel");
-  // The blocker goes live: the server's lock lifts and the padlock goes, live.
-  await p.evaluate((l) => { const b = globalThis.__fbStub; b.col("kanbanLocks").set("PH-20", l); b.notify(); }, lock(false));
-  await eventually(async () => assert.equal(await p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), null));
-  await p.done();
-});
-
 T("TC-68", "acceptance criteria: shown, ticked and edited in the modal with an activity line each, counted on the card, updated live, and saved with a new ticket (PH-22)", async (prof) => {
   const line = (i, done, text) => `crit000${i}\t${done}\t${text}`;
   const texts = ["Field A is required", "Saves on Enter", "Shows an error on 500", "Clears on cancel", "Keyboard reachable"];

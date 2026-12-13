@@ -1466,28 +1466,6 @@ const scenarios = [
     },
   },
   {
-    // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): an agent ticket waiting
-    // on a Staff Kanban ticket says so on its card with the Kanban ticket's
-    // title and column, and one a Kanban ticket waits on says "Blocks".
-    name: "Cross-board: an agent card shows the Staff Kanban ticket it builds after, and the one it blocks",
-    seed: () => {
-      const s = only("b1");
-      Object.assign(s.docs.backlogItems.b1, { dependsOnItemIds: ["PH-12"], kanbanBlocks: ["PH-13"] });
-      s.docs.kanbanCards = Object.assign(s.docs.kanbanCards || {}, {
-        "PH-12": { key: "PH-12", type: "task", title: "Rob's setup step", status: "in-progress", resolution: null, open: true, rank: 1, labels: [], commentCount: 0, attachmentCount: 0 },
-        "PH-13": { key: "PH-13", type: "task", title: "Publish the guide", status: "backlog", resolution: null, open: true, rank: 2, labels: [], commentCount: 0, attachmentCount: 0 },
-      });
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      await c.waitText('.card[data-id="b1"] .order-chip-kanban', "PH-12 Rob's setup step", "the Kanban ticket it builds after");
-      assert.ok((await c.text('.card[data-id="b1"] .order-chip-kanban')).includes("Staff Kanban · In Progress"));
-      assert.strictEqual(await c.page.getAttribute('.card[data-id="b1"] .order-chip-kanban a', "href"), "#staff-kanban/ticket/PH-12");
-      await c.waitText('.card[data-id="b1"] .order-chip-blocks', "Blocks: PH-13 Publish the guide", "the Kanban ticket waiting on it");
-    },
-  },
-  {
     // Ticket AveRUvb8zcijYoamN2RN: Attach file takes any image, video or document
     // (an MP4 screen recording and a PDF here), several at once, and names a
     // file it can't take instead of silently ignoring it.

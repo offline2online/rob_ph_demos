@@ -69,7 +69,6 @@ const approvalRouting = require("./approval-routing");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
-const kanbanCore = require("./kanban-core");
 const cardState = require("./card-state");
 const { MCP_APP_MIME, UI_META, BOARD_VIEWS, viewByUri, boardViewHTML } = require("./mcp-app-views.js");
 const codeMode = require("./code-mode");
@@ -337,14 +336,6 @@ exports.kanbanNotifyComment = onDocumentWritten("kanbanTasks/{key}/comments/{com
 // Testing once every one is built. Writes without a kanbanKey return at once.
 const kanbanAgent = require("./kanban-agent");
 exports.kanbanAgentRollup = onDocumentWritten("backlogItems/{itemId}", (event) => kanbanAgent.agentTicketWritten(event));
-// Cross-board dependencies (functions/kanban-deps.js, yrjTyVBTfy09asCsoxqN): a
-// link between a Staff Kanban ticket and an Agent Board ticket is mirrored onto
-// the other ticket, and kanbanLocks/{key} (what a Kanban ticket waits on and
-// blocks, and whether it is locked) is rebuilt as either side moves. Writes
-// that carry no cross-board link return at once.
-const kanbanDeps = require("./kanban-deps");
-exports.kanbanDepsTask = onDocumentWritten("kanbanTasks/{key}", (event) => kanbanDeps.taskWritten(event));
-exports.kanbanDepsAgent = onDocumentWritten("backlogItems/{itemId}", (event) => kanbanDeps.agentWritten(event));
 // The helpers Staff Kanban's browser endpoints share with the rest of this file.
 const kanbanHelpers = {
   requireConsoleUser: (req, minRole) => requireConsoleUser(req, minRole),
@@ -1881,56 +1872,40 @@ function itemSummary(id, d, projects) {
   };
 }
 
-// Read documents of one collection by id → [data | null] in order.
-async function getAllData(col, ids) {
-  if (!ids.length) return [];
-  return (await db().getAll(...ids.map((id) => db().collection(col).doc(id)))).map((snap) => (snap.exists ? (snap.data() || {}) : null));
-}
-
-// [{id, board, title, status, statusLabel, column, delivered, satisfied}] for a
-// ticket's dependencies, reading what `known` (id -> data, null = deleted)
-// doesn't already hold. A PH key is a Staff Kanban ticket (yrjTyVBTfy09asCsoxqN):
-// delivered when Completed. An agent ticket is delivered when Merged to Main
-// (Live); `satisfied` is what the build hold reads (an agent ticket from Ready
-// for Testing, a Kanban ticket when Completed, anything that will never land).
+// [{id, title, status, statusLabel}] for a ticket's dependencies, reading
+// what `known` (id -> data, null = deleted) doesn't already hold.
 async function dependencyRefsFor(ids, known = new Map()) {
   const list = (Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x);
-  const agentIds = [...new Set(list.filter((id) => !buildOrder.isKanbanKey(id) && !known.has(id)))];
-  (await getAllData("backlogItems", agentIds)).forEach((d, n) => known.set(agentIds[n], d));
-  const kanbanKeys = [...new Set(list.filter((id) => buildOrder.isKanbanKey(id)).map((k) => k.toUpperCase()))];
-  const tasks = new Map();
-  (await getAllData("kanbanTasks", kanbanKeys)).forEach((d, n) => tasks.set(kanbanKeys[n], d));
+  const missing = [...new Set(list.filter((id) => !known.has(id)))];
+  if (missing.length) {
+    const snaps = await db().getAll(...missing.map((id) => db().collection("backlogItems").doc(id)));
+    snaps.forEach((snap, n) => known.set(missing[n], snap.exists ? (snap.data() || {}) : null));
+  }
   return list.map((id) => {
-    if (buildOrder.isKanbanKey(id)) {
-      const r = kanbanCore.dependencyRef("kanban", id.toUpperCase(), tasks.get(id.toUpperCase()));
-      return { id: r.key, board: "kanban", title: r.title, status: r.gone ? "deleted" : r.status, statusLabel: r.gone ? "Deleted" : r.column, column: r.gone ? "Deleted" : r.column, delivered: r.delivered, satisfied: r.closed };
-    }
     const d = known.get(id);
-    if (!d) return { id, board: "agent", title: null, status: "deleted", statusLabel: "Deleted", column: "Deleted", delivered: false, satisfied: true };
+    if (!d) return { id, title: null, status: "deleted", statusLabel: "Deleted" };
     const status = d.status || "backlog";
-    const r = kanbanCore.dependencyRef("agent", id, d);
-    return { id, board: "agent", title: d.title || "", status, statusLabel: STATUS_LABELS[status] || status, column: STATUS_LABELS[status] || status, delivered: r.delivered, satisfied: status !== "backlog" };
+    return { id, title: d.title || "", status, statusLabel: STATUS_LABELS[status] || status };
   });
 }
 
-// Validate a hand-set dependency list: ids that exist (ticket ids, or PH keys
-// of Staff Kanban tickets), at most 20, and no loop ("A waits for B waits for
-// A"). Reads the graph reachable from the list; a Kanban ticket ends a path.
+// Validate a hand-set dependency list: ids that exist, at most 20, and no
+// loop ("A waits for B waits for A"). Reads the graph reachable from the list.
 async function checkDependsOn(selfId, selfTitle, ids) {
-  if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) return { error: "dependsOnItemIds must be an array of ticket ids or Staff Kanban keys (PH-12)." };
-  const list = [...new Set(ids.map((x) => x.trim()).filter(Boolean).map((x) => (buildOrder.isKanbanKey(x) ? x.toUpperCase() : x)))];
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) return { error: "dependsOnItemIds must be an array of ticket ids." };
+  const list = [...new Set(ids.map((x) => x.trim()).filter(Boolean))];
   if (list.length > buildOrder.MAX_DEPENDENCIES) return { error: `At most ${buildOrder.MAX_DEPENDENCIES} dependencies per ticket.` };
   const known = new Map();
-  const kanbanKeys = list.filter((id) => buildOrder.isKanbanKey(id));
-  (await getAllData("kanbanTasks", kanbanKeys)).forEach((d, n) => known.set(kanbanKeys[n], d ? { title: `${kanbanKeys[n]} ${d.title || ""}`.trim(), dependsOnItemIds: [] } : null));
-  let frontier = list.filter((id) => !buildOrder.isKanbanKey(id));
+  let frontier = list.slice();
   let reads = 0;
   while (frontier.length && reads < 200) {
-    const need = [...new Set(frontier.filter((id) => !known.has(id) && id !== selfId && !buildOrder.isKanbanKey(id)))];
+    const need = [...new Set(frontier.filter((id) => !known.has(id) && id !== selfId))];
     frontier = [];
     if (!need.length) break;
     reads += need.length;
-    (await getAllData("backlogItems", need)).forEach((d, n) => {
+    const snaps = await db().getAll(...need.map((id) => db().collection("backlogItems").doc(id)));
+    snaps.forEach((snap, n) => {
+      const d = snap.exists ? (snap.data() || {}) : null;
       known.set(need[n], d);
       if (d && Array.isArray(d.dependsOnItemIds)) frontier.push(...d.dependsOnItemIds);
     });
@@ -2856,7 +2831,7 @@ const TOOLS = [
   },
   {
     name: "get_backlog_item",
-    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
+    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test).",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2869,14 +2844,6 @@ const TOOLS = [
       const projects = await loadProjectsById();
       const detail = itemDetail(snap.id, snap.data() || {}, projects);
       detail.dependsOn = await dependencyRefsFor(detail.dependsOnItemIds);
-      // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): held from build while
-      // any dependency is unmet, and the Staff Kanban tickets waiting on this one.
-      detail.locked = detail.dependsOn.some((x) => !x.satisfied);
-      const waitingKeys = (Array.isArray((snap.data() || {}).kanbanBlocks) ? snap.data().kanbanBlocks : []).filter((k) => buildOrder.isKanbanKey(k)).slice(0, 50);
-      detail.blocks = (await getAllData("kanbanTasks", waitingKeys)).map((d, n) => {
-        const r = kanbanCore.dependencyRef("kanban", waitingKeys[n], d);
-        return { id: r.key, board: "kanban", title: r.title, column: r.column, delivered: r.delivered };
-      });
       return textResult(detail);
     },
   },
@@ -2893,7 +2860,7 @@ const TOOLS = [
         type: { type: "string", enum: ["feature", "bug"], description: "Default feature." },
         category: { type: "string", enum: CATEGORIES, description: "Area impacted; best-guessed from desc when omitted." },
         model: { type: "string", enum: MODEL_CHOICES, description: "Which Claude model must build and review it: auto (the default: the board's classifier suggests one from the description and records why), standard, or advanced (Claude Opus only — it is skipped and flagged rather than built on a lesser model). standard/advanced are your choice and are never overridden." },
-        dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after, or Staff Kanban keys (PH-12): a Staff Kanban ticket holds the build until it is Completed. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
+        dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
         ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
@@ -3001,7 +2968,7 @@ const TOOLS = [
         type: { type: "string", enum: ["feature", "bug"] },
         category: { type: "string", enum: CATEGORIES },
         model: { type: "string", enum: MODEL_CHOICES, description: "auto (follow the board's suggestion), standard, or advanced (Claude Opus only). standard/advanced are kept over any suggestion." },
-        dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (ticket ids of any project, or Staff Kanban keys such as PH-12, held until Completed; [] clears). A loop is refused." },
+        dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (any project; [] clears). A loop is refused." },
         epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
@@ -3608,7 +3575,10 @@ const TOOLS = [
       const depsById = {};
       const fetchIds = [];
       for (const id of outside) { if (byId.has(id)) depsById[id] = byId.get(id); else fetchIds.push(id); }
-      if (fetchIds.length) Object.assign(depsById, await buildOrder.readDependencies(fetchIds, getAllData));
+      if (fetchIds.length) {
+        const snaps = await db().getAll(...fetchIds.map((id) => db().collection("backlogItems").doc(id)));
+        snaps.forEach((s2, n) => { depsById[fetchIds[n]] = s2.exists ? Object.assign({ id: s2.id }, s2.data()) : null; });
+      }
       const plan = buildOrder.planBuildOrder(clickItems, { depsById, building: [...byId.values()].filter((i) => inFlight.has(i.id)) });
 
       await projectRef.set({

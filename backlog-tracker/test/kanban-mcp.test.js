@@ -797,70 +797,6 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     const done = await tool(sam, "kanban_list_tasks", { status: "done" });
     assert.ok(done.json.tasks.some((t) => t.key === made.json.key));
   });
-  // ── Cross-board dependencies (yrjTyVBTfy09asCsoxqN) ────────────────────
-  await test("cross-board: a Kanban ticket blocked by an Agent Board ticket is locked until it is live, then unlocks and tells the assignee", async () => {
-    const AG = "D6vfWEpZiFLuXnqZ5ejK";
-    env.store.col("backlogItems").set(AG, { title: "PH Website: WordPress MCP for board sessions", status: "backlog", projectId: "p-web" });
-    const bad = await tool(sam, "kanban_create_task", { title: "Rob's setup step", links: [{ type: "is blocked by", key: "Zz0000000000000000zZ" }] });
-    assert.ok(bad.isError && /no such Agent Board ticket/.test(bad.text), bad.text);
-    const k = (await tool(sam, "kanban_create_task", { title: "Rob's setup step", assignee: ROB, links: [{ type: "is blocked by", key: AG }, { type: "relates to", key: AG }] })).json.key;
-    assert.deepStrictEqual(task(k).links, [{ type: "is blocked by", key: AG }], "an agent id is kept as typed, and only on blocks / is blocked by");
-    // The server mirrors the agent side (functions/kanban-deps.js trigger).
-    const deps = require("../functions/kanban-deps");
-    const ev = (col, id, before, after, n) => ({ id: `ev-${n}`, params: col === "kanbanTasks" ? { key: id } : { itemId: id }, data: { before: { exists: !!before, data: () => before }, after: { exists: !!after, data: () => after } } });
-    await deps.taskWritten(ev("kanbanTasks", k, null, task(k), 1));
-    assert.deepStrictEqual(env.store.col("backlogItems").get(AG).kanbanBlocks, [k], "the agent ticket says it blocks the Kanban ticket");
-    const lock = env.store.col("kanbanLocks").get(k);
-    assert.ok(lock && lock.locked, JSON.stringify(lock));
-    assert.deepStrictEqual(lock.waitingOn.map((r) => [r.board, r.key, r.column]), [["agent", AG, "Backlog"]]);
-    const g = await tool(sam, "kanban_get_task", { key: k });
-    assert.strictEqual(g.json.locked, true);
-    assert.deepStrictEqual(g.json.dependencies.map((d) => [d.direction, d.board, d.key, d.column, d.delivered]), [["is blocked by", "agent", AG, "Backlog", false]]);
-    const refused = await tool(sam, "kanban_move_task", { key: k, status: "in-progress" });
-    assert.ok(refused.isError && refused.text.includes(AG) && /locked/.test(refused.text), refused.text);
-    assert.ok((await tool(sam, "kanban_move_task", { key: k, status: "done", resolution: "completed" })).isError, "nor straight to Completed");
-    assert.ok(!(await tool(sam, "kanban_move_task", { key: k, status: "ready-for-dev" })).isError, "Ready for Dev is allowed");
-    // The agent ticket goes live: the lock lifts and the assignee is told.
-    const before = env.store.col("backlogItems").get(AG);
-    const after = Object.assign({}, before, { status: "published-live", mergeCommit: "abc" });
-    env.store.col("backlogItems").set(AG, after);
-    await deps.agentWritten(ev("backlogItems", AG, before, after, 2));
-    assert.strictEqual(env.store.col("kanbanLocks").get(k).locked, false);
-    const note = [...env.store.col("kanbanNotifications").values()].find((x) => x.kind === "unlocked" && x.taskKey === k);
-    assert.ok(note && note.to === ROB && note.text === `${k} is ready to start: its blocker is live`, JSON.stringify(note));
-    const moved = await tool(sam, "kanban_move_task", { key: k, status: "in-progress" });
-    assert.ok(!moved.isError, moved.text);
-  });
-  await test("cross-board: an agent ticket can build after a Kanban ticket; both sides show it", async () => {
-    const AG = "Ag0000000000000000x1";
-    env.store.col("backlogItems").set(AG, { title: "Agent work after the Kanban step", status: "backlog", projectId: "p-web", ownerEmail: SAM });
-    const k = (await tool(sam, "kanban_create_task", { title: "Kanban blocker" })).json.key;
-    const deps = require("../functions/kanban-deps");
-    const before = env.store.col("backlogItems").get(AG);
-    const after = Object.assign({}, before, { dependsOnItemIds: [k] });
-    env.store.col("backlogItems").set(AG, after);
-    await deps.agentWritten({ id: "ev-3", params: { itemId: AG }, data: { before: { exists: true, data: () => before }, after: { exists: true, data: () => after } } });
-    assert.ok(task(k).links.some((l) => l.type === "blocks" && l.key === AG), JSON.stringify(task(k).links));
-    const gi = await tool(sam, "get_backlog_item", { itemId: AG });
-    assert.deepStrictEqual(gi.json.dependsOn.map((d) => [d.id, d.board, d.column, d.delivered]), [[k, "kanban", "Backlog", false]]);
-    assert.strictEqual(gi.json.locked, true);
-    const bo = require("../functions/build-order");
-    const plan = bo.planBuildOrder([{ id: AG, title: "x", dependsOnItemIds: [k] }], { depsById: { [k]: bo.kanbanDependency(k, task(k)) } });
-    assert.strictEqual(plan.held.length, 1, "held from build while the Kanban ticket is open");
-    await tool(sam, "kanban_move_task", { key: k, status: "done", resolution: "completed" });
-    const plan2 = bo.planBuildOrder([{ id: AG, title: "x", dependsOnItemIds: [k] }], { depsById: { [k]: bo.kanbanDependency(k, task(k)) } });
-    assert.strictEqual(plan2.fire.length, 1, "released once it is Completed");
-    assert.strictEqual((await tool(sam, "get_backlog_item", { itemId: AG })).json.locked, false);
-  });
-  await test("cross-board: Kanban links on the same board lock too; withdrawing a blocker unlocks", async () => {
-    const a = (await tool(sam, "kanban_create_task", { title: "Waits" })).json.key;
-    const b = (await tool(sam, "kanban_create_task", { title: "Blocker" })).json.key;
-    await tool(sam, "kanban_update_task", { key: a, links: [{ type: "is blocked by", key: b }] });
-    const r = await tool(sam, "kanban_move_task", { key: a, status: "in-progress" });
-    assert.ok(r.isError && r.text.includes(b), r.text);
-    await tool(sam, "kanban_move_task", { key: b, status: "done", resolution: "withdrawn" });
-    assert.ok(!(await tool(sam, "kanban_move_task", { key: a, status: "in-progress" })).isError);
-  });
   await test("TC-39 links are stored on both tickets with the reverse type; removing from either side removes both", async () => {
     const a = (await tool(sam, "kanban_create_task", { title: "Link A" })).json.key;
     const b = (await tool(sam, "kanban_create_task", { title: "Link B" })).json.key;
@@ -873,7 +809,7 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     const reads = () => env.store.reads.get("kanbanTasks") || 0;
     const before = reads();
     const gb = await tool(sam, "kanban_get_task", { key: b });
-    assert.ok(reads() - before <= 2, "kanban_get_task reads the ticket and the one it is blocked by, not the collection");
+    assert.strictEqual(reads() - before, 1, "kanban_get_task reads one ticket, not the collection");
     assert.ok(gb.json.links.some((l) => l.type === "is blocked by" && l.key === a), JSON.stringify(gb.json.links));
     assert.ok(gb.json.links.some((l) => l.type === "relates to" && l.key === c));
     // removing from the other side removes both

@@ -629,9 +629,8 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           else toFetch.push(id);
         }
         if (toFetch.length) {
-          // A PH key is a Staff Kanban ticket (yrjTyVBTfy09asCsoxqN): it holds until it is Completed.
-          const getAll = async (col, ids) => (await db.getAll(...ids.map((id) => db.collection(col).doc(id)))).map((snap) => (snap.exists ? snap.data() : null));
-          Object.assign(depsById, await buildOrder.readDependencies(toFetch, getAll));
+          const snaps = await db.getAll(...toFetch.map((id) => db.collection("backlogItems").doc(id)));
+          snaps.forEach((snap, n) => { depsById[toFetch[n]] = snap.exists ? { id: snap.id, ...snap.data() } : null; });
         }
         const building = allBacklog.filter((i) => inFlight.includes(i.id));
         orderPlan = buildOrder.planBuildOrder(items, { depsById, building });
@@ -3185,8 +3184,6 @@ exports.kanbanNotifyTask = mcp.kanbanNotifyTask;
 exports.projectMembershipFromKanban = mcp.projectMembershipFromKanban;
 exports.kanbanNotifyComment = mcp.kanbanNotifyComment;
 exports.kanbanAgentRollup = mcp.kanbanAgentRollup;
-exports.kanbanDepsTask = mcp.kanbanDepsTask;
-exports.kanbanDepsAgent = mcp.kanbanDepsAgent;
 
 // ── PH Agent Context: the search index and the topic cache ────────────────
 // (functions/context, MCP.md → "PH Agent Context".) One trigger per source

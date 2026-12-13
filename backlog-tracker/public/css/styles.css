@@ -1857,10 +1857,6 @@ a.review-flag { text-decoration: none; cursor: pointer; }
 .order-chip { display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; max-width: 100%; font-size: 11px; font-weight: 500; padding: 1px 6px 1px 5px; border-radius: 9999px; border: 1px solid #d9d9d9; color: rgba(0, 0, 0, 0.65); background: #fafafa; cursor: help; }
 .order-chip .material-symbols-outlined { font-size: 14px; }
 .order-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Cross-board dependencies: a Staff Kanban ticket this one waits on, or blocks. */
-.order-chip-blocks, .order-chip-kanban { border-color: rgba(250, 173, 20, .5); background: rgba(250, 173, 20, .10); color: #8a5a05; }
-.order-chip .dependency-link-kanban, .blocked-flag .dependency-link-kanban { color: inherit; text-decoration: underline; }
-.dependency-board { opacity: .8; }
 .order-chip-click { max-width: 360px; margin-right: 6px; }
 .order-chip-queued { color: #531dab; background: #f9f0ff; border-color: #d3adf7; }
 .blocked-flag-stuck { font-weight: 400; }

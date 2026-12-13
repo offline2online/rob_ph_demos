@@ -1081,9 +1081,7 @@ export function cleanTaskFields(input, { partial = false, existingCriteria = [] 
   }
   if ("links" in input) {
     const l = Array.isArray(input.links) ? input.links : [];
-    // A PH key, or (blocks / is blocked by only) an Agent Board ticket id, kept as typed (ticket yrjTyVBTfy09asCsoxqN).
-    v.links = l.filter((x) => x && LINK_TYPES.includes(x.type) && (keyNumber(x.key) != null || (CROSS_LINK_TYPES.includes(x.type) && isAgentId(x.key))))
-      .map((x) => ({ type: x.type, key: isAgentId(x.key) ? String(x.key).trim() : String(x.key).toUpperCase() }))
+    v.links = l.filter((x) => x && LINK_TYPES.includes(x.type) && keyNumber(x.key) != null).map((x) => ({ type: x.type, key: String(x.key).toUpperCase() }))
       .filter((x, i, all) => all.findIndex((y) => linkId(y) === linkId(x)) === i).slice(0, 50);
   }
   if ("acceptanceCriteria" in input) {
@@ -1211,96 +1209,6 @@ export function agentBuilt(item) {
   if (AGENT_BUILT.includes(item.status)) return stamped;
   return item.status === "archived" && !!(item.mergeCommit || item.deployCommit);
 }
-// ── Cross-board dependencies (ticket yrjTyVBTfy09asCsoxqN) ─────────────────
-// A Staff Kanban "is blocked by" / "blocks" link may name an Agent Board ticket
-// (its 20-character id) as well as a PH key, and an Agent Board ticket's
-// dependsOnItemIds may name a PH key. Both sides carry the link: "PH-3 is
-// blocked by X" is {is blocked by, X} on PH-3 and "PH-3" in X.kanbanBlocks;
-// "X waits for PH-3" is "PH-3" in X.dependsOnItemIds and {blocks, X} on PH-3
-// (the server mirrors the agent side: functions/kanban-deps.js).
-// A ticket with an open blocker is locked: it can't move past Ready for Dev
-// (it may still be withdrawn). The server keeps kanbanLocks/{key} — who it
-// waits on and who it blocks, with each one's board, title and column — for
-// every member to read, since Agent Board tickets are their owners' own.
-export const AGENT_ID_RE = /^[A-Za-z0-9]{20}$/;
-export const isAgentId = (s) => typeof s === "string" && AGENT_ID_RE.test(s.trim()) && keyNumber(s) == null;
-export const CROSS_LINK_TYPES = ["blocks", "is blocked by"];
-export const LOCKED_COLUMNS = ["in-progress", "ready-for-testing", "approved", "done"];
-export const KANBAN_LOCKS = "kanbanLocks";
-export const LOCK_REASON_MAX = 300;
-// One side of a dependency, as kanbanLocks, kanban_get_task and get_backlog_item
-// show it. board "kanban": item is the kanbanTasks doc; "agent": the
-// backlogItems doc; null when the ticket no longer exists.
-// Delivered: an Agent Board ticket Merged to Main (Live) (or archived after
-// merging), a Staff Kanban ticket Completed. Closed (no longer blocks): delivered,
-// or one that will never deliver — withdrawn, deleted, archived unmerged.
-export function dependencyRef(board, key, item) {
-  const ref = { board, key: String(key), title: null, status: null, column: "Removed", delivered: false, closed: true, gone: true, withdrawn: false };
-  if (!item) return ref;
-  const status = item.status || "backlog";
-  if (board === "agent") {
-    const delivered = status === "published-live" || (status === "archived" && !!item.mergeCommit);
-    return Object.assign(ref, { title: String(item.title || key).slice(0, 200), status, column: AGENT_STATUS_LABEL[status] || status, delivered, closed: delivered || status === "archived", gone: false, projectId: item.projectId || null });
-  }
-  const withdrawn = status === "done" && item.resolution === "withdrawn";
-  const delivered = status === "done" && !withdrawn;
-  return Object.assign(ref, { title: String(item.title || key).slice(0, 200), status, column: statusLabel(status, status === "done" ? item.resolution || "completed" : null), delivered, closed: status === "done", gone: false, withdrawn, assignee: item.assignee || "" });
-}
-export const boardOfKey = (k) => (isAgentId(k) ? "agent" : "kanban");
-export const BOARD_LABEL = { kanban: "Staff Kanban", agent: "Agent Board" };
-// The links that are dependencies: [{ dir: "waits" | "blocks", key, board }].
-export function dependencyLinks(links) {
-  const out = [];
-  for (const l of Array.isArray(links) ? links : []) {
-    if (!l || !CROSS_LINK_TYPES.includes(l.type) || typeof l.key !== "string") continue;
-    const dir = l.type === "is blocked by" ? "waits" : "blocks";
-    if (!out.some((x) => x.dir === dir && x.key === l.key)) out.push({ dir, key: l.key, board: boardOfKey(l.key) });
-  }
-  return out;
-}
-// An admin's unlock: { by, at, reason, blockers: [keys open when granted] }.
-export function cleanLockOverride(v) {
-  if (!v || typeof v !== "object") return null;
-  const reason = String(v.reason == null ? "" : v.reason).replace(/\s+/g, " ").trim().slice(0, LOCK_REASON_MAX);
-  if (!reason) return null;
-  const blockers = (Array.isArray(v.blockers) ? v.blockers : []).filter((k) => typeof k === "string" && k).slice(0, 50);
-  return { by: String(v.by || ""), at: String(v.at || ""), reason, blockers };
-}
-// waiting: dependencyRef rows for the ticket's blockers; override as above.
-// → { locked, open: [rows still open], overridden }. An override covers the
-// blockers that were open when it was granted; a new blocker locks again.
-export function lockOf(waiting, override) {
-  const open = (waiting || []).filter((r) => r && !r.closed);
-  const ov = cleanLockOverride(override);
-  const overridden = !!ov && open.length > 0 && open.every((r) => ov.blockers.includes(r.key));
-  return { locked: open.length > 0 && !overridden, open, overridden };
-}
-// One blocker in words: "D6vf… (Agent Board: PH Website MCP, Backlog)".
-export const dependencyText = (r) => `${r.key} (${BOARD_LABEL[r.board] || r.board}: ${r.title || r.key}, ${r.column})`;
-// A move the lock refuses → the reason, else null. lock: a kanbanLocks doc or
-// lockOf() result ({ locked, open|waitingOn }).
-export function moveRefusal(task, status, resolution, lock) {
-  if (!task || !lock || !lock.locked) return null;
-  if (!LOCKED_COLUMNS.includes(status) || status === task.status) return null;
-  if (status === "done" && resolution === "withdrawn") return null;
-  const open = (lock.open || (lock.waitingOn || []).filter((r) => !r.closed));
-  return `${task.key} is locked until its blocker${open.length === 1 ? " is" : "s are"} delivered: waiting on ${open.map(dependencyText).join("; ") || "another ticket"}. It can stay in Backlog or Ready for Dev, or be withdrawn.`;
-}
-// kanbanLocks/{key} as the server stores it. waiting / blocks: dependencyRef rows.
-export function lockDoc(key, waiting, blocks, override) {
-  const l = lockOf(waiting, override);
-  const strip = (r) => ({ board: r.board, key: r.key, title: r.title, column: r.column, status: r.status, delivered: r.delivered, closed: r.closed, gone: r.gone, withdrawn: !!r.withdrawn });
-  return { key, locked: l.locked, overridden: l.overridden, waitingOn: (waiting || []).map(strip), blocks: (blocks || []).map(strip), override: cleanLockOverride(override) };
-}
-// The note an assignee gets when the lock lifts by itself.
-export function unlockedText(key, waiting) {
-  const rows = waiting || [];
-  const anyWithdrawn = rows.some((r) => !r.delivered && r.closed);
-  const agent = rows.some((r) => r.board === "agent" && r.delivered);
-  if (anyWithdrawn && !rows.some((r) => r.delivered)) return `${key} is unlocked: its blocker was withdrawn or removed, not delivered`;
-  return `${key} is ready to start: its blocker ${rows.length > 1 ? "tickets are" : "is"} ${agent ? "live" : "done"}`;
-}
-
 // The agent tickets that still exist → { total, done }.
 export function agentRollup(items) {
   const live = (items || []).filter(Boolean);

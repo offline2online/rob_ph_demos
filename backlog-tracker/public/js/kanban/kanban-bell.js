@@ -44,8 +44,6 @@ export function describe(n, nameOf = fullNameOf) {
     case "closed": return `${who} closed this`;
     case "mention": return `${who} mentioned you ${n.via === "comment" ? "in a comment" : "in the description"}`;
     case "comment": return `${who} mentioned you in a comment`;
-    // Cross-board dependencies: the lock lifted by itself (functions/kanban-deps.js).
-    case "unlocked": return `<span class="material-symbols-outlined kb-bell-unlock" aria-hidden="true">lock_open</span>${esc(n.text || "Its blocker was delivered: ready to start")}`;
     default: return `${who} mentioned you`;
   }
 }
