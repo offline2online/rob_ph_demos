@@ -1808,7 +1808,8 @@ service cloud.firestore {
         && incoming().number == resource.data.number
         && incoming().createdBy == resource.data.createdBy
         && incoming().createdAt == resource.data.createdAt
-        && kanbanAgentFieldsKept(incoming(), resource.data);
+        && kanbanAgentFieldsKept(incoming(), resource.data)
+        && kanbanLockKept(incoming(), resource.data, key);
       allow delete: if isEditor();
 
       match /comments/{commentId} {
@@ -1874,6 +1875,26 @@ service cloud.firestore {
       return d.get("agentTickets", null) == prev.get("agentTickets", null)
         && d.get("agentTotal", null) == prev.get("agentTotal", null)
         && d.get("agentDone", null) == prev.get("agentDone", null);
+    }
+    // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): a ticket whose
+    // kanbanLocks doc says locked (an open blocker on either board) can't move
+    // into In Progress or a later column, except to be withdrawn, unless an
+    // admin's unlock (lockOverride) is on it. Only an admin sets or changes
+    // lockOverride; the server (functions/kanban-deps.js) clears it.
+    function kanbanLockKept(d, prev, key) {
+      return (d.get("lockOverride", null) == prev.get("lockOverride", null) || isAdmin())
+        && (d.status == prev.status
+          || !(d.status in ["in-progress", "ready-for-testing", "approved", "done"])
+          || (d.status == "done" && d.resolution == "withdrawn")
+          || d.get("lockOverride", null) != null
+          || !exists(/databases/$(database)/documents/kanbanLocks/$(key))
+          || get(/databases/$(database)/documents/kanbanLocks/$(key)).data.get("locked", false) != true);
+    }
+    // What a Staff Kanban ticket waits on and blocks, across both boards, and
+    // whether it is locked: written only by the server, read by every member.
+    match /kanbanLocks/{key} {
+      allow read: if isBoardReader();
+      allow write: if false;
     }
     match /kanbanCards/{key} {
       allow read: if isBoardReader();

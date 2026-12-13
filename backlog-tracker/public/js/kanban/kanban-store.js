@@ -74,6 +74,8 @@ export function taskFromDoc(id, d) {
     labels: Array.isArray(d.labels) ? d.labels : [],
     epic: d.epic || "",
     links: Array.isArray(d.links) ? d.links : [],
+    // An admin's unlock of a locked ticket (yrjTyVBTfy09asCsoxqN); the server clears it.
+    lockOverride: d.lockOverride && typeof d.lockOverride === "object" ? d.lockOverride : null,
     flagged: !!d.flagged,
     needsMoreWork: normNeedsWork(d.needsMoreWork),
     watchers: Array.isArray(d.watchers) ? d.watchers : [],
@@ -650,6 +652,30 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return onSnapshot(doc(db, "kanbanTasks", key, "agentRollup", "status"), (snap) => cb(snap.exists() ? snap.data() : null), () => cb(null));
   }
 
+  // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): every ticket's lock as
+  // the server keeps it (kanbanLocks: what it waits on and blocks, on either
+  // board, and whether it is locked). Only tickets with such links have one.
+  // cb(Map key → lock doc).
+  function watchLocks(cb) {
+    return onSnapshot(collection(db, "kanbanLocks"), (snap) => {
+      const m = new Map();
+      snap.forEach((d) => m.set(d.id, d.data()));
+      cb(m);
+    }, () => cb(new Map()));
+  }
+  // An admin unlocks a locked ticket with a reason, logged in its activity.
+  // blockers: the keys still open, which the unlock covers.
+  async function unlockTask(key, reason, blockers) {
+    const why = String(reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!why) throw new Error("A reason is needed to unlock a ticket");
+    const b = writeBatch(db);
+    b.update(doc(db, "kanbanTasks", key), { lockOverride: { by: me, at: new Date().toISOString(), reason: why, blockers: (blockers || []).slice(0, 50) }, ...stamp() });
+    activityOps(b, key, [`unlocked by an admin: ${why}`]);
+    await b.commit();
+    const f = full.get(key);
+    if (f) full.set(key, { ...f, lockOverride: { by: me, reason: why, blockers } });
+  }
+
   async function saveSettings(patch) {
     const b = writeBatch(db);
     b.set(doc(db, "kanbanSettings", "main"), { ...patch, updatedAt: serverTimestamp(), updatedBy: me }, { merge: true });
@@ -663,6 +689,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

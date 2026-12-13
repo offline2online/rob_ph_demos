@@ -511,7 +511,18 @@ two failed rounds raised a Standard ticket to Advanced). See
 
 **Build order: what a ticket builds after.** `create_backlog_item` takes an
 optional `dependsOnItemIds`: up to 20 ticket ids, from any project, that
-this ticket must build after. An id that names no ticket, or a list that
+this ticket must build after, or Staff Kanban keys (`PH-12`): a Staff Kanban
+ticket holds the build until it is Completed (cross-board dependencies, 13 Dec
+2026). `get_backlog_item` gives each dependency its `board` (`agent` or
+`kanban`), `column`, `delivered` (Merged to Main for an agent ticket, Completed
+for a Kanban one) and `satisfied` (no longer holds the build), plus `locked`
+(true while any still holds it) and `blocks` (the Staff Kanban tickets waiting
+on this one). On the Staff Kanban side, links in `kanban_create_task`,
+`kanban_create_tasks` and `kanban_update_task` take an Agent Board ticket id on
+blocks / is blocked by; `kanban_get_task` returns `dependencies` (direction,
+board, key, title, column, delivered) and `locked`; `kanban_move_task` refuses
+a locked ticket's move past Ready for Dev, naming the blocker
+(`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b). An id that names no ticket, or a list that
 would close a loop, is refused. Ticket ids and the exact titles of open
 tickets named in the description's Dependencies section are added to the
 list automatically. `update_backlog_item` takes the same argument and
