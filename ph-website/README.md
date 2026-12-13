@@ -2,7 +2,7 @@
 
 Every line of code running on personalisationhub.com, versioned here. Ten Angie code snippets, copied byte for byte from WordPress (the first seven on 4 Nov 2026; PH GA4 10733, PH Consent 10688 and PH AI Traffic 10852 were written here and deployed later; PH Security Headers, User Privacy, Quiet Versions, Admin 2FA and Login Guard are written here and not yet created on the site) (the live files have `__ID__` already replaced by the snippet id). Do not reformat them. PH Blog Layout (10644) was written here first and published the same day, as a hotfix.
 
-**Target site and connection (read first).** PH Website work targets **personalisationhub.com** only. The one connection is the **personalisationhub.com WordPress MCP**, acting as the dedicated `ph-mcp` admin user; it is already included in the build routine. **offline2online.com is an unrelated company's site and must never be used for PH Website work**: not its Elementor MCP (`offline2online-elementor` in `.mcp.json`), not its pages. The Calendly demo link (`rob-offline2online`) is just a booking URL; it is not a reason to connect to offline2online.com. Before calling a ticket unbuildable for lack of site access, check for and use the personalisationhub.com WordPress MCP; flag it blocked only if that MCP is genuinely unavailable, and say exactly that.
+**Target site and connection (read first).** PH Website work targets **personalisationhub.com** only. The one connection is the **personalisationhub.com WordPress MCP**, acting as the dedicated `ph-mcp` admin user. It is the project-scoped server `ph-wordpress` in the repo's root `.mcp.json` (the site's default MCP Adapter server at `https://personalisationhub.com/wp-json/mcp/mcp-adapter-default-server`, which carries `mcp-adapter-discover-abilities` / `mcp-adapter-execute-ability` and the Elementor abilities; not the legacy `/wp-json/elementor/mcp/` route, which lists only `elementor-*` tools); its `Authorization` header reads the environment variable `PH_WP_MCP_AUTH` (the base64 of `ph-mcp:<application-password>`), which is set in the PH Website build environment with Network access "Custom" allowing `personalisationhub.com`, never in the repo (root `CLAUDE.md` → "The personalisationhub.com WordPress site is an MCP server too"). Without the variable `ph-wordpress` is inert; a session where it is not connected writes a Claude Code desktop prompt for the WordPress side instead (see "How a deploy works"). **offline2online.com is an unrelated company's site and must never be used for PH Website work**: not its Elementor MCP (`offline2online-elementor` in `.mcp.json`), not its pages. The Calendly demo link (`rob-offline2online`) is just a booking URL; it is not a reason to connect to offline2online.com. Before calling a ticket unbuildable for lack of site access, check for and use the personalisationhub.com WordPress MCP; flag it blocked only if that MCP is genuinely unavailable, and say exactly that.
 
 ## Snippets
 
@@ -33,12 +33,18 @@ The earlier agent-endpoint and media drafts (no id) are superseded by 10646 and 
 
 ## How a deploy works
 
-After Deploy to Main, the PH Website session publishes, through the personalisationhub.com WordPress MCP as the dedicated `ph-mcp` WordPress user (not a personal account), the changed snippets from `main` (`angie-*` snippet tools). Never offline2online.com:
+After Deploy to Main, the PH Website session publishes, through the personalisationhub.com WordPress MCP (`ph-wordpress`) as the dedicated `ph-mcp` WordPress user (not a personal account), the changed snippets from `main` (`angie-*` snippet tools). Never offline2online.com:
 
 1. Snapshot the live snippet files before.
 2. Publish the changed files.
 3. Snapshot after and compare with `MANIFEST.json`.
 4. Roll back by republishing the previous version.
+
+**Once a ticket's code is merged for deploy, the session applies its WordPress side itself** (13 Dec 2026): snippets, Elementor edits and posts go through `ph-wordpress`, then the session checks the live page (the page or endpoint the ticket's Test steps name) and records what it found. No prompt on anyone's desktop is needed.
+
+**Fallback when `ph-wordpress` is not connected, or is connected without the tools this deploy needs** (no `PH_WP_MCP_AUTH` in that environment, `personalisationhub.com` not allowed by its network policy, the server fails to connect, or its tools lack `angie-*` for snippets or `mcp-adapter-discover-abilities` / `mcp-adapter-execute-ability` for posts): do what was done before. Write the Claude Code desktop prompt that applies the WordPress side and checks the live page, put it on the card, and stop. Say exactly "personalisationhub.com WordPress MCP not available in this session"; never fall back to `offline2online-elementor`.
+
+**Checking the connection (read-only).** In a session with `PH_WP_MCP_AUTH` set: `ph-wordpress` shows connected; its tool list includes `mcp-adapter-discover-abilities` and `mcp-adapter-execute-ability`; discovery lists the `ph-blog/*` abilities and at least one `elementor-*` ability; `angie-list-snippets` answers (directly or through execute-ability; record which); and `angie-list-snippet-files` on snippet 10063 returns files whose sizes match `snippets/MANIFEST.json`. Change nothing on the site. If, with valid credentials, `angie-list-snippets` is in neither the tool list nor discovery, add a second server `ph-wordpress-elementor` on `/wp-json/elementor/mcp/` with the same header and say here which tools come from which; a 401, 403 or 404 is an auth or route fault instead.
 
 Spec: project document "Agent endpoint release: design and build guide" (PH Website project), sections 1 and 2.
 

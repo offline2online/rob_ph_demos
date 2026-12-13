@@ -662,8 +662,14 @@ verdict and `reviewedByModel` stay the reviewing model's.
 
 For a ticket on the PH Website project (`ph-website/`), the target site is
 **personalisationhub.com** and the only connection is the **personalisationhub.com
-WordPress MCP**, acting as the dedicated `ph-mcp` admin user. It is already
-included in the build routine. **offline2online.com is an unrelated company and
+WordPress MCP**, acting as the dedicated `ph-mcp` admin user: the project-scoped
+server `ph-wordpress` in the repo's root `.mcp.json` (the site's default MCP Adapter
+server, `https://personalisationhub.com/wp-json/mcp/mcp-adapter-default-server`, not
+the legacy `/wp-json/elementor/mcp/` route, which lists only `elementor-*` tools). Its `Authorization` header
+reads `PH_WP_MCP_AUTH`, which the PH Website build environment holds along with
+Network access "Custom" allowing `personalisationhub.com` (root `CLAUDE.md` → "The
+personalisationhub.com WordPress site is an MCP server too"); the repo holds no
+credential. **offline2online.com is an unrelated company and
 is never used for PH Website work**: never the `offline2online-elementor` server
 from `.mcp.json`, never its pages. The Calendly demo link (`rob-offline2online`)
 is only a booking URL.
@@ -678,6 +684,20 @@ that has the connector (Docs page → Project Routine). Flag the ticket blocked 
 personalisationhub.com WordPress MCP is genuinely unavailable, and say exactly
 that ("personalisationhub.com WordPress MCP not available in this session"),
 never "no personalisationhub.com access" while it is there.
+
+**Deploy: apply the WordPress side yourself, then check the live page (13 Dec
+2026).** Once a PH Website ticket's code is merged for deploy (the "Notify
+Claude — Deploy" flow, after the train merges), apply its WordPress side
+through `ph-wordpress`: snippets (`angie-*` tools), Elementor edits and posts,
+as `ph-website/README.md` → "How a deploy works" and the ticket's own deploy
+recipe describe. Then check the live page or endpoint the ticket's Test steps
+name, and append a note saying what was applied and what the live check
+showed. **If `ph-wordpress` is not connected in that session, or is connected
+without the tools this deploy needs** (`angie-*` for snippets,
+`mcp-adapter-discover-abilities` / `mcp-adapter-execute-ability` for posts), fall
+back to the earlier behaviour: write the Claude Code desktop prompt that applies the
+WordPress side and runs the live check, append it to the card as a note, and
+stop. Never use `offline2online-elementor` instead.
 
 ## Complete the intake sections first (4 Oct 2026)
 
