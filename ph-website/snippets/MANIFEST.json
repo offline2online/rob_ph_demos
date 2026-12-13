@@ -2,23 +2,109 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.3",
+    "version": "1.9.45",
     "folder": "ph-industry-enhancements",
+    "live": {
+      "matchesRepo": false,
+      "liveVersion": "1.9.29",
+      "note": "NOT the repo version. Live is still 1.9.29: tour.php, enhance.js, calculators.php and main.php differ from main and simple-model.php and simple-lead.php are missing (sizes in liveSizes). tour.php (179 KB, 1,148 sha256 lines) is too large to send byte for byte through the ph-mcp MCP, so 1.9.43 (1.9.45 on main since) waits for a manual upload of every changed file from main. releases.php is not live (nothing to delete). The four franchise* files live (15-18 bytes each) are stubs not in the repo.",
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/",
+      "liveSizes": {
+        "main.php": 7432,
+        "ld.php": 51776,
+        "md.php": 45909,
+        "llms.php": 4872,
+        "enhance.js": 45385,
+        "enhance.css": 12211,
+        "footer.css": 2587,
+        "nav.css": 4116,
+        "site.js": 2621,
+        "telco-lead.php": 6019,
+        "telco-model.php": 20512,
+        "ai-hygiene.php": 12581,
+        "leads.php": 10300,
+        "calculators-wp.php": 1330,
+        "calculators.php": 16104,
+        "legacy-copy.php": 7531,
+        "calc-webmcp.js": 7551,
+        "legacy-copy-v2.php": 36252,
+        "legacy-copy-v3.php": 9672,
+        "tour.php": 99462,
+        "home-industries.php": 3435,
+        "home-industries.css": 1863,
+        "home-industries.js": 1254,
+        "pharmacy-lead.php": 5898,
+        "pharmacy-model.php": 20817,
+        "ai-surface.php": 8101,
+        "redirects.php": 3651,
+        "pubs-model.php": 16054,
+        "pubs-lead.php": 5898,
+        "legacy-logos.php": 8366,
+        "franchise.php": 18,
+        "franchise-content.php": 18,
+        "franchise.css": 15,
+        "franchise.js": 15,
+        "operator.php": 43577,
+        "operator-content.php": 37988,
+        "operator.css": 17810,
+        "operator.js": 30270,
+        "legacy-copy-v4.php": 22770,
+        "cta.php": 8584,
+        "cta.js": 9096,
+        "cta.css": 2400
+      }
+    },
     "files": [
       {
         "name": "ai-hygiene.php",
-        "bytes": 12559,
-        "sha256": "2136ce93304a7835dc91cd24dc03a8978fbeede7f4d80272f85bec0e5197dc1b"
+        "bytes": 12771,
+        "sha256": "eacc7f264a2d58a5c1b17ed99e2841cbb15b8ffb3802a612e7526a87952f0070"
+      },
+      {
+        "name": "ai-surface.php",
+        "bytes": 13545,
+        "sha256": "364d321f32aef24a17703745e4f1a8eeb55356bc9aaba45b120a00f0e5eabbf0"
+      },
+      {
+        "name": "calc-webmcp.js",
+        "bytes": 7551,
+        "sha256": "007dfec985a95bfb5d4fb80bf5e1f1769a33e52b80a6668f754ccee944848492"
+      },
+      {
+        "name": "calculators-wp.php",
+        "bytes": 1330,
+        "sha256": "f3c86085298b9251afb7edfe6734bfdf8d28ec9e7e2c2de370d1ccc7ee7e6234"
+      },
+      {
+        "name": "calculators.php",
+        "bytes": 18141,
+        "sha256": "1bab31f1a5150713453c7bd11b23e41597ae36b89b818aa39e37deb3e4038208"
+      },
+      {
+        "name": "cta.css",
+        "bytes": 2400,
+        "sha256": "39f8854b72cebae497e8da3e56be834afc204f32986647946bce4badee439c4a"
+      },
+      {
+        "name": "cta.js",
+        "bytes": 9096,
+        "sha256": "d7d82a96b49d95604964458c5c3b2ae00f33746d5f265a8108ac93ec313d12f7"
+      },
+      {
+        "name": "cta.php",
+        "bytes": 8584,
+        "sha256": "fe3b432811140fda42819572930d22df76450a0226bbdd03ce4874c44c088bff"
       },
       {
         "name": "enhance.css",
-        "bytes": 7321,
-        "sha256": "f0e0c40d0ceab8be7bf3a5cb70de6eac1374f39d795b01a38686b3765893c031"
+        "bytes": 15445,
+        "sha256": "09b89ceb19c9fb32dfab553331e3bbc4269a34c794e43174a0c7f97cddfcc985"
       },
       {
         "name": "enhance.js",
-        "bytes": 42884,
-        "sha256": "3a34c0c41d84a63c2c83c288155f0f739a5d904ce9028bfd6bc82784255faba0"
+        "bytes": 47039,
+        "sha256": "670080e577bcaca55f218b89f29d38f4123e5ccdffe9070de955672a0ed5d168"
       },
       {
         "name": "footer.css",
@@ -26,14 +112,39 @@
         "sha256": "07dec9d95f9942b6d628fbebe70bcaeac712348b9dc94bbd5bbfa47d8f3ee186"
       },
       {
-        "name": "ld.php",
-        "bytes": 43036,
-        "sha256": "c201e689029c2feb57016926fd3e51b00e6dd0014aefb65aea04f6e5125bbbfc"
+        "name": "home-industries.css",
+        "bytes": 1863,
+        "sha256": "2ae1f70cba586e09d46385ae7a16d31edc2c8cd9930d3c2db2ddff1eb0fb19a3"
       },
       {
-        "name": "legacy-copy.php",
-        "bytes": 7531,
-        "sha256": "849aa4681265084aa4ad26d5b3753ea68567985b3fd024c86250144c851d3445"
+        "name": "home-industries.js",
+        "bytes": 1254,
+        "sha256": "740c2d02baebc46158c57d1e7f8d4ce645b2b62b3f17ce06c5ae6b43a910ccb5"
+      },
+      {
+        "name": "home-industries.php",
+        "bytes": 3435,
+        "sha256": "704027e35721fd2b0455f0ec04c774b59ad2adfa83523695ea2ded2bfa37a2d6"
+      },
+      {
+        "name": "industry-answers.php",
+        "bytes": 17782,
+        "sha256": "3e4c66d8cb2f0b34a39bc04778e5833350e214bad026239d9742bf2056e952e6"
+      },
+      {
+        "name": "industry-faq.php",
+        "bytes": 26211,
+        "sha256": "465dce387f58f2c8fa6dc70083a919b2fce18eae3c51e5077015d309f88af7c1"
+      },
+      {
+        "name": "ld.php",
+        "bytes": 51776,
+        "sha256": "ae22ba5cceaba3ec5aa2a754ec6205aa89d59f98abce473079268e2d8bde1ceb"
+      },
+      {
+        "name": "leads.php",
+        "bytes": 10300,
+        "sha256": "9b1e74e6c71e4977089c3318e61ffe79aa496b3c4f606397421218c3d1c5712c"
       },
       {
         "name": "legacy-copy-v2.php",
@@ -46,19 +157,34 @@
         "sha256": "44a90361b13d2020c68cc57e587da91b9cb2dffc2b6bea2187666473c7a8aa7a"
       },
       {
+        "name": "legacy-copy-v4.php",
+        "bytes": 22770,
+        "sha256": "4e57e77be8041c0b9a2ce5e33ffe27ff0e94294282946c96a48f1a0c8d49db27"
+      },
+      {
+        "name": "legacy-copy.php",
+        "bytes": 7531,
+        "sha256": "849aa4681265084aa4ad26d5b3753ea68567985b3fd024c86250144c851d3445"
+      },
+      {
+        "name": "legacy-logos.php",
+        "bytes": 8366,
+        "sha256": "41de408a7a92de1e943541409db74bbe97c5291bccd124e9a3d101809e29e18c"
+      },
+      {
         "name": "llms.php",
-        "bytes": 3099,
-        "sha256": "cfd0aabddeb354e0ad60cadd041f615aa3d405fe3d2cf24d984961f0e4ea8267"
+        "bytes": 5455,
+        "sha256": "a15a83adb321b873df8f548a0f641daf2d368c263af2492c400bab3ae00a03b6"
       },
       {
         "name": "main.php",
-        "bytes": 7102,
-        "sha256": "4ef39e5bf643b2545cf6c95e113678159cbf0832487c612741fc614167ca8510"
+        "bytes": 8031,
+        "sha256": "ccf18c5d600a11593bbb4625d2d352b663023d62bfc01d0551670f2d1fef4225"
       },
       {
         "name": "md.php",
-        "bytes": 42752,
-        "sha256": "f8cf7971595995bb0b832b7c3a0878b9a492d3e3183b02e3b422518ddcbb6e0e"
+        "bytes": 45909,
+        "sha256": "192db39427ffb5c84c84dc9a1c2cd35d7f990227fe7ed92f748dc5de8fdbf5cb"
       },
       {
         "name": "nav.css",
@@ -66,14 +192,69 @@
         "sha256": "491d2d9c2dc7fc09b5bf02fa7f58876392e535d6aec53db68eae9938e94ada90"
       },
       {
+        "name": "operator-content.php",
+        "bytes": 40927,
+        "sha256": "75d54cfd0eeab57258daf69d52f2695335e436bba1aafa11a73dad50fd08e9cb"
+      },
+      {
+        "name": "operator.css",
+        "bytes": 17810,
+        "sha256": "ad8c383ab60444b4b92c8d0e10c8555535bd802f44b4eff4f33ed1f0f14e8328"
+      },
+      {
+        "name": "operator.js",
+        "bytes": 30270,
+        "sha256": "6de557648af6cfec28d865a5a474ab80a7aa64c1a26f656b7cfd7919a6c7f2c7"
+      },
+      {
+        "name": "operator.php",
+        "bytes": 46190,
+        "sha256": "7e8d9e2208deb3e09be1f59b6a24288bfe66e59388b5b37277e2b9a5b1def173"
+      },
+      {
+        "name": "pharmacy-lead.php",
+        "bytes": 5898,
+        "sha256": "b84e8787c7552510b9c3aadb21caa8a8cc3d70e7a4169e221016405c57eec6e5"
+      },
+      {
+        "name": "pharmacy-model.php",
+        "bytes": 20817,
+        "sha256": "ff38b4b2249ee8ba2c81d45ead2d118d404689153f7fdb5b26a83528241487dd"
+      },
+      {
+        "name": "pubs-lead.php",
+        "bytes": 5898,
+        "sha256": "42d2827bc7a99afb7561e9d2bb00b291608737b07ae74589eeeda53f6f58d8bb"
+      },
+      {
+        "name": "pubs-model.php",
+        "bytes": 16054,
+        "sha256": "09234bc0d49e1171d430730721ac43526c5327f522bd7cc7b7dd8888f563ff41"
+      },
+      {
+        "name": "redirects.php",
+        "bytes": 3651,
+        "sha256": "34798a30b87d3101c303efa512a3de72054ffa6265d274e8b6ef59f3de058018"
+      },
+      {
+        "name": "simple-lead.php",
+        "bytes": 6739,
+        "sha256": "5056b472ab6da16c86929bcbc92a6e3a2b1563f007d274d042eed68d73f28702"
+      },
+      {
+        "name": "simple-model.php",
+        "bytes": 21525,
+        "sha256": "061c082dd6a64398b075ffaeb55cabdda727e13529f0e4543f3cf60305a5f9d9"
+      },
+      {
         "name": "site.js",
-        "bytes": 2374,
-        "sha256": "a2518616b593877292f07b590318f168a2be12d1647ac6c630d10898762fd60e"
+        "bytes": 2621,
+        "sha256": "ef5de40c7b9df738181334165d29a95cf0f4c273d75dfe1614f9592a5196e224"
       },
       {
         "name": "telco-lead.php",
-        "bytes": 5102,
-        "sha256": "345630d74bee049435dbc70d480aee033e9a75850fb4bc86f705fe23c4daed40"
+        "bytes": 6019,
+        "sha256": "d8f774b78f7cb269c0383fc8cc1b11f9633444018092f4e099db0a5985d01c3f"
       },
       {
         "name": "telco-model.php",
@@ -82,24 +263,32 @@
       },
       {
         "name": "tour-page.php",
-        "optional": true,
-        "note": "196 KB, too big for the deploy MCP's inline file writes; tour.php serves a sha256-pinned copy when it is absent",
-        "bytes": 207941,
-        "sha256": "237265ea494b68a988e5d1242d400a22a407f952385412db3f2d74963f1999e8"
+        "bytes": 522211,
+        "sha256": "8886c357ffb229fd1378386c0ee8448c6c1e3197d896833d2aad1363394b3d1e"
       },
       {
         "name": "tour.php",
-        "bytes": 10065,
-        "sha256": "fea52b2f8bfba079879d6d41a5c47fed8abf7ea2e6aaa1ee95351fb0f9646937"
+        "bytes": 179204,
+        "sha256": "da75b300195eb2051426187c37e51bd9972a238bceea8c295f76fb2af9d4056f"
       }
     ]
   },
   {
     "id": 10116,
     "title": "PH Blog",
-    "version": "1.0.9",
+    "version": "1.1.1",
     "folder": "ph-blog",
+    "live": {
+      "matchesRepo": true,
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
+      {
+        "name": "abilities.php",
+        "bytes": 16475,
+        "sha256": "57831653a2e601994eb44cb1bbaa9b39802f28b57e91fd370aab031c4933fc6a"
+      },
       {
         "name": "blog.css",
         "bytes": 20928,
@@ -107,13 +296,13 @@
       },
       {
         "name": "blog.js",
-        "bytes": 6055,
-        "sha256": "1f8e425aecda85000a358207c36a4824e7dbf210a3ad87afaf1b533e99efc949"
+        "bytes": 6535,
+        "sha256": "4e663068ea5bb08250689a8c03c1f72efcea5d4c1691f20794973cc73f665af8"
       },
       {
         "name": "main.php",
-        "bytes": 23857,
-        "sha256": "58b8c23bfe2eb9f0ee665b42bef7b3c032901e5c5d9013b2b8300fd6215ea801"
+        "bytes": 25592,
+        "sha256": "f166f5880d748e9acc8ce98f500c1adec9ceca4bdf07eca906f5eac76737cb2f"
       }
     ]
   },
@@ -122,6 +311,11 @@
     "title": "PH Blog Layout",
     "version": "1.0.0",
     "folder": "ph-blog-layout",
+    "live": {
+      "matchesRepo": true,
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "main.php",
@@ -133,13 +327,18 @@
   {
     "id": 10156,
     "title": "PH Support Centre",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "folder": "ph-support-centre",
+    "live": {
+      "matchesRepo": true,
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "main.php",
-        "bytes": 84488,
-        "sha256": "8e0db2c505661e7bedcf3981d5141d4e51619e1f5d0efeaad228c8d00c537b9c"
+        "bytes": 86300,
+        "sha256": "5694a6a21b60c4ecb8b2a57e63fb52bba65423320d2b652da2925a6331a7787a"
       },
       {
         "name": "sc-template.php",
@@ -163,6 +362,11 @@
     "title": "PH Site Icon",
     "version": "1.0.1",
     "folder": "ph-site-icon",
+    "live": {
+      "matchesRepo": true,
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "main.php",
@@ -174,68 +378,85 @@
   {
     "id": 10646,
     "title": "PH Agent Endpoint",
-    "version": "1.4.0",
+    "version": "1.8.1",
     "folder": "ph-agent-endpoint",
+    "placeholder": {
+      "token": "__ID__",
+      "liveValue": "10646",
+      "note": "Repo files carry __ID__; live has it replaced by 10646. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
+    },
+    "live": {
+      "matchesRepo": false,
+      "liveVersion": "1.8.0",
+      "note": "Live is 1.8.0, which matched main on 12 Dec 2026 (each file is 1 byte shorter than the repo only because __ID__ became 10646). 1.8.1 (faq-data.php, lib.php, main.php) reached main later that day and is not deployed.",
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
-        "name": "README.md",
-        "bytes": 7746,
-        "sha256": "3bbfbfdcf15454380e341cce4578e4752d8c44681006bdefad2ef52193ab7ff0",
-        "liveBytes": 7744,
-        "liveSha256": "d94f903c89e1f975a702dab7e8edb660e5955c23b7ee86d49dd41cfca0d008b2"
-      },
-      {
         "name": "faq-data.php",
-        "bytes": 33509,
-        "sha256": "096b22bd05e752fc07839f50041dafdf7c5891c189428fbf843558a6d94945a0"
+        "bytes": 40423,
+        "sha256": "23bb182b2f6bc4b4a5698a91ac6a08d3474246a7261ebb820e838ec12b73ccbe"
       },
       {
         "name": "faq.php",
-        "bytes": 3274,
-        "sha256": "1f9080e8ed59e8c23e86d97bbe14b86bbbf82ce141d8950a1a95d0309a2e6052",
-        "liveBytes": 3273,
-        "liveSha256": "618f0d3649393b212e6d3ba0ee9a80b3099f6411a68ac393fdd8bdd292ce2def"
+        "bytes": 4543,
+        "sha256": "cbbad87c486b0cb7047eed88a22ea61e222da04b1e056d3064b387d9000f46bd",
+        "liveBytes": 4542,
+        "liveSha256": "54b2bab0283dbcade215ec9e2ed35edeb5fe598d3db7291c5db10a1d3705dc85"
+      },
+      {
+        "name": "install-spec.php",
+        "bytes": 16865,
+        "sha256": "2c5815d289e26c784dce55a27c7ac1842a59f2406a2ff50376d15183c01f74c9",
+        "liveBytes": 16864,
+        "liveSha256": "b44e8650fdb53a4b0062e2461bcd2981de7244c160932284a99c91dd463ef604"
       },
       {
         "name": "lib.php",
-        "bytes": 11854,
-        "sha256": "927e0334e4e207cce20c61dbbe5916bd5d0a567a41a0663299b51890d4614e7a",
-        "liveBytes": 11853,
-        "liveSha256": "153b39715eba180e6a5b9c174fbd9811d1433af4e12c8739d5748c1f817e9dc6"
+        "bytes": 13880,
+        "sha256": "a65009775e445461ab57534e4b5375d3badf7e48bd2db262167b0f968f6b711e",
+        "liveBytes": 13879,
+        "liveSha256": "0331cfddc53e8ce20f7136021d54484c898d0011eeae3f418035bee141e00b82"
       },
       {
         "name": "main.php",
-        "bytes": 15066,
-        "sha256": "2c9c72990b25e21302ae364c4d018851eac9e58a82e753f4142815b0da8b324f",
-        "liveBytes": 15065,
-        "liveSha256": "9e170f1fcd1e6e4665f89aaeafede77bf30cf50a7ccf40311ad9b8ba84ed622e"
+        "bytes": 22545,
+        "sha256": "68dd91677d3fadb5283829ae58c1387624b3fee2cdf98e0bade24a96998a24d9",
+        "liveBytes": 22544,
+        "liveSha256": "8c94f83aac09cc9be738fbf921cef575df442d18c88512804fe52e549301ed2a"
+      },
+      {
+        "name": "proxy.php",
+        "bytes": 16463,
+        "sha256": "9f93e73c53e10d947190ef945deb87570f9e10d0ef1182c44b04fa73c74e792c",
+        "liveBytes": 16462,
+        "liveSha256": "c6c3e40820bbb40259e0bb9f11fd4e33525fe914a39b32b9009e040e7a18488f"
       },
       {
         "name": "tools.php",
-        "bytes": 14415,
-        "sha256": "b8e575785952a6d914471896fdb0531750c067c4023d895a0f0194c128a23e83",
-        "liveBytes": 14414,
-        "liveSha256": "ebb87f3c4b001f64e2adcd74b44cbb6ef7fc0aeb865fe33ae4a39b039a060e8c"
+        "bytes": 26239,
+        "sha256": "f179e646edb759c8190596beab78915bd9f6c577f0c3e5c6d633d6a371e0a0a9",
+        "liveBytes": 26238,
+        "liveSha256": "568ef80d2de554f45e80fd260d607820a26f3c4f4df27618fe245f0ffa9b198d"
       },
       {
         "name": "webmcp.js",
         "bytes": 1440,
-        "sha256": "2136426a4b18b4eb8c352c8310e96de7967f45de280bbb358c928c2818e86765",
-        "liveBytes": 1440,
-        "liveSha256": "2136426a4b18b4eb8c352c8310e96de7967f45de280bbb358c928c2818e86765"
+        "sha256": "2136426a4b18b4eb8c352c8310e96de7967f45de280bbb358c928c2818e86765"
       }
-    ],
-    "placeholder": {
-      "token": "__ID__",
-      "liveValue": "10646",
-      "note": "Repo files carry __ID__ (namespace AngieSnippets\\PhAgentEndpoint___ID__); the live snippet has it replaced by 10646 (AngieSnippets\\PhAgentEndpoint_10646), 1 byte shorter per file that contains it. bytes/sha256 are the repo file; liveBytes/liveSha256 are the live file (= repo file with __ID__ replaced by 10646)."
-    }
+    ]
   },
   {
     "id": 10645,
     "title": "PH Media",
     "version": "1.0.0",
     "folder": "ph-media",
+    "live": {
+      "matchesRepo": true,
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "main.php",
@@ -245,10 +466,21 @@
     ]
   },
   {
-    "id": null,
+    "id": 10688,
     "title": "PH Consent",
     "version": "1.0.0",
     "folder": "ph-consent",
+    "placeholder": {
+      "token": "__ID__",
+      "liveValue": "10688",
+      "note": "Repo files carry __ID__; live has it replaced by 10688. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
+    },
+    "live": {
+      "matchesRepo": true,
+      "note": "consent.js live writes the middle dot as the character itself where the repo has the \\u00b7 escape (4 bytes shorter, same behaviour); liveBytes/liveSha256 record the live file, hashed from its public URL.",
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "config.php",
@@ -263,7 +495,9 @@
       {
         "name": "consent.js",
         "bytes": 8706,
-        "sha256": "32cc93014e229950adf1a49aa65fb8a40746d8acd9e3f83ab6814fb6fbef1a70"
+        "sha256": "32cc93014e229950adf1a49aa65fb8a40746d8acd9e3f83ab6814fb6fbef1a70",
+        "liveBytes": 8702,
+        "liveSha256": "44b1c889dd1f168a0281d3f4bffde797c11aa674480cf7e8fcf0a72e8a8d2143"
       },
       {
         "name": "helpers.php",
@@ -273,40 +507,59 @@
       {
         "name": "main.php",
         "bytes": 9702,
-        "sha256": "e318d2987a8890d2c61a29ce2834335d07089683e74658d73e0b4c86edb03e5c"
-      }
-    ],
-    "placeholder": {
-      "token": "__ID__",
-      "liveValue": "<snippet id assigned at deploy>",
-      "note": "main.php carries __ID__ twice (namespace AngieSnippets\\PhConsent___ID__ and the script handle ph-consent-__ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256."
-    }
-  },
-  {
-    "id": 10733,
-    "title": "PH GA4",
-    "version": "1.0.0",
-    "folder": "ph-ga4",
-    "files": [
-      {
-        "name": "ga4.js",
-        "bytes": 3936,
-        "sha256": "f827a45d2ecf9a21ee133e1672e8a9a7dec6c52f2cfb3bbedfb8e23d37a2c816"
-      },
-      {
-        "name": "main.php",
-        "bytes": 7670,
-        "sha256": "8031878bc8a61ec0d56d635efa797c55506075d391c715066631fd659a7cf79d",
-        "liveBytes": 7668,
-        "liveSha256": "66b39514b4362311d82a05a874905167d5fd1bf9d0bf48517221322a37fce7cc"
+        "sha256": "e318d2987a8890d2c61a29ce2834335d07089683e74658d73e0b4c86edb03e5c",
+        "liveBytes": 9700,
+        "liveSha256": "329961e9612300e661c74ff675cd2dff70d247d65cb8f4d6a2891be9d68c643c"
       }
     ]
   },
   {
-    "id": null,
+    "id": 10733,
+    "title": "PH GA4",
+    "version": "1.1.0",
+    "folder": "ph-ga4",
+    "placeholder": {
+      "token": "__ID__",
+      "liveValue": "10733",
+      "note": "Repo files carry __ID__; live has it replaced by 10733. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
+    },
+    "live": {
+      "matchesRepo": true,
+      "note": "1.1.0 published 12 Dec 2026; ga4.js sha256 checked on its public URL.",
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
+    "files": [
+      {
+        "name": "ga4.js",
+        "bytes": 4557,
+        "sha256": "dfd2f5c0d83644452ae47c94ac2d5c5b203e9b5e516ea67d3911f6666798787f"
+      },
+      {
+        "name": "main.php",
+        "bytes": 14797,
+        "sha256": "80da9f523de98eda099fdbc8d7465d13b1e625a6ee67cd3066cb6274c7b76070",
+        "liveBytes": 14795,
+        "liveSha256": "be9647a7820d237d430eb19dd298da394f7eb5df1c9a53bf9ec7f642f7360bca"
+      }
+    ]
+  },
+  {
+    "id": 10852,
     "title": "PH AI Traffic",
     "version": "1.0.0",
     "folder": "ph-ai-traffic",
+    "placeholder": {
+      "token": "__ID__",
+      "liveValue": "10852",
+      "note": "Repo files carry __ID__; live has it replaced by 10852. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
+    },
+    "live": {
+      "matchesRepo": true,
+      "note": "Created and published 12 Dec 2026 (new snippet).",
+      "checked": "2026-12-12",
+      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+    },
     "files": [
       {
         "name": "agents.php",
@@ -316,7 +569,9 @@
       {
         "name": "main.php",
         "bytes": 18853,
-        "sha256": "fe928f542c3e83f904e3f9d9a5e05cd58024a6d0adffe8a7ead878966b79d708"
+        "sha256": "fe928f542c3e83f904e3f9d9a5e05cd58024a6d0adffe8a7ead878966b79d708",
+        "liveBytes": 18852,
+        "liveSha256": "a18a34e276dd89a2d6726354b7dc58933b81e95e56b6f3c17fb4b810818fa278"
       }
     ]
   },
@@ -331,13 +586,19 @@
         "bytes": 4409,
         "sha256": "5a1b1d202286d3b942275b8281942fee440b82a34afe7cccd432384f6a09dc02"
       }
-    ]
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-12",
+      "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
   },
   {
     "id": null,
     "title": "PH User Privacy",
     "version": "1.0.0",
     "folder": "ph-user-privacy",
+    "note": "main.php carries __ID__ once (namespace AngieSnippets\\PhUserPrivacy___ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256.",
     "files": [
       {
         "name": "main.php",
@@ -345,7 +606,11 @@
         "sha256": "e3c47e61e5240d505b40136ce38e017479ce2cee5573e89338df4a46744bc008"
       }
     ],
-    "note": "main.php carries __ID__ once (namespace AngieSnippets\\PhUserPrivacy___ID__); replace it with the new snippet id when creating the snippet, then record the id here and the live bytes/sha256."
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-12",
+      "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
   },
   {
     "id": null,
@@ -358,7 +623,12 @@
         "bytes": 6506,
         "sha256": "ad7285e53fad68d1365a5ecdee03874446a77689f59cbd5cd6dcbd30b7d4a9ef"
       }
-    ]
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-12",
+      "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
   },
   {
     "id": null,
@@ -371,6 +641,11 @@
         "bytes": 10201,
         "sha256": "49e1ec45a94d97efb18dc74c68c47973dcbb1626bc81c91d32b53e625c118195"
       }
-    ]
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-12",
+      "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
   }
 ]
