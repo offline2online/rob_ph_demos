@@ -53,7 +53,7 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // (test/train-lock.test.js) without requiring this whole script, which
 // runs main() for real the moment it's required (see the bottom of this
 // file).
-const { trainLockShouldClear, trainHandoverReason } = require("../functions/train-lock");
+const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide } = require("../functions/train-lock");
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
@@ -8727,9 +8727,10 @@ async function reconcileHumanMergedPrs() {
 }
 
 // The safety net for functions/index.js's onDeployRoutineSettled — same
-// predicate, trainHandoverReason (train-lock.js): a Deploy to Main click
-// whose Routine run reported back without setting trainReady, never
-// reported back (25 minutes), or was never fired (5 minutes) is handed to
+// predicate, trainHandover (train-lock.js): a Deploy to Main click whose
+// Routine run reported back without setting trainReady, never reported back
+// (25 minutes, or 25 minutes after its last heartbeat when it sent one, with
+// a 2-hour cap), or was never fired (5 minutes) is handed to
 // processDeployTrain in this same run, which re-verifies the train before
 // merging. The trigger covers the moment a report lands; only a sweep can
 // notice time passing with nothing written.
@@ -8738,31 +8739,85 @@ async function reconcileHumanMergedPrs() {
 // click latches trainLocked, but a ticket approved any other way (a runner,
 // a direct write) leaves it unset — and on 28 Sep 2026 that stranded the
 // Backlog Tracker & FAQs train: its Deploy Routine ran, wrote nothing, and
-// this sweep never looked at the project. trainHandoverReason already
-// decides from the Deploy to Main click itself (deployNotifyRequestedAt),
-// so the lock was never the right filter. Projects are few; the select
-// keeps each row to the fields the predicate reads.
-async function reconcileDeployRequests() {
+// this sweep never looked at the project. trainHandover already decides
+// from the Deploy to Main click itself (deployNotifyRequestedAt), so the
+// lock was never the right filter. Projects are few; the select keeps each
+// row to the fields the predicate reads.
+//
+// PH Website (14 Dec 2026): a hand-over with a wordpressNote (no Deploy
+// session ran, or it went quiet / hit the 2-hour cap during the WordPress
+// step 3d) first notes each train ticket with a WordPress side
+// (hasWordPressSide), then hands over as before so the code still ships.
+// `opts.changedPathsOf(item, project)` returns the paths a ticket's own
+// commits change, or null when unknown (tests stub it; the default reads git).
+async function reconcileDeployRequests(opts = {}) {
   let projects = [];
   try {
     projects = await runQuery({
       from: [{ collectionId: "projects" }],
-      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine"].map((fieldPath) => ({ fieldPath })) },
+      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine", "repoFolder", "deployBranch"].map((fieldPath) => ({ fieldPath })) },
     });
   } catch (err) {
     console.log(`[deploy-train] couldn't list projects for the hand-over sweep (${err.message}) — skipping this run`);
     return;
   }
-  const now = Date.now();
+  const now = typeof opts.now === "number" ? opts.now : Date.now();
+  const changedPathsOf = typeof opts.changedPathsOf === "function" ? opts.changedPathsOf : ticketChangedPaths;
   for (const project of projects) {
-    const reason = trainHandoverReason(project, now);
-    if (!reason) continue;
+    const handover = trainHandover(project, now);
+    if (!handover) continue;
+    const reason = handover.reason;
+    if (handover.wordpressNote) {
+      try {
+        await noteWordPressHandover(project, handover, changedPathsOf);
+      } catch (err) {
+        // The notes are a warning, not a gate: the code still ships.
+        console.log(`[deploy-train] ${project.id}: couldn't note the WordPress side (${scrubSecrets(err.message)}) — handing over anyway`);
+      }
+    }
     console.log(`[deploy-train] ${project.id}: handing the train to the pipeline — ${reason}`);
     await patchProject(project.id, {
       trainReady: true,
       trainNote: `Deploy to Main is going ahead without the Routine's hand-over: ${reason}. The pipeline re-checks that every ticket's commit is on the branch and nothing is still in testing before it merges.`,
       updatedAt: new Date().toISOString(),
     });
+  }
+}
+
+// Notes every ticket on a PH Website train that has a WordPress side with
+// what trainHandover found (wordpressHandoverNoteText). One keyed note per
+// Deploy to Main click, so a re-run replaces it rather than adding another.
+async function noteWordPressHandover(project, handover, changedPathsOf) {
+  const items = onTrainItems(await itemsForProject(project.id));
+  const text = wordpressHandoverNoteText(handover, items);
+  if (!text) return;
+  const key = `wordpress-handover:${String(project.deployNotifyRequestedAt || "")}`;
+  for (const item of items) {
+    let paths = null;
+    try { paths = changedPathsOf(item, project); } catch { paths = null; }
+    if (!hasWordPressSide(item, paths)) continue;
+    appendNote(item, text, { key });
+    await patchItem(item.id, { notes: item.notes, updatedAt: new Date().toISOString() });
+    console.log(`[deploy-train] ${item.id}: noted the WordPress side before the hand-over (${handover.kind})`);
+  }
+}
+
+// Every path a ticket's own commit(s) on its train change, or null when git
+// cannot say (the caller then treats the ticket as having a WordPress side).
+function ticketChangedPaths(item, project) {
+  const shas = [...new Set([...(Array.isArray(item.deployCommits) ? item.deployCommits : []), item.deployCommit]
+    .map((c) => (c && typeof c === "object" ? c.sha || c.commit : c))
+    .filter((c) => typeof c === "string" && /^[0-9a-f]{7,40}$/i.test(c)))];
+  if (!shas.length) return null;
+  try {
+    if (project && project.deployBranch) run("git", ["fetch", "origin", project.deployBranch, "--quiet"]);
+    const paths = new Set();
+    for (const sha of shas) {
+      for (const line of run("git", ["show", "--name-only", "--format=", sha]).split("\n")) if (line.trim()) paths.add(line.trim());
+    }
+    return [...paths];
+  } catch {
+    return null;
   }
 }
 
@@ -9223,6 +9278,8 @@ module.exports = {
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, MAX_AUTO_RETRIES, selfHealPlan, escalationBlock, buildNeverRanBlock, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
+  // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step
+  reconcileDeployRequests, noteWordPressHandover, ticketChangedPaths,
   withGroup, itemsForTrain, patchTrainProjects, processDeployTrain, finishTrain, reconcileMergedTrains, retestPlan, retestUnrunWorkflows, flushBuildRequests, gateRunFor,
   closeNotifyRoutines,
   // test/train-rejudge.test.js — a ticket left with no verdict by a revert is re-tested

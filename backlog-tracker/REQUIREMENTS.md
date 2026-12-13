@@ -115,6 +115,8 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   deployRoutine?: {                // same shape as notifyRoutine (including firedVia), set by notifyOnProjectReadyToDeploy — see README.md
     status: "in-progress" | "done" | "error",
     firedAt: timestamp,
+    heartbeatAt?: timestamp,       // PH Website: written by the Deploy session when it starts step 3d and after each ticket it applies; the hand-over waits 25 min from the latest one, capped at 2 h from firedAt (trainHandover, functions/train-lock.js)
+    lastAppliedItemId?: string,    // PH Website: the last ticket whose WordPress side the session applied, named in the cap note
     sessionId?: string,
     sessionUrl?: string,
     itemCount: number,

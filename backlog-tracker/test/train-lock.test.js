@@ -202,6 +202,96 @@ test("a Routine's free text never reaches the board through the hand-over reason
   assert.ok(reason && !reason.includes("googleapis") && !reason.includes("AbCdEfGhIjKlMnOpQrStUvWxYz"));
 });
 
+// ── PH Website: the hand-over waits on the WordPress step (3d) heartbeat ──
+// 0gJKMWVdgC90SQz86rCG (14 Dec 2026). Times are relative to a click at NOW - 45 min.
+{
+  const { trainHandover, wordpressHandoverNoteText, hasWordPressSide, DEPLOY_ROUTINE_HARD_CAP_MS, WORDPRESS_NOT_APPLIED_NO_FIRE } = require("../functions/train-lock");
+  const MIN = 60 * 1000;
+  const NOW = Date.parse("2026-12-14T12:00:00Z");
+  const iso = (ms) => new Date(ms).toISOString();
+  const phClick = (minsAgo, routine) => ({ deployNotifyRequestedAt: iso(NOW - minsAgo * MIN), trainLocked: true, trainStatus: "idle", trainReady: false, repoFolder: "ph-website", ...(routine ? { deployRoutine: routine } : {}) });
+
+  test("PH Website: heartbeat 10 minutes ago, fired 40 minutes ago — NOT handed over", () => {
+    const project = phClick(41, { status: "in-progress", firedAt: iso(NOW - 40 * MIN), heartbeatAt: iso(NOW - 10 * MIN), lastAppliedItemId: "t1" });
+    assert.strictEqual(trainHandover(project, NOW), null);
+    assert.strictEqual(trainHandoverReason(project, NOW), null);
+  });
+
+  test("PH Website: heartbeat 26 minutes ago — handed over, the WordPress step may be incomplete", () => {
+    const project = phClick(41, { status: "in-progress", firedAt: iso(NOW - 40 * MIN), heartbeatAt: iso(NOW - 26 * MIN), lastAppliedItemId: "t1" });
+    const h = trainHandover(project, NOW);
+    assert.ok(h);
+    assert.strictEqual(h.kind, "heartbeat-stale");
+    assert.strictEqual(h.wordpressNote, "may-be-incomplete");
+    assert.match(h.reason, /stopped sending heartbeats/);
+  });
+
+  test("hard cap: fired over 2 hours ago with a recent heartbeat is handed over, and the card note names the last ticket applied", () => {
+    const project = phClick(125, { status: "in-progress", firedAt: iso(NOW - DEPLOY_ROUTINE_HARD_CAP_MS - MIN), heartbeatAt: iso(NOW - 2 * MIN), lastAppliedItemId: "tAbc123" });
+    const h = trainHandover(project, NOW);
+    assert.strictEqual(h.kind, "hard-cap");
+    assert.strictEqual(h.lastAppliedItemId, "tAbc123");
+    const note = wordpressHandoverNoteText(h, [{ id: "tAbc123", title: "Blog layout tweak" }, { id: "other", title: "x" }]);
+    assert.match(note, /^WordPress step may be incomplete/);
+    assert.match(note, /Last ticket applied: "Blog layout tweak" \(tAbc123\)/);
+    // Just under the cap, the same fresh heartbeat holds the train.
+    const under = phClick(125, { status: "in-progress", firedAt: iso(NOW - DEPLOY_ROUTINE_HARD_CAP_MS + MIN), heartbeatAt: iso(NOW - 2 * MIN) });
+    assert.strictEqual(trainHandover(under, NOW), null);
+  });
+
+  test("hard cap with no ticket applied yet says so, and a session's free-text id never reaches the note", () => {
+    const h = trainHandover(phClick(125, { status: "in-progress", firedAt: iso(NOW - 121 * MIN), heartbeatAt: iso(NOW - MIN), lastAppliedItemId: "x y <script>" }), NOW);
+    assert.strictEqual(h.lastAppliedItemId, null);
+    assert.match(wordpressHandoverNoteText(h, []), /No ticket was recorded as applied/);
+  });
+
+  test("a heartbeat from an EARLIER run does not count for this one", () => {
+    const project = phClick(41, { status: "in-progress", firedAt: iso(NOW - 40 * MIN), heartbeatAt: iso(NOW - 50 * MIN) });
+    // Treated as no heartbeat: 40 minutes since the fire is past the 25-minute window.
+    assert.strictEqual(trainHandover(project, NOW).kind, "abandoned");
+  });
+
+  test("no fire on a PH Website train: after 5 minutes the hand-over carries the NOT applied note", () => {
+    assert.strictEqual(trainHandover(phClick(4), NOW), null);
+    const h = trainHandover(phClick(6), NOW);
+    assert.strictEqual(h.kind, "no-fire");
+    assert.strictEqual(h.wordpressNote, "not-applied-no-fire");
+    assert.strictEqual(wordpressHandoverNoteText(h, []), WORDPRESS_NOT_APPLIED_NO_FIRE);
+    assert.strictEqual(WORDPRESS_NOT_APPLIED_NO_FIRE, "WordPress side NOT applied: no Deploy session ran. Run the desktop prompt or redeploy.");
+  });
+
+  test("a PH Website session that never reached step 3d (no heartbeat) is handed over at 25 minutes with a NOT applied note", () => {
+    const h = trainHandover(phClick(27, { status: "in-progress", firedAt: iso(NOW - 26 * MIN) }), NOW);
+    assert.strictEqual(h.kind, "abandoned");
+    assert.match(wordpressHandoverNoteText(h, []), /^WordPress side NOT applied: the Deploy session stopped reporting/);
+  });
+
+  test("a non-PH Website train with no heartbeat hands over at 25 minutes, unchanged, with no card note", () => {
+    const other = (routine) => ({ ...phClick(30, routine), repoFolder: "backlog-tracker" });
+    assert.strictEqual(trainHandover(other({ status: "in-progress", firedAt: iso(NOW - 24 * MIN) }), NOW), null);
+    const h = trainHandover(other({ status: "in-progress", firedAt: iso(NOW - 26 * MIN) }), NOW);
+    assert.strictEqual(h.kind, "abandoned");
+    assert.strictEqual(h.wordpressNote, null);
+    assert.match(h.reason, /never reported back/);
+    const noFire = trainHandover(other(null), NOW);
+    assert.strictEqual(noFire.kind, "no-fire");
+    assert.strictEqual(noFire.wordpressNote, null);
+  });
+
+  test("a done or error report on a PH Website train behaves as before", () => {
+    assert.strictEqual(trainHandover(phClick(30, { status: "done", firedAt: iso(NOW - 29 * MIN), finishedAt: iso(NOW - MIN), heartbeatAt: iso(NOW - 2 * MIN) }), NOW).wordpressNote, null);
+    assert.strictEqual(trainHandover(phClick(130, { status: "error", firedAt: iso(NOW - 129 * MIN), heartbeatAt: iso(NOW - 100 * MIN) }), NOW), null);
+  });
+
+  test("hasWordPressSide: snippets in the diff, WordPress words in the text, or an unknown diff", () => {
+    assert.strictEqual(hasWordPressSide({ title: "Tour copy" }, ["ph-website/snippets/ph-tour/tour.php"]), true);
+    assert.strictEqual(hasWordPressSide({ title: "Tour copy", notes: [{ text: "Deploy recipe: update the Elementor hero" }] }, ["ph-website/README.md"]), true);
+    assert.strictEqual(hasWordPressSide({ title: "Publish two blog posts" }, []), true);
+    assert.strictEqual(hasWordPressSide({ title: "Fix a test" }, null), true, "unknown diff fails open");
+    assert.strictEqual(hasWordPressSide({ title: "Tidy the tour test", desc: "Test-only change" }, ["ph-website/tests/tour.test.mjs"]), false);
+  });
+}
+
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 if (failures.length) {
   for (const [name, err] of failures) console.error(`--- ${name}\n${err && err.stack ? err.stack : err}\n`);

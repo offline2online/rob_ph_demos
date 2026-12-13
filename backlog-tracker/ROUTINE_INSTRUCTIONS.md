@@ -1428,6 +1428,28 @@ own `readyToDeploy` is information, not permission.
      session", holding the Claude Code desktop prompt that applies it and
      runs the live checks, and carry on to step 4 (report `done`): the code
      merge is not held for it. Never use `offline2online-elementor`.
+   - **Send a heartbeat while you apply (14 Dec 2026)**: when you start this
+     step, and again after each ticket you apply, PATCH only these sub-fields
+     of the project's `deployRoutine` (the same masked write as step 4, so
+     `firedAt` survives), with the time from `date -u +%Y-%m-%dT%H:%M:%SZ`:
+     ```
+     curl -sS -X PATCH -H "$AUTH" "$BOARD/projects/<PROJECT_ID>?updateMask.fieldPaths=deployRoutine.heartbeatAt&updateMask.fieldPaths=deployRoutine.lastAppliedItemId" \
+       -H "Content-Type: application/json" \
+       -d '{"fields":{"deployRoutine":{"mapValue":{"fields":{"heartbeatAt":{"timestampValue":"<now>"},"lastAppliedItemId":{"stringValue":"<id of the ticket just applied, or empty at the start>"}}}}}}'
+     ```
+     While you beat, the board waits: the 25-minute "never reported back"
+     window runs from your latest heartbeat, not from the fire, so a long
+     apply is never cut off. Beat at least every 10 minutes, even inside one
+     long ticket. Two limits (`trainHandover` in `functions/train-lock.js`):
+     no heartbeat for 25 minutes, or 2 hours after the fire whatever you are
+     doing (the hard cap), and the train is handed over without you, each
+     ticket with a WordPress side noted "WordPress step may be incomplete"
+     with the last ticket you applied named. If no Deploy session runs at
+     all for a PH Website click, after 5 minutes each ticket with a
+     WordPress side is noted "WordPress side NOT applied: no Deploy session
+     ran. Run the desktop prompt or redeploy." and the train is handed over
+     so the code still ships. Other projects' trains never send a heartbeat
+     and are handed over as before.
    - **Snapshot first**: before the first write, record on the card the
      current version (files and sizes, or content) of every snippet, page
      and post you will change, as `ph-website/README.md` → "How a deploy
