@@ -104,6 +104,9 @@ const RETAIL_MEDIA_QUESTIONS = [
   "How much to charge brands for in-store screen ads",
   "Best in-store retail media software 2026",
 ].map((text, i) => ({ id: `retail-media-${String(i + 1).padStart(2, "0")}`, industry: "retail-media", text, active: true, order: i + 1 }));
+// The Broadsign alternatives question (ticket 3HzORHZRWJdeNCzfWzxm), added by its own
+// create-only seed step so questions 01 to 10 are left as they are.
+const BROADSIGN_QUESTION = { id: "retail-media-11", industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 };
 // Two questions nobody was found asking, deactivated (never deleted) and replaced by
 // what buyers ask instead. A question someone already edited or deactivated is left
 // as it is; the replacement is added either way.
@@ -133,7 +136,7 @@ const RETAIL_MEDIA_AI_ROWS = [
 const RETAIL_MEDIA_WEB_CHECKED = ["retail-media-01", "retail-media-02", "retail-media-03", "retail-media-04", "retail-media-06", "retail-media-07", "retail-media-08", "retail-media-10"];
 const WEB_NOTE = "12 Dec 2026 baseline: personalisationhub.com was in none of the 16 buyer searches.";
 const RM_WEB_NOTE = "12 Dec 2026 baseline: personalisationhub.com was not in the top 10.";
-const questionOf = (id) => SEED_QUESTIONS.concat(RETAIL_MEDIA_QUESTIONS, SWAP_QUESTIONS.map((s) => s.add)).find((q) => q.id === id);
+const questionOf = (id) => SEED_QUESTIONS.concat(RETAIL_MEDIA_QUESTIONS, SWAP_QUESTIONS.map((s) => s.add), [BROADSIGN_QUESTION]).find((q) => q.id === id);
 const webRow = (q, notes) => ({ runDate: BASELINE_DATE, surface: "web-search", questionId: q.id, industry: q.industry, question: q.text, siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [], notes });
 function aiRow(a) {
   const q = questionOf(a.questionId);
@@ -277,6 +280,41 @@ function runShares(rows) {
   };
 }
 const METRICS = ["ranked", "named", "cited"];
+// ── PH vs Broadsign (ticket 3HzORHZRWJdeNCzfWzxm) ───────────────────────────
+// Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
+// Hub, of brandChecked, the answers where that was checked; null when none was, as on
+// web search), and broadsignNamed (answers whose otherVendors list "Broadsign", any
+// case, of every answer). Surfaces where PH naming was checked (AI answers) first.
+const RIVAL = "Broadsign";
+const HEAD_TO_HEAD_INDUSTRIES = ["retail-media"]; // shown on the page; the summary has it for every industry
+const namesRival = (r) => (r.otherVendors || []).some((v) => String(v).trim().toLowerCase() === RIVAL.toLowerCase());
+function headToHeadCounts(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    const c = by.get(r.surface) || { surface: r.surface, answers: 0, brandNamed: 0, brandChecked: 0, broadsignNamed: 0 };
+    c.answers++;
+    if (r.named != null) { c.brandChecked++; if (r.named) c.brandNamed++; }
+    if (namesRival(r)) c.broadsignNamed++;
+    by.set(r.surface, c);
+  }
+  return [...by.values()].map((c) => ({ ...c, brandNamed: c.brandChecked ? c.brandNamed : null }))
+    .sort((a, b) => (b.brandChecked > 0) - (a.brandChecked > 0) || surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
+}
+// The latest run's counts and every run's, oldest first.
+function headToHead(rows) {
+  const dates = [...new Set(rows.filter((r) => r.runDate).map((r) => r.runDate))].sort(byDate);
+  const history = dates.map((runDate) => ({ runDate, surfaces: headToHeadCounts(rows.filter((r) => r.runDate === runDate)) }));
+  const last = history[history.length - 1] || null;
+  return { latestRun: last ? last.runDate : null, surfaces: last ? last.surfaces : [], history };
+}
+// "PH named in 1 of 3 answers · Broadsign named in 1 of 3" / "PH not checked · Broadsign named in 3 of 7".
+function headToHeadText(c, short) {
+  if (!c) return "–";
+  const of = short ? "" : " answers";
+  const ph = c.brandNamed == null ? "PH not checked"
+    : `PH named in ${c.brandNamed} of ${c.brandChecked}${c.brandChecked < c.answers ? " checked" : ""}${of}`;
+  return `${ph} · ${RIVAL} named in ${c.broadsignNamed} of ${c.answers}`;
+}
 // Monday of the date's week, "YYYY-MM-DD".
 function weekOf(date) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -330,7 +368,7 @@ function industrySummary(slug, questions, checks) {
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
     return { id: q.id, text: q.text, active: q.active, latest: latestRows, history, absent: isAbsent(latestRows) };
   });
-  return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows };
+  return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows, headToHead: headToHead(rows) };
 }
 const surfaceOrder = (s) => { const i = KNOWN_SURFACES.indexOf(s); return i < 0 ? KNOWN_SURFACES.length : i; };
 // Absent: checked, and on every surface's latest result the site is neither in the
@@ -358,6 +396,7 @@ function visibilitySummary(questions, checks, industry) {
     ranked: s.latest.ranked, named: s.latest.named, cited: s.latest.cited,
     trend: s.trend,
     namedInstead: s.namedInstead.slice(0, 20),
+    headToHead: s.headToHead,
     absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, latest: q.latest.map(resultView) })),
     uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text })),
   }));
@@ -406,4 +445,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesRival, headToHeadCounts, headToHead, headToHeadText, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };

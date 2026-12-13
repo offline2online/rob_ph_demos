@@ -155,6 +155,77 @@ function ind_faq_ld_node( $key, ?array $all = null ) {
 	return [ '@type' => 'FAQPage', '@id' => ind_answers_url( $key, $all ) . '#faq', 'mainEntity' => $items ];
 }
 
+/* ---------- Shared Organization and the retail media pages' SoftwareApplication (13 Dec 2026, retail media plan week 1) ---------- */
+
+/** The shared Organization node (#organization), as ld.php declares it on every industry page; the one copy operator.php prints too. */
+function ind_org_node() {
+	static $node = null;
+	if ( null === $node ) {
+		$ld   = require __DIR__ . '/ld.php';
+		$g    = json_decode( (string) ( $ld['industries'] ?? '' ), true );
+		$node = is_array( $g ) && isset( $g['@graph'][0] ) ? $g['@graph'][0] : array();
+	}
+	return $node;
+}
+
+/**
+ * The retail media pages in this snippet that carry their own SoftwareApplication: key => whether the page itself shows the 30-day
+ * free trial on AWS Marketplace (only then does the node carry the trial offer). The White Label page (3266) is PH Agent Endpoint's.
+ */
+const IND_RETAIL_SOFTWARE = [
+	'retail-media'     => true,  // its FAQ: "Start a 30-day free trial on AWS Marketplace".
+	'run-your-own-rmn' => false, // the page does not show the trial.
+];
+const IND_RETAIL_OS = 'Self-hosted in your AWS account';
+
+/**
+ * The page's SoftwareApplication (@id #software, the same entity as everywhere else): its description is the page's own answer-first
+ * definition (industry-faq.php), operatingSystem is IND_RETAIL_OS, and $offer (the shared node's AWS Marketplace trial) is added only
+ * when the page shows the trial. No aggregateRating or review: there are no public reviews yet. Null for any other page.
+ */
+function ind_retail_software_node( $key, ?array $offer = null, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! isset( IND_RETAIL_SOFTWARE[ $key ] ) || ! $e || empty( $e['definition'] ) ) {
+		return null;
+	}
+	$node = [
+		'@type'               => 'SoftwareApplication',
+		'@id'                 => 'https://personalisationhub.com/#software',
+		'name'                => 'Personalisation Hub',
+		'url'                 => 'https://personalisationhub.com/',
+		'description'         => $e['definition'],
+		'applicationCategory' => 'BusinessApplication',
+		'operatingSystem'     => IND_RETAIL_OS,
+		'publisher'           => [ '@id' => 'https://personalisationhub.com/#organization' ],
+	];
+	if ( IND_RETAIL_SOFTWARE[ $key ] && $offer ) {
+		$node['offers'] = $offer;
+	}
+	return $node;
+}
+
+/** ld.php's graph for $key with its shared #software node replaced by ind_retail_software_node() (its offer kept); unchanged otherwise. */
+function ind_retail_software_json( $json, $key, ?array $all = null ) {
+	if ( ! isset( IND_RETAIL_SOFTWARE[ $key ] ) ) {
+		return $json;
+	}
+	$g = json_decode( (string) $json, true );
+	if ( ! is_array( $g ) || ! isset( $g['@graph'] ) || ! is_array( $g['@graph'] ) ) {
+		return $json;
+	}
+	foreach ( $g['@graph'] as $i => $n ) {
+		if ( isset( $n['@type'], $n['@id'] ) && 'SoftwareApplication' === $n['@type'] && 'https://personalisationhub.com/#software' === $n['@id'] ) {
+			$node = ind_retail_software_node( $key, isset( $n['offers'] ) && is_array( $n['offers'] ) ? $n['offers'] : null, $all );
+			if ( ! $node ) {
+				return $json;
+			}
+			$g['@graph'][ $i ] = $node;
+			return json_encode( $g, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
+		}
+	}
+	return $json;
+}
+
 /**
  * The page's head JSON-LD (ld.php's string). When the page shows the generated FAQ ($mounted), its FAQPage node is replaced by
  * ind_faq_ld_node() (added if there was none); otherwise, or for an industry without an entry, the string is returned unchanged.

@@ -141,7 +141,7 @@ add("tools", "calculate_business_model lists Telco Retail and returns an estimat
 add("llms", "llms.txt lists the business model calculator", async () => { const t = (await get(`${SITE}/llms.txt`)).text; ok(/## Business model calculator/.test(t) && /Telco Retail/.test(t), "no calculator section"); });
 add("ai-search", "robots.txt names the sitemap and the AI crawlers", async () => {
   const t = (await get(`${SITE}/robots.txt`)).text;
-  ok(/^Sitemap:\s*https:\/\/personalisationhub\.com\/sitemaps\.xml/mi.test(t), "robots.txt has no Sitemap line");
+  ok(/^Sitemap:\s*https:\/\/personalisationhub\.com\/sitemap_index\.xml\s*$/mi.test(t), "robots.txt has no Sitemap: .../sitemap_index.xml line");
   for (const a of ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "CCBot", "Bingbot"]) ok(new RegExp(`^User-agent:\\s*${a}\\s*$`, "mi").test(t), `robots.txt does not name ${a}`);
 });
 add("ai-search", "llms-full.txt is plain text with llms.txt first and the twins after it", async () => {

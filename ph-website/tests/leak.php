@@ -53,6 +53,12 @@ $GLOBALS['tr']     = array();
 $GLOBALS['q']      = 0;
 function add_action( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
 function add_filter( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
+if ( ! function_exists( 'do_action' ) ) {
+	function do_action( $h ) { $GLOBALS['did_actions'][ $h ] = ( $GLOBALS['did_actions'][ $h ] ?? 0 ) + 1; }
+}
+if ( ! function_exists( 'did_action' ) ) {
+	function did_action( $h ) { return $GLOBALS['did_actions'][ $h ] ?? 0; }
+}
 function post( $id, $status, $title, $pw = '', $body = '<p>Public body.</p>' ) {
 	return (object) array( 'ID' => $id, 'post_type' => 'page', 'post_status' => $status, 'post_password' => $pw, 'post_title' => $title, 'post_excerpt' => "$title summary", 'post_modified_gmt' => 'x', 'post_content' => "<h1>$title</h1>$body" );
 }

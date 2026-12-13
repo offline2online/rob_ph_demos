@@ -75,18 +75,19 @@ await test("the tools are list_visibility_questions and get_visibility_summary (
 
 const snapshot = (db) => JSON.stringify([db.state.visibilityQuestions, db.state.visibilityChecks, db.state.consoleConfig]);
 
-await test("a fresh database: the first call seeds 26 active questions (10 Retail Media, 8 Fuel & Convenience, 8 Grocery) plus 2 deactivated, and the corrected baseline", async () => {
+await test("a fresh database: the first call seeds 27 active questions (11 Retail Media, 8 Fuel & Convenience, 8 Grocery) plus 2 deactivated, and the corrected baseline", async () => {
   stubDb = fakeDb();
   const list = body(await tools.list_visibility_questions.run({}, editor));
-  assert.strictEqual(list.count, 26);
+  assert.strictEqual(list.count, 27);
   assert.deepStrictEqual([...new Set(list.questions.map((q) => q.industry))], ["retail-media", "convenience", "grocery"], "Retail Media first, then Fuel & Convenience, then Grocery");
-  assert.deepStrictEqual(["retail-media", "convenience", "grocery"].map((i) => list.questions.filter((q) => q.industry === i).length), [10, 8, 8]);
+  assert.deepStrictEqual(["retail-media", "convenience", "grocery"].map((i) => list.questions.filter((q) => q.industry === i).length), [11, 8, 8]);
   assert.deepStrictEqual(list.questions.slice(0, 10).map((q) => q.text), core.RETAIL_MEDIA_QUESTIONS.map((q) => q.text));
+  assert.deepStrictEqual([list.questions[10].id, list.questions[10].text, list.questions[10].active], ["retail-media-11", "What are the best Broadsign alternatives for in-store retail media?", true]);
   assert.ok(list.questions.some((q) => q.text === "How do you advertise on fuel pump screens?"));
   assert.ok(list.questions.some((q) => q.text === "How much does supermarket digital signage cost?"));
   assert.ok(!list.questions.some((q) => /own AWS account|personalised with AI/.test(q.text)), "the swapped-out questions are not active");
   const all = body(await tools.list_visibility_questions.run({ includeInactive: true }, editor));
-  assert.strictEqual(all.count, 28);
+  assert.strictEqual(all.count, 29);
   assert.deepStrictEqual(all.questions.filter((q) => !q.active).map((q) => q.id).sort(), ["convenience-07", "grocery-05"]);
   const checks = Object.values(stubDb.state.visibilityChecks);
   const web = checks.filter((c) => c.runDate === "2026-12-12" && c.surface === "web-search" && c.siteRank === "none");
@@ -110,7 +111,7 @@ await test("a fresh database: the first call seeds 26 active questions (10 Retai
   assert.deepStrictEqual([by["retail-media"].named.n, by["retail-media"].named.of, by["retail-media"].named.share], [1, 3, 33.3]);
   assert.deepStrictEqual([by.convenience.named.n, by.convenience.named.of], [0, 2]);
   assert.deepStrictEqual([by.grocery.named.n, by.grocery.named.of], [0, 1]);
-  assert.deepStrictEqual(by["retail-media"].uncheckedQuestions.map((q) => q.id), ["retail-media-05", "retail-media-09"]);
+  assert.deepStrictEqual(by["retail-media"].uncheckedQuestions.map((q) => q.id), ["retail-media-05", "retail-media-09", "retail-media-11"]);
   assert.ok(by.convenience.namedInstead.some((v) => v.vendor === "Eagle Eye"));
   // A second call changes nothing.
   const before = snapshot(stubDb);
@@ -148,12 +149,12 @@ function firstSeedOnly() {
 await test("the live database (first seed already run): the next call adds Retail Media, swaps two questions and corrects the AI rows, with no duplicates", async () => {
   stubDb = firstSeedOnly();
   const r = await ensureVisibilitySeed(stubDb);
-  assert.deepStrictEqual(r.steps, ["visibilitySeedRetailMedia", "visibilitySeedQuestionSwap", "visibilitySeedAiBaseline"]);
-  assert.deepStrictEqual([r.questions, r.deactivated, r.corrected, r.removed], [12, 2, 1, 2]);
+  assert.deepStrictEqual(r.steps, ["visibilitySeedRetailMedia", "visibilitySeedQuestionSwap", "visibilitySeedAiBaseline", "visibilitySeedBroadsignQuestion"]);
+  assert.deepStrictEqual([r.questions, r.deactivated, r.corrected, r.removed], [13, 2, 1, 2]);
   assert.strictEqual(r.checks, 11 + 2, "8 Retail Media searches, 3 Retail Media AI rows, convenience-04 and grocery-03");
   const qs = stubDb.state.visibilityQuestions;
-  assert.strictEqual(Object.keys(qs).length, 28);
-  assert.strictEqual(Object.values(qs).filter((q) => q.active !== false).length, 26);
+  assert.strictEqual(Object.keys(qs).length, 29);
+  assert.strictEqual(Object.values(qs).filter((q) => q.active !== false).length, 27);
   assert.deepStrictEqual([qs["convenience-07"].active, qs["grocery-05"].active], [false, false]);
   assert.strictEqual(qs["convenience-07"].text, "Can we run our own in-store media network in our own AWS account?", "deactivated, never deleted");
   const cs = stubDb.state.visibilityChecks;
@@ -267,6 +268,69 @@ await test("the page's industry filter narrows the section to that industry", ()
     assert.deepStrictEqual(tel.industries.map((i) => [i.slug, i.questions, i.runs.length]), [["telco", 0, 0]], "a filtered industry with nothing in it still shows, empty");
     assert.strictEqual(core.buildVisibility([], [], "").empty, true);
   });
+});
+
+// The live database on 13 Dec 2026: every earlier seed step has run and a 13 Dec run is
+// recorded (ticket 3HzORHZRWJdeNCzfWzxm).
+const run13 = () => ({
+  runDate: "2026-12-13",
+  rows: [
+    { questionId: "retail-media-02", surface: "google-ai-overview", named: false, cited: false, otherVendors: ["Broadsign", "Adhese", "Criteo"] },
+    { questionId: "retail-media-04", surface: "google-ai-overview", named: true, cited: true, otherVendors: ["42 Digital Signage", "BrightSign"] },
+    { questionId: "retail-media-10", surface: "google-ai-overview", named: false, cited: false, otherVendors: ["Adtelligent", "Criteo"] },
+    { questionId: "retail-media-02", surface: "web-search", siteRank: "none", otherVendors: ["Mood Media", "Vistar"] },
+    { questionId: "retail-media-03", surface: "web-search", siteRank: "none", otherVendors: ["Pickcel", "Vistar", "Broadsign"] },
+    { questionId: "retail-media-04", surface: "web-search", siteRank: "none", otherVendors: ["Adtelligent"] },
+    { questionId: "retail-media-05", surface: "web-search", siteRank: "none", otherVendors: ["broadsign", "Mirakl"] },
+    { questionId: "retail-media-08", surface: "web-search", siteRank: "none", otherVendors: ["Vistar", "BROADSIGN "] },
+    { questionId: "retail-media-09", surface: "web-search", siteRank: "none", otherVendors: ["Broadsign Reach"] },
+    { questionId: "retail-media-10", surface: "web-search", siteRank: "none", otherVendors: ["Voyado"] },
+  ],
+});
+
+await test("the live database (every earlier seed run, questions 01-10 edited): the next call adds retail-media-11 only, active, and leaves 01 to 10 as they are", async () => {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  delete stubDb.state.visibilityQuestions["retail-media-11"];
+  delete stubDb.state.consoleConfig.visibilitySeedBroadsignQuestion;
+  stubDb.state.visibilityQuestions["retail-media-03"] = { ...stubDb.state.visibilityQuestions["retail-media-03"], text: "Edited by a person", updatedByEmail: "sam@ph.example" };
+  stubDb.state.visibilityQuestions["retail-media-06"].active = false;
+  const before = JSON.stringify(Object.entries(stubDb.state.visibilityQuestions));
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([r.steps, r.questions, r.checks], [["visibilitySeedBroadsignQuestion"], 1, 0]);
+  const qs = stubDb.state.visibilityQuestions;
+  assert.strictEqual(JSON.stringify(Object.entries(qs).filter(([id]) => id !== "retail-media-11")), before, "questions 01 to 10 are untouched");
+  assert.deepStrictEqual([qs["retail-media-11"].industry, qs["retail-media-11"].text, qs["retail-media-11"].active, qs["retail-media-11"].order], ["retail-media", "What are the best Broadsign alternatives for in-store retail media?", true, 11]);
+  // Create-only: a person's edit to retail-media-11 survives the step running again.
+  qs["retail-media-11"].text = "Edited 11";
+  delete stubDb.state.consoleConfig.visibilitySeedBroadsignQuestion;
+  assert.strictEqual((await ensureVisibilitySeed(stubDb)).questions, 0);
+  assert.strictEqual(qs["retail-media-11"].text, "Edited 11");
+  const list = body(await tools.list_visibility_questions.run({ industry: "retail-media" }, editor));
+  assert.ok(list.questions.some((q) => q.id === "retail-media-11" && q.active), "list_visibility_questions shows retail-media-11, active");
+});
+
+await test("PH vs Broadsign: with the 13 Dec run, Google AI Overview reads PH 1 of 3 and Broadsign 1 of 3; web search counts Broadsign and says PH was not checked; get_visibility_summary carries both counts per surface and per run", async () => {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  const rec = await tools.record_visibility_check.run(run13(), editor);
+  assert.ok(!rec.isError, rec.content && rec.content[0].text);
+  const [rm] = await summaryOf("retail-media");
+  const h = rm.headToHead;
+  assert.strictEqual(h.latestRun, "2026-12-13");
+  assert.deepStrictEqual(h.surfaces, [
+    { surface: "google-ai-overview", answers: 3, brandNamed: 1, brandChecked: 3, broadsignNamed: 1 },
+    { surface: "web-search", answers: 7, brandNamed: null, brandChecked: 0, broadsignNamed: 3 },
+  ], "AI answers first; Broadsign any case and trimmed, not \"Broadsign Reach\"");
+  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 1 of 3 answers · Broadsign named in 1 of 3");
+  assert.strictEqual(core.headToHeadText(h.surfaces[1]), "PH not checked · Broadsign named in 3 of 7");
+  assert.deepStrictEqual(h.history.map((x) => x.runDate), ["2026-12-12", "2026-12-13"], "every run, oldest first");
+  assert.deepStrictEqual(h.history[0].surfaces.map((c) => [c.surface, c.brandNamed, c.brandChecked, c.broadsignNamed, c.answers]),
+    [["google-ai-overview", 1, 3, 1, 3], ["web-search", null, 0, 0, 8]], "the 12 Dec baseline");
+  const [gro] = await summaryOf("grocery");
+  assert.deepStrictEqual(gro.headToHead.surfaces.map((c) => [c.surface, c.broadsignNamed]), [["google-ai-overview", 0], ["web-search", 0]], "every industry has the counts");
+  assert.strictEqual(core.headToHeadText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }, true), "PH named in 1 of 2 checked · Broadsign named in 0 of 4", "only checked answers count for PH");
+  assert.deepStrictEqual(core.headToHead([]), { latestRun: null, surfaces: [], history: [] });
 });
 
 await test("display helpers: shares, changes and results read plainly", () => {

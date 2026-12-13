@@ -89,11 +89,10 @@ function organization_node() {
 		'foundingDate' => '2018',
 		'founder'     => array( '@type' => 'Person', 'name' => 'Rob Geerdink' ),
 		'sameAs'      => array(
-			'https://www.linkedin.com/company/personalisation-hub/',
+			'https://www.g2.com/products/personalisation-hub/reviews',
 			'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76',
 			'https://signage.amazon.com/cms-partners/personalisation-hub',
-			'https://twitter.com/Digital_retail',
-			'https://aws.amazon.com/marketplace/seller-profile?id=seller-ipgfe4tzltv24'
+			'https://www.producthunt.com/products/personalisation-hub',
 		),
 		'knowsAbout'  => array(
 			'AI-native digital signage',
@@ -147,6 +146,52 @@ function software_node() {
 }
 
 /**
+ * The allow-listed retail media page that carries its own SoftwareApplication (13 Dec 2026, retail media plan week 1): page id =>
+ * [its answer-first definition (the opening paragraph, pages/retail-media-features.md), whether the page shows the AWS Marketplace
+ * free trial]. The Retail Media industry page and the Run Your Own RMN page are PH Industry Enhancements' (ind_retail_software_node()), built the
+ * same way.
+ */
+function retail_software_pages() {
+	return array(
+		3266 => array( 'A white label retail media platform lets a retailer run its own retail media network under its own brand. Personalisation Hub gives you the platform, hosted inside your own AWS VPC, so you can start selling advertising space without building the technology yourself.', true ),
+	);
+}
+
+/**
+ * That page's SoftwareApplication, in place of software_node() (same @id, the same entity): the page's definition, operatingSystem
+ * "Self-hosted in your AWS account", the free trial offer only where the page shows it, and no aggregateRating or review (there are
+ * no public reviews yet). Null for any other page.
+ */
+function retail_software_node( $id ) {
+	$pages = retail_software_pages();
+	if ( ! isset( $pages[ $id ] ) ) {
+		return null;
+	}
+	$node = array(
+		'@type'               => 'SoftwareApplication',
+		'@id'                 => PH_AE_SITE . '/#software',
+		'name'                => 'Personalisation Hub',
+		'url'                 => PH_AE_SITE . '/',
+		'description'         => $pages[ $id ][0],
+		'applicationCategory' => 'BusinessApplication',
+		'operatingSystem'     => 'Self-hosted in your AWS account',
+		'publisher'           => array( '@id' => PH_AE_SITE . '/#organization' ),
+	);
+	if ( $pages[ $id ][1] ) {
+		$node['offers'] = software_node()['offers'];
+	}
+	return $node;
+}
+
+/**
+ * The Organization alone, for every other front-end page (site-wide fallback in main.php): only the shared node, no page title,
+ * description or content, so a demo or campaign page cannot leak a client name through it.
+ */
+function organization_graph() {
+	return array( '@context' => 'https://schema.org', '@graph' => array( organization_node() ) );
+}
+
+/**
  * The graph for one allow-listed page: shared entities plus WebPage and
  * BreadcrumbList. $title/$desc are plain text.
  */
@@ -173,7 +218,7 @@ function graph_for( $id, $title, $desc ) {
 		'@context' => 'https://schema.org',
 		'@graph'   => array(
 			organization_node(),
-			software_node(),
+			retail_software_node( $id ) ? retail_software_node( $id ) : software_node(),
 			$page,
 			array( '@type' => 'BreadcrumbList', '@id' => $url . '#breadcrumb', 'itemListElement' => $items ),
 		),

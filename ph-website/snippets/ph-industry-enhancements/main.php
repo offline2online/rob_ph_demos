@@ -87,7 +87,9 @@ add_action( 'wp_head', function () {
 	$ld = data( 'ld.php' );
 	if ( isset( $ld[ $key ] ) ) {
 		// The FAQPage follows the visible FAQ: generated from industry-faq.php once the page has the ph-ind-faq container (industry-answers.php).
-		echo '<script type="application/ld+json">' . ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		// The retail media page carries its own SoftwareApplication (ind_retail_software_json(), industry-answers.php).
+		echo '<script type="application/ld+json">' . ind_retail_software_json( ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ), $key ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	}
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( add_query_arg( 'format', 'md', page_url( $key ) ) ) . '">' . "\n";
 }, 20 );

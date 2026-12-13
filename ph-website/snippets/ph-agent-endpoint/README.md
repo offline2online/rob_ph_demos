@@ -48,6 +48,13 @@ loaded). `tests/run.php` renders Home, a Blog post, the Support Centre and an in
 snippet's own code and fails if the nodes differ or any `#org` id remains. Change a property in all four
 places together.
 
+13 Dec 2026: `sameAs` is exactly G2, the AWS Marketplace listing, the Amazon Signage CMS partner page and Product Hunt
+(LinkedIn only once the footer links it). A page none of the snippets gave a graph gets the Organization alone from this
+snippet's last `wp_head` hook (each printer fires `ph_org_ld_printed`). The three retail media pages replace `#software`, on
+that page only, with a node carrying the page's definition and `operatingSystem` "Self-hosted in your AWS account"
+(`retail_software_node()` here for the White Label page; the Industries snippet for the other two). See `ph-website/README.md`
+→ "Retail media week 1".
+
 ## RevOps signals (ticket "RevOps signals from agent tool calls and CTAs")
 
 Agent traffic is logged without personal data. No IP, user agent, query string, email or free-text argument is ever stored.

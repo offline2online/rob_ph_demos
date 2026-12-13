@@ -523,6 +523,13 @@ ok( 'en-GB' === $wp['inLanguage'] && in_array( $wp['isPartOf']['@id'], $ids, tru
 $sv = $byType['Service'];
 ok( 'Run your own retail media network' === $sv['name'] && 'White-label retail media network platform' === $sv['serviceType'] && 'https://personalisationhub.com/#organization' === $sv['provider']['@id'] && in_array( $sv['provider']['@id'], $ids, true ), 'Service: name, serviceType, provider = the Organization' );
 ok( false === strpos( json_encode( $ld ), 'areaServed' ), 'no areaServed anywhere (the business is global)' );
+// 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): the shared Organization's identity, and the page's own SoftwareApplication (no trial offer: the page does not show it).
+$og = $byType['Organization'];
+ok( 'https://personalisationhub.com/#organization' === $og['@id'] && 'Personalisation Hub' === $og['name'] && 0 === strpos( $og['logo'], 'https://personalisationhub.com/' ) && 4 === count( $og['sameAs'] ) && in_array( 'https://www.producthunt.com/products/personalisation-hub', $og['sameAs'], true ), 'Organization: name, url, logo and the four sameAs profiles' );
+$sa = $byType['SoftwareApplication'] ?? array();
+ok( 'https://personalisationhub.com/#software' === ( $sa['@id'] ?? '' ) && 'Personalisation Hub' === $sa['name'] && 'BusinessApplication' === $sa['applicationCategory'] && 'Self-hosted in your AWS account' === $sa['operatingSystem'], 'SoftwareApplication: name, BusinessApplication, self-hosted in your AWS account' );
+ok( 0 === strpos( (string) ( $sa['description'] ?? '' ), 'Personalisation Hub is a white-label retail media' ) && ! isset( $sa['offers'] ) && ! isset( $sa['aggregateRating'] ) && ! isset( $sa['review'] ), "SoftwareApplication: the page's definition, no offer, no rating or review" );
+ok( 1 === count( array_keys( array_column( $ld['@graph'], '@type' ), 'SoftwareApplication', true ) ), 'one SoftwareApplication' );
 $bl = $byType['BreadcrumbList']['itemListElement'];
 ok( 2 === count( $bl ) && 'Home' === $bl[0]['name'] && 'https://personalisationhub.com/' === $bl[0]['item'] && 'Run Your Own RMN' === $bl[1]['name'] && 'https://personalisationhub.com/run-your-own-rmn/' === $bl[1]['item'], 'BreadcrumbList: Home › Run Your Own RMN' );
 // [ph_operator_faq]: the FAQPage JSON-LD it prints equals its visible questions, word for word, and is part of the page's WebPage.

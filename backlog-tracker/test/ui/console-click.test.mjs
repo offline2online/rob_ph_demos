@@ -4504,6 +4504,49 @@ const scenarios = [
     },
   },
   {
+    // 3HzORHZRWJdeNCzfWzxm: Retail Media's PH vs Broadsign line. For the latest run, per surface, "PH named in X of N
+    // answers · Broadsign named in Y of N" (Broadsign from otherVendors, any case; PH "not checked" where the surface
+    // never checks naming), then a small per-run table. Only Retail Media shows it.
+    name: "Conversion Funnel: Search & AI visibility - Retail Media PH vs Broadsign, latest run per surface and per-run history",
+    seed: () => seed({
+      visibilityQuestions: {
+        "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
+        "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
+        "retail-media-10": { industry: "retail-media", text: "Best in-store retail media software 2026", active: true, order: 10 },
+        "retail-media-11": { industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 },
+        "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
+      },
+      visibilityChecks: {
+        "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
+        "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD"], citedSources: [] },
+        "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
+        "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
+      },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
+      await c.visible(h2h, "the PH vs Broadsign block");
+      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
+      assert.match(await c.text(`${h2h} .funnel-ai-sub`), /PH vs Broadsign · 13 Dec 2026/, "the latest run");
+      const line = (s) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] b`).then((t) => t.trim());
+      assert.strictEqual(await line("google-ai-overview"), "PH named in 1 of 3 answers · Broadsign named in 1 of 3");
+      assert.strictEqual(await line("web-search"), "PH not checked · Broadsign named in 1 of 2");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-run]`, (els) => els.map((e) => e.dataset.visH2hRun)), ["2026-12-12", "2026-12-13"], "one row per run");
+      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="google-ai-overview"]`)).trim(), "PH named in 1 of 2 · Broadsign named in 1 of 2");
+      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="web-search"]`)).trim(), "–", "no web search that run");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] [data-vis-h2h]').count(), 0, "only Retail Media shows it");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
     // suRWbzW1CX0TSvHMNDr3 + Rl7ZQICSrSg80xLmTeLv: Promote › License Manager, one row per buyer AWS account. Each
     // account appears once, with its licences (AWS License Manager) and agreements (AWS Marketplace, ended ones too)
     // in a dropdown; a summary of trials and paid accounts filters the table; PH's own account is marked, last, and can

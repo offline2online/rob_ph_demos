@@ -6,7 +6,8 @@
 //     personalisationhub.com ranks in the top 10, the share of AI answers naming
 //     and citing Personalisation Hub, each with the change against the previous
 //     run, the weekly trend, the vendors named instead, and the active questions
-//     where the site is absent (content gaps for the weekly blog routine).
+//     where the site is absent (content gaps for the weekly blog routine), and
+//     per surface the PH vs Broadsign counts (headToHead: brandNamed, broadsignNamed).
 //   record_visibility_check (editor): writes one run's rows, one per question per
 //     surface; validates industry, surface and question ids; idempotent per
 //     question, surface and run date (the row's id is runDate_surface_questionId).
@@ -15,7 +16,9 @@
 // marker in consoleConfig: the 16 Fuel & Convenience and Grocery questions with the
 // 12 Dec 2026 baseline run; the 10 Retail Media questions with their baseline; the
 // swap of two questions nobody asks for two they do; and the correction of the AI
-// answer baseline to the checks actually run (ticket CijQ5fl92AcNG140iE9x). Fixed
+// answer baseline to the checks actually run (ticket CijQ5fl92AcNG140iE9x); and the
+// Retail Media question retail-media-11, Broadsign alternatives (ticket
+// 3HzORHZRWJdeNCzfWzxm). Fixed
 // ids, create-only, so an edited or deactivated question is never put back; the
 // swap and the correction change only what the seed itself wrote, so a person's
 // edit, deactivation or later run is left as it is.
@@ -74,6 +77,13 @@ const SEED_STEPS = [
         }
       }
       for (const id of core.uncheckedAiCheckIds()) if (isSeedBaselineRow(have.checks.get(id))) { batch.delete(store.collection(CHECKS).doc(id)); out.removed++; }
+      return out;
+    } },
+  { marker: "visibilitySeedBroadsignQuestion", meta: { questions: 1 },
+    apply(store, have, batch) {
+      const out = { questions: 0 };
+      const q = core.BROADSIGN_QUESTION;
+      if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
 ];
@@ -135,7 +145,7 @@ function visibilityTools(h) {
     },
     {
       name: "get_visibility_summary",
-      description: "Search and AI visibility per website industry: the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps.",
+      description: "Search and AI visibility per website industry: the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps; and headToHead, PH against Broadsign per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, broadsignNamed (answers whose otherVendors include Broadsign, of answers)}], history: the same per run, oldest first}.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { industry: INDUSTRY_ARG }, additionalProperties: false },
       async run(args) {
