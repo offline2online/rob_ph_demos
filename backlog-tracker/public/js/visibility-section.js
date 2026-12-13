@@ -13,7 +13,7 @@ import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp } from 
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_INDUSTRIES, industryLabel, surfaceLabel, KNOWN_SURFACES,
-  fmtShare, fmtPoints, resultText, trendLines, METRICS,
+  fmtShare, fmtPoints, resultText, trendLines, METRICS, HEAD_TO_HEAD_INDUSTRIES, headToHeadText, RIVAL,
 } from "./visibility-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -198,6 +198,25 @@ export function mountVisibilitySection({ db, $ }) {
     return `<div class="vis-vendors"><h5 class="funnel-ai-sub" id="funnel-vis-v-${esc(v.slug)}">Named instead${tip("Vendors named in AI answers to this industry's questions, by how many answers named them, over every run.")}</h5>`
       + `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table" aria-labelledby="funnel-vis-v-${esc(v.slug)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Vendor</th><th scope="col">Answers</th><th scope="col">Last named</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
+  // PH vs Broadsign (ticket 3HzORHZRWJdeNCzfWzxm): the latest run per surface, then every run.
+  function headToHeadHtml(v) {
+    if (!HEAD_TO_HEAD_INDUSTRIES.includes(v.slug)) return "";
+    const h = v.headToHead;
+    const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}">PH vs ${esc(RIVAL)}${h.latestRun ? ` · ${esc(fmtDate(h.latestRun))}` : ""}${tip(`For the latest run, per surface: the answers naming Personalisation Hub, of the answers where that was checked, and the answers naming ${RIVAL}, of every answer. Below, the same for every run.`)}</h5>`;
+    if (!h.surfaces.length) return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}<span class="vis-none">Not checked yet</span></div>`;
+    const lines = `<ul class="vis-hist vis-h2h-latest" aria-labelledby="funnel-vis-h-${esc(v.slug)}">`
+      + h.surfaces.map((c) => `<li data-vis-h2h-surface="${esc(c.surface)}"><span class="vis-hist-surface">${esc(surfaceLabel(c.surface))}</span><b>${esc(headToHeadText(c))}</b></li>`).join("") + `</ul>`;
+    const surfaces = [...new Set(h.history.flatMap((run) => run.surfaces.map((c) => c.surface)))]
+      .sort((a, b) => { const i = h.surfaces.findIndex((c) => c.surface === a), j = h.surfaces.findIndex((c) => c.surface === b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); });
+    const rows = h.history.map((run) => {
+      const by = new Map(run.surfaces.map((c) => [c.surface, c]));
+      return `<tr data-vis-h2h-run="${esc(run.runDate)}"><th scope="row" class="funnel-ind-name-col">${esc(fmtDate(run.runDate))}</th>`
+        + surfaces.map((s) => `<td data-vis-h2h-cell="${esc(s)}">${esc(by.has(s) ? headToHeadText(by.get(s), true) : "–")}</td>`).join("") + `</tr>`;
+    }).join("");
+    const table = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`PH vs ${RIVAL} by run`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Run</th>`
+      + surfaces.map((s) => `<th scope="col">${esc(surfaceLabel(s))}</th>`).join("") + `</tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}${lines}${table}</div>`;
+  }
   function questionsHtml(v) {
     const surfaces = [...new Set([...KNOWN_SURFACES.filter((s) => v.questionRows.some((q) => q.latest.some((r) => r.surface === s))), ...v.questionRows.flatMap((q) => q.latest.map((r) => r.surface))])];
     const head = `<th scope="col" class="funnel-ind-name-col">Question</th>` + surfaces.map((s) => `<th scope="col" data-vis-surface="${esc(s)}">${esc(surfaceLabel(s))}</th>`).join("")
@@ -233,6 +252,7 @@ export function mountVisibilitySection({ db, $ }) {
   function industryHtml(v) {
     return `<div class="vis-ind" data-vis-ind="${esc(v.slug)}"><h4 class="vis-ind-name">${esc(v.name)}</h4>`
       + `<div class="vis-metrics" role="list" aria-label="${esc(`${v.name} visibility`)}">${METRICS.map((m) => metricHtml(m, v)).join("")}</div>`
+      + headToHeadHtml(v)
       + `<div class="vis-grid">${chartHtml(v)}${vendorsHtml(v)}</div>`
       + questionsHtml(v) + `</div>`;
   }
