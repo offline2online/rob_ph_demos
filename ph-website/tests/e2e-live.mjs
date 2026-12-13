@@ -380,7 +380,9 @@ for (const k of Object.keys(PUBLISHED).filter((x) => PUBLISHED[x].includes("tour
 add("industries", "llms.txt lists nine calculators and the five new walkthroughs", async () => {
   const t = (await get(`${SITE}/llms.txt`)).text;
   const calc = (t.match(/## Business model calculator\n\n([\s\S]*?)\n\n/) || [])[1] || "";
-  ok(calc.split("\n").filter((l) => l.startsWith("- [")).length === 9, "the calculator section does not list nine calculators");
+  // nine calculators() lines, plus Run Your Own RMN's earnings calculator once that page is live (operator_llms_filter())
+  const calcLines = calc.split("\n").filter((l) => l.startsWith("- ["));
+  ok(calcLines.filter((l) => !l.includes("/run-your-own-rmn/")).length === 9, "the calculator section does not list nine calculators");
   const tours = (t.match(/## Interactive product tours\n\n([\s\S]*?)\n\n## /) || [])[1] || "";
   for (const k of Object.keys(PUBLISHED)) {
     if (PUBLISHED[k].includes("model")) ok(calc.includes(`](${SITE}/industries/${k}/`), `llms.txt calculator section lacks ${k}`);
