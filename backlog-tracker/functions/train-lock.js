@@ -103,7 +103,65 @@ function toMillis(v) {
   return 0;
 }
 
-function trainHandoverReason(project, nowMs) {
+// ── The PH Website WordPress step (Deploy flow step 3d, 14 Dec 2026) ──────
+// A PH Website Deploy session applies each ticket's WordPress side
+// (snippets, Elementor edits, posts) through ph-wordpress before it reports
+// "done" (ROUTINE_INSTRUCTIONS.md, Deploy flow step 3d). That can take longer
+// than DEPLOY_ROUTINE_ABANDONED_MS, and a train handed over 25 minutes after
+// the fire was merged while the site was still being changed. So the Deploy
+// session now writes deployRoutine.heartbeatAt when it starts step 3d and
+// after each ticket it applies (with deployRoutine.lastAppliedItemId, the
+// ticket it just finished), and the hand-over waits on that:
+//   - a run with a heartbeat is abandoned 25 minutes after its LATEST
+//     heartbeat, not after firedAt;
+//   - whatever the heartbeats say, 2 hours after firedAt the train is handed
+//     over (DEPLOY_ROUTINE_HARD_CAP_MS), with a card note that the WordPress
+//     step may be incomplete, naming the last ticket applied;
+//   - a PH Website click with no Deploy session at all is still handed over
+//     after 5 minutes, so the code ships, but each ticket with a WordPress
+//     side first gets WORDPRESS_NOT_APPLIED_NO_FIRE.
+// Other projects' trains behave exactly as before: they never write a
+// heartbeat, and their hand-overs carry no card note.
+const DEPLOY_ROUTINE_HARD_CAP_MS = 2 * 60 * 60 * 1000;
+const PH_WEBSITE_FOLDER = "ph-website";
+const WORDPRESS_NOT_APPLIED_NO_FIRE = "WordPress side NOT applied: no Deploy session ran. Run the desktop prompt or redeploy.";
+const WORDPRESS_NOT_APPLIED_NO_REPORT = "WordPress side NOT applied: the Deploy session stopped reporting before it started the WordPress step. Run the desktop prompt or redeploy.";
+
+// True when this project's train deploys personalisationhub.com (its repo
+// folder is ph-website/), the one train with a WordPress step.
+function isPhWebsiteTrain(project) {
+  if (!project) return false;
+  const folder = String(project.repoFolder || "").trim().replace(/^\/+|\/+$/g, "");
+  return folder === PH_WEBSITE_FOLDER;
+}
+
+// The run's latest heartbeat in ms, or 0. A heartbeat from before this
+// run's firedAt belongs to an earlier run and does not count.
+function deployHeartbeatMs(routine) {
+  if (!routine) return 0;
+  const beat = toMillis(routine.heartbeatAt);
+  if (!beat) return 0;
+  const fired = toMillis(routine.firedAt);
+  return fired && beat < fired ? 0 : beat;
+}
+
+// A ticket id as the board writes them; anything else from the session is
+// not trusted onto a card.
+const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// The full decision, plain data in: null, or
+// { reason, kind, wordpressNote, lastAppliedItemId }.
+//   reason            — the trainNote clause (never the session's free text)
+//   kind              — "done" | "no-fire" | "abandoned" | "heartbeat-stale" | "hard-cap"
+//   wordpressNote     — PH Website only: what each train ticket with a
+//                       WordPress side is told before the hand-over
+//                       ("not-applied-no-fire", "not-applied-no-report",
+//                       "may-be-incomplete"), else null
+//   lastAppliedItemId — the last ticket the session reported applied, or null
+// functions/index.js's onDeployRoutineSettled leaves any hand-over with a
+// wordpressNote to run-backlog-automation.js's reconcileDeployRequests,
+// which writes the notes and then sets trainReady.
+function trainHandover(project, nowMs) {
   if (!project) return null;
   if (project.trainReady === true) return null;
   if (IN_FLIGHT_TRAIN_STATUSES.has(project.trainStatus)) return null;
@@ -112,6 +170,7 @@ function trainHandoverReason(project, nowMs) {
   if (toMillis(project.deployRequestHandledAt) >= requestedAt) return null;
   const now = typeof nowMs === "number" ? nowMs : Date.now();
   const routine = project.deployRoutine || null;
+  const phWebsite = isPhWebsiteTrain(project);
   // A finished report whose finishedAt is after this click belongs to this
   // click even when firedAt is missing: the Routine reports with a PATCH on
   // the whole deployRoutine map ({status, finishedAt}), which drops the
@@ -125,24 +184,104 @@ function trainHandoverReason(project, nowMs) {
     (finished && toMillis(routine.finishedAt) >= requestedAt));
   if (!routineForThisClick) {
     // Nothing was fired for this click yet (no credentials, or the fire is
-    // still being set up): give it a few minutes, then deploy anyway.
-    return now - requestedAt >= DEPLOY_FIRE_GRACE_MS
-      ? "no Deploy Routine run was recorded for this Deploy to Main click"
-      : null;
+    // still being set up): give it a few minutes, then deploy anyway. On a
+    // PH Website train nobody applied the WordPress side, so its tickets are
+    // told so first.
+    if (now - requestedAt < DEPLOY_FIRE_GRACE_MS) return null;
+    return {
+      reason: "no Deploy Routine run was recorded for this Deploy to Main click",
+      kind: "no-fire",
+      wordpressNote: phWebsite ? "not-applied-no-fire" : null,
+      lastAppliedItemId: null,
+    };
   }
   // "done" is the hand-over (the Routine no longer attempts the trainReady
   // write itself — see ROUTINE_INSTRUCTIONS.md step 4). "error" is the
   // Routine refusing the deploy for a reason (a commit missing, a ticket
-  // still in testing, a blocking review finding), so it is NOT handed over:
-  // the board shows the error and a person decides.
+  // still in testing, a blocking review finding, a failed WordPress apply),
+  // so it is NOT handed over: the board shows the error and a person decides.
   if (routine.status === "done") {
-    return `the Deploy Routine reported "done" (its checks passed)`;
+    return { reason: `the Deploy Routine reported "done" (its checks passed)`, kind: "done", wordpressNote: null, lastAppliedItemId: null };
   }
-  if (routine.status === "error") return null;
-  if (routine.status === "in-progress" && now - toMillis(routine.firedAt) >= DEPLOY_ROUTINE_ABANDONED_MS) {
-    return "the Deploy Routine never reported back";
+  if (routine.status !== "in-progress") return null;
+  const firedAt = toMillis(routine.firedAt);
+  const beat = deployHeartbeatMs(routine);
+  const lastAppliedItemId = typeof routine.lastAppliedItemId === "string" && ITEM_ID_RE.test(routine.lastAppliedItemId)
+    ? routine.lastAppliedItemId : null;
+  if (beat) {
+    // The session is (or was) in the WordPress step: hand over only when it
+    // has gone quiet, or at the hard cap whatever it says.
+    if (firedAt && now - firedAt >= DEPLOY_ROUTINE_HARD_CAP_MS) {
+      return {
+        reason: "the Deploy Routine was still running 2 hours after it fired (the hard cap), so the WordPress step may be incomplete",
+        kind: "hard-cap",
+        wordpressNote: phWebsite ? "may-be-incomplete" : null,
+        lastAppliedItemId,
+      };
+    }
+    if (now - beat >= DEPLOY_ROUTINE_ABANDONED_MS) {
+      return {
+        reason: "the Deploy Routine stopped sending heartbeats for 25 minutes, so the WordPress step may be incomplete",
+        kind: "heartbeat-stale",
+        wordpressNote: phWebsite ? "may-be-incomplete" : null,
+        lastAppliedItemId,
+      };
+    }
+    return null;
+  }
+  if (now - firedAt >= DEPLOY_ROUTINE_ABANDONED_MS) {
+    return {
+      reason: "the Deploy Routine never reported back",
+      kind: "abandoned",
+      // No heartbeat: the session never started step 3d on a PH Website train.
+      wordpressNote: phWebsite ? "not-applied-no-report" : null,
+      lastAppliedItemId: null,
+    };
   }
   return null;
+}
+
+function trainHandoverReason(project, nowMs) {
+  const handover = trainHandover(project, nowMs);
+  return handover ? handover.reason : null;
+}
+
+// The note a train ticket with a WordPress side gets before a PH Website
+// hand-over (see trainHandover's wordpressNote). `items` are the train's
+// cards (plain data), used only to name the last ticket applied by its title.
+function wordpressHandoverNoteText(handover, items) {
+  if (!handover || !handover.wordpressNote) return null;
+  if (handover.wordpressNote === "not-applied-no-fire") return WORDPRESS_NOT_APPLIED_NO_FIRE;
+  if (handover.wordpressNote === "not-applied-no-report") return WORDPRESS_NOT_APPLIED_NO_REPORT;
+  const why = handover.kind === "hard-cap"
+    ? "the Deploy session was still applying it 2 hours after it fired, so the train was handed over at the hard cap"
+    : "the Deploy session stopped sending heartbeats for 25 minutes, so the train was handed over";
+  let last = "No ticket was recorded as applied.";
+  if (handover.lastAppliedItemId) {
+    const item = (Array.isArray(items) ? items : []).find((i) => i && i.id === handover.lastAppliedItemId);
+    const title = item && typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+    last = `Last ticket applied: ${title ? `"${title}" (${handover.lastAppliedItemId})` : handover.lastAppliedItemId}.`;
+  }
+  return `WordPress step may be incomplete: ${why}. ${last} Compare the live site with the train head and run the desktop prompt for what is missing.`;
+}
+
+// Words that say a ticket has WordPress-side work its diff may not show
+// (Elementor edits and posts live in its notes and deploy recipe only).
+const WORDPRESS_SIDE_RE = /\b(?:wordpress|elementor|snippets?|posts?|wp-admin|plugins?|shortcodes?|widgets?|angie|ph-wordpress|deploy recipe)\b/i;
+
+// Does this train ticket have a WordPress side? `changedPaths` is every
+// path its own commit(s) change, or null when that could not be read.
+// Fails open: an unknown diff counts as yes, because a missed note means a
+// WordPress change silently never goes live while an extra one is harmless
+// (advisor recommendation, 14 Dec 2026).
+function hasWordPressSide(item, changedPaths) {
+  if (!item) return false;
+  if (!Array.isArray(changedPaths)) return true;
+  if (changedPaths.some((p) => String(p).startsWith(`${PH_WEBSITE_FOLDER}/snippets/`))) return true;
+  const text = [item.title, item.desc, item.testSummary,
+    ...(Array.isArray(item.notes) ? item.notes.map((n) => (n && typeof n.text === "string" ? n.text : "")) : [])]
+    .filter((t) => typeof t === "string").join("\n");
+  return WORDPRESS_SIDE_RE.test(text);
 }
 
 module.exports = {
@@ -150,6 +289,14 @@ module.exports = {
   IN_FLIGHT_TRAIN_STATUSES,
   DEPLOY_ROUTINE_ABANDONED_MS,
   DEPLOY_FIRE_GRACE_MS,
+  DEPLOY_ROUTINE_HARD_CAP_MS,
+  WORDPRESS_NOT_APPLIED_NO_FIRE,
+  WORDPRESS_NOT_APPLIED_NO_REPORT,
+  isPhWebsiteTrain,
+  deployHeartbeatMs,
+  trainHandover,
+  wordpressHandoverNoteText,
+  hasWordPressSide,
   isTrainRelevantItem,
   trainLockShouldClear,
   trainHandoverReason,

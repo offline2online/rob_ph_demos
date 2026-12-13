@@ -170,6 +170,10 @@ UI (Playwright) cases get **one retry inside the run**; nothing else retries.
   answer arrives. A late answer used to clear the boxes the next step had just
   ticked, which took that step's action off the bar under the click
   ("page.click: Timeout 30000ms exceeded").
+- A case that measures a card it has just moved reads the card and its parts
+  in one `evaluate` and waits on that snapshot: the board redraws the card
+  when its board card follows the ticket write, and a part read on that frame
+  measures 0 wide (KB-NEEDS-WORK, "the stamp runs across the card").
 - To check a case you fixed, run it repeatedly with the retry off, e.g.
   `for i in $(seq 20); do KB_RETRIES=0 KB_ONLY=TC-55 node ui/staff-kanban.test.mjs || break; done`
   or `UI_RETRIES=0 SCENARIO="Modals" node ui/console-click.test.mjs`.

@@ -15,7 +15,7 @@ const logger = require("firebase-functions/logger");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { applyIntake, isIntakeFlag, INTAKE_SETTER } = require("./intake");
-const { isTrainRelevantItem, trainLockShouldClear, trainHandoverReason } = require("./train-lock");
+const { isTrainRelevantItem, trainLockShouldClear, trainHandover } = require("./train-lock");
 const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
 const { shouldStampReportedAt, inFlightItemIds } = require("./notify-routine");
 const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
@@ -2462,7 +2462,7 @@ exports.onProjectReadyForAutomation = onDocumentWritten(
 // with nothing left to move it until a person ran dsp-board.yml's
 // train_ready by hand. This reacts the moment the Routine's own report
 // lands (its deployRoutine write is what changes here) and sets trainReady
-// when trainHandoverReason (train-lock.js) says the Routine finished — done
+// when trainHandover (train-lock.js) says the Routine finished — done
 // or error — without setting it, or could not be fired at all. The
 // automation re-checks every ticket's commit is on the branch and nothing
 // is still in testing before it merges (processDeployTrain), so this never
@@ -2479,8 +2479,14 @@ exports.onDeployRoutineSettled = onDocumentWritten(
     const routineBefore = JSON.stringify(before?.deployRoutine ?? null);
     const routineAfter = JSON.stringify(after.deployRoutine ?? null);
     if (routineBefore === routineAfter) return; // only the Routine's own reports (and the fire's write) are events here
-    const reason = trainHandoverReason(after, Date.now());
-    if (!reason) return;
+    const handover = trainHandover(after, Date.now());
+    if (!handover) return;
+    // A PH Website hand-over that must first note its tickets' WordPress side
+    // (no Deploy session, one that went quiet, or the 2-hour cap) is left to
+    // run-backlog-automation.js's reconcileDeployRequests, which writes those
+    // notes and then sets trainReady (ROUTINE_INSTRUCTIONS.md, step 3d).
+    if (handover.wordpressNote) return;
+    const reason = handover.reason;
     logger.info("Deploy Routine settled without handing the train over — setting trainReady for the pipeline", {
       projectId: event.params.projectId, reason,
     });

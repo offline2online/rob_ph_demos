@@ -88,6 +88,18 @@ is public.**
   Deploy' flow", step 3d. The site goes live a few minutes before `main`
   merges; a failed apply is restored from its snapshot and refuses the
   deploy.
+- **The board waits for it** (14 Dec 2026): the Deploy session writes
+  `deployRoutine.heartbeatAt` (and `deployRoutine.lastAppliedItemId`) when
+  it starts step 3d and after each ticket it applies. While it beats, the
+  train is not handed over: the 25-minute "never reported back" window runs
+  from the latest heartbeat, not from the fire. A hard cap of 2 hours from
+  the fire (or 25 minutes without a heartbeat) hands it over anyway, with a
+  note on each ticket with a WordPress side that the WordPress step may be
+  incomplete, naming the last ticket applied. With no Deploy session at all,
+  after 5 minutes each such ticket is noted "WordPress side NOT applied: no
+  Deploy session ran. Run the desktop prompt or redeploy." and the train is
+  handed over so the code still ships. Other projects' trains are unchanged
+  (`trainHandover` in `backlog-tracker/functions/train-lock.js`).
 - **Check it is the right server**: once connected, its tool list must
   include `mcp-adapter-discover-abilities` and
   `mcp-adapter-execute-ability`, and `angie-list-snippets` must answer

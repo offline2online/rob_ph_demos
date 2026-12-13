@@ -610,11 +610,18 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   await press(p, "#kb-needs-work-ok");
   await eventually(async () => assert.equal((await devKeys())[0], "PH-3000", "first in Backlog, above the Highest ticket"));
   const card = '.kb-col[data-status="backlog"] .kb-card[data-key="PH-3000"]';
-  assert.ok(await p.$eval(card, (c) => c.classList.contains("kb-card-needs-work")), "the card is marked");
-  assert.match(await p.$eval(`${card} .kb-needs-work`, (e) => e.innerText), /Needs more work/i);
-  assert.match(await p.$eval(`${card} .kb-needs-work-reason`, (e) => e.textContent), /Save button still greys out on the iPad/);
-  const banner = await p.$eval(`${card} .kb-needs-work`, (e) => { const r = e.getBoundingClientRect(), c = e.closest(".kb-card").getBoundingClientRect(), h = e.querySelector(".kb-needs-work-head"); return { w: r.width, cw: c.width, bg: getComputedStyle(e).backgroundColor, caps: getComputedStyle(h).textTransform, size: parseFloat(getComputedStyle(h).fontSize) }; });
-  assert.ok(banner.w > banner.cw * 0.8, "the stamp runs across the card");
+  // The card and its stamp are read in one snapshot, and the case waits until that snapshot shows the stamp drawn:
+  // the card is redrawn when its board card follows the ticket write, and a stamp read on that frame measured 0 wide
+  // ("the stamp runs across the card").
+  let banner;
+  await eventually(async () => {
+    banner = await p.$eval(card, (c) => { const e = c.querySelector(".kb-needs-work"), h = e && e.querySelector(".kb-needs-work-head"), why = c.querySelector(".kb-needs-work-reason"); if (!e || !h) return { marked: c.classList.contains("kb-card-needs-work"), stamp: false }; const r = e.getBoundingClientRect(), cr = c.getBoundingClientRect(); return { marked: c.classList.contains("kb-card-needs-work"), stamp: true, text: e.innerText, reason: why ? why.textContent : "", w: r.width, cw: cr.width, bg: getComputedStyle(e).backgroundColor, caps: getComputedStyle(h).textTransform, size: parseFloat(getComputedStyle(h).fontSize) }; });
+    assert.ok(banner.marked, "the card is marked");
+    assert.ok(banner.stamp, "the card carries the stamp");
+    assert.match(banner.text, /Needs more work/i);
+    assert.match(banner.reason, /Save button still greys out on the iPad/);
+    assert.ok(banner.w > banner.cw * 0.8, "the stamp runs across the card");
+  });
   assert.notEqual(banner.bg, "rgba(0, 0, 0, 0)", "the stamp is filled");
   // A quiet alert, not a siren: a light fill, sentence case, no bigger than the card's own text.
   const [r, g, b] = banner.bg.match(/\d+/g).map(Number);
