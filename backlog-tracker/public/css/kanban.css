@@ -333,6 +333,13 @@ textarea.kb-input { resize: vertical; line-height: 1.5; }
 .kb-type-toggle .type-opt { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 6px; border-radius: 0; background: var(--ap-card); }
 .kb-type-toggle .type-opt + .type-opt { border-left: .5px solid var(--ap-divider); }
 .kb-type-toggle .type-opt.active { background: var(--primary-tint); color: var(--primary-text); font-weight: 600; }
+/* Estimate: the value and its unit switch (min | h) on one row. */
+.kb-est-row { display: flex; align-items: stretch; gap: 8px; }
+.kb-est-row .kb-input { flex: 1; min-width: 0; }
+.kb-unit-toggle { flex: none; margin: 0; border: 0; box-shadow: 0 0 0 .5px var(--ap-divider); border-radius: var(--ap-radius-sm); }
+.kb-unit-toggle .type-opt { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: 0; background: var(--ap-card); }
+.kb-unit-toggle .type-opt + .type-opt { border-left: .5px solid var(--ap-divider); }
+.kb-unit-toggle .type-opt.active { background: var(--primary-tint); color: var(--primary-text); font-weight: 600; }
 .kb-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .kb-label-chip { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; background: var(--surface-2); border-radius: 4px; padding: 2px 4px 2px 8px; }
 .kb-label-chip button { border: 0; background: transparent; min-height: 20px; padding: 0 4px; font-size: 15px; line-height: 1; color: var(--text-muted); cursor: pointer; }

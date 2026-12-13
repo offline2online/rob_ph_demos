@@ -464,7 +464,7 @@ T("TC-11", "new task: required fields, type-specific button, starts in Backlog w
   await press(p, "#f-save");
   await until(async () => /PH-40 created in Backlog/.test(await p.textContent("#kb-toast")), "the created toast");
   assert.equal((await where(p, "PH-40")).status, "backlog");
-  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /1d 4h left/);
+  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /12h left/);
   const t = await stored(p, "PH-40");
   assert.equal(t.number, 40); assert.equal(t.estimate, 12); assert.equal(t.createdBy, ROB); assert.equal(t.release, "4-12");
   assert.ok(t.searchTokens.includes("ph-40") && t.searchTokens.includes("created"));
@@ -3061,6 +3061,36 @@ T("KB-C39", "a click outside the dialog keeps a new ticket or unsaved edit open;
   await press(p, "#task-close");
   await eventually(async () => assert.equal(await closed(), true, "× closes it"));
   assert.notEqual((await stored(p, "PH-34")).title, "Edited, not saved", "nothing was saved by clicking away");
+  await p.done();
+});
+T("KB-C42", "an estimate under an hour keeps its minutes: 20 entered in minutes shows 20m, switching to hours shows 0.33 without counting as a change, and saving keeps 20 minutes", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof);
+  await openNewTask(p);
+  await p.fill("#f-title", "Restock the leaflet stand");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.getAttribute('#f-estimate-unit .type-opt[data-unit="m"]', "aria-checked"), "true", "minutes chosen");
+  await p.fill("#f-estimate", "20");
+  await press(p, "#f-save");
+  let key = "";
+  await until(async () => { const m = /(PH-\d+) created/.exec(await toastText(p)); key = m ? m[1] : ""; return key; }, "the created toast");
+  assert.equal((await stored(p, key)).estimate * 60, 20, "stored as 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
+  // Reopen: a value under an hour opens in minutes; switching to hours converts what is shown, not the amount.
+  await p.evaluate((k) => document.querySelector(`.kb-card[data-key="${k}"]`).click(), key);
+  await until(() => p.$("#task-backdrop:not([hidden]) #f-estimate"), "the ticket's form");
+  await until(() => p.$("#f-estimate-unit"), "the unit switch");
+  assert.equal(await p.inputValue("#f-estimate"), "20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  assert.equal(await p.inputValue("#f-estimate"), "0.33", "20 minutes shown as 0.33 hours");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.inputValue("#f-estimate"), "20", "and back to exactly 20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  // Save writes what changed; 0.33 hours is still 20 minutes.
+  await p.fill("#f-title", "Restock the leaflet stand by the door");
+  await press(p, "#f-save");
+  await eventually(async () => assert.equal((await stored(p, key)).title, "Restock the leaflet stand by the door"));
+  assert.equal(Math.round((await stored(p, key)).estimate * 60), 20, "saving in hours keeps 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
   await p.done();
 });
 // ── run ──────────────────────────────────────────────────────────────────────

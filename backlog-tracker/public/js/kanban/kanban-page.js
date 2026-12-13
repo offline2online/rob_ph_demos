@@ -12,7 +12,7 @@ import { createResultReader, useContinuousMode, isAndroidDevice } from "../dicta
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, attachmentContentType, isAllowedAttachmentType, attachmentKind } from "../item-attachments.js";
 import {
   STATUSES, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL,
-  res, statusLabel, statusShort, typeOf, prioOf, remaining, fmtH, parseDur, fmtDate, daysBetween, workingDaysUntil,
+  res, statusLabel, statusShort, typeOf, prioOf, remaining, fmtH, parseDur, fmtUnit, toMins, fmtDate, daysBetween, workingDaysUntil,
   statusChange, currentReleaseId, rankBetween, byBoardOrder, dropNeighbours, fold, searchTickets, hasInlineImages, PICK_LIMIT, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, agentDraft, keyNumber, isoDay,
   canonicalEmail, isAliasEmail, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
@@ -1629,11 +1629,13 @@ export function mountStaffKanban(ctx) {
   // something on the page differs from what was loaded (KB-TASK: Save only when changed).
   const TRACKED = ["f-title", "f-assignee", "f-reporter", "f-release", "f-priority", "f-sprint", "f-project", "f-due", "f-epic", "f-estimate", "f-logged", "f-status"];
   let changeBase = null, changeTimer = 0;
+  // The estimate as an amount, so switching its unit (20 min ↔ 0.33 h) is not an unsaved change.
+  const estState = (el) => { const p = parseDur(el.value, el.dataset.unit); return p == null ? "" : Number.isNaN(p) ? el.value : "m" + toMins(p); };
   function formState() {
     const form = $("#task-form");
     if (!form || !draft) return "";
     return JSON.stringify({
-      v: TRACKED.map((id) => { const el = $("#" + id, form); return el ? el.value : null; }),
+      v: TRACKED.map((id) => { const el = $("#" + id, form); return !el ? null : id === "f-estimate" ? estState(el) : el.value; }),
       type: draft.type, labels: draft.labels, links: draft.links, flagged: !!draft.flagged,
       att: (draft.attachments || []).map((a) => a.url || a.name || ""),
       desc: editorHtml("desc", descQ),
@@ -1733,7 +1735,13 @@ export function mountStaffKanban(ctx) {
       case "assignee": return `<div class="kb-field" data-field="assignee">${label("assignee")}<select id="f-assignee" class="kb-input">${opt("", "Unassigned", d.assignee)}${peopleWith(d.assignee).map((u) => opt(u.id, u.full, d.assignee)).join("")}</select></div>`;
       case "reporter": return `<div class="kb-field" data-field="reporter">${label("reporter")}<select id="f-reporter" class="kb-input">${opt("", "—", d.reporter)}${peopleWith(d.reporter).map((u) => opt(u.id, u.full, d.reporter)).join("")}</select></div>`;
       case "release": return `<div class="kb-field" data-field="release">${label("release")}<select id="f-release" class="kb-input">${opt("", "No release", d.release)}${releases().map((r) => opt(r.id, r.label + (r.released ? " (released)" : ""), d.release)).join("")}</select></div>`;
-      case "estimate": return `<div class="kb-field" data-field="estimate">${label("estimate")}<input type="text" id="f-estimate" class="kb-input" value="${esc(d.estimate === "" || d.estimate == null ? "" : fmtH(d.estimate))}" placeholder="e.g. 1d 4h" inputmode="text"></div>`;
+      case "estimate": {
+        // Bare numbers are read in the unit chosen beside the field; a unit typed in the text ("1h 30m") wins.
+        const has = !(d.estimate === "" || d.estimate == null), u = has && toMins(d.estimate) > 0 && toMins(d.estimate) < 60 ? "m" : "h";
+        const uBtn = (k, text, name) => `<button type="button" class="type-opt${u === k ? " active" : ""}" data-unit="${k}" role="radio" aria-checked="${u === k}" aria-label="${name}">${text}</button>`;
+        return `<div class="kb-field" data-field="estimate">${label("estimate")}<div class="kb-est-row"><input type="text" id="f-estimate" class="kb-input" data-unit="${u}" value="${esc(has ? fmtUnit(d.estimate, u) : "")}" placeholder="${u === "m" ? "e.g. 20" : "e.g. 1.5"}" inputmode="text">
+          <div class="type-toggle kb-unit-toggle" id="f-estimate-unit" role="radiogroup" aria-label="Estimate unit">${uBtn("m", "min", "Minutes")}${uBtn("h", "h", "Hours")}</div></div></div>`;
+      }
       case "type": return `<div class="kb-field" data-field="type">${label("type", "f-type-task")}<div class="type-toggle kb-type-toggle" role="radiogroup">${TYPES.map((t) => `<button type="button" class="type-opt${d.type === t.key ? " active" : ""}" id="f-type-${t.key}" data-type="${t.key}" role="radio" aria-checked="${d.type === t.key}"><span class="material-symbols-outlined kb-type-${t.key}" aria-hidden="true">${t.icon}</span>${t.label}</button>`).join("")}</div></div>`;
       case "priority": return `<div class="kb-field" data-field="priority">${label("priority")}<select id="f-priority" class="kb-input">${opt("", "—", d.priority)}${PRIORITIES.map((p) => opt(p.key, p.label, d.priority)).join("")}</select></div>`;
       case "sprint": return `<div class="kb-field" data-field="sprint">${label("sprint")}<select id="f-sprint" class="kb-input">${opt("", "No sprint", d.sprint)}${sprints().map((s) => opt(s.id, s.range ? `${s.name} · ${s.range}` : s.name, d.sprint)).join("")}</select></div>`;
@@ -1741,7 +1749,7 @@ export function mountStaffKanban(ctx) {
       case "due": return `<div class="kb-field" data-field="due">${label("due")}<input type="date" id="f-due" class="kb-input" value="${esc(d.due)}"></div>`;
       case "logged": {
         const est = +d.estimate || 0, log = +d.logged || 0;
-        return `<div class="kb-field" data-field="logged">${label("logged")}<input type="text" id="f-logged" class="kb-input" value="${log ? esc(fmtH(log)) : ""}" placeholder="e.g. 3h">
+        return `<div class="kb-field" data-field="logged">${label("logged")}<input type="text" id="f-logged" class="kb-input" value="${log ? esc(fmtH(log)) : ""}" placeholder="e.g. 15m or 3h">
           <div class="kb-logbar${est && log > est ? " over" : ""}" id="f-logbar"><span style="width:${est ? Math.min(100, (log / est) * 100) : 0}%"></span></div>
           <p class="kb-inline-note" id="f-logtext">${est ? `${fmtH(log)} of ${fmtH(est)} · ${fmtH(Math.max(est - log, 0))} remaining` : "No estimate"}</p></div>`;
       }
@@ -2296,13 +2304,24 @@ export function mountStaffKanban(ctx) {
     const est = $("#f-estimate"), lg = $("#f-logged");
     const syncLog = () => {
       const bar = $("#f-logbar"); if (!bar) return;
-      const e = parseDur(est ? est.value : draft.estimate) || 0, l = parseDur(lg.value) || 0;
+      const e = (est ? parseDur(est.value, est.dataset.unit) : +draft.estimate) || 0, l = parseDur(lg.value) || 0;
       bar.classList.toggle("over", e && l > e);
       bar.firstElementChild.style.width = (e ? Math.min(100, (l / e) * 100) : 0) + "%";
       $("#f-logtext").textContent = e ? `${fmtH(l)} of ${fmtH(e)} · ${fmtH(Math.max(e - l, 0))} remaining` : "No estimate";
     };
     if (lg) lg.addEventListener("input", syncLog);
     if (est) est.addEventListener("input", syncLog);
+    // Minutes ↔ hours: the amount stays the same, only how it is shown changes (90 min → 1.5 h).
+    $$("#f-estimate-unit .type-opt").forEach((b) => b.addEventListener("click", () => {
+      const to = b.dataset.unit, from = est.dataset.unit;
+      if (to === from) return;
+      const p = parseDur(est.value, from);
+      if (p != null && !Number.isNaN(p)) est.value = fmtUnit(p, to);
+      est.dataset.unit = to;
+      est.placeholder = to === "m" ? "e.g. 20" : "e.g. 1.5";
+      $$("#f-estimate-unit .type-opt").forEach((x) => { const on = x === b; x.classList.toggle("active", on); x.setAttribute("aria-checked", String(on)); });
+      syncLog();
+    }));
     const li = $("#f-label-input");
     if (li) li.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== ",") return;
@@ -3093,12 +3112,12 @@ export function mountStaffKanban(ctx) {
     set("epic", val("f-epic"));
     const errors = [];
     if (val("f-estimate") !== undefined) {
-      const p = parseDur(val("f-estimate"));
-      if (Number.isNaN(p)) errors.push(["estimate", "Estimate: use a format like 1d 4h, 6h or 30m"]); else next.estimate = p == null ? "" : p;
+      const p = parseDur(val("f-estimate"), ($("#f-estimate", form) || {}).dataset?.unit);
+      if (Number.isNaN(p)) errors.push(["estimate", "Estimate: use a number, or a format like 20m, 1h 30m or 1d 4h"]); else next.estimate = p == null ? "" : p;
     }
     if (val("f-logged") !== undefined) {
       const p = parseDur(val("f-logged"));
-      if (Number.isNaN(p)) errors.push(["logged", "Time logged: use a format like 3h or 1d 2h"]); else next.logged = p || 0;
+      if (Number.isNaN(p)) errors.push(["logged", "Time logged: use a format like 15m, 3h or 1h 30m"]); else next.logged = p || 0;
     }
     if ((draft.attachments || []).some((a) => a.uploading)) errors.push(["attachments", "Wait for the attachments to finish uploading"]);
 
@@ -3361,7 +3380,7 @@ export function mountStaffKanban(ctx) {
 
       <div class="kb-kpis">
         <div class="kb-kpi"><div class="kb-kpi-label">${epicView ? "Outstanding epics" : "Outstanding tasks"}${tip("Tasks in the selected release and filters that are not in Completed / Withdrawn.")}</div><div class="kb-kpi-value">${outstanding.length}</div><div class="kb-kpi-sub">${doneInRel} completed${withdrawnInRel ? ` · ${withdrawnInRel} withdrawn` : ""}${outstanding.filter((t) => t.flagged).length ? ` · <span class="kb-kpi-flag"><span class="material-symbols-outlined" aria-hidden="true">flag</span>${outstanding.filter((t) => t.flagged).length} flagged</span>` : ""}</div></div>
-        <div class="kb-kpi"><div class="kb-kpi-label">Remaining effort${tip("Sum of estimate minus time logged on each outstanding task, never below zero. 1d = 8h.")}</div><div class="kb-kpi-value">${fmtH(totalRem)}</div><div class="kb-kpi-sub">${noEstimate ? `${noEstimate} without estimate` : "All estimated"}</div></div>
+        <div class="kb-kpi"><div class="kb-kpi-label">Remaining effort${tip("Sum of estimate minus time logged on each outstanding task, never below zero.")}</div><div class="kb-kpi-value">${fmtH(totalRem)}</div><div class="kb-kpi-sub">${noEstimate ? `${noEstimate} without estimate` : "All estimated"}</div></div>
         <div class="kb-kpi"><div class="kb-kpi-label">Time logged${tip("Time logged against the filtered tasks, as a share of their total estimate.")}</div><div class="kb-kpi-value">${fmtH(totalLog)}</div><div class="kb-kpi-sub">${totalEst ? Math.round((totalLog / totalEst) * 100) + "% of " + fmtH(totalEst) : "—"}</div></div>
         <div class="kb-kpi"><div class="kb-kpi-label">Release date${tip("Working days (Mon–Fri) from today to the release date.")}</div><div class="kb-kpi-value">${rel && rel.date ? fmtDate(rel.date) : "—"}</div><div class="kb-kpi-sub">${rel ? (rel.released ? "Released" : rel.date ? `${wd} working days left` : "No date set (Kanban settings)") : "Pick a release"}</div></div>
       </div>

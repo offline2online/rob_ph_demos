@@ -166,23 +166,36 @@ export function ticketFromSub(sub) {
   return { key: k ? keyOf(+k[1]) : "", raw };
 }
 
-// Hours to "1d 4h" (1d = 8h), rounded to the half hour.
+// Durations are stored as hours (a number), kept to the minute: 10m is 1/6.
+// Whole minutes in an hours value (10m stored as 1/6 → 10).
+export const toMins = (h) => Math.round(+h * 60);
+// Hours to "10m", "3h", "1h 30m", "12h 30m"; 0 → "0h". Days are not shown.
 export function fmtH(h) {
   if (h == null || h === "" || isNaN(h)) return "—";
-  h = Math.round(+h * 2) / 2;
-  if (h === 0) return "0h";
-  const d = Math.floor(h / 8), r = +(h - d * 8).toFixed(1);
-  return [d ? `${d}d` : "", r ? `${r}h` : ""].filter(Boolean).join(" ");
+  const m = toMins(h);
+  if (m === 0) return "0h";
+  const sign = m < 0 ? "-" : "", a = Math.abs(m), hh = Math.floor(a / 60), mm = a % 60;
+  return sign + [hh ? `${hh}h` : "", mm ? `${mm}m` : ""].filter(Boolean).join(" ");
 }
-// "1d 4h", "6h", "30m", "1.5" (hours) → hours; "" → null; nonsense → NaN.
-export function parseDur(str) {
+const DUR_UNIT = { d: 8, day: 8, days: 8, h: 1, hr: 1, hrs: 1, hour: 1, hours: 1, m: 1 / 60, min: 1 / 60, mins: 1 / 60, minute: 1 / 60, minutes: 1 / 60 };
+// "1d 4h", "6h", "10m", "45 min", "1h 30m", "1.5h", "1.5" (hours) → hours, to the
+// minute (1d = 8h); "" → null; nonsense → NaN. unit "m" reads a bare number as
+// minutes (the ticket panel's unit switch); a unit typed in the text always wins.
+export function parseDur(str, unit) {
   const s = String(str == null ? "" : str).trim().toLowerCase();
   if (!s) return null;
-  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  if (/^\d+(\.\d+)?$/.test(s) || /^\.\d+$/.test(s)) return unit === "m" ? Math.round(+s) / 60 : Math.round(+s * 60) / 60;
   let total = 0, matched = false;
-  const rest = s.replace(/(\d+(?:\.\d+)?)\s*([dhm])(?![a-z])/g, (_, n, u) => { matched = true; total += +n * (u === "d" ? 8 : u === "h" ? 1 : 1 / 60); return ""; });
-  if (!matched || rest.replace(/[\s,]/g, "")) return NaN;
-  return Math.round(total * 100) / 100;
+  const rest = s.replace(/(\d+(?:\.\d+)?|\.\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])/g, (_, n, u) => { matched = true; total += +n * DUR_UNIT[u]; return ""; });
+  if (!matched || rest.replace(/[\s,]|\band\b/g, "")) return NaN;
+  return Math.round(total * 60) / 60;
+}
+// Hours as a bare number in the panel's unit: "m" → whole minutes ("20"),
+// "h" → hours to 2 places ("0.33", "1.5", "3").
+export function fmtUnit(h, unit) {
+  if (h == null || h === "" || isNaN(h)) return "";
+  const m = toMins(h);
+  return unit === "m" ? String(m) : String(+(m / 60).toFixed(2));
 }
 
 export const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -876,7 +889,7 @@ export function agentDraft(raw, ctx = {}) {
   const est = low.match(/\b(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half|couple)\s*(?:of\s*)?(?:an?\s*)?(hours?|hrs?|days?|minutes?|mins?)\b/);
   if (est && /(take|estimate|about|around|roughly|should be|needs?|maybe|probably|half)/.test(low.slice(Math.max(0, est.index - 30), est.index + est[0].length))) {
     const n = NUM[est[1]] != null ? NUM[est[1]] : +est[1];
-    out.estimate = /^d/.test(est[2]) ? n * 8 : /^m/.test(est[2]) ? Math.round((n / 60) * 4) / 4 : n;
+    out.estimate = /^d/.test(est[2]) ? n * 8 : /^m/.test(est[2]) ? Math.round(n) / 60 : Math.round(n * 60) / 60;
   }
   // release: named ("PH 4.13", "4.13") or "this / next release"
   const named = releases.find((r) => [r.version, r.name].filter(Boolean).some((v) => {
@@ -1058,8 +1071,8 @@ export function cleanTaskFields(input, { partial = false, existingCriteria = [] 
   if ("due" in input) { const s = String(input.due || ""); if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) errors.push("due must be YYYY-MM-DD"); else v.due = s; }
   for (const k of ["estimate", "logged"]) if (k in input) {
     const raw = input[k];
-    const n = raw === "" || raw == null ? null : typeof raw === "number" ? raw : parseDur(raw);
-    if (Number.isNaN(n) || (n != null && (n < 0 || n > 100000))) errors.push(`${k} must be hours or a duration like 1d 4h`);
+    const n = raw === "" || raw == null ? null : typeof raw === "number" ? (Number.isFinite(raw) ? Math.round(raw * 60) / 60 : NaN) : parseDur(raw);
+    if (Number.isNaN(n) || (n != null && (n < 0 || n > 100000))) errors.push(`${k} must be hours or a duration like 10m, 1h 30m or 1d 4h`);
     else v[k] = k === "logged" ? n || 0 : n;
   }
   if ("labels" in input) {

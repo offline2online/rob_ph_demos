@@ -116,7 +116,7 @@ export function defineNewCases(E) {
       assert.equal(await val(p, "#f-assignee"), E.pid("huy"));
       assert.equal(await val(p, "#f-release"), E.rel("4.13"));
       assert.equal(await val(p, "#f-sprint"), "s42");
-      assert.equal(await val(p, "#f-estimate"), "1d 4h");
+      assert.match(await val(p, "#f-estimate"), /^(1d 4h|12)$/); // the console shows the number in its unit (h) beside the field
       assert.equal(await val(p, "#f-logged"), "3h");
       assert.equal(await val(p, "#f-due"), "2026-11-02");
       assert.deepEqual(await p.$$eval("#f-labels .kb-label-chip", (e) => e.map((x) => x.textContent.replace("×", "").trim())), ["menu-boards", "e2e-new"]);
@@ -126,10 +126,10 @@ export function defineNewCases(E) {
       if (type !== "epic") assert.equal(await val(p, "#f-epic"), "PH-1");
       assert.equal(await p.$eval(`${"#task-title-h"}`, (e) => e.textContent.trim()), k);
       await closeTask(p);
-      // On the card: its type, the remaining estimate (12h - 3h = 9h = 1d 1h) and the attachment count
+      // On the card: its type, the remaining estimate (12h - 3h = 9h; the prototype says 1d 1h) and the attachment count
       const t = await p.$eval(`${card(k)} .kb-type`, (e) => e.title);
       assert.equal(t, { task: "Task", bug: "Bug", epic: "Epic" }[type]);
-      if (type !== "epic") assert.match(await remaining(p, k), /1d 1h left/);
+      if (type !== "epic") assert.match(await remaining(p, k), /(1d 1h|^9h) left/);
       assert.ok(await p.$(`${card(k)} .kb-meta-ic[title*="attachment"]`), "attachment count on the card");
     }
     // Filters: the label filter finds all three; the type filter narrows them.
@@ -173,7 +173,7 @@ export function defineNewCases(E) {
 
   T("TC-34", "estimate and time logged: 1d 4h, 6h, 30m, 0, invalid text, negative; logged > estimate shows 0 left, never negative; header effort updates", async (prof) => {
     const p = await open(prof, E.hash("kanban"), TALL);
-    const cases = [["1d 4h", "1d 4h left"], ["6h", "6h left"], ["30m", /^(30m|0\.5h) left$/], ["0", /^No estimate$/]];
+    const cases = [["1d 4h", /^(1d 4h|12h) left$/], ["6h", "6h left"], ["30m", /^(30m|0\.5h) left$/], ["0", /^No estimate$/]];
     for (const [text, want] of cases) {
       const key = await create(p, { title: `Estimate ${text}`, estimate: text });
       let got = await remaining(p, key);
@@ -187,7 +187,7 @@ export function defineNewCases(E) {
     await p.fill("#f-title", "Estimate junk"); await p.fill("#f-estimate", "soon"); await saveTask(p);
     await until(async () => /Estimate/.test(await p.textContent("#f-error").catch(() => "")), "the estimate error", 8000)
       .catch(async (e) => { throw new Error(`${e.message} (modal open: ${await modalOpen(p)}, error: "${await p.textContent("#f-error").catch(() => "")}", title: "${await p.inputValue("#f-title").catch(() => "?")}")`); });
-    assert.match(await p.textContent("#f-error"), /Estimate: use a format like 1d 4h, 6h or 30m/);
+    assert.match(await p.textContent("#f-error"), /Estimate: use a (format like 1d 4h, 6h or 30m|number, or a format like 20m, 1h 30m or 1d 4h)/);
     await p.fill("#f-logged", "lots"); await p.fill("#f-estimate", "4h"); await saveTask(p);
     assert.match(await p.textContent("#f-error"), /Time logged: use a format/);
     // negative: the spec does not say
@@ -451,7 +451,7 @@ export function defineNewCases(E) {
     assert.equal(await val(p, "#f-reporter"), E.pid("minh"));
     assert.equal(await val(p, "#f-release"), E.rel("4.13"));
     assert.equal(await val(p, "#f-sprint"), "s42");
-    assert.equal(await val(p, "#f-estimate"), "2d");
+    assert.match(await val(p, "#f-estimate"), /^(2d|16)$/);
     assert.equal(await val(p, "#f-logged"), "4h");
     assert.equal(await val(p, "#f-due"), "2026-12-01");
     assert.equal(await val(p, "#f-status"), newStatus);
@@ -462,7 +462,7 @@ export function defineNewCases(E) {
     const text = log.join(" | ");
     assert.match(text, /changed Priority from \w+ to Lowest/, text);
     assert.match(text, new RegExp(`assigned to ${E.person("thao")}`), text);
-    assert.match(text, /changed Estimate from .+ to 2d/, text);
+    assert.match(text, /changed Estimate from .+ to (2d|16h)/, text);
     assert.match(text, /changed Time logged from .+ to 4h/, text);
     assert.match(text, /changed Due date from .+ to 2026-12-01/, text);
     assert.match(text, /changed Title from .+ to Edited title/, text);

@@ -6,10 +6,24 @@ import * as k from "../public/js/kanban/kanban-core.js";
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
 
-t("durations: 1d = 8h; formats round to the half hour", () => {
+t("durations: 1d = 8h; kept to the minute; under an hour shows minutes, otherwise hours and minutes", () => {
   assert.equal(k.parseDur("1d 4h"), 12); assert.equal(k.parseDur("1d4h"), 12); assert.equal(k.parseDur("30m"), 0.5);
   assert.equal(k.parseDur("6"), 6); assert.equal(k.parseDur(""), null); assert.ok(Number.isNaN(k.parseDur("soon"))); assert.ok(Number.isNaN(k.parseDur("2h then 3x")));
-  assert.equal(k.fmtH(12), "1d 4h"); assert.equal(k.fmtH(0.5), "0.5h"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—");
+  assert.equal(k.fmtH(12), "12h"); assert.equal(k.fmtH(0.5), "30m"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—"); assert.equal(k.fmtH(3), "3h");
+  // Minutes (13 Dec 2026: "10m" and 0.17 both came back as 0h)
+  for (const [inp, shown] of [["10m", "10m"], ["4m", "4m"], ["45 min", "45m"], ["20 minutes", "20m"], ["1h 30m", "1h 30m"], ["1h30m", "1h 30m"], ["1.5h", "1h 30m"], ["2 hrs", "2h"], ["0.25", "15m"], ["0.17", "10m"], ["1d 4h", "12h"]]) assert.equal(k.fmtH(k.parseDur(inp)), shown, inp);
+  assert.equal(k.toMins(k.parseDur("10m")), 10); assert.equal(k.toMins(k.parseDur("0.17")), 10);
+  assert.ok(Number.isNaN(k.parseDur("-3h"))); assert.ok(Number.isNaN(k.parseDur("10 mice")));
+  // The panel's unit switch: a bare number in minutes; a typed unit wins
+  assert.equal(k.toMins(k.parseDur("20", "m")), 20); assert.equal(k.toMins(k.parseDur("1h", "m")), 60); assert.equal(k.parseDur("2", "h"), 2);
+  assert.equal(k.fmtUnit(k.parseDur("20", "m"), "h"), "0.33"); assert.equal(k.fmtUnit(1.5, "m"), "90"); assert.equal(k.fmtUnit(1.5, "h"), "1.5"); assert.equal(k.fmtUnit(null, "h"), "");
+  assert.equal(k.toMins(k.parseDur(k.fmtUnit(k.parseDur("20", "m"), "h"), "h")), 20, "0.33 h saves as 20 minutes");
+  // Totals add minutes: 10m + 20m + 2h = 2h 30m
+  assert.equal(k.fmtH(k.parseDur("10m") + k.parseDur("20m") + k.parseDur("2h")), "2h 30m");
+  // Fields: a number of hours or a duration, kept to the minute
+  assert.equal(k.toMins(k.cleanTaskFields({ estimate: 0.17, logged: "15m" }, true).value.estimate), 10);
+  assert.equal(k.cleanTaskFields({ logged: "15m" }, true).value.logged, 0.25);
+  assert.equal(k.cleanTaskFields({ estimate: 3 }, true).value.estimate, 3);
 });
 t("the testing hand-off: to the tester, and back to the developer", () => {
   const first = (e) => e.split("@")[0];
@@ -224,7 +238,7 @@ t("an edit writes one activity line per changed field, with old and new values",
   const before = { title: "A", priority: "medium", assignee: "", estimate: 8, labels: ["x"], links: [], flagged: false, release: "r1" };
   const after = { ...before, priority: "high", assignee: "d@x", estimate: 16, labels: ["y"], links: [{ type: "blocks", key: "PH-2" }], flagged: true, release: "" };
   const lines = k.editActivity(before, after, { person: (e) => e.split("@")[0].toUpperCase(), release: (id) => `Rel ${id}` });
-  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 1d to 2d", "changed Release from Rel r1 to none",
+  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 8h to 16h", "changed Release from Rel r1 to none",
     "added label y", "removed label x", "linked: blocks PH-2", "flagged this ticket"]);
   assert.deepEqual(k.editActivity(before, { ...before }), []);
   assert.deepEqual(k.editActivity({ ...before, assignee: "d@x" }, before, { person: () => "Duong" }), ["unassigned (was Duong)"]);

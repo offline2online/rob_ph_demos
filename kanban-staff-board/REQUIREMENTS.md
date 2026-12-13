@@ -119,7 +119,7 @@ toast shows, no ticket opens and nothing is written.
 **KB-BOARD-1 Columns.** Backlog → Ready for Dev → In Progress → Ready for
 Testing → Approved for Deployment → Completed / Withdrawn. AC: six columns in
 that order; each header shows the count and remaining effort (estimate minus
-logged, never below zero; `1d = 8h`).
+logged, never below zero), added in minutes and shown as in KB-MOD-6.
 
 **KB-BOARD-2 Completed / Withdrawn.** The last column holds two resolutions
 with separate counts: **Completed** and **Withdrawn**. AC: the header shows
@@ -190,7 +190,7 @@ moving it back to In Progress or Ready for Dev returns it to that developer. AC:
 <developer>"; a toast states the reassignment; the activity log records it.
 Every edit of a ticket's fields on the board also writes one activity line per
 changed field, with the old and new value ("changed Priority from Medium to
-High", "assigned to Duong", "changed Estimate from 1d to 2d", added/removed
+High", "assigned to Duong", "changed Estimate from 8h to 16h", added/removed
 labels, linked/unlinked tickets); status moves keep their own line.
 
 **KB-BOARD-5a Needs more work** (24 Nov 2026). A ticket in Ready for Testing
@@ -811,7 +811,25 @@ under the ticket as before. Tested by KB-C40 in
 `backlog-tracker/test/ui/staff-kanban.test.mjs`.
 
 **KB-MOD-6 Validation.** Required fields (per settings) are marked and
-checked on save; estimate and time logged accept `1d 4h`, `6h`, `30m`.
+checked on save; estimate and time logged accept `10m`, `45 min`, `1h 30m`,
+`1.5h`, `1d 4h` (`1d = 8h`) and a bare number of hours, over MCP
+(`kanban_create_task`, `kanban_create_tasks`, `kanban_update_task`) and in
+the ticket panel.
+
+*Minutes (13 Dec 2026).* Durations are stored as hours (`estimate`,
+`logged`), kept to the minute (10m is 1/6 h), never rounded to the half hour:
+"10m" and 0.17 had both saved and shown as "0h". Every value is shown the same
+way, on the card, remaining, time logged, column totals, the report and
+`kanban_get_task` / `kanban_release_report`: under an hour in minutes
+(`10m`), otherwise hours and minutes (`3h`, `1h 30m`, `12h 30m`; days are no
+longer shown). Totals add minutes (10m + 20m + 2h = `2h 30m`). Beside the
+Estimate field a `min | h` switch says how a bare number is read: a ticket
+under an hour opens in minutes, otherwise in hours. Switching converts the
+number shown (90 min ↔ 1.5 h, 20 min ↔ 0.33 h) without changing the amount and
+is not an unsaved change; a unit typed in the text (`1h 30m`) wins over the
+switch, and 0.33 h saves as 20 minutes. Existing whole-hour estimates are
+unchanged. Tested by KB-C42 in `backlog-tracker/test/ui/staff-kanban.test.mjs`,
+`kanban-core.test.mjs` and `kanban-mcp.test.js`.
 
 **KB-MOD-7 A click outside never discards (23 Nov 2026).** Clicking the dimmed
 area around the ticket dialog closes it only when nothing in it has changed. A
@@ -999,7 +1017,7 @@ stored by lowercased email; release ids are the console's `releases` ids.
 | Collection | Shape |
 |---|---|
 | `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at}` or null, KB-BOARD-5a), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
-| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours or null), `logged` (hours), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By` |
+| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By` |
 | `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit) |
 | `kanbanTasks/{PH-n}/activity/{id}` | `who`, `at`, `text` (moves, field changes with old and new value, links, flags); append-only. The History tab reads these lines back (KB-HIST-1) |
 | `kanbanCounters/main` | `nextNumber`, advanced in the same transaction as the ticket it numbers |

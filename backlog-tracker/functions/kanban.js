@@ -163,7 +163,7 @@ const DRAFT_SCHEMA = {
     priority: { type: "string", enum: ["", "highest", "high", "medium", "low", "lowest"] },
     assignee: { type: "string", description: "One of the given people's ids (emails), or empty." },
     release: { type: "string", description: "One of the given release ids, or empty for none." },
-    estimateHours: { type: ["number", "null"], description: "Hours of work if an estimate was said (1 day = 8 hours), else null." },
+    estimateHours: { type: ["number", "null"], description: "Hours of work if an estimate was said (1 day = 8 hours; minutes as a fraction, e.g. 10 minutes = 0.1667), else null." },
     due: { type: "string", description: "YYYY-MM-DD if a deadline was said, else empty." },
     sprint: { type: "string", description: "One of the given sprint ids, or empty." },
     labels: { type: "array", items: { type: "string" } },
@@ -219,7 +219,7 @@ function draftFromClaude(o, c) {
     labels: Array.isArray(o.labels) ? [...new Set(o.labels.map((l) => String(l).trim().toLowerCase().replace(/\s+/g, "-")).filter(Boolean))].slice(0, 10) : [],
     flagged: o.flagged === true,
   };
-  if (typeof o.estimateHours === "number" && o.estimateHours > 0 && o.estimateHours < 10000) out.estimate = Math.round(o.estimateHours * 4) / 4;
+  if (typeof o.estimateHours === "number" && o.estimateHours > 0 && o.estimateHours < 10000) out.estimate = Math.round(o.estimateHours * 60) / 60;
   if (!out.title) return null;
   return out;
 }
@@ -947,8 +947,8 @@ function kanbanTools(h) {
     type: { type: "string", enum: ["task", "bug", "epic"] }, priority: { type: "string", enum: ["highest", "high", "medium", "low", "lowest", ""] },
     assignee: PERSON, reporter: PERSON, release: { type: "string", description: "A console release id (kanban_list_people returns them too)." },
     sprint: { type: "string" }, project: { type: "string", description: "A console project (id or name) the ticket belongs to; empty clears it. kanban_list_people lists them." },
-    estimate: { type: ["string", "number"], description: "Hours, or a duration like 1d 4h (1d = 8h)." },
-    logged: { type: ["string", "number"], description: "Time logged: hours or a duration." }, due: { type: "string", description: "YYYY-MM-DD" },
+    estimate: { type: ["string", "number"], description: "A duration like 10m, 45 min, 1h 30m, 1.5h or 1d 4h (1d = 8h), or a bare number of hours (0.25 = 15m). Kept to the minute; shown as 10m, 1h 30m." },
+    logged: { type: ["string", "number"], description: "Time logged: a duration like 15m or 1h 30m, or a bare number of hours. Kept to the minute." }, due: { type: "string", description: "YYYY-MM-DD" },
     labels: { type: "array", items: { type: "string" } }, epic: { type: "string", description: "Parent ticket key (an epic, or a task or subtask: tickets nest at most four levels, Epic > Task > Subtask > Sub-subtask), or empty." },
     links: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: core.LINK_TYPES }, key: { type: "string" } }, required: ["type", "key"] } },
     flagged: { type: "boolean" },

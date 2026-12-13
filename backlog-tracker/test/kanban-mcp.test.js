@@ -291,6 +291,23 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.strictEqual(task("PH-3").flagged, true);
   });
 
+  await test("estimates and time logged keep minutes: 10m, 45 min, 1h 30m, 1.5h, 0.25 (not 0h)", async () => {
+    for (const [estimate, shown] of [["10m", "10m"], ["45 min", "45m"], ["1h 30m", "1h 30m"], ["1.5h", "1h 30m"], [0.25, "15m"], [0.17, "10m"]]) {
+      const u = await tool(sam, "kanban_update_task", { key: "PH-3", estimate });
+      assert.ok(!u.isError, u.text);
+      const g = (await tool(sam, "kanban_get_task", { key: "PH-3" })).json;
+      assert.strictEqual(g.estimate, shown, String(estimate));
+    }
+    await tool(sam, "kanban_update_task", { key: "PH-3", estimate: "20m", logged: "15m" });
+    const g = (await tool(sam, "kanban_get_task", { key: "PH-3" })).json;
+    assert.strictEqual(g.logged, "15m"); assert.strictEqual(g.remaining, "5m");
+    assert.strictEqual(Math.round(task("PH-3").estimate * 60), 20);
+    const made = await tool(sam, "kanban_create_tasks", { tasks: [{ title: "Five-minute fix", estimate: "5m" }] });
+    assert.ok(!made.isError, made.text);
+    await tool(sam, "kanban_update_task", { key: "PH-3", estimate: "3h", logged: "2h" });
+    assert.strictEqual((await tool(sam, "kanban_get_task", { key: "PH-3" })).json.estimate, "3h");
+  });
+
   await test("acceptance criteria: 5 on create, returned by kanban_get_task, counted in the list and on the card", async () => {
     const r = await tool(sam, "kanban_create_task", { title: "Criteria ticket", acceptanceCriteria: ["Field A is required", { text: "Saves on Enter", done: true }, "Shows an error on 500", "Clears on cancel", "Keyboard reachable"] });
     assert.ok(!r.isError, r.text);
