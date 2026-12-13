@@ -128,6 +128,8 @@ ok( "# T\n\nLast updated: 1 May 2026\n\n## A\n" === ai_twin_with_updated( "# T\n
 $wl = markdown_twin( 'White Label Retail Media Platform', 'Summary.', LT_SITE . '/white-label-retail-media-platform/', '<h1>White Label</h1><p>Body.</p>', LT_DATE );
 ok( false !== strpos( $wl, 'Source: ' . LT_SITE . "/white-label-retail-media-platform/\n\nLast updated: " . LT_DATE . "\n\n" ), 'White Label twin: Last updated under the source line' );
 ok( false === strpos( markdown_twin( 'X', '', LT_SITE . '/x/', '<p>x</p>' ), 'Last updated' ), 'no date, no line (any other twin is unchanged)' );
+$wl2 = markdown_twin( 'White Label Retail Media Platform', 'Summary.', LT_SITE . '/white-label-retail-media-platform/', '<h1>White Label</h1><p class="ph-ind-def">Def.</p><p class="ph-ind-updated" data-phind="updated">Last updated <time datetime="2026-12-13">13 December 2026</time></p><p>Body.</p>', LT_DATE );
+ok( 1 === substr_count( $wl2, 'Last updated' ) && false !== strpos( $wl2, 'Def.' ) && false !== strpos( $wl2, 'Body.' ), 'a page that prints its own Last updated line still gets one in the twin (13 Dec 2026: White Label had two)' );
 $main = (string) file_get_contents( $ae . '/main.php' );
 ok( false !== strpos( $main, "faq_html( \$post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', \$post ) : '' );" ), 'PH Agent Endpoint: the twin of an allow-listed page (the White Label page) gets the page\'s modified date' );
 

@@ -317,6 +317,8 @@ function markdown_twin( $title, $summary, $canonical, $body_html, $updated = '' 
 	$md .= 'Source: ' . $canonical . "\n\n";
 	if ( trim( (string) $updated ) !== '' ) {
 		$md .= 'Last updated: ' . trim( (string) $updated ) . "\n\n";
+		// The page's own visible date (industry-answers.php's ph-ind-updated line) would print it a second time.
+		$body_html = preg_replace( '#<p\b[^>]*\bph-ind-updated\b[^>]*>.*?</p>#s', '', (string) $body_html );
 	}
 	$body = html_to_markdown( $body_html );
 	// The page's own H1 duplicates the title line.
