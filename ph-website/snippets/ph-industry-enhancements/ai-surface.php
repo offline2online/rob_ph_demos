@@ -14,7 +14,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_TELCO_MODEL_TEST' ) ) {
 
 require_once __DIR__ . '/calculators.php';
 
-const PH_AI_SITEMAP = 'https://personalisationhub.com/sitemaps.xml';
+/** The one Sitemap line in robots.txt (13 Dec 2026, retail media plan week 1: the ticket's exact URL; it was /sitemaps.xml). */
+const PH_AI_SITEMAP = 'https://personalisationhub.com/sitemap_index.xml';
 /** Crawlers and agents named in robots.txt: search and retrieval bots, user-triggered fetchers and training opt-in tokens. */
 const PH_AI_AGENTS = array( 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'Bingbot' );
 

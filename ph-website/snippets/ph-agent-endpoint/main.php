@@ -83,6 +83,7 @@ add_action( 'wp_head', function () {
 	$j = json_ld( graph_for( $post->ID, page_title( $post ), page_summary( $post ) ) );
 	if ( $j !== '' ) {
 		echo '<script type="application/ld+json">' . $j . "</script>\n";
+		do_action( 'ph_org_ld_printed' );
 	}
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( twin_url( $post->ID ) ) . "\" />\n";
 }, 20 );
@@ -579,3 +580,17 @@ add_action( 'parse_request', function () {
 	echo $out['body']; // phpcs:ignore WordPress.Security.EscapeOutput -- JSON or markdown from the help service, console addresses rewritten.
 	exit;
 }, 0 );
+
+/*
+ * Organization on every page (13 Dec 2026): a page none of the snippets gave a graph (this one, Industries, Run Your Own RMN, Blog,
+ * Support Centre; each fires ph_org_ld_printed after printing) gets the Organization alone. Late in the head, after them all.
+ */
+add_action( 'wp_head', function () {
+	if ( did_action( 'ph_org_ld_printed' ) || is_admin() || is_feed() || is_robots() || is_embed() ) {
+		return;
+	}
+	$j = json_ld( organization_graph() );
+	if ( $j !== '' ) {
+		echo '<script type="application/ld+json">' . $j . "</script>\n";
+	}
+}, 99 );

@@ -31,6 +31,12 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 - [Quick Service Restaurants](https://personalisationhub.com/industries/qsr/?format=md): Higher order value from every screen.
 - [Banking](https://personalisationhub.com/industries/banking/?format=md): More home loan applications from branches.
 
+## Retail media
+
+- Personalisation Hub is white-label retail media software that lets a retailer run its own retail media network on its store screens, self-hosted in its own AWS account.
+- Retailers sell each screen slot three ways: direct to an advertiser, as a programmatic guaranteed deal through a DSP, or in open auction for slots left unsold.
+- DSPs bid on the slot and the retailer\'s environment decides what plays. Bid requests never carry shopper or loyalty data.
+
 ## Pricing and trial
 
 - [Personalisation Hub on AWS Marketplace](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub): buy and deploy into your own AWS account; 30-day free trial. Pricing is listed on the Marketplace page.

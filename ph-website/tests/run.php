@@ -57,6 +57,14 @@ ok( $g2['@graph'][0] === $g['@graph'][0] && $g2['@graph'][1] === $g['@graph'][1]
 ok( $g['@graph'][0] === organization_node() && $g['@graph'][1] === software_node(), 'nodes come from the one source' );
 $offer = software_node()['offers'];
 ok( $offer['url'] === 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' && $offer['price'] === '0', 'AWS free trial offer' );
+/* 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): the White Label page (3266) carries its own SoftwareApplication in place of the shared one */
+$wl  = graph_for( 3266, 'White Label Retail Media Platform', 'x' );
+$wls = array_values( array_filter( $wl['@graph'], function ( $n ) { return 'SoftwareApplication' === $n['@type']; } ) );
+ok( 1 === count( $wls ) && 'https://personalisationhub.com/#software' === $wls[0]['@id'] && $wl['@graph'][0] === organization_node(), 'White Label page: one SoftwareApplication (shared id), the shared Organization' );
+ok( 'Personalisation Hub' === $wls[0]['name'] && 'BusinessApplication' === $wls[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $wls[0]['operatingSystem'], 'White Label page: name, BusinessApplication, self-hosted in your AWS account' );
+ok( 0 === strpos( $wls[0]['description'], 'A white label retail media platform lets a retailer run its own retail media network under its own brand.' ), "White Label page: description is the page's opening definition" );
+ok( $wls[0]['offers'] === $offer && ! isset( $wls[0]['aggregateRating'] ) && ! isset( $wls[0]['review'] ), 'White Label page: the free trial offer (its FAQ shows the trial), no rating or review' );
+ok( null === \AngieSnippets\PhAgentEndpoint___ID__\retail_software_node( 7020 ) && $g['@graph'][1] === software_node(), 'other pages keep the shared SoftwareApplication' );
 ok( count( graph_for( 2389, 'Home', '' )['@graph'][3]['itemListElement'] ) === 1, 'home breadcrumb is one item' );
 ok( count( $g['@graph'][3]['itemListElement'] ) === 2, 'feature breadcrumb is two items' );
 
@@ -107,6 +115,12 @@ define( 'ABSPATH', '/' );
 $GLOBALS['hooks'] = array();
 function add_action( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
 function add_filter( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
+if ( ! function_exists( 'do_action' ) ) {
+	function do_action( $h ) { $GLOBALS['did_actions'][ $h ] = ( $GLOBALS['did_actions'][ $h ] ?? 0 ) + 1; }
+}
+if ( ! function_exists( 'did_action' ) ) {
+	function did_action( $h ) { return $GLOBALS['did_actions'][ $h ] ?? 0; }
+}
 $GLOBALS['posts'] = array(
 	7020 => (object) array( 'ID' => 7020, 'post_type' => 'page', 'post_status' => 'publish', 'post_password' => '', 'post_title' => 'Digital Signage', 'post_excerpt' => 'Sig', 'post_modified_gmt' => 'x', 'post_content' => '<h1>' . 'T' . '</h1><p>Body</p>' ),
 	3477 => (object) array( 'ID' => 3477, 'post_type' => 'page', 'post_status' => 'draft', 'post_password' => '', 'post_title' => 'Store Sites', 'post_excerpt' => '', 'post_modified_gmt' => 'x', 'post_content' => '<h1>' . 'T' . '</h1><p>Body</p>' ),
@@ -137,6 +151,33 @@ foreach ( array( 3477, 3566, 555 ) as $id ) {
 	$GLOBALS['q'] = $id;
 	$GLOBALS['hooks']['wp_head'][0]();
 	ok( ob_get_clean() === '', "no JSON-LD or twin link for $id" );
+}
+/* 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): Organization on every page. The last wp_head hook prints the Organization alone where no snippet printed a graph. */
+if ( ! function_exists( 'is_robots' ) ) {
+	function is_robots() { return false; }
+}
+if ( ! function_exists( 'is_embed' ) ) {
+	function is_embed() { return false; }
+}
+$org_fallback = end( $GLOBALS['hooks']['wp_head'] );
+$GLOBALS['did_actions'] = array();
+ob_start();
+$org_fallback();
+$fb = ob_get_clean();
+ok( 1 === preg_match( '#^<script type="application/ld\+json">(.*)</script>\n$#s', $fb, $fbm ), 'a page with no graph gets one Organization script' );
+$fbd = json_decode( $fbm[1] ?? '', true );
+ok( is_array( $fbd ) && 1 === count( $fbd['@graph'] ) && $fbd['@graph'][0] === organization_node(), 'the fallback is the shared Organization alone (no page title, description or content)' );
+ob_start();
+$GLOBALS['q'] = 7020;
+$GLOBALS['hooks']['wp_head'][0]();
+ob_end_clean();
+ok( did_action( 'ph_org_ld_printed' ) > 0, 'printing the page graph marks the Organization as printed' );
+ob_start();
+$org_fallback();
+ok( '' === ob_get_clean(), 'no second Organization on a page whose graph already has it' );
+$GLOBALS['did_actions'] = array();
+foreach ( array( 'ph-blog/main.php', 'ph-support-centre/main.php', 'ph-industry-enhancements/main.php', 'ph-industry-enhancements/operator.php' ) as $f ) {
+	ok( false !== strpos( (string) file_get_contents( dirname( __DIR__ ) . '/snippets/' . $f ), "do_action( 'ph_org_ld_printed' );" ), "$f marks its graph as printed" );
 }
 
 
@@ -385,9 +426,10 @@ ok( count( $allids ) === 2, 'one Organization id and one SoftwareApplication id 
 $o = organization_node();
 ok( $o['legalName'] === 'Personalisation Hub Pty Ltd' && $o['foundingDate'] === '2018' && $o['founder']['name'] === 'Rob Geerdink', 'Organization has legalName, foundingDate 2018 and founder' );
 ok( strpos( $o['logo'], 'https://personalisationhub.com/' ) === 0, 'Organization has a logo' );
-ok( count( $o['sameAs'] ) === 5 && in_array( 'https://www.linkedin.com/company/personalisation-hub/', $o['sameAs'], true ) && in_array( 'https://signage.amazon.com/cms-partners/personalisation-hub', $o['sameAs'], true ), 'Organization sameAs: LinkedIn, AWS Marketplace, Amazon Signage CMS, X, seller profile' );
+ok( $o['sameAs'] === array( 'https://www.g2.com/products/personalisation-hub/reviews', 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76', 'https://signage.amazon.com/cms-partners/personalisation-hub', 'https://www.producthunt.com/products/personalisation-hub' ), 'Organization sameAs: exactly G2, the AWS Marketplace listing, Amazon Signage CMS partners and Product Hunt (13 Dec 2026; no LinkedIn until the footer links it, no X, no seller profile)' );
 $oj = json_encode( $o ) . json_encode( software_node() );
-ok( ! preg_match( '/Sydney|Australia|crunchbase|g2\.com|address|2016/i', $oj ), 'no location, Crunchbase, G2 or 2016 in the entity schema' );
+ok( ! preg_match( '/Sydney|Australia|crunchbase|address|2016/i', $oj ), 'no location, Crunchbase or 2016 in the entity schema' );
+ok( ! preg_match( '/aggregateRating|"review"/i', $oj ), 'no rating or review markup: no public reviews yet' );
 ok( $o['areaServed'] === 'Worldwide', 'Organization serves Worldwide (a scope, not a location)' );
 ok( strpos( file_get_contents( $snips . '/ph-support-centre/main.php' ), "const SITE_NAME    = 'Personalisation Hub Support Centre'" ) !== false, 'Support Centre WebSite is named Support Centre' );
 
