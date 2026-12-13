@@ -14,11 +14,11 @@ This is a static site repository used to publish HTML and static resources (CSS,
 - `ph-website/` — PHP snippets for the WordPress site personalisationhub.com (versioned and reviewed here, deployed through the Elementor MCP; not served by GitHub Pages). Start with `ph-website/snippets/ph-agent-endpoint/README.md`
 - Static assets (CSS, JS, images) go directly in the repo root or organized subdirectories
 - `media-studio/` — image and video generation for the website and blog (Nano Banana Pro, Veo 3.1, LTX 2.5): a local API + web UI + CLI, and `.github/workflows/media-studio.yml` to run it on a runner. Its provider keys are kept **encrypted in the PH Agent Console** (Settings → Integrations & MCP → Media Studio API keys, `backlog-tracker/functions/media-keys.js`) and fetched at run time with `BOARD_API_KEY`. Not served by GitHub Pages. See `media-studio/README.md`
-- `ph-website/` — the PHP, JS and CSS running on personalisationhub.com (Angie snippets, `snippets/MANIFEST.json`); the PH Website session deploys it through the personalisationhub.com WordPress MCP (`ph-wordpress` in `.mcp.json`, as `ph-mcp`), never offline2online.com. See `ph-website/README.md`
+- `ph-website/` — the PHP, JS and CSS running on personalisationhub.com (Angie snippets, `snippets/MANIFEST.json`); the PH Website session deploys it through the personalisationhub.com WordPress MCP (`ph-mcp`), never offline2online.com. See `ph-website/README.md`
 
 ## The offline2online.com WordPress site is an MCP server — `.mcp.json`
 
-**Not for PH Website work.** offline2online.com is an unrelated company's site. PH Website (`ph-website/`, personalisationhub.com) builds and deploys use only the personalisationhub.com WordPress MCP (`ph-wordpress`, next section) as the `ph-mcp` admin user, never the server below. Leave `ELEMENTOR_MCP_AUTH` unset in PH Website routine environments. The Calendly link `rob-offline2online` is a booking URL, not a reason to connect to offline2online.com.
+**Not for PH Website work.** offline2online.com is an unrelated company's site. PH Website (`ph-website/`, personalisationhub.com) builds and deploys use only the personalisationhub.com WordPress MCP as the `ph-mcp` admin user, never the server below. Leave `ELEMENTOR_MCP_AUTH` unset in PH Website routine environments. The Calendly link `rob-offline2online` is a booking URL, not a reason to connect to offline2online.com.
 
 `.mcp.json` at the repo root registers the Elementor MCP endpoint on
 offline2online.com (`https://offline2online.com/wp-json/elementor/mcp/`)
@@ -47,33 +47,6 @@ password removed). **Never commit that value — this repo is public.**
   variable there.
 - Rotate or revoke the application password from the WordPress user's
   profile → Application Passwords; the file needs no change.
-
-## The personalisationhub.com WordPress site is an MCP server too — `ph-wordpress` in `.mcp.json`
-
-**PH Website sessions use `ph-wordpress`, and only that.** `.mcp.json`
-also registers the official Elementor MCP on personalisationhub.com
-(`https://personalisationhub.com/wp-json/elementor/mcp/`) as the
-project-scoped server `ph-wordpress`, acting as the dedicated `ph-mcp`
-WordPress user. It follows the pattern above exactly: no credential in the
-file, and its `Authorization` header reads `PH_WP_MCP_AUTH`, the base64 of
-`ph-mcp:<application-password>` (spaces in the application password
-removed). **Never commit that value — this repo is public.**
-
-- **Cloud environments** (the PH Website build environment the board's
-  Routine runs in): set `PH_WP_MCP_AUTH=<value>` in the environment's
-  Environment variables, and set its Network access to **Custom** with
-  `personalisationhub.com` in Allowed domains (tick "Also include default
-  list of common package managers"). Sessions started afterwards show
-  `ph-wordpress` connected.
-- Without the variable the server is inert: `claude mcp list` shows a
-  "Missing environment variables: PH_WP_MCP_AUTH" warning and the
-  connection fails; nothing else breaks. A session with no `ph-wordpress`
-  falls back to writing a Claude Code desktop prompt for the WordPress side
-  (`ph-website/README.md` → "How a deploy works").
-- Rotate or revoke the password from the `ph-mcp` user's profile →
-  Application Passwords, then update the variable; the file needs no change.
-- PH Website work never uses `offline2online-elementor`, and
-  `ELEMENTOR_MCP_AUTH` stays unset in PH Website environments.
 
 ## Only `menu-board-demo/functions` needs a separate manual deploy
 
