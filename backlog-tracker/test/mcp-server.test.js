@@ -2910,7 +2910,8 @@ async function rpc(token, method, params, id = 1) {
     // get_backlog_item returns each dependency with its title and status.
     env.store.col("backlogItems").set("dA00000000000000000a", Object.assign({}, env.store.col("backlogItems").get("dA00000000000000000a"), { status: "ready-for-testing" }));
     const detail = JSON.parse((await call("get_backlog_item", { itemId: "dB00000000000000000b" })).body.result.content[0].text);
-    assert.deepStrictEqual(detail.dependsOn, [{ id: "dA00000000000000000a", title: "Flow 1/9: train tests stop failing", status: "ready-for-testing", statusLabel: detail.dependsOn[0].statusLabel }]);
+    assert.deepStrictEqual(detail.dependsOn, [{ id: "dA00000000000000000a", board: "agent", title: "Flow 1/9: train tests stop failing", status: "ready-for-testing", statusLabel: detail.dependsOn[0].statusLabel, column: detail.dependsOn[0].statusLabel, delivered: false, satisfied: true }]);
+    assert.strictEqual(detail.locked, false, "a dependency on the train no longer holds it");
     assert.ok(detail.dependsOn[0].statusLabel, "with a readable status");
     const list = JSON.parse((await call("list_backlog_items", { projectId: "voiceproj", search: "Ticket dB" })).body.result.content[0].text);
     const row = list.items.find((i) => i.id === "dB00000000000000000b");

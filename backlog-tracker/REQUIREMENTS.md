@@ -219,7 +219,8 @@ copy `public/js/release-groups.js`).
   lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
-  dependsOnItemIds?: string[],  // 14 Nov 2026 (build order) — the tickets (any project, at most 20) this one builds after. Filled from the Dependencies section at intake, by a build session that finds a real code dependency, by Edit item → Builds after, or over MCP. Browsers may write it (a list of at most 20 strings) — see "Build order"
+  kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
+  dependsOnItemIds?: string[],  // 14 Nov 2026 (build order) — the tickets (any project, at most 20) this one builds after; a PH key names a Staff Kanban ticket, which holds the build until it is Completed (13 Dec 2026). Filled from the Dependencies section at intake, by a build session that finds a real code dependency, by Edit item → Builds after, or over MCP. Browsers may write it (a list of at most 20 strings) — see "Build order"
   dependsOnSource?: "intake" | "build" | "manual" | null, // 14 Nov 2026 — who set dependsOnItemIds. Intake replaces only its own list; a "build" or "manual" list is only ever added to. Written by the intake trigger and MCP, never a browser (a pipeline field in firestore.rules)
   queuedAfter?: { itemId: string, title: string, at: timestamp } | null, // 14 Nov 2026 — a Ready for Dev click queued this ticket behind a same-area lane-mate; the automation starts it when that one lands or fails (sweepBuildQueue) and the card shows "Queued: builds after <title>". Function/automation only
   buildSession?: { status?: "done" | "error", finishedAt?, reportedAt?: timestamp, errorMessage?, heartbeatAt?: timestamp, phase?: "reading" | "building" | "testing" | "packaging", attemptId?: string }, // the session's own report. heartbeatAt/phase/attemptId (14 Nov 2026) are its heartbeat: written when it starts, at each phase change and at least every 10 minutes; a heartbeat counts only when attemptId equals the card's buildAttemptId. Automation/Routine identity only (a pipeline field in firestore.rules)
@@ -997,6 +998,20 @@ and `test/build-order.test.js`):
   its own list; a list a build session (`"build"`) or a person
   (`"manual"`) set is merged, never overwritten. A reference that would
   close a loop is left out.
+- **A Staff Kanban ticket can be a dependency** (13 Dec 2026, ticket
+  yrjTyVBTfy09asCsoxqN). `dependsOnItemIds` may hold a PH key (Edit item →
+  Builds after takes one typed whole; `create_backlog_item` /
+  `update_backlog_item` accept one). It holds the ticket from build until that
+  Kanban ticket is **Completed** (`kanbanDependency` in `build-order.js` reads it
+  as "backlog" until then; a withdrawn one reads as archived and releases the
+  wait), read from `kanbanTasks` by the click, `send_to_build` and the
+  automation's dependency sweep (`getDependency` in `run-backlog-automation.js`),
+  which releases it and requests its build. The card shows "After: PH-n title ·
+  Staff Kanban · column". The other direction: a Kanban ticket "is blocked by" an
+  agent ticket is recorded on the agent ticket as `kanbanBlocks` (server-written,
+  `functions/kanban-deps.js`) and its card shows "Blocks: PH-n …"; that Kanban
+  ticket is locked until the agent ticket is Merged to Main (Live). Full rules:
+  `kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b.
 - **Settable by hand.** Edit item → **Builds after** searches open tickets
   (this project first) and refuses a loop with the loop named ("A waits for
   B waits for A"). MCP `create_backlog_item` / `update_backlog_item` take

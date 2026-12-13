@@ -1281,7 +1281,7 @@ function cardHTML(item) {
       <h3 class="card-title">${escapeHTML(item.title)}</h3>
       ${cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -1299,12 +1299,48 @@ function archivedCountForProject(pid) {
   return archivedStats.count[pid] || 0;
 }
 
+// Cross-board dependencies (yrjTyVBTfy09asCsoxqN): an agent ticket's
+// dependsOnItemIds may name a Staff Kanban ticket (PH-343), and
+// kanbanBlocks lists the Kanban tickets waiting on it. Their cards are
+// listened to live, one listener per key (at most 50), only once a card shows one.
+const KANBAN_DEP_RE = /^PH-\d+$/i;
+const isKanbanDep = (id) => typeof id === "string" && KANBAN_DEP_RE.test(id.trim());
+const kanbanDepCards = new Map(); // key -> card | null
+const KANBAN_DEP_COLUMN = { "backlog": "Backlog", "ready-for-dev": "Ready for Dev", "in-progress": "In Progress", "ready-for-testing": "Ready for Testing", "approved": "Approved for Deployment" };
+function kanbanDepCard(key) {
+  const k = String(key).trim().toUpperCase();
+  if (!kanbanDepCards.has(k) && kanbanDepCards.size < 50) {
+    kanbanDepCards.set(k, undefined);
+    onSnapshot(doc(db, "kanbanCards", k), (snap) => { kanbanDepCards.set(k, snap.exists() ? { ...snap.data(), key: k } : null); render(); }, () => kanbanDepCards.set(k, null));
+  }
+  return kanbanDepCards.get(k);
+}
+function kanbanDepColumn(c) {
+  if (!c) return "Removed";
+  return c.status === "done" ? (c.resolution === "withdrawn" ? "Withdrawn" : "Completed") : (KANBAN_DEP_COLUMN[c.status] || c.status || "Backlog");
+}
+// "PH-343 Rob's setup step · Staff Kanban · In Progress", linking to the ticket.
+function kanbanDepLinkHTML(key) {
+  const k = String(key).trim().toUpperCase();
+  const c = kanbanDepCard(k);
+  const title = c ? c.title : c === null ? "removed" : "loading…";
+  return `<a class="dependency-link dependency-link-kanban" href="#staff-kanban/ticket/${escapeHTML(k)}" title="Staff Kanban · ${escapeHTML(kanbanDepColumn(c))}">${escapeHTML(k)} ${escapeHTML(title || "")}</a><span class="dependency-board"> · Staff Kanban · ${escapeHTML(kanbanDepColumn(c))}</span>`;
+}
+// "Blocks PH-343": the Kanban tickets locked until this one is Merged to Main (Live).
+function kanbanBlocksChipHTML(item) {
+  const keys = (Array.isArray(item.kanbanBlocks) ? item.kanbanBlocks : []).filter(isKanbanDep);
+  if (!keys.length) return "";
+  const hover = `Staff Kanban ticket${keys.length === 1 ? "" : "s"} waiting on this one; ${keys.length === 1 ? "it unlocks" : "they unlock"} when this is Merged to Main (Live)`;
+  return `<span class="order-chip order-chip-blocks" title="${escapeHTML(hover)}"><span class="material-symbols-outlined">lock</span><span class="order-chip-label">Blocks: ${keys.map(kanbanDepLinkHTML).join(", ")}</span></span>`;
+}
+
 // A ticket waiting only on other tickets is not a question (1 Nov 2026): it
 // shows "Waiting for: <title>" with a link to each, no Answer button, and is
 // not counted as waiting on anyone. The automation releases it by itself.
 function dependencyFlagHTML(item) {
   const ids = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
   const links = ids.map((id) => {
+    if (isKanbanDep(id)) return kanbanDepLinkHTML(id);
     const dep = allItems.find((i) => i.id === id);
     return `<a class="dependency-link" href="#item-${escapeHTML(id)}" data-goto-item="${escapeHTML(id)}">${escapeHTML((dep && dep.title) || "another ticket")}</a>`;
   });
@@ -1330,8 +1366,13 @@ function buildOrderChipHTML(item) {
   if (item.blocked && item.blocked.reason === "waiting-on-dependency") return "";
   const ids = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
   if (!ids.length) return "";
-  const deps = ids.map((id) => ({ id, dep: allItems.find((i) => i.id === id) }));
+  const kanban = ids.filter(isKanbanDep);
+  const openKanban = kanban.filter((k) => { const c = kanbanDepCard(k); return c === undefined || (c && c.status !== "done"); });
+  const deps = ids.filter((id) => !isKanbanDep(id)).map((id) => ({ id, dep: allItems.find((i) => i.id === id) }));
   const unmet = deps.filter(({ dep }) => dep && (dep.status || "backlog") === "backlog");
+  if (!unmet.length && openKanban.length) {
+    return `<span class="order-chip order-chip-kanban" title="${escapeHTML("Builds after Staff Kanban ticket" + (openKanban.length === 1 ? "" : "s") + " reach Completed")}"><span class="material-symbols-outlined">lock</span><span class="order-chip-label">After: ${openKanban.map(kanbanDepLinkHTML).join(", ")}</span></span>`;
+  }
   if (!unmet.length) return "";
   const hover = `Builds after:\n${deps.map(({ id, dep }) => `• ${dep ? dep.title : id} — ${dep ? (DEP_STATUS_LABELS[dep.status || "backlog"] || dep.status) : "not on this board"}`).join("\n")}`;
   return `<span class="order-chip" title="${escapeHTML(hover)}"><span class="material-symbols-outlined">link</span><span class="order-chip-label">After: ${escapeHTML(unmet[0].dep.title || "another ticket")}${unmet.length > 1 ? ` +${unmet.length - 1}` : ""}</span></span>`;
@@ -3881,6 +3922,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
   "blocked", "dependsOnItemIds", "buildSession",
+  // Cross-board dependencies: the Staff Kanban tickets waiting on this one.
+  "kanbanBlocks",
 ];
 
 // With the persistent local cache a reload's listeners paint from IndexedDB
@@ -5784,6 +5827,11 @@ function renderEiDeps() {
     eiDepsValue.dispatchEvent(new Event("input", { bubbles: true }));
   }
   eiDepsChips.innerHTML = eiDeps.map((id) => {
+    if (isKanbanDep(id)) {
+      const c = kanbanDepCard(id);
+      const t = `${id.toUpperCase()} ${c ? c.title : ""}`.trim();
+      return `<span class="ei-dep-chip ei-dep-chip-kanban" title="${escapeHTML(`${t} — Staff Kanban · ${kanbanDepColumn(c)}`)}"><span class="ei-dep-chip-label">${escapeHTML(t)}</span><button type="button" class="ei-dep-remove" data-dep-id="${escapeHTML(id)}" aria-label="${escapeHTML(`Remove ${t}`)}">&times;</button></span>`;
+    }
     const dep = allItems.find((i) => i.id === id);
     const t = (dep && dep.title) || id;
     const st = dep ? (DEP_STATUS_LABELS[dep.status || "backlog"] || dep.status) : "not on this board";
@@ -5799,6 +5847,13 @@ function renderEiDepResults() {
     .filter((i) => i.id !== editingItemId && !eiDeps.includes(i.id) && EI_DEP_OPEN.has(i.status || "backlog") && (i.title || "").toLowerCase().includes(q))
     .sort((a, b) => (((a.projectId || GENERAL_PROJECT_ID) === pid ? 0 : 1) - ((b.projectId || GENERAL_PROJECT_ID) === pid ? 0 : 1)) || (a.title || "").localeCompare(b.title || ""))
     .slice(0, 8);
+  // A Staff Kanban key (PH-343) is offered as it is typed: this ticket is
+  // held from build until that ticket is Completed (yrjTyVBTfy09asCsoxqN).
+  const typedKey = isKanbanDep(eiDepsSearch.value.trim()) ? eiDepsSearch.value.trim().toUpperCase() : "";
+  const kanbanOption = typedKey && !eiDeps.includes(typedKey)
+    ? (() => { const c = kanbanDepCard(typedKey); return `<button type="button" class="ei-dep-option" role="option" data-dep-id="${escapeHTML(typedKey)}"><span>${escapeHTML(`${typedKey} ${c ? c.title : c === null ? "(no such ticket)" : ""}`.trim())}</span><span class="ei-dep-option-meta">Staff Kanban · ${escapeHTML(kanbanDepColumn(c))}</span></button>`; })()
+    : "";
+  if (kanbanOption) { eiDepsResults.innerHTML = kanbanOption; eiDepsResults.hidden = false; return; }
   eiDepsResults.innerHTML = matches.length
     ? matches.map((i) => {
       const other = (i.projectId || GENERAL_PROJECT_ID) !== pid ? ((projects.find((p) => p.id === i.projectId) || {}).name || "another project") : "";
@@ -5813,6 +5868,7 @@ eiDepsResults.addEventListener("click", (e) => {
   if (!btn || !editingItemId) return;
   const id = btn.dataset.depId;
   if (eiDeps.length >= 20) { setEiDepsError("At most 20 tickets."); return; }
+  if (isKanbanDep(id) && kanbanDepCard(id) === null) { setEiDepsError(`There is no Staff Kanban ticket ${id}.`); return; }
   const loop = dependencyLoopText(editingItemId, [id]);
   if (loop) { setEiDepsError(`That would make a loop: ${loop}.`); return; }
   setEiDepsError("");

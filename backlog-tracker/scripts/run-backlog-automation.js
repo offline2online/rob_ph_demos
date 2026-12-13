@@ -1607,6 +1607,18 @@ async function getItem(itemId) {
   return { id: itemId, ...fdoc((await res.json()).fields) };
 }
 
+// A dependency by id: a backlogItems ticket, or (a PH key) a Staff Kanban
+// ticket read as buildOrder.kanbanDependency maps it — held until Completed
+// (yrjTyVBTfy09asCsoxqN). null when it no longer exists.
+async function getDependency(id) {
+  if (!buildOrder.isKanbanKey(id)) return getItem(id);
+  const key = String(id).trim().toUpperCase();
+  const res = await fetch(`${FIRESTORE_BASE}/kanbanTasks/${key}`, { headers: await firestoreHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET kanbanTasks/${key} failed: ${res.status} ${await res.text()}`);
+  return buildOrder.kanbanDependency(key, fdoc((await res.json()).fields));
+}
+
 // Pure: is every dependency off the Backlog (landed, shipped, or gone)?
 function dependenciesLanded(depIds, statusById) {
   return (depIds || []).every((id) => {
@@ -1672,7 +1684,7 @@ async function sweepDependencyWaits() {
     if (!(id in docCache)) {
       if (backlogById.has(id)) docCache[id] = backlogById.get(id);
       else {
-        const d = await getItem(id).catch(() => undefined);
+        const d = await getDependency(id).catch(() => undefined);
         // A read that failed is treated as still in Backlog: never release on an error.
         docCache[id] = d === undefined ? { id, status: "backlog", title: "another ticket" } : d;
       }
@@ -1832,7 +1844,7 @@ async function releaseDependents(landed) {
         const titles = [];
         for (const d of deps) {
           if (d === landedId) { statusById[d] = "ready-for-testing"; }
-          const dep = await getItem(d).catch(() => undefined);
+          const dep = await getDependency(d).catch(() => undefined);
           if (d !== landedId) statusById[d] = dep === undefined ? "backlog" : dep && dep.status;
           titles.push((dep && dep.title) || d);
         }
@@ -9202,7 +9214,7 @@ module.exports = {
   // test/context-backfill-dispatch.test.js — the search index is re-built after a pipeline deploy
   contextBackfillPlan, sweepContextBackfill, CONTEXT_BACKFILL_WORKFLOW,
   // test/self-heal.test.js — rebuild, wait for the release, or ask a person
-  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue,
+  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, getDependency,
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,

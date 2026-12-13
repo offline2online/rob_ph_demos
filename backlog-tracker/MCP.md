@@ -244,7 +244,7 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | --- | --- |
 | `kanban_list_people` (members by short name and the full name the board shows, releases, sprints, projects, current release) | `kanban_create_task` (always into Backlog, next PH-n key) |
 | `kanban_list_tasks` (the board's filters: assignee or `me`, release, status, type, priority, sprint, project, label, flagged, search) | `kanban_update_task` (any field but the column) |
-| `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
+| `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`, unless it is locked by a cross-board or same-board blocker, `parentsLocked`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
 | `kanban_search_tickets` (number or words, best 50, server-side) | `kanban_assign_task`, `kanban_flag_task` |
 | | `kanban_send_to_my_agents` (a ticket assigned to you → your own agent tickets; a dry run unless `dryRun: false`; see below) |
 | `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (`mention` notifies people on the board's bell) |
@@ -511,7 +511,18 @@ two failed rounds raised a Standard ticket to Advanced). See
 
 **Build order: what a ticket builds after.** `create_backlog_item` takes an
 optional `dependsOnItemIds`: up to 20 ticket ids, from any project, that
-this ticket must build after. An id that names no ticket, or a list that
+this ticket must build after, or Staff Kanban keys (`PH-12`): a Staff Kanban
+ticket holds the build until it is Completed (cross-board dependencies, 13 Dec
+2026). `get_backlog_item` gives each dependency its `board` (`agent` or
+`kanban`), `column`, `delivered` (Merged to Main for an agent ticket, Completed
+for a Kanban one) and `satisfied` (no longer holds the build), plus `locked`
+(true while any still holds it) and `blocks` (the Staff Kanban tickets waiting
+on this one). On the Staff Kanban side, links in `kanban_create_task`,
+`kanban_create_tasks` and `kanban_update_task` take an Agent Board ticket id on
+blocks / is blocked by; `kanban_get_task` returns `dependencies` (direction,
+board, key, title, column, delivered) and `locked`; `kanban_move_task` refuses
+a locked ticket's move past Ready for Dev, naming the blocker
+(`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b). An id that names no ticket, or a list that
 would close a loop, is refused. Ticket ids and the exact titles of open
 tickets named in the description's Dependencies section are added to the
 list automatically. `update_backlog_item` takes the same argument and

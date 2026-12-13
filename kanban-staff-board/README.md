@@ -133,6 +133,12 @@ heading (KB-MCP-1; `backlog-tracker/MCP.md` → Staff Kanban).
   and shows n/m done on its card; a fifth level is refused; and when all of a parent's children are done
   it moves to Ready for Testing by itself, and its parent in turn. REQUIREMENTS.md → KB-TASK-14 (the
   prototype still has epics only).
+- **Cross-board dependencies** (console build, 13 Dec 2026). A "blocks" / "is blocked by" link can
+  name an Agent Board ticket id, and an Agent Board ticket can build after a PH key. A ticket with an
+  open blocker is locked out of In Progress and later columns (padlock on the card, Dependencies panel
+  in the ticket) until the blocker is delivered (Merged to Main / Completed), then unlocks by itself
+  and notifies its assignee; an admin can unlock with a reason. Server:
+  `backlog-tracker/functions/kanban-deps.js`. REQUIREMENTS.md → KB-TASK-5b.
 - **Send to Agent** (console build, 15 Nov 2026; not in the prototype). On a ticket assigned to you,
   the modal's **Agent tickets** section has **Send to Agent**: Claude proposes a split into agent
   tickets (title, description, acceptance criteria), you pick the Agent Board project, edit, add or

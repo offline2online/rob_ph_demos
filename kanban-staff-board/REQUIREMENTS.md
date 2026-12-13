@@ -412,6 +412,63 @@ removes both. AC: linking A "blocks" B makes B read "is blocked by A"; removing
 it from B clears it from A; a ticket can't be linked to itself. Stored on both
 tickets, written in one batch (§12).
 
+**KB-TASK-5b Cross-board dependencies (13 Dec 2026, ticket yrjTyVBTfy09asCsoxqN).**
+A "blocks" / "is blocked by" link may name an **Agent Board ticket** (its
+20-character id, pasted into the link search) as well as a PH key; the other
+link types take PH keys only. An Agent Board ticket's "Builds after" list
+(`dependsOnItemIds`) may name a PH key. Both tickets carry the link: "PH-3 is
+blocked by X" is `{is blocked by, X}` on PH-3 and `PH-3` in X's
+`kanbanBlocks`; "X builds after PH-3" is `PH-3` in X's `dependsOnItemIds` and
+`{blocks, X}` on PH-3. Whichever side is written first, the server writes the
+other (`backlog-tracker/functions/kanban-deps.js`).
+- **Delivered** means an Agent Board ticket reaches Merged to Main (Live) (or is
+  archived after merging), and a Staff Kanban ticket reaches Completed. A
+  withdrawn, removed or unmerged-archived blocker no longer blocks but is not
+  delivered.
+- **Locked.** A ticket with an open blocker (on either board, same-board links
+  included) is locked: it can stay in Backlog or Ready for Dev, or be withdrawn,
+  but a move to In Progress, Ready for Testing, Approved or Completed is refused
+  with the blocker named ("PH-343 is locked until its blocker is delivered:
+  waiting on D6vf… (Agent Board: …, Backlog)"). The board refuses it (drag and
+  the modal's status), `firestore.rules` refuses it for any browser write, and
+  `kanban_move_task` refuses it over MCP. The parent roll-up (KB-TASK-14) does
+  not move a locked parent either: when all its children are done it stays
+  where it is, with an activity line (and a toast on the page;
+  `kanban_move_task` lists it in `parentsLocked`). The rules read the lock from
+  `kanbanLocks/{PH-n}.locked` alone, which the server works out with any
+  admin's unlock folded in, so an unlock written on the ticket never lets a
+  move past a blocker the server has not yet cleared it for.
+- **Shown on both cards.** A locked card shows a padlock naming its first
+  blocker (hover: all of them). The ticket's **Dependencies** panel lists
+  **Waiting on** and **Blocks**, each with its board, title, column and a link
+  that opens it; a link row to an Agent Board ticket shows that ticket's title
+  and column. On the Agent Board, a ticket waiting on a Kanban ticket shows
+  "After: PH-n title · Staff Kanban · column" (or the held "Waiting for" flag)
+  and one a Kanban ticket waits on shows "Blocks: PH-n …", in every Group by
+  (Project, Epic, Release). Agent Board tickets are their owners' own, so the
+  Kanban side reads them through `kanbanLocks/{PH-n}` (server-written).
+- **Auto-unlock and notify.** When the last blocker is delivered the lock lifts
+  by itself, a line is added to the ticket's history, and its assignee gets a
+  notification: "PH-343 is ready to start: its blocker is live" (or "… is done"
+  for a Kanban blocker; "unlocked: its blocker was withdrawn or removed, not
+  delivered" when it never delivered).
+- **Agent tickets are held.** An Agent Board ticket waiting on an open Kanban
+  ticket is held from build exactly like a waiting-on-dependency hold (Ready for
+  Dev / `send_to_build`), and the automation releases it and starts its build
+  when the Kanban ticket is Completed. The hold between two Agent Board tickets
+  is unchanged (released at Ready for Testing).
+- **Admin override.** An admin can **Unlock…** a locked ticket with a short
+  reason (`lockOverride {by, at, reason, blockers}`), logged in its activity
+  ("unlocked by an admin: …"). It covers the blockers open at that moment: a new
+  blocker locks it again, and the server clears it once none are open. Only an
+  admin may set it (rules).
+AC: link PH-343 "is blocked by" an Agent Board ticket → both cards show it and
+PH-343 shows the padlock; moving PH-343 to In Progress is refused naming the
+blocker; the agent ticket reaching Merged to Main unlocks PH-343 and notifies its
+assignee; an agent ticket building after a Kanban ticket in Backlog is held by
+`send_to_build` and released when that ticket is Completed; an admin's unlock is
+logged with its reason.
+
 **KB-TASK-12 Acceptance criteria.** A ticket has a checklist of up to 50
 acceptance criteria, each `{id, text, done}` with the text 1 to 500 characters,
 so a generated page epic can list the fields, states, validation rules and API
@@ -472,7 +529,7 @@ Kanban level (five levels in all); the cap enforced here is four.
   Progress whose children are now all done moves to **Ready for Testing** by itself,
   and its parent in turn. The move is logged on the parent ("… · all its child
   tickets are done"); its designated tester, if any, takes it; otherwise the assignee
-  is unchanged. `kanban_move_task` returns the keys it moved (`parentsMovedToTesting`).
+  is unchanged. `kanban_move_task` returns the keys it moved (`parentsMovedToTesting`) and any locked parent it left in place (`parentsLocked`, KB-TASK-5b).
   A parent already in testing or beyond is left alone.
 - `kanban_get_task` returns `level`, `levelName` and the children of any ticket.
 AC: create epic > task > subtask > sub-subtask; a fifth level is blocked; complete
@@ -986,7 +1043,12 @@ saved as the id), an epic that isn't an epic, a bad due date or estimate.
 adds its closed ones, and status `done` the 300 most recently closed.
 `kanban_get_task` returns the description as text and as `descriptionHtml`, and
 the ticket's stored links (both directions are stored, so it reads one ticket
-and no other for them; KB-TASK-5, TC-39). A link to a ticket that doesn't exist,
+and no other for them; KB-TASK-5, TC-39), plus `dependencies` (each blocks / is
+blocked by link with its board, column and whether it is delivered, which reads
+those tickets) and `locked` (KB-TASK-5b). Links in `kanban_create_task`,
+`kanban_create_tasks` and `kanban_update_task` take Agent Board ticket ids on
+blocks / is blocked by; `kanban_move_task` refuses a locked ticket's move past
+Ready for Dev, naming the blocker. A link to a ticket that doesn't exist,
 or to the ticket itself, is refused. A reassignment that leaves the same person
 is not logged.
 Reads stay bounded as the board grows (every tool answers in well under a
@@ -1017,13 +1079,14 @@ stored by lowercased email; release ids are the console's `releases` ids.
 | Collection | Shape |
 |---|---|
 | `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at}` or null, KB-BOARD-5a), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
-| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By` |
+| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `lockOverride` (`{by, at, reason, blockers[]}`, an admin's unlock, KB-TASK-5b; admin-only in rules, cleared by the server), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By`. A link's `key` is a PH key or, on blocks / is blocked by, an Agent Board ticket id (KB-TASK-5b) |
+| `kanbanLocks/{PH-n}` | Cross-board dependencies (KB-TASK-5b), written only by the server (`functions/kanban-deps.js`), read by every member: `key`, `locked`, `overridden`, `override`, `waitingOn[]` and `blocks[]` (`{board: "kanban"\|"agent", key, title, column, status, delivered, closed, gone, withdrawn}`), `updatedAt`. Exists only for a ticket with a blocks / is blocked by link; `firestore.rules` reads `locked` to refuse a move past Ready for Dev |
 | `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit) |
 | `kanbanTasks/{PH-n}/activity/{id}` | `who`, `at`, `text` (moves, field changes with old and new value, links, flags); append-only. The History tab reads these lines back (KB-HIST-1) |
 | `kanbanCounters/main` | `nextNumber`, advanced in the same transaction as the ticket it numbers |
 | `kanbanSettings/main` | `fields {key: {show, required}}`, `tester`, `currentRelease`, `releaseDates {releaseId: date}`, `labels[]`, `firstNames {email: name}`, `linksTwoSidedAt` (server-stamped), `updatedAt/By` |
 | `kanbanSprints/{id}` | `name`, `start`, `end` |
-| `kanbanNotifications/{id}` | `to`, `from`, `taskKey`, `taskTitle`, `kind` (assigned/testing/returned/commented/mention/closed), `via` (description/comment, for a mention), `read`, `at`; written only by the trigger, named from the event id so a retry writes nothing twice; the person notified may mark read, and delete theirs once read (rules). Indexes: `to`+`at` desc, `to`+`read`+`at` |
+| `kanbanNotifications/{id}` | `to`, `from`, `taskKey`, `taskTitle`, `kind` (assigned/testing/returned/commented/mention/closed, or `unlocked` with its `text` when a lock lifted by itself, KB-TASK-5b), `via` (description/comment, for a mention), `read`, `at`; written only by the trigger, named from the event id so a retry writes nothing twice; the person notified may mark read, and delete theirs once read (rules). Indexes: `to`+`at` desc, `to`+`read`+`at` |
 | `memberDirectory/{email}` | `email`, `displayName`, `photoUrl`, `photoUpdatedAt`, `disabled` (server-written) |
 | Storage `kanban/{PH-n or new}/…` | screenshots, recordings, attachments |
 
