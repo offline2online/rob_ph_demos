@@ -7562,7 +7562,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        It only changes rows the seed itself wrote for 12 Dec
        (`recordedByEmail: "seed"`); a row re-recorded by a person or agent, and
        every later run, is left as it is.
-    On a fresh database that gives 26 active questions (10 Retail Media, 8 Fuel &
+    5. `visibilitySeedBroadsignQuestion` (ticket 3HzORHZRWJdeNCzfWzxm): adds
+       `retail-media-11` "What are the best Broadsign alternatives for in-store
+       retail media?", active, order 11. Create-only; questions 01 to 10 are not
+       touched.
+    On a fresh database that gives 27 active questions (11 Retail Media, 8 Fuel &
     Convenience, 8 Grocery) plus the 2 deactivated, 0% ranked for all three, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1. Until a tool has run, the section reads "No questions yet".
@@ -7586,6 +7590,17 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
+  - **PH vs Broadsign (Retail Media only; ticket 3HzORHZRWJdeNCzfWzxm):**
+    under Retail Media's metric cards, for the latest run, one line per surface:
+    "PH named in X of N answers · Broadsign named in Y of N". PH's count is the
+    rows with `named` true, of the rows where `named` was checked ("of N checked
+    answers" when only some were; "PH not checked" when none were, as on
+    `web-search`); Broadsign's is the rows whose `otherVendors` has an entry equal
+    to "Broadsign" (any case, trimmed; "Broadsign Reach" does not count), of every
+    row on that surface. Surfaces where PH naming was checked (AI answers) come
+    first; surfaces are never summed. Below it, a table with one row per run
+    (oldest first) and one column per surface, the same counts in short form, so
+    the trend over the six-week goal shows. Same styles as the summary.
   - **Editing:** editors get **Add question** (industry, defaulting to the
     filtered one, and text) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
@@ -7594,7 +7609,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
     MCP". The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps.
+    the weekly blog routine's content gaps, and per industry `headToHead`: the
+    same PH and Broadsign counts per surface (`brandNamed`, `broadsignNamed`)
+    for the latest run and every run.
   - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per

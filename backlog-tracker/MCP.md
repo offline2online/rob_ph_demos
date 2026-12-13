@@ -1639,7 +1639,14 @@ check's results, shown on Promote › Conversion Funnel.
   metric; null with none), the weekly `trend`, `namedInstead` (vendors with
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
-  routine's content gaps) and `uncheckedQuestions`.
+  routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
+  Broadsign, ticket 3HzORHZRWJdeNCzfWzxm): `{latestRun, surfaces: [{surface,
+  answers, brandNamed, brandChecked, broadsignNamed}], history: [{runDate,
+  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
+  Personalisation Hub, of `brandChecked` (the answers where that was checked;
+  null when none was, as on `web-search`); `broadsignNamed` is the answers whose
+  `otherVendors` include "Broadsign" (any case), of `answers`. AI answer surfaces
+  first.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
@@ -1653,7 +1660,9 @@ check's results, shown on Promote › Conversion Funnel.
 - Each tool first runs the seed steps, each once under its own marker: the 16
   Fuel & Convenience and Grocery questions, the 10 Retail Media questions, the
   swap of two questions for two buyers ask (deactivated, never deleted), and the
-  12 Dec 2026 baseline with only the AI answer checks actually run (26 active
+  12 Dec 2026 baseline with only the AI answer checks actually run, and
+  `retail-media-11` "What are the best Broadsign alternatives for in-store retail
+  media?" (27 active
   questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
   AI visibility"). A question a person edited or deactivated, and any run but
   the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.
