@@ -92,6 +92,30 @@ Read-only inventory taken through `ph-wordpress` as `ph-mcp` (`elementor-get-sys
 4. Update every plugin that stays and turn on its auto-updates: wp-admin → Plugins (`/wp-admin/plugins.php`), "Enable auto-updates" on each row, then Dashboard → Updates (`/wp-admin/update-core.php`). Update Elementor and Elementor Pro together, and check the Elementor Pro licence is active so it can update itself.
 5. Check that `/wp-json/` no longer lists any Essential Addons namespace, and post the final plugin list with versions on the ticket.
 
+## WordPress accounts and application passwords: least-privilege plan (14 Dec 2026, security review fix 3 of 7, NOT YET APPLIED)
+
+Read-only inventory taken through `ph-wordpress` as `ph-mcp` (`core-users-query`, `core-get-user-info`, `angie-get-super-admin-status`) and the REST application-passwords list (`GET /wp-json/wp/v2/users/<id>/application-passwords` and `/users/me/application-passwords/introspect`, same credential; names and dates only, password values are never returned or printed). Nothing was changed on the site. The site is not multisite. `activity-log-*` answers "Permission denied" to ph-mcp, so last sign-in per user could not be read.
+
+| User (id) | Role 14 Dec | Application passwords (created, last used UTC) | Job | Proposed |
+|---|---|---|---|---|
+| `ph-mcp` (7286) | Administrator | "Agent board" (13 Dec 21:50, 13 Dec 23:07): the board's `PH_WP_MCP_AUTH`, confirmed by introspection. "Claude-MCP-access" (4 Nov, 13 Dec 00:07, a different last IP) | Board build and deploy sessions | Stays Administrator. Keep "Agent board". **Revoke "Claude-MCP-access"** (checked first, step 3 below) |
+| `duong-05015e` (7285) | Administrator | none | Staff account (registered Aug 2025) | **Lower to Editor**, unless the owner's approval comment says Duong still needs admin, in which case it stays Administrator |
+| Rob's account (7282) | Administrator | none | Site owner | Unchanged: Administrator, no application passwords, never used by an agent |
+
+**Why ph-mcp stays Administrator.** What the board does through `ph-wordpress` needs it: Angie snippet create/update/publish (`angie-*`) runs arbitrary PHP on the site and needs `manage_options`; the plugin removal deploy (fix 4 of 7) needs `activate_plugins`/`delete_plugins`; Elementor kit, site parts, experiments and cache need `manage_options`; reading application passwords needs `edit_users`. Page, post and blog work alone would fit Editor (PH Blog abilities check `upload_files`, `publish_posts` and `edit_post`; Elementor page edits need `edit_pages`/`edit_others_pages`). A custom role holding the snippet and plugin capabilities would be an administrator in all but name, so lowering ph-mcp would break deploys without reducing what it can do. The remaining risk is accepted and recorded: "Agent board" is a single-factor admin credential (PH Admin 2FA exempts application passwords by design), so it is rotated on the owner's schedule (ph-mcp profile → Application Passwords → new password, then update `PH_WP_MCP_AUTH` in the board's environments, then revoke the old one).
+
+**Follow-up, not part of this deploy:** split ph-mcp into an everyday Editor user for build and read sessions and an admin user held only by Deploy sessions. It needs a new user, a new application password and a second environment variable in the board's environments, which only the owner can set up, so it is a separate decision.
+
+**Deploy (only after the owner approves this ticket):**
+
+1. Snapshot: post on the card the user list (id, username, role) and each user's application passwords (name, uuid, created, last used; never a value).
+2. Confirm the board's credential first: `GET /wp-json/wp/v2/users/me/application-passwords/introspect` must name "Agent board". If it names anything else, stop and comment.
+3. "Claude-MCP-access": re-read its `last_used`. If it is still 2026-12-13T00:07:26 (or earlier), revoke it by its uuid only (`DELETE /wp-json/wp/v2/users/7286/application-passwords/<uuid>`), never "revoke all". If it has moved on, something still uses it: do not revoke, comment the new date on the card. Revoking cannot be undone, but recovery is quick: the owner creates a new application password on ph-mcp's profile.
+4. `duong-05015e`: unless the approval comment says to keep admin, set the role to Editor (`POST /wp-json/wp/v2/users/7285` with `roles: ["editor"]`). Rollback: the same call with `["administrator"]`.
+5. Check after: introspection still names "Agent board"; ph-mcp has exactly one application password; `angie-list-snippets` answers; one normal snippet deploy (the next on the train, or a no-change republish of a small snippet such as PH Site Icon 10157 checked by size) still works. Post the after table on the card.
+6. If the MCP or REST refuses a change, comment the wp-admin steps instead: Users (`/wp-admin/users.php`) → edit the user → Role; ph-mcp's profile (`/wp-admin/user-edit.php?user_id=7286`) → Application Passwords → Revoke on "Claude-MCP-access" only.
+7. Update PH Website Requirements R9.1 (board Requirements document, which has no repo file) to: "Board sessions reach personalisationhub.com through the default MCP Adapter server as the dedicated `ph-mcp` administrator, with one application password ("Agent board", `PH_WP_MCP_AUTH`); other accounts carry only the role their job needs; Rob's account is never used by an agent."
+
 ## Leak tests
 
 `php ph-website/tests/leak.php` seeds a draft, scheduled, private, password-protected and noindex page, demo pages outside the allow-list, an out-of-range help article and internal fields (`ph_help_*`, hash, programme, project), then checks llms.txt, markdown twins, JSON-LD, the `ph-agent/v1` tools list and every tool call, the WebMCP loader and the Support Centre's public routes. `node backlog-tracker/test/help-leak.test.js` does the same for `/help-api/search`, `/help-api/article` and the remote MCP server (stubbed fetch). Both run without network inside the console's `npm run test:offline` (via `test:mcp`), so every train runs them and a leak blocks the deploy; a failure names the endpoint.
