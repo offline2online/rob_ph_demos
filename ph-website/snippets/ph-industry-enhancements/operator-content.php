@@ -77,7 +77,7 @@ function operator_ways() {
 	return array(
 		array( '#EF61A6', 'Individual operator', 'Build your own income by running a network across many venues of one kind, such as a portfolio of golf clubs. With AI, one driven person can do the work of a whole department.' ),
 		array( '#FE9226', 'Operator team', 'Team up a retail media expert, an ad sales expert and an IT operations expert. Between you, you cover venues, advertisers and your retail media network, all focused on maximising the advertising revenue your venues earn and the in-store sales they make from the endemic brands they stock.' ),
-		array( '#60D838', 'Small to medium retailer', 'Run your own omnichannel retail media network, on your own domain, seamlessly connecting experiences across your website, app and stores. Serve hyper-personalised, targeted offers without the upfront investment, all running securely in your own virtual private cloud.' ),
+		array( '#60D838', 'Small to medium retailer', 'Run your own omnichannel retail media network, on your own domain, seamlessly connecting experiences across your website, app and stores. Serve hyper-personalised, targeted offers without the upfront investment, all running securely in your own virtual private cloud. Shoppers expect a consistent experience from website and app to the screen in store. Running one network across all three keeps that experience connected.' ),
 	);
 }
 
@@ -89,7 +89,7 @@ function operator_standards() {
 		array( '#FE9226', 'Seamless integrations', 'Connects to venues\' existing systems through open APIs, and runs on any signage player, including Amazon Signage.' ),
 		array( '#60D838', 'Consistent formats and definitions', 'The same screen formats, slot definitions and audience scoring in every venue, so creative runs anywhere without rework.' ),
 		array( '#179BC2', 'Closed-loop, incremental results', 'Campaigns measured from screen to sale, showing what was truly incremental, not just what was seen.' ),
-		array( '#EF61A6', 'Your brand, your data, your network', 'Runs under your brand in your own AWS environment. You use your own shopper and venue data, it stays private, and the network and its relationships are yours.' ),
+		array( '#EF61A6', 'Your brand, your data, your network', 'Runs under your brand in your own AWS environment. You use your own shopper and venue data, it stays private, and the network and its relationships are yours. The case for using your own data: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf)).' ),
 		array( '#FE9226', 'AI-native, with full MCP support', 'Manage your retail media network end to end from the AI tools you already use every day. Every campaign and transaction builds up historic context that keeps optimising campaign and sales performance, so each venue\'s network becomes more valuable, and harder to walk away from, the longer it runs.' ),
 		array( '#60D838', 'A dedicated engineering team behind you', 'Our engineers work solely on optimising the end-to-end solution, so your network keeps pace as retail media, real-time personalisation and agentic personalisation evolve, including the custom AI models and agents we are refining to add value for retailers.' ),
 	);
