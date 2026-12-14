@@ -114,18 +114,24 @@ function toMillis(v) {
 // ticket it just finished), and the hand-over waits on that:
 //   - a run with a heartbeat is abandoned 25 minutes after its LATEST
 //     heartbeat, not after firedAt;
-//   - whatever the heartbeats say, 2 hours after firedAt the train is handed
-//     over (DEPLOY_ROUTINE_HARD_CAP_MS), with a card note that the WordPress
-//     step may be incomplete, naming the last ticket applied;
-//   - a PH Website click with no Deploy session at all is still handed over
-//     after 5 minutes, so the code ships, but each ticket with a WordPress
-//     side first gets WORDPRESS_NOT_APPLIED_NO_FIRE.
+//   - whatever the heartbeats say, 2 hours after firedAt the run is over
+//     (DEPLOY_ROUTINE_HARD_CAP_MS);
+//   - a PH Website click with no Deploy session at all is decided after 5
+//     minutes.
+// Since 14 Dec 2026 (JGOn4JkrP6FRwx8L93Q5) none of those PH Website outcomes
+// hands the train over: a Deploy session with no WordPress MCP reported
+// "done", the train merged and the WordPress side never went live. Each one
+// is now a REFUSAL (`refuse: true`): the tickets with a WordPress side are
+// flagged waiting-on-input with the reason, stay Approved for Deployment,
+// and nothing merges until a Deploy session records each ticket's WordPress
+// step (wordpressStepGate below, re-checked by processDeployTrain before any
+// merge). There is no desktop-prompt fallback any more.
 // Other projects' trains behave exactly as before: they never write a
 // heartbeat, and their hand-overs carry no card note.
 const DEPLOY_ROUTINE_HARD_CAP_MS = 2 * 60 * 60 * 1000;
 const PH_WEBSITE_FOLDER = "ph-website";
-const WORDPRESS_NOT_APPLIED_NO_FIRE = "WordPress side NOT applied: no Deploy session ran. Run the desktop prompt or redeploy.";
-const WORDPRESS_NOT_APPLIED_NO_REPORT = "WordPress side NOT applied: the Deploy session stopped reporting before it started the WordPress step. Run the desktop prompt or redeploy.";
+const WORDPRESS_NOT_APPLIED_NO_FIRE = "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.";
+const WORDPRESS_NOT_APPLIED_NO_REPORT = "WordPress side NOT applied: the Deploy session stopped reporting before it started the WordPress step, so the train was not merged. Click Deploy to Main again to apply it.";
 
 // True when this project's train deploys personalisationhub.com (its repo
 // folder is ph-website/), the one train with a WordPress step.
@@ -150,7 +156,7 @@ function deployHeartbeatMs(routine) {
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 // The full decision, plain data in: null, or
-// { reason, kind, wordpressNote, lastAppliedItemId }.
+// { reason, kind, wordpressNote, lastAppliedItemId, refuse }.
 //   reason            — the trainNote clause (never the session's free text)
 //   kind              — "done" | "no-fire" | "abandoned" | "heartbeat-stale" | "hard-cap"
 //   wordpressNote     — PH Website only: what each train ticket with a
@@ -158,9 +164,16 @@ const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 //                       ("not-applied-no-fire", "not-applied-no-report",
 //                       "may-be-incomplete"), else null
 //   lastAppliedItemId — the last ticket the session reported applied, or null
-// functions/index.js's onDeployRoutineSettled leaves any hand-over with a
+//   refuse            — true on a PH Website train whenever wordpressNote is
+//                       set: the train is NOT handed over (no trainReady);
+//                       the tickets with a WordPress side are flagged
+//                       instead. This function sees only the project, so
+//                       run-backlog-automation.js's refuseWordPressHandover
+//                       still hands over a train where no ticket has a
+//                       WordPress side (a code-only PH Website train)
+// functions/index.js's onDeployRoutineSettled leaves any decision with a
 // wordpressNote to run-backlog-automation.js's reconcileDeployRequests,
-// which writes the notes and then sets trainReady.
+// which flags the tickets and records the refusal on the project.
 function trainHandover(project, nowMs) {
   if (!project) return null;
   if (project.trainReady === true) return null;
@@ -193,6 +206,7 @@ function trainHandover(project, nowMs) {
       kind: "no-fire",
       wordpressNote: phWebsite ? "not-applied-no-fire" : null,
       lastAppliedItemId: null,
+      refuse: phWebsite,
     };
   }
   // "done" is the hand-over (the Routine no longer attempts the trainReady
@@ -201,7 +215,7 @@ function trainHandover(project, nowMs) {
   // still in testing, a blocking review finding, a failed WordPress apply),
   // so it is NOT handed over: the board shows the error and a person decides.
   if (routine.status === "done") {
-    return { reason: `the Deploy Routine reported "done" (its checks passed)`, kind: "done", wordpressNote: null, lastAppliedItemId: null };
+    return { reason: `the Deploy Routine reported "done" (its checks passed)`, kind: "done", wordpressNote: null, lastAppliedItemId: null, refuse: false };
   }
   if (routine.status !== "in-progress") return null;
   const firedAt = toMillis(routine.firedAt);
@@ -213,18 +227,24 @@ function trainHandover(project, nowMs) {
     // has gone quiet, or at the hard cap whatever it says.
     if (firedAt && now - firedAt >= DEPLOY_ROUTINE_HARD_CAP_MS) {
       return {
-        reason: "the Deploy Routine was still running 2 hours after it fired (the hard cap), so the WordPress step may be incomplete",
+        reason: phWebsite
+          ? "the Deploy Routine was still running 2 hours after it fired (the hard cap), so the WordPress step may be incomplete"
+          : "the Deploy Routine was still running 2 hours after it fired (the hard cap)",
         kind: "hard-cap",
         wordpressNote: phWebsite ? "may-be-incomplete" : null,
         lastAppliedItemId,
+        refuse: phWebsite,
       };
     }
     if (now - beat >= DEPLOY_ROUTINE_ABANDONED_MS) {
       return {
-        reason: "the Deploy Routine stopped sending heartbeats for 25 minutes, so the WordPress step may be incomplete",
+        reason: phWebsite
+          ? "the Deploy Routine stopped sending heartbeats for 25 minutes, so the WordPress step may be incomplete"
+          : "the Deploy Routine stopped sending heartbeats for 25 minutes",
         kind: "heartbeat-stale",
         wordpressNote: phWebsite ? "may-be-incomplete" : null,
         lastAppliedItemId,
+        refuse: phWebsite,
       };
     }
     return null;
@@ -236,6 +256,7 @@ function trainHandover(project, nowMs) {
       // No heartbeat: the session never started step 3d on a PH Website train.
       wordpressNote: phWebsite ? "not-applied-no-report" : null,
       lastAppliedItemId: null,
+      refuse: phWebsite,
     };
   }
   return null;
@@ -246,23 +267,23 @@ function trainHandoverReason(project, nowMs) {
   return handover ? handover.reason : null;
 }
 
-// The note a train ticket with a WordPress side gets before a PH Website
-// hand-over (see trainHandover's wordpressNote). `items` are the train's
+// The note (and blocked.note) a train ticket with a WordPress side gets when
+// a PH Website deploy is refused (see trainHandover's wordpressNote). `items` are the train's
 // cards (plain data), used only to name the last ticket applied by its title.
 function wordpressHandoverNoteText(handover, items) {
   if (!handover || !handover.wordpressNote) return null;
   if (handover.wordpressNote === "not-applied-no-fire") return WORDPRESS_NOT_APPLIED_NO_FIRE;
   if (handover.wordpressNote === "not-applied-no-report") return WORDPRESS_NOT_APPLIED_NO_REPORT;
   const why = handover.kind === "hard-cap"
-    ? "the Deploy session was still applying it 2 hours after it fired, so the train was handed over at the hard cap"
-    : "the Deploy session stopped sending heartbeats for 25 minutes, so the train was handed over";
+    ? "the Deploy session was still applying it 2 hours after it fired (the hard cap)"
+    : "the Deploy session stopped sending heartbeats for 25 minutes";
   let last = "No ticket was recorded as applied.";
   if (handover.lastAppliedItemId) {
     const item = (Array.isArray(items) ? items : []).find((i) => i && i.id === handover.lastAppliedItemId);
     const title = item && typeof item.title === "string" ? item.title.replace(/\s+/g, " ").trim().slice(0, 160) : "";
     last = `Last ticket applied: ${title ? `"${title}" (${handover.lastAppliedItemId})` : handover.lastAppliedItemId}.`;
   }
-  return `WordPress step may be incomplete: ${why}. ${last} Compare the live site with the train head and run the desktop prompt for what is missing.`;
+  return `WordPress step may be incomplete: ${why}. ${last} The train was not merged. Click Deploy to Main again: the Deploy session compares the live site with the train head and applies what is missing.`;
 }
 
 // Words that say a ticket has WordPress-side work its diff may not show
@@ -284,6 +305,62 @@ function hasWordPressSide(item, changedPaths) {
   return WORDPRESS_SIDE_RE.test(text);
 }
 
+// ── The WordPress step record (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026) ─────────
+// A PH Website ticket is marked Deployed (Live) only after its WordPress
+// step reports applied and its live checks pass. The Deploy session records
+// that on each train ticket as `wordpressStep` (a pipeline field: only the
+// automation user writes it, firestore.rules):
+//   { status: "applied", liveCheck: "passed", deployClickAt, at, summary }
+//   { status: "not-needed", reason, deployClickAt, at }
+//   { status: "unavailable" | "failed", error, deployClickAt, at }
+// deployClickAt is the project's deployNotifyRequestedAt for the click the
+// session was fired for, copied exactly, which binds the record to that one
+// deploy: a record from an earlier click never lets a later one merge.
+// processDeployTrain refuses to merge a PH Website train while any ticket
+// with a WordPress side lacks a good record for the current click (fail
+// closed: no record, a malformed one or another click's is a refusal).
+function wordpressStepProblem(item, deployClickAt) {
+  const ws = item && item.wordpressStep;
+  if (!ws || typeof ws !== "object") return "no WordPress step was recorded for this deploy";
+  const click = toMillis(deployClickAt);
+  if (!click || toMillis(ws.deployClickAt) !== click) return "its WordPress step record belongs to an earlier Deploy to Main click";
+  const text = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 300) : "");
+  if (ws.status === "applied") {
+    return ws.liveCheck === "passed" ? null : "its WordPress side was applied but its live check did not pass";
+  }
+  if (ws.status === "not-needed") {
+    return text(ws.reason) ? null : "its WordPress step says not needed without a reason";
+  }
+  if (ws.status === "unavailable" || ws.status === "failed") {
+    return `its WordPress step ${ws.status === "unavailable" ? "could not run" : "failed"}: ${text(ws.error) || "no error was recorded"}`;
+  }
+  return "its WordPress step record is not valid";
+}
+
+// Plain data in: the train's project, its on-train tickets and a
+// changedPathsOf(item) → paths | null. Returns [{ id, title, problem }] for
+// every ticket that would block the merge; [] for any other project's train.
+function wordpressStepGate(project, items, changedPathsOf) {
+  if (!isPhWebsiteTrain(project)) return [];
+  const out = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item) continue;
+    let paths = null;
+    try { paths = typeof changedPathsOf === "function" ? changedPathsOf(item, project) : null; } catch { paths = null; }
+    if (!hasWordPressSide(item, paths)) continue;
+    const problem = wordpressStepProblem(item, project.deployNotifyRequestedAt);
+    if (problem) out.push({ id: item.id, title: typeof item.title === "string" ? item.title : "", problem });
+  }
+  return out;
+}
+
+// The blocked.note a ticket gets when the gate refuses the merge: a plain
+// statement of what is needed, no ticket ids.
+function wordpressGateNoteText(problem) {
+  return `Not deployed: ${problem}, so the PH Website train was not merged and this ticket stays Approved for Deployment. ` +
+    "A Deploy session must apply its WordPress side through the personalisationhub.com WordPress MCP and pass its live checks; then click Deploy to Main again.";
+}
+
 module.exports = {
   ON_TRAIN_STATUSES,
   IN_FLIGHT_TRAIN_STATUSES,
@@ -297,6 +374,9 @@ module.exports = {
   trainHandover,
   wordpressHandoverNoteText,
   hasWordPressSide,
+  wordpressStepProblem,
+  wordpressStepGate,
+  wordpressGateNoteText,
   isTrainRelevantItem,
   trainLockShouldClear,
   trainHandoverReason,
