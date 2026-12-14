@@ -27,9 +27,7 @@ foreach ( $cfg['pages'] as $p ) {
 	$t  = $p['title'];
 	$d  = $p['description'];
 	$tg = $p['target'];
-	// Run Your Own RMN's title is set word for word by ticket 4CtWuldbFaHYH1KWJGXD ("Run Your Own Retail Media Network (RMN) | Personalisation Hub", 61).
-	$max = '/run-your-own-rmn/' === $p['path'] ? 61 : 60;
-	ok( strlen( $t ) >= 50 && strlen( $t ) <= $max, "{$p['path']}: title 50 to $max characters (" . strlen( $t ) . ')' );
+	ok( strlen( $t ) >= 50 && strlen( $t ) <= 60, "{$p['path']}: title 50 to 60 characters (" . strlen( $t ) . ')' );
 	ok( strlen( $d ) >= 140 && strlen( $d ) <= 155, "{$p['path']}: meta description 140 to 155 characters (" . strlen( $d ) . ')' );
 	ok( false !== stripos( $t, $tg ) || false !== stripos( str_replace( 'How to Start', 'Start', $t ), $tg ), "{$p['path']}: title names \"$tg\"" );
 	ok( false !== stripos( $d, $tg ), "{$p['path']}: meta description names \"$tg\"" );
@@ -69,21 +67,19 @@ ok( 'code' === $rmn['source'] && $rmn['title'] === $const( 'OPERATOR_DOC_TITLE' 
 ok( false !== strpos( (string) file_get_contents( $dir . '/operator-content.php' ), "const OPERATOR_H1          = '" . $rmn['h1'] . "';" ), 'Run Your Own RMN: the H1 constant (used by the twin) matches' );
 ok( false !== strpos( (string) file_get_contents( $root . '/elementor/run-your-own-rmn.md' ), '**H1**: "' . $rmn['h1'] . '"' ), 'Run Your Own RMN: the Elementor brief has the same H1' );
 
-/* Each page's target search: its title (above), and its answers. Since 14 Dec 2026 (ticket 4CtWuldbFaHYH1KWJGXD) the definitions are the
-   short sentences that open the clean heroes' intros, so the search phrases are carried by the H1, the title and the FAQ answers. */
+/* Opening answers carry each page's target search */
 $faq = require $dir . '/industry-faq.php';
-$opc = (string) file_get_contents( $dir . '/operator-content.php' );
-ok( false !== stripos( $by['/industries/retail-media/']['h1'], 'in-store retail media network' ) && false !== stripos( json_encode( $faq['retail-media']['faq'] ), 'in-store retail media network' ), 'Retail Media: H1 and FAQ say in-store retail media network' );
-ok( false !== stripos( $faq['run-your-own-rmn']['intro'], 'retail media network' ) && false !== stripos( $opc, 'How do I start my own retail media network?' ), 'Run Your Own RMN: the intro says retail media network; the FAQ still answers how to start one' );
-ok( false !== stripos( json_encode( $faq['convenience'] ), 'forecourt digital signage' ) && false !== stripos( json_encode( $faq['convenience'] ), 'gas station' ) && false !== stripos( $faq['convenience']['definition'], 'fuel and convenience' ), 'Fuel & Convenience: definition says fuel and convenience; answers say forecourt digital signage and gas station' );
-ok( false !== stripos( $by['/industries/grocery/']['title'], 'grocery retail media' ) && false !== stripos( json_encode( $faq['grocery'] ), 'supermarket digital signage' ) && false !== stripos( $faq['grocery']['definition'], 'supermarkets and grocers' ), 'Grocery: definition says supermarkets and grocers; title says grocery retail media; answers say supermarket digital signage' );
+ok( false !== stripos( $faq['retail-media']['definition'], 'in-store retail media network' ), 'Retail Media definition: in-store retail media network' );
+ok( false !== stripos( $faq['run-your-own-rmn']['definition'], 'start a retail media network' ), 'Run Your Own RMN definition: start a retail media network' );
+ok( false !== stripos( $faq['convenience']['definition'], 'forecourt digital signage' ) && false !== stripos( $faq['convenience']['definition'], 'gas station' ) && false !== stripos( $faq['convenience']['definition'], 'fuel and convenience' ), 'Fuel & Convenience definition: fuel and convenience, forecourt digital signage, gas station' );
+ok( false !== stripos( $faq['grocery']['definition'], 'grocery retail media' ) && false !== stripos( $faq['grocery']['definition'], 'supermarket digital signage' ), 'Grocery definition: grocery retail media, supermarket digital signage' );
 $cv = json_encode( $faq['convenience']['faq'] );
 ok( substr_count( strtolower( $cv ), 'gas station' ) >= 2 && substr_count( strtolower( $cv ), 'forecourt' ) >= 4, 'Fuel & Convenience FAQ: gas station and forecourt alongside fuel' );
 ok( false !== stripos( json_encode( $faq['grocery']['faq'] ), 'supermarket digital signage' ), 'Grocery FAQ: supermarket digital signage' );
 
 /* The three retail media pages point to each other with descriptive anchors */
 foreach ( array( 'retail-media', 'run-your-own-rmn', 'white-label-retail-media-platform' ) as $key ) {
-	foreach ( $faq[ $key ]['pointers'] ?? $faq[ $key ]['pointer_line'] ?? $faq[ $key ]['hero_pointer'] as $pt ) {
+	foreach ( $faq[ $key ]['pointers'] ?? $faq[ $key ]['pointer_line'] as $pt ) {
 		ok( str_word_count( $pt[1] ) >= 4 && ! preg_match( '/^(learn more|read more|click here|see more|here)$/i', $pt[1] ), "$key: descriptive anchor \"{$pt[1]}\"" );
 	}
 }

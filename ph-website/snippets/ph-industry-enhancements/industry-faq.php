@@ -18,19 +18,11 @@
  * The White Label page (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6) has one 'pointer_line' under its buttons in place of the pointers,
  * its 'Last updated' at the end of the page ('updated_end'), the HowTo JSON-LD of its steps ('howto_ld') and the Build / Join /
  * White label table ('compare'; generic descriptions, no vendor names, the White label column only claims the page already makes).
- * Run Your Own RMN, Retail Media, Fuel & Convenience and Grocery (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD) share the White Label
- * page's clean hero, built in Elementor: H1, subhead, ONE intro paragraph that opens with the definition ('intro', which the page shows
- * word for word), the buttons, and on the two retail media pages one small pointer line ('hero_pointer', typed in Elementor with CSS ID
- * ph-ind-pointer-line). The snippet prints nothing in these heroes (no definition block, no pointers, no date): 'intro' and
- * 'hero_pointer' feed the markdown twin and the SoftwareApplication description only, and 'updated_end' prints "Last updated" once
- * at the end of the main content. The page's target search is carried by its title, H1 and FAQ (tests/seo-targets.test.php).
  */
 return [
 	'convenience' => [
-		'definition'  => 'Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account.',
-		'intro'       => 'Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account. It uses your app and loyalty data, the time and the weather to put the right offer on every screen from pump to counter, so more customers walk in and buy.',
-		'updated_end' => true,
-		'faq'         => [
+		'definition' => 'Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, from forecourt digital signage at the pump to the counter of every gas station and convenience store, self-hosted in your own AWS account.',
+		'faq'        => [
 			[
 				'What software can a convenience store chain use to personalise offers in store?',
 				'A convenience chain can use Personalisation Hub, in-store personalisation and retail media software that runs in its own AWS account. It combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, and picks the offer for each moment on the mobile app, fuel pump screen, shopfront screen and counter screen. Every result is measured from screen to sale.',
@@ -98,10 +90,8 @@ return [
 		],
 	],
 	'grocery'     => [
-		'definition'  => 'Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account.',
-		'intro'       => 'Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account. Your loyalty data already knows what each shopper buys, and Personalisation Hub brings it into the aisle, so screens, the app and the deli counter respond to who\'s shopping right now.',
-		'updated_end' => true,
-		'faq'         => [
+		'definition' => 'Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, bringing grocery retail media and supermarket digital signage into every aisle, self-hosted in your own AWS account.',
+		'faq'        => [
 			[
 				'What is an in-store personalisation platform for supermarkets?',
 				'An in-store personalisation platform decides what each screen, app and store site shows, moment by moment, for the shoppers in front of it. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, and personalises entrance screens, smart shelves, your app and your website in real time, inside your own AWS account.',
@@ -159,13 +149,11 @@ return [
 		],
 	],
 	'retail-media' => [
-		'definition'   => 'Personalisation Hub is in-store personalisation and retail media software for retailers launching their own retail media network, self-hosted in your own AWS account.',
-		'intro'        => 'Personalisation Hub is in-store personalisation and retail media software for retailers launching their own retail media network, self-hosted in your own AWS account. Earn new revenue from the screens, app and website you already own: advertisers book campaigns themselves, and every sale is proven back to the advertiser that paid for it.',
-		'hero_pointer' => [
-			[ 'Building a network across venues you don\'t own? See', 'Run Your Own RMN', '/run-your-own-rmn/' ],
-			[ 'Comparing platforms? See the', 'White Label Retail Media Platform', '/white-label-retail-media-platform/' ],
+		'definition' => 'Personalisation Hub is in-store personalisation and retail media software for retailers launching their own in-store retail media network, self-hosted in your own AWS account.',
+		'pointers'   => [
+			[ 'If you are an operator building a network across venues you don\'t own, see', 'how to start a retail media network', '/run-your-own-rmn/' ],
+			[ 'If you are comparing retail media platforms, see the', 'White Label Retail Media Platform', '/white-label-retail-media-platform/' ],
 		],
-		'updated_end'  => true,
 		'howto'      => [
 			'q'     => 'How does a retailer launch an in-store retail media network?',
 			'steps' => [
@@ -256,22 +244,20 @@ return [
 		],
 	],
 	'run-your-own-rmn' => [
-		'path'         => '/run-your-own-rmn/',
-		'definition'   => 'Personalisation Hub is a white label retail media and in-store personalisation platform, self-hosted in your own AWS account.',
-		'intro'        => 'Personalisation Hub is a white label retail media and in-store personalisation platform, self-hosted in your own AWS account. Launch your own retail media network in an industry you love: sign up independent retailers and venues, sell screen time to brands, and help those venues convert more shoppers in store.',
-		'hero_pointer' => [
-			[ 'Launching media in your own stores? See', 'Retail Media For Retailers', '/industries/retail-media/' ],
-			[ 'Comparing platforms? See the', 'White Label Retail Media Platform', '/white-label-retail-media-platform/' ],
+		'path'       => '/run-your-own-rmn/',
+		'definition' => 'Personalisation Hub is a white-label retail media and in-store personalisation platform for anyone who wants to start a retail media network, self-hosted in your own AWS account.',
+		'pointers'   => [
+			[ 'If you are a retailer launching media in your own stores, see', 'how a retailer launches an in-store retail media network', '/industries/retail-media/' ],
+			[ 'If you are comparing retail media platforms, see the', 'White Label Retail Media Platform', '/white-label-retail-media-platform/' ],
 		],
-		'updated_end'  => true,
 		'howto'      => [
 			'q'     => 'How do I start my own retail media network?',
 			'steps' => [
 				[ 'Register your interest', 'Tell us the industry you want to run your network in and the relationships you have in it. We send an information pack and book a 20-minute call.' ],
-				[ 'Get set up', 'We onboard you onto the white label platform in your own AWS account, with the playbooks, templates and sales framework you need to launch.' ],
+				[ 'Get set up', 'We onboard you onto the white-label platform in your own AWS account, with the playbooks, templates and sales framework you need to launch.' ],
 				[ 'Sign up venues', 'Sign up venues of one kind, such as golf clubs, and put a media player on each screen. The platform runs on any signage player.' ],
 				[ 'Win your first advertisers', 'Sell screen time to brands through direct deals, starting with the endemic brands your venues stock, with time to get up and running before you pay for the platform.' ],
-				[ 'Grow on outcomes', 'Once you\'re live, our model is based on outcomes, so we only grow when you do, and you choose your own commercial model with venues. Report plays and views by screen and venue, match results to sales where venues share their sales data, and add venues and screens to grow your income.' ],
+				[ 'Grow on outcomes', 'Report plays and views by screen and venue, match results to sales where venues share their sales data, and add venues and screens to grow your income.' ],
 			],
 		],
 	],

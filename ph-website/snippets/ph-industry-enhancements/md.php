@@ -28,7 +28,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'convenience' => '# Personalisation Hub for Fuel & Convenience
 
-Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account. It uses your app and loyalty data, the time and the weather to put the right offer on every screen from pump to counter, so more customers walk in and buy.
+Personalisation Hub is a self-hosted personalisation platform that turns fuel-only customers into in-store shoppers and grows basket size across fuel and convenience networks. It combines live store context (time, weather, stock) with your own customer data from your CDP, CRM, loyalty and decisioning systems, and uses it to personalise mobile app, fuel pump screen, shopfront screen and counter screen in real time. Results are measured from screen to sale, and everything runs in your own AWS account.
 
 ## Key facts
 - **Best for:** Fuel and convenience store networks
@@ -214,7 +214,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'retail-media' => '# Launch Your Own In-Store Retail Media Network
 
-Personalisation Hub is in-store personalisation and retail media software for retailers launching their own retail media network, self-hosted in your own AWS account. Earn new revenue from the screens, app and website you already own: advertisers book campaigns themselves, and every sale is proven back to the advertiser that paid for it.
+Personalisation Hub is a self-hosted personalisation platform that lets a retailer launch its own in-store retail media network and earn new revenue from the screens, app and website it already owns. Advertisers book and manage campaigns themselves, audiences are built from your own first-party data inside your own AWS account, and every sale is proven back to the advertiser that paid for it. For how the platform works, see our [white label retail media platform](https://personalisationhub.com/white-label-retail-media-platform/).
 
 ## Key facts
 - **Best for:** Retailers launching or growing their own in-store retail media network
@@ -280,7 +280,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'grocery' => '# Personalisation Hub for Grocery & Supermarkets
 
-Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account. Your loyalty data already knows what each shopper buys, and Personalisation Hub brings it into the aisle, so screens, the app and the deli counter respond to who\'s shopping right now.
+Personalisation Hub is a self-hosted personalisation platform that grows basket size for supermarkets and grocers and adds retail media revenue. It combines live store context (time, weather, stock) with your own customer data from your CDP, CRM, loyalty and decisioning systems, and uses it to personalise website, mobile app, entrance screen and smart shelf in real time. Results are measured from screen to sale, and everything runs in your own AWS account.
 
 ## Key facts
 - **Best for:** Supermarkets and grocers
