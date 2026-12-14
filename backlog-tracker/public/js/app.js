@@ -39,6 +39,7 @@ import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-co
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { renderMarkdown } from "./docs-markdown.js";
+import { previewLinksHTML } from "./preview-links.js";
 import { promotePageFromHash, promoteHash, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
 import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
@@ -1230,6 +1231,10 @@ function cardHTML(item) {
   // a direct Firestore write, not an in-app action, now that the button is
   // gone.
   const testLinkHTML = isTesting && item.previewUrl ? testLinkRowHTML(item) : "";
+  // PH Website tickets (73agiaIxnNmO4OGchNw4): one Preview button per
+  // WordPress draft the build checked, at the top of the card under the
+  // title, or the build's reason there is nothing to preview.
+  const previewLinksBlock = isTesting ? previewLinksHTML(item, "card") : "";
 
   // Every card on the board shows its title only (10 Nov 2026), and since
   // 23 Nov 2026 (ticket 8lQQ5RyxMnj1AnwXKIjN) there is no hover popover with
@@ -1279,6 +1284,7 @@ function cardHTML(item) {
         <div class="card-move">${editBtn}${leftBtn}${rightBtn}</div>
       </div>
       <h3 class="card-title">${escapeHTML(item.title)}</h3>
+      ${previewLinksBlock}
       ${cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
       ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
@@ -3891,6 +3897,9 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   "createdAt", "updatedAt", "archivedAt",
   "patchReady", "mergeReady", "noDeploymentRequired", "effort", "priority",
   "testVersion", "testSummary", "previewUrl",
+  // PH Website preview links (73agiaIxnNmO4OGchNw4), drawn at the top of a
+  // Ready for Testing card.
+  "previewLinks", "previewNotApplicable",
   // The deployment train: which integration branch a ticket is on, the
   // commit(s) it put there, and whether it's on its way back off again.
   // deployCommit is what the Deploy to Main gate counts (trainItemsForProject),
@@ -6033,6 +6042,12 @@ function openEditItemModal(id) {
   };
   eiTitleInput.value = item.title || "";
   eiDescInput.value = item.desc || "";
+  // The build's Preview buttons (PH Website tickets) at the top of the modal.
+  const eiPreview = document.getElementById("ei-preview-links");
+  if (eiPreview) {
+    eiPreview.innerHTML = previewLinksHTML(item, "modal");
+    eiPreview.hidden = !eiPreview.innerHTML;
+  }
   updateEiTitleCount();
   updateEiDescCount();
   setEiTypeToggle(item.type === "bug" ? "bug" : "feature");
