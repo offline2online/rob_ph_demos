@@ -2481,10 +2481,11 @@ exports.onDeployRoutineSettled = onDocumentWritten(
     if (routineBefore === routineAfter) return; // only the Routine's own reports (and the fire's write) are events here
     const handover = trainHandover(after, Date.now());
     if (!handover) return;
-    // A PH Website hand-over that must first note its tickets' WordPress side
-    // (no Deploy session, one that went quiet, or the 2-hour cap) is left to
-    // run-backlog-automation.js's reconcileDeployRequests, which writes those
-    // notes and then sets trainReady (ROUTINE_INSTRUCTIONS.md, step 3d).
+    // A PH Website train whose WordPress step did not finish (no Deploy
+    // session, one that went quiet, or the 2-hour cap) is never handed over
+    // here: run-backlog-automation.js's reconcileDeployRequests flags its
+    // tickets waiting-on-input and records the refusal instead
+    // (ROUTINE_INSTRUCTIONS.md, step 3d; JGOn4JkrP6FRwx8L93Q5).
     if (handover.wordpressNote) return;
     const reason = handover.reason;
     logger.info("Deploy Routine settled without handing the train over — setting trainReady for the pipeline", {
