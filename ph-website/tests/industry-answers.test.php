@@ -211,7 +211,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.47'" ), 'assets version 1.9.47' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.48'" ), 'assets version 1.9.48' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );

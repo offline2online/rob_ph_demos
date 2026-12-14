@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.47';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.48';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -61,6 +61,7 @@ function page_url( $key ) {
 require_once __DIR__ . '/industry-answers.php';
 require_once __DIR__ . '/ai-hygiene.php';
 require_once __DIR__ . '/ai-surface.php';
+require_once __DIR__ . '/seo-hygiene.php';
 
 add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style( 'ph-ind-footer-10063', angie_cs_get_snippet_asset_url( __FILE__, 'footer.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );

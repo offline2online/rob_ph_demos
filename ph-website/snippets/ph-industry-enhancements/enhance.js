@@ -246,6 +246,8 @@
       endpoint: "/wp-json/ph-site/v1/tour-lead", nonce: "", brandEndpoint: "/wp-json/ph-site/v1/tour-brand",
       arrangeDemo: function () { if (typeof window.PH_SITE_DEMO === "function") window.PH_SITE_DEMO(band); }
     };
+    var fb = mount.querySelector(".ph-ind-tour-fallback"); // the no-JS line seo-hygiene.php puts in the mount
+    if (fb) fb.parentNode.removeChild(fb);
     var f = el("iframe", "ph-ind-tour-frame");
     f.title = "Interactive product tour"; f.loading = "lazy"; f.src = tourSrc();
     f.setAttribute("scrolling", "no"); f.style.cssText = "width:100%;border:0";

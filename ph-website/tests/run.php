@@ -508,6 +508,67 @@ ok( $sd( $mk( 'retail-media-platform', 'draft' ), array(), 3266, 'retail-media-p
 ok( $sd( null, array(), 3266, 'retail-media-platform', 'white-label-retail-media-platform' ) === '', 'slug move: missing post does nothing' );
 ok( $sd( $mk( 'retail-media-platform' ), array( 3266 ), 3266, 'retail-media-platform', 'white-label-retail-media-platform' ) === '', 'slug move: already done does nothing' );
 ok( ! isset( ( $ihns . 'ai_feature_pages' )()['retail-media-platform'] ), 'ai_feature_pages no longer lists the moved page' );
+/* Emoji slugs (14 Dec 2026, UPkAasDk3dMe8emMeJwY): four posts move to plain slugs, with 301s from the old URLs in any encoding. */
+$emoji = array(
+	'%f0%9f%94%97-personalisation-value-chain' => array( 5414, 'personalisation-value-chain' ),
+	'%f0%9f%94%97-1-digital-identity'          => array( 5422, 'digital-identity' ),
+	'%f0%9f%94%97-2-data'                      => array( 5424, 'personalisation-data' ),
+	'%f0%9f%94%97-6-conversion-measurement'    => array( 5560, 'conversion-measurement' ),
+);
+foreach ( $emoji as $old => $mv ) {
+	$to = '/' . $mv[1] . '/';
+	ok( $rt( '/' . $old . '/' ) === $to && $rt( '/' . $old ) === $to, "redirect: /$old/ with and without slash" );
+	ok( $rt( '/' . strtoupper( substr( $old, 0, 12 ) ) . substr( $old, 12 ) . '/' ) === $to, "redirect: /$old/ with upper-case escapes" );
+	ok( $rt( '/' . rawurldecode( $old ) . '/' ) === $to, "redirect: /$old/ as raw UTF-8" );
+	ok( $rt( '/' . $old . '/?format=md' ) === $to . '?format=md', "redirect: /$old/ keeps the query" );
+	ok( $rt( $to ) === '', "redirect: $to is not redirected" );
+	ok( isset( $sm[ $mv[0] ] ) && $sm[ $mv[0] ] === array( $old, $mv[1] ), "slug move: post {$mv[0]} listed" );
+	ok( $sd( $mk( $old, 'publish', 'post' ), array(), $mv[0], $old, $mv[1] ) === $mv[1], "slug move: post {$mv[0]} moves" );
+	ok( $sd( $mk( $mv[1], 'publish', 'post' ), array(), $mv[0], $old, $mv[1] ) === '', "slug move: post {$mv[0]} already moved does nothing" );
+	ok( false === strpos( $mv[1], '%' ) && preg_match( '/^[a-z0-9-]+$/', $mv[1] ), "slug move: {$mv[1]} is plain words" );
+}
+ok( $sd( $mk( '%f0%9f%94%97-2-data', 'publish', 'ph_help_article' ), array(), 5424, '%f0%9f%94%97-2-data', 'personalisation-data' ) === '', 'slug move: other post types do nothing' );
+ok( $rt( '/%f0%9f%94%97-3-models/' ) === '' && $rt( '/personalisation-value-chain/x/' ) === '', 'redirect: unlisted emoji path and sub-paths are not redirected' );
+foreach ( $sm as $sid => $names ) { ok( '' !== $rt( '/' . $names[0] . '/' ), "slug move $sid has a redirect_map line" ); }
+
+/* SEO hygiene (seo-hygiene.php): tag archives noindex,follow and out of the sitemap; "#" menu items are labels; the tour mount has a no-JS line. */
+if ( ! function_exists( 'trailingslashit' ) ) { function trailingslashit( $s ) { return rtrim( $s, '/' ) . '/'; } }
+if ( ! function_exists( 'add_filter' ) ) { function add_filter() { return true; } }
+require_once $ihd . 'seo-hygiene.php';
+$sto = ( $ihns . 'seo_titles_option' )( array( 'seopress_titles_sep' => '-', 'seopress_titles_tax_titles' => array( 'category' => array( 'title' => '', 'description' => '' ), 'post_tag' => array( 'title' => 'T', 'description' => '', 'nofollow' => '1' ) ) ) );
+ok( '1' === $sto['seopress_titles_tax_titles']['post_tag']['noindex'] && ! isset( $sto['seopress_titles_tax_titles']['post_tag']['nofollow'] ), 'seo: tags noindex, follow' );
+ok( 'T' === $sto['seopress_titles_tax_titles']['post_tag']['title'] && '-' === $sto['seopress_titles_sep'], 'seo: other title settings kept' );
+ok( ! isset( $sto['seopress_titles_tax_titles']['category']['noindex'] ), 'seo: categories stay indexed' );
+ok( '1' === ( $ihns . 'seo_titles_option' )( false )['seopress_titles_tax_titles']['post_tag']['noindex'], 'seo: missing option still sets tag noindex' );
+$ssm = ( $ihns . 'seo_sitemap_option' )( array( 'seopress_xml_sitemap_general_enable' => '1', 'seopress_xml_sitemap_taxonomies_list' => array( 'category' => array( 'include' => '1' ), 'post_tag' => array( 'include' => '1' ) ) ) );
+ok( ! isset( $ssm['seopress_xml_sitemap_taxonomies_list']['post_tag'] ), 'seo: tag sitemap removed' );
+ok( '1' === $ssm['seopress_xml_sitemap_taxonomies_list']['category']['include'] && '1' === $ssm['seopress_xml_sitemap_general_enable'], 'seo: category sitemap and the rest kept' );
+ok( array() === ( $ihns . 'seo_sitemap_option' )( '' ), 'seo: empty sitemap option stays empty' );
+$nl = $ihns . 'nav_label_atts';
+$lab = $nl( array( 'href' => '#', 'class' => 'ekit-menu-nav-link ekit-menu-dropdown-toggle', 'aria-expanded' => 'false' ), true );
+ok( ! isset( $lab['href'] ) && 'button' === $lab['role'] && '0' === $lab['tabindex'] && 'true' === $lab['aria-haspopup'], 'nav: "#" parent becomes a focusable label' );
+ok( 'ekit-menu-nav-link ekit-menu-dropdown-toggle' === $lab['class'] && 'false' === $lab['aria-expanded'], 'nav: toggle class and state kept' );
+ok( ! isset( $nl( array( 'href' => ' # ' ), false )['aria-haspopup'] ) && ! isset( $nl( array( 'href' => ' # ' ), false )['href'] ), 'nav: "#" without children: label, no popup' );
+foreach ( array( 'https://personalisationhub.com/digital-signage/', '#tour', '/industries/' ) as $real ) { ok( array( 'href' => $real ) === $nl( array( 'href' => $real ), true ), "nav: $real stays a link" ); }
+$tf    = $ihns . 'tour_fallback_fill';
+$band  = '<div class="elementor-element e-con ph-ind-tour-mount " data-id="7bfd1bd1"> </div><div class="x"></div>';
+$fill  = $tf( $band, '/industries/retail-media/tour' );
+ok( false !== strpos( $fill, 'ph-ind-tour-mount " data-id="7bfd1bd1"><p class="ph-ind-tour-fallback">' ) && false !== strpos( $fill, 'href="https://personalisationhub.com/industries/retail-media/tour/">Open the interactive product tour</a></p></div><div class="x">' ), 'tour: empty mount gets the no-JS line' );
+ok( 1 === substr_count( $fill, 'ph-ind-tour-fallback' ), 'tour: one line only' );
+ok( $tf( $fill, '/industries/retail-media/tour' ) === $fill, 'tour: a filled mount is left alone' );
+ok( $tf( '<div class="ph-ind-sec">x</div>', '/industries/retail-media/tour' ) === '<div class="ph-ind-sec">x</div>' && $tf( $band, '' ) === $band, 'tour: no mount or no tour, unchanged' );
+ok( false !== strpos( file_get_contents( $ihd . 'enhance.js' ), 'mount.querySelector(".ph-ind-tour-fallback")' ), 'tour: enhance.js removes the no-JS line before framing the tour' );
+$alts = ( $ihns . 'image_alt_map' )();
+$am   = $ihns . 'image_alt_meta';
+foreach ( array( 9634, 9635, 9636, 9616, 9617, 9618, 9622, 9623, 9624, 10518, 10519, 10520, 10521, 10522, 10523, 10524 ) as $aid ) { ok( isset( $alts[ $aid ] ) && strlen( $alts[ $aid ] ) >= 20, "alt: image $aid has a descriptive alt" ); }
+foreach ( array( 65, 57, 9610 ) as $aid ) { ok( 'Personalisation Hub' === $alts[ $aid ], "alt: logo $aid is Personalisation Hub" ); }
+$taglines = array( 'Sparkling and ice-cold.', 'Breakfast, back on the table.', 'New serum. Try it first.', "Fuel done. Coffee's on us.", 'Beat the heat.', "Late shift? We've got you.", 'Soup night, sorted.', 'Barbecue weekend.', 'Lunch in two minutes.', '30 Day Free Trial, then simply add to your AWS Bill', 'Enterprise Personalisation Platform' );
+foreach ( $alts as $aid => $alt ) {
+	ok( ! in_array( $alt, $taglines, true ), "alt: $aid is not a tagline" );
+	ok( ! preg_match( '/\b(AWS|Amazon|Google|Coca|Lindt|Pepsi|personalization)\b/i', $alt ), "alt: $aid names no brand or client, and spells personalisation with an s" );
+}
+ok( $am( null, 9634, '_wp_attachment_image_alt', true ) === $alts[9634] && $am( null, 9634, '_wp_attachment_image_alt', false ) === array( $alts[9634] ), 'alt: meta filter answers single and list reads' );
+ok( null === $am( null, 9634, '_wp_attached_file', true ) && null === $am( null, 9527, '_wp_attachment_image_alt', true ) && null === $am( null, 9634, '', false ), 'alt: other meta, unlisted images (icons) and full reads unchanged' );
 $ihdescs = array();
 $ihpages = array();
 foreach ( array_keys( ( $ihns . 'ai_industry_names' )() ) as $k ) { $ihpages[] = array( 'industry', $k ); }

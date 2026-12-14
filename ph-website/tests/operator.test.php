@@ -324,7 +324,7 @@ $fresh();
 
 
 /* No redirect from the page's earlier URL: it was never public, so it is a 404 */
-ok( array( '/retail-media-platform' ) === array_keys( redirect_map() ), 'redirects.php: only the retail media platform move is mapped' );
+ok( array( '/retail-media-platform', '/%f0%9f%94%97-personalisation-value-chain', '/%f0%9f%94%97-1-digital-identity', '/%f0%9f%94%97-2-data', '/%f0%9f%94%97-6-conversion-measurement' ) === array_keys( redirect_map() ), 'redirects.php: only the retail media platform move and the four emoji post slugs (UPkAasDk3dMe8emMeJwY) are mapped' );
 ok( ! in_array( '/run-your-own-rmn/', redirect_map(), true ) && '' === redirect_target( '/run-your-own-rmn/' ), 'nothing redirects to or from /run-your-own-rmn/' );
 ok( ! preg_match( '/fr[a]nch/i', (string) file_get_contents( $dir . '/redirects.php' ) ), 'redirects.php never names the retired offer' );
 
