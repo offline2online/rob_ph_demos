@@ -63,7 +63,7 @@ const { hasIntakePlaceholder } = require("../functions/intake");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
-const { modelGuardRefusal, modelEscalation } = require("../functions/model-requirement");
+const { modelGuardRefusal, modelEscalation, requiresFableModel } = require("../functions/model-requirement");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
@@ -1213,13 +1213,19 @@ function autoAnswerPlan(item, now = Date.now()) {
     const tries = Number(item.autoRetries) || 0;
     if (tries >= MAX_AUTO_RETRIES) return null;
     if (tries > 0 && now - setAt < NEVER_RAN_BACKOFF_MS * 2 ** (tries - 1)) return null;
-    const raise = item.model === "advanced" ? {} : { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() };
+    // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) stays on Fable: its senior tries
+    // run on Claude Fable 5.2, the model the person chose for the work, and its
+    // model is never rewritten to Advanced (that would lose the choice and
+    // build the video on Opus).
+    const fable = requiresFableModel(item);
+    const raise = fable || item.model === "advanced" ? {} : { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() };
     const brief = `${SENIOR_MODEL_BRIEF}${recommendation ? ` The earlier build recommended: ${recommendation}` : ""}`;
+    const seniorModel = fable ? "kept on Fable 5.2, the ticket's required model" : "Advanced, Claude Opus";
     return {
       answer: brief,
       fromRecommendation: !!recommendation,
       senior: true,
-      text: `Passed to the senior model (Advanced, Claude Opus) to make the call, try ${tries + 1} of ${MAX_AUTO_RETRIES}, without waiting for a person: ${brief}`,
+      text: `Passed to the senior model (${seniorModel}) to make the call, try ${tries + 1} of ${MAX_AUTO_RETRIES}, without waiting for a person: ${brief}`,
       fields: { autoRetries: tries + 1, ...raise },
     };
   }

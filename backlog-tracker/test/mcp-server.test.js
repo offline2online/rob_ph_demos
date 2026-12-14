@@ -560,6 +560,17 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(detail.reviewedByModel, null);
     const listed = JSON.parse((await call("list_backlog_items", { projectId: "proj1", status: "backlog" })).content[0].text);
     assert.strictEqual(listed.items.find((i) => i.id === created.itemId).model, "advanced");
+
+    // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
+    r = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: an animated video for the weekly blog post.", model: "fable" });
+    const video = JSON.parse(r.content[0].text);
+    assert.strictEqual(video.model, "fable");
+    assert.strictEqual(env.store.col("backlogItems").get(video.itemId).model, "fable");
+    assert.strictEqual(env.store.col("backlogItems").get(video.itemId).modelAuto, false);
+    r = await call("update_backlog_item", { itemId: plain.itemId, model: "fable" });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(env.store.col("backlogItems").get(plain.itemId).model, "fable");
+    assert.strictEqual(JSON.parse((await call("get_backlog_item", { itemId: plain.itemId })).content[0].text).model, "fable");
     // No train field rides in with it.
     const schema = JSON.stringify(mcp.__test.TOOLS.find((t) => t.name === "update_backlog_item").inputSchema);
     assert.ok(!schema.includes("builtByModel") && !schema.includes("reviewedByModel"));

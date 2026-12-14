@@ -775,7 +775,7 @@ the ticket and in `mcpAuditLog`.
 - **Tickets: read/file/comment only, deliberately.** Read: `whoami`,
   `list_projects`, `list_backlog_items`, `get_backlog_item`, `search_faq`,
   `get_faq_article`. Write: `create_backlog_item` (always into Backlog;
-  optional `model`, `standard` | `advanced`), `update_backlog_item` (title,
+  optional `model`, `standard` | `advanced` | `fable` — Fable 5.2 for video and animation), `update_backlog_item` (title,
   desc, type, category, model — **no status**),
   `archive_backlog_items` / `delete_backlog_items` (Backlog tickets only),
   `add_item_comment`. **Owner scoping**: reads return `ownerEmail` and

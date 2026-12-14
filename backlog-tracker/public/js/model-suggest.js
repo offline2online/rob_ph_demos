@@ -155,10 +155,13 @@ export function suggestModel(item, ctx = {}) {
 }
 
 // A person chose this model (or an escalation set it): never overridden.
-// Unset, or set by the suggestion (modelAuto), is not a choice.
+// Unset, or set by the suggestion (modelAuto), is not a choice. "fable"
+// (Claude Fable 5.2, for video and animation; YLtR6cSO9U9fwLHf3uXY) is only
+// ever a person's choice: the classifier never suggests it, so Auto takes a
+// card off Fable onto whatever it suggests.
 export function explicitModel(item) {
   const m = item && item.model;
-  return (m === "standard" || m === "advanced") && item.modelAuto !== true;
+  return (m === "standard" || m === "advanced" || m === "fable") && item.modelAuto !== true;
 }
 
 function sameSuggestion(a, b) {
@@ -213,8 +216,14 @@ export function isOpusModelId(modelId) {
   return typeof modelId === "string" && /\bopus\b|-opus-|opus-\d/i.test(modelId);
 }
 
-// "Advanced · Opus (auto: touches security rules)", "" for Standard.
+export function isFableModelId(modelId) {
+  return typeof modelId === "string" && /\bfable\b|-fable-|fable-\d/i.test(modelId);
+}
+
+// "Advanced · Opus (auto: touches security rules)", "Fable 5.2" for a Fable
+// ticket, "" for Standard.
 export function modelChipText(item) {
+  if (item && item.model === "fable") return "Fable 5.2";
   if (!item || item.model !== "advanced") return "";
   if (item.modelEscalatedAt) return "Advanced · Opus (raised after 2 failed rounds)";
   const r = item.modelAuto && item.modelSuggested && Array.isArray(item.modelSuggested.reasons) ? item.modelSuggested.reasons[0] : null;
@@ -236,9 +245,21 @@ export function reviewNeedsOpus(item) {
   return !!by && !isOpusModelId(by);
 }
 
+// The same for a Fable ticket: a review on anything but a Fable doesn't count.
+export function reviewNeedsFable(item) {
+  if (!item || item.model !== "fable") return false;
+  const by = typeof item.reviewedByModel === "string" ? item.reviewedByModel.trim() : "";
+  return !!by && !isFableModelId(by);
+}
+
+// A review on a model the ticket does not allow (Advanced or Fable).
+export function reviewOnWrongModel(item) {
+  return reviewNeedsOpus(item) || reviewNeedsFable(item);
+}
+
 // Reviewed on this commit, by a model the ticket allows.
 export function reviewedForCommit(item) {
-  return !!(item && item.reviewStatus && item.reviewedCommit === item.deployCommit && !reviewNeedsOpus(item));
+  return !!(item && item.reviewStatus && item.reviewedCommit === item.deployCommit && !reviewOnWrongModel(item));
 }
 
 // Reviewed without a click: Advanced tickets, and any ticket the classifier
