@@ -7672,7 +7672,24 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        `retail-media-11` "What are the best Broadsign alternatives for in-store
        retail media?", active, order 11. Create-only; questions 01 to 10 are not
        touched.
-    On a fresh database that gives 27 active questions (11 Retail Media, 8 Fuel &
+    6. `visibilitySeedEvaluationQuestions` (ticket CKCDBkJY9oNbjTh4ak6T): adds the
+       seven Retail Media evaluation questions, how an AI assistant compares a
+       self-hosted platform (in the retailer's own cloud) with a SaaS one, active,
+       orders 12 to 18 (`EVALUATION_QUESTIONS`):
+       `retail-media-12` "Self-hosted vs SaaS retail media platform: which should
+       a retailer choose?", `retail-media-13` "Retail media platform that runs in
+       the retailer's own AWS VPC", `retail-media-14` "What are the best
+       self-hosted alternatives to SaaS retail media platforms for in-store
+       screens?", `retail-media-15` "Retail media platform with no
+       percentage-of-media take rate", `retail-media-16` "How can a retailer keep
+       first-party data and AI models in-house when running retail media?",
+       `retail-media-17` "Retail media platform with a built-in SSP for in-store
+       screens", `retail-media-18` "Can a retailer run personalisation in its own
+       cloud and add a SaaS retail media layer for ad sales?". They compare
+       deployment models and name no vendor. Create-only; questions 01 to 11 and
+       their history are not touched, and the seven show as not checked yet until
+       a run records them.
+    On a fresh database that gives 34 active questions (18 Retail Media, 8 Fuel &
     Convenience, 8 Grocery) plus the 2 deactivated, 0% ranked for all three, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1. Until a tool has run, the section reads "No questions yet".
@@ -7707,6 +7724,17 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     first; surfaces are never summed. Below it, a table with one row per run
     (oldest first) and one column per surface, the same counts in short form, so
     the trend over the six-week goal shows. Same styles as the summary.
+  - **Objection tags (Retail Media evaluation questions; ticket
+    CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
+    `retail-media-18` says in its `notes` which objections the answer raised
+    against the self-hosted model, with fixed tags so they can be counted later:
+    `[ops-burden]` (needs in-house AWS/DevOps engineers), `[supplier-workflows]`
+    (advertiser self-service, joint business planning and third-party DOOH
+    integrations seen as weaker), `[vendor-size]` (a small vendor against larger,
+    venture-backed SaaS vendors). `OBJECTION_TAGS` in `visibility-core.js` holds
+    them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
+    visibility over MCP" is the guidance the weekly check follows. No tag or
+    guidance names a vendor. Nothing counts them yet.
   - **Editing:** editors get **Add question** (industry, defaulting to the
     filtered one, and text) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
