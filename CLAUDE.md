@@ -75,12 +75,24 @@ is public.**
   `ph-wordpress` connected.
 - Without the variable the server is inert: `claude mcp list` shows a
   "Missing environment variables: PH_WP_MCP_AUTH" warning and the
-  connection fails; nothing else breaks. A session where `ph-wordpress` is
-  not connected, or is connected without the tools that deploy needs
-  (`angie-*` for snippets, `mcp-adapter-discover-abilities` /
-  `mcp-adapter-execute-ability` for posts), falls back to writing a Claude
-  Code desktop prompt for the WordPress side (`ph-website/README.md` →
-  "How a deploy works").
+  connection fails; nothing else breaks.
+- **A board Routine session never loads `.mcp.json`** (14 Dec 2026,
+  JGOn4JkrP6FRwx8L93Q5): it starts with no repository attached and clones
+  the repo part-way through, so `ph-wordpress` is not in its tool list even
+  with `PH_WP_MCP_AUTH` set and the site reachable. Such a session uses
+  `node backlog-tracker/scripts/ph-wp-mcp.js` (`check`, `tools`, `call`):
+  the same server, the same credential and the same `ph-mcp` user over MCP's
+  HTTP transport, URL read from `.mcp.json`, credential never printed.
+  Attaching the repo (or the WordPress MCP as a connector) to the Routine at
+  claude.ai/code/routines would load the native tools as well.
+- **No WordPress MCP, no deploy.** If neither the tools nor `ph-wp-mcp.js
+  check` work, a PH Website deploy changes nothing on the site, flags each
+  ticket with a WordPress side waiting-on-input with the exact error and
+  reports "error", so nothing merges. There is no desktop-prompt fallback.
+  The pipeline enforces it: `processDeployTrain` merges a PH Website train
+  only when every such ticket carries a `wordpressStep` record for that
+  Deploy to Main click saying applied with its live checks passed
+  (`ph-website/README.md` → "How a deploy works").
 - **When the WordPress side is applied**: by the "Notify Claude — Deploy"
   session, from the verified train head, after the train checks pass and
   before it hands the train over for the merge (no session runs after the
@@ -93,12 +105,11 @@ is public.**
   it starts step 3d and after each ticket it applies. While it beats, the
   train is not handed over: the 25-minute "never reported back" window runs
   from the latest heartbeat, not from the fire. A hard cap of 2 hours from
-  the fire (or 25 minutes without a heartbeat) hands it over anyway, with a
-  note on each ticket with a WordPress side that the WordPress step may be
-  incomplete, naming the last ticket applied. With no Deploy session at all,
-  after 5 minutes each such ticket is noted "WordPress side NOT applied: no
-  Deploy session ran. Run the desktop prompt or redeploy." and the train is
-  handed over so the code still ships. Other projects' trains are unchanged
+  the fire (or 25 minutes without a heartbeat), or no Deploy session at all
+  after 5 minutes, does NOT hand a PH Website train over: each ticket with a
+  WordPress side is flagged waiting-on-input with the reason (naming the last
+  ticket applied, if any) and stays Approved for Deployment until Deploy to
+  Main is clicked again. Other projects' trains are unchanged
   (`trainHandover` in `backlog-tracker/functions/train-lock.js`).
 - **Check it is the right server**: once connected, its tool list must
   include `mcp-adapter-discover-abilities` and

@@ -845,6 +845,12 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { reviewedByModel: "claude-opus-5-5" }, { merge: true }));
   await check("The Routine (automation user) can record builtByModel", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { builtByModel: "claude-opus-5-5", reviewedByModel: "claude-opus-5-5" }, { merge: true }));
+  // The PH Website WordPress step (JGOn4JkrP6FRwx8L93Q5): a PH Website train
+  // merges only on this record, so only the Deploy session (automation) writes it.
+  await check("A human editor CANNOT claim a ticket's WordPress side was applied (wordpressStep)", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { wordpressStep: { status: "applied", liveCheck: "passed" } }, { merge: true }));
+  await check("The Deploy session (automation user) can record wordpressStep", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { wordpressStep: { status: "applied", liveCheck: "passed" } }, { merge: true }));
   // Model chosen per ticket (16 Nov 2026, Flow 8/9): the classifier's verdict,
   // an escalation and an automatic review are the pipeline's; a person's own
   // choice (modelAuto false, or true to follow the suggestion) is theirs.

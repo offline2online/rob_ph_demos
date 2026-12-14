@@ -762,14 +762,24 @@ Deploy session applies the site changes before it reports (Deploy flow step
 starts and after each ticket. `trainHandover()` (which
 `trainHandoverReason()` wraps) then measures the 25 minutes from the latest
 heartbeat instead of the fire, with a hard cap of 2 hours from the fire.
-A hand-over at the cap or after the heartbeats stop, a PH Website click with
-no Deploy session (5 minutes) and one whose session never started step 3d
-(25 minutes) are left to `reconcileDeployRequests`, which first notes each
-train ticket with a WordPress side ("WordPress step may be incomplete …
-Last ticket applied", or "WordPress side NOT applied: no Deploy session ran.
-Run the desktop prompt or redeploy.") and then sets `trainReady` so the code
-still ships. Other trains are unchanged. `test/wordpress-handover.test.js`
-covers it; `ph-website/README.md` → "How a deploy works" has the detail.
+At the cap, after the heartbeats stop, a PH Website click with no Deploy
+session (5 minutes) and one whose session never started step 3d (25
+minutes), `trainHandover()` returns `refuse: true` and
+`reconcileDeployRequests` does NOT hand the train over (JGOn4JkrP6FRwx8L93Q5,
+14 Dec 2026): it flags each train ticket with a WordPress side
+waiting-on-input (`blocked.kind: "wordpress-step"`) with the reason
+("WordPress step may be incomplete … Last ticket applied", or "WordPress side
+NOT applied: …"), consumes the click and sets `deployRoutine.status` "error".
+The tickets stay Approved for Deployment. Before any merge,
+`processDeployTrain` also refuses a PH Website train while a ticket with a
+WordPress side has no `wordpressStep` record for this click saying applied
+with live checks passed, or not needed with a reason (`wordpressStepGate`);
+a passing gate clears its flags. There is no desktop-prompt fallback. A
+session with no `ph-wordpress` tools reaches the server with
+`scripts/ph-wp-mcp.js`. Other trains are unchanged.
+`test/wordpress-handover.test.js`, `test/train-lock.test.js` and
+`test/ph-wp-mcp.test.js` cover it; `ph-website/README.md` → "How a deploy
+works" has the detail.
 
 **A merge here must explicitly re-trigger the deploy — it doesn't happen
 for free.** GitHub deliberately suppresses `on: push` triggers for pushes
