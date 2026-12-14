@@ -5,6 +5,8 @@
  * and the twin's FAQ, the Last updated date once per page, copy rules and the CTA. Own process (run from run.php); no WordPress.
  * 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): the three retail media pages (Retail Media, Run Your Own RMN, White Label Retail Media Platform):
  * their pointers to each other, each page's main question as an H2 with numbered steps, one H1 on the White Label page and the twins.
+ * 14 Dec 2026 (rNOqtnZaCZHwubKVORvu): visible content lives in Elementor. The snippet fills only named, empty containers (ph-ind-pointers,
+ * ph-ind-howto, ph-ind-compare, ph-ind-faq) and prints nothing when one is missing: never after the H1 or anywhere in a hero.
  */
 define( 'PH_IND_ANSWERS_TEST', true );
 $GLOBALS['ia_n'] = 0;
@@ -18,7 +20,7 @@ function ok( $cond, $msg ) {
 }
 $dir = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
 require_once $dir . '/industry-answers.php';
-use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_def_html,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_pointers_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers,ind_pointer_line_html,ind_compare_html,ind_howto_ld_node,ind_updated_end_html,ind_append_updated_end};
+use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers,ind_pointer_line_html,ind_compare_html,ind_howto_ld_node,ind_updated_end_html,ind_append_updated_end};
 
 $all = require $dir . '/industry-faq.php';
 $ld  = require $dir . '/ld.php';
@@ -146,8 +148,6 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 		ok( false !== strpos( $h, '<span>' . htmlspecialchars( $qa[0], ENT_QUOTES, 'UTF-8' ) . '</span>' ) && false !== strpos( $h, '<p>' . htmlspecialchars( $qa[1], ENT_QUOTES, 'UTF-8' ) . '</p>' ), "$key: visible Q and A: {$qa[0]}" );
 	}
 	ok( false === strpos( $h, '<h1' ) && false === strpos( $h, '<h2' ), "$key: the FAQ block adds no heading (the band keeps its own)" );
-	$d = ind_def_html( $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
-	ok( '' === $d, "$key: clean hero (ticket 4CtWuldbFaHYH1KWJGXD): no definition block, pointers or date under the H1" );
 	ok( 0 === strpos( $e['intro'], $e['definition'] ) && str_word_count( $e['intro'] ) <= 60 && 2 === substr_count( $e['intro'], '. ' ) + 1, "$key: the intro opens with the definition and is one paragraph of at most 60 words" );
 	ok( false !== strpos( $md[ $key ], "\n\n" . $e['intro'] . "\n\n" ), "$key twin: opens with the intro the page shows" );
 	$end = ind_append_updated_end( '<div>x</div>', $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
@@ -155,7 +155,6 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 	$wm = json_decode( \AngieSnippets\PhIndustryEnhancements_10063\ind_webpage_modified_json( $ld[ $key ], $key, '2026-12-12T02:00:00+00:00' ), true );
 	$wp = array_values( array_filter( $wm['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) );
 	ok( 1 === count( $wp ) && '2026-12-12T02:00:00+00:00' === $wp[0]['dateModified'], "$key: WebPage dateModified is the page's modified time, as its Last updated line" );
-	ok( false === strpos( ind_def_html( $key ), 'Last updated' ), "$key: no date given, no Last updated line" );
 
 	/* JSON-LD: exactly the visible FAQ once mounted; unchanged before */
 	ok( ind_ld_json( $ld[ $key ], $key, false ) === $ld[ $key ], "$key: JSON-LD unchanged until the page has the FAQ container" );
@@ -175,17 +174,17 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 	}
 	ok( false === strpos( $j, '</' ) && false === strpos( $j, '<' ), "$key: JSON-LD has no raw <" );
 
-	/* Fill: mounts, fallback after the H1, once only, no FAQ without its container */
+	/* Fill: named containers only, once only, nothing without its container */
 	$page = '<div data-elementor-type="wp-page" data-elementor-id="9"><div class="e-con"><h1 class="elementor-heading-title">Fuel stops into baskets</h1></div><div class="e-con" id="ph-ind-faq"></div><div id="ph-ind-definition-x"></div></div>';
 	$f    = ind_answers_fill( $page, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
 	ok( false === strpos( $f, 'data-phind="definition"' ) && false === strpos( $f, 'data-phind="pointers"' ), "$key: nothing printed under the H1 (the hero is Elementor's)" );
 	ok( false !== strpos( $f, '<h1 class="elementor-heading-title">Fuel stops into baskets</h1>' ), "$key: the H1 is unchanged" );
 	ok( false !== strpos( $f, 'id="ph-ind-faq"><section class="ph-ind-faq" data-phind="faq"' ), "$key: the FAQ fills its container" );
-	ok( ( 'retail-media' === $key ? 1 : 0 ) === substr_count( $f, 'data-phind="howto"' ), "$key: the main question with its steps only where the entry has one" );
+	ok( 0 === substr_count( $f, 'data-phind="howto"' ), "$key: no ph-ind-howto container, no steps (nothing falls back after the H1)" );
 	ok( 0 === substr_count( $f, 'data-phind="updated"' ), "$key: no Last updated line in the hero" );
 	ok( ind_answers_fill( $f, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' ) === $f, "$key: filling twice changes nothing" );
 	$m = ind_answers_fill( '<div><h1>T</h1><div id="ph-ind-definition"></div></div>', $key, 'x', 'y' );
-	ok( false === strpos( $m, 'class="ph-ind-def"' ), "$key: an old definition container stays empty" );
+	ok( '<div><h1>T</h1><div id="ph-ind-definition"></div></div>' === $m, "$key: an old definition container stays empty, and nothing follows the H1" );
 	$n = ind_answers_fill( '<div><h1>T</h1><div class="faq">old</div></div>', $key, 'x', 'y' );
 	ok( false === strpos( $n, 'data-phind="faq"' ), "$key: no FAQ container, no generated FAQ (never two FAQs)" );
 
@@ -204,7 +203,7 @@ ok( false !== strpos( ind_twin_faq_md( 'grocery' ), '[How the retail media platf
 
 /* Other industries are untouched */
 foreach ( array( 'telco', 'pharmacy', 'hospitality', 'banking', 'industries' ) as $key ) {
-	ok( null === ind_answers( $key ) && '' === ind_faq_html( $key ) && '' === ind_def_html( $key, 'x', 'y' ), "$key: no entry" );
+	ok( null === ind_answers( $key ) && '' === ind_faq_html( $key ), "$key: no entry" );
 	ok( ind_ld_json( $ld[ $key ], $key, true ) === $ld[ $key ], "$key: JSON-LD unchanged" );
 	ok( ind_twin_with_faq( $md[ $key ], $key ) === $md[ $key ], "$key: twin unchanged" );
 	ok( ind_answers_fill( '<h1>x</h1>', $key ) === '<h1>x</h1>', "$key: page unchanged" );
@@ -247,14 +246,11 @@ foreach ( $paths as $key => $path ) {
 	foreach ( $pl as $pt ) {
 		ok( ( isset( $e['pointers'] ) ? 0 === strpos( $pt[0], 'If you are ' ) : 1 === preg_match( '/\? See( the)?$/', $pt[0] ) ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: a pointer to a site path: {$pt[1]}" );
 	}
-	if ( isset( $e['pointers'] ) ) {
-		$ph = ind_pointers_html( $key );
-		ok( count( $e['pointers'] ) === substr_count( $ph, '<p class="ph-ind-for">' ) && false !== strpos( $ph, '<a href="' . $e['pointers'][0][2] . '">' ), "$key: pointers are visible links" );
-	} elseif ( isset( $e['hero_pointer'] ) ) {
-		ok( '' === ind_pointer_line_html( $key ) && '' === ind_pointers_html( $key ), "$key: the pointer line is the page's own (Elementor), never printed by the snippet" );
+	if ( isset( $e['hero_pointer'] ) || isset( $e['pointers'] ) ) {
+		ok( '' === ind_pointer_line_html( $key ), "$key: the pointer line is the page's own (Elementor), never printed by the snippet" );
 	} else {
 		$ph = ind_pointer_line_html( $key );
-		ok( 1 === substr_count( $ph, '<p' ) && count( $pl ) === substr_count( $ph, '<a href="' ) && '' === ind_pointers_html( $key ), "$key: the pointers are one line of links" );
+		ok( 1 === substr_count( $ph, '<p' ) && count( $pl ) === substr_count( $ph, '<a href="' ), "$key: the pointers are one line of links (for the ph-ind-pointers container)" );
 	}
 	/* The main question as an H2 with numbered steps */
 	$h = ind_howto_html( $key );
@@ -303,12 +299,13 @@ ok( false === stripos( json_encode( array( $rm['howto'], $rm['definition'], $rmn
 /* Page matching outside /industries/ */
 ok( 'run-your-own-rmn' === ind_answers_key_for_path( 'run-your-own-rmn' ) && 'white-label-retail-media-platform' === ind_answers_key_for_path( '/white-label-retail-media-platform/' ) && '' === ind_answers_key_for_path( 'digital-signage' ) && '' === ind_answers_key_for_path( 'industries/retail-media' ), 'pages are matched by their own path' );
 ok( 3266 === ind_answers_doc_id( '<div data-elementor-type="wp-page" data-elementor-id="3266" class="elementor elementor-3266">' ) && 10785 === ind_answers_doc_id( '<div class="x" data-elementor-id="10785" data-elementor-type="wp-page">' ) && 0 === ind_answers_doc_id( '<div data-elementor-type="header" data-elementor-id="12">' ), 'the page document id is read from the page document only' );
-/* Fill: Run Your Own RMN, steps after the definition when there is no container, into the container when there is one */
+/* Fill: Run Your Own RMN, steps into the container when there is one, nothing without it (rNOqtnZaCZHwubKVORvu) */
 $rp = '<div data-elementor-type="wp-page" data-elementor-id="10785"><div class="e-con"><h1>Run your own retail media network</h1><p>Without the upfront cost</p></div><div id="ph-rmn-faq"></div></div>';
 $rf = ind_answers_fill( $rp, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' );
 ok( false === strpos( $rf, 'data-phind="definition"' ) && false === strpos( $rf, 'data-phind="pointers"' ) && false === strpos( $rf, 'data-phind="updated"' ), 'RMN: clean hero, nothing printed under the H1 (definition, pointer line and footnote are Elementor copy)' );
-ok( false !== strpos( $rf, '</h1><section class="ph-ind-howto" data-phind="howto"' ), 'RMN: no steps container, the main question falls back straight after the H1' );
-ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps once, no FAQ added (operator-content.php prints it)' );
+ok( $rp === $rf, 'RMN: no named containers, the page comes back unchanged (no steps after the H1, no fallback)' );
+$rf = ind_answers_fill( '<div data-elementor-type="wp-page" data-elementor-id="10785"><div class="e-con"><h1>Run your own retail media network</h1><p>Without the upfront cost</p></div><div class="e-con" id="ph-ind-howto"></div><div id="ph-rmn-faq"></div></div>', 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' );
+ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && false !== strpos( $rf, 'id="ph-ind-howto"><section class="ph-ind-howto"' ) && false !== strpos( $rf, '</h1><p>Without the upfront cost</p></div>' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps once in their container, the subhead still directly under the H1, no FAQ added (operator-content.php prints it)' );
 ok( 1 === substr_count( ind_append_updated_end( $rf, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' ), 'data-phind="updated"' ), 'RMN: Last updated once, at the end of the main content' );
 ok( ind_answers_fill( $rf, 'run-your-own-rmn', 'x', 'y' ) === $rf, 'RMN: filling twice changes nothing' );
 $rc = ind_answers_fill( '<div><h1>T</h1><div class="e-con" id="ph-ind-howto"></div></div>', 'run-your-own-rmn', 'x', 'y' );
@@ -319,8 +316,8 @@ $wf = ind_answers_fill( $wp, 'white-label-retail-media-platform', '2026-12-12T03
 ok( 1 === substr_count( $wf, '<h1' ) && 1 === substr_count( $wf, '</h1>' ), 'White Label: exactly one H1' );
 ok( false !== strpos( $wf, '<h1 class="elementor-heading-title">White label retail media platform, branded as your own</h1>' ) && false !== strpos( $wf, '<h2 class="elementor-heading-title elementor-size-default">White label, branded as yours</h2>' ), 'White Label: the first H1 is kept, the second becomes an H2 with its classes' );
 ok( false === strpos( $wf, 'data-phind="definition"' ) && false === strpos( $wf, 'data-phind="updated"' ) && 0 === substr_count( $wf, 'class="ph-ind-for"' ), 'White Label: no definition block and no date in the hero; its own opening paragraph stays its definition' );
-ok( 1 === substr_count( $wf, 'data-phind="pointers"' ) && false !== strpos( $wf, 'branded as your own</h1><p class="ph-ind-pointer-line" data-phind="pointers">' ), 'White Label without containers: the one pointer line falls back under the H1' );
-ok( 1 === substr_count( $wf, 'data-phind="howto"' ) && strpos( $wf, 'data-phind="pointers"' ) < strpos( $wf, 'data-phind="howto"' ) && false === strpos( $wf, 'data-phind="compare"' ), 'White Label without containers: the steps after the pointer line; no table without its ph-ind-compare container' );
+ok( false === strpos( $wf, 'data-phind="pointers"' ) && false === strpos( $wf, 'data-phind="howto"' ) && false === strpos( $wf, 'data-phind="compare"' ), 'White Label without containers: no pointer line, steps or table anywhere (nothing falls back under the H1)' );
+ok( ind_one_h1( $wp ) === $wf, 'White Label without containers: only the one-H1 rule changes the page' );
 ok( ind_answers_fill( $wf, 'white-label-retail-media-platform', 'x', 'y' ) === $wf, 'White Label: filling twice changes nothing' );
 /* White Label with its containers (draft page 10877): the pointer line under the buttons, steps, then the table */
 $wc = '<div data-elementor-type="wp-page" data-elementor-id="3266"><div class="hero"><h1>White Label Retail Media Platform</h1><p>Your retail media network, under your own brand.</p><p>A white label retail media platform lets a retailer run its own retail media network under its own brand.</p><div class="ctas"><a href="#">Try Free With AWS</a></div><div class="e-flexbox" id="ph-ind-pointers"></div></div><div class="e-flexbox" id="ph-ind-howto"></div><div class="e-flexbox" id="ph-ind-compare"></div><h2>Your Brand, Your Domain, Your Advertiser Relationships</h2></div>';
@@ -336,7 +333,7 @@ ok( '' === ind_updated_end_html( 'industries', 'x', 'y' ) && '' === ind_updated_
 $ec = ind_append_updated_end( $wcf . '<section class="ph-faq" id="questions"></section>', 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
 ok( '<section class="ph-faq" id="questions"></section>' . $end === substr( $ec, -strlen( '<section class="ph-faq" id="questions"></section>' . $end ) ) && 1 === substr_count( $ec, 'data-phind="updated"' ), 'White Label: Last updated comes after the FAQ, at the end of the main content' );
 ok( ind_append_updated_end( $ec, 'white-label-retail-media-platform', 'x', 'y' ) === $ec && ind_append_updated_end( 'c', 'pubs', 'x', 'y' ) === 'c', 'appended once, and only on a page with updated_end' );
-ok( '' === ind_def_html( 'white-label-retail-media-platform', 'x', 'y' ) && '' === ind_def_html( 'run-your-own-rmn', 'x', 'y' ), 'no answer page prints a date under the H1 any more (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD)' );
+ok( ! function_exists( 'AngieSnippets\\PhIndustryEnhancements_10063\\ind_def_html' ), 'no answer page prints a definition or date under the H1 any more (ind_def_html removed, rNOqtnZaCZHwubKVORvu)' );
 /* White Label: the Build / Join / White label table */
 $ct = ind_compare_html( 'white-label-retail-media-platform' );
 ok( 'Build, Join Or White Label: Which Retail Media Route Fits?' === $wl['compare']['h'] && false !== strpos( $ct, '<h2 class="ph-ind-compare-h" id="ph-ind-compare-h">Build, Join Or White Label: Which Retail Media Route Fits?</h2>' ), 'table: the ticket\'s heading, as an H2' );
@@ -394,6 +391,30 @@ ok( false !== strpos( $all['retail-media']['faq'][ count( $all['retail-media']['
 ok( $ld['grocery'] === \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_json( $ld['grocery'], 'grocery' ), 'other industries keep the shared #software node' );
 ok( null === \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_node( 'grocery' ), 'no retail node for another page' );
 ok( false !== strpos( file_get_contents( $dir . '/main.php' ), 'ind_retail_software_json( ind_ld_json(' ), 'main.php prints the retail media node' );
+
+/* 14 Dec 2026 (rNOqtnZaCZHwubKVORvu): visible content lives in Elementor. Named containers only; a missing container prints nothing. */
+$bare_pages = array();
+foreach ( array_keys( $all ) as $key ) {
+	$bare = '<div data-elementor-type="wp-page" data-elementor-id="77"><div class="e-con hero"><p class="eyebrow">Eyebrow</p><h1 class="elementor-heading-title">Heading</h1><p class="sub">Subhead</p><p>Intro paragraph.</p><div class="ctas"><a class="elementor-button" href="#">Go</a></div></div><div class="e-con"><h2>Band</h2><p>Copy</p></div></div>';
+	$out  = ind_answers_fill( $bare, $key, '2026-12-14T03:00:00+00:00', '14 December 2026' );
+	ok( ( empty( $all[ $key ]['one_h1'] ) ? $bare : ind_one_h1( $bare ) ) === $out, "$key: a page with none of the named containers comes back unchanged" );
+	$mounted = str_replace( '<div class="e-con"><h2>Band</h2>', '<div class="e-con" id="ph-ind-pointers"></div><div class="e-con" id="ph-ind-howto"></div><div class="e-con" id="ph-ind-compare"></div><div class="e-con" id="ph-ind-faq"></div><div class="e-con"><h2>Band</h2>', $bare );
+	$mo = ind_answers_fill( $mounted, $key, '2026-12-14T03:00:00+00:00', '14 December 2026' );
+	ok( false !== strpos( $mo, '<h1 class="elementor-heading-title">Heading</h1><p class="sub">Subhead</p><p>Intro paragraph.</p><div class="ctas">' ), "$key: with every container, the hero is untouched (subhead directly under the H1, then the intro)" );
+	foreach ( array( 'pointers' => 'ph-ind-pointers', 'howto' => 'ph-ind-howto', 'compare' => 'ph-ind-compare', 'faq' => 'ph-ind-faq' ) as $ph => $cid ) {
+		if ( false !== strpos( $mo, 'data-phind="' . $ph . '"' ) ) {
+			ok( 1 === substr_count( $mo, 'data-phind="' . $ph . '"' ) && false !== strpos( $mo, 'id="' . $cid . '"><' ) && strpos( $mo, 'id="' . $cid . '"' ) < strpos( $mo, 'data-phind="' . $ph . '"' ), "$key: $ph printed once, inside its own container" );
+		}
+	}
+	ok( false === strpos( $mo, 'data-phind="definition"' ) && false === strpos( $mo, 'data-phind="updated"' ), "$key: no definition block and no date anywhere in the fill" );
+}
+$src = preg_replace( '#/\*.*?\*/|//[^\n]*#s', '', $ia );
+ok( false === strpos( $src, 'function ind_after_h1' ) && false === strpos( $src, 'function ind_after(' ) && false === strpos( $src, 'function ind_def_html' ) && false === strpos( $src, 'function ind_pointers_html' ) && false === strpos( $src, 'IND_ANSWERS_DEF_MOUNT' ), 'industry-answers.php: the under-H1 fallbacks are gone' );
+ok( 0 === preg_match( '#</h1|<h1#i', $src ) || 1 === preg_match_all( '#<h1#i', $src ), 'industry-answers.php: no code places output relative to an H1 (only ind_one_h1 reads <h1>)' );
+foreach ( glob( $dir . '/*.php' ) as $f ) {
+	$code = preg_replace( '#/\*.*?\*/|//[^\n]*#s', '', (string) file_get_contents( $f ) );
+	ok( 0 === preg_match( "#stripos\\(\\s*\\\$\\w+\\s*,\\s*'</h1>'#", $code ), basename( $f ) . ': nothing searches the content for </h1> to print after it' );
+}
 
 fwrite( STDOUT, $GLOBALS['ia_fails'] ? "industry-answers: {$GLOBALS['ia_fails']} of {$GLOBALS['ia_n']} checks FAILED\n" : "industry-answers: all {$GLOBALS['ia_n']} checks passed\n" );
 exit( $GLOBALS['ia_fails'] ? 1 : 0 );

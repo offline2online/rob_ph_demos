@@ -123,7 +123,7 @@ function ai_facts_heading( $type, $key, $name ) {
 	return $name ? 'What should I know about Personalisation Hub for ' . $name . '?' : 'What should I know about Personalisation Hub?';
 }
 
-/** True when the page prints its own "Last updated" line elsewhere (industry-answers.php: under the H1, or at the end with 'updated_end'). */
+/** True when the page prints its own "Last updated" line elsewhere (industry-answers.php: at the end of the main content, 'updated_end'). */
 function ai_date_shown_elsewhere( $html ) {
 	if ( false !== strpos( (string) $html, 'data-phind="updated"' ) ) {
 		return true;
@@ -287,7 +287,7 @@ add_filter( 'the_content', function ( $html ) {
 	}
 	$post = get_queried_object();
 	$mod  = get_post_modified_time( 'c', true, $post );
-	/* The page shows its Last updated date itself (industry-answers.php, under the H1 or at the end of the page): print it once per page. */
+	/* The page shows its Last updated date itself (industry-answers.php, at the end of the main content): print it once per page. */
 	$upd  = ai_date_shown_elsewhere( $html ) ? '' : '<p class="ph-ai-updated">Last updated <time datetime="' . esc_attr( $mod ) . '">' . esc_html( get_the_modified_date( 'j F Y', $post ) ) . '</time></p>';
 	$tail = '<section class="ph-ai-facts" aria-label="Key facts"><h2>' . esc_html( ai_facts_heading( $type, $key, $name ) ) . '</h2>'
 		. $lead

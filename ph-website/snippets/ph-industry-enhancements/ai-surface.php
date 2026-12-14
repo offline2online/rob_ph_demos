@@ -203,7 +203,7 @@ function ai_twin_set_faq( $md, $faq ) {
 }
 
 /**
- * A twin with a "Last updated: <date>" line (the page's modified date, as the page shows it under the H1) before its first "## "
+ * A twin with a "Last updated: <date>" line (the page's modified date, as the page shows it at the end of its main content) before its first "## "
  * section, after the definition and pointers where the twin has them. Unchanged when there is no date or the twin already has the line.
  */
 function ai_twin_with_updated( $md, $date ) {
@@ -243,7 +243,7 @@ function ai_industry_modified_date( $key ) {
  * is generated from the same list the page's closing FAQ and FAQPage JSON-LD print: industry-faq.php once the page shows the generated
  * FAQ (industry-answers.php, ind_faq_live()), until then the FAQPage in ld.php. A page whose entry has a main question or pointers
  * (Retail Media) also gets the definition, the pointers and the main question with its numbered steps before its first section
- * (ind_twin_with_answers()), as the page shows them under the H1, and every twin carries "Last updated: <date>", the page's modified
+ * (ind_twin_with_answers()), the same words the page shows in its Elementor hero and ph-ind-howto container, and every twin carries "Last updated: <date>", the page's modified
  * date ($updated; null reads it from the page).
  */
 function industry_twin( $key, $updated = null ) {

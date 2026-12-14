@@ -118,13 +118,13 @@
     "files": [
       {
         "name": "ai-hygiene.php",
-        "bytes": 13994,
-        "sha256": "95f9639dd80152617f9aa1a955c96699077ffdaae113946595c7cecd614488f6"
+        "bytes": 13985,
+        "sha256": "79e2b4c21e1fb880d57f0fa00571ddcf822ee5bd5f24a2a1a7d471fde5b770d3"
       },
       {
         "name": "ai-surface.php",
-        "bytes": 18549,
-        "sha256": "2fffd74a17ae534b47b0684f3def4273cbef1c228a55f91d3f5583ff06984c93"
+        "bytes": 18610,
+        "sha256": "3acfb3c9bf1a5013e4af995d092af3b8704fd4450b1230e222e8ec2fe9827468"
       },
       {
         "name": "calc-webmcp.js",
@@ -193,8 +193,8 @@
       },
       {
         "name": "industry-answers.php",
-        "bytes": 28683,
-        "sha256": "2b14778525e62a54e53eb3d3a635036e6b07c9131a20e07e48541251aa3b5939"
+        "bytes": 28320,
+        "sha256": "eaad8f7fe694da6c7c1b50ee7d1a4f97aeddccfe0a2303a25f6359b8e8b62ced"
       },
       {
         "name": "industry-faq.php",
