@@ -114,6 +114,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 12 Dec 2026: PH Admin 2FA (two-factor sign-in compulsory for administrators).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "admin-2fa.test.php")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 14 Dec 2026 (rNOqtnZaCZHwubKVORvu): the rendered hero layout check in Chromium (fixture heroes, and every industry-faq.php entry's hero
+// filled by industry-answers.php, so a snippet that prints into a hero turns the train red; about 20 s). Runs in build sessions too.
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hero-layout.test.mjs")], { encoding: "utf8", timeout: 10 * 60 * 1000 });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 const fp = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "operator.test.php")], { encoding: "utf8" });
 process.stdout.write(fp.stdout || "");
 process.stderr.write(fp.stderr || "");
