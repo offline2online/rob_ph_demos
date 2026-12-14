@@ -35,6 +35,38 @@ ok( false !== strpos( $r, "Allow: /wp-admin/admin-ajax.php" ) && 2 === substr_co
 ok( "User-agent: *\nDisallow: /\n" === robots_txt_text( "User-agent: *\nDisallow: /\n", false ), 'robots.txt: left alone when the site discourages search engines' );
 ok( ! empty( $GLOBALS['hooks']['robots_txt'] ), 'robots_txt filter registered' );
 
+/* robots.txt as WordPress printed it on 14 Dec 2026 (SEOPress's /sitemaps.xml line before our filter), and the static file in the web root */
+use function AngieSnippets\PhIndustryEnhancements_10063\{robots_static_covered,robots_static_retire,robots_rule_lines};
+$wp_seopress = "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n\nSitemap: https://personalisationhub.com/sitemaps.xml\n";
+$r = robots_txt_text( $wp_seopress, true, array( '/run-your-own-rmn/' ) );
+ok( 1 === substr_count( $r, 'Sitemap:' ) && "Sitemap: https://personalisationhub.com/sitemap_index.xml\n" === substr( $r, -strlen( "Sitemap: https://personalisationhub.com/sitemap_index.xml\n" ) ), 'robots.txt (SEOPress line): one Sitemap line, sitemap_index.xml, last' );
+ok( 0 === strpos( $r, "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\nAllow: /\n\n" ), 'robots.txt (SEOPress line): Allow: / inside the * group, before any Sitemap line' );
+ok( false !== strpos( $r, "User-agent: GPTBot\n" ) && false !== strpos( $r, "Allow: /run-your-own-rmn/\n" ), 'robots.txt (SEOPress line): the AI agents group and its allow lines kept' );
+ok( robots_txt_text( $r, true, array( '/run-your-own-rmn/' ) ) === $r, 'robots.txt (SEOPress line): running the filter twice changes nothing' );
+$r = robots_txt_text( "User-agent: *\nAllow: /\n\nSitemap: https://cdn.example.com/other.xml\nSitemap: https://personalisationhub.com/news-sitemap.xml\n", true );
+ok( false !== strpos( $r, 'Sitemap: https://cdn.example.com/other.xml' ) && false !== strpos( $r, 'Sitemap: https://personalisationhub.com/news-sitemap.xml' ) && 3 === substr_count( $r, 'Sitemap:' ), 'robots.txt: other Sitemap lines kept' );
+ok( 0 === strpos( robots_txt_text( "Sitemap: https://cdn.example.com/a.xml\n", true ), "User-agent: *\nAllow: /\n\nSitemap: https://cdn.example.com/a.xml" ), 'robots.txt: no * group, one opened at the top' );
+
+$static = "User-agent: * \nAllow: /";
+$dyn    = robots_txt_text( $wp_seopress, true );
+ok( array( 'user-agent: *', 'allow: /' ) === robots_rule_lines( $static . "\n# note\n" ), 'static robots.txt: rule lines normalised, comments dropped' );
+ok( robots_static_covered( $static, $dyn ), 'static robots.txt: the live 2023 file is covered by WordPress output' );
+ok( ! robots_static_covered( $static . "\nDisallow: /private/", $dyn ), 'static robots.txt: a rule WordPress does not print is not covered' );
+$tmp = sys_get_temp_dir() . '/ph-robots-' . getmypid();
+@mkdir( $tmp );
+ok( array( 'absent', '' ) === robots_static_retire( "$tmp/robots.txt", $dyn ), 'static robots.txt: absent file left alone' );
+file_put_contents( "$tmp/robots.txt", $static . "\nDisallow: /private/\n" );
+ok( 'mismatch' === robots_static_retire( "$tmp/robots.txt", $dyn )[0] && is_file( "$tmp/robots.txt" ), 'static robots.txt: kept when it has a rule WordPress would lose' );
+file_put_contents( "$tmp/robots.txt", $static );
+$res = robots_static_retire( "$tmp/robots.txt", $dyn );
+ok( 'renamed' === $res[0] && ! is_file( "$tmp/robots.txt" ) && $static === file_get_contents( "$tmp/robots.txt.ph-static-bak" ), 'static robots.txt: moved aside to robots.txt.ph-static-bak, content intact' );
+file_put_contents( "$tmp/robots.txt", $static );
+$res = robots_static_retire( "$tmp/robots.txt", $dyn );
+ok( 'renamed' === $res[0] && 0 === strpos( basename( $res[1] ), 'robots.txt.ph-static-bak-' ) && is_file( "$tmp/robots.txt.ph-static-bak" ), 'static robots.txt: an earlier backup is never overwritten' );
+array_map( 'unlink', glob( "$tmp/*" ) );
+@rmdir( $tmp );
+ok( ! empty( $GLOBALS['hooks']['init'] ), 'static robots.txt check registered on init' );
+
 /* ---- calculator text in the twins comes from calculators() ---- */
 $cals = calculators();
 $md   = ind_data( 'md.php' );

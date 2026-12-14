@@ -803,6 +803,25 @@ packaging:
 4. **Say it in the `testSummary` and Test steps**: name each preview, that it
    opens for someone signed in to WordPress, and that the live page stays as
    it is until the ticket is deployed.
+5. **A ticket that changes visible content or layout on a page: check it
+   rendered and attach before and after screenshots** (14 Dec 2026,
+   rNOqtnZaCZHwubKVORvu; `ph-website/README.md` → "Visible content lives in
+   Elementor; one hero pattern; a rendered layout check"). Content goes into
+   Elementor (or a named, empty Elementor container), never printed by a
+   snippet relative to an H1 or hero. Before building, run
+   `node ph-website/tests/hero-layout.mjs --pages <the page labels> --shots
+   <dir>/before --band "<selector of each band you change>"` against the
+   live pages; after, run it on each preview draft with `--url
+   "<label>=<preview url>" --cookie-env <a variable holding a signed-in
+   WordPress session's cookies> --shots <dir>/after --band ...`. Attach the
+   PNGs to the card (desktop and mobile, top of page plus each changed band)
+   and set `needsProductOwnerTest: true` in the patch PATCH, so approval is a
+   one-minute look at the screenshots. The after-run must exit 0 for the
+   ticket's own pages. If it exits 2 (the preview cannot be loaded: no
+   session cookie, a login page, a redirect), do not set `patchReady`: set
+   `blocked: {reason: "waiting-on-input", note: "Rendered layout check could
+   not load the preview: <the CLI's error line>"}`. A text test never stands
+   in for it.
 
 **Deploy (step 3d)** applies the change to the live post or page (a new post:
 publish the draft itself; a draft copy: apply its content to `sourceId`), checks
@@ -1608,11 +1627,29 @@ own `readyToDeploy` is information, not permission.
      current version (files and sizes, or content) of every snippet, page
      and post you will change, as `ph-website/README.md` → "How a deploy
      works" step 1 says.
+   - **Rendered layout baseline, before the first write (14 Dec 2026,
+     rNOqtnZaCZHwubKVORvu)**: run `node ph-website/tests/hero-layout.mjs --json
+     <scratch>/hero-before.json` (every industry page, every feature page and
+     /run-your-own-rmn/ at 1280x800 and 390x844). Exit 2 here (a page did not
+     load, redirected, showed a login page, or no Chromium) means the deploy
+     cannot be checked: write nothing to the site and stop as in "No WordPress
+     MCP" above, with the CLI's error line as the reason.
    - **Apply and check, one ticket at a time, in train order**: publish its
      changes through `ph-wordpress`, compare the snippet files with
      `MANIFEST.json`, then open the live page or endpoint its Test steps
      name and confirm the change is there. On a re-run, compare live with
      the train head first and skip what is already applied.
+   - **Rendered layout check, after the last ticket is applied** and the edge
+     cache refreshed: `node ph-website/tests/hero-layout.mjs --baseline
+     <scratch>/hero-before.json --strict <labels of the pages the train's
+     tickets change>` (labels as `--dry-run` prints them). Exit 0 is part of
+     every ticket's live check; say it in each `wordpressStep.summary`. Exit 1
+     (a check that passed before fails now, or a ticket's own page fails at
+     all) is a failed live check: restore as below. Exit 2 is never a pass:
+     restore, record `wordpressStep` `{status: "failed", error: <the CLI's
+     error line>}` and flag the tickets `waiting-on-input` (`kind:
+     "wordpress-step"`), so nothing merges. Text checks alone never pass a
+     page change (`ph-website/README.md` → "How a deploy works", step 5).
    - **A failure midway or a failed live check**: stop, restore everything
      this session changed from the snapshots, confirm the restore on the
      live page, and report `deployRoutine.status: "error"` naming the ticket

@@ -77,6 +77,11 @@ process.stdout.write(lg.stdout || "");
 process.stderr.write(lg.stderr || "");
 // A failure here fails the whole run (an added line, so parallel tickets editing the exit line below do not conflict).
 if (lg.status !== 0) process.on("exit", () => { process.exitCode = 1; });
+// 14 Dec 2026: PH Performance (lazy-loaded offscreen images, the home hero's phone crop).
+const pf = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "performance.test.php")], { encoding: "utf8" });
+process.stdout.write(pf.stdout || "");
+process.stderr.write(pf.stderr || "");
+if (pf.status !== 0) process.on("exit", () => { process.exitCode = 1; });
 const tt = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.php")], { encoding: "utf8" });
 process.stdout.write(tt.stdout || "");
 process.stderr.write(tt.stderr || "");
@@ -108,6 +113,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 12 Dec 2026: PH Admin 2FA (two-factor sign-in compulsory for administrators).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "admin-2fa.test.php")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 14 Dec 2026 (rNOqtnZaCZHwubKVORvu): the rendered hero layout check in Chromium (fixture heroes, and every industry-faq.php entry's hero
+// filled by industry-answers.php, so a snippet that prints into a hero turns the train red; about 20 s). Runs in build sessions too.
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hero-layout.test.mjs")], { encoding: "utf8", timeout: 10 * 60 * 1000 });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 const fp = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "operator.test.php")], { encoding: "utf8" });
 process.stdout.write(fp.stdout || "");

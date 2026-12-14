@@ -10,6 +10,9 @@
  * selling is available and only those two answers talk about it; no DSP is named, nothing is "coming", and "Can it sell to DSPs?"
  * carries the page's one positioning line ("DSPs bid on the slot. ..."). The page's definition, "If you are a ..."
  * pointers and main question with numbered steps come from PH Industry Enhancements (industry-faq.php).
+ * 14 Dec 2026 (ticket caZ3r0V9DylWxr6e9Xn6): the heading is Title Case, "white label" is never hyphenated, the install time reads
+ * "about 1 hour 15 minutes" as everywhere else on the page, and "How is it priced?" states the pricing cards' figures
+ * (retail_media_prices() in lib.php, which the SoftwareApplication's offers use too; tests/faq.test.php keeps them equal).
  * Page 2389 (home, 14 Dec 2026, ticket ocCZWvzRxaZXwiOvhXsa) describes the AWS architecture as Support > Documentation > Personalisation Hub
  * Core Platform Architecture does: OpenSearch holds logs only, analytics events go Kinesis Data Firehose > S3 > Glue > Athena, queues run on
  * ElastiCache (Redis), and there is no Amazon MSK or Kafka. The Squid proxy line stays.
@@ -401,7 +404,7 @@ return array(
 		),
 	),
 	3266 => array(
-		'heading'   => 'White label retail media platform questions',
+		'heading'   => 'White Label Retail Media Platform Questions',
 		'questions' => array(
 			array(
 				'q'     => 'What is a white label retail media platform?',
@@ -413,7 +416,7 @@ return array(
 				),
 			),
 			array(
-				'q'     => 'What does a white-label retail media platform include?',
+				'q'     => 'What does a white label retail media platform include?',
 				'a'     => 'It includes what you need to run a retail media network under your own brand: advertiser self-service, first-party audience targeting, campaigns on your screens, app and website, and closed loop measurement.',
 				'd'     => 'It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features let you sell your screen slots to outside buyers too.',
 				'links' => array(
@@ -440,7 +443,7 @@ return array(
 			),
 			array(
 				'q'     => 'How quickly can we launch our own retail media network?',
-				'a'     => 'Install it from AWS Marketplace and go live in about an hour and a quarter, then add advertisers at your own pace. A 30-day free trial lets you run it in one store first.',
+				'a'     => 'Install it from AWS Marketplace and go live in about 1 hour 15 minutes, then add advertisers at your own pace. A 30-day free trial lets you run it in one store first.',
 				'd'     => 'After the trial it is billed through your AWS account, and you can cancel any time.',
 				'links' => array(
 					array( 'Install Personalisation Hub from AWS Marketplace', '/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/' ),
@@ -449,8 +452,8 @@ return array(
 			),
 			array(
 				'q'     => 'How is it priced?',
-				'a'     => 'It is a subscription billed through your own AWS account on AWS Marketplace, after a 30-day free trial.',
-				'd'     => 'After the trial it is simply added to your AWS bill, alongside the AWS hosting for your own account, and you can cancel any time. That lets you run it in one store and prove the results to your first advertisers before you roll out.',
+				'a'     => 'It is a monthly subscription in USD, billed through your own AWS account after a 30-day free trial: USD 5,000 per instance per month for the base platform licence, plus USD 99 per display per month for signage and USD 99 per store per month where store personalisation is used.',
+				'd'     => 'Billing annually saves 20%, and pricing is negotiable for large store or display volumes and for 1, 2 or 3-year terms. You can cancel any time.',
 				'links' => array(
 					array( 'Is there a free trial?', '/support-centre/getting-started/is-there-a-free-trial/' ),
 					array( 'Install Personalisation Hub from AWS Marketplace', '/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/' ),

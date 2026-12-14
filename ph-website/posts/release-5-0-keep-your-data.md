@@ -1,11 +1,11 @@
 # Release 5.0: sell your screens to any DSP and keep your data to yourself
 
-Approved text for the Release 5.0 blog post (Rob approved this exact text; ticket j8412XmF0hPmSjpKvtCI, from Staff Kanban PH-334 STEP 3). The PH Website deploy session publishes it through `ph-wordpress` as `ph-mcp` with `ph-blog/upload-image` and `ph-blog/create-post`; see `ph-website/README.md` → "Release 5.0 on the three retail media pages and the 5.0 blog post". Everything below the line is the post body, word for word: `##` lines are headings (`wp:heading`, level 2), `- ` lines one bulleted list with the lead-in words up to the first full stop in bold, `1. 2. 3.` lines one numbered list, every other line a paragraph.
+Approved text for the Release 5.0 blog post (Rob approved this exact text; ticket j8412XmF0hPmSjpKvtCI, from Staff Kanban PH-334 STEP 3). The PH Website deploy session schedules it through `ph-wordpress` as `ph-mcp` with `ph-blog/upload-image` and `ph-blog/create-post` or `ph-blog/update-post` (PH Blog 1.2.0, `date_gmt`); see `ph-website/README.md` → "Release 5.0 on the three retail media pages and the 5.0 blog post". Everything below the line is the post body, word for word: `##` lines are headings (`wp:heading`, level 2), `- ` lines one bulleted list with the lead-in words up to the first full stop in bold, `1. 2. 3.` lines one numbered list, every other line a paragraph.
 
 - **Title**: Release 5.0: sell your screens to any DSP and keep your data to yourself
 - **Slug**: `release-5-0-keep-your-data`
 - **Category**: Retail Media (an existing category slug; never created), standalone (no `ph_series`)
-- **Author**: Rob Geerdink. **Date**: the publish date. **Status**: `publish`
+- **Author**: Rob Geerdink. **Publish time**: 7:00am Tuesday 15 December 2026 Sydney time, `date_gmt` `2026-12-14T20:00:00Z` (the site's timezone is Australia/Sydney, UTC+11 in December). **Status**: `publish` with that `date_gmt`, which WordPress stores as `future` (scheduled); a deploy at or after that time publishes it at once (ticket OBqfZM2WVXWUrLOLnsrl)
 - **Comments and pingbacks**: closed (`comment_status` and `ping_status` closed; `create-post` closes both)
 - **Featured image**: a generic in-store image (for example a shopper at a cooler or checkout screen), no text on it; any screen in it shows content, never blank or off
 - **Closing CTA** (after the body): the standard "Try Free with AWS" label and link, plus the standard demo link

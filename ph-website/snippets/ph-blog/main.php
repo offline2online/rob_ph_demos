@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const VER       = '1.1.1';
+const VER       = '1.2.1';
 const BLOG_ID   = 10147;
 const AVATAR_ID = 10097;
 const WPM       = 200;
@@ -287,6 +287,11 @@ add_filter( 'the_content', function ( $html ) {
 	return $html . ( $s ? series_html( $post, $s ) : readnext_html( $post ) );
 }, 30 );
 
+/* the "One thing to do" box keeps its icon when the post was written through create-post (1.2.1) */
+add_filter( 'the_content', function ( $html ) {
+	return is_feed() || is_admin() ? $html : act_with_icon( $html );
+}, 9 );
+
 /* ---------- slots in the Elementor templates ---------- */
 function slots() {
 	if ( is_blog_post() ) {
@@ -488,6 +493,10 @@ add_action( 'wp_head', function () {
 			[ '@type' => 'ListItem', 'position' => 1, 'name' => 'Blog', 'item' => home_url( '/blog/' ) ],
 			[ '@type' => 'ListItem', 'position' => 2, 'name' => get_the_title( $post ), 'item' => get_permalink( $post ) ],
 		] ] ];
+		$faq = faq_ld( faq_from_html( $post->post_content ), get_permalink( $post ) ); // the post's own FAQ block, word for word (1.2.1)
+		if ( $faq ) {
+			$graph[] = $faq;
+		}
 		$md    = add_query_arg( 'format', 'md', get_permalink( $post ) );
 	} else {
 		$posts = array_map( function ( $p ) {
@@ -500,6 +509,35 @@ add_action( 'wp_head', function () {
 	do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( $md ) . '">' . "\n";
 }, 21 );
+
+/* ---------- retired posts (1.2.1): 301 to the replacement once it is live, and draft the old post when it goes live ---------- */
+add_action( 'template_redirect', function () {
+	if ( is_admin() || wp_doing_ajax() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || isset( $_GET['elementor-preview'] ) || isset( $_GET['preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+		return;
+	}
+	$move = post_move_target( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), $_SERVER['REQUEST_METHOD'] ?? 'GET' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	if ( ! $move ) {
+		return;
+	}
+	$to = get_page_by_path( $move[0], OBJECT, 'post' );
+	if ( ! $to || 'publish' !== $to->post_status ) {
+		return; // the replacement is not live yet: the old post keeps answering
+	}
+	wp_safe_redirect( get_permalink( $to ) . ( '' !== $move[1] ? '?' . $move[1] : '' ), 301 );
+	exit;
+}, 0 );
+
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( ! $post || 'post' !== $post->post_type ) {
+		return;
+	}
+	foreach ( retire_on_publish( $new_status, $old_status, $post->post_name ) as $old_slug ) {
+		$old = get_page_by_path( $old_slug, OBJECT, 'post' );
+		if ( $old && 'publish' === $old->post_status ) {
+			wp_update_post( [ 'ID' => $old->ID, 'post_status' => 'draft' ] ); // off /blog/, Read next, the blog llms.txt and the sitemap
+		}
+	}
+}, 10, 3 );
 
 /* ---------- markdown twins and llms.txt ---------- */
 function html_to_md( $html ) {

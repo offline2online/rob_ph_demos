@@ -19,14 +19,17 @@ const AI_SHARED_FACTS = [
 	'Try it'       => '30-day free trial on AWS Marketplace, then billed through your AWS account.',
 ];
 
-/** Feature and home pages: path => [ name, tagline used in the meta description ]. */
+/**
+ * Feature and home pages: path => [ name, tagline used in the meta description, optional subject for the Key facts summary sentence
+ * (default: the name) ].
+ */
 function ai_feature_pages() {
 	return [
 		'/'                              => [ 'Personalisation Hub', 'Self-hosted personalisation for stores, venues and branches' ],
 		'digital-signage'                => [ 'Digital Signage', 'Personalised screens that react to live store context' ],
 		'retail-queue-management'        => [ 'Queue Management', 'Virtual queues that keep customers moving' ],
 		'retail-appointment-bookings'    => [ 'Appointment Booking', 'Appointments booked from the screens and sites you already run' ],
-		'white-label-retail-media-platform' => [ 'White Label Retail Media Platform', 'Your own retail media network, branded as yours' ],
+		'white-label-retail-media-platform' => [ 'White Label Retail Media Platform', 'Your own retail media network, branded as yours', 'The white label retail media platform' ],
 		'store-sites'                    => [ 'Store Sites', 'A mobile site for every store, personalised for each visitor' ],
 		'personalisation'                => [ 'Personalisation', 'Live store context combined with your own customer data' ],
 		'localisation-geo-targeting'     => [ 'Localisation and Geo-Targeting', 'The right message for the right store and location' ],
@@ -102,9 +105,32 @@ function ai_summary( $type, $key ) {
 			}
 		}
 	}
-	$name = 'home' === $type ? '' : ai_feature_pages()[ $key ][0];
-	$core = 'Personalisation Hub is a self-hosted personalisation platform for businesses with physical locations. It combines live store context (time, weather, stock) with your own customer data and personalises websites, apps and in-store screens in real time. It runs in your own AWS account.';
-	return '' === $name ? $core : $name . ' is part of ' . $core;
+	$core = 'Personalisation Hub is a self-hosted personalisation platform for businesses with physical locations.';
+	$more = ' It combines live store context (time, weather, stock) with your own customer data and personalises websites, apps and in-store screens in real time. It runs in your own AWS account.';
+	if ( 'home' === $type ) {
+		return $core . $more;
+	}
+	/* One grammatical sentence (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6): "<Feature> is part of Personalisation Hub, a self-hosted ...". */
+	$f = ai_feature_pages()[ $key ];
+	return ( $f[2] ?? $f[0] ) . ' is part of Personalisation Hub, a self-hosted personalisation platform for businesses with physical locations.' . $more;
+}
+
+/** The Key facts heading: Title Case on the pages whose headings are all Title Case (the White Label page). */
+function ai_facts_heading( $type, $key, $name ) {
+	if ( 'feature' === $type && 'white-label-retail-media-platform' === $key ) {
+		return 'What Should I Know About Personalisation Hub?';
+	}
+	return $name ? 'What should I know about Personalisation Hub for ' . $name . '?' : 'What should I know about Personalisation Hub?';
+}
+
+/** True when the page prints its own "Last updated" line elsewhere (industry-answers.php: at the end of the main content, 'updated_end'). */
+function ai_date_shown_elsewhere( $html ) {
+	if ( false !== strpos( (string) $html, 'data-phind="updated"' ) ) {
+		return true;
+	}
+	$key = function_exists( __NAMESPACE__ . '\\ind_answers_current_key' ) ? ind_answers_current_key() : '';
+	$e   = '' === $key ? null : ind_answers( $key );
+	return $e && ! empty( $e['updated_end'] );
 }
 
 /** Question headings for each fact label. */
@@ -261,9 +287,9 @@ add_filter( 'the_content', function ( $html ) {
 	}
 	$post = get_queried_object();
 	$mod  = get_post_modified_time( 'c', true, $post );
-	/* The page already shows its Last updated date under the H1 (industry-answers.php): print it once per page. */
-	$upd  = false !== strpos( $html, 'data-phind="updated"' ) ? '' : '<p class="ph-ai-updated">Last updated <time datetime="' . esc_attr( $mod ) . '">' . esc_html( get_the_modified_date( 'j F Y', $post ) ) . '</time></p>';
-	$tail = '<section class="ph-ai-facts" aria-label="Key facts"><h2>' . esc_html( $name ? 'What should I know about Personalisation Hub for ' . $name . '?' : 'What should I know about Personalisation Hub?' ) . '</h2>'
+	/* The page shows its Last updated date itself (industry-answers.php, at the end of the main content): print it once per page. */
+	$upd  = ai_date_shown_elsewhere( $html ) ? '' : '<p class="ph-ai-updated">Last updated <time datetime="' . esc_attr( $mod ) . '">' . esc_html( get_the_modified_date( 'j F Y', $post ) ) . '</time></p>';
+	$tail = '<section class="ph-ai-facts" aria-label="Key facts"><h2>' . esc_html( ai_facts_heading( $type, $key, $name ) ) . '</h2>'
 		. $lead
 		. $facts
 		. '<h3>Where can I read more?</h3><ul>' . $links . '</ul>'

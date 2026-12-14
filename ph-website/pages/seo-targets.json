@@ -1,0 +1,66 @@
+{
+  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step.",
+  "retiredUrl": {
+    "from": "/retail-media-platform/",
+    "to": "/white-label-retail-media-platform/",
+    "how": "redirects.php redirect_map(): 301, query string kept. No page has the old slug; it is not in any sitemap."
+  },
+  "pages": [
+    {
+      "path": "/industries/retail-media/",
+      "postId": 9971,
+      "source": "seopress",
+      "target": "in-store retail media network",
+      "title": "In-Store Retail Media Network Software | Personalisation Hub",
+      "description": "Launch an in-store retail media network on the screens you already own. Advertisers book campaigns themselves and your shopper data stays in your cloud.",
+      "h1": "Launch your own in-store retail media network."
+    },
+    {
+      "path": "/white-label-retail-media-platform/",
+      "postId": 3266,
+      "source": "seopress",
+      "target": "white label retail media platform",
+      "title": "White Label Retail Media Platform | Personalisation Hub",
+      "description": "A white label retail media platform under your own brand, self-hosted in your AWS account, with advertiser self-service and closed-loop measurement.",
+      "h1": "White label retail media platform, branded as your own"
+    },
+    {
+      "path": "/run-your-own-rmn/",
+      "postId": 10785,
+      "source": "code",
+      "target": "run your own retail media network",
+      "title": "Run Your Own Retail Media Network (RMN) | Personalisation Hub",
+      "description": "Run your own retail media network across venues you don't own, on a white label platform in your own AWS account. Estimate your earnings and take the tour.",
+      "h1": "Run Your Own Retail Media Network"
+    },
+    {
+      "path": "/industries/convenience/",
+      "postId": 9845,
+      "source": "seopress",
+      "target": "fuel and convenience retail media",
+      "secondary": ["forecourt digital signage", "gas station"],
+      "title": "Fuel and Convenience Retail Media | Personalisation Hub",
+      "description": "Fuel and convenience retail media and forecourt digital signage: personalised pump, shopfront and counter screens that turn gas station stops into sales.",
+      "h1": "Turn every fuel stop into a basket."
+    },
+    {
+      "path": "/industries/grocery/",
+      "postId": 9986,
+      "source": "seopress",
+      "target": "grocery retail media",
+      "secondary": ["supermarket digital signage"],
+      "title": "Grocery Retail Media for Supermarkets | Personalisation Hub",
+      "description": "Grocery retail media and supermarket digital signage: personalised in-store screens driven by your loyalty data, supplier-funded and in your own cloud.",
+      "h1": "Bigger baskets on every shop."
+    }
+  ],
+  "oldUrlLinks": [
+    { "postId": 2389, "page": "Home", "elementId": "205de96" },
+    { "postId": 2389, "page": "Home", "elementId": "972d063", "widget": "icon" },
+    { "postId": 9845, "page": "Fuel & Convenience", "elementId": "31e83cd0" },
+    { "postId": 9986, "page": "Grocery & Supermarkets", "elementId": "280d065a" },
+    { "postId": 9893, "page": "Pharmacy", "elementId": "4fd6bd63" },
+    { "postId": 10002, "page": "Fashion & Department Stores", "elementId": "58dbeb02" },
+    { "postId": 10018, "page": "Quick Service Restaurants", "elementId": "1c858fa" }
+  ]
+}

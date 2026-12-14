@@ -1,57 +1,83 @@
-# Retail Media features page: "white label retail media platform"
+# White Label Retail Media Platform page (3266): "white label retail media platform"
 
-Source of truth for the rework of the features page currently at `/retail-media-platform/` on personalisationhub.com. The page lives in WordPress/Elementor, so the PH Website deploy session applies this through the personalisationhub.com WordPress MCP (`ph-mcp`). Never offline2online.com.
+Source of truth for the features page at `/white-label-retail-media-platform/` on personalisationhub.com (page 3266; the old `/retail-media-platform/` 301s to it). The page lives in WordPress/Elementor, so the PH Website deploy session applies this through the personalisationhub.com WordPress MCP (`ph-mcp`). Never offline2online.com.
 
-## SEO fields
+Rewritten 14 Dec 2026 (ticket caZ3r0V9DylWxr6e9Xn6: clean hero, tighter copy, SEO/GEO fixes). Every Elementor and SEOPress change below is already applied in the WordPress **draft page 10877** "White Label Retail Media Platform (preview caZ3r0V9DylWxr6e9Xn6)", a draft copy of 3266 (not public, not indexed). The blocks marked "code" are printed by PH Industry Enhancements (`industry-faq.php` / `industry-answers.php` / `ai-hygiene.php`, 10063) and the PH Agent Endpoint (`faq-data.php` / `lib.php`, 10646), never typed into Elementor.
+
+## SEO fields (SEOPress)
 
 | Field | Value |
 | --- | --- |
-| Slug | `/white-label-retail-media-platform/` (old `/retail-media-platform/` gets a 301 to it) |
-| SEO title (<= 60 chars) | White Label Retail Media Platform for Retailers \| Personalisation Hub |
-| H1 | White label retail media platform, branded as your own |
-| Meta description (<= 155 chars) | Launch your own retail media network on a white label retail media platform. Self-hosted in your AWS VPC, closed loop measurement, advertiser self-service. |
-| Canonical | the new URL |
+| Slug | `/white-label-retail-media-platform/` |
+| Title tag (55 chars) | White Label Retail Media Platform \| Personalisation Hub |
+| Meta description | Run your own retail media network under your own brand. Self-hosted in your AWS VPC, live in about an hour, with advertiser self-service and closed loop measurement. |
+| og:title / Twitter title | as the title tag |
+| og:description / Twitter description | as the meta description |
+| H1 | White Label Retail Media Platform (exactly one H1; `one_h1` prints any later `<h1>` as `<h2>`) |
+| Canonical | the page URL |
 
-Keyword rule: "white label retail media platform" appears in title, H1, slug, meta description and the first paragraph of this page, and **nowhere** in the title, H1, slug or meta description of `/industries/retail-media/` (that page owns retailer outcomes, see its own ticket).
+Keyword rule: this is the only page that targets "white label retail media platform" (title, H1, slug, meta description and intro). `/industries/retail-media/` and `/run-your-own-rmn/` may link to it but never use the phrase in their own title, H1, slug or meta.
 
-## Copy
+## Copy rules
 
-Spelling: "personalisation" with an S. No internal project names. No explanatory copy under charts or tables (use info tooltips). Use industry terms: retail media network (RMN), sponsored products, onsite and offsite, closed loop measurement, first-party data, SSP, DSP.
+"personalisation" with an S; "white label" never hyphenated on the page; every H2 in Title Case; no competitor, vendor, client or prospect names; only claims already live on the site or in the Help Centre; benefit-led; any screen shown displays content, never blank; the primary CTA is the AWS Marketplace free trial. "not ours" appears at most once (the FAQ's first answer); the install time is always "about 1 hour 15 minutes" (the AWS Marketplace listing's figure), never "an hour and a quarter".
 
-**Opening paragraph.** A white label retail media platform lets a retailer run its own retail media network under its own brand. Personalisation Hub gives you the platform, hosted inside your own AWS VPC, so you can start selling advertising space without building the technology yourself.
+## Page, top to bottom
 
-**Sections (H2, one short paragraph each)**
+1. **Hero** (Elementor):
+   - Eyebrow: Own Cloud (VPC) | Own Data | Own Domain
+   - H1: White Label Retail Media Platform (wraps to at most two lines at 1280px)
+   - Subhead (a paragraph, not a heading): Your retail media network, under your own brand.
+   - Intro (the page's answer-first definition, also the SoftwareApplication description): "A white label retail media platform lets a retailer run its own retail media network under its own brand. Personalisation Hub installs in your own AWS account in about 1 hour 15 minutes, so you can sell advertising on your in-store screens, app and website while shopper and sales data stay inside your environment."
+   - Buttons: Try Free With AWS (primary, AWS Marketplace), Arrange A Demo (secondary).
+   - Empty container, CSS ID `ph-ind-pointers` (code): one small muted line, "Launching media in your own stores? See Retail Media For Retailers. Building a network across venues you don't own? See Run Your Own RMN." (links to `/industries/retail-media/` and `/run-your-own-rmn/`).
+   - No "Last updated" in the hero. At 1280x800 the intro and both buttons are visible without scrolling.
+2. **Main question** (code, empty container CSS ID `ph-ind-howto`): "How Do You Launch A Retail Media Network On A White Label Platform?" with five numbered steps; the HowTo JSON-LD is the same steps.
+3. **Comparison band** (code, empty container CSS ID `ph-ind-compare`): "Build, Join Or White Label: Which Retail Media Route Fits?", a real HTML table, columns Build in-house / Join a third-party network / White label platform, rows Time to launch, Brand advertisers see, Who owns the data, Who owns advertiser relationships, Upfront technology cost. Generic, no vendor names, the Join column hedged ("Typically ..."), the White label column only the page's own claims. Scrolls sideways on a phone. Without the container nothing is printed.
+4. **Six feature bands** (Elementor; band padding about a third less than before, 80px to 54px), each an H2 and two or three sentences:
+   1. **Your Brand, Your Domain, Your Advertiser Relationships**: Run the network under your own name, logo and domain. Brands buy media from your retail media network and build the relationship with your team, while the platform stays in the background.
+   2. **Launch A Retail Media Network In About An Hour**: Install Personalisation Hub from AWS Marketplace and it is typically running in about 1 hour 15 minutes. Start in one store on the 30-day free trial, prove the results to your first advertisers, then roll out across your stores.
+   3. **Self-Hosted In Your Own AWS VPC**: The platform runs inside your own AWS account, with no shared multi-tenant service. Shopper and sales data never leave your environment, in the AWS Region you choose at installation.
+   4. **Closed Loop Measurement Advertisers Can Trust**: Every ad exposure is connected to in-store and online sales. Advertisers see their results down to transaction level, never the underlying shopper data, so they can see exactly what their spend returned.
+   5. **Advertiser Self-Service With Continuous Optimisation**: Advertisers create and launch their own campaigns, and the platform keeps optimising them as results come in. You decide which audiences and screens they can reach, so your own promotions keep their place.
+   6. **First-Party Audience Targeting In Real Time**: Build audiences from your own loyalty and customer data, kept inside your environment. In-store screens change in real time for the audience in front of them, including a loyalty member who has checked in.
+5. **Built-In SSP Features** (Elementor, Release 5.0 copy, no badge, no DSP named): Sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction. Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer.
+6. **Works With Your Existing Systems** (Elementor): its own heading and a divider above the partner logo carousel, so the logos no longer read as the SSP band's DSP list.
+7. **Pricing** (Elementor): intro "For a retail media network, you pay the base platform licence plus a per-display fee for each screen that runs signage, and the per-store fee where store personalisation is used. 30-Day Free Trial, cancel any time. Simply Add to Your AWS Bill. Prices in USD."; cards $5,000 /instance/month (Base Platform Licence), $99 /store/month (Personalisation in Retail), $99 /display/month (AI-Native Digital Signage); "Billed Annually Save 20%"; negotiable for large store/display volumes and 1/2/3-year terms. The figures live once in code too (`retail_media_prices()` in `ph-agent-endpoint/lib.php`) for the JSON-LD offers and are stated in the FAQ answer "How is it priced?"; all three must match.
+8. **Key facts** (code, `ai-hygiene.php`): "What Should I Know About Personalisation Hub?", opening "The white label retail media platform is part of Personalisation Hub, a self-hosted personalisation platform for businesses with physical locations."
+9. **FAQ** (code, PH Agent Endpoint): "White Label Retail Media Platform Questions", ten questions, with the FAQPage JSON-LD equal to the visible text.
+10. **Last updated** (code): once, after the FAQ, at the end of the main content; the same time as the WebPage `dateModified`.
 
-1. **White label, branded as yours.** Your name, your logo, your domain. Advertisers and shoppers see your retail media network, not ours.
-2. **Up and running fast.** Install from AWS Marketplace and go live in about an hour and a quarter, then add advertisers at your own pace.
-3. **Self-hosted in your AWS VPC.** The platform runs in your own AWS account, so shopper and sales data never leave your environment.
-4. **Closed loop measurement.** Connect ad exposure to in-store and online sales so advertisers see the sales their campaigns drove.
-5. **Advertiser self-service.** Advertisers create their own ads and campaigns; the platform keeps optimising them as results come in.
-6. **First-party audience targeting.** Target audiences built from your own customer data, kept secure inside your environment. Advertisers can run localised and personalised versions of a campaign, chosen in real time on the screen, including for a loyalty member standing in front of it.
-7. **Built-in SSP features.** Sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction. Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer. (Release 5.0, 14 Dec 2026: no "Coming soon" badge, no DSP named.)
+## Images and alt text (Elementor widgets; the Media Library items are untouched)
 
-**Cross-link (in the opening section):** "See how retailers use it in [Retail Media for retailers](/industries/retail-media/)."
-**Reverse link (on `/industries/retail-media/`):** "Looking for the platform? See the [white label retail media platform](/white-label-retail-media-platform/)." Link text on the industry page must not be the exact keyword in a heading, title or meta.
+| Band | Image | Alt text |
+| --- | --- | --- |
+| Hero | modern retail store interior | Modern retail store interior with digital screens showing campaigns above the shelves |
+| 1 Your Brand | liquor store aisle with a promotional screen | Shoppers at a promotional display in a liquor store aisle, with a large in-store screen showing a beach campaign |
+| 2 Launch (replaced) | supermarket aisle screens (media 10073) | In-store digital screens along a supermarket aisle showing a fresh produce campaign |
+| 3 Self-hosted | platform diagram | Diagram of Personalisation Hub connecting retailer head office, stores, advertisers and customers |
+| 4 Closed loop | checkout illustration | Illustration of a shopper paying by phone at a store checkout, with the sale matched back to the screen campaign that drove it |
+| 5 Advertiser self-service (replaced) | Launch a New Campaign screen (media 10552) | The Launch a New Campaign screen in Personalisation Hub, where an advertiser describes a campaign and its details are captured |
+| 6 First-party targeting | store entrance illustration | Illustration of a shopper with a phone walking into a store past an in-store screen showing a sale |
 
-## Images
+## Deploy recipe (deploy session, personalisationhub.com WordPress MCP as `ph-mcp`)
 
-No image tool (Canva, Nano Banana Pro, LTX 2.5) or personalisationhub.com Media Library was reachable in the build session. Use existing Media Library images (`list-assets`) or inline SVG in the site's style. Any screen shown must display content, never a blank or off screen. The tool comparison is done separately.
-
-## Deploy recipe (deploy session, personalisationhub.com WordPress MCP)
-
-1. Find the page: list pages, search "retail media platform" (current slug `/retail-media-platform/`). Note its post id.
-2. Read its structure; keep the existing header, footer and CTA blocks.
-3. Rebuild the body from the copy above using existing global classes and variables.
-4. Update page settings: slug, SEO title, meta description (SEOPress), H1.
-5. Add the 301 from the old slug (check for an existing redirect plugin/rule first).
-6. Edit `/industries/retail-media/`: add the reverse link; confirm its title, H1, slug and meta do not contain "white label retail media platform".
-7. Update internal links to the old slug (menus, llms.txt entries via PH Industry Enhancements if listed).
-8. Publish both, purge the edge cache, run `node ph-website/tests/e2e-live.mjs`.
+1. Publish snippets 10063 (1.9.49) and 10646 first (see `ph-website/README.md` → "White Label Retail Media Platform page: clean hero, tighter copy, SEO/GEO fixes"), so the `ph-ind-pointers`, `ph-ind-howto` and `ph-ind-compare` containers are filled the moment the page changes.
+2. Snapshot page 3266 (Elementor data, page settings, SEOPress fields) so a failed apply can be restored.
+3. Read draft page 10877 as `ph-mcp` (REST `context=edit`): status draft, title ending "(preview caZ3r0V9DylWxr6e9Xn6)". Copy its `_elementor_data` and `_elementor_page_settings` to 3266 (3266 keeps its id, slug, status and template), then its SEOPress title, description, og and Twitter title/description.
+4. Clear the Elementor cache (the live hero was seen rendering without its Elementor atomic styles on 14 Dec 2026; a cache clear after the save regenerates them).
+5. Delete draft 10877 once 3266 reads back with the changes.
+6. Refresh the edge cache for the page, `?format=md`, `/llms.txt` and `/llms-full.txt`, run the test steps below, then `node ph-website/tests/e2e-live.mjs`.
 
 ## Test steps
 
-1. Open `/white-label-retail-media-platform/`: tab title, H1, URL and meta description contain "white label retail media platform".
-2. Open `/retail-media-platform/`: it redirects to the new URL.
-3. Open `/industries/retail-media/`: its title, H1, URL and meta do not contain the phrase; it links to the features page, and the features page links back.
-4. All seven capabilities are present; the SSP/DSP item shows "Coming soon".
-5. Any image with a screen shows content.
+1. At 1280x800: H1 "White Label Retail Media Platform" on at most two lines; intro and both buttons visible without scrolling; exactly one pointer line, under the buttons; no "Last updated" in the hero.
+2. Search the visible page for "not ours": at most once. For "white-label": none.
+3. Each of the six bands has its heading above and two or three sentences; no band image shows a blank screen; the Advertiser Self-Service image is the campaign screen.
+4. The comparison table is an HTML table with three columns and five rows, and names no vendor.
+5. The logo carousel has its own heading and sits apart from the SSP band.
+6. Pricing cards show $5,000 / $99 / $99 and "Prices in USD"; "How is it priced?" states the same figures.
+7. The Key facts summary reads as one grammatical sentence.
+8. View source: the title tag and meta description above; one H1; JSON-LD with SoftwareApplication (offers USD 0 trial, 5000, 99, 99), WebPage with dateModified, BreadcrumbList, HowTo (five steps) and FAQPage (ten questions, equal to the visible text). Google's Rich Results Test: FAQ valid; the software result is ineligible without reviews (expected).
+9. At 390px: the hero order is the same, nothing overlaps, the table scrolls sideways inside its band.
+10. `?format=md`, `/llms.txt` and `/llms-full.txt` carry the new intro, the table and the "How is it priced?" answer.

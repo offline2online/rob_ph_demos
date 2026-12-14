@@ -127,3 +127,27 @@
 .ph-ind-faq .ph-ind-faq-a a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
 @media (max-width:767px){.ph-ind-def .ph-ind-def-s{font-size:16px}.ph-ind-howto{margin-top:24px}.ph-ind-howto .ph-ind-howto-h{font-size:24px}.ph-ind-howto .ph-ind-steps li{font-size:16px}.ph-ind-faq .ph-ind-faq-q{font-size:18px}.ph-ind-faq .ph-ind-faq-a{padding:0 4px 20px}.ph-ind-faq .ph-ind-faq-a p{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.ph-ind-faq .ph-ind-faq-x::before,.ph-ind-faq .ph-ind-faq-x::after{transition:none}}
+/* White Label page (industry-answers.php, 1.9.49, ticket caZ3r0V9DylWxr6e9Xn6): one small pointer line under the hero buttons, the
+   Build / Join / White label table (scrolls sideways inside its band on a phone) and "Last updated" at the end of the page. */
+.ph-ind-pointer-line{max-width:44em;margin:12px 0 0;font-family:"Kantumruy Pro",system-ui,sans-serif;font-size:14px;line-height:1.5;color:inherit;opacity:.8}
+.ph-ind-pointer-line a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ph-ind-pointer-line a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
+.ph-ind-compare{max-width:1140px;margin:0 auto;padding:48px 24px;box-sizing:border-box;font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:left;color:inherit}
+.ph-ind-compare .ph-ind-compare-h{margin:0 0 24px;font-size:28px;font-weight:700;line-height:1.25;text-transform:none;color:inherit}
+.ph-ind-compare .ph-ind-compare-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid rgba(127,135,155,.35);border-radius:8px}
+.ph-ind-compare .ph-ind-compare-scroll:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
+.ph-ind-compare .ph-ind-compare-t{width:100%;min-width:640px;border-collapse:collapse;font-size:16px;line-height:1.5}
+.ph-ind-compare .ph-ind-compare-t th,.ph-ind-compare .ph-ind-compare-t td{padding:14px 16px;border-bottom:1px solid rgba(127,135,155,.25);vertical-align:top;text-align:left;text-transform:none;color:inherit}
+.ph-ind-compare .ph-ind-compare-t tbody tr:last-child th,.ph-ind-compare .ph-ind-compare-t tbody tr:last-child td{border-bottom:0}
+.ph-ind-compare .ph-ind-compare-t thead th{font-size:16px;font-weight:700}
+.ph-ind-compare .ph-ind-compare-t tbody th{width:20%;font-weight:600}
+.ph-ind-compare .ph-ind-compare-t .ph-ind-compare-us{background:rgba(23,155,194,.08)}
+.ph-ind-compare .ph-ind-compare-t thead .ph-ind-compare-us{color:var(--ph-ind-a,#179BC2)}
+.ph-ind-end{max-width:1140px;margin:0 auto;padding:0 24px 32px;box-sizing:border-box;font-family:"Kantumruy Pro",system-ui,sans-serif}
+.ph-ind-end .ph-ind-updated-end{margin:0;font-size:14px;line-height:1.4;color:inherit;opacity:.75}
+@media (max-width:767px){.ph-ind-compare{padding:32px 16px}.ph-ind-compare .ph-ind-compare-h{font-size:24px}.ph-ind-compare .ph-ind-compare-t{font-size:15px}.ph-ind-end{padding:0 16px 24px}}
+/* Clean heroes built in Elementor (1.9.50, ticket 4CtWuldbFaHYH1KWJGXD): the pointer line under the buttons on Run Your Own RMN and
+   Retail Media is an Elementor paragraph with CSS ID ph-ind-pointer-line; its links keep the line's size and colour, underlined. */
+#ph-ind-pointer-line a{font-size:inherit;font-weight:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
+#ph-ind-pointer-line a:hover{text-decoration-thickness:2px}
+#ph-ind-pointer-line a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}

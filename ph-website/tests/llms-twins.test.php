@@ -156,10 +156,10 @@ $line = function ( $path ) use ( $llms ) {
 	return preg_match( '/^- \[[^\]]+\]\(' . preg_quote( LT_SITE . $path, '/' ) . '(?:\?format=md)?\): (.*)$/m', $llms, $m ) ? $m[1] : '';
 };
 $want = array(
-	'/industries/convenience/' => array( 'fuel and convenience retailers', 'in-store personalisation', 'personalised forecourt and store screens', 'in-store retail media', 'loyalty data', 'self-hosted in your own AWS account' ),
-	'/industries/grocery/' => array( 'grocery and supermarket retailers', 'in-store personalisation', 'personalised store screens', 'in-store retail media', 'loyalty data', 'self-hosted in your own AWS account' ),
-	'/industries/retail-media/' => array( 'retailers with their own stores', 'in-store retail media platform', 'advertiser self-service', 'closed-loop measurement' ),
-	'/white-label-retail-media-platform/' => array( 'buyers comparing retail media platforms', 'white-label retail media platform', 'self-hosted in your AWS VPC' ),
+	'/industries/convenience/' => array( 'fuel and convenience retailers', 'in-store personalisation', 'fuel and convenience retail media', 'forecourt digital signage', 'personalised forecourt, gas station and store screens', 'in-store retail media', 'loyalty data', 'self-hosted in your own AWS account' ),
+	'/industries/grocery/' => array( 'grocery and supermarket retailers', 'grocery retail media', 'supermarket digital signage', 'in-store personalisation', 'personalised store screens', 'in-store retail media', 'loyalty data', 'self-hosted in your own AWS account' ),
+	'/industries/retail-media/' => array( 'retailers with their own stores', 'in-store retail media network', 'advertiser self-service', 'closed-loop measurement' ),
+	'/white-label-retail-media-platform/' => array( 'buyers comparing retail media platforms', 'white label retail media platform', 'self-hosted in your AWS VPC', 'about 1 hour 15 minutes', 'closed loop measurement' ),
 );
 foreach ( $want as $path => $terms ) {
 	$l = $line( $path );

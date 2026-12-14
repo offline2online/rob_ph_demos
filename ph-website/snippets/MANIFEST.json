@@ -2,42 +2,42 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.45",
+    "version": "1.9.49",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
-      "liveVersion": "1.9.29",
-      "note": "NOT the repo version. Live is still 1.9.29: tour.php, enhance.js, calculators.php and main.php differ from main and simple-model.php and simple-lead.php are missing (sizes in liveSizes). tour.php (179 KB, 1,148 sha256 lines) is too large to send byte for byte through the ph-mcp MCP, so 1.9.43 (1.9.45 on main since) waits for a manual upload of every changed file from main. releases.php is not live (nothing to delete). The four franchise* files live (15-18 bytes each) are stubs not in the repo.",
-      "checked": "2026-12-12",
-      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/",
+      "liveVersion": "1.9.49",
+      "note": "Deployed 14 Dec 2026 (Deploy to Main of the PH Website train): live is assets 1.9.49, published from the train head. Every file in the repo except tour.php and tour-page.php is live and matches the repo by size (and the public .js/.css by sha256). tour.php is live at 58,032 bytes, not the repo's 179,204: the deploy split its walkthrough assets into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
+      "checked": "2026-12-14",
+      "how": "sizes from angie-list-snippet-files as ph-mcp (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026)",
       "liveSizes": {
-        "main.php": 7432,
-        "ld.php": 51776,
-        "md.php": 45909,
-        "llms.php": 4872,
-        "enhance.js": 45385,
-        "enhance.css": 12211,
+        "main.php": 8398,
+        "ld.php": 51174,
+        "md.php": 46475,
+        "llms.php": 6121,
+        "enhance.js": 47193,
+        "enhance.css": 17816,
         "footer.css": 2587,
         "nav.css": 4116,
         "site.js": 2621,
         "telco-lead.php": 6019,
         "telco-model.php": 20512,
-        "ai-hygiene.php": 12581,
+        "ai-hygiene.php": 13994,
         "leads.php": 10300,
         "calculators-wp.php": 1330,
-        "calculators.php": 16104,
+        "calculators.php": 18141,
         "legacy-copy.php": 7531,
         "calc-webmcp.js": 7551,
         "legacy-copy-v2.php": 36252,
         "legacy-copy-v3.php": 9672,
-        "tour.php": 99462,
+        "tour.php": 58032,
         "home-industries.php": 3435,
         "home-industries.css": 1863,
         "home-industries.js": 1254,
         "pharmacy-lead.php": 5898,
         "pharmacy-model.php": 20817,
-        "ai-surface.php": 8101,
-        "redirects.php": 3651,
+        "ai-surface.php": 18549,
+        "redirects.php": 5418,
         "pubs-model.php": 16054,
         "pubs-lead.php": 5898,
         "legacy-logos.php": 8366,
@@ -45,26 +45,86 @@
         "franchise-content.php": 18,
         "franchise.css": 15,
         "franchise.js": 15,
-        "operator.php": 43577,
-        "operator-content.php": 37988,
+        "operator.php": 47112,
+        "operator-content.php": 40951,
         "operator.css": 17810,
         "operator.js": 30270,
         "legacy-copy-v4.php": 22770,
         "cta.php": 8584,
         "cta.js": 9096,
-        "cta.css": 2400
+        "cta.css": 2400,
+        "simple-lead.php": 6739,
+        "simple-model.php": 21525,
+        "industry-answers.php": 28683,
+        "industry-faq.php": 30271,
+        "tour-assets-rmn.php": 56695,
+        "tour-assets-std.php": 65678,
+        "seo-hygiene.php": 8046,
+        "comparison.php": 20544
+      },
+      "fileMatchesRepo": {
+        "main.php": true,
+        "ld.php": true,
+        "md.php": true,
+        "llms.php": true,
+        "enhance.js": true,
+        "enhance.css": true,
+        "footer.css": true,
+        "nav.css": true,
+        "site.js": true,
+        "telco-lead.php": true,
+        "telco-model.php": true,
+        "ai-hygiene.php": true,
+        "leads.php": true,
+        "calculators-wp.php": true,
+        "calculators.php": true,
+        "legacy-copy.php": true,
+        "calc-webmcp.js": true,
+        "legacy-copy-v2.php": true,
+        "legacy-copy-v3.php": true,
+        "tour.php": false,
+        "home-industries.php": true,
+        "home-industries.css": true,
+        "home-industries.js": true,
+        "pharmacy-lead.php": true,
+        "pharmacy-model.php": true,
+        "ai-surface.php": true,
+        "redirects.php": true,
+        "pubs-model.php": true,
+        "pubs-lead.php": true,
+        "legacy-logos.php": true,
+        "franchise.php": false,
+        "franchise-content.php": false,
+        "franchise.css": false,
+        "franchise.js": false,
+        "operator.php": true,
+        "operator-content.php": true,
+        "operator.css": true,
+        "operator.js": true,
+        "legacy-copy-v4.php": true,
+        "cta.php": true,
+        "cta.js": true,
+        "cta.css": true,
+        "simple-lead.php": true,
+        "simple-model.php": true,
+        "industry-answers.php": true,
+        "industry-faq.php": true,
+        "tour-assets-rmn.php": false,
+        "tour-assets-std.php": false,
+        "seo-hygiene.php": true,
+        "comparison.php": true
       }
     },
     "files": [
       {
         "name": "ai-hygiene.php",
-        "bytes": 12771,
-        "sha256": "eacc7f264a2d58a5c1b17ed99e2841cbb15b8ffb3802a612e7526a87952f0070"
+        "bytes": 13985,
+        "sha256": "79e2b4c21e1fb880d57f0fa00571ddcf822ee5bd5f24a2a1a7d471fde5b770d3"
       },
       {
         "name": "ai-surface.php",
-        "bytes": 13545,
-        "sha256": "364d321f32aef24a17703745e4f1a8eeb55356bc9aaba45b120a00f0e5eabbf0"
+        "bytes": 18610,
+        "sha256": "3acfb3c9bf1a5013e4af995d092af3b8704fd4450b1230e222e8ec2fe9827468"
       },
       {
         "name": "calc-webmcp.js",
@@ -80,6 +140,11 @@
         "name": "calculators.php",
         "bytes": 18141,
         "sha256": "1bab31f1a5150713453c7bd11b23e41597ae36b89b818aa39e37deb3e4038208"
+      },
+      {
+        "name": "comparison.php",
+        "bytes": 20544,
+        "sha256": "8a4382042e352218697eae3ff52d165f196783609d9b050d7948d02704606f1a"
       },
       {
         "name": "cta.css",
@@ -98,13 +163,13 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 15445,
-        "sha256": "09b89ceb19c9fb32dfab553331e3bbc4269a34c794e43174a0c7f97cddfcc985"
+        "bytes": 17816,
+        "sha256": "01a702bfd97f03ce8672a90cff7db498fcee5ec354c88b3baac634f79ef0332e"
       },
       {
         "name": "enhance.js",
-        "bytes": 47039,
-        "sha256": "670080e577bcaca55f218b89f29d38f4123e5ccdffe9070de955672a0ed5d168"
+        "bytes": 47193,
+        "sha256": "370214487c243c6e3ea1e95ecd90d57070ca851521e15c78b339b4034b55c6c0"
       },
       {
         "name": "footer.css",
@@ -128,18 +193,18 @@
       },
       {
         "name": "industry-answers.php",
-        "bytes": 17782,
-        "sha256": "3e4c66d8cb2f0b34a39bc04778e5833350e214bad026239d9742bf2056e952e6"
+        "bytes": 28320,
+        "sha256": "eaad8f7fe694da6c7c1b50ee7d1a4f97aeddccfe0a2303a25f6359b8e8b62ced"
       },
       {
         "name": "industry-faq.php",
-        "bytes": 26211,
-        "sha256": "465dce387f58f2c8fa6dc70083a919b2fce18eae3c51e5077015d309f88af7c1"
+        "bytes": 30271,
+        "sha256": "16060806724c69a1fb214d8134b7b93c7c58cb5252e6d32984c3ca2545e81c03"
       },
       {
         "name": "ld.php",
-        "bytes": 51776,
-        "sha256": "ae22ba5cceaba3ec5aa2a754ec6205aa89d59f98abce473079268e2d8bde1ceb"
+        "bytes": 51174,
+        "sha256": "081ab9246a4591cd4f14b0e92f501f15a7d2df2efbfd5a4a3864a878ba940b42"
       },
       {
         "name": "leads.php",
@@ -173,18 +238,18 @@
       },
       {
         "name": "llms.php",
-        "bytes": 5455,
-        "sha256": "a15a83adb321b873df8f548a0f641daf2d368c263af2492c400bab3ae00a03b6"
+        "bytes": 6121,
+        "sha256": "14a2537be702ee208360a077d02939820237760f49524994a361bb5a569ae509"
       },
       {
         "name": "main.php",
-        "bytes": 8031,
-        "sha256": "ccf18c5d600a11593bbb4625d2d352b663023d62bfc01d0551670f2d1fef4225"
+        "bytes": 8398,
+        "sha256": "6cfbacd7ff747eebc0a8f30b770a0ae8ce86551cc5d4f388fe06f74cd2215082"
       },
       {
         "name": "md.php",
-        "bytes": 45909,
-        "sha256": "192db39427ffb5c84c84dc9a1c2cd35d7f990227fe7ed92f748dc5de8fdbf5cb"
+        "bytes": 46475,
+        "sha256": "e110c406b187adeaaf9f0ac65f3297d636e72649764f57b4fd7d09a9f98fa055"
       },
       {
         "name": "nav.css",
@@ -193,8 +258,8 @@
       },
       {
         "name": "operator-content.php",
-        "bytes": 40927,
-        "sha256": "75d54cfd0eeab57258daf69d52f2695335e436bba1aafa11a73dad50fd08e9cb"
+        "bytes": 40951,
+        "sha256": "f09d2552209618cfdbc7d4a2931d5aeb39de700e0daf82b532d07cabf9b63a6b"
       },
       {
         "name": "operator.css",
@@ -208,8 +273,8 @@
       },
       {
         "name": "operator.php",
-        "bytes": 46190,
-        "sha256": "7e8d9e2208deb3e09be1f59b6a24288bfe66e59388b5b37277e2b9a5b1def173"
+        "bytes": 47112,
+        "sha256": "c07a8362430abdad236bb1dea493cbd6d6c2667e9e1617a1ffbfe95bc5c9613b"
       },
       {
         "name": "pharmacy-lead.php",
@@ -233,8 +298,13 @@
       },
       {
         "name": "redirects.php",
-        "bytes": 3651,
-        "sha256": "34798a30b87d3101c303efa512a3de72054ffa6265d274e8b6ef59f3de058018"
+        "bytes": 5418,
+        "sha256": "8b4243fd9c38f721fe93dbcb36577541eddea238e2a449911cbbe608e6f7d5f3"
+      },
+      {
+        "name": "seo-hygiene.php",
+        "bytes": 8046,
+        "sha256": "ef339f88ffe0a62d59fb89ce18b4a58655d0f0d1998bbba2624bd369dbb18a27"
       },
       {
         "name": "simple-lead.php",
@@ -264,12 +334,14 @@
       {
         "name": "tour-page.php",
         "bytes": 522211,
-        "sha256": "8886c357ffb229fd1378386c0ee8448c6c1e3197d896833d2aad1363394b3d1e"
+        "sha256": "8886c357ffb229fd1378386c0ee8448c6c1e3197d896833d2aad1363394b3d1e",
+        "optional": true
       },
       {
         "name": "tour.php",
         "bytes": 179204,
-        "sha256": "da75b300195eb2051426187c37e51bd9972a238bceea8c295f76fb2af9d4056f"
+        "sha256": "da75b300195eb2051426187c37e51bd9972a238bceea8c295f76fb2af9d4056f",
+        "liveBytes": 58032
       }
     ]
   },
@@ -378,7 +450,7 @@
   {
     "id": 10646,
     "title": "PH Agent Endpoint",
-    "version": "1.8.1",
+    "version": "1.8.2",
     "folder": "ph-agent-endpoint",
     "placeholder": {
       "token": "__ID__",
@@ -386,17 +458,37 @@
       "note": "Repo files carry __ID__; live has it replaced by 10646. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
     },
     "live": {
-      "matchesRepo": false,
-      "liveVersion": "1.8.0",
-      "note": "Live is 1.8.0, which matched main on 12 Dec 2026 (each file is 1 byte shorter than the repo only because __ID__ became 10646). 1.8.1 (faq-data.php, lib.php, main.php) reached main later that day and is not deployed.",
-      "checked": "2026-12-12",
-      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+      "matchesRepo": true,
+      "liveVersion": "1.8.2",
+      "note": "Deployed 14 Dec 2026 (Deploy to Main of the PH Website train): every live file equals the repo file with __ID__ replaced by 10646 (lib.php, main.php, tools.php, faq.php, install-spec.php and proxy.php are each 1 byte shorter live; liveBytes/liveSha256 are the repo file with __ID__ replaced).",
+      "checked": "2026-12-14",
+      "how": "sizes from angie-list-snippet-files as ph-mcp (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026)",
+      "liveSizes": {
+        "lib.php": 18781,
+        "tools.php": 26238,
+        "webmcp.js": 1440,
+        "main.php": 23561,
+        "faq.php": 4542,
+        "faq-data.php": 42321,
+        "install-spec.php": 16864,
+        "proxy.php": 16462
+      },
+      "fileMatchesRepo": {
+        "faq-data.php": true,
+        "faq.php": true,
+        "install-spec.php": true,
+        "lib.php": true,
+        "main.php": true,
+        "proxy.php": true,
+        "tools.php": true,
+        "webmcp.js": true
+      }
     },
     "files": [
       {
         "name": "faq-data.php",
-        "bytes": 40423,
-        "sha256": "23bb182b2f6bc4b4a5698a91ac6a08d3474246a7261ebb820e838ec12b73ccbe"
+        "bytes": 42321,
+        "sha256": "f17d392e18da9489227de1d71febed9e4dd40b9f83ef216c5f1e577ed73bf8f0"
       },
       {
         "name": "faq.php",
@@ -414,17 +506,17 @@
       },
       {
         "name": "lib.php",
-        "bytes": 13880,
-        "sha256": "a65009775e445461ab57534e4b5375d3badf7e48bd2db262167b0f968f6b711e",
-        "liveBytes": 13879,
-        "liveSha256": "0331cfddc53e8ce20f7136021d54484c898d0011eeae3f418035bee141e00b82"
+        "bytes": 18782,
+        "sha256": "9e590f305f854e6b52314dac705d7ee116d53644079fbdfc1e40d512c93e7939",
+        "liveBytes": 18781,
+        "liveSha256": "01e61484c33c124565ab5cd8ed8cd425274dfd07d250fdc94283118df2c31bf1"
       },
       {
         "name": "main.php",
-        "bytes": 22545,
-        "sha256": "68dd91677d3fadb5283829ae58c1387624b3fee2cdf98e0bade24a96998a24d9",
-        "liveBytes": 22544,
-        "liveSha256": "8c94f83aac09cc9be738fbf921cef575df442d18c88512804fe52e549301ed2a"
+        "bytes": 23562,
+        "sha256": "3dd0a5c7f687bf67ae6002e50fb935149b24df305a3444c5ee32a2faea8ffc1b",
+        "liveBytes": 23561,
+        "liveSha256": "6ed08503859c693123c1174abd0006cf785fd7f8d9c721b36e19021782cff6e5"
       },
       {
         "name": "proxy.php",
@@ -646,6 +738,24 @@
       "matchesRepo": false,
       "checked": "2026-12-12",
       "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
+  },
+  {
+    "id": null,
+    "title": "PH Performance",
+    "version": "1.0.0",
+    "folder": "ph-performance",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 17872,
+        "sha256": "7d48deaf0469d96cd99bf0aac6c76b8e9d9f5cb47574e2e7eb403b6748290a24"
+      }
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-14",
+      "note": "Not created on the site (written 14 Dec 2026, ticket 6ndI85v8VCwbIt1zgaDU)."
     }
   }
 ]
