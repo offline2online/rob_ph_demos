@@ -2,7 +2,7 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.45",
+    "version": "1.9.49",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
@@ -58,8 +58,8 @@
     "files": [
       {
         "name": "ai-hygiene.php",
-        "bytes": 12771,
-        "sha256": "eacc7f264a2d58a5c1b17ed99e2841cbb15b8ffb3802a612e7526a87952f0070"
+        "bytes": 13994,
+        "sha256": "95f9639dd80152617f9aa1a955c96699077ffdaae113946595c7cecd614488f6"
       },
       {
         "name": "ai-surface.php",
@@ -98,8 +98,8 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 15445,
-        "sha256": "09b89ceb19c9fb32dfab553331e3bbc4269a34c794e43174a0c7f97cddfcc985"
+        "bytes": 17816,
+        "sha256": "01a702bfd97f03ce8672a90cff7db498fcee5ec354c88b3baac634f79ef0332e"
       },
       {
         "name": "enhance.js",
@@ -128,13 +128,13 @@
       },
       {
         "name": "industry-answers.php",
-        "bytes": 17782,
-        "sha256": "3e4c66d8cb2f0b34a39bc04778e5833350e214bad026239d9742bf2056e952e6"
+        "bytes": 28683,
+        "sha256": "2b14778525e62a54e53eb3d3a635036e6b07c9131a20e07e48541251aa3b5939"
       },
       {
         "name": "industry-faq.php",
-        "bytes": 26211,
-        "sha256": "465dce387f58f2c8fa6dc70083a919b2fce18eae3c51e5077015d309f88af7c1"
+        "bytes": 30271,
+        "sha256": "16060806724c69a1fb214d8134b7b93c7c58cb5252e6d32984c3ca2545e81c03"
       },
       {
         "name": "ld.php",
@@ -173,13 +173,13 @@
       },
       {
         "name": "llms.php",
-        "bytes": 5455,
-        "sha256": "a15a83adb321b873df8f548a0f641daf2d368c263af2492c400bab3ae00a03b6"
+        "bytes": 6121,
+        "sha256": "14a2537be702ee208360a077d02939820237760f49524994a361bb5a569ae509"
       },
       {
         "name": "main.php",
-        "bytes": 8031,
-        "sha256": "ccf18c5d600a11593bbb4625d2d352b663023d62bfc01d0551670f2d1fef4225"
+        "bytes": 8398,
+        "sha256": "6cfbacd7ff747eebc0a8f30b770a0ae8ce86551cc5d4f388fe06f74cd2215082"
       },
       {
         "name": "md.php",
@@ -378,7 +378,7 @@
   {
     "id": 10646,
     "title": "PH Agent Endpoint",
-    "version": "1.8.1",
+    "version": "1.8.2",
     "folder": "ph-agent-endpoint",
     "placeholder": {
       "token": "__ID__",
@@ -395,8 +395,8 @@
     "files": [
       {
         "name": "faq-data.php",
-        "bytes": 40423,
-        "sha256": "23bb182b2f6bc4b4a5698a91ac6a08d3474246a7261ebb820e838ec12b73ccbe"
+        "bytes": 42321,
+        "sha256": "f17d392e18da9489227de1d71febed9e4dd40b9f83ef216c5f1e577ed73bf8f0"
       },
       {
         "name": "faq.php",
@@ -414,15 +414,15 @@
       },
       {
         "name": "lib.php",
-        "bytes": 13880,
-        "sha256": "a65009775e445461ab57534e4b5375d3badf7e48bd2db262167b0f968f6b711e",
+        "bytes": 18782,
+        "sha256": "9e590f305f854e6b52314dac705d7ee116d53644079fbdfc1e40d512c93e7939",
         "liveBytes": 13879,
         "liveSha256": "0331cfddc53e8ce20f7136021d54484c898d0011eeae3f418035bee141e00b82"
       },
       {
         "name": "main.php",
-        "bytes": 22545,
-        "sha256": "68dd91677d3fadb5283829ae58c1387624b3fee2cdf98e0bade24a96998a24d9",
+        "bytes": 23562,
+        "sha256": "3dd0a5c7f687bf67ae6002e50fb935149b24df305a3444c5ee32a2faea8ffc1b",
         "liveBytes": 22544,
         "liveSha256": "8c94f83aac09cc9be738fbf921cef575df442d18c88512804fe52e549301ed2a"
       },

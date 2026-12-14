@@ -15,6 +15,9 @@
  * main question, printed as an H2 with numbered steps near the top. Programmatic and DSP selling
  * is live since Release 5.0 (14 Dec 2026, ticket j8412XmF0hPmSjpKvtCI): it is never described as coming, DSPs are never named,
  * and only the Retail Media answers that ask about it (the DSP group in tests/industry-answers.test.php) mention it. See industry-answers.php for 'pointers', 'howto', 'path' and 'one_h1'.
+ * The White Label page (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6) has one 'pointer_line' under its buttons in place of the pointers,
+ * its 'Last updated' at the end of the page ('updated_end'), the HowTo JSON-LD of its steps ('howto_ld') and the Build / Join /
+ * White label table ('compare'; generic descriptions, no vendor names, the White label column only claims the page already makes).
  */
 return [
 	'convenience' => [
@@ -259,20 +262,33 @@ return [
 		],
 	],
 	'white-label-retail-media-platform' => [
-		'path'       => '/white-label-retail-media-platform/',
-		'one_h1'     => true,
-		'pointers'   => [
-			[ 'If you are a retailer launching media in your own stores, see', 'how a retailer launches an in-store retail media network', '/industries/retail-media/' ],
-			[ 'If you are an operator building a network across venues you don\'t own, see', 'how to start a retail media network', '/run-your-own-rmn/' ],
+		'path'         => '/white-label-retail-media-platform/',
+		'one_h1'       => true,
+		'pointer_line' => [
+			[ 'Launching media in your own stores? See', 'Retail Media For Retailers', '/industries/retail-media/' ],
+			[ 'Building a network across venues you don\'t own? See', 'Run Your Own RMN', '/run-your-own-rmn/' ],
 		],
-		'howto'      => [
-			'q'     => 'How do you launch a retail media network on a white-label platform?',
+		'updated_end'  => true,
+		'howto_ld'     => true,
+		'howto'        => [
+			'q'     => 'How Do You Launch A Retail Media Network On A White Label Platform?',
 			'steps' => [
 				[ 'Install it in your own AWS account', 'Deploy Personalisation Hub from AWS Marketplace into your own AWS account (VPC). Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.' ],
-				[ 'Brand it as yours', 'Add your name, logo and domain, so advertisers and shoppers see your retail media network, not ours.' ],
+				[ 'Brand it as yours', 'Add your name, logo and domain, so advertisers and shoppers deal with your own retail media network.' ],
 				[ 'Connect your screens and data', 'Register the screens and players already in your stores, and build audiences from your own customer data inside your environment.' ],
 				[ 'Open advertiser self-service', 'Advertisers create their own ads and campaigns, targeted at the audiences and screens you allow, and the platform keeps optimising them.' ],
 				[ 'Report the sales', 'Closed loop measurement connects ad exposure to in-store and online sales, so advertisers see the sales their campaigns drove.' ],
+			],
+		],
+		'compare'      => [
+			'h'    => 'Build, Join Or White Label: Which Retail Media Route Fits?',
+			'cols' => [ 'Build in-house', 'Join a third-party network', 'White label platform' ],
+			'rows' => [
+				[ 'Time to launch', 'Usually a long project: the technology has to be designed, built and tested before the first campaign runs', 'Typically quick to start, on the network operator\'s timetable', 'Installs in your own AWS account in about 1 hour 15 minutes' ],
+				[ 'Brand advertisers see', 'Your own brand', 'Typically the network operator\'s brand', 'Your own brand: your name, logo and domain' ],
+				[ 'Who owns the data', 'You, in the systems you build and run', 'Typically shared with, or held by, the network operator', 'You: shopper and sales data stay in your own AWS account' ],
+				[ 'Who owns advertiser relationships', 'You, through your own sales team', 'Typically the network operator, who sells to the brands', 'You: advertisers buy from your network and run their own campaigns through self-service' ],
+				[ 'Upfront technology cost', 'The full cost of designing, building and running the technology', 'Typically little or none, in exchange for a share of media revenue', 'No build cost: a 30-day free trial, then billed through your AWS account' ],
 			],
 		],
 	],

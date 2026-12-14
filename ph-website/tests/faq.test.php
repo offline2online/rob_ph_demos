@@ -48,9 +48,28 @@ foreach ( array( 7020, 3566, 6254, 2711, 3035, 3477, 3973, 2389, 3266 ) as $id )
 	ok( faq_for( $id ) !== null, "faq: page $id has a block" );
 }
 ok( faq_for( 3266 ) !== null && $allowed[3266][0] === '/white-label-retail-media-platform/', 'faq: the white label retail media platform page has a block' );
-ok( array( 'What is a white label retail media platform?', 'What does a white-label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ), then Release 5.0\'s DSP data question (j8412XmF0hPmSjpKvtCI)' );
+ok( array( 'What is a white label retail media platform?', 'What does a white label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ), then Release 5.0\'s DSP data question (j8412XmF0hPmSjpKvtCI)' );
 $g3266 = faq_graph( 3266 );
 ok( array_column( faq_for( 3266 )['questions'], 'q' ) === array_column( $g3266['mainEntity'], 'name' ), 'faq: the White Label FAQPage lists exactly the visible questions' );
+/* 14 Dec 2026 (caZ3r0V9DylWxr6e9Xn6): Title Case heading, "white label" unhyphenated, "not ours" once, one install-time wording, and
+   "How is it priced?" states the pricing cards' figures, the same ones the SoftwareApplication offers use (retail_media_prices()). */
+require_once dirname( __DIR__ ) . '/snippets/ph-agent-endpoint/lib.php';
+$wlf  = faq_for( 3266 );
+$wltx = json_encode( $wlf ) . faq_html( 3266 );
+ok( 'White Label Retail Media Platform Questions' === $wlf['heading'] && false !== strpos( faq_html( 3266 ), '>White Label Retail Media Platform Questions</h2>' ), 'faq: the White Label heading is Title Case' );
+ok( false === stripos( str_replace( '/white-label-retail-media-platform/', '', $wltx ), 'white-label' ), 'faq: "white label" is never hyphenated on the White Label page' );
+ok( 1 === substr_count( faq_html( 3266 ), 'not ours' ) && false === stripos( $wltx, 'hour and a quarter' ), 'faq: "not ours" at most once, and the install time is "about 1 hour 15 minutes" as elsewhere on the page' );
+$wlq = array_column( $wlf['questions'], null, 'q' );
+$pr  = $wlq['How is it priced?']['a'] . ' ' . $wlq['How is it priced?']['d'];
+foreach ( \AngieSnippets\PhAgentEndpoint___ID__\retail_media_prices() as $p ) {
+	ok( false !== strpos( $pr, 'USD ' . number_format( $p[1] ) . ' per ' . $p[2] . ' per month' ), 'faq: "How is it priced?" states the ' . $p[0] . ' card: USD ' . number_format( $p[1] ) . ' per ' . $p[2] . ' per month' );
+}
+ok( false !== strpos( $pr, 'saves 20%' ) && false !== strpos( $pr, '30-day free trial' ) && false !== strpos( $pr, 'negotiable for large store or display volumes and for 1, 2 or 3-year terms' ), 'faq: "How is it priced?" states the 20% annual saving, the free trial and the negotiable terms' );
+ok( 0 === strpos( $wlq['How quickly can we launch our own retail media network?']['a'], 'Install it from AWS Marketplace and go live in about 1 hour 15 minutes' ), 'faq: the launch answer uses the Marketplace install time' );
+$g3266t = array_column( array_column( $g3266['mainEntity'], 'acceptedAnswer' ), 'text' );
+foreach ( $wlf['questions'] as $i => $q ) {
+	ok( 0 === strpos( $g3266t[ $i ], $q['a'] . ' ' . $q['d'] ), 'faq: the White Label FAQPage answer is the visible answer and detail, word for word: ' . $q['q'] );
+}
 $home = faq_for( 2389 );
 $home_txt = implode( ' ', array_map( function ( $q ) { return $q['q'] . ' ' . $q['a'] . ' ' . $q['d']; }, $home['questions'] ) );
 $home_q = array_column( $home['questions'], null, 'q' );

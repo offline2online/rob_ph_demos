@@ -46,7 +46,7 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 - [Digital Signage](https://personalisationhub.com/digital-signage/): AI-native digital signage for any screen, with playlists, scheduling and AI-assisted campaign creation.
 - [Queue Management](https://personalisationhub.com/retail-queue-management/): virtual store queue with QR check-in, SMS updates and a staff tablet.
 - [Appointment Booking](https://personalisationhub.com/retail-appointment-bookings/): customers book a store visit or order collection, with reminders and QR check-in.
-- [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/): for buyers comparing retail media platforms: a white-label retail media platform to run your own retail media network under your own brand, self-hosted in your AWS VPC, with advertiser self-service and closed-loop measurement.
+- [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/): for buyers comparing retail media platforms: a white label retail media platform to run your own retail media network under your own brand, self-hosted in your AWS VPC and installed in about 1 hour 15 minutes, with advertiser self-service and closed loop measurement.
 - [Store Sites](https://personalisationhub.com/store-sites/): a mobile web page for every store that changes with the visitor\'s context, no app to install.
 - [Personalisation](https://personalisationhub.com/personalisation/): in-store personalisation across phone, screens and staff tablet, using your first-party data.
 - [Localisation and Geo-Targeting](https://personalisationhub.com/localisation-geo-targeting/): target campaigns by store segment, location, weather and stock.

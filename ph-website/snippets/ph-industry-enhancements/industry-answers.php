@@ -25,6 +25,16 @@
  *   by operator-content.php and the PH Agent Endpoint snippet: those entries have no 'faq' and add no FAQ or FAQPage);
  * - 'one_h1' => true: the page's own document keeps its first <h1> and any later <h1> is printed as an <h2> (attributes kept);
  * 'definition' is optional for such a page (the White Label page's opening paragraph is its definition).
+ * White Label page (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6):
+ * - 'pointer_line': [ [ lead, link text, path ], ... ] printed as ONE small line (in place of 'pointers') into the empty Elementor
+ *   container with CSS ID ph-ind-pointers (under the hero buttons), or, without it, where the pointers would go (under the H1);
+ * - 'updated_end' => true: no date in the hero; "Last updated" is printed once at the end of the main content, after the page's
+ *   FAQ (the_content, priority 100), from the same modified time as the WebPage dateModified, and ai-hygiene.php prints none;
+ * - 'compare': [ 'h' => heading, 'cols' => [ 3 column headings ], 'rows' => [ [ row heading, cell, cell, cell ], ... ] ], a real
+ *   <table> (th scope col/row) in a band that scrolls sideways on a phone, into the empty container with CSS ID ph-ind-compare
+ *   (placed after the steps); without that container nothing is printed;
+ * - 'howto_ld' => true: a HowTo JSON-LD node whose steps are the visible steps word for word (this page only).
+ * An empty definition block (no definition, no pointers, no date) is never printed.
  * A page outside /industries/ is matched from the Elementor document's own id (data-elementor-type="wp-page"), so the fill works on
  * the page, its ?format=md twin and /llms-full.txt alike.
  */
@@ -35,6 +45,8 @@ const IND_ANSWERS_SITE      = 'https://personalisationhub.com';
 const IND_ANSWERS_DEF_MOUNT = 'ph-ind-definition';
 const IND_ANSWERS_FAQ_MOUNT = 'ph-ind-faq';
 const IND_ANSWERS_HOWTO_MOUNT = 'ph-ind-howto';
+const IND_ANSWERS_POINTERS_MOUNT = 'ph-ind-pointers';
+const IND_ANSWERS_COMPARE_MOUNT  = 'ph-ind-compare';
 const IND_ANSWERS_FAQ_LABEL = 'Frequently asked questions';
 
 /** All entries (key => [ definition, faq ]), from industry-faq.php unless a list is passed (tests). */
@@ -56,7 +68,7 @@ function ind_answers( $key, ?array $all = null ) {
 		return null;
 	}
 	$e = $all[ $key ];
-	return ( isset( $e['definition'] ) || isset( $e['faq'] ) || isset( $e['howto'] ) || isset( $e['pointers'] ) ) ? $e : null;
+	return ( isset( $e['definition'] ) || isset( $e['faq'] ) || isset( $e['howto'] ) || isset( $e['pointers'] ) || isset( $e['pointer_line'] ) ) ? $e : null;
 }
 
 /** The page's path: its entry's 'path', else /industries/<key>/. */
@@ -100,17 +112,77 @@ function ind_pointers_html( $key, ?array $all = null ) {
 	return $h;
 }
 
-/** The definition sentence, the "If you are a ..." pointers and, when a date is given, the "Last updated" line. */
+/** The one-line pointer ('pointer_line', the White Label page) as a single small paragraph, or ''. */
+function ind_pointer_line_html( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['pointer_line'] ) ) {
+		return '';
+	}
+	$parts = [];
+	foreach ( $e['pointer_line'] as $p ) {
+		$parts[] = ind_esc( $p[0] ) . ' <a href="' . ind_esc( $p[2] ) . '">' . ind_esc( $p[1] ) . '</a>.';
+	}
+	return '<p class="ph-ind-pointer-line" data-phind="pointers">' . implode( ' ', $parts ) . '</p>';
+}
+
+/** The "Last updated" line. */
+function ind_updated_html( $iso, $date, $class = 'ph-ind-updated' ) {
+	return '<p class="' . ind_esc( $class ) . '" data-phind="updated">Last updated <time datetime="' . ind_esc( $iso ) . '">' . ind_esc( $date ) . '</time></p>';
+}
+
+/**
+ * The definition sentence, the "If you are a ..." pointers and, when a date is given, the "Last updated" line (not for an entry with
+ * 'updated_end', which prints its date at the end of the page). '' when there is nothing to show.
+ */
 function ind_def_html( $key, $iso = '', $date = '', ?array $all = null ) {
 	$e = ind_answers( $key, $all );
 	if ( ! $e ) {
 		return '';
 	}
-	$h = '<div class="ph-ind-def" data-phind="definition">' . ( isset( $e['definition'] ) ? '<p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>' : '' ) . ind_pointers_html( $key, $all );
-	if ( '' !== (string) $iso && '' !== (string) $date ) {
-		$h .= '<p class="ph-ind-updated" data-phind="updated">Last updated <time datetime="' . ind_esc( $iso ) . '">' . ind_esc( $date ) . '</time></p>';
+	$inner = ( isset( $e['definition'] ) ? '<p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>' : '' ) . ind_pointers_html( $key, $all );
+	if ( '' !== (string) $iso && '' !== (string) $date && empty( $e['updated_end'] ) ) {
+		$inner .= ind_updated_html( $iso, $date );
 	}
-	return $h . '</div>';
+	return '' === $inner ? '' : '<div class="ph-ind-def" data-phind="definition">' . $inner . '</div>';
+}
+
+/** The "Last updated" line printed once at the end of the main content, for an entry with 'updated_end'; '' otherwise. */
+function ind_updated_end_html( $key, $iso, $date, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['updated_end'] ) || '' === (string) $iso || '' === (string) $date ) {
+		return '';
+	}
+	return '<div class="ph-ind-end">' . ind_updated_html( $iso, $date, 'ph-ind-updated ph-ind-updated-end' ) . '</div>';
+}
+
+/** Appends ind_updated_end_html() to the page's content once (unchanged when the content already shows a Last updated line). Pure. */
+function ind_append_updated_end( $content, $key, $iso, $date, ?array $all = null ) {
+	$content = (string) $content;
+	$end     = ind_updated_end_html( $key, $iso, $date, $all );
+	return ( '' === $end || false !== strpos( $content, 'data-phind="updated"' ) ) ? $content : $content . $end;
+}
+
+/** The comparison table ('compare') as a band with a real <table>, or '' when the entry has none. */
+function ind_compare_html( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	$c = $e['compare'] ?? null;
+	if ( ! $c || empty( $c['h'] ) || empty( $c['cols'] ) || empty( $c['rows'] ) ) {
+		return '';
+	}
+	$h = '<section class="ph-ind-compare" data-phind="compare" aria-labelledby="ph-ind-compare-h"><h2 class="ph-ind-compare-h" id="ph-ind-compare-h">' . ind_esc( $c['h'] ) . '</h2>'
+		. '<div class="ph-ind-compare-scroll" role="region" aria-labelledby="ph-ind-compare-h" tabindex="0"><table class="ph-ind-compare-t"><thead><tr><td></td>';
+	foreach ( $c['cols'] as $i => $col ) {
+		$h .= '<th scope="col"' . ( count( $c['cols'] ) - 1 === $i ? ' class="ph-ind-compare-us"' : '' ) . '>' . ind_esc( $col ) . '</th>';
+	}
+	$h .= '</tr></thead><tbody>';
+	foreach ( $c['rows'] as $row ) {
+		$h .= '<tr><th scope="row">' . ind_esc( $row[0] ) . '</th>';
+		for ( $i = 1; $i < count( $row ); $i++ ) {
+			$h .= '<td' . ( count( $row ) - 1 === $i ? ' class="ph-ind-compare-us"' : '' ) . '>' . ind_esc( $row[ $i ] ) . '</td>';
+		}
+		$h .= '</tr>';
+	}
+	return $h . '</tbody></table></div></section>';
 }
 
 /** The closing FAQ: one <details> per question, the answer's first sentence first. */
@@ -153,6 +225,20 @@ function ind_faq_ld_node( $key, ?array $all = null ) {
 		$items[] = [ '@type' => 'Question', 'name' => $qa[0], 'acceptedAnswer' => [ '@type' => 'Answer', 'text' => $qa[1] ] ];
 	}
 	return [ '@type' => 'FAQPage', '@id' => ind_answers_url( $key, $all ) . '#faq', 'mainEntity' => $items ];
+}
+
+/** The HowTo node for an entry with 'howto_ld': the main question and its visible steps, word for word; null otherwise. */
+function ind_howto_ld_node( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['howto_ld'] ) || empty( $e['howto']['q'] ) || empty( $e['howto']['steps'] ) ) {
+		return null;
+	}
+	$url   = ind_answers_url( $key, $all );
+	$steps = [];
+	foreach ( $e['howto']['steps'] as $i => $st ) {
+		$steps[] = [ '@type' => 'HowToStep', 'position' => $i + 1, 'name' => $st[0], 'text' => $st[1], 'url' => $url . '#ph-ind-howto-h' ];
+	}
+	return [ '@context' => 'https://schema.org', '@type' => 'HowTo', '@id' => $url . '#howto', 'name' => $e['howto']['q'], 'isPartOf' => [ '@id' => $url . '#webpage' ], 'step' => $steps ];
 }
 
 /* ---------- Shared Organization and the retail media pages' SoftwareApplication (13 Dec 2026, retail media plan week 1) ---------- */
@@ -273,6 +359,18 @@ function ind_one_h1( $content ) {
 	}, (string) $content );
 }
 
+/** $content with $html inserted straight after the first </h1> (unchanged when there is none). */
+function ind_after_h1( $content, $html ) {
+	$at = stripos( $content, '</h1>' );
+	return false === $at ? $content : substr( $content, 0, $at + 5 ) . $html . substr( $content, $at + 5 );
+}
+
+/** $content with $html inserted straight after the first copy of $what (unchanged when $what is '' or not there). */
+function ind_after( $content, $what, $html ) {
+	$at = '' === (string) $what ? false : strpos( $content, $what );
+	return false === $at ? $content : substr( $content, 0, $at + strlen( $what ) ) . $html . substr( $content, $at + strlen( $what ) );
+}
+
 /**
  * The page document's rendered HTML with the definition (+ pointers, Last updated), the main question with its steps, and the FAQ
  * filled in. Pure (HTML in, HTML out). Each block goes in at most once (checked on the HTML, so a second render is filled the same
@@ -284,12 +382,26 @@ function ind_answers_fill( $content, $key, $iso = '', $date = '', ?array $all = 
 	if ( ! $e ) {
 		return $content;
 	}
-	$def = ind_def_html( $key, $iso, $date, $all );
-	if ( false === strpos( $content, 'data-phind="definition"' ) ) {
+	$def    = ind_def_html( $key, $iso, $date, $all );
+	$line   = ind_pointer_line_html( $key, $all );
+	$anchor = ''; // what the steps follow when they have no container: the definition block, else the pointer line under the H1.
+	if ( '' !== $def && false === strpos( $content, 'data-phind="definition"' ) ) {
 		$filled = ind_fill_mount( $content, IND_ANSWERS_DEF_MOUNT, $def );
 		if ( null === $filled ) {
-			$at     = stripos( $content, '</h1>' );
-			$filled = false === $at ? $content : substr( $content, 0, $at + 5 ) . $def . substr( $content, $at + 5 );
+			$filled = ind_after_h1( $content, $def );
+		}
+		$content = $filled;
+	}
+	if ( '' !== $def ) {
+		$anchor = $def;
+	}
+	if ( '' !== $line && false === strpos( $content, 'data-phind="pointers"' ) ) {
+		$filled = ind_fill_mount( $content, IND_ANSWERS_POINTERS_MOUNT, $line );
+		if ( null === $filled ) {
+			$filled = '' !== $def ? ind_after( $content, $def, $line ) : ind_after_h1( $content, $line );
+			if ( '' === $anchor ) {
+				$anchor = $line;
+			}
 		}
 		$content = $filled;
 	}
@@ -297,10 +409,14 @@ function ind_answers_fill( $content, $key, $iso = '', $date = '', ?array $all = 
 	if ( '' !== $howto && false === strpos( $content, 'data-phind="howto"' ) ) {
 		$filled = ind_fill_mount( $content, IND_ANSWERS_HOWTO_MOUNT, $howto );
 		if ( null === $filled ) {
-			$at     = strpos( $content, $def );
-			$filled = false === $at ? $content : substr( $content, 0, $at + strlen( $def ) ) . $howto . substr( $content, $at + strlen( $def ) );
+			$filled = '' !== $anchor ? ind_after( $content, $anchor, $howto ) : ind_after_h1( $content, $howto );
 		}
 		$content = $filled;
+	}
+	$compare = ind_compare_html( $key, $all );
+	if ( '' !== $compare && false === strpos( $content, 'data-phind="compare"' ) ) {
+		$filled  = ind_fill_mount( $content, IND_ANSWERS_COMPARE_MOUNT, $compare );
+		$content = null === $filled ? $content : $filled;
 	}
 	if ( ! empty( $e['one_h1'] ) ) {
 		$content = ind_one_h1( $content );
@@ -462,9 +578,35 @@ function ind_answers_mount( $content ) {
 	return ind_answers_fill( $content, $key, (string) get_post_modified_time( 'c', true, $post ), (string) get_the_modified_date( 'j F Y', $post ) );
 }
 
+/** the_content (priority 100): the end-of-page "Last updated" line on the main query's page with 'updated_end'. */
+function ind_answers_updated_end( $content ) {
+	if ( ! is_string( $content ) || ! function_exists( 'in_the_loop' ) || ! in_the_loop() || ! is_main_query() ) {
+		return $content;
+	}
+	$key = ind_answers_current_key();
+	if ( '' === $key ) {
+		return $content;
+	}
+	$post = get_queried_object();
+	return ind_append_updated_end( $content, $key, (string) get_post_modified_time( 'c', true, $post ), (string) get_the_modified_date( 'j F Y', $post ) );
+}
+
+/** wp_head: the HowTo JSON-LD on the page whose entry has 'howto_ld'. */
+function ind_answers_howto_ld() {
+	$key  = ind_answers_current_key();
+	$node = '' === $key ? null : ind_howto_ld_node( $key );
+	if ( $node ) {
+		echo '<script type="application/ld+json">' . json_encode( $node, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP ) . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- JSON with </ escaped.
+	}
+}
+
 if ( function_exists( 'add_filter' ) && ! defined( 'PH_IND_ANSWERS_TEST' ) && ! function_exists( __NAMESPACE__ . '\\ind_answers_hooked' ) ) {
 	function ind_answers_hooked() {
 		return true;
 	}
 	add_filter( 'elementor/frontend/the_content', __NAMESPACE__ . '\\ind_answers_mount', 20 );
+	/* 'updated_end' (the White Label page): "Last updated" once, at the end of the main content, after the page's FAQ (priority 99). */
+	add_filter( 'the_content', __NAMESPACE__ . '\\ind_answers_updated_end', 100 );
+	/* 'howto_ld' (the White Label page): the HowTo JSON-LD of the visible steps. */
+	add_action( 'wp_head', __NAMESPACE__ . '\\ind_answers_howto_ld', 23 );
 }
