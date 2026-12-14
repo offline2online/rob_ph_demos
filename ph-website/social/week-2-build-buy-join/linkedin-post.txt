@@ -1,0 +1,13 @@
+Should a retailer build, buy or join a retail media network?
+
+I've written up my answer, and the one trade-off that decides each option.
+
+→ Join if you never want to run it. It's the quickest start, but the network's owner sets the prices and keeps the advertisers.
+→ Build if software is your business. You get full control, at the cost of an engineering team for as long as the network runs.
+→ Buy if you have your own stores. Run the platform in your own cloud and keep the data, the inventory and the margin.
+
+One thing to do this quarter: before you sign or renew any in-store media deal, check who owns the audience data, who decides what plays on the screens, and whether sales results come back to you.
+
+https://personalisationhub.com/build-buy-or-join-retail-media-network/
+
+#RetailMedia #RetailMediaNetworks #InStoreMedia #DigitalSignage
