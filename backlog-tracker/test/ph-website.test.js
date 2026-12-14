@@ -77,6 +77,11 @@ process.stdout.write(lg.stdout || "");
 process.stderr.write(lg.stderr || "");
 // A failure here fails the whole run (an added line, so parallel tickets editing the exit line below do not conflict).
 if (lg.status !== 0) process.on("exit", () => { process.exitCode = 1; });
+// 14 Dec 2026: PH Performance (lazy-loaded offscreen images, the home hero's phone crop).
+const pf = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "performance.test.php")], { encoding: "utf8" });
+process.stdout.write(pf.stdout || "");
+process.stderr.write(pf.stderr || "");
+if (pf.status !== 0) process.on("exit", () => { process.exitCode = 1; });
 const tt = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "tour.test.php")], { encoding: "utf8" });
 process.stdout.write(tt.stdout || "");
 process.stderr.write(tt.stderr || "");
