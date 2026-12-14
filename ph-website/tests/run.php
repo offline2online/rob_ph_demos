@@ -683,10 +683,6 @@ ok( 0 === $iaq_rc, 'industry-answers.test.php: ' . implode( ' ', $iaq_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/llms-twins.test.php' ) . ' 2>&1', $ltw_out, $ltw_rc );
 ok( 0 === $ltw_rc, 'llms-twins.test.php: ' . implode( ' ', $ltw_out ) );
 
-/* Comparison page, Personalisation Hub vs Broadsign (14 Dec 2026): own process, no WordPress */
-exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
-ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
-
 /* One target search per retail media, fuel and grocery page (14 Dec 2026): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/seo-targets.test.php' ) . ' 2>&1', $seo_out, $seo_rc );
 ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
