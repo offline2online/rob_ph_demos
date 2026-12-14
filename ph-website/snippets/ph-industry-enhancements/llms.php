@@ -21,12 +21,12 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 ## Industries
 
 - [Personalisation Hub by industry](https://personalisationhub.com/industries/?format=md): overview of every industry.
-- [Fuel & Convenience](https://personalisationhub.com/industries/convenience/?format=md): For fuel and convenience retailers: in-store personalisation on personalised forecourt and store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
+- [Fuel & Convenience](https://personalisationhub.com/industries/convenience/?format=md): For fuel and convenience retailers: fuel and convenience retail media and forecourt digital signage, with in-store personalisation on personalised forecourt, gas station and store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
 - [Pubs & Hospitality](https://personalisationhub.com/industries/hospitality/?format=md): Higher revenue per head, every session.
 - [Telco Retail](https://personalisationhub.com/industries/telco/?format=md): More walk-ins and post-pay conversions.
 - [Pharmacy](https://personalisationhub.com/industries/pharmacy/?format=md): Contextual campaigns and a seamless pharmacist handover.
-- [Retail Media](https://personalisationhub.com/industries/retail-media/?format=md): For retailers with their own stores: an in-store retail media platform with advertiser self-service, first-party data targeting and closed-loop measurement against sales, self-hosted in your own AWS account.
-- [Grocery & Supermarkets](https://personalisationhub.com/industries/grocery/?format=md): For grocery and supermarket retailers: in-store personalisation on personalised store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
+- [Retail Media](https://personalisationhub.com/industries/retail-media/?format=md): For retailers with their own stores: launch an in-store retail media network, with advertiser self-service, first-party data targeting and closed-loop measurement against sales, self-hosted in your own AWS account.
+- [Grocery & Supermarkets](https://personalisationhub.com/industries/grocery/?format=md): For grocery and supermarket retailers: grocery retail media and supermarket digital signage, with in-store personalisation on personalised store screens, in-store retail media funded by suppliers, and offers from your own loyalty data, self-hosted in your own AWS account.
 - [Fashion & Department Stores](https://personalisationhub.com/industries/fashion/?format=md): More browsers become buyers in store.
 - [Quick Service Restaurants](https://personalisationhub.com/industries/qsr/?format=md): Higher order value from every screen.
 - [Banking](https://personalisationhub.com/industries/banking/?format=md): More home loan applications from branches.
