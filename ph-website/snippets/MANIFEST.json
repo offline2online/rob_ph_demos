@@ -2,27 +2,27 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.49",
+    "version": "1.9.50",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
-      "liveVersion": "1.9.49",
-      "note": "Deployed 14 Dec 2026 (Deploy to Main of the PH Website train): live is assets 1.9.49, published from the train head. Every file in the repo except tour.php and tour-page.php is live and matches the repo by size (and the public .js/.css by sha256). tour.php is live at 58,032 bytes, not the repo's 179,204: the deploy split its walkthrough assets into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
+      "liveVersion": "1.9.50",
+      "note": "Deployed 14 Dec 2026, evening (Deploy to Main of the PH Website train, tickets 3uyZzNDbVsFTqtsg4ZP8, 4CtWuldbFaHYH1KWJGXD and rNOqtnZaCZHwubKVORvu; about 19:30 UTC): live is assets 1.9.50, published from the train head 6f16d5e7, and the deploy checked all 50 live files byte for byte against that commit. Changed by this deploy: enhance.css, industry-answers.php, industry-faq.php, llms.php, main.php, md.php, operator-content.php, operator.js, operator.php, ai-hygiene.php and ai-surface.php. Every other live file is as the 1.9.49 record had it. Against the repo as it is now: every file is live and matches the repo by size (and the public .js/.css by sha256) except four. md.php (45,941 live) and operator-content.php (40,347 live) are live as deployed from 6f16d5e7; the repo is ahead of them by the sourced first-party data figures (ticket x6f5qAMkPWKOq6MkEXLR, not yet deployed), and their liveBytes/liveSha256 below are the 6f16d5e7 files. tour.php is live at 58,032 bytes, not the repo's 179,204: its walkthrough assets are split into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
       "checked": "2026-12-14",
-      "how": "sizes from angie-list-snippet-files as ph-mcp (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026)",
+      "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy session at about 19:30 UTC and read again at about 23:00 UTC for this record, with the same result (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026)",
       "liveSizes": {
-        "main.php": 8398,
+        "main.php": 8658,
         "ld.php": 51174,
-        "md.php": 46475,
-        "llms.php": 6121,
+        "md.php": 45941,
+        "llms.php": 6591,
         "enhance.js": 47193,
-        "enhance.css": 17816,
+        "enhance.css": 18369,
         "footer.css": 2587,
         "nav.css": 4116,
         "site.js": 2621,
         "telco-lead.php": 6019,
         "telco-model.php": 20512,
-        "ai-hygiene.php": 13994,
+        "ai-hygiene.php": 13985,
         "leads.php": 10300,
         "calculators-wp.php": 1330,
         "calculators.php": 18141,
@@ -36,7 +36,7 @@
         "home-industries.js": 1254,
         "pharmacy-lead.php": 5898,
         "pharmacy-model.php": 20817,
-        "ai-surface.php": 18549,
+        "ai-surface.php": 18610,
         "redirects.php": 5418,
         "pubs-model.php": 16054,
         "pubs-lead.php": 5898,
@@ -45,8 +45,8 @@
         "franchise-content.php": 18,
         "franchise.css": 15,
         "franchise.js": 15,
-        "operator.php": 47112,
-        "operator-content.php": 40951,
+        "operator.php": 47623,
+        "operator-content.php": 40347,
         "operator.css": 17810,
         "operator.js": 30270,
         "legacy-copy-v4.php": 22770,
@@ -55,8 +55,8 @@
         "cta.css": 2400,
         "simple-lead.php": 6739,
         "simple-model.php": 21525,
-        "industry-answers.php": 28683,
-        "industry-faq.php": 30271,
+        "industry-answers.php": 28320,
+        "industry-faq.php": 32293,
         "tour-assets-rmn.php": 56695,
         "tour-assets-std.php": 65678,
         "seo-hygiene.php": 8046,
@@ -65,7 +65,7 @@
       "fileMatchesRepo": {
         "main.php": true,
         "ld.php": true,
-        "md.php": true,
+        "md.php": false,
         "llms.php": true,
         "enhance.js": true,
         "enhance.css": true,
@@ -98,7 +98,7 @@
         "franchise.css": false,
         "franchise.js": false,
         "operator.php": true,
-        "operator-content.php": true,
+        "operator-content.php": false,
         "operator.css": true,
         "operator.js": true,
         "legacy-copy-v4.php": true,
@@ -163,8 +163,8 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 17816,
-        "sha256": "01a702bfd97f03ce8672a90cff7db498fcee5ec354c88b3baac634f79ef0332e"
+        "bytes": 18369,
+        "sha256": "5e5d395dbdbf7985fcb2114de6d6f201c03fc3cda2b5b1bb468423b9f3f07ded"
       },
       {
         "name": "enhance.js",
@@ -198,8 +198,8 @@
       },
       {
         "name": "industry-faq.php",
-        "bytes": 30271,
-        "sha256": "16060806724c69a1fb214d8134b7b93c7c58cb5252e6d32984c3ca2545e81c03"
+        "bytes": 32293,
+        "sha256": "af3621336878eb8ed0c316eda4354662fa61a41b331ca5a2c56acda6a38ef063"
       },
       {
         "name": "ld.php",
@@ -238,18 +238,20 @@
       },
       {
         "name": "llms.php",
-        "bytes": 6121,
-        "sha256": "14a2537be702ee208360a077d02939820237760f49524994a361bb5a569ae509"
+        "bytes": 6591,
+        "sha256": "d382b5eb278c5b518258a9ff333b83a2697233adf5799a2a6e3449d3b2a52dfc"
       },
       {
         "name": "main.php",
-        "bytes": 8398,
-        "sha256": "6cfbacd7ff747eebc0a8f30b770a0ae8ce86551cc5d4f388fe06f74cd2215082"
+        "bytes": 8658,
+        "sha256": "7f2333f29eda3716fd07996b828a5cc6ea91d1918bdd0686c283da51d05027ae"
       },
       {
         "name": "md.php",
-        "bytes": 46475,
-        "sha256": "e110c406b187adeaaf9f0ac65f3297d636e72649764f57b4fd7d09a9f98fa055"
+        "bytes": 46644,
+        "sha256": "6125325b4e843370080dccdabd91c61b76e97d390dab0417161b7c5f486e88f3",
+        "liveBytes": 45941,
+        "liveSha256": "c351b572e04c1018aed219f3bad92f5821c6b72060ec639eaaa1eeacfa623363"
       },
       {
         "name": "nav.css",
@@ -258,8 +260,10 @@
       },
       {
         "name": "operator-content.php",
-        "bytes": 40951,
-        "sha256": "f09d2552209618cfdbc7d4a2931d5aeb39de700e0daf82b532d07cabf9b63a6b"
+        "bytes": 40962,
+        "sha256": "cafe763053721141c438fb53a6d60e7972e91ce081981c8c148d3b1812f58941",
+        "liveBytes": 40347,
+        "liveSha256": "d6a159fbd5c2cb4691137e8bd974ddfd15b23bf1ab7baf3f69b2a96518265971"
       },
       {
         "name": "operator.css",
@@ -269,12 +273,12 @@
       {
         "name": "operator.js",
         "bytes": 30270,
-        "sha256": "6de557648af6cfec28d865a5a474ab80a7aa64c1a26f656b7cfd7919a6c7f2c7"
+        "sha256": "e8546246946e6b8fef8cb7558e765124e453d30aae24bae97afdb9eaffda7753"
       },
       {
         "name": "operator.php",
-        "bytes": 47112,
-        "sha256": "c07a8362430abdad236bb1dea493cbd6d6c2667e9e1617a1ffbfe95bc5c9613b"
+        "bytes": 47623,
+        "sha256": "97b63412e846d2efb6220a038d8c98bd7ac9a7b3cf62ceda07ffe3a549456fc0"
       },
       {
         "name": "pharmacy-lead.php",
