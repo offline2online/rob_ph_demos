@@ -146,3 +146,8 @@
 .ph-ind-end{max-width:1140px;margin:0 auto;padding:0 24px 32px;box-sizing:border-box;font-family:"Kantumruy Pro",system-ui,sans-serif}
 .ph-ind-end .ph-ind-updated-end{margin:0;font-size:14px;line-height:1.4;color:inherit;opacity:.75}
 @media (max-width:767px){.ph-ind-compare{padding:32px 16px}.ph-ind-compare .ph-ind-compare-h{font-size:24px}.ph-ind-compare .ph-ind-compare-t{font-size:15px}.ph-ind-end{padding:0 16px 24px}}
+/* Clean heroes built in Elementor (1.9.50, ticket 4CtWuldbFaHYH1KWJGXD): the pointer line under the buttons on Run Your Own RMN and
+   Retail Media is an Elementor paragraph with CSS ID ph-ind-pointer-line; its links keep the line's size and colour, underlined. */
+#ph-ind-pointer-line a{font-size:inherit;font-weight:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
+#ph-ind-pointer-line a:hover{text-decoration-thickness:2px}
+#ph-ind-pointer-line a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
