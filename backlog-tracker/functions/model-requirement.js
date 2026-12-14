@@ -46,26 +46,14 @@
 // and were flagged model-unavailable). Every build fire carries advisorBlock()
 // through modelRequirementBlock, Standard and Advanced alike.
 //
-// The Fable requirement (ticket YLtR6cSO9U9fwLHf3uXY, 14 Dec 2026). A third
-// value, "fable": the ticket is built and reviewed only on Claude Fable 5.2
-// (claude-fable-5-2), for video and animation work, which other models make
-// poorly. It works exactly like Advanced with Fable in place of Opus: the fire
-// carries a FABLE block (build here if this session is Fable, else hand the
-// build to an Agent on model "fable", else flag model-unavailable), the guard
-// refuses a patch whose builtByModel is not a Fable, and a Review Batch
-// reviews it on Fable only. Fable is a person's choice of a specific model, so
-// failed rounds never raise a Fable ticket to Advanced, and the classifier
-// never sets it.
-//
 // Shared by functions/index.js, functions/mcp-server.js and
 // scripts/run-backlog-automation.js. public/js/app.js keeps its own copy of
 // the two values and labels (a browser module can't require this file).
 
-const MODEL_REQUIREMENTS = ["standard", "advanced", "fable"];
+const MODEL_REQUIREMENTS = ["standard", "advanced"];
 const DEFAULT_MODEL_REQUIREMENT = "standard";
 const MODEL_UNAVAILABLE_REASON = "model-unavailable";
-const FABLE_UNAVAILABLE_NOTE = "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again.";
-const MODEL_LABELS = { standard: "Standard", advanced: "Advanced (Opus)", fable: "Fable 5.2 (video & animation)" };
+const MODEL_LABELS = { standard: "Standard", advanced: "Advanced (Opus)" };
 // The Agent tool's model alias for the most capable model.
 const ADVANCED_AGENT_MODEL = "opus";
 // The advisor: its exact model id, the Agent tool's alias for it, and how its
@@ -73,21 +61,13 @@ const ADVANCED_AGENT_MODEL = "opus";
 const ADVISOR_MODEL = "claude-fable-5-2";
 const ADVISOR_AGENT_MODEL = "fable";
 const ADVISOR_NOTE_PREFIX = `[advisor · ${ADVISOR_MODEL}]`;
-// The Fable requirement: the exact model id a Fable ticket is built on, and
-// the Agent tool's alias for it (the same model as the advisor).
-const FABLE_MODEL = ADVISOR_MODEL;
-const FABLE_AGENT_MODEL = ADVISOR_AGENT_MODEL;
 
 function normaliseModelRequirement(value) {
-  return value === "advanced" || value === "fable" ? value : DEFAULT_MODEL_REQUIREMENT;
+  return value === "advanced" ? "advanced" : DEFAULT_MODEL_REQUIREMENT;
 }
 
 function requiresAdvancedModel(item) {
   return !!item && normaliseModelRequirement(item.model) === "advanced";
-}
-
-function requiresFableModel(item) {
-  return !!item && normaliseModelRequirement(item.model) === "fable";
 }
 
 // A model id or name such as "claude-opus-5-5" or "Claude Opus 5.5".
@@ -100,26 +80,15 @@ function isAdvancedModelId(modelId) {
 function isAdvisorModelId(modelId) {
   return typeof modelId === "string" && /\bfable\b|-fable-|fable-\d/i.test(modelId);
 }
-// A Fable ticket's build and review must come from a Fable.
-const isFableModelId = isAdvisorModelId;
-
-// Does this model id satisfy a requirement? Standard takes any model. Pure.
-function modelSatisfies(requirement, modelId) {
-  const req = normaliseModelRequirement(requirement);
-  if (req === "advanced") return isAdvancedModelId(modelId);
-  if (req === "fable") return isFableModelId(modelId);
-  return true;
-}
 
 // The advisor rule every build fire carries. Pure.
 function advisorBlock(item) {
   const advanced = requiresAdvancedModel(item);
-  const fable = requiresFableModel(item);
   return `\n\n=== ADVISOR: Fable (${ADVISOR_MODEL}) ===\n` +
     "When this ticket raises a question, or needs analysis or support before it can be built (a choice it leaves open, a blocker, something to clarify or investigate), do not stop on it and do not ask a person: consult the advisor. Follow ROUTINE_INSTRUCTIONS.md → \"The advisor model (Fable)\":\n" +
     `- Use the Agent tool with model "${ADVISOR_AGENT_MODEL}" (${ADVISOR_MODEL}). Brief it with the ticket, its comments and notes, what you found in the code and the exact question or analysis needed; ask it to say first which model id it runs as, then to give one recommendation and its reasoning.\n` +
     `- Append its advice to this card as a note whose text starts "${ADVISOR_NOTE_PREFIX}" (Setup → "Append a note"), then carry on with the build on its recommendation and say under "Assumed:" what you took.\n` +
-    `- The advisor only advises: it writes no code, tests or patchFiles and never does the build. ${advanced ? `This ticket is Advanced: it is built on Claude Opus, and builtByModel is never ${ADVISOR_MODEL}.` : fable ? `This ticket is Fable: the build itself also runs on ${FABLE_MODEL} (see the MODEL REQUIREMENT block), and builtByModel names that build session's model.` : "builtByModel names the model that did the build, never the advisor."}\n` +
+    `- The advisor only advises: it writes no code, tests or patchFiles and never does the build. ${advanced ? `This ticket is Advanced: it is built on Claude Opus, and builtByModel is never ${ADVISOR_MODEL}.` : "builtByModel names the model that did the build, never the advisor."}\n` +
     "- If you still have to flag the card waiting-on-input (only for something a person alone can supply), put the advisor's recommendation in blocked.recommendation.\n" +
     "- If the advisor is unavailable (no Agent tool, or it fails to start or reports another model), decide as the ticket's Outcome, the spec and the code best fit, and say in the note that the advisor was unavailable.\n" +
     "=== END ADVISOR ===";
@@ -150,15 +119,6 @@ function modelRequirementBlock(item) {
   return requirementOnlyBlock(item) + advisorBlock(item);
 }
 function requirementOnlyBlock(item) {
-  if (requiresFableModel(item)) {
-    return "\n\n=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2) ===\n" +
-      `This ticket is marked Fable: it must be built on Claude Fable 5.2 (${FABLE_MODEL}), the model chosen for video and animation work, never on another model (not even Opus). Follow ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\":\n` +
-      "- If this session runs as Claude Fable 5.2, build it here.\n" +
-      `- Otherwise hand the whole build to a subagent on Fable (the Agent tool with model "${FABLE_AGENT_MODEL}"), passing it this full request, and have it report the exact model id it ran as.\n` +
-      `- If no Fable is available (no Agent tool, the subagent reports another model, or it fails to start), do NOT build it on another model: PATCH the card with blocked {reason: "${MODEL_UNAVAILABLE_REASON}", note: "${FABLE_UNAVAILABLE_NOTE}"}, append a note saying which model was available, and set buildSession.status "error".\n` +
-      `- In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id that did the build (${FABLE_MODEL}). The automation refuses a Fable ticket's patch whose builtByModel is not a Fable.\n` +
-      "=== END MODEL REQUIREMENT ===";
-  }
   if (!requiresAdvancedModel(item)) {
     return "\n\nModel requirement: Standard (the default build model). In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id this session runs as (e.g. claude-sonnet-5-5).";
   }
@@ -173,26 +133,12 @@ function requirementOnlyBlock(item) {
 
 // One line per ticket in a Review Batch fire.
 function reviewModelTag(item) {
-  if (requiresFableModel(item)) return ` [Model: Fable — review on Claude Fable 5.2 (${FABLE_MODEL}) only: delegate to an Agent on model "${FABLE_AGENT_MODEL}" if this session is not Fable; with none, reviewStatus "blocked", reviewReason "model-unavailable: needs Claude Fable 5.2"]`;
   return requiresAdvancedModel(item) ? " [Model: Advanced — review on Claude Opus only]" : " [Model: Standard]";
 }
 
 // Why the automation must not land this patch, or null. Pure.
 function modelGuardRefusal(item) {
-  const required = requiredModelForBuild(item);
-  if (required === "fable") {
-    if (isFableModelId(item.builtByModel)) return null;
-    const by = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
-    return {
-      why: `Not built: this ticket is marked Fable and must be built on Claude Fable 5.2 (${FABLE_MODEL}), but its patch was handed back by ${by}. ` +
-        "The patch was not landed. Clear the flag to build it again (ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\").",
-      blocked: {
-        reason: MODEL_UNAVAILABLE_REASON,
-        note: "Not built: this ticket needs Claude Fable 5.2 and the build that came back was not on Fable. Clear the flag to try again.",
-      },
-    };
-  }
-  if (required !== "advanced") return null;
+  if (requiredModelForBuild(item) !== "advanced") return null;
   if (isAdvancedModelId(item.builtByModel)) return null;
   const built = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
   return {
@@ -215,10 +161,8 @@ function modelGuardRefusal(item) {
 // suggestion never lowers it again. Pure.
 const ESCALATE_AFTER = 2;
 const ESCALATION_NOTE = "Raised to Advanced after 2 failed rounds";
-// A Fable ticket is never escalated: Fable is a chosen model for the kind of
-// work, not a weaker one, and Opus would make the video worse.
 function modelEscalation(item, { countedSendBacks, autoRebuilds, now = new Date() } = {}) {
-  if (!item || requiresAdvancedModel(item) || requiresFableModel(item) || item.modelEscalatedAt) return null;
+  if (!item || requiresAdvancedModel(item) || item.modelEscalatedAt) return null;
   const sent = Number(countedSendBacks ?? item.countedSendBacks) || 0;
   const refused = Number(autoRebuilds ?? item.autoRebuilds) || 0;
   if (sent < ESCALATE_AFTER && refused < ESCALATE_AFTER) return null;
@@ -233,8 +177,6 @@ module.exports = {
   ESCALATE_AFTER, ESCALATION_NOTE, modelEscalation,
   MODEL_REQUIREMENTS, DEFAULT_MODEL_REQUIREMENT, MODEL_UNAVAILABLE_REASON, MODEL_LABELS, ADVANCED_AGENT_MODEL,
   ADVISOR_MODEL, ADVISOR_AGENT_MODEL, ADVISOR_NOTE_PREFIX,
-  FABLE_MODEL, FABLE_AGENT_MODEL, FABLE_UNAVAILABLE_NOTE,
-  normaliseModelRequirement, requiresAdvancedModel, requiresFableModel, requiredModelForBuild, isAdvancedModelId, isAdvisorModelId,
-  isFableModelId, modelSatisfies,
+  normaliseModelRequirement, requiresAdvancedModel, requiredModelForBuild, isAdvancedModelId, isAdvisorModelId,
   modelRequirementBlock, advisorBlock, reviewModelTag, modelGuardRefusal,
 };

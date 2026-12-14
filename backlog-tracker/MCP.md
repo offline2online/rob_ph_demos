@@ -502,9 +502,7 @@ as text until Anthropic switches on its MCP Apps host.
 `update_backlog_item` take `model`: `auto` (the default on create — the
 board's classifier suggests `standard` or `advanced` from the description and
 records why, and works it out again whenever the description is saved),
-`standard`, `advanced` (Claude Opus) or `fable` (Claude Fable 5.2, for video
-and animation work: built and reviewed on Fable only, skipped and flagged when
-no Fable run is available; the classifier never picks it). A model you give is never overridden
+`standard` or `advanced` (Claude Opus). A model you give is never overridden
 by a suggestion; `auto` hands it back. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when

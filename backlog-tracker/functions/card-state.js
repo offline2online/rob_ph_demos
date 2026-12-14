@@ -273,8 +273,7 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
       return result("waiting-dependency", `Waiting for ${name} to land`, "another ticket", since, now);
     }
     if (blocked.reason === "needs-decision") return result("needs-decision", `Needs your decision${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
-    // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) needs Claude Fable 5.2, not Opus.
-    if (blocked.reason === "model-unavailable") return result("model-unavailable", `Not built: needs ${it.model === "fable" ? "Fable" : "Opus"}${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
+    if (blocked.reason === "model-unavailable") return result("model-unavailable", `Not built: needs Opus${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
     // Required tools (Flow 8/9): the session lacked a connector the project
     // needs. A person adds it (or a project Routine) and clears the flag.
     if (blocked.reason === "tools-unavailable") {

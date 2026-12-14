@@ -29,7 +29,7 @@ import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
-import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
+import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewedForCommit, buildsByModel } from "./model-suggest.js";
 import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
@@ -191,11 +191,8 @@ const CATEGORIES = [
 // Per-ticket model requirement (t1CU2q6LlxGd5pFB9vwG): which Claude model
 // must build and review a ticket. Unset means "standard". The same values as
 // functions/model-requirement.js, which a browser module can't import.
-// "fable" (YLtR6cSO9U9fwLHf3uXY): built and reviewed on Claude Fable 5.2 only,
-// for video and animation work.
-const MODEL_VALUES = ["standard", "advanced", "fable"];
 function ticketModel(item) {
-  return item && MODEL_VALUES.includes(item.model) ? item.model : "standard";
+  return item && item.model === "advanced" ? "advanced" : "standard";
 }
 // "Built on claude-opus-5-5 · reviewed on … · skills: ph-designer" from what
 // the sessions recorded and the skills the last build was sent (lastFire.skills).
@@ -210,7 +207,7 @@ function modelLogLine(item) {
 // The Model select's value (Flow 8/9): "auto" while the model follows the
 // classifier's suggestion (or nobody has set one yet), else the person's choice.
 function modelChoiceOf(item) {
-  if (!item || item.modelAuto === true || !MODEL_VALUES.includes(item.model)) return "auto";
+  if (!item || item.modelAuto === true || (item.model !== "standard" && item.model !== "advanced")) return "auto";
   return item.model;
 }
 function modelSuggestionFor(fields) {
@@ -1133,12 +1130,10 @@ function cardHTML(item) {
   // had none (reviewReason "model-unavailable: …") is not a red run.
   // An Advanced ticket whose review ran on a lesser model (reviewedByModel
   // not an Opus) counts as not reviewed either (Flow 8/9, reviewNeedsOpus).
-  // A Fable ticket the same way, on Claude Fable 5.2 (reviewNeedsFable).
-  const fableTicket = item.model === "fable";
-  const reviewGuarded = reviewNeedsOpus(item) || reviewNeedsFable(item);
+  const reviewGuarded = reviewNeedsOpus(item);
   const reviewOpusBlocked = reviewGuarded || (item.reviewStatus === "blocked" && /^model-unavailable/.test(item.reviewReason || ""));
-  const reviewFlagDef = (item.reviewStatus || reviewGuarded) && (reviewOpusBlocked ? [fableTicket ? "Review blocked: needs Fable" : "Review blocked: needs Opus", "block"] : REVIEW_FLAGS[item.reviewStatus]);
-  const reviewFlagTitle = reviewGuarded ? (fableTicket ? `Reviewed on ${item.reviewedByModel}, but this ticket is Fable: its review only counts on Claude Fable 5.2.` : `Reviewed on ${item.reviewedByModel}, but this ticket is Advanced: its review only counts on Claude Opus.`) : (item.reviewReason || (reviewFlagDef && reviewFlagDef[0]));
+  const reviewFlagDef = (item.reviewStatus || reviewGuarded) && (reviewOpusBlocked ? ["Review blocked: needs Opus", "block"] : REVIEW_FLAGS[item.reviewStatus]);
+  const reviewFlagTitle = reviewGuarded ? `Reviewed on ${item.reviewedByModel}, but this ticket is Advanced: its review only counts on Claude Opus.` : (item.reviewReason || (reviewFlagDef && reviewFlagDef[0]));
   const reviewFlag = reviewFlagDef && (!item.deployCommit || item.reviewedCommit === item.deployCommit)
     ? `<span class="review-flag review-flag-${escapeHTML(reviewGuarded ? "blocked" : item.reviewStatus)}" title="${escapeHTML(reviewFlagTitle)}"><span class="material-symbols-outlined">${reviewFlagDef[1]}</span>${reviewFlagDef[0]}</span>`
     : "";
@@ -1164,9 +1159,7 @@ function cardHTML(item) {
     : (item.modelAuto && item.modelSuggested && Array.isArray(item.modelSuggested.reasons) && item.modelSuggested.reasons.length
       ? ` Chosen automatically: ${item.modelSuggested.reasons.map((r) => r.text).join(", ")}.` : "");
   const modelBadge = modelChip
-    ? (item.model === "fable"
-      ? `<span class="review-flag model-badge model-badge-fable" title="${escapeHTML(`Fable 5.2: built and reviewed on Claude Fable 5.2 only, for video and animation work.${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">movie</span>${escapeHTML(modelChip)}</span>`
-      : `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus only.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`)
+    ? `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus only.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`
     : "";
   // Blocked flag: this ticket can't be built until Rob decides something or
   // supplies input. Notify Claude / the build routine skip it; the one-line
@@ -1615,7 +1608,7 @@ function blockedFlagLabel(b, item) {
   const self = item ? selfAnswering(item) : null;
   if (self === "retrying") return "Handled automatically";
   if (self === "used-up") return "Needs your pick";
-  if (b.reason === "model-unavailable") return item && item.model === "fable" ? "Not built: needs Fable" : "Not built: needs Opus";
+  if (b.reason === "model-unavailable") return "Not built: needs Opus";
   if (b.reason === "tools-unavailable") {
     const missing = Array.isArray(b.missing) ? b.missing.filter((x) => typeof x === "string" && x.trim()) : [];
     return missing.length ? `Not built: this session has no ${missing.join(", ")}` : "Not built: a tool this project needs is missing";
@@ -4440,7 +4433,7 @@ async function addItem(projectId, title, desc, type, category, extra = {}) {
     projectId, title, desc, type, category,
     // A person's own choice (never overridden). "auto" or nothing: the
     // onBacklogItemModelSuggest trigger sets it from the description.
-    ...(MODEL_VALUES.includes(extra.model) ? { model: extra.model, modelAuto: false } : {}),
+    ...(extra.model === "advanced" || extra.model === "standard" ? { model: extra.model, modelAuto: false } : {}),
     ...(extra.effort ? { effort: extra.effort } : {}),
     ...(extra.priority ? { priority: extra.priority } : {}),
     ...(extra.needsProductOwnerTest === true ? { needsProductOwnerTest: true } : {}),
@@ -4746,9 +4739,9 @@ async function updateItemDetails(id, changed) {
   if ("priority" in changed) patch.priority = changed.priority || null;
   if ("model" in changed) {
     // Auto hands the choice back to the suggestion (the trigger recomputes
-    // it); Standard, Advanced or Fable is the person's and is kept.
+    // it); Standard or Advanced is the person's and is kept.
     if (changed.model === "auto") patch.modelAuto = true;
-    else { patch.model = MODEL_VALUES.includes(changed.model) ? changed.model : "standard"; patch.modelAuto = false; }
+    else { patch.model = changed.model === "advanced" ? "advanced" : "standard"; patch.modelAuto = false; }
   }
   if ("noDeploymentRequired" in changed) patch.noDeploymentRequired = !!changed.noDeploymentRequired;
   if ("needsProductOwnerTest" in changed) patch.needsProductOwnerTest = !!changed.needsProductOwnerTest;
@@ -6115,7 +6108,7 @@ document.getElementById("ei-save").addEventListener("click", async () => {
   const current = {
     title, desc, type, category: eiCategorySelect.value,
     effort: eiEffortSelect.value, priority: eiPrioritySelect.value,
-    model: ["auto", ...MODEL_VALUES].includes(eiModelSelect.value) ? eiModelSelect.value : "auto",
+    model: ["auto", "standard", "advanced"].includes(eiModelSelect.value) ? eiModelSelect.value : "auto",
     noDeploymentRequired: eiNoDeployCheckbox.checked,
     needsProductOwnerTest: eiPoTestCheckbox.checked,
   };

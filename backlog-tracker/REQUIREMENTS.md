@@ -222,7 +222,7 @@ copy `public/js/release-groups.js`).
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
   rebuildAfterRevert?: boolean,        // queue a rebuild once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
-  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
+  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
@@ -243,7 +243,7 @@ copy `public/js/release-groups.js`).
   testVersion?: string,         // backlog-tracker's own APP_VERSION, stamped once on first entry to Ready for Testing and carried unchanged through Approved for Deployment, Deployed/Main Branch (Live), and Archived — see "Test version" below
   effort?: "small" | "medium" | "large" | null,     // cwehxSMZv8noJQv5kB22 — real value from the Edit item modal; null/unset falls back to build-batches.js's estimateEffort() guess. See "Feed in requirements → suggested build batches" below
   priority?: "low" | "medium" | "high" | null,      // same ticket — real value from the Edit item modal; null/unset falls back to estimatePriority()
-  model?: "standard" | "advanced" | "fable" | null, // t1CU2q6LlxGd5pFB9vwG — which Claude model must build and review it; unset = "standard". "advanced" = Claude Opus only. "fable" = Claude Fable 5.2 (claude-fable-5-2) only, for video and animation work (YLtR6cSO9U9fwLHf3uXY; never set by the classifier). Set from New item / Edit item, or MCP create_backlog_item / update_backlog_item; when no person chose it, the classifier's suggestion (CCPnRjXOH4YMsfy3C49r). See "Per-ticket model requirement" below
+  model?: "standard" | "advanced" | null,           // t1CU2q6LlxGd5pFB9vwG — which Claude model must build and review it; unset = "standard". "advanced" = Claude Opus only. Set from New item / Edit item, or MCP create_backlog_item / update_backlog_item; when no person chose it, the classifier's suggestion (CCPnRjXOH4YMsfy3C49r). See "Per-ticket model requirement" below
   modelAuto?: boolean,          // CCPnRjXOH4YMsfy3C49r — true while `model` follows modelSuggested (set by the intake trigger, or by a person picking Auto); false when a person chose Standard/Advanced or an escalation raised it. A `model` with no modelAuto (set before this existed) counts as chosen
   modelSuggested?: { model: "standard" | "advanced", reasons: [{ key: "security" | "pipeline" | "migration" | "contract" | "multiProject" | "large" | "long", text: string }], version: number }, // the deterministic classifier's verdict (model-suggest.js), on create, every description save and once over the open Backlog. Pipeline field
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
@@ -4832,9 +4832,8 @@ the most capable Claude model. Two tickets said so in a free-text
 field.
 
 - **Field**: `backlogItems.model` — `"standard"` (default; unset means
-  standard), `"advanced"` (Claude Opus only) or `"fable"` (Claude Fable 5.2
-  only; see "Fable 5.2 for video and animation" below). Browsers may write it
-  (`firestore.rules` accepts only those three values or null).
+  standard) or `"advanced"` (Claude Opus only). Browsers may write it
+  (`firestore.rules` accepts only those two values or null).
 - **Set it**: New item → Model, Edit item → Model, or MCP
   `create_backlog_item` / `update_backlog_item` (`model`). `list_backlog_items`
   and `get_backlog_item` return it; `get_backlog_item` also returns
@@ -4898,38 +4897,6 @@ field.
   (`itemPipelineFields()` in `firestore.rules`): only the automation user
   writes them.
 
-### Fable 5.2 for video and animation (14 Dec 2026)
-
-Ticket YLtR6cSO9U9fwLHf3uXY. Other models make poor video, so every weekly
-blog animation or video ticket is built on Claude Fable 5.2. A third model
-value, `"fable"`, works exactly like Advanced with Fable in place of Opus.
-
-- **Field**: `backlogItems.model: "fable"` (`firestore.rules` accepts
-  `standard`, `advanced`, `fable` or null). Set from New item / Edit item →
-  Model ("Fable 5.2 — video and animation") or MCP `create_backlog_item` /
-  `update_backlog_item` (`model: "fable"`). It is only ever a person's choice:
-  the classifier never suggests it, never replaces it (`explicitModel`), and
-  Auto hands the card back to the suggestion.
-- **Card**: a "Fable 5.2" chip (Material Symbols `movie`) whose hover names
-  the model that built and reviewed it.
-- **Build**: the fire carries `=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2)
-  ===` (`requirementOnlyBlock`): build here if the session is Fable, else hand
-  the whole build to an Agent on model `fable`, else do not build and flag
-  `blocked: {reason: "model-unavailable"}` ("Not built: needs Fable").
-  `builtByModel` is `claude-fable-5-2`.
-- **Backstop**: `modelGuardRefusal` refuses a Fable ticket's patch whose
-  `builtByModel` is not a Fable (`isFableModelId`), judged by what was fired
-  as for Advanced (`requiredModelForBuild`).
-- **Review**: tagged `[Model: Fable …]` in the Review Batch fire and reviewed
-  on Fable only; a review on another model does not count (`reviewNeedsFable`
-  in `model-suggest.js`, "Review blocked: needs Fable").
-- **No escalation**: two failed rounds never raise a Fable ticket to Advanced
-  (`modelEscalation`); Fable is the model chosen for the work, not a weaker one.
-- Fable tickets fire on the shared Routine; the Advanced (Opus) Routine is
-  only for Advanced tickets.
-- Tests: `test/model-flow.test.js` ("fable"), `test/mcp-server.test.js`
-  ("model"), `test/ui/console-click.test.mjs` (the Fable scenarios).
-
 ### The advisor model: Fable (23 Nov 2026)
 
 Ticket MoCADJ47kT9a77tg4cfW. When a ticket raises a question, or needs
@@ -4951,9 +4918,8 @@ something to clarify or investigate), the board calls on Fable
   missing, the flag carries the advisor's recommendation in
   `blocked.recommendation`, which `sweepAutoAnswers` takes as the answer.
   With no advisor available the session decides itself and says so.
-- **Fable never builds or reviews** a Standard or Advanced ticket. The build
-  and the review run on the ticket's model (a Fable ticket's own build runs on
-  Fable: see "Fable 5.2 for video and animation" above). An Advanced ticket is never built on Fable:
+- **Fable never builds or reviews.** The build and the review run on the
+  ticket's model. An Advanced ticket is never built on Fable:
   `isAdvancedModelId` does not match it, so `modelGuardRefusal` refuses such
   a patch, and `isAdvisorModelId` names the advisor. `builtByModel` /
   `reviewedByModel` record the model that did the work, never the advisor.

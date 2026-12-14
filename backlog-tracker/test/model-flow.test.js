@@ -473,57 +473,6 @@ async function withFetch(stub, fn) {
     assert.strictEqual(plan.answer, "Fable advises: keep the CSV export");
   });
 
-  // ── Fable 5.2 for video and animation (YLtR6cSO9U9fwLHf3uXY) ─────────────
-  await test("fable: a third model value, kept as a person's choice, and the classifier never picks it", async () => {
-    const req = require("../functions/model-requirement");
-    const ms = require("../functions/model-suggest");
-    assert.deepStrictEqual(req.MODEL_REQUIREMENTS, ["standard", "advanced", "fable"]);
-    assert.strictEqual(req.normaliseModelRequirement("fable"), "fable");
-    assert.strictEqual(req.normaliseModelRequirement("bogus"), "standard");
-    assert.ok(req.requiresFableModel({ model: "fable" }));
-    assert.ok(!req.requiresAdvancedModel({ model: "fable" }), "Fable is not Advanced");
-    assert.strictEqual(req.FABLE_MODEL, "claude-fable-5-2");
-    assert.ok(ms.explicitModel({ model: "fable", modelAuto: false }));
-    assert.ok(!ms.explicitModel({ model: "fable", modelAuto: true }), "Auto hands a Fable card back to the suggestion");
-    const security = ms.suggestModel({ title: "Change firestore.rules", desc: "## Outcome\nTighten firestore.rules for editors." });
-    assert.notStrictEqual(security.model, "fable");
-    assert.deepStrictEqual(ms.autoModelFields({ model: "fable", modelAuto: false }, security).model, undefined, "a chosen Fable is never overwritten");
-    assert.strictEqual(ms.modelChipText({ model: "fable" }), "Fable 5.2");
-  });
-
-  await test("fable: the fire carries the Fable block, and the guard lands only a Fable build", async () => {
-    const card = { model: "fable", modelAuto: false, buildAttemptId: "f1", patchAttemptId: "f1" };
-    const block = modelRequirementBlock(card);
-    assert.ok(block.includes("=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2) ==="));
-    assert.ok(block.includes('model "fable"'), "delegates to a Fable subagent");
-    assert.ok(block.includes("model-unavailable"), "flags when none is available");
-    assert.ok(!block.includes("ADVANCED (Claude Opus)"));
-    assert.ok(block.includes("=== ADVISOR: Fable"), "still carries the advisor rule");
-    assert.strictEqual(modelGuardRefusal({ ...card, builtByModel: "claude-fable-5-2" }), null, "built on Fable: lands");
-    for (const other of ["claude-opus-5-5", "claude-sonnet-5-5", undefined]) {
-      const r = modelGuardRefusal({ ...card, builtByModel: other });
-      assert.ok(r, `built on ${other || "nothing recorded"}: refused`);
-      assert.strictEqual(r.blocked.reason, "model-unavailable");
-      assert.ok(/Fable 5\.2/.test(r.blocked.note));
-    }
-    // Fired Fable, then the card changed: still judged as fired when the classifier moved it.
-    const fired = { status: "started", buildAttemptId: "f1", model: "fable", at: "2026-12-14T02:00:00Z" };
-    assert.ok(modelGuardRefusal({ ...card, model: "standard", modelAuto: true, lastFire: fired, builtByModel: "claude-opus-5-5" }));
-  });
-
-  await test("fable: never escalated to Advanced, and the review counts only on Fable", async () => {
-    const ms = require("../functions/model-suggest");
-    assert.strictEqual(modelEscalation({ model: "fable", countedSendBacks: 3 }), null);
-    assert.strictEqual(modelEscalation({ model: "fable", autoRebuilds: 2 }), null);
-    const { reviewModelTag } = require("../functions/model-requirement");
-    assert.ok(reviewModelTag({ model: "fable" }).includes("Fable 5.2"));
-    const reviewed = { model: "fable", reviewStatus: "passed", deployCommit: "s1", reviewedCommit: "s1" };
-    assert.ok(ms.reviewedForCommit({ ...reviewed, reviewedByModel: "claude-fable-5-2" }));
-    assert.ok(!ms.reviewedForCommit({ ...reviewed, reviewedByModel: "claude-opus-5-5" }), "a Fable ticket reviewed on Opus is not reviewed");
-    assert.ok(ms.reviewNeedsFable({ ...reviewed, reviewedByModel: "claude-opus-5-5" }));
-    assert.ok(!ms.reviewNeedsOpus({ ...reviewed, reviewedByModel: "claude-opus-5-5" }));
-  });
-
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) process.exit(1);
 })();

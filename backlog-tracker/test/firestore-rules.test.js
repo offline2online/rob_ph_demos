@@ -837,9 +837,6 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "advanced" }, { merge: true }));
   await check("A human editor can set it back to Standard", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "standard" }, { merge: true }));
-  // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
-  await check("A human editor can mark a ticket Fable (model)", "allow", () =>
-    setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "fable" }, { merge: true }));
   await check("model accepts only standard or advanced", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "opus" }, { merge: true }));
   await check("A human editor CANNOT claim which model built it (builtByModel)", "deny", () =>

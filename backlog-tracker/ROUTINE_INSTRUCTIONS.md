@@ -514,10 +514,9 @@ runs what its change can affect:
 ## Per-ticket model requirement (13 Nov 2026)
 
 Every ticket carries a **Model** (`backlogItems.model`): `"standard"` (the
-default, and what an unset field means), `"advanced"` — built and reviewed
+default, and what an unset field means) or `"advanced"` — built and reviewed
 on the most capable Claude model, **Claude Opus**, and never on a lesser
-one — or `"fable"` (14 Dec 2026) — built and reviewed on **Claude Fable 5.2**
-(`claude-fable-5-2`) only, for video and animation work. It is set on the card (New item / Edit item → Model) or over MCP
+one. It is set on the card (New item / Edit item → Model) or over MCP
 (`create_backlog_item` / `update_backlog_item`, `model`). The Routine's own
 model is set at claude.ai/code/routines and the fire endpoint takes only
 `text`, so the requirement reaches you in the fire text:
@@ -542,20 +541,6 @@ model is set at claude.ai/code/routines and the fire endpoint takes only
      `buildSession.status: "error"`. Notify Claude skips a blocked ticket;
      the card shows "Not built: needs Opus", and clearing the flag (×) puts it
      back in the queue.
-- **A Fable ticket** carries a block between
-  `=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2) ===` and
-  `=== END MODEL REQUIREMENT ===`. It is the Advanced rule with Fable in
-  place of Opus: if this session runs as `claude-fable-5-2`, build it here;
-  otherwise hand the **whole build** to the `Agent` tool with
-  `model: "fable"` (it reports its model id first); if none is available, do
-  not build it on another model, not even Opus — PATCH `blocked:
-  {reason: "model-unavailable", note: "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again.", setBy: "claude", setAt: <now>}`,
-  append a note naming the model that was available, and report
-  `buildSession.status: "error"`. `builtByModel` is `claude-fable-5-2`;
-  the automation refuses a Fable patch whose `builtByModel` is not a Fable.
-  A Review Batch reviews it on Fable only (its tag says how), with
-  `reviewReason` `model-unavailable: needs Claude Fable 5.2` when none is
-  available. A Fable ticket is never raised to Advanced after failed rounds.
 - **Every build records its model**: in the same PATCH as `patchFiles` /
   `patchReady`, set `builtByModel` to the exact model id that did the build
   (e.g. `claude-opus-5-5`), and say it in the `[build]` note. For an Advanced
@@ -631,10 +616,8 @@ tickets alike):
    the advice. That note is how a tester sees the advisor was used.
 3. **Carry on with the build** on its recommendation, and record what you
    took under "Assumed:", as "A choice between ways to build it" says.
-4. **Fable only advises** (unless the ticket's own model is Fable — then the
-   build itself runs on Fable, under its MODEL REQUIREMENT block). It writes
-   no code, tests or `patchFiles` and never does the build or the review:
-   those run on the ticket's model ("Per-ticket
+4. **Fable only advises.** It writes no code, tests or `patchFiles` and never
+   does the build or the review: those run on the ticket's model ("Per-ticket
    model requirement" above). An Advanced ticket is built and reviewed on
    Claude Opus, never on `claude-fable-5-2` — the automation refuses an
    Advanced patch whose `builtByModel` is not an Opus, which is how Advanced
