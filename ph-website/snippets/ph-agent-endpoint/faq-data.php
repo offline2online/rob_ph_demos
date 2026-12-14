@@ -10,6 +10,9 @@
  * selling is available and only those two answers talk about it; no DSP is named, nothing is "coming", and "Can it sell to DSPs?"
  * carries the page's one positioning line ("DSPs bid on the slot. ..."). The page's definition, "If you are a ..."
  * pointers and main question with numbered steps come from PH Industry Enhancements (industry-faq.php).
+ * Page 2389 (home, 14 Dec 2026, ticket ocCZWvzRxaZXwiOvhXsa) describes the AWS architecture as Support > Documentation > Personalisation Hub
+ * Core Platform Architecture does: OpenSearch holds logs only, analytics events go Kinesis Data Firehose > S3 > Glue > Athena, queues run on
+ * ElastiCache (Redis), and there is no Amazon MSK or Kafka. The Squid proxy line stays.
  */
 if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_AE_TESTS' ) ) {
 	return array();
@@ -515,7 +518,7 @@ return array(
 			array(
 				'q'     => 'Where is my data stored and how is it secured?',
 				'a'     => 'In your own AWS account, in private subnets. It is encrypted at rest with customer-managed KMS keys and in transit with TLS.',
-				'd'     => 'The core database is Amazon RDS for PostgreSQL. Campaign assets and backups are in Amazon S3, logs and analytics are in Amazon OpenSearch Service, and cache and session data are in Amazon ElastiCache. You can also restrict platform access by IP address.',
+				'd'     => 'The core database is Amazon RDS for PostgreSQL, and cache, session data and queues are in Amazon ElastiCache (Redis). Campaign assets and backups are in Amazon S3, logs are in Amazon OpenSearch Service, and analytics event data flows through Amazon Kinesis Data Firehose to Amazon S3, where AWS Glue and Amazon Athena query it. You can also restrict platform access by IP address.',
 				'links' => array(
 					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 					array( 'AWS deployment: resources provisioned', '/support-centre/platform-installation/aws-deployment-resources-provisioned/' ),
@@ -524,7 +527,7 @@ return array(
 			),
 			array(
 				'q'     => 'What does the platform run on?',
-				'a'     => 'A set of microservices on Amazon EKS, with managed AWS services for data, messaging, search and encryption.',
+				'a'     => 'A set of microservices on Amazon EKS, with managed AWS services for data, analytics, generative AI (Amazon Bedrock), email and SMS (Amazon SES and Amazon SNS), search and encryption.',
 				'd'     => 'Components scale independently. Outbound calls, such as those to AI model providers, leave through a Squid proxy.',
 				'links' => array(
 					array( 'AWS deployment: architecture', '/support-centre/platform-installation/aws-deployment-architecture/' ),

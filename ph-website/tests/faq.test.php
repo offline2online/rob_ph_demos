@@ -51,6 +51,16 @@ ok( faq_for( 3266 ) !== null && $allowed[3266][0] === '/white-label-retail-media
 ok( array( 'What is a white label retail media platform?', 'What does a white-label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ), then Release 5.0\'s DSP data question (j8412XmF0hPmSjpKvtCI)' );
 $g3266 = faq_graph( 3266 );
 ok( array_column( faq_for( 3266 )['questions'], 'q' ) === array_column( $g3266['mainEntity'], 'name' ), 'faq: the White Label FAQPage lists exactly the visible questions' );
+$home = faq_for( 2389 );
+$home_txt = implode( ' ', array_map( function ( $q ) { return $q['q'] . ' ' . $q['a'] . ' ' . $q['d']; }, $home['questions'] ) );
+$home_q = array_column( $home['questions'], null, 'q' );
+/* 14 Dec 2026 (ocCZWvzRxaZXwiOvhXsa): the home FAQ matches the core platform architecture: OpenSearch is logs only, no MSK or Kafka. */
+ok( ! preg_match( '/\b(MSK|Kafka|messaging)\b/i', $home_txt ), 'faq: the home FAQ names no Amazon MSK, Kafka or messaging service' );
+ok( false !== strpos( $home_q['Where is my data stored and how is it secured?']['d'], 'logs are in Amazon OpenSearch Service' ) && false === strpos( $home_txt, 'logs and analytics' ), 'faq: the home FAQ describes OpenSearch as logs only' );
+ok( false !== strpos( $home_q['Where is my data stored and how is it secured?']['d'], 'Amazon Kinesis Data Firehose to Amazon S3, where AWS Glue and Amazon Athena query it' ), 'faq: the home FAQ routes analytics through Firehose, S3, Glue and Athena' );
+ok( 'A set of microservices on Amazon EKS, with managed AWS services for data, analytics, generative AI (Amazon Bedrock), email and SMS (Amazon SES and Amazon SNS), search and encryption.' === $home_q['What does the platform run on?']['a'], 'faq: the home FAQ lists the services of the reference architecture' );
+ok( false !== strpos( $home_q['What does the platform run on?']['d'], 'leave through a Squid proxy' ), 'faq: the home FAQ keeps the Squid proxy line' );
+ok( ! preg_match( '/Broadsign/i', $home_txt ), 'faq: the home FAQ does not mention Broadsign' );
 ok( faq_for( 7062 ) === null && faq_graph( 7062 ) === null && faq_html( 7062 ) === '', 'faq: legal pages have none' );
 
 $g = faq_graph( 7020 );
