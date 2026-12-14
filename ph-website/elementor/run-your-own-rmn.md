@@ -121,7 +121,7 @@ The three-step band repeated "How do I start my own retail media network?" (the 
 ### 7. Benefits calculator: mount container, CSS ID `ph-rmn-calculator`
 
 - One full-width e-flexbox, padding 0, no background, **empty**, with the CSS ID `ph-rmn-calculator` (`_cssid` in `elementor-build-composition`). Put nothing inside it.
-- The snippet puts the calculator block inside this container, server-side. The block carries its own section, anchor `#calculator`, heading "What could it be worth to you?", the "Your network" panel with the "I am" toggle ("Operator or team" / "Retailer") and every tooltip, the dark result panel (in Retailer mode its income label reads "Retailer's potential incremental income a year"), its two links ("Register your interest" goes to `#request-info`) and, below them, "Earnings per display per month" with its tooltip (Operator or team mode only). Don't rebuild any of it in Elementor.
+- The snippet puts the calculator block inside this container, server-side. The block carries its own section, anchor `#calculator`, heading "What could it be worth to you?", the "Your network" panel with the "I am" toggle ("Operator or team" / "Retailer") and every tooltip, the dark result panel (in Retailer mode its income label reads "Retailer's potential incremental income a year"), its two links ("Register your interest" goes to `#request-info`; "See how it works" goes to `#ph-ind-howto`, the five steps under the hero) and, below them, "Earnings per display per month" with its tooltip (Operator or team mode only). Don't rebuild any of it in Elementor.
 
 ### 8. Independents: CSS ID `independents`
 

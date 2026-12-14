@@ -3,7 +3,8 @@
  * php ph-website/tests/operator-render.php : prints the Run Your Own RMN page's <main> for the Chromium fixture, shaped like the Elementor
  * page built from ph-website/elementor/run-your-own-rmn.md: the Elementor sections as Elementor containers and widgets (headings, text,
  * buttons with the brief's anchors; the copy is the twin's lists, which the brief carries word for word) and the four EMPTY mount
- * containers (CSS IDs ph-rmn-calculator, ph-rmn-faq, ph-rmn-tour, ph-rmn-request) in the brief's order. That HTML is then passed through
+ * containers (CSS IDs ph-rmn-calculator, ph-rmn-faq, ph-rmn-tour, ph-rmn-request) in the brief's order. Under the hero, the ph-ind-howto container holds the five steps as
+ * industry-answers.php fills it on the live page (the calculator's "See how it works" goes there). That HTML is then passed through
  * operator_mount(), the function hooked on Elementor's frontend content filter, exactly as on the live page, so the blocks in the
  * fixture are the ones the server puts into the first HTML response. With the argument `head`, prints JSON instead: the document title, the header menu item and the SEO head exactly as
  * operator.php produces them on the page itself (live since 15 Nov 2026, so the head links the markdown twin), so the fixture's <head> and menu
@@ -73,6 +74,8 @@ $why = '';
 foreach ( operator_why_items() as $w ) { $why .= $h( 'p', $w[1] ) . $t( $w[2] ); }
 $out  = '<div data-elementor-type="wp-page" data-elementor-id="10900" class="elementor elementor-10900" data-elementor-post-type="page">';
 $out .= $con( 'top', $h( 'h1', OPERATOR_H1 ) . $h( 'p', OPERATOR_SUBLINE ) . $t( OPERATOR_HERO_P ) . $b( 'See how much you can earn', '#calculator' ) . $b( 'Register your interest', '#request-info' ) . $h( 'p', 'Why it beats anything out there' ) . $why, '#F9FAFD' );
+// The five steps under the hero, as on the live page: industry-answers.php fills the Elementor container with CSS ID ph-ind-howto.
+$out .= '<div class="elementor-element elementor-element-howto e-con-full e-flex e-con e-parent" id="' . IND_ANSWERS_HOWTO_MOUNT . '" data-element_type="e-flexbox">' . ind_howto_html( OPERATOR_SLUG ) . '</div>';
 $out .= $con( 'why', $h( 'h2', 'Your head start in a changing industry' ) );
 $out .= $con( 'who', $h( 'h2', 'Three ways to run your own network' ), '#F9FAFD' );
 $out .= $con( 'venues', $h( 'h2', 'Any business with a physical presence' ) . $t( implode( ' · ', OPERATOR_VENUE_TYPES ) ), '#181A1F', '#FFFFFF' );

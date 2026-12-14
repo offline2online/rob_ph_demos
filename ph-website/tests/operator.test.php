@@ -275,7 +275,7 @@ $fresh();
 /* The mount containers: Elementor's rendered page with three empty containers gets each block once, in place, on the resolved page only */
 $econ = function ( $id, $inner = '' ) { return '<div class="elementor-element elementor-element-' . substr( md5( $id ), 0, 7 ) . ' e-con-full e-flex e-con e-parent" data-id="' . substr( md5( $id ), 0, 7 ) . '" data-element_type="e-flexbox"' . ( '' !== $id ? ' id="' . $id . '"' : '' ) . ' data-settings="{&quot;k&quot;:&quot;a &gt; b&quot;}">' . $inner . '</div>'; };
 $fixture = function ( array $ids ) use ( $econ ) { $h = '<div data-elementor-type="wp-page" data-elementor-id="10785" class="elementor elementor-10785">'; foreach ( $ids as $id ) { $h .= $econ( $id, in_array( $id, OPERATOR_MOUNTS, true ) ? '' : '<h2>' . $id . '</h2>' ); } return $h . '</div>'; };
-$all_ids = array( 'top', 'why', 'who', 'how', 'venues', 'standards', 'ph-rmn-calculator', 'independents', 'ph-rmn-faq', 'ph-rmn-tour', 'ph-rmn-request' );
+$all_ids = array( 'top', 'ph-ind-howto', 'why', 'who', 'venues', 'standards', 'ph-rmn-calculator', 'independents', 'ph-rmn-faq', 'ph-rmn-tour', 'ph-rmn-request' );
 ok( array( 'calculator' => 'ph-rmn-calculator', 'faq' => 'ph-rmn-faq', 'tour' => 'ph-rmn-tour', 'request' => 'ph-rmn-request' ) === OPERATOR_MOUNTS, 'mount containers: CSS IDs ph-rmn-calculator, ph-rmn-faq, ph-rmn-tour, ph-rmn-request (the request form, after the tour)' );
 $fx = $fixture( $all_ids );
 $fresh(); $el = $mkpage( 10785 ); $GLOBALS['is_page'] = true; $GLOBALS['qo'] = $el; // \$GLOBALS['enq'] still holds the three entries from the check above
@@ -287,6 +287,18 @@ foreach ( OPERATOR_MOUNTS as $k => $cid ) {
 	ok( false !== strpos( $mounted, $open . $blocks[ $k ] . '</div>' ), "mount: the $k block sits inside #$cid, straight after its opening tag" );
 }
 $md = new \DOMDocument(); @$md->loadHTML( '<?xml encoding="utf-8"?>' . $mounted ); $mx = new \DOMXPath( $md );
+// Every in-page #anchor operator-content.php prints resolves to an id the page renders (the Elementor sections plus what the blocks add).
+// #content and #cookie-settings are site-wide (the theme's skip link, the consent banner), so they are not the page's to render.
+$dead = array();
+foreach ( $mx->query( '//div[contains(@class,"phf-block")]//a[starts-with(@href,"#")]' ) as $a ) {
+	$aid = rawurldecode( substr( $a->getAttribute( 'href' ), 1 ) );
+	if ( ! in_array( $aid, array( 'content', 'cookie-settings' ), true ) && 1 !== $mx->query( '//*[@id="' . $aid . '"]' )->length ) {
+		$dead[] = '#' . $aid;
+	}
+}
+ok( 0 < $mx->query( '//div[contains(@class,"phf-block")]//a[starts-with(@href,"#")]' )->length && array() === $dead, 'anchors: every in-page #anchor in the blocks resolves to exactly one id on the page' . ( $dead ? ': dead ' . implode( ', ', array_unique( $dead ) ) : '' ) );
+$csrc = (string) file_get_contents( $dir . '/operator-content.php' );
+ok( false === strpos( $csrc, 'href="#how"' ) && false !== strpos( $csrc, '<a class="phf-pill phf-pill-o" href="#ph-ind-howto">See how it works</a>' ), 'anchors: the calculator\'s "See how it works" goes to the five steps (#ph-ind-howto), not the removed #how band' );
 foreach ( array( 'ph-rmn-calculator' => 'calculator', 'ph-rmn-faq' => 'faq', 'ph-rmn-tour' => 'tour', 'ph-rmn-request' => 'request-info' ) as $cid => $anchor ) {
 	ok( 1 === $mx->query( '//div[@id="' . $cid . '"]/div[contains(@class,"phf-block")]/section[@id="' . $anchor . '"]' )->length && 1 === $mx->query( '//*[@id="' . $anchor . '"]' )->length, "mount: #$anchor is inside the block inside #$cid, once in the document" );
 }

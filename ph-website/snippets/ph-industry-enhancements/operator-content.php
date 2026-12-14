@@ -301,7 +301,7 @@ function operator_calculator_html() {
 		. '</div><div class="phf-cout" aria-live="polite"><p class="phf-cout-l" data-lab="yours">' . esc_html( operator_calc_outputs()['yours'] ) . '</p><p class="phf-cout-v" data-out="yours">' . esc_html( $out['yours'] ) . '</p>'
 		. operator_out_rows( $out )
 		. '<div class="phf-how"><span class="phf-tip"><button type="button" class="phf-how-b" aria-describedby="c-how-tip" aria-expanded="false"><span class="phf-how-i" aria-hidden="true">i</span>How it&#39;s calculated</button><span class="phf-tipbox" role="tooltip" id="c-how-tip">' . esc_html( OPERATOR_HOW_CALC ) . '</span></span></div>'
-		. '<div class="phf-cctas"><a class="phf-pill" href="#request-info">Register your interest</a><a class="phf-pill phf-pill-o" href="#how">See how it works</a></div>'
+		. '<div class="phf-cctas"><a class="phf-pill" href="#request-info">Register your interest</a><a class="phf-pill phf-pill-o" href="#ph-ind-howto">See how it works</a></div>'
 		. '<div class="phf-perd" data-mode="operator"><span class="phf-clab"><span class="phf-perd-l" data-lab="perDisplay">' . esc_html( OPERATOR_PER_DISPLAY_LABEL ) . '</span>'
 		. operator_tip( 'c-perd-tip', 'About ' . strtolower( OPERATOR_PER_DISPLAY_LABEL ), OPERATOR_PER_DISPLAY_TIP ) . '</span><span class="phf-perd-v" data-out="perDisplay">' . esc_html( $out['perDisplay'] ) . '</span></div>'
 		. '</div></div></div></section>';
