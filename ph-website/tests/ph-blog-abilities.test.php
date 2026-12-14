@@ -31,7 +31,7 @@ if ( ! function_exists( 'add_filter' ) ) {
 	function add_filter( $tag, $fn ) { $GLOBALS['pba_hooks'][ $tag ][] = $fn; }
 }
 require_once dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php';
-use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick};
+use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick,gmt_to_mysql,check_date_gmt,scheduled_status};
 
 $U = schema_for( 'upload' );
 $C = schema_for( 'create' );
@@ -97,6 +97,25 @@ ok( null !== validate_input( array( 'post_id' => 12, 'status' => 'trash' ), $P )
 ok( null !== validate_input( array( 'post_id' => 12, 'x' => 1 ), $P ), 'update: unknown key refused' );
 ok( null === validate_input( array( 'post_id' => 12, 'excerpt' => '' ), $P ), 'update: empty excerpt allowed (clears it)' );
 
+/* date_gmt (1.2.0): a UTC time in one exact form, for scheduling a post */
+ok( null === validate_input( $post + array( 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $C ), 'create: date_gmt accepted' );
+ok( null === validate_input( array( 'post_id' => 12, 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $P ), 'update: date_gmt accepted' );
+ok( '2026-12-14 20:00:00' === gmt_to_mysql( '2026-12-14T20:00:00Z' ), 'date_gmt: 7:00am 15 Dec Sydney is 2026-12-14 20:00:00 UTC' );
+ok( null === check_date_gmt( '2026-12-14T20:00:00Z' ), 'date_gmt: valid' );
+foreach ( array( '2026-12-15T07:00:00+11:00', '2026-12-14 20:00:00', '2026-12-14T20:00:00', '2026-02-30T20:00:00Z', '2026-12-14T24:00:00Z', '2026-12-14T20:60:00Z', '1999-12-14T20:00:00Z', 'tomorrow at 7', '', 20261214 ) as $bad ) {
+	ok( null !== check_date_gmt( $bad ), 'date_gmt: refused: ' . var_export( $bad, true ) );
+}
+ok( null !== validate_input( $post + array( 'date_gmt' => 'soon' ), $C ), 'date_gmt: wrong length refused by schema' );
+ok( null !== validate_input( $post + array( 'post_date' => '2026-12-15 07:00:00' ), $C ), 'create: post_date is not an input (UTC only)' );
+ok( 'future' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'publish with a later time is scheduled (future)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 21:00:00' ), 'publish with a past time publishes now (deploy after the slot)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:30', '2026-12-14 20:00:00' ), 'under a minute ahead publishes now, as wp_insert_post does' );
+ok( 'draft' === scheduled_status( 'draft', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'a draft with a time stays a draft' );
+ok( 'publish' === scheduled_status( 'publish', null, '2026-12-14 03:00:00' ), 'no date_gmt: publish as before' );
+ok( false !== strpos( $src0 = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php' ), "\$out['edit_date']     = true" ) && false !== strpos( $src0, 'get_date_from_gmt( $gmt )' ), 'date_gmt sets post_date_gmt, the local post_date and edit_date' );
+ok( false !== strpos( $src0, "'future' === \$old_status" ) && false !== strpos( $src0, "refresh_blog( 'publish' )" ), 'a scheduled post going live refreshes /blog/' );
+ok( false !== strpos( $src0, "'post_status'      => 'future'" ) && false !== strpos( $src0, 'check_and_publish_future_post( $id )' ) && false !== strpos( $src0, "set_transient( 'ph_blog_missed_check', 1, 60 )" ) && false !== strpos( $src0, 'wp_doing_cron()' ), 'missed schedule: an overdue scheduled post is published by the next request, at most once a minute, never from cron or WP-CLI' );
+
 /* category must exist (stubbed lookup) */
 $cats = array( 'retail-media' => true );
 ok( null === check_category( 'retail-media', isset( $cats['retail-media'] ) ), 'category: existing accepted' );
@@ -130,7 +149,7 @@ ok( 3 === count( $GLOBALS['pba_reg'] ?? array() ), 'exactly three abilities' );
 $js = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.js' );
 ok( false !== strpos( $js, 'https://calendly.com/rob-offline2online' ) && false !== strpos( $js, 'window.PH_SITE_DEMO(null)' ) && false !== strpos( $js, 'typeof window.PH_SITE_DEMO !== "function"' ), 'blog.js: in-post Calendly links open the demo pop-up, fall back to the link' );
 $mp = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/main.php' );
-ok( false !== strpos( $mp, "const VER       = '1.1.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.1.1 requires abilities.php' );
+ok( false !== strpos( $mp, "const VER       = '1.2.0'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.2.0 requires abilities.php' );
 
 /* Read next: next older post in the Articles list, series resolve to part 1 */
 $rn = function ( $id, $ser = '', $part = 0 ) { return array( 'id' => $id, 'series' => $ser, 'part' => $part ); };

@@ -27,6 +27,7 @@ function schema_for( $which ) {
 		'category'          => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 200 ],
 		'status'            => [ 'type' => 'string', 'enum' => [ 'publish', 'draft' ], 'default' => 'draft' ],
 		'featured_media_id' => [ 'type' => 'integer', 'minimum' => 1 ],
+		'date_gmt'          => [ 'type' => 'string', 'minLength' => 20, 'maxLength' => 20 ],
 	];
 	switch ( $which ) {
 		case 'upload':
@@ -133,6 +134,35 @@ function check_mime( $mime ) {
 
 function check_category( $slug, $exists ) {
 	return $exists ? null : "category \"$slug\" does not exist. Categories are never created automatically.";
+}
+
+/**
+ * date_gmt is a UTC time written exactly as YYYY-MM-DDTHH:MM:SSZ (e.g. 2026-12-14T20:00:00Z, 7:00am 15 Dec in Sydney).
+ * Returns the MySQL form ('2026-12-14 20:00:00') or null when it is not a real UTC time in that form.
+ */
+function gmt_to_mysql( $v ) {
+	if ( ! is_string( $v ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/', $v, $m ) ) {
+		return null;
+	}
+	if ( ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || (int) $m[4] > 23 || (int) $m[5] > 59 || (int) $m[6] > 59 || (int) $m[1] < 2000 ) {
+		return null;
+	}
+	return "{$m[1]}-{$m[2]}-{$m[3]} {$m[4]}:{$m[5]}:{$m[6]}";
+}
+
+function check_date_gmt( $v ) {
+	return null === gmt_to_mysql( $v ) ? 'date_gmt must be a UTC time written as YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-12-14T20:00:00Z.' : null;
+}
+
+/**
+ * The status WordPress stores for a requested status and publish time ($now_gmt and $date_gmt in MySQL form).
+ * wp_insert_post turns publish with a time a minute or more ahead into future (scheduled); a draft stays a draft.
+ */
+function scheduled_status( $status, $date_gmt, $now_gmt ) {
+	if ( 'publish' === $status && null !== $date_gmt && strtotime( $date_gmt . ' UTC' ) - strtotime( $now_gmt . ' UTC' ) >= 60 ) {
+		return 'future';
+	}
+	return $status;
 }
 
 /* ---------- WordPress side ---------- */
@@ -242,6 +272,15 @@ function prepare_post_fields( $in, $self = 0 ) {
 	if ( isset( $in['status'] ) ) {
 		$out['post_status'] = $in['status'];
 	}
+	if ( isset( $in['date_gmt'] ) ) {
+		if ( $e = check_date_gmt( $in['date_gmt'] ) ) {
+			return err( 'date', $e );
+		}
+		$gmt                  = gmt_to_mysql( $in['date_gmt'] );
+		$out['post_date_gmt'] = $gmt;
+		$out['post_date']     = get_date_from_gmt( $gmt ); // local time in the site's timezone (Settings > General)
+		$out['edit_date']     = true; // without it wp_update_post drops the date of a draft
+	}
 	if ( isset( $in['featured_media_id'] ) ) {
 		$att = get_post( $in['featured_media_id'] );
 		if ( ! $att || 'attachment' !== $att->post_type || ! wp_attachment_is_image( $att->ID ) ) {
@@ -299,6 +338,7 @@ function post_result( $id ) {
 		'link'              => get_permalink( $id ),
 		'slug'              => $p->post_name,
 		'status'            => $p->post_status,
+		'date_gmt'          => '0000-00-00 00:00:00' === $p->post_date_gmt ? '' : str_replace( ' ', 'T', $p->post_date_gmt ) . 'Z',
 		'category'          => $cats ? $cats[0] : '',
 		'featured_media_id' => (int) get_post_thumbnail_id( $id ),
 		'blog_refreshed'    => refresh_blog( $p->post_status ),
@@ -376,6 +416,37 @@ function update_post( $in ) {
 	return post_result( $id );
 }
 
+/* a scheduled post going live purges the cached /blog/ too, as create-post and update-post do for a publish */
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( 'publish' === $new_status && 'future' === $old_status && $post && 'post' === $post->post_type ) {
+		refresh_blog( 'publish' );
+	}
+}, 10, 3 );
+
+/*
+ * Missed schedule: this host does not spawn WP-Cron from front-end traffic (see the PH Support Centre 1.4.1 note in
+ * ph-website/README.md), so a scheduled post could stay "future" past its time. At most once a minute, any request
+ * publishes up to five scheduled posts whose time has passed; check_and_publish_future_post() re-checks the time itself.
+ */
+add_action( 'init', function () {
+	if ( ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) || ( defined( 'WP_CLI' ) && WP_CLI ) || get_transient( 'ph_blog_missed_check' ) ) {
+		return;
+	}
+	set_transient( 'ph_blog_missed_check', 1, 60 );
+	$due = get_posts( [
+		'post_type'        => 'post',
+		'post_status'      => 'future',
+		'date_query'       => [ [ 'column' => 'post_date_gmt', 'before' => gmdate( 'Y-m-d H:i:s' ), 'inclusive' => true ] ],
+		'posts_per_page'   => 5,
+		'fields'           => 'ids',
+		'no_found_rows'    => true,
+		'suppress_filters' => true,
+	] );
+	foreach ( $due as $id ) {
+		check_and_publish_future_post( $id );
+	}
+}, 30 );
+
 /* ---------- registration ---------- */
 
 add_action( 'wp_abilities_api_categories_init', function () {
@@ -398,6 +469,7 @@ add_action( 'wp_abilities_api_init', function () {
 			'link'              => [ 'type' => 'string' ],
 			'slug'              => [ 'type' => 'string' ],
 			'status'            => [ 'type' => 'string' ],
+			'date_gmt'          => [ 'type' => 'string' ],
 			'category'          => [ 'type' => 'string' ],
 			'featured_media_id' => [ 'type' => 'integer' ],
 		],
@@ -423,7 +495,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/create-post', [
 		'label'               => 'Create blog post',
-		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Returns {id, link, slug, status, category, featured_media_id}.',
+		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Optional date_gmt (UTC, YYYY-MM-DDTHH:MM:SSZ) sets the publish time: with status publish a future time schedules the post (status future), a past time publishes it now. Returns {id, link, slug, status, date_gmt, category, featured_media_id}.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'create' ),
 		'output_schema'       => $result,
@@ -435,7 +507,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/update-post', [
 		'label'               => 'Update blog post',
-		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. Returns the same shape as create-post.',
+		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. date_gmt with status publish schedules a draft (future time) or publishes it (past time). Returns the same shape as create-post.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'update' ),
 		'output_schema'       => $result,
