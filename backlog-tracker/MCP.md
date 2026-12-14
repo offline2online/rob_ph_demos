@@ -395,6 +395,17 @@ delivers whole).
   notes.
 - `get_backlog_item`'s `train` block adds `previewState`, `previewSha`,
   `previewUpdatedAt`.
+- **Preview links** (14 Dec 2026; `REQUIREMENTS.md` → "Preview links on PH
+  Website tickets"). `get_ready_for_testing_board`,
+  `get_approved_for_deployment_board` and `get_backlog_item`'s `train` block
+  also return, per card, `previewLinks` (`[{label, url, kind, working}]`: the
+  WordPress drafts a PH Website build checked, one per post or page changed;
+  `kind` is `"post"` or `"page"`, `working` is `true` only when the build
+  recorded `httpStatus` 200; only https links on personalisationhub.com are
+  kept, at most 20; `[]` when there are none) and `previewNotApplicable` (the
+  build's one-sentence reason there is nothing to preview, or `null`). Both
+  are read with `previewLinksOf` / `previewNotApplicableReason` in
+  `functions/preview-links.js`, the same as the board's Preview buttons.
 - `list_projects` adds per project `trainTestsRed` (workflow → `{sha, url, at}`
   or `null`; hides Deploy to Main), `trainHold` (`"tests-running"`,
   `"tests-red"` or `null`) and `trainNote`, `e2eStatus`
