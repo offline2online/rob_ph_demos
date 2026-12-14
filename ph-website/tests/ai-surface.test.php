@@ -221,8 +221,9 @@ ok( ! preg_match( '/personali[z]/i', $new_text ), 'no US spelling of personalisa
 ok( ! preg_match( '/\b(lindt|coca-cola|mipharmacy|australian-pork|webdemo|lego)\b/i', $new_text ), 'no client or demo names' );
 // 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): the White Label page's "Can it sell to DSPs?" is the one place DSP reach is named, as coming soon.
 $wl_faq = ai_faq_for( 3266 );
-$wl_faq['questions'] = array_values( array_filter( $wl_faq['questions'], function ( $q ) { return 'Can it sell to DSPs?' !== $q['q']; } ) );
-ok( 8 === count( $wl_faq['questions'] ), 'the White Label FAQ has one DSP question, set aside for the check below' );
+// Release 5.0 (14 Dec 2026, j8412XmF0hPmSjpKvtCI): DSP selling is available; two DSP questions, neither naming a DSP.
+$wl_faq['questions'] = array_values( array_filter( $wl_faq['questions'], function ( $q ) { return ! in_array( $q['q'], array( 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ), true ); } ) );
+ok( 8 === count( $wl_faq['questions'] ), 'the White Label FAQ has two DSP questions, set aside for the check below' );
 // 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): llms.txt's "## Retail media" section opens with three fact lines the ticket gives word for word,
 // two of which name DSPs and programmatic deals. They are checked exactly below and set aside here; nothing else may name them.
 $rm_lines = array(

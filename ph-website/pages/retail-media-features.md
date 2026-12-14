@@ -27,8 +27,8 @@ Spelling: "personalisation" with an S. No internal project names. No explanatory
 3. **Self-hosted in your AWS VPC.** The platform runs in your own AWS account, so shopper and sales data never leave your environment.
 4. **Closed loop measurement.** Connect ad exposure to in-store and online sales so advertisers see the sales their campaigns drove.
 5. **Advertiser self-service.** Advertisers create their own ads and campaigns; the platform keeps optimising them as results come in.
-6. **First-party audience targeting.** Target audiences built from your own customer data, kept secure inside your environment.
-7. **Coming soon: built-in SSP features.** Sell your inventory to the major DSPs, with integrations for Google, The Trade Desk and Amazon DSP. Mark with a "Coming soon" badge; no dates.
+6. **First-party audience targeting.** Target audiences built from your own customer data, kept secure inside your environment. Advertisers can run localised and personalised versions of a campaign, chosen in real time on the screen, including for a loyalty member standing in front of it.
+7. **Built-in SSP features.** Sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction. Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer. (Release 5.0, 14 Dec 2026: no "Coming soon" badge, no DSP named.)
 
 **Cross-link (in the opening section):** "See how retailers use it in [Retail Media for retailers](/industries/retail-media/)."
 **Reverse link (on `/industries/retail-media/`):** "Looking for the platform? See the [white label retail media platform](/white-label-retail-media-platform/)." Link text on the industry page must not be the exact keyword in a heading, title or meta.

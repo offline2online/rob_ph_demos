@@ -4,9 +4,11 @@
  * Every answer is a direct answer (1-2 sentences), then detail, then Help Centre links.
  * Live features only. Kept consistent with the Help Centre articles linked in each entry;
  * tests/run.php checks every link against faq/data/index.json.
- * Page 3266 (White label retail media platform, 12 Dec 2026, ticket 18TIejjalRgqyUgGvkFJ) carries nine questions: the five it had
- * and four answer-first ones (what it includes, which screens and players, pricing, DSPs). Each answer and its detail are 40 to 80
- * words together; DSP reach is only described as coming soon, in "Can it sell to DSPs?". The page's definition, "If you are a ..."
+ * Page 3266 (White label retail media platform, 12 Dec 2026, ticket 18TIejjalRgqyUgGvkFJ) carries ten questions: the five it had,
+ * four answer-first ones (what it includes, which screens and players, pricing, DSPs) and, since Release 5.0 (14 Dec 2026, ticket
+ * j8412XmF0hPmSjpKvtCI), "Can DSPs see our shopper or loyalty data?". Each answer and its detail are 40 to 80 words together. DSP
+ * selling is available and only those two answers talk about it; no DSP is named, nothing is "coming", and "Can it sell to DSPs?"
+ * carries the page's one positioning line ("DSPs bid on the slot. ..."). The page's definition, "If you are a ..."
  * pointers and main question with numbered steps come from PH Industry Enhancements (industry-faq.php).
  */
 if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_AE_TESTS' ) ) {
@@ -410,7 +412,7 @@ return array(
 			array(
 				'q'     => 'What does a white-label retail media platform include?',
 				'a'     => 'It includes what you need to run a retail media network under your own brand: advertiser self-service, first-party audience targeting, campaigns on your screens, app and website, and closed loop measurement.',
-				'd'     => 'It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features for selling to outside buyers are coming soon.',
+				'd'     => 'It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features let you sell your screen slots to outside buyers too.',
 				'links' => array(
 					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
 					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
@@ -463,7 +465,7 @@ return array(
 			array(
 				'q'     => 'How do advertisers see the results of their campaigns?',
 				'a'     => 'With closed loop measurement, the platform connects ad exposure to in-store and online sales, so advertisers see the sales their campaigns drove. Advertisers see reach and sales results, never the underlying shopper data.',
-				'd'     => 'Selling your inventory to outside buyers through built-in SSP features is coming soon.',
+				'd'     => 'Results are measured against real sales inside your own cloud, so the proof stays in your environment too.',
 				'links' => array(
 					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
@@ -471,11 +473,19 @@ return array(
 			),
 			array(
 				'q'     => 'Can it sell to DSPs?',
-				'a'     => 'Not yet: selling your inventory to the major DSPs through built-in SSP features is coming soon, with integrations for Google, The Trade Desk and Amazon DSP.',
-				'd'     => 'Today advertisers buy directly from you through self-service, so the pricing, the audiences and the relationships stay with you. DSP demand will add to that revenue, not replace it.',
+				'a'     => 'Yes: built-in SSP features sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction.',
+				'd'     => 'Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.',
 				'links' => array(
 					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
 					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
+				),
+			),
+			array(
+				'q'     => 'Can DSPs see our shopper or loyalty data?',
+				'a'     => 'No. A DSP\'s bid carries a price, the advertiser and a creative reference, and nothing about your shoppers.',
+				'd'     => 'Your audiences and targeting rules stay inside your own AWS account, and the choice of which campaign plays is made on the screen.',
+				'links' => array(
+					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 				),
 			),
 		),

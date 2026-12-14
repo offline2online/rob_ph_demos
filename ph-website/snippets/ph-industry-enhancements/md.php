@@ -238,17 +238,21 @@ New media revenue from the screens you already own, with every sale proven to th
 Advertisers choose stores, screens and dates, upload creative and book it themselves. For you that means new revenue without adding people: far less manual ad operations, no email chains to schedule a campaign, and a team that can sell more without a bigger back office.
 
 ## What secure first-party data targeting means for you
-Audiences are built from your own CDP, CRM and loyalty data inside your own cloud. Targeted media sells at a premium, advertisers see reach and sales results rather than raw data, and your shopper data never leaves your control, which protects the trust that makes the network worth buying.
+Audiences are built from your own CDP, CRM and loyalty data inside your own cloud. Targeted media sells at a premium, advertisers see reach and sales results rather than raw data, and your shopper data never leaves your control, which protects the trust that makes the network worth buying. DSPs see the slot, the screen\'s location and venue type, the deal and a price. They never receive your shopper data, your audiences or your targeting rules.
 
-## More reach, coming
-Reach beyond your own stores through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming. When it arrives it is an extra revenue stream on the inventory you already sell, not a replacement for selling to advertisers directly.
+## Programmatic demand
+Sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It\'s an extra revenue stream on the inventory you already sell.
+
+## Real-time targeting for advertisers
+Advertisers build a default campaign plus localised and personalised versions, using only the targeting criteria you approve. The screen picks the right version in the moment: the store, the local conditions, or the loyalty member standing in front of it.
 
 ## How a visit is personalised
 1. **Advertiser brief** (Advertiser self-service): An advertiser wants new-to-brand buyers in its category, in chosen stores and dayparts. Result: A clear, sellable audience.
 2. **Audience** (Your CDP and loyalty data): The audience is built from your own first-party data, inside your cloud. Result: Precise targeting, no data shared.
-3. **In store** (Entrance, shelf and aisle screens): Advertiser creative plays when and where the audience shops, adapted to stock and weather. Result: Reach at the moment of choice.
-4. **Across channels** (App and website): The same campaign reaches the audience in your app and on your website. Result: One campaign, every touchpoint.
-5. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Result: Advertisers book again.
+3. **Bid wins, screen decides** (DSP buyers): A winning DSP bid activates the advertiser\'s approved campaigns. The display chooses which one plays, on the device.
+4. **In store** (Entrance, shelf and aisle screens): Advertiser creative plays when and where the audience shops, adapted to stock and weather. Result: Reach at the moment of choice.
+5. **Across channels** (App and website): The same campaign reaches the audience in your app and on your website. Result: One campaign, every touchpoint.
+6. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Result: Advertisers book again.
 
 ## Examples
 - **New to brand · hot day · drinks brand:** localisation (Sat 1:20pm · weekend shop; Hot · 30°C; Sparkling water · high stock · aisle 6); customer data (New to brand · buys a competing water; Health-conscious shopper · loyalty member; Brand-funded · 20% off first pack); campaign "Sparkling and ice-cold." shown on website, mobile app, entrance screen and smart shelf.
