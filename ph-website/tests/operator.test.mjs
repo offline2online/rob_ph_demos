@@ -36,7 +36,7 @@ const body = r.stdout;
 const hr = spawnSync("php", [path.join(here, "operator-render.php"), "head"], { encoding: "utf8" });
 assert.strictEqual(hr.status, 0, "operator-render.php head: " + hr.stderr);
 const head = JSON.parse(hr.stdout);
-assert.strictEqual(head.title, "How to Start a Retail Media Network | Personalisation Hub", "document title");
+assert.strictEqual(head.title, "Run Your Own Retail Media Network (RMN) - Personalisation Hub", "document title");
 assert.strictEqual(head.menu.title, "Run Your Own RMN", "menu item title");
 assert.strictEqual(head.menu.url, "http://x.test/run-your-own-rmn/", "menu item URL");
 const OLD = /fr[a]nch/i;
@@ -130,9 +130,9 @@ try {
   // 1. Copy and section order.
   let p = await open();
   const heads = await p.evaluate(() => [...document.querySelectorAll("main h1, main h2")].map((h) => h.textContent.trim()));
-  assert.deepStrictEqual(heads, ["Start and run your own retail media network", "Your head start in a changing industry", "Three ways to run your own network", "How it works", "Any business with a physical presence", "Built to fix retail media's fragmentation", "What could it be worth to you?", "Give independents a fighting chance", "Running your own RMN", "See a retail media network run end to end", "Register your interest in running your own RMN"], "section order");
+  assert.deepStrictEqual(heads, ["Run your own retail media network", "Your head start in a changing industry", "Three ways to run your own network", "How it works", "Any business with a physical presence", "Built to fix retail media's fragmentation", "What could it be worth to you?", "Give independents a fighting chance", "Running your own RMN", "See a retail media network run end to end", "Register your interest in running your own RMN"], "section order");
   const all = await p.evaluate(() => document.querySelector("main").textContent);
-  ok((await text(p, "main h1")) === "Start and run your own retail media network", "H1 (an Elementor Heading widget)");
+  ok((await text(p, "main h1")) === "Run your own retail media network", "H1 (an Elementor Heading widget)");
   const blocks = await p.evaluate(() => [...document.querySelectorAll(".phf")].map((b) => [b.dataset.phf, b.parentElement.id, b.parentElement.children.length, !!b.closest("[data-elementor-type=wp-page]")]));
   assert.deepStrictEqual(blocks, [["calculator", "ph-rmn-calculator", 1, true], ["faq", "ph-rmn-faq", 1, true], ["tour", "ph-rmn-tour", 1, true], ["request", "ph-rmn-request", 1, true]], "the three blocks, each once, the only thing inside its mount container on the Elementor page, in the brief's order");
   ok(["ph-rmn-calculator", "ph-rmn-faq", "ph-rmn-tour", "ph-rmn-request"].every((id) => body.split('id="' + id + '"').length === 2) && ["calculator", "faq", "tour", "request"].every((k) => body.split('data-phf="' + k + '"').length === 2) && body.split('"@type":"FAQPage"').length === 2, "the blocks and the FAQPage JSON-LD are in the server's HTML (the first response), once each, before any script runs");
@@ -157,10 +157,10 @@ try {
   ok(!NAMES(body) && !NAMES(page), "no retired offer name or previous page name in the rendered HTML or the page source");
   for (const f of ["operator.css", "operator.js", "operator.php", "operator-content.php", "site.js", "enhance.js"]) ok(!NAMES(f) && !NAMES(fs.readFileSync(path.join(dir, f), "utf8")), `${f}: neither name in its file name or contents`);
   ok(!fs.readdirSync(dir).some((f) => NAMES(f)), "no snippet file named after either");
-  ok((await p.title()) === "How to Start a Retail Media Network | Personalisation Hub", "document title");
+  ok((await p.title()) === "Run Your Own Retail Media Network (RMN) - Personalisation Hub", "document title");
   ok((await p.evaluate(() => { const a = document.querySelector("header a[aria-current=page]"); return a.textContent + "|" + a.getAttribute("href"); })) === "Run Your Own RMN|http://x.test/run-your-own-rmn/", "header item Run Your Own RMN, current, links /run-your-own-rmn/");
   const seo = await p.evaluate(() => ({ d: document.querySelector('meta[name="description"]').content, c: [...document.querySelectorAll('link[rel="canonical"]')].map((l) => l.href), og: document.querySelector('meta[property="og:title"]').content, img: document.querySelector('meta[property="og:image"]').content, tw: document.querySelector('meta[name="twitter:card"]').content, ld: [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent)) }));
-  ok(seo.d.startsWith("Start a retail media network") && seo.c.join() === "https://personalisationhub.com/run-your-own-rmn/" && seo.og === "How to Start a Retail Media Network | Personalisation Hub" && /^https:\/\//.test(seo.img) && seo.tw === "summary_large_image", "head: description, one canonical, og:title, og:image, twitter card: " + JSON.stringify(seo).slice(0, 300));
+  ok(seo.d.startsWith("Run your own retail media network (RMN)") && seo.c.join() === "https://personalisationhub.com/run-your-own-rmn/" && seo.og === "Run Your Own Retail Media Network (RMN)" && /^https:\/\//.test(seo.img) && seo.tw === "summary_large_image", "head: description, one canonical, og:title, og:image, twitter card: " + JSON.stringify(seo).slice(0, 300));
   ok(seo.ld.length === 2 && ["WebPage", "Service", "BreadcrumbList"].every((t) => seo.ld[0]["@graph"].some((n) => n["@type"] === t)) && !seo.ld[0]["@graph"].some((n) => n["@type"] === "FAQPage") && seo.ld[1]["@type"] === "FAQPage", "JSON-LD: the head graph (WebPage, Service, BreadcrumbList) and the FAQ block's FAQPage, once each");
   ok(await p.evaluate(() => !!document.querySelector('.phf[data-phf=faq] script[type="application/ld+json"]')), "the FAQPage JSON-LD is printed by the FAQ block itself");
   const faqDom = await p.evaluate(() => [...document.querySelectorAll("#faq details")].map((d) => [d.querySelector("summary").textContent.trim(), [...d.querySelectorAll(".phf-faq-a p")].map((x) => x.textContent.trim()).join(" ")]));

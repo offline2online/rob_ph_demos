@@ -58,7 +58,7 @@ Each section's **CSS ID** goes on its outer Container (Advanced → CSS ID). `op
 
 - Outer container background Tint, no top rule. Inner container: padding 88px 32px 96px (mobile 56px 16px 64px), **row** direction, wrap, gap 56px, align centre. Left column flex 1 1 520px; right column flex 1 1 380px.
 - Left column:
-  - Heading widget, **H1**: "Start and run your own retail media network" (14 Dec 2026, was "Run your own retail media network"; carries the page's target search "start a retail media network") (max width 16ch, margin bottom 12px). This is the page's only H1.
+  - Heading widget, **H1**: "Run your own retail media network" (max width 16ch, margin bottom 12px). This is the page's only H1.
   - Heading widget, `p`, Sub-line font, PH Blue: "Without the upfront cost" (margin bottom 24px).
   - Text Editor, Lead font, Body colour, max width 34em, margin bottom 36px: "AI has changed what one person can achieve (the rise of the solopreneur). If you’re self-driven and you use AI tools every day rather than just talk about them, you no longer need a large team to deliver real value. One focused operator can now do the work of an entire organisation. Use those skills to launch your own retail media network, in an industry that you know and love. Enable independent businesses nationwide to support real-time personalisation in-store and in other physical venues and help them leverage AI to continually optimise their bottom line."
   - Two Buttons in a row, gap 14px: primary "See how much you can earn" → link `#calculator`; outline "Register your interest" → link `#request-info` (the request form at the bottom of the page, section 11; it was `#tour` until 15 Nov 2026 and the deploy session repoints it).
