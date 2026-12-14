@@ -217,7 +217,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.50'" ), 'assets version 1.9.50' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.51'" ), 'assets version 1.9.51' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
@@ -370,6 +370,8 @@ ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.
 ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
 ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
 ok( false !== strpos( $css, '#ph-ind-pointer-line a{font-size:inherit;' ) && false !== strpos( $css, 'text-decoration:underline' ) && false !== strpos( $css, '#ph-ind-pointer-line a:focus-visible{outline:3px solid' ), 'enhance.css: the Elementor pointer line\'s links keep its size and are underlined, with a visible focus ring' );
+/* 1Sxz34HKpqV1DRgjC70I: the kit's link style (.elementor-kit-6 a) and Elementor's .elementor a load after enhance.css, so the pointer line's link rule must outrank them (rendered check: hero-layout.test.mjs). */
+ok( false !== strpos( $css, '.elementor .ph-ind-pointer-line a,.ph-ind-pointer-line.ph-ind-pointer-line a,#ph-ind-pointer-line a{font-family:inherit;font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;text-transform:none;color:inherit;text-decoration:underline;' ), 'enhance.css: pointer line links (class and CSS ID) outrank the kit link style and keep the line\'s font, size, weight and case, underlined' );
 ok( false === stripos( $ia . json_encode( $all ), 'backlog-tracker-e4ed2' ) && false === stripos( $ia . json_encode( $all ), 'web.app' ), 'no console host' );
 
 /* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): only live features. No control-store or lift reporting is claimed, no competitive separation, no invented prices */

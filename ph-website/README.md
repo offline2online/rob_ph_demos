@@ -364,6 +364,20 @@ The White Label page (3266, /white-label-retail-media-platform/) now reads clean
 3. Refresh the edge cache for the page, its `?format=md`, `/llms.txt` and `/llms-full.txt`, and run the checks in `pages/retail-media-features.md` → "Test steps". Run `node ph-website/tests/e2e-live.mjs`.
 4. Regenerate `MANIFEST.json` from the deploy snapshot.
 
+## Pointer line links keep the line's size (15 Dec 2026, ticket 1Sxz34HKpqV1DRgjC70I, snippet 10063 1.9.51, NOT YET DEPLOYED)
+
+On the White Label page the two links in the small pointer line under the hero buttons ("Retail Media For Retailers", "Run Your Own RMN") rendered at 18px (16px on a phone), weight 500 and with no underline inside a 14px line, so they read as headings rather than links. Cause: the site kit styles every link (`.elementor-kit-6 a`: the accent typography, capitalised) and Elementor removes the underline (`.elementor a`); both stylesheets load after `enhance.css` and tie `.ph-ind-pointer-line a` on specificity, so they won. The CSS ID line on Run Your Own RMN and Retail Media (`#ph-ind-pointer-line a`) already won on size and underline but still took the kit's capitalise and its line height.
+
+- **Rule**: a link in a pointer line keeps the line's own font, size, weight, case, line height and colour, and is underlined (2px on hover, the teal focus ring as before). It is not teal and not bold: the line is one small muted sentence.
+- **Code** (`enhance.css`, appended, nothing else changed): `.elementor .ph-ind-pointer-line a, .ph-ind-pointer-line.ph-ind-pointer-line a, #ph-ind-pointer-line a` set `font-family`, `font-size`, `font-weight`, `font-style`, `line-height` and `letter-spacing` to `inherit`, `text-transform: none`, `color: inherit` and the underline. Those selectors outrank the kit and Elementor whatever the load order. `main.php`: assets 1.9.51, so browsers fetch the new stylesheet. No PHP output, page content or Elementor data changes.
+- **Tests**: `tests/hero-layout.test.mjs` part 4 renders the real `enhance.css` followed by the kit's link style in Chromium and reads the computed style of the link in both kinds of line at 1280x800 and 390x844 (and shows the class line fails without the rule); `tests/industry-answers.test.php` pins the rule and the version.
+- **Checked on the live pages** (15 Dec 2026, Chromium, the live page with this `enhance.css` swapped in): White Label, Run Your Own RMN and Retail Media at 1280x800 and 390x844: every pointer line link 14px, weight 400, underlined, not capitalised; the White Label line is one line shorter (42px from 63px at 1280).
+
+**For the deploy session** (personalisationhub.com WordPress MCP as `ph-mcp`; never offline2online.com):
+1. Publish snippet 10063 (changed `enhance.css` and `main.php`: assets 1.9.51). Check `enhance.css` by sha256 from `/wp-content/angie-snippets/prod/snippet-10063/enhance.css` and `main.php` by size.
+2. Refresh the edge cache for `/white-label-retail-media-platform/`, `/run-your-own-rmn/` and `/industries/retail-media/`, then check each at 1280x800 and 390px: the page loads `enhance.css?ver=1.9.51`, and the links in the small line under the hero buttons are the same size as the words around them and underlined. No Elementor edit and no draft page.
+3. Regenerate `MANIFEST.json` from the deploy snapshot.
+
 ## Answer-first questions: the three retail media pages (12 Dec 2026, snippet 10063 1.9.45 and PH Agent Endpoint 10646 1.8.1, NOT YET DEPLOYED)
 
 Retail media is the top priority of the search and AI visibility work. A baseline on 12 Dec 2026 found personalisationhub.com in none of 10 retail media result sets; Google's AI Overview named Personalisation Hub only for "white label retail media platform for in-store screens", citing the White Label page, whose first sentence answers the question. The three pages now follow that pattern, one reader and one main question each, and point to each other so they stop competing:
