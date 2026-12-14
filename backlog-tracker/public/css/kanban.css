@@ -1065,3 +1065,13 @@ html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
 .kb-link-agent .kb-agent-ic { font-size: 16px; color: var(--text-muted); }
 .kb-toast-ic { font-size: 16px; vertical-align: -3px; margin-right: 4px; }
 #kb-unlock-backdrop { z-index: 60; }
+
+/* Approval tickets (uTgCKSNOnAJTZsgMSCex): one Approve for every item, and Request changes (opens Claude, so it carries the AI gradient). */
+.kb-approval-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.kb-approval .kb-approval-changes { margin-top: 0; text-decoration: none; }
+.kb-approve-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.kb-approve-btn .material-symbols-outlined { font-size: 18px; }
+.kb-approval-state { flex: 1 1 100%; margin: 0; font-size: 13px; }
+.kb-approval-done { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; color: var(--success, #1a7f37); font-weight: 600; }
+.kb-approval-done .material-symbols-outlined { font-size: 18px; }
+.kb-rich a[target="_blank"] { overflow-wrap: anywhere; }

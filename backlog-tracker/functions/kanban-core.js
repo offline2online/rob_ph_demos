@@ -1450,4 +1450,81 @@ function dataUriParts(uri) {
   return m ? { contentType: m[1], base64: m[2].replace(/\s+/g, "") } : null;
 }
 
-module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts };
+// ── Approval tickets (uTgCKSNOnAJTZsgMSCex, 14 Dec 2026) ───────────────────
+// A Staff Kanban ticket that asks a person to approve content (the weekly
+// blog, LinkedIn and video approvals) shows one Approve button and a Request
+// changes link instead of asking for each tick box. It is an approval ticket
+// when it carries the label approval, or (tickets filed before the label)
+// its title starts with "Approve".
+// (A pattern, not a quoted word: the icon-font check reads every quoted icon-like word as an icon.)
+const APPROVAL_LABEL_RE = /^\s*approval\s*$/i;
+function isApprovalTicket(t) {
+  if (!t) return false;
+  const labels = Array.isArray(t.labels) ? t.labels : [];
+  if (labels.some((l) => APPROVAL_LABEL_RE.test(String(l || "")))) return true;
+  return /^\s*approve\b/i.test(String(t.title || ""));
+}
+// The criteria Approve ticks: those that are approvals ("Video approved"). A
+// criterion that is a later step ("Posted on LinkedIn after the blog post is
+// live") is left for whoever does it. A ticket whose criteria name no approval
+// at all treats every criterion as one.
+const APPROVAL_CRITERION_RE = /\bapprov/i;
+function approvalCriteria(list) {
+  const l = Array.isArray(list) ? list : [];
+  const named = l.filter((c) => c && APPROVAL_CRITERION_RE.test(String(c.text || "")));
+  return named.length ? named : l.filter(Boolean);
+}
+// What pressing Approve does to a ticket's criteria:
+// → { tick: [ids to tick], approved: bool (every approval criterion is done
+//   already), completes: bool (no criterion left open afterwards, so the ticket
+//   is Completed, which releases the Agent Board tickets waiting on it),
+//   remaining: [texts of the criteria left open] }.
+function approvalPlan(t) {
+  const list = Array.isArray(t && t.acceptanceCriteria) ? t.acceptanceCriteria : [];
+  const appr = approvalCriteria(list);
+  const tick = appr.filter((c) => !c.done).map((c) => c.id);
+  const remaining = list.filter((c) => c && !c.done && !tick.includes(c.id)).map((c) => String(c.text || ""));
+  return { tick, approved: !tick.length && (appr.length > 0 || t.status === "done"), completes: !remaining.length, remaining };
+}
+// The links in a ticket's description, in order and once each: [{ text, url }].
+// Only http(s) links; text is the link's own words, or the line it sits on.
+function linksInHtml(html) {
+  const out = [];
+  const s = String(html || "");
+  const add = (url, text) => {
+    url = String(url || "").replace(/&amp;/g, "&").trim();
+    if (!/^https?:\/\//i.test(url) || out.some((x) => x.url === url)) return;
+    out.push({ text: htmlToText(String(text || "")).replace(/\s+/g, " ").trim().slice(0, 120) || url, url });
+  };
+  const re = /<a\b[^>]*\bhref\s*=\s*("([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(s))) add(m[2] != null ? m[2] : m[3], m[4]);
+  // Bare addresses typed or pasted as plain text.
+  const plain = s.replace(re, " ").replace(/<[^>]+>/g, " ");
+  for (const u of plain.match(/https?:\/\/[^\s<>"')\]]+/gi) || []) add(u.replace(/[.,;:!?]+$/, ""), "");
+  return out;
+}
+// The Request changes link: a new Claude chat already holding the ticket's
+// context (its key and title, its items and their links, the Agent Board
+// tickets it waits on and releases) and what to do with the feedback. The
+// chat needs the PH Agent Console connector to write anything back.
+const CLAUDE_NEW_CHAT = "https://claude.ai/new";
+function requestChangesPrompt(t, { links = [], waitingOn = [], blocks = [], ticketUrl = "" } = {}) {
+  const key = String((t && t.key) || "");
+  const list = Array.isArray(t && t.acceptanceCriteria) ? t.acceptanceCriteria : [];
+  const items = approvalCriteria(list).map((c) => `- ${String(c.text || "").slice(0, 120)}`);
+  const agent = (rows) => rows.filter((r) => r && r.board === "agent").map((r) => `- ${r.key}: ${String(r.title || r.key).slice(0, 120)} (${r.column || "unknown column"})`);
+  const lines = [
+    `I need changes before I can approve Staff Kanban ticket ${key}: "${String((t && t.title) || "").slice(0, 160)}".`,
+    ticketUrl ? `Ticket: ${ticketUrl}` : "",
+    items.length ? `Items to approve:\n${items.join("\n")}` : "",
+    links.length ? `Links:\n${links.slice(0, 12).map((l) => `- ${l.text === l.url ? l.url : `${l.text}: ${l.url}`}`).join("\n")}` : "",
+    agent(waitingOn).length ? `Agent Board tickets that produce this content:\n${agent(waitingOn).join("\n")}` : "",
+    agent(blocks).length ? `Agent Board tickets waiting on this approval:\n${agent(blocks).join("\n")}` : "",
+    `Using the PH Agent Console connector: read the ticket with kanban_get_task("${key}"), then ask me what needs to change for each item. When I have told you, write my feedback on ${key} with kanban_comment, starting "Changes requested:"; record it as rework on each Agent Board ticket that produces the content with add_item_comment (and send it back with fail_testing if it is in Ready for Testing); leave ${key} open and its approval boxes unticked so it comes back to me for approval. Then tell me what you wrote where.`,
+  ];
+  return lines.filter(Boolean).join("\n\n");
+}
+const requestChangesUrl = (t, ctx) => `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(requestChangesPrompt(t, ctx))}`;
+
+module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts, APPROVAL_LABEL_RE, isApprovalTicket, approvalCriteria, approvalPlan, linksInHtml, CLAUDE_NEW_CHAT, requestChangesPrompt, requestChangesUrl };

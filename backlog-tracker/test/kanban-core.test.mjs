@@ -581,4 +581,26 @@ t("cross-board dependencies: delivered, lock, refusal, override (yrjTyVBTfy09asC
   const doc = k.lockDoc("PH-343", [agentOpen], [], null);
   assert.deepEqual([doc.locked, doc.waitingOn[0].board, doc.waitingOn[0].title], [true, "agent", "WP MCP"]);
 });
+t("approval tickets: detected by label or title; Approve ticks approvals only and completes when nothing else is open; Request changes carries the context", () => {
+  const c = (id, text, done = false) => ({ id, text, done });
+  assert.equal(k.isApprovalTicket({ title: "Approve the Release 5.0 LinkedIn post and video", labels: [] }), true);
+  assert.equal(k.isApprovalTicket({ title: "Weekly sign-off", labels: ["Approval"] }), true);
+  assert.equal(k.isApprovalTicket({ title: "Approved copy goes live", labels: [] }), false);
+  assert.equal(k.isApprovalTicket({ title: "Fix the header", labels: [] }), false);
+  const t346 = { status: "backlog", acceptanceCriteria: [c("a", "LinkedIn post text approved"), c("b", "Video approved"), c("p", "Posted on LinkedIn after the blog post is live")] };
+  assert.deepEqual(k.approvalPlan(t346), { tick: ["a", "b"], approved: false, completes: false, remaining: ["Posted on LinkedIn after the blog post is live"] });
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("a", "Blog approved", true), c("b", "Video approved")] }), { tick: ["b"], approved: false, completes: true, remaining: [] });
+  assert.equal(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("a", "Blog approved", true)] }).approved, true);
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("x", "Check the copy"), c("y", "Check the video")] }).tick, ["x", "y"], "no approval named: every criterion is one");
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [] }), { tick: [], approved: false, completes: true, remaining: [] });
+  assert.deepEqual(k.linksInHtml('<p><a href="https://a.test/p?x=1&amp;y=2" target="_blank">Post <b>one</b></a> and https://b.test/v.mp4. Again <a href="https://a.test/p?x=1&amp;y=2">dup</a> <a href="javascript:alert(1)">no</a></p>'),
+    [{ text: "Post one", url: "https://a.test/p?x=1&y=2" }, { text: "https://b.test/v.mp4", url: "https://b.test/v.mp4" }]);
+  const url = k.requestChangesUrl({ key: "PH-346", title: "Approve it", acceptanceCriteria: t346.acceptanceCriteria },
+    { links: [{ text: "Post", url: "https://a.test/p" }], waitingOn: [{ board: "agent", key: "K3AF0sdCWQ56SRIIOrEE", title: "Copy", column: "Ready for Testing" }], blocks: [{ board: "kanban", key: "PH-9", title: "x" }], ticketUrl: "https://board.test/#staff-kanban/ph-346" });
+  assert.ok(url.startsWith("https://claude.ai/new?q="));
+  const q = decodeURIComponent(url.split("q=")[1]);
+  for (const want of ["PH-346", "Approve it", "- LinkedIn post text approved", "- Video approved", "Post: https://a.test/p", "K3AF0sdCWQ56SRIIOrEE: Copy (Ready for Testing)", "https://board.test/#staff-kanban/ph-346", "fail_testing"]) assert.ok(q.includes(want), want);
+  assert.ok(!q.includes("waiting on this approval"), "a Kanban ticket it blocks is not an agent ticket");
+});
+
 console.log(`\n${n} passed`);

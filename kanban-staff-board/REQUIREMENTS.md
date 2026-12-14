@@ -493,6 +493,42 @@ every line, the 500-character limit); the page, MCP and tests see
 `{id, text, done}` through `decodeCriteria`, and a direct write of objects is
 refused. The card carries the counts only (`acTotal`, `acDone`), never the text.
 
+**KB-TASK-12a Approval tickets (14 Dec 2026, ticket uTgCKSNOnAJTZsgMSCex).** A
+ticket that asks a person to approve content (the weekly blog, LinkedIn and
+video approvals) is an **approval ticket** when it carries the label
+`approval`, or, for tickets filed before the label, its title starts with
+"Approve" (`isApprovalTicket` in `kanban-core.js`). Agents filing one should add
+the label.
+- **Links open in one click.** In a ticket's description and comments as shown,
+  every web link opens its item in a new tab (`target=_blank`, `rel=noopener
+  noreferrer`), and an address typed or pasted as plain text is shown as a link
+  (`KBEditor.linkify`; the stored description is unchanged). This applies to
+  every ticket, not only approval tickets.
+- **One Approve button** sits under the description in an **Approval** section,
+  in place of ticking each box. It ticks every approval criterion at once (a
+  criterion whose text names an approval, "Video approved"; when none does,
+  every criterion), in one transaction with the activity line "approved this
+  ticket: …", and adds the comment "Approved: …". When no criterion is left open
+  the ticket moves to **Completed**, which releases every Agent Board ticket
+  waiting on it (KB-TASK-5b: the automation starts a build held on a Kanban
+  ticket once it is Completed). A criterion that is a later step ("Posted on
+  LinkedIn after the blog post is live") is left for whoever does it, the
+  ticket stays open, and the section reads "Approved · still to do: …". Once
+  approved the button is gone.
+- **Approve waits for the content.** While the ticket is locked (it is blocked by
+  a ticket not yet delivered, KB-TASK-5b) Approve is disabled and the section
+  says what it waits for; the links and Request changes stay available.
+- **Request changes** is a link (AI gradient) that opens a new Claude chat
+  (`https://claude.ai/new?q=…`) already holding the ticket's key, title and link,
+  the items to approve, the description's links, and the Agent Board tickets it
+  waits on and releases, with instructions: read the ticket (`kanban_get_task`),
+  ask what to change, write the feedback on the ticket (`kanban_comment`,
+  "Changes requested: …"), record it as rework on each Agent Board ticket that
+  produces the content (`add_item_comment`, and `fail_testing` when it is in
+  Ready for Testing), and leave the ticket open and unapproved so it comes back
+  for approval. The chat needs the PH Agent Console connector to write back.
+- A withdrawn approval ticket shows no Approve or Request changes.
+
 **KB-TASK-13 Save only when something changed.** On an existing ticket the
 modal's **Save** button is disabled until a field on the page differs from what
 was loaded (title, description, any detail field, labels, links, attachments,

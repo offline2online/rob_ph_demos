@@ -20,6 +20,7 @@ import {
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, staffSummary, staffSummaryKeys, activityMoves,
+  isApprovalTicket, approvalPlan, linksInHtml, requestChangesUrl,
 } from "./kanban-core.js";
 
 export function mountStaffKanban(ctx) {
@@ -1758,7 +1759,7 @@ export function mountStaffKanban(ctx) {
         `${label("title")}<input type="text" id="f-title" class="kb-input kb-title-input" maxlength="200" value="${esc(d.title)}" placeholder="What needs doing?">`);
       case "description": return lockWrap("description",
         `<div class="kb-ro-head"><span class="field-label">${esc(FIELD_LABEL.description)}</span>${editBtn("description", "description")}</div>
-        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.withCodeCopy(KBEditor.sanitize(d.description)) : '<span class="kb-none">No description</span>'}</div>
+        <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.withCodeCopy(KBEditor.linkify(KBEditor.sanitize(d.description))) : '<span class="kb-none">No description</span>'}</div>
         <button type="button" class="kb-ro-more" data-ro-more="f-description-ro" aria-expanded="false" hidden>Show more</button>`,
         `${label("description")}<div class="desc-wrap kb-ed-wrap"><div class="kb-editor" id="f-description"></div>${draftIsNew ? "" : micBtn("f-desc-mic", "Dictate into the description")}</div>
         ${draftIsNew ? '<button type="button" class="kb-agent-link" id="f-agent-fill"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>Fill in the ticket from this description</span></button>' : '<p class="mic-error" id="f-desc-mic-error"></p>'}`);
@@ -1817,6 +1818,7 @@ export function mountStaffKanban(ctx) {
       case "interface": return interfaceHTML();
       case "agents": return agentsHTML();
       case "deps": return depsHTML();
+      case "signoff": return approvalHTML();
       case "links": return `<div class="kb-field${lockable() ? ` kb-lockable${isLocked("links") ? " kb-locked" : ""}` : ""}" data-field="links"><div class="kb-ro-head">${label("links", "f-link-key")}${lockable() ? editBtn("links", "linked tickets") : ""}</div>
         <ul class="kb-sublist" id="f-links">${linksHTML()}</ul>
         <div class="kb-add-row"><select id="f-link-type" class="kb-input" aria-label="Link type">${LINK_TYPES.map((x) => opt(x, x, "relates to")).join("")}</select>
@@ -1859,6 +1861,7 @@ export function mountStaffKanban(ctx) {
     return l.map((c, i) => `<li class="kb-ac-item${c.done ? " done" : ""}" data-ac="${esc(c.id)}"><input type="checkbox" class="no-switch" data-ac-tick ${c.done ? "checked" : ""} ${w ? "" : "disabled"} aria-label="Done: ${esc(c.text)}"><input type="text" class="kb-input kb-ac-text" data-ac-text value="${esc(c.text)}" maxlength="${AC_MAX_TEXT}" ${w ? "" : "disabled"} aria-label="Criterion ${i + 1}">${w ? `<button type="button" class="icon-btn" data-ac-up ${i ? "" : "disabled"} aria-label="Move criterion ${i + 1} up"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button><button type="button" class="icon-btn" data-ac-down ${i < l.length - 1 ? "" : "disabled"} aria-label="Move criterion ${i + 1} down"><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button><button type="button" class="icon-btn" data-ac-rm aria-label="Remove criterion ${i + 1}">&times;</button>` : ""}</li>`).join("") || '<li class="kb-none">No acceptance criteria</li>';
   };
   function redrawCriteria() {
+    redrawApproval();
     const el = $("#f-ac");
     if (el) el.innerHTML = criteriaHTML();
     const c = $("#f-ac-count");
@@ -2129,6 +2132,7 @@ export function mountStaffKanban(ctx) {
     form._agentBound = true;
     form.addEventListener("click", (e) => {
       if (e.target.closest("#f-unlock")) { e.preventDefault(); askUnlock(draft.key); return; }
+      if (e.target.closest("#f-approve")) { e.preventDefault(); approveTicket(); return; }
       if (e.target.closest("[data-dep-agent]")) { closeTask({ keepAddress: true }); return; }
       const dk = e.target.closest("[data-dep-kanban]");
       if (dk) { e.preventDefault(); openTaskByKey(dk.dataset.depKanban); return; }
@@ -2153,6 +2157,64 @@ export function mountStaffKanban(ctx) {
     const r = l2 ? [...(l2.waitingOn || []), ...(l2.blocks || [])].find((x) => x.key === l.key) : null;
     return `<li class="kb-link-agent"><span class="kb-link-type">${esc(l.type)}</span><span class="material-symbols-outlined kb-agent-ic" aria-hidden="true">smart_toy</span><a class="kb-link-key" href="#item-${esc(l.key)}" data-dep-agent title="Agent Board ticket ${esc(l.key)}">Agent Board</a><span class="kb-link-title">${esc(r ? r.title || "" : "Saved with the ticket")}</span>${r ? `<span class="kb-status-pill kb-agent-status${r.delivered ? " built" : ""}">${esc(r.column)}</span>` : ""}${isLocked("links") ? "" : `<button type="button" class="icon-btn" data-rm-link="${i}" aria-label="Remove link">&times;</button>`}</li>`;
   }
+  // ── Approval tickets (uTgCKSNOnAJTZsgMSCex) ─────────────────────────────
+  // A ticket asking for content to be approved (the label approval, or a title
+  // starting "Approve") shows one Approve button for every item on it and a
+  // Request changes link that opens a Claude chat holding the ticket's context.
+  // Approve ticks the approval criteria, says so in the activity and the
+  // comments, and completes the ticket when nothing else is left open, which
+  // releases the Agent Board tickets waiting on it (functions/kanban-deps.js).
+  // While the ticket is locked (the content is not delivered yet) Approve is
+  // off and says why; the links and Request changes stay open.
+  function approvalHTML() {
+    if (draftIsNew || !draft || !draft.key || !isApprovalTicket(draft)) return "";
+    const plan = approvalPlan(draft), l = lockFor(draft.key);
+    const withdrawn = draft.status === "done" && res(draft) === "withdrawn";
+    const locked = !!(l && l.locked);
+    const waiting = ((l && l.waitingOn) || []).filter((r) => !r.closed);
+    const ctx = { links: linksInHtml(draft.description), waitingOn: (l && l.waitingOn) || [], blocks: (l && l.blocks) || [], ticketUrl: ticketUrl(draft.key) };
+    const changes = `<a class="kb-agent-link kb-approval-changes" id="f-request-changes" href="${esc(requestChangesUrl(draft, ctx))}" target="_blank" rel="noopener noreferrer" title="Opens a Claude chat with this ticket loaded. It writes your feedback back here with the PH Agent Console connector."><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>Request changes</span></a>`;
+    let state;
+    if (withdrawn) state = '<p class="kb-approval-state kb-none">Withdrawn: nothing to approve.</p>';
+    else if (plan.approved) state = `<p class="kb-approval-state kb-approval-done" role="status"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Approved${plan.remaining.length ? ` · still to do: ${esc(plan.remaining.join("; "))}` : ""}</p>`;
+    else state = `<button type="button" class="btn-primary kb-approve-btn" id="f-approve"${locked || !canWrite() ? " disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Approve</button>`
+      + (locked ? `<p class="kb-approval-state kb-none" id="f-approve-why">Approve opens when ${waiting.length === 1 ? "this is" : "these are"} delivered: ${esc(waiting.map((r) => r.title || r.key).join("; ") || "its blocker")}.</p>` : "");
+    return `<div class="kb-field kb-approval" data-field="signoff"><span class="field-label">Approval</span><div class="kb-approval-row">${state}${withdrawn ? "" : changes}</div></div>`;
+  }
+  function redrawApproval() {
+    const form = $("#task-form");
+    if (!form || !draft || draftIsNew) return;
+    const el = $('[data-field="signoff"]', form), html = approvalHTML();
+    const box = document.createElement("div"); box.innerHTML = html;
+    if (el) { if (html) el.replaceWith(box.firstElementChild); else el.remove(); }
+    else if (html) { const desc = $('[data-field="description"]', form); if (desc) desc.after(box.firstElementChild); }
+  }
+  let approving = false;
+  async function approveTicket() {
+    const d = draft;
+    if (!d || !d.key || approving || !canWrite()) return;
+    const task = taskByKey(d.key) || d;
+    if (isLockedTicket(d.key)) { refusedMove(task, "done", "completed"); return; }
+    approving = true;
+    const btn = $("#f-approve"); if (btn) btn.disabled = true;
+    try {
+      let ticked = [];
+      const list = await store.changeCriteria(d.key, (cur) => {
+        const plan = approvalPlan({ ...d, acceptanceCriteria: cur });
+        if (!plan.tick.length) return null;
+        ticked = cur.filter((c) => plan.tick.includes(c.id)).map((c) => c.text);
+        return { list: cur.map((c) => (plan.tick.includes(c.id) ? { ...c, done: true } : c)), activity: [`approved this ticket${ticked.length ? `: ${ticked.join("; ")}` : ""}`] };
+      });
+      if (list && draft === d) d.acceptanceCriteria = list.map((c) => ({ ...c }));
+      const text = `Approved${ticked.length ? `: ${ticked.join("; ")}` : ""}.`;
+      await store.addComment(d.key, { html: `<p>${esc(text)}</p>`, text });
+      const plan = approvalPlan({ ...d, acceptanceCriteria: list || d.acceptanceCriteria || [] });
+      if (plan.completes && task.status !== "done") moveTaskTo(d.key, "done", null, undefined, "completed", "");
+      else toast(`<b>${esc(d.key)}</b> approved${plan.remaining.length ? ` · still to do: ${esc(plan.remaining.join("; "))}` : ""}`);
+    } catch (e) { fail(e); }
+    finally { approving = false; if (draft === d) redrawCriteria(); }
+  }
+
   // Waiting on / Blocks (yrjTyVBTfy09asCsoxqN): both boards, with each
   // ticket's board, title and column and a link that opens it; an admin can
   // unlock a locked ticket with a reason.
@@ -2177,6 +2239,7 @@ export function mountStaffKanban(ctx) {
   function redrawDeps() {
     const form = $("#task-form");
     if (!form || !draft || draftIsNew) return;
+    redrawApproval();
     const el = $('[data-field="deps"]', form), html = depsHTML();
     const box = document.createElement("div"); box.innerHTML = html;
     if (el) { if (html) el.replaceWith(box.firstElementChild); else el.remove(); }
@@ -2278,7 +2341,7 @@ export function mountStaffKanban(ctx) {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
     return items.map((c) => `<li class="kb-comment" data-comment="${esc(c.id || "")}">${avatar(c.author)}<div class="kb-comment-body"><div class="kb-comment-meta"><b>${esc(fullName(c.author))}</b> · ${fmtDate(c.at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${c.voice ? ' · <span class="kb-comment-voice" title="Added by voice"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span class="visually-hidden">Added by voice</span></span>' : ""}${c.edited ? ' · <span class="kb-comment-edited">edited</span>' : ""}${commentMenuHTML(c)}</div>${c.id && c.id === editingComment
         ? `<div class="kb-editor kb-editor-compact" id="f-comment-edit"></div><div class="kb-add-row kb-add-row-end"><button type="button" class="btn-ghost" data-comment-cancel>Cancel</button><button type="button" class="btn-ghost" data-comment-save disabled>Save</button></div>`
-        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.sanitize(c.html)) : esc(c.text)}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
+        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.linkify(KBEditor.sanitize(c.html))) : KBEditor.linkify(esc(c.text))}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
   };
   // ── History (KB-HIST-1) ──────────────────────────────────────────────────
   // The ticket's audit trail, newest first, in the reader's own time zone, under the figures read from it:
@@ -2354,10 +2417,10 @@ export function mountStaffKanban(ctx) {
   function renderForm() {
     const form = $("#task-form");
     // A new task always starts in Backlog and has nothing to comment on yet.
-    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "description", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
+    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "description", "signoff", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
     // Status sits under Type, above the parent and Assignee (a new task has none: it starts in Backlog).
     const side = ["priority", "type"].concat(draftIsNew ? [] : ["status"], ["epic", "assignee", "reporter", "release", "estimate", "logged", "sprint", "project", "due", "labels"]);
-    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
+    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || k === "signoff" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
     const hidden = OPTIONAL_FIELDS.map((f) => f.key).filter((k) => k !== "flag" && !fieldOn(k) && !(draftIsNew && k === "comments"));
     // On an existing ticket, hidden fields stay editable below; a new task shows only the configured form.
     // "More fields" and the Created line close the left column, so the details column stays pinned beside
