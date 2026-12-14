@@ -46,6 +46,11 @@ function page_summary( $post ) {
 	return $d;
 }
 
+/** The page's modified time (ISO 8601, GMT): the WebPage dateModified, the same time as its visible "Last updated" date. */
+function page_modified( $post ) {
+	return function_exists( 'get_post_modified_time' ) ? (string) get_post_modified_time( 'c', true, $post ) : '';
+}
+
 function page_title( $post ) {
 	return trim( wp_strip_all_tags( get_the_title( $post ) ) );
 }
@@ -80,7 +85,8 @@ add_action( 'wp_head', function () {
 	if ( ! $post ) {
 		return;
 	}
-	$j = json_ld( graph_for( $post->ID, page_title( $post ), page_summary( $post ) ) );
+	// dateModified: the same modified time as the page's visible "Last updated" date (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6).
+	$j = json_ld( graph_for( $post->ID, page_title( $post ), page_summary( $post ), page_modified( $post ) ) );
 	if ( $j !== '' ) {
 		echo '<script type="application/ld+json">' . $j . "</script>\n";
 		do_action( 'ph_org_ld_printed' );

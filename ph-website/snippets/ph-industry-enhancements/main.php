@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.48';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.49';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -14,6 +14,7 @@ require_once __DIR__ . '/simple-lead.php';
 require_once __DIR__ . '/leads.php';
 require_once __DIR__ . '/tour.php';
 require_once __DIR__ . '/operator.php';
+require_once __DIR__ . '/comparison.php';
 require_once __DIR__ . '/cta.php';
 require_once __DIR__ . '/calculators-wp.php';
 require_once __DIR__ . '/home-industries.php';

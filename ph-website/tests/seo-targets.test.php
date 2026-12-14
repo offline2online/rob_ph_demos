@@ -79,7 +79,7 @@ ok( false !== stripos( json_encode( $faq['grocery']['faq'] ), 'supermarket digit
 
 /* The three retail media pages point to each other with descriptive anchors */
 foreach ( array( 'retail-media', 'run-your-own-rmn', 'white-label-retail-media-platform' ) as $key ) {
-	foreach ( $faq[ $key ]['pointers'] as $pt ) {
+	foreach ( $faq[ $key ]['pointers'] ?? $faq[ $key ]['pointer_line'] as $pt ) {
 		ok( str_word_count( $pt[1] ) >= 4 && ! preg_match( '/^(learn more|read more|click here|see more|here)$/i', $pt[1] ), "$key: descriptive anchor \"{$pt[1]}\"" );
 	}
 }

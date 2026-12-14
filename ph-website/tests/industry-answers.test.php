@@ -18,7 +18,7 @@ function ok( $cond, $msg ) {
 }
 $dir = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
 require_once $dir . '/industry-answers.php';
-use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_def_html,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_pointers_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers};
+use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_def_html,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_pointers_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers,ind_pointer_line_html,ind_compare_html,ind_howto_ld_node,ind_updated_end_html,ind_append_updated_end};
 
 $all = require $dir . '/industry-faq.php';
 $ld  = require $dir . '/ld.php';
@@ -211,11 +211,11 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.48'" ), 'assets version 1.9.48' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.49'" ), 'assets version 1.9.49' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
-ok( false !== strpos( $ah, "false !== strpos( \$html, 'data-phind=\"updated\"' ) ? ''" ), 'ai-hygiene prints Last updated only when the page does not already show it' );
+ok( false !== strpos( $ah, "ai_date_shown_elsewhere( \$html ) ? ''" ) && false !== strpos( $ah, "false !== strpos( (string) \$html, 'data-phind=\"updated\"' )" ) && false !== strpos( $ah, "! empty( \$e['updated_end'] )" ), 'ai-hygiene prints Last updated only when the page does not show it itself (under the H1, or at the end with updated_end)' );
 $ia = file_get_contents( $dir . '/industry-answers.php' );
 ok( false !== strpos( $ia, "add_filter( 'elementor/frontend/the_content', __NAMESPACE__ . '\\\\ind_answers_mount', 20 )" ), 'fill registered on elementor/frontend/the_content' );
 ok( false !== strpos( $ia, "'data-elementor-id=\"' . (int) \$post->ID . '\"'" ), 'fill runs on the page\'s own document only' );
@@ -230,33 +230,41 @@ $paths = array( 'retail-media' => '/industries/retail-media/', 'run-your-own-rmn
 foreach ( $paths as $key => $path ) {
 	$e = $all[ $key ];
 	ok( 'https://personalisationhub.com' . $path === ind_answers_url( $key ), "$key: its own address" );
-	/* One reader each: pointers to the other two pages, with an "If you are a ..." line */
-	$to = array_column( $e['pointers'], 2 );
+	/* One reader each: pointers to the other two pages ("If you are a ..." lines; one small line on the White Label page) */
+	$pl = $e['pointers'] ?? $e['pointer_line'];
+	$to = array_column( $pl, 2 );
 	sort( $to );
 	$want = array_values( array_diff( array_values( $paths ), array( $path ) ) );
 	sort( $want );
 	ok( $to === $want, "$key: points to the other two pages" );
-	foreach ( $e['pointers'] as $pt ) {
-		ok( 0 === strpos( $pt[0], 'If you are ' ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: an \"If you are a ...\" pointer to a site path: {$pt[1]}" );
+	foreach ( $pl as $pt ) {
+		ok( ( isset( $e['pointers'] ) ? 0 === strpos( $pt[0], 'If you are ' ) : '? See' === substr( $pt[0], -5 ) ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: a pointer to a site path: {$pt[1]}" );
 	}
-	$ph = ind_pointers_html( $key );
-	ok( count( $e['pointers'] ) === substr_count( $ph, '<p class="ph-ind-for">' ) && false !== strpos( $ph, '<a href="' . $e['pointers'][0][2] . '">' ), "$key: pointers are visible links" );
+	if ( isset( $e['pointers'] ) ) {
+		$ph = ind_pointers_html( $key );
+		ok( count( $e['pointers'] ) === substr_count( $ph, '<p class="ph-ind-for">' ) && false !== strpos( $ph, '<a href="' . $e['pointers'][0][2] . '">' ), "$key: pointers are visible links" );
+	} else {
+		$ph = ind_pointer_line_html( $key );
+		ok( 1 === substr_count( $ph, '<p' ) && count( $pl ) === substr_count( $ph, '<a href="' ) && '' === ind_pointers_html( $key ), "$key: the pointers are one line of links" );
+	}
 	/* The main question as an H2 with numbered steps */
 	$h = ind_howto_html( $key );
 	ok( 1 === substr_count( $h, '<h2' ) && false !== strpos( $h, '>' . htmlspecialchars( $e['howto']['q'], ENT_QUOTES, 'UTF-8' ) . '</h2>' ) && '?' === substr( $e['howto']['q'], -1 ), "$key: the main question is a question H2" );
 	ok( count( $e['howto']['steps'] ) >= 3 && count( $e['howto']['steps'] ) === substr_count( $h, '<li>' ) && false !== strpos( $h, '<ol class="ph-ind-steps">' ), "$key: numbered steps" );
 	$copy = json_encode( $e );
 	ok( false === stripos( $copy, 'personaliz' ), "$key: personalisation spelled with an S" );
-	ok( ! preg_match( '/\b(dsp|programmatic|sms|mcp)\b/i', json_encode( array( $e['howto'], $e['pointers'], $e['definition'] ?? '' ) ) ), "$key: the steps, pointers and definition say nothing about DSPs, programmatic, SMS or MCP" );
+	ok( ! preg_match( '/\b(dsp|programmatic|sms|mcp)\b/i', json_encode( array( $e['howto'], $pl, $e['definition'] ?? '', $e['compare'] ?? '' ) ) ), "$key: the steps, pointers, definition and table say nothing about DSPs, programmatic, SMS or MCP" );
 	ok( ! preg_match( '/\b(Amazon Signage|Samsung|LG|BrightSign|ScreenCloud|Broadsign|Vistar|Walmart|Kroger|Tesco|Coles|Woolworths|Larkspur|Fernhollow|Corvane)\b/', $copy ), "$key: no client, prospect or signage vendor name" );
-	ok( ! preg_match( '/[$%]|\b\d+(\.\d+)?\s*(x|times)\b/i', json_encode( array( $e['howto'], $e['pointers'] ) ) ), "$key: no invented figures in the steps" );
+	ok( ! preg_match( '/[$%]|\b\d+(\.\d+)?\s*(x|times)\b/i', json_encode( array( $e['howto'], $pl, $e['compare'] ?? '' ) ) ), "$key: no invented figures in the steps" );
 	ok( false === stripos( $copy, 'backlog-tracker-e4ed2' ) && false === stripos( $copy, 'web.app' ), "$key: no console host" );
 	/* The twin opens with the same answers */
 	$tm = ind_twin_answers_md( $key );
 	ok( false !== strpos( $tm, '## ' . $e['howto']['q'] . "\n\n1. **" . $e['howto']['steps'][0][0] . ':** ' . $e['howto']['steps'][0][1] . "\n" ), "$key twin: the main question and its first step" );
-	ok( false !== strpos( $tm, $e['pointers'][0][0] . ' [' . $e['pointers'][0][1] . '](https://personalisationhub.com' . $e['pointers'][0][2] . ').' ), "$key twin: the pointers, absolute" );
+	if ( isset( $e['pointers'] ) ) {
+		ok( false !== strpos( $tm, $e['pointers'][0][0] . ' [' . $e['pointers'][0][1] . '](https://personalisationhub.com' . $e['pointers'][0][2] . ').' ), "$key twin: the pointers, absolute" );
+	}
 }
-ok( 'How does a retailer launch an in-store retail media network?' === $rm['howto']['q'] && 'How do I start my own retail media network?' === $rmn['howto']['q'] && 'How do you launch a retail media network on a white-label platform?' === $wl['howto']['q'], 'each page has its own main question' );
+ok( 'How does a retailer launch an in-store retail media network?' === $rm['howto']['q'] && 'How do I start my own retail media network?' === $rmn['howto']['q'] && 'How Do You Launch A Retail Media Network On A White Label Platform?' === $wl['howto']['q'], 'each page has its own main question (the White Label page\'s in Title Case, like its other headings)' );
 ok( 'Personalisation Hub is a white-label retail media and in-store personalisation platform for anyone who wants to start a retail media network, self-hosted in your own AWS account.' === $rmn['definition'], 'Run Your Own RMN: its one-sentence definition' );
 ok( ! isset( $wl['definition'] ) && ! isset( $wl['faq'] ) && ! isset( $rmn['faq'] ) && ! empty( $wl['one_h1'] ), 'White Label: its opening paragraph is its definition; its FAQ (PH Agent Endpoint) and the RMN FAQ (operator-content.php) are not duplicated here; one H1' );
 ok( '' === ind_faq_html( 'run-your-own-rmn' ) && null === ind_faq_ld_node( 'white-label-retail-media-platform' ) && null === ind_twin_faq_md( 'run-your-own-rmn' ), 'no second FAQ or FAQPage for the pages that have their own' );
@@ -279,7 +287,44 @@ $wp = '<div data-elementor-type="wp-page" data-elementor-id="3266"><h1 class="el
 $wf = ind_answers_fill( $wp, 'white-label-retail-media-platform', '2026-12-12T03:00:00+00:00', '12 December 2026' );
 ok( 1 === substr_count( $wf, '<h1' ) && 1 === substr_count( $wf, '</h1>' ), 'White Label: exactly one H1' );
 ok( false !== strpos( $wf, '<h1 class="elementor-heading-title">White label retail media platform, branded as your own</h1>' ) && false !== strpos( $wf, '<h2 class="elementor-heading-title elementor-size-default">White label, branded as yours</h2>' ), 'White Label: the first H1 is kept, the second becomes an H2 with its classes' );
-ok( false === strpos( $wf, 'class="ph-ind-def-s"' ) && false !== strpos( $wf, 'data-phind="updated"' ) && 2 === substr_count( $wf, 'class="ph-ind-for"' ) && 1 === substr_count( $wf, 'data-phind="howto"' ), 'White Label: Last updated, the two pointers and the steps; its own opening paragraph stays its definition' );
+ok( false === strpos( $wf, 'data-phind="definition"' ) && false === strpos( $wf, 'data-phind="updated"' ) && 0 === substr_count( $wf, 'class="ph-ind-for"' ), 'White Label: no definition block and no date in the hero; its own opening paragraph stays its definition' );
+ok( 1 === substr_count( $wf, 'data-phind="pointers"' ) && false !== strpos( $wf, 'branded as your own</h1><p class="ph-ind-pointer-line" data-phind="pointers">' ), 'White Label without containers: the one pointer line falls back under the H1' );
+ok( 1 === substr_count( $wf, 'data-phind="howto"' ) && strpos( $wf, 'data-phind="pointers"' ) < strpos( $wf, 'data-phind="howto"' ) && false === strpos( $wf, 'data-phind="compare"' ), 'White Label without containers: the steps after the pointer line; no table without its ph-ind-compare container' );
+ok( ind_answers_fill( $wf, 'white-label-retail-media-platform', 'x', 'y' ) === $wf, 'White Label: filling twice changes nothing' );
+/* White Label with its containers (draft page 10877): the pointer line under the buttons, steps, then the table */
+$wc = '<div data-elementor-type="wp-page" data-elementor-id="3266"><div class="hero"><h1>White Label Retail Media Platform</h1><p>Your retail media network, under your own brand.</p><p>A white label retail media platform lets a retailer run its own retail media network under its own brand.</p><div class="ctas"><a href="#">Try Free With AWS</a></div><div class="e-flexbox" id="ph-ind-pointers"></div></div><div class="e-flexbox" id="ph-ind-howto"></div><div class="e-flexbox" id="ph-ind-compare"></div><h2>Your Brand, Your Domain, Your Advertiser Relationships</h2></div>';
+$wcf = ind_answers_fill( $wc, 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
+ok( false !== strpos( $wcf, 'id="ph-ind-pointers"><p class="ph-ind-pointer-line" data-phind="pointers">Launching media in your own stores? See <a href="/industries/retail-media/">Retail Media For Retailers</a>. Building a network across venues you don&#039;t own? See <a href="/run-your-own-rmn/">Run Your Own RMN</a>.</p></div>' ), 'White Label: exactly the ticket\'s pointer line, in its container under the buttons' );
+ok( false !== strpos( $wcf, 'id="ph-ind-howto"><section class="ph-ind-howto"' ) && false !== strpos( $wcf, 'id="ph-ind-compare"><section class="ph-ind-compare"' ) && strpos( $wcf, 'id="ph-ind-howto"' ) < strpos( $wcf, 'id="ph-ind-compare"' ), 'White Label: the steps and the table in their containers, the table after the steps' );
+ok( 1 === substr_count( $wcf, 'data-phind="pointers"' ) && false === strpos( $wcf, 'data-phind="updated"' ) && false === strpos( $wcf, 'data-phind="definition"' ) && 1 === substr_count( $wcf, '<h1' ), 'White Label: one pointer line, no hero date, no definition block, one H1' );
+ok( false === stripos( strip_tags( $wcf ), 'white-label' ) && false === stripos( $wcf, 'not ours' ) && false === stripos( json_encode( array_diff_key( $wl, array( 'path' => 1 ) ) ), 'white-label' ) && false === stripos( json_encode( $wl ), 'not ours' ), 'White Label: no "white-label" and no "not ours" in what this snippet prints' );
+/* White Label: Last updated at the end of the page, once */
+$end = ind_updated_end_html( 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
+ok( '<div class="ph-ind-end"><p class="ph-ind-updated ph-ind-updated-end" data-phind="updated">Last updated <time datetime="2026-12-14T03:00:00+00:00">14 December 2026</time></p></div>' === $end, 'White Label: the end-of-page Last updated line, the modified time as dateModified' );
+ok( '' === ind_updated_end_html( 'run-your-own-rmn', 'x', 'y' ) && '' === ind_updated_end_html( 'white-label-retail-media-platform', '', '' ), 'only the page with updated_end, and only with a date' );
+$ec = ind_append_updated_end( $wcf . '<section class="ph-faq" id="questions"></section>', 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
+ok( '<section class="ph-faq" id="questions"></section>' . $end === substr( $ec, -strlen( '<section class="ph-faq" id="questions"></section>' . $end ) ) && 1 === substr_count( $ec, 'data-phind="updated"' ), 'White Label: Last updated comes after the FAQ, at the end of the main content' );
+ok( ind_append_updated_end( $ec, 'white-label-retail-media-platform', 'x', 'y' ) === $ec && ind_append_updated_end( 'c', 'retail-media', 'x', 'y' ) === 'c', 'appended once, and only on that page' );
+ok( '' === ind_def_html( 'white-label-retail-media-platform', 'x', 'y' ) && false !== strpos( ind_def_html( 'run-your-own-rmn', 'x', 'y' ), 'data-phind="updated"' ), 'the other answer pages keep their date under the H1' );
+/* White Label: the Build / Join / White label table */
+$ct = ind_compare_html( 'white-label-retail-media-platform' );
+ok( 'Build, Join Or White Label: Which Retail Media Route Fits?' === $wl['compare']['h'] && false !== strpos( $ct, '<h2 class="ph-ind-compare-h" id="ph-ind-compare-h">Build, Join Or White Label: Which Retail Media Route Fits?</h2>' ), 'table: the ticket\'s heading, as an H2' );
+ok( array( 'Build in-house', 'Join a third-party network', 'White label platform' ) === $wl['compare']['cols'] && 3 === substr_count( $ct, '<th scope="col"' ), 'table: three columns, Build in-house / Join a third-party network / White label platform' );
+ok( array( 'Time to launch', 'Brand advertisers see', 'Who owns the data', 'Who owns advertiser relationships', 'Upfront technology cost' ) === array_column( $wl['compare']['rows'], 0 ) && 5 === substr_count( $ct, '<th scope="row">' ) && 15 === substr_count( $ct, '<td' ) - 1, 'table: the five rows, each with a cell per column' );
+ok( 1 === substr_count( $ct, '<table' ) && false !== strpos( $ct, '<div class="ph-ind-compare-scroll" role="region" aria-labelledby="ph-ind-compare-h" tabindex="0">' ), 'table: a real HTML table in a region that scrolls sideways on a phone' );
+$cc = json_encode( $wl['compare'] );
+ok( ! preg_match( '/\b(Amazon|Walmart|Kroger|Tesco|Coles|Woolworths|Target|Instacart|Criteo|Broadsign|Vistar|ScreenCloud|Google|Trade Desk|Samsung|LG|BrightSign)\b/', $cc ), 'table: no vendor, network or client names' );
+foreach ( $wl['compare']['rows'] as $r ) {
+	ok( ! in_array( trim( $r[1] ), array( 'Yours', 'High', 'Low' ), true ) && 0 === strpos( $r[2], 'Typically' ) && 4 === count( $r ), 'table: the Join column is hedged and no cell is a bare Yours/High/Low: ' . $r[0] );
+}
+ok( false !== strpos( $wl['compare']['rows'][0][3], 'about 1 hour 15 minutes' ) && false !== strpos( $wl['compare']['rows'][2][3], 'own AWS account' ) && false !== strpos( $wl['compare']['rows'][4][3], '30-day free trial' ), 'table: the White label column states only the page\'s own claims (install time, own AWS account, free trial)' );
+ok( false !== strpos( $css, '.ph-ind-compare .ph-ind-compare-scroll{overflow-x:auto' ) && false !== strpos( $css, '.ph-ind-pointer-line{' ) && false !== strpos( $css, '.ph-ind-end .ph-ind-updated-end{' ), 'enhance.css styles the pointer line, the scrolling table and the end date' );
+/* White Label: the HowTo JSON-LD is the visible steps, word for word; no other page gets one */
+$hl = ind_howto_ld_node( 'white-label-retail-media-platform' );
+ok( 'HowTo' === $hl['@type'] && $wl['howto']['q'] === $hl['name'] && 'https://personalisationhub.com/white-label-retail-media-platform/#webpage' === $hl['isPartOf']['@id'], 'HowTo: named after the main question, part of the page' );
+ok( 5 === count( $hl['step'] ) && array_column( $wl['howto']['steps'], 0 ) === array_column( $hl['step'], 'name' ) && array_column( $wl['howto']['steps'], 1 ) === array_column( $hl['step'], 'text' ) && array( 1, 2, 3, 4, 5 ) === array_column( $hl['step'], 'position' ), 'HowTo: five steps, word for word' );
+ok( null === ind_howto_ld_node( 'retail-media' ) && null === ind_howto_ld_node( 'run-your-own-rmn' ) && null === ind_howto_ld_node( 'convenience' ), 'HowTo: the White Label page only' );
+ok( false !== strpos( $ia, "add_filter( 'the_content', __NAMESPACE__ . '\\\\ind_answers_updated_end', 100 )" ) && false !== strpos( $ia, "add_action( 'wp_head', __NAMESPACE__ . '\\\\ind_answers_howto_ld', 23 )" ), 'wiring: end date after the FAQ (priority 100), HowTo in the head' );
 ok( '<div><h1>One</h1><h2>Two</h2></div>' === ind_one_h1( '<div><h1>One</h1><h2>Two</h2></div>' ) && '<p>none</p>' === ind_one_h1( '<p>none</p>' ), 'one H1: unchanged with one H1 or none' );
 ok( false === strpos( ind_answers_fill( '<div><h1>A</h1><h1>B</h1></div>', 'retail-media', 'x', 'y' ), '<h2>B</h2>' ), 'one H1: only on a page whose entry asks for it' );
 /* Twins */

@@ -63,10 +63,25 @@ $wls = array_values( array_filter( $wl['@graph'], function ( $n ) { return 'Soft
 ok( 1 === count( $wls ) && 'https://personalisationhub.com/#software' === $wls[0]['@id'] && $wl['@graph'][0] === organization_node(), 'White Label page: one SoftwareApplication (shared id), the shared Organization' );
 ok( 'Personalisation Hub' === $wls[0]['name'] && 'BusinessApplication' === $wls[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $wls[0]['operatingSystem'], 'White Label page: name, BusinessApplication, self-hosted in your AWS account' );
 ok( 0 === strpos( $wls[0]['description'], 'A white label retail media platform lets a retailer run its own retail media network under its own brand.' ), "White Label page: description is the page's opening definition" );
-ok( $wls[0]['offers'] === $offer && ! isset( $wls[0]['aggregateRating'] ) && ! isset( $wls[0]['review'] ), 'White Label page: the free trial offer (its FAQ shows the trial), no rating or review' );
+ok( $wls[0]['offers'][0] === $offer && ! isset( $wls[0]['aggregateRating'] ) && ! isset( $wls[0]['review'] ), 'White Label page: the free trial offer first (its FAQ shows the trial), no rating or review' );
+/* 14 Dec 2026 (caZ3r0V9DylWxr6e9Xn6): description = the new intro; one Offer per pricing card; WebPage dateModified */
+ok( 'A white label retail media platform lets a retailer run its own retail media network under its own brand. Personalisation Hub installs in your own AWS account in about 1 hour 15 minutes, so you can sell advertising on your in-store screens, app and website while shopper and sales data stay inside your environment.' === $wls[0]['description'], 'White Label page: SoftwareApplication description is the new intro, word for word' );
+$wlo = array_slice( $wls[0]['offers'], 1 );
+ok( array( array( 'Base Platform Licence', '5000', 'per instance per month' ), array( 'AI-Native Digital Signage', '99', 'per display per month' ), array( 'Personalisation in Retail', '99', 'per store per month' ) ) === array_map( function ( $o ) { return array( $o['name'], $o['price'], $o['priceSpecification']['unitText'] ); }, $wlo ), 'White Label page: one Offer per pricing card, USD 5,000 / 99 / 99 per month' );
+foreach ( $wlo as $o ) {
+	ok( 'Offer' === $o['@type'] && 'USD' === $o['priceCurrency'] && 'UnitPriceSpecification' === $o['priceSpecification']['@type'] && $o['price'] === $o['priceSpecification']['price'] && 'USD' === $o['priceSpecification']['priceCurrency'] && 'P1M' === $o['priceSpecification']['billingDuration'] && 'https://personalisationhub.com/white-label-retail-media-platform/' === $o['url'], 'White Label page: a valid monthly USD Offer: ' . $o['name'] );
+}
+$wlpage = array_values( array_filter( graph_for( 3266, 'T', 'x', '2026-12-14T03:00:00+00:00' )['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) );
+ok( '2026-12-14T03:00:00+00:00' === $wlpage[0]['dateModified'] && ! isset( array_values( array_filter( $wl['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) )[0]['dateModified'] ), 'WebPage dateModified: the modified time when given, none otherwise' );
+ok( false !== strpos( file_get_contents( dirname( __DIR__ ) . '/snippets/ph-agent-endpoint/main.php' ), "page_summary( \$post ), page_modified( \$post ) )" ), 'main.php: WebPage dateModified from the page modified time (the same time as the visible Last updated date)' );
+ok( 1 === count( array_filter( $wl['@graph'], function ( $n ) { return 'BreadcrumbList' === $n['@type']; } ) ), 'White Label page: BreadcrumbList present' );
 ok( null === \AngieSnippets\PhAgentEndpoint___ID__\retail_software_node( 7020 ) && $g['@graph'][1] === software_node(), 'other pages keep the shared SoftwareApplication' );
 ok( count( graph_for( 2389, 'Home', '' )['@graph'][3]['itemListElement'] ) === 1, 'home breadcrumb is one item' );
 ok( count( $g['@graph'][3]['itemListElement'] ) === 2, 'feature breadcrumb is two items' );
+
+/* markdown: tables (14 Dec 2026, caZ3r0V9DylWxr6e9Xn6: the White Label page's comparison table in its twin) */
+$tmd = html_to_markdown( '<h2>Which route?</h2><div><table><thead><tr><td></td><th scope="col">Build</th><th scope="col">White label</th></tr></thead><tbody><tr><th scope="row">Time to launch</th><td>Long</td><td>About 1 hour 15 minutes</td></tr><tr><th scope="row">Data</th><td>A | B</td><td><strong>You</strong></td></tr></tbody></table></div><p>After.</p>' );
+ok( false !== strpos( $tmd, "## Which route?\n\n|  | Build | White label |\n| --- | --- | --- |\n| Time to launch | Long | About 1 hour 15 minutes |\n| Data | A \\| B | **You** |\n\nAfter." ), 'markdown: a table becomes a markdown table (header, separator, rows; pipes escaped)' );
 
 /* markdown */
 $html = '<header><nav><a href="/x">Menu</a></nav></header><h1>Digital Signage</h1><p>Run <strong>screens</strong> with <a href="/personalisation/">personalisation</a>.</p>'
@@ -134,9 +149,11 @@ function get_the_title( $p ) { return $p->post_title; }
 function is_singular() { return true; }
 function get_queried_object_id() { return $GLOBALS['q'] ?? 0; }
 function esc_url( $u ) { return $u; }
+function get_post_modified_time( $f = 'c', $gmt = false, $p = null ) { return '2026-12-14T03:00:00+00:00'; }
 function delete_transient() {}
 require $dir . '/main.php';
 ok( ! empty( $GLOBALS['hooks']['ph_llms_txt'] ) && ! empty( $GLOBALS['hooks']['wp_head'] ) && ! empty( $GLOBALS['hooks']['template_redirect'] ), 'snippet registers its hooks' );
+ok( '2026-12-14T03:00:00+00:00' === \AngieSnippets\PhAgentEndpoint___ID__\page_modified( null ), 'page_modified(): the post modified time in GMT (the WebPage dateModified)' );
 $llms = $GLOBALS['hooks']['ph_llms_txt'][0]( "# PH\n" );
 ok( strpos( $llms, 'Digital Signage' ) !== false, 'published page listed through the filter' );
 ok( strpos( $llms, 'Store Sites' ) === false && strpos( $llms, 'Personalisation](' ) === false, 'draft and protected pages absent through the filter' );
@@ -588,6 +605,14 @@ foreach ( $ihpages as $pg ) {
 	ok( isset( $facts['Installation time'] ) && strpos( $facts['Installation time'], '1 hour 15 minutes' ) !== false, "installation time states the Marketplace figure for $k" );
 }
 ok( count( array_unique( $ihdescs ) ) === count( $ihdescs ), 'fallback descriptions are unique' );
+/* 14 Dec 2026 (caZ3r0V9DylWxr6e9Xn6): the Key facts summary is one grammatical sentence on every feature page */
+$wlsum = ( $ihns . 'ai_summary' )( 'feature', 'white-label-retail-media-platform' );
+ok( 0 === strpos( $wlsum, 'The white label retail media platform is part of Personalisation Hub, a self-hosted personalisation platform for businesses with physical locations. ' ), 'Key facts: the White Label summary reads as one grammatical sentence' );
+foreach ( array_keys( ( $ihns . 'ai_feature_pages' )() ) as $k ) {
+	$sm = ( $ihns . 'ai_summary' )( '/' === $k ? 'home' : 'feature', $k );
+	ok( false === strpos( $sm, 'is part of Personalisation Hub is' ) && 1 === substr_count( $sm, 'self-hosted personalisation platform for businesses with physical locations' ), "Key facts: no run-on \"is part of ... is\" sentence for $k" );
+}
+ok( 'What Should I Know About Personalisation Hub?' === ( $ihns . 'ai_facts_heading' )( 'feature', 'white-label-retail-media-platform', '' ) && 'What should I know about Personalisation Hub?' === ( $ihns . 'ai_facts_heading' )( 'feature', 'digital-signage', '' ) && 'What should I know about Personalisation Hub for Grocery & Supermarkets?' === ( $ihns . 'ai_facts_heading' )( 'industry', 'grocery', 'Grocery & Supermarkets' ), 'Key facts heading: Title Case on the White Label page only' );
 $ihsrc = file_get_contents( $ihd . 'ai-hygiene.php' );
 ok( strpos( $ihsrc, 'seopress_titles_title' ) === false, 'curated SEOPress titles are never filtered' );
 ok( strpos( $ihsrc, '<div class="ph-ai-lead">' ) === false, 'no .ph-ai-lead block is printed before the content' );
@@ -686,6 +711,10 @@ ok( 0 === $ltw_rc, 'llms-twins.test.php: ' . implode( ' ', $ltw_out ) );
 /* One target search per retail media, fuel and grocery page (14 Dec 2026): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/seo-targets.test.php' ) . ' 2>&1', $seo_out, $seo_rc );
 ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
+
+/* Comparison page, Personalisation Hub vs Broadsign (14 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
+ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
 
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
