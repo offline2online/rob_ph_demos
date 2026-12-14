@@ -147,7 +147,14 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 	}
 	ok( false === strpos( $h, '<h1' ) && false === strpos( $h, '<h2' ), "$key: the FAQ block adds no heading (the band keeps its own)" );
 	$d = ind_def_html( $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
-	ok( false !== strpos( $d, htmlspecialchars( $e['definition'], ENT_QUOTES, 'UTF-8' ) ) && false !== strpos( $d, 'Last updated <time datetime="2026-12-12T02:00:00+00:00">12 December 2026</time>' ), "$key: definition with the Last updated date" );
+	ok( '' === $d, "$key: clean hero (ticket 4CtWuldbFaHYH1KWJGXD): no definition block, pointers or date under the H1" );
+	ok( 0 === strpos( $e['intro'], $e['definition'] ) && str_word_count( $e['intro'] ) <= 60 && 2 === substr_count( $e['intro'], '. ' ) + 1, "$key: the intro opens with the definition and is one paragraph of at most 60 words" );
+	ok( false !== strpos( $md[ $key ], "\n\n" . $e['intro'] . "\n\n" ), "$key twin: opens with the intro the page shows" );
+	$end = ind_append_updated_end( '<div>x</div>', $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
+	ok( 1 === substr_count( $end, 'data-phind="updated"' ) && false !== strpos( $end, '<div>x</div><div class="ph-ind-end"><p class="ph-ind-updated ph-ind-updated-end" data-phind="updated">Last updated <time datetime="2026-12-12T02:00:00+00:00">12 December 2026</time></p></div>' ), "$key: Last updated once, at the end of the main content" );
+	$wm = json_decode( \AngieSnippets\PhIndustryEnhancements_10063\ind_webpage_modified_json( $ld[ $key ], $key, '2026-12-12T02:00:00+00:00' ), true );
+	$wp = array_values( array_filter( $wm['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) );
+	ok( 1 === count( $wp ) && '2026-12-12T02:00:00+00:00' === $wp[0]['dateModified'], "$key: WebPage dateModified is the page's modified time, as its Last updated line" );
 	ok( false === strpos( ind_def_html( $key ), 'Last updated' ), "$key: no date given, no Last updated line" );
 
 	/* JSON-LD: exactly the visible FAQ once mounted; unchanged before */
@@ -171,14 +178,14 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 	/* Fill: mounts, fallback after the H1, once only, no FAQ without its container */
 	$page = '<div data-elementor-type="wp-page" data-elementor-id="9"><div class="e-con"><h1 class="elementor-heading-title">Fuel stops into baskets</h1></div><div class="e-con" id="ph-ind-faq"></div><div id="ph-ind-definition-x"></div></div>';
 	$f    = ind_answers_fill( $page, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' );
-	ok( false !== strpos( $f, '</h1><div class="ph-ind-def" data-phind="definition">' ), "$key: no definition container: the definition goes straight after the H1" );
+	ok( false === strpos( $f, 'data-phind="definition"' ) && false === strpos( $f, 'data-phind="pointers"' ), "$key: nothing printed under the H1 (the hero is Elementor's)" );
 	ok( false !== strpos( $f, '<h1 class="elementor-heading-title">Fuel stops into baskets</h1>' ), "$key: the H1 is unchanged" );
 	ok( false !== strpos( $f, 'id="ph-ind-faq"><section class="ph-ind-faq" data-phind="faq"' ), "$key: the FAQ fills its container" );
 	ok( ( 'retail-media' === $key ? 1 : 0 ) === substr_count( $f, 'data-phind="howto"' ), "$key: the main question with its steps only where the entry has one" );
-	ok( 1 === substr_count( $f, 'data-phind="updated"' ), "$key: one Last updated line" );
+	ok( 0 === substr_count( $f, 'data-phind="updated"' ), "$key: no Last updated line in the hero" );
 	ok( ind_answers_fill( $f, $key, '2026-12-12T02:00:00+00:00', '12 December 2026' ) === $f, "$key: filling twice changes nothing" );
 	$m = ind_answers_fill( '<div><h1>T</h1><div id="ph-ind-definition"></div></div>', $key, 'x', 'y' );
-	ok( false !== strpos( $m, '<h1>T</h1><div id="ph-ind-definition"><div class="ph-ind-def"' ), "$key: the definition container is used when there is one" );
+	ok( false === strpos( $m, 'class="ph-ind-def"' ), "$key: an old definition container stays empty" );
 	$n = ind_answers_fill( '<div><h1>T</h1><div class="faq">old</div></div>', $key, 'x', 'y' );
 	ok( false === strpos( $n, 'data-phind="faq"' ), "$key: no FAQ container, no generated FAQ (never two FAQs)" );
 
@@ -211,7 +218,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.49'" ), 'assets version 1.9.49' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.50'" ), 'assets version 1.9.50' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
@@ -231,18 +238,20 @@ foreach ( $paths as $key => $path ) {
 	$e = $all[ $key ];
 	ok( 'https://personalisationhub.com' . $path === ind_answers_url( $key ), "$key: its own address" );
 	/* One reader each: pointers to the other two pages ("If you are a ..." lines; one small line on the White Label page) */
-	$pl = $e['pointers'] ?? $e['pointer_line'];
+	$pl = $e['pointers'] ?? $e['pointer_line'] ?? $e['hero_pointer'];
 	$to = array_column( $pl, 2 );
 	sort( $to );
 	$want = array_values( array_diff( array_values( $paths ), array( $path ) ) );
 	sort( $want );
 	ok( $to === $want, "$key: points to the other two pages" );
 	foreach ( $pl as $pt ) {
-		ok( ( isset( $e['pointers'] ) ? 0 === strpos( $pt[0], 'If you are ' ) : '? See' === substr( $pt[0], -5 ) ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: a pointer to a site path: {$pt[1]}" );
+		ok( ( isset( $e['pointers'] ) ? 0 === strpos( $pt[0], 'If you are ' ) : 1 === preg_match( '/\? See( the)?$/', $pt[0] ) ) && 1 === preg_match( '#^/[a-z0-9/-]+/$#', $pt[2] ), "$key: a pointer to a site path: {$pt[1]}" );
 	}
 	if ( isset( $e['pointers'] ) ) {
 		$ph = ind_pointers_html( $key );
 		ok( count( $e['pointers'] ) === substr_count( $ph, '<p class="ph-ind-for">' ) && false !== strpos( $ph, '<a href="' . $e['pointers'][0][2] . '">' ), "$key: pointers are visible links" );
+	} elseif ( isset( $e['hero_pointer'] ) ) {
+		ok( '' === ind_pointer_line_html( $key ) && '' === ind_pointers_html( $key ), "$key: the pointer line is the page's own (Elementor), never printed by the snippet" );
 	} else {
 		$ph = ind_pointer_line_html( $key );
 		ok( 1 === substr_count( $ph, '<p' ) && count( $pl ) === substr_count( $ph, '<a href="' ) && '' === ind_pointers_html( $key ), "$key: the pointers are one line of links" );
@@ -263,9 +272,30 @@ foreach ( $paths as $key => $path ) {
 	if ( isset( $e['pointers'] ) ) {
 		ok( false !== strpos( $tm, $e['pointers'][0][0] . ' [' . $e['pointers'][0][1] . '](https://personalisationhub.com' . $e['pointers'][0][2] . ').' ), "$key twin: the pointers, absolute" );
 	}
+	if ( isset( $e['hero_pointer'] ) ) {
+		$hp = $e['hero_pointer'];
+		ok( false !== strpos( $tm, $hp[0][0] . ' [' . $hp[0][1] . '](https://personalisationhub.com' . $hp[0][2] . '). ' . $hp[1][0] . ' [' . $hp[1][1] . '](https://personalisationhub.com' . $hp[1][2] . ").\n\n" ) && false === strpos( $tm, $e['definition'] . "\n" ), "$key twin: the one pointer line, absolute; no separate definition line" );
+	}
 }
 ok( 'How does a retailer launch an in-store retail media network?' === $rm['howto']['q'] && 'How do I start my own retail media network?' === $rmn['howto']['q'] && 'How Do You Launch A Retail Media Network On A White Label Platform?' === $wl['howto']['q'], 'each page has its own main question (the White Label page\'s in Title Case, like its other headings)' );
-ok( 'Personalisation Hub is a white-label retail media and in-store personalisation platform for anyone who wants to start a retail media network, self-hosted in your own AWS account.' === $rmn['definition'], 'Run Your Own RMN: its one-sentence definition' );
+$hpl = array_map( function ( $p ) { return $p[0] . ' [' . $p[1] . '](https://personalisationhub.com' . $p[2] . ').'; }, $rmn['hero_pointer'] );
+ok( false !== strpos( (string) file_get_contents( dirname( __DIR__ ) . '/elementor/run-your-own-rmn.md' ), '"' . implode( ' ', $hpl ) . '"' ), 'Run Your Own RMN: the Elementor brief\'s pointer line is hero_pointer word for word (the twin and the page cannot drift)' );
+/* 4CtWuldbFaHYH1KWJGXD, 2nd review: a page-wide "white-label" -> "white label" edit put a space in an href. URL slugs keep their hyphen; no link path may hold whitespace. */
+$hp_bad = array();
+foreach ( array( 'retail-media', 'run-your-own-rmn' ) as $hk ) {
+	foreach ( $all[ $hk ]['hero_pointer'] ?? array() as $hp_row ) {
+		if ( ! preg_match( '#^/[a-z0-9/-]*$#', $hp_row[2] ) ) { $hp_bad[] = "$hk: " . $hp_row[2]; }
+	}
+}
+foreach ( glob( dirname( __DIR__ ) . '/elementor/*.md' ) as $brief ) {
+	preg_match_all( '#(?:href="|\]\()(https?://[^")]*|/[^")]*)#', (string) file_get_contents( $brief ), $bm );
+	foreach ( $bm[1] as $u ) {
+		if ( preg_match( '#\s#', $u ) ) { $hp_bad[] = basename( $brief ) . ': ' . $u; }
+	}
+}
+ok( 2 === count( $rmn['hero_pointer'] ) && 2 === count( $all['retail-media']['hero_pointer'] ) && array() === $hp_bad, 'hero pointer links and every link in the Elementor briefs are clean paths, no whitespace (the slug keeps "white-label")' . ( $hp_bad ? ': ' . implode( ', ', $hp_bad ) : '' ) );
+ok( 'Personalisation Hub is a white label retail media and in-store personalisation platform, self-hosted in your own AWS account.' === $rmn['definition'] && 0 === strpos( $rmn['intro'], $rmn['definition'] ) && false !== strpos( (string) file_get_contents( $dir . '/operator-content.php' ), "const OPERATOR_HERO_P      = '" . $rmn['intro'] . "';" ), 'Run Your Own RMN: its one-sentence definition opens the hero intro (OPERATOR_HERO_P)' );
+ok( false !== strpos( end( $rmn['howto']['steps'] )[1], 'our model is based on outcomes' ) && false !== strpos( end( $rmn['howto']['steps'] )[1], 'commercial model with venues' ) && false === stripos( str_replace( '/white-label-retail-media-platform/', '', json_encode( $rmn, JSON_UNESCAPED_SLASHES ) ), 'white-label' ), 'Run Your Own RMN: step 5 carries the outcomes model (the three-step band is gone); "white label" unhyphenated' );
 ok( ! isset( $wl['definition'] ) && ! isset( $wl['faq'] ) && ! isset( $rmn['faq'] ) && ! empty( $wl['one_h1'] ), 'White Label: its opening paragraph is its definition; its FAQ (PH Agent Endpoint) and the RMN FAQ (operator-content.php) are not duplicated here; one H1' );
 ok( '' === ind_faq_html( 'run-your-own-rmn' ) && null === ind_faq_ld_node( 'white-label-retail-media-platform' ) && null === ind_twin_faq_md( 'run-your-own-rmn' ), 'no second FAQ or FAQPage for the pages that have their own' );
 /* Keyword split: only the White Label page asks the white label question; the industry page's main question and steps never use the keyword */
@@ -276,9 +306,10 @@ ok( 3266 === ind_answers_doc_id( '<div data-elementor-type="wp-page" data-elemen
 /* Fill: Run Your Own RMN, steps after the definition when there is no container, into the container when there is one */
 $rp = '<div data-elementor-type="wp-page" data-elementor-id="10785"><div class="e-con"><h1>Run your own retail media network</h1><p>Without the upfront cost</p></div><div id="ph-rmn-faq"></div></div>';
 $rf = ind_answers_fill( $rp, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' );
-ok( false !== strpos( $rf, '</h1><div class="ph-ind-def" data-phind="definition"><p class="ph-ind-def-s">' . $rmn['definition'] . '</p><p class="ph-ind-for">' ), 'RMN: the definition and pointers straight after the H1' );
-ok( false !== strpos( $rf, 'Last updated <time datetime="2026-12-12T03:00:00+00:00">12 December 2026</time></p></div><section class="ph-ind-howto" data-phind="howto"' ), 'RMN: no steps container, the main question follows the definition and Last updated' );
-ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && 1 === substr_count( $rf, 'data-phind="updated"' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps and date once, no FAQ added (operator-content.php prints it)' );
+ok( false === strpos( $rf, 'data-phind="definition"' ) && false === strpos( $rf, 'data-phind="pointers"' ) && false === strpos( $rf, 'data-phind="updated"' ), 'RMN: clean hero, nothing printed under the H1 (definition, pointer line and footnote are Elementor copy)' );
+ok( false !== strpos( $rf, '</h1><section class="ph-ind-howto" data-phind="howto"' ), 'RMN: no steps container, the main question falls back straight after the H1' );
+ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps once, no FAQ added (operator-content.php prints it)' );
+ok( 1 === substr_count( ind_append_updated_end( $rf, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' ), 'data-phind="updated"' ), 'RMN: Last updated once, at the end of the main content' );
 ok( ind_answers_fill( $rf, 'run-your-own-rmn', 'x', 'y' ) === $rf, 'RMN: filling twice changes nothing' );
 $rc = ind_answers_fill( '<div><h1>T</h1><div class="e-con" id="ph-ind-howto"></div></div>', 'run-your-own-rmn', 'x', 'y' );
 ok( false !== strpos( $rc, 'id="ph-ind-howto"><section class="ph-ind-howto" data-phind="howto"' ) && 1 === substr_count( $rc, 'data-phind="howto"' ), 'the steps fill their container when the page has one' );
@@ -301,11 +332,11 @@ ok( false === stripos( strip_tags( $wcf ), 'white-label' ) && false === stripos(
 /* White Label: Last updated at the end of the page, once */
 $end = ind_updated_end_html( 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
 ok( '<div class="ph-ind-end"><p class="ph-ind-updated ph-ind-updated-end" data-phind="updated">Last updated <time datetime="2026-12-14T03:00:00+00:00">14 December 2026</time></p></div>' === $end, 'White Label: the end-of-page Last updated line, the modified time as dateModified' );
-ok( '' === ind_updated_end_html( 'run-your-own-rmn', 'x', 'y' ) && '' === ind_updated_end_html( 'white-label-retail-media-platform', '', '' ), 'only the page with updated_end, and only with a date' );
+ok( '' === ind_updated_end_html( 'industries', 'x', 'y' ) && '' === ind_updated_end_html( 'white-label-retail-media-platform', '', '' ) && '' !== ind_updated_end_html( 'run-your-own-rmn', 'x', 'y' ), 'only a page with updated_end, and only with a date' );
 $ec = ind_append_updated_end( $wcf . '<section class="ph-faq" id="questions"></section>', 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
 ok( '<section class="ph-faq" id="questions"></section>' . $end === substr( $ec, -strlen( '<section class="ph-faq" id="questions"></section>' . $end ) ) && 1 === substr_count( $ec, 'data-phind="updated"' ), 'White Label: Last updated comes after the FAQ, at the end of the main content' );
-ok( ind_append_updated_end( $ec, 'white-label-retail-media-platform', 'x', 'y' ) === $ec && ind_append_updated_end( 'c', 'retail-media', 'x', 'y' ) === 'c', 'appended once, and only on that page' );
-ok( '' === ind_def_html( 'white-label-retail-media-platform', 'x', 'y' ) && false !== strpos( ind_def_html( 'run-your-own-rmn', 'x', 'y' ), 'data-phind="updated"' ), 'the other answer pages keep their date under the H1' );
+ok( ind_append_updated_end( $ec, 'white-label-retail-media-platform', 'x', 'y' ) === $ec && ind_append_updated_end( 'c', 'pubs', 'x', 'y' ) === 'c', 'appended once, and only on a page with updated_end' );
+ok( '' === ind_def_html( 'white-label-retail-media-platform', 'x', 'y' ) && '' === ind_def_html( 'run-your-own-rmn', 'x', 'y' ), 'no answer page prints a date under the H1 any more (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD)' );
 /* White Label: the Build / Join / White label table */
 $ct = ind_compare_html( 'white-label-retail-media-platform' );
 ok( 'Build, Join Or White Label: Which Retail Media Route Fits?' === $wl['compare']['h'] && false !== strpos( $ct, '<h2 class="ph-ind-compare-h" id="ph-ind-compare-h">Build, Join Or White Label: Which Retail Media Route Fits?</h2>' ), 'table: the ticket\'s heading, as an H2' );
@@ -329,7 +360,7 @@ ok( '<div><h1>One</h1><h2>Two</h2></div>' === ind_one_h1( '<div><h1>One</h1><h2>
 ok( false === strpos( ind_answers_fill( '<div><h1>A</h1><h1>B</h1></div>', 'retail-media', 'x', 'y' ), '<h2>B</h2>' ), 'one H1: only on a page whose entry asks for it' );
 /* Twins */
 $rt = ind_twin_with_answers( "# Run your own retail media network\n\n> summary\n\n## Key facts\n\n- x\n", 'run-your-own-rmn' );
-ok( false !== strpos( $rt, "> summary\n\n" . $rmn['definition'] . "\n\n" ) && strpos( $rt, '## How do I start my own retail media network?' ) < strpos( $rt, '## Key facts' ), 'RMN twin: the definition, pointers and main question before Key facts' );
+ok( false !== strpos( $rt, "> summary\n\nLaunching media in your own stores? See [Retail Media For Retailers](https://personalisationhub.com/industries/retail-media/). Comparing platforms? See the [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/).\n\n## How do I start" ) && false === strpos( $rt, $rmn['definition'] . "\n" ) && strpos( $rt, '## How do I start my own retail media network?' ) < strpos( $rt, '## Key facts' ), 'RMN twin: the pointer line and main question before Key facts (the intro, OPERATOR_HERO_P, carries the definition)' );
 ok( ind_twin_with_answers( $rt, 'run-your-own-rmn' ) === $rt, 'RMN twin: adding twice changes nothing' );
 $rmt = ind_twin_with_faq( ind_twin_with_answers( $md['retail-media'], 'retail-media' ), 'retail-media' );
 ok( false !== strpos( $rmt, "## How does a retailer launch an in-store retail media network?\n\n1. **Install it in your own AWS account:**" ) && strpos( $rmt, '## How does a retailer launch' ) < strpos( $rmt, '## Key facts' ), 'Retail Media twin: the main question with its steps before Key facts' );
@@ -341,6 +372,7 @@ ok( false !== strpos( $op, "require_once __DIR__ . '/industry-answers.php';" ) &
 ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.php: enhance.css on the two answer pages outside /industries/' );
 ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
 ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
+ok( false !== strpos( $css, '#ph-ind-pointer-line a{font-size:inherit;' ) && false !== strpos( $css, 'text-decoration:underline' ) && false !== strpos( $css, '#ph-ind-pointer-line a:focus-visible{outline:3px solid' ), 'enhance.css: the Elementor pointer line\'s links keep its size and are underlined, with a visible focus ring' );
 ok( false === stripos( $ia . json_encode( $all ), 'backlog-tracker-e4ed2' ) && false === stripos( $ia . json_encode( $all ), 'web.app' ), 'no console host' );
 
 /* 12 Dec 2026 (lDrVicSGTQbXXuFAQSHj): only live features. No control-store or lift reporting is claimed, no competitive separation, no invented prices */
@@ -356,7 +388,7 @@ $rmj = \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_json( $ld
 $rmg = json_decode( $rmj, true );
 $rms = array_values( array_filter( $rmg['@graph'], function ( $n ) { return 'SoftwareApplication' === $n['@type']; } ) );
 ok( 1 === count( $rms ) && 'https://personalisationhub.com/#software' === $rms[0]['@id'], 'retail media: one SoftwareApplication, the shared id' );
-ok( 'Personalisation Hub' === $rms[0]['name'] && 'BusinessApplication' === $rms[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $rms[0]['operatingSystem'] && $all['retail-media']['definition'] === $rms[0]['description'], "retail media: name, category, self-hosted, the page's definition" );
+ok( 'Personalisation Hub' === $rms[0]['name'] && 'BusinessApplication' === $rms[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $rms[0]['operatingSystem'] && $all['retail-media']['intro'] === $rms[0]['description'], "retail media: name, category, self-hosted, the page's intro (which opens with its definition)" );
 ok( 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' === $rms[0]['offers']['url'] && '0' === $rms[0]['offers']['price'] && ! isset( $rms[0]['aggregateRating'] ) && ! isset( $rms[0]['review'] ), 'retail media: the free trial offer (the page shows it), no rating or review' );
 ok( false !== strpos( $all['retail-media']['faq'][ count( $all['retail-media']['faq'] ) - 1 ][1], '30-day free trial on AWS Marketplace' ), 'retail media: the page shows the trial (its FAQ)' );
 ok( $ld['grocery'] === \AngieSnippets\PhIndustryEnhancements_10063\ind_retail_software_json( $ld['grocery'], 'grocery' ), 'other industries keep the shared #software node' );
