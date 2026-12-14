@@ -4141,6 +4141,20 @@ holds it to them:
   (the page in Chromium at 390, 820 and 1280 px, light and dark) and
   `node test/ui/support-touch.test.mjs` (the iPad, above).
 
+## Preview links on PH Website tickets (14 Dec 2026)
+
+A PH Website ticket in Ready for Testing shows a **Preview** button under its title,
+one per blog post or page it changes, and the same buttons at the top of Edit item.
+Each opens a WordPress draft the build session made and checked through the
+personalisationhub.com WordPress MCP (sign in to WordPress to see a draft); nothing is
+live until the ticket is deployed. A ticket with nothing to preview (a snippet-only
+change) says "No preview: <reason>" instead. A PH Website patch with neither is not
+landed and is rebuilt once. Fields `previewLinks` / `previewNotApplicable`; code
+`functions/preview-links.js`, `public/js/preview-links.js`; spec `REQUIREMENTS.md` →
+"Preview links on PH Website tickets"; how a session makes them
+`ROUTINE_INSTRUCTIONS.md` → "PH Website builds: a preview link for every post or page
+changed".
+
 ## Dashboard — the landing page (17 Nov 2026)
 
 The console opens on **Dashboard** (`#dashboard`): eight KPI tiles in three

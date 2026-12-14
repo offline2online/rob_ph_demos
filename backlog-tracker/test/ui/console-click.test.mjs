@@ -1189,6 +1189,57 @@ const scenarios = [
     },
   },
   {
+    name: "Ready for Testing: a PH Website ticket shows one Preview button per draft at the top of the card and of Edit item",
+    seed: () => {
+      const s = only("r1");
+      s.docs.backlogItems.r1 = {
+        ...s.docs.backlogItems.r1,
+        previewLinks: [
+          { label: "Test blog post", url: "https://personalisationhub.com/?p=101&preview=true", kind: "post", httpStatus: 200, verifiedVia: "wp-rest-edit" },
+          { label: "Pricing page", url: "https://personalisationhub.com/?page_id=202&preview=true", kind: "page", httpStatus: 200, verifiedVia: "wp-rest-edit" },
+          { label: "Not ours", url: "javascript:alert(1)", kind: "page", httpStatus: 200 },
+        ],
+      };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const card = '.card[data-id="r1"]';
+      await c.visible(`${card} a.preview-link-btn`);
+      c.at("two Preview buttons, under the title", `${card} .preview-links`);
+      const got = await c.page.evaluate((sel) => {
+        const card = document.querySelector(sel);
+        const links = [...card.querySelectorAll("a.preview-link-btn")].map((a) => ({ href: a.href, target: a.target, text: a.textContent.trim() }));
+        const block = card.querySelector(".preview-links");
+        return { links, afterTitle: block.previousElementSibling && block.previousElementSibling.classList.contains("card-title") };
+      }, card);
+      assert.deepStrictEqual(got.links.map((l) => l.href), ["https://personalisationhub.com/?p=101&preview=true", "https://personalisationhub.com/?page_id=202&preview=true"], "the unsafe link is dropped");
+      assert.ok(got.links.every((l) => l.target === "_blank"), "each opens in a new tab");
+      assert.ok(/Preview: Test blog post/.test(got.links[0].text), got.links[0].text);
+      assert.ok(got.afterTitle, "the Preview block sits right under the title");
+      await c.click(`${card} .edit-item-btn`, "Edit");
+      await c.visible("#ei-backdrop");
+      await c.visible("#ei-preview-links a.preview-link-btn");
+      const modal = await c.page.evaluate(() => document.querySelectorAll("#ei-preview-links a.preview-link-btn").length);
+      assert.strictEqual(modal, 2, "Edit item shows the same two Preview buttons");
+      assert.deepStrictEqual(await c.writes(), [], "showing them writes nothing");
+    },
+  },
+  {
+    name: "Ready for Testing: a card with no preview links shows no Preview block, and a snippet-only ticket says why",
+    seed: () => {
+      const s = only("r1");
+      s.docs.backlogItems.r1 = { ...s.docs.backlogItems.r1, previewNotApplicable: "Snippet-only code change, no post or page content." };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="r1"] .preview-links-none');
+      await c.waitText('.card[data-id="r1"] .preview-links-none', "No preview: Snippet-only code change");
+      assert.strictEqual(await c.page.evaluate(() => document.querySelectorAll("a.preview-link-btn").length), 0);
+    },
+  },
+  {
     name: "Ready for Testing: Failed testing — Cancel writes nothing, OK sends it back",
     seed: () => only("r1"),
     async run(c) {
