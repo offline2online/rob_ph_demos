@@ -12,8 +12,9 @@
  * pointers: 'retail-media' (retailers with their own stores), 'run-your-own-rmn' (operators running a network across venues they
  * don't own; its FAQ is operator_faq() in operator-content.php) and 'white-label-retail-media-platform' (buyers comparing platforms;
  * its FAQ is page 3266 in the PH Agent Endpoint snippet's faq-data.php, and its opening paragraph is its definition). 'howto' is the
- * main question, printed as an H2 with numbered steps near the top. Programmatic and DSP reach is only ever described as coming, and
- * only in the retail media answers that ask about it. See industry-answers.php for 'pointers', 'howto', 'path' and 'one_h1'.
+ * main question, printed as an H2 with numbered steps near the top. Programmatic and DSP selling
+ * is live since Release 5.0 (14 Dec 2026, ticket j8412XmF0hPmSjpKvtCI): it is never described as coming, DSPs are never named,
+ * and only the Retail Media answers that ask about it (the DSP group in tests/industry-answers.test.php) mention it. See industry-answers.php for 'pointers', 'howto', 'path' and 'one_h1'.
  */
 return [
 	'convenience' => [
@@ -183,7 +184,7 @@ return [
 			],
 			[
 				'How much should a retailer charge brands for in-store screen ads?',
-				'Charge what your audience and its proven sales are worth to the brands that sell in your stores. Today the platform sells through direct deals: a brand buys slots in your screen rotation, by store, screen and daypart, at a fixed price over an agreed period, and you set the price of each deal. Closed-loop sales results are what support a higher price when the brand renews.',
+				'Charge what your audience and its proven sales are worth to the brands that sell in your stores. In a direct deal, a brand buys slots in your screen rotation, by store, screen and daypart, at a fixed price over an agreed period, and you set the price of each deal. Closed-loop sales results are what support a higher price when the brand renews.',
 			],
 			[
 				'How do you prove in-store media drove extra sales, not sales that would have happened anyway?',
@@ -203,7 +204,27 @@ return [
 			],
 			[
 				'Can in-store screens be sold programmatically through DSPs?',
-				'No. Today you sell in-store screens to brands and suppliers through direct deals, booked through advertiser self-service. Reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming, as an extra revenue stream on the inventory you already sell, not a replacement for selling to advertisers directly. Until then, direct deals keep the pricing and the relationships with you.',
+				'Yes. You can sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It\'s an extra revenue stream on the inventory you already sell. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.',
+			],
+			[
+				'Can DSPs see our shopper or loyalty data?',
+				'No. A DSP\'s bid carries a price, the advertiser and a creative reference, and nothing about your shoppers. Your audiences and targeting rules stay inside your own AWS account, and the choice of which campaign plays is made on the screen.',
+			],
+			[
+				'Can a programmatic campaign be personalised to the shopper at the screen?',
+				'Yes. The advertiser sets up localised and personalised versions in your platform and you approve them. When the DSP\'s bid wins, the screen plays the version that fits the moment, including for a loyalty member who has checked in.',
+			],
+			[
+				'How do retailers sell in-store screen advertising to brands?',
+				'Each screen\'s rotation is split into slots. The retailer keeps some for its own campaigns and sells the rest: as a direct deal with a brand, as a programmatic guaranteed deal through a DSP, or in open auction for slots left unsold. Brands sign in, build their campaigns and target them with only the criteria the retailer offers, and nothing plays until the retailer approves it.',
+			],
+			[
+				'How do in-store screens connect to DSPs?',
+				'Over standard OpenRTB. Each screen\'s slots are offered as programmatic inventory, in open auction or as deals for named buyers. The bid request carries the slot, the screen\'s location and venue type, and the floor price, but never shopper or loyalty data. When a bid wins, the advertiser\'s approved creative plays in the slot.',
+			],
+			[
+				'What\'s the difference between a retail media platform and digital signage software?',
+				'Digital signage software schedules content on screens. A retail media platform also sells screen slots to advertisers, lets them target and book campaigns, gives the retailer approval over what plays, and measures results against sales. Personalisation Hub does both from one platform, self-hosted in the retailer\'s own AWS account.',
 			],
 			[
 				'Do we need new screens?',

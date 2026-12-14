@@ -18,12 +18,16 @@ foreach ( $all as $id => $f ) {
 	ok( isset( $allowed[ $id ] ) && in_array( $allowed[ $id ][1], array( 'feature', 'home' ), true ), "faq: $id is an allow-listed feature (or home) page" );
 	ok( ! in_array( $allowed[ $id ][0], array( '/retail-media-platform/' ), true ), "faq: $id is not the old retail media slug" );
 	$qn = count( $f['questions'] );
-	ok( 3266 === $id ? 9 === $qn : ( $qn >= 4 && $qn <= 6 ), "faq: $id has 4 to 6 questions, the White Label page 9 ($qn)" );
+	ok( 3266 === $id ? 10 === $qn : ( $qn >= 4 && $qn <= 6 ), "faq: $id has 4 to 6 questions, the White Label page 10 ($qn)" );
 	foreach ( $f['questions'] as $q ) {
 		$txt = $q['q'] . ' ' . $q['a'] . ' ' . $q['d'];
 		ok( preg_match( '/personali[sz]/i', $txt ) ? stripos( $txt, 'personalization' ) === false && stripos( $txt, 'personalize' ) === false : true, 'faq: personalisation spelled with an S: ' . $q['q'] );
-		if ( 3266 === $id && 'Can it sell to DSPs?' === $q['q'] ) {
-			ok( 0 === strpos( $q['a'], 'Not yet: ' ) && false !== strpos( $q['a'], 'is coming soon, with integrations for Google, The Trade Desk and Amazon DSP.' ) && ! preg_match( '/programmatic/i', $txt ), 'faq: the White Label DSP answer says not yet, coming soon' );
+		if ( 3266 === $id && in_array( $q['q'], array( 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ), true ) ) {
+			/* Release 5.0 (14 Dec 2026, j8412XmF0hPmSjpKvtCI): DSP selling is available; no DSP named, nothing "coming". */
+			ok( ! preg_match( '/coming|Google|Trade Desk|Amazon DSP/i', $txt ), 'faq: the White Label DSP answers name no DSP and say nothing is coming: ' . $q['q'] );
+			if ( 'Can it sell to DSPs?' === $q['q'] ) {
+				ok( 0 === strpos( $q['a'], 'Yes: ' ) && false !== strpos( $q['a'], 'DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction' ) && false !== strpos( $q['d'], 'DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.' ), 'faq: the White Label DSP answer says available, with the positioning line' );
+			}
 		} else {
 			ok( ! preg_match( '/\b(dsp|programmatic|demand[- ]side)\b/i', $txt ), 'faq: no DSP / programmatic mention: ' . $q['q'] );
 		}
@@ -44,7 +48,7 @@ foreach ( array( 7020, 3566, 6254, 2711, 3035, 3477, 3973, 2389, 3266 ) as $id )
 	ok( faq_for( $id ) !== null, "faq: page $id has a block" );
 }
 ok( faq_for( 3266 ) !== null && $allowed[3266][0] === '/white-label-retail-media-platform/', 'faq: the white label retail media platform page has a block' );
-ok( array( 'What is a white label retail media platform?', 'What does a white-label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ)' );
+ok( array( 'What is a white label retail media platform?', 'What does a white-label retail media platform include?', 'Which in-store screens and players does it run on?', 'Where does it run, and who owns the data?', 'How quickly can we launch our own retail media network?', 'How is it priced?', 'How do advertisers create campaigns?', 'How do advertisers see the results of their campaigns?', 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ) === array_column( faq_for( 3266 )['questions'], 'q' ), 'faq: the White Label page keeps its five questions and adds the ticket\'s four (18TIejjalRgqyUgGvkFJ), then Release 5.0\'s DSP data question (j8412XmF0hPmSjpKvtCI)' );
 $g3266 = faq_graph( 3266 );
 ok( array_column( faq_for( 3266 )['questions'], 'q' ) === array_column( $g3266['mainEntity'], 'name' ), 'faq: the White Label FAQPage lists exactly the visible questions' );
 ok( faq_for( 7062 ) === null && faq_graph( 7062 ) === null && faq_html( 7062 ) === '', 'faq: legal pages have none' );

@@ -77,6 +77,13 @@ $asked = array(
 		'Who runs a retail media network day to day?',
 		'Will in-store ads annoy shoppers?',
 		'Can in-store screens be sold programmatically through DSPs?',
+		/* Release 5.0 (14 Dec 2026, j8412XmF0hPmSjpKvtCI): five DSP questions; "How can we sell a slot?" is answered in other words by the
+		   "How do retailers sell in-store screen advertising to brands?" answer (the three ways to sell a slot), so it is not added */
+		'Can DSPs see our shopper or loyalty data?',
+		'Can a programmatic campaign be personalised to the shopper at the screen?',
+		'How do retailers sell in-store screen advertising to brands?',
+		'How do in-store screens connect to DSPs?',
+		'What\'s the difference between a retail media platform and digital signage software?',
 		/* already on the page, merged ("How do we launch our own in-store retail media network?" became the launch question) */
 		'Do we need new screens?',
 		'Do advertisers get access to our shopper data?',
@@ -84,6 +91,11 @@ $asked = array(
 	),
 );
 $dspQ = 'Can in-store screens be sold programmatically through DSPs?';
+/* Release 5.0: the Retail Media answers that may talk about DSPs and programmatic selling (never naming a DSP, never "coming"). */
+$dspQs = array( $dspQ, 'Can DSPs see our shopper or loyalty data?', 'Can a programmatic campaign be personalised to the shopper at the screen?', 'How do retailers sell in-store screen advertising to brands?', 'How do in-store screens connect to DSPs?', 'What\'s the difference between a retail media platform and digital signage software?' );
+$positioning = 'DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.';
+ok( 1 === substr_count( implode( ' ', array_map( function ( $qa ) { return $qa[1]; }, $all['retail-media']['faq'] ) ), $positioning ), 'retail-media: the Release 5.0 positioning line appears once in the FAQ' );
+ok( 19 === count( $all['retail-media']['faq'] ), 'retail-media: 19 questions (14, plus five from Release 5.0)' );
 $vendors = '/\b(Amazon Signage|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Broadsign|Scala|Stratacache|Vistar|Google|Trade Desk|Criteo|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|Larkspur|Fernhollow|Corvane)\b/';
 foreach ( $asked as $key => $qs ) {
 	$e   = ind_answers( $key );
@@ -94,17 +106,22 @@ foreach ( $asked as $key => $qs ) {
 	ok( 1 === substr_count( $e['definition'], '.' ), "$key: the definition is one sentence" );
 	foreach ( $e['faq'] as $qa ) {
 		$words = str_word_count( str_replace( array( "'", '-' ), '', $qa[1] ), 0, '0123456789$%()' );
-		ok( $words >= 40 && $words <= 80, "$key: 40 to 80 words ($words): {$qa[0]}" );
+		/* Release 5.0's approved answers are kept word for word; the personalised-programmatic one is 39 words. */
+		$min = ( 'retail-media' === $key && 'Can a programmatic campaign be personalised to the shopper at the screen?' === $qa[0] ) ? 35 : 40;
+		ok( $words >= $min && $words <= 80, "$key: $min to 80 words ($words): {$qa[0]}" );
 		ok( preg_match( '/^(.+?[.:])(\s|$)/', $qa[1], $first ) && str_word_count( $first[1] ) <= 40, "$key: the first sentence is short and stands alone: {$qa[0]}" );
 		if ( preg_match( '/^(Can|Do|Does|Is|Are)\b/', $qa[0] ) ) {
 			ok( 1 === preg_match( '/^(Yes|No)\.\s/', $qa[1] ), "$key: a yes/no question is answered Yes. or No. first: {$qa[0]}" );
 		}
 		$txt = $qa[0] . ' ' . $qa[1] . ' ' . ( $qa[2][0] ?? '' );
 		ok( false === stripos( $txt, 'personaliz' ), "$key: personalisation spelled with an S: {$qa[0]}" );
-		if ( 'retail-media' === $key && $dspQ === $qa[0] ) {
-			/* The one answer about programmatic buying: direct deals today, the DSP reach named as coming (as the page already says). */
-			ok( 0 === strpos( $qa[1], 'No. Today you sell in-store screens to brands and suppliers through direct deals' ) && false !== strpos( $qa[1], 'Reach through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming' ), "$key: programmatic: direct deals today, DSP reach coming" );
-			ok( ! preg_match( '/\b(sms)\b/i', $txt ) && ! preg_match( '/\b(Amazon Signage|Samsung|LG|BrightSign|Broadsign|Vistar|Criteo|Walmart|Kroger|Tesco|Coles|Woolworths)\b/', $txt ), "$key: no SMS, client or signage vendor name: {$qa[0]}" );
+		if ( 'retail-media' === $key && in_array( $qa[0], $dspQs, true ) ) {
+			/* Release 5.0 (14 Dec 2026): DSP selling is available. Never "coming", never a named DSP. */
+			if ( $dspQ === $qa[0] ) {
+				ok( 0 === strpos( $qa[1], 'Yes. You can sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots.' ) && false !== strpos( $qa[1], $positioning ), "$key: programmatic: available, the Programmatic demand wording and the positioning line" );
+			}
+			ok( ! preg_match( '/\bcoming\b/i', $txt ), "$key: DSP selling is never described as coming: {$qa[0]}" );
+			ok( ! preg_match( $vendors, $txt ) && ! preg_match( '/\b(Amazon DSP|sms)\b/i', $txt ), "$key: no SMS, DSP, client or vendor name: {$qa[0]}" );
 		} else {
 			ok( ! preg_match( $vendors, $txt ), "$key: no client, prospect or vendor name: {$qa[0]}" );
 			ok( ! preg_match( '/\b(dsp|programmatic|demand[- ]side|sms)\b/i', $txt ), "$key: no DSP, programmatic or SMS: {$qa[0]}" );
@@ -194,7 +211,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.46'" ), 'assets version 1.9.46' );
+ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.47'" ), 'assets version 1.9.47' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
@@ -271,7 +288,7 @@ ok( false !== strpos( $rt, "> summary\n\n" . $rmn['definition'] . "\n\n" ) && st
 ok( ind_twin_with_answers( $rt, 'run-your-own-rmn' ) === $rt, 'RMN twin: adding twice changes nothing' );
 $rmt = ind_twin_with_faq( ind_twin_with_answers( $md['retail-media'], 'retail-media' ), 'retail-media' );
 ok( false !== strpos( $rmt, "## How does a retailer launch an in-store retail media network?\n\n1. **Install it in your own AWS account:**" ) && strpos( $rmt, '## How does a retailer launch' ) < strpos( $rmt, '## Key facts' ), 'Retail Media twin: the main question with its steps before Key facts' );
-ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 14 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, fourteen questions' );
+ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 19 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, nineteen questions (five from Release 5.0)' );
 ok( false !== strpos( $rmt, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), 'Retail Media twin: the CTA is unchanged' );
 /* Wiring for the two pages outside /industries/ */
 $op = file_get_contents( $dir . '/operator.php' );
