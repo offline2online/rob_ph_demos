@@ -84,6 +84,43 @@ Read-only inventory taken through `ph-wordpress` as `ph-mcp` (`core-users-query`
 5. Check after: introspection still names "Agent board"; ph-mcp has exactly one application password; `angie-list-snippets` answers; one normal snippet deploy (the next on the train, or a no-change republish of a small snippet such as PH Site Icon 10157 checked by size) still works. Post the after table on the card.
 6. If the MCP or REST refuses a change, comment the wp-admin steps instead: Users (`/wp-admin/users.php`) → edit the user → Role; ph-mcp's profile (`/wp-admin/user-edit.php?user_id=7286`) → Application Passwords → Revoke on "Claude-MCP-access" only.
 7. Update PH Website Requirements R9.1 (board Requirements document, which has no repo file) to: "Board sessions reach personalisationhub.com through the default MCP Adapter server as the dedicated `ph-mcp` administrator, with one application password ("Agent board", `PH_WP_MCP_AUTH`); other accounts carry only the role their job needs; Rob's account is never used by an agent."
+
+## Installed plugins: inventory and keep/remove list (14 Dec 2026, security review fix 4 of 7, NOT YET APPLIED)
+
+Rebuilt 14 Dec 2026 after a failed test round. Read-only, through `ph-wordpress` as `ph-mcp` (role Administrator) and the REST API with the same login; nothing was changed on the site. Three independent reads agree that **nine plugins are installed on personalisationhub.com, all nine active**:
+
+- `GET /wp-json/wp/v2/plugins` (`context=edit`). This route lists every plugin file in `wp-content/plugins`, active or not: 9 results, and `status=inactive` returns 0.
+- `elementor-get-system-info` → "Active Plugins" (WordPress's `active_plugins` option): the same 9. The site is not multisite (WordPress 7.2, Hello Elementor 3.4.4, Elementor Cloud hosting).
+- The front end. `/wp-json/` lists no namespace from any other plugin. A crawl of every page and post URL in the sitemaps (`page-sitemap1.xml` and `post-sitemap1.xml`, 50 URLs, all 200) loads assets from only five plugin folders: `elementor`, `elementor-pro`, `elementskit-lite`, `essential-addons-for-elementor-lite` and `google-site-kit`. The crawl found no Smart Slider markup, no Unlimited Elements assets, no GTM4WP output or `GTM-` container, and no `Content-Security-Policy` or `-Report-Only` header on the home page, cached or uncached (`wp-login.php` sends only WordPress core's `frame-ancestors 'self'`). The only analytics tag is Site Kit's `gtag` `GT-WPDXCSKF`.
+
+**The failed test round listed 15 active plugins**: these 9 plus CSP Manager, Duplicate Page, GTM4WP, Image Optimization, Smart Slider 3 and Unlimited Elements for Elementor. None of those six is installed on personalisationhub.com as far as `ph-mcp` can see. The REST plugins route did not "miss" them: it reads the plugin folder itself, so it would list an inactive or hidden plugin too, and the active-plugins option agrees. The 15-plugin screen was most likely another WordPress install, such as a staging copy or offline2online.com, which is never used for PH Website work. The report's other details point the same way: its sitemap had 262 URLs, it saw a report-only CSP naming an old client domain, and it saw Unlimited Elements assets on the home page. `ph-mcp` cannot open `wp-admin/plugins.php` (application passwords only sign in to REST and MCP) or list `wp-content/plugins` ("Permission denied"). That is why the deploy below starts by re-reading the list on the live site.
+
+| Plugin (folder/file) | Version 14 Dec | What on the site uses it | Recommendation |
+|---|---|---|---|
+| Elementor (`elementor/elementor`) | 4.4.3 | Every page; the page builder | Keep |
+| Elementor Pro (`elementor-pro/elementor-pro`) | 4.4.3 | Theme builder (header 2330, footer 9485, Request a Demo popup 2658), forms, price tables, carousels, the `/blog/` posts widget | Keep |
+| ElementsKit Lite (`elementskit-lite/elementskit-lite`) | 4.5.0 | `ekit-nav-menu` in the site-wide header (2330); `elementskit-faq` on `/amazon-signage/`; assets on every page | Keep (the main navigation depends on it) |
+| Essential Addons for Elementor (`essential-addons-for-elementor-lite/essential_adons_elementor`) | 6.8.12 | **Wrapper Link extension**: the home page's 8 feature cards (containers 1cdd6ef, a85eef9, cf1a7e3, 9487e2d, ac92d9b, a1f890c, 3e2fbc3, 205de96) are clickable through `data-eael-wrapper-link`; assets on every page | **Keep** (removing it breaks the home card links; the first round's "remove" was wrong) |
+| Angie (`angie/angie`) | 1.1.20 | Hosts the PH snippets (PH Industry Enhancements with the calculators and walkthroughs, PH Blog, PH Agent Endpoint, PH GA4, PH Consent, PH Support Centre, …) and the snippet tools deploys use | Keep |
+| SEOPress (`wp-seopress/seopress`) | 10.4 | SEO titles, meta, robots, sitemaps; `seopress-*` MCP tools | Keep |
+| Kadence Security Basic (`better-wp-security/better-wp-security`) | 10.0.8 | Login lockouts and hardening (`ithemes-security/*`) | Keep |
+| Activity Log (`aryo-activity-log/aryo-activity-log`) | 2.19.0 | Audit trail of user and agent changes | Keep |
+| Site Kit by Google (`google-site-kit/google-site-kit`) | 1.193.0 | Loads the only GA4 tag (`GT-WPDXCSKF`) that PH GA4 builds on; Search Console and Analytics in wp-admin | Keep |
+
+**Approved for removal by the owner (14 Dec), only if present:** Smart Slider 3, Unlimited Elements for Elementor, Image Optimization, Duplicate Page and CSP Manager. **Candidate, not approved:** GTM4WP. It is removed only with a separate yes, and only if it has no container ID and prints nothing. None of these six is installed on personalisationhub.com on 14 Dec.
+
+**Not readable through ph-mcp**: each plugin's auto-update setting and the latest version available. The deploy reads both on the wp-admin Plugins screen.
+
+**Planned, not installed**: the WordPress.org **Two Factor** plugin, which PH Admin 2FA needs (see "Two-factor sign-in for administrators" below). It joins the keep list once a person installs it.
+
+**Deploy (only after the owner approves this ticket):**
+
+0. Confirm the site: every read and write is on `https://personalisationhub.com` through `ph-wordpress` as `ph-mcp`, and a person working in wp-admin checks that the address bar says `personalisationhub.com/wp-admin/plugins.php`. Never offline2online.com or another install.
+1. Snapshot: post the live plugin list on the card (`GET /wp-json/wp/v2/plugins`: plugin, name, version, status), and take a backup in the host's dashboard.
+2. Removals: for each of the five approved plugins that the snapshot actually lists, one at a time: deactivate it (`POST /wp-json/wp/v2/plugins/<plugin>` with `status=inactive`, or wp-admin → Plugins), run `elementor-clear-cache`, then check the home page card links (the 8 wrapper links above), the header menu, an industry page, `/blog/`, a calculator, a walkthrough and the Request a Demo popup. Delete it (`DELETE` on the same route, or wp-admin) only when every check passes; otherwise reactivate it and comment. If none of the five is listed, skip this step and say so on the card. Never remove a kept plugin, and never remove GTM4WP without its own yes.
+3. Update every plugin that stays and turn on its auto-updates. Use wp-admin → Plugins (https://personalisationhub.com/wp-admin/plugins.php) and click "Enable auto-updates" on each row, then Dashboard → Updates (https://personalisationhub.com/wp-admin/update-core.php). Update Elementor and Elementor Pro together, and check the Elementor Pro licence is active so it can update itself. The MCP has no plugin-update or auto-update tool, so a person does this step. The deploy comments these exact steps on the ticket.
+4. After: home page (card links), industry pages, `/blog/`, the calculators and the walkthroughs load and work; `/wp-json/` shows no namespace of a removed plugin; post the final plugin list with versions on the ticket.
+
 ## Leak tests
 
 `php ph-website/tests/leak.php` seeds a draft, scheduled, private, password-protected and noindex page, demo pages outside the allow-list, an out-of-range help article and internal fields (`ph_help_*`, hash, programme, project), then checks llms.txt, markdown twins, JSON-LD, the `ph-agent/v1` tools list and every tool call, the WebMCP loader and the Support Centre's public routes. `node backlog-tracker/test/help-leak.test.js` does the same for `/help-api/search`, `/help-api/article` and the remote MCP server (stubbed fetch). Both run without network inside the console's `npm run test:offline` (via `test:mcp`), so every train runs them and a leak blocks the deploy; a failure names the endpoint.
