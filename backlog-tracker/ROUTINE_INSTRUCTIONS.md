@@ -674,37 +674,15 @@ is never used for PH Website work**: never the `offline2online-elementor` server
 from `.mcp.json`, never its pages. The Calendly demo link (`rob-offline2online`)
 is only a booking URL.
 
-**This session will usually NOT have `ph-wordpress` in its tool list, and
-that is not the same as having no WordPress MCP** (14 Dec 2026,
-JGOn4JkrP6FRwx8L93Q5). A Routine session starts with no repository attached
-and you clone the repo yourself, so the project-scoped `.mcp.json` is never
-read, even though `PH_WP_MCP_AUTH` is set and the site is reachable. Then use
-the same server over HTTP from your checkout's root:
-
-```bash
-node backlog-tracker/scripts/ph-wp-mcp.js check     # tools listed, user is ph-mcp, a page reads; else ONE error line, exit 1
-node backlog-tracker/scripts/ph-wp-mcp.js tools
-node backlog-tracker/scripts/ph-wp-mcp.js call <tool> '<json args>'   # or @file.json, or - for stdin
-```
-
-It reads the URL from `.mcp.json` and the credential from `PH_WP_MCP_AUTH`
-and never prints it. Tool names are the server's own (`angie-list-snippets`,
-`ph-blog-create-post`, `core-content-query`, `mcp-adapter-execute-ability`,
-…). Never print, echo or write `PH_WP_MCP_AUTH` or its decoded value
-yourself, and never call the server with the credential on a command line
-you then show.
-
 Before declaring a PH Website ticket unbuildable, unverifiable or "pages
 missing" for lack of site access, check for that MCP (list your tools, wait for
-connecting servers; if `ph-wordpress` is not there, run `ph-wp-mcp.js check`)
-and use it. When the project lists it in
+connecting servers) and use it. When the project lists it in
 `requiredConnectors`, the fire's `REQUIRED TOOLS` line says so, and a session
 that lacks it flags the card `tools-unavailable` (see "Per-ticket model
 requirement" → "Required tools"); a project can also be given its own Routine
 that has the connector (Docs page → Project Routine). Flag the ticket blocked only if the
-personalisationhub.com WordPress MCP is genuinely unavailable (no tools AND
-`ph-wp-mcp.js check` fails), and say exactly that ("personalisationhub.com
-WordPress MCP not available in this session: <the check's error line>"),
+personalisationhub.com WordPress MCP is genuinely unavailable, and say exactly
+that ("personalisationhub.com WordPress MCP not available in this session"),
 never "no personalisationhub.com access" while it is there.
 
 **Deploy: the WordPress side is applied by the Deploy session, before it hands
@@ -1502,47 +1480,15 @@ own `readyToDeploy` is information, not permission.
      train head sha and its files instead: the train merges with `--merge`,
      never a squash, so that commit stays in `main`'s history.
    - **Check the connection before any write.** List your tools (wait for
-     connecting servers). If `ph-wordpress` is there with the tools this
-     deploy needs (`angie-*` for snippets, `mcp-adapter-discover-abilities` /
-     `mcp-adapter-execute-ability` for posts), use it. Otherwise run
-     `node backlog-tracker/scripts/ph-wp-mcp.js check` from the repo root
-     (see "PH Website builds: the personalisationhub.com WordPress MCP is the
-     only site connection") and, if it passes, do the whole step through
-     `ph-wp-mcp.js call`. Never use `offline2online-elementor`.
-   - **No WordPress MCP: stop the deploy (JGOn4JkrP6FRwx8L93Q5, 14 Dec
-     2026).** If there are no tools and `check` fails, write nothing to the
-     site and do NOT report `done`. For each ticket on the train with a
-     WordPress side: record `wordpressStep` (below) with `status:
-     "unavailable"` and `error` = the check's exact error line, PATCH
-     `blocked: {reason: "waiting-on-input", kind: "wordpress-step", note:
-     "WordPress side not applied: personalisationhub.com WordPress MCP not
-     available in this session: <error line>. The train was not merged; click
-     Deploy to Main again once the session can reach it.", setBy: "claude",
-     setAt: <now>}`, and append a note saying the same. Leave `status` alone
-     (the tickets stay in Approved for Deployment). Then report
-     `deployRoutine.status: "error"` with that error as `errorMessage`: an
-     "error" report is never handed over, so nothing merges. There is no
-     desktop-prompt fallback any more: never write one on a PH Website card.
-   - **Record every ticket's WordPress step (`wordpressStep`).** The pipeline
-     merges a PH Website train only when each ticket with a WordPress side
-     carries a record for THIS Deploy to Main click (`processDeployTrain` →
-     `wordpressStepGate`, `functions/train-lock.js`); without one the train
-     is refused and the tickets are flagged. Read the project's
-     `deployNotifyRequestedAt` once at the start and copy it exactly into
-     every record as `deployClickAt` (a timestampValue). One masked PATCH per
-     ticket (`updateMask.fieldPaths=wordpressStep`), times from `date -u`:
-     - applied and its live check passed:
-       `{status: "applied", liveCheck: "passed", deployClickAt, at, summary: "<what was applied and what the live check showed>"}`
-       (write it only after the live check passes; a failed check is
-       `{status: "failed", error, …}` and the restore below);
-     - nothing to apply for that ticket (a test-only or repo-only change):
-       `{status: "not-needed", reason: "<one sentence>", deployClickAt, at}`
-       — write one for every other ticket on the train too, never infer it;
-     - no MCP: `{status: "unavailable", error: "<check's error line>", deployClickAt, at}`.
-     When a ticket's record is applied or not-needed and its card carries a
-     `blocked` with `kind: "wordpress-step"` from an earlier refusal, PATCH
-     `blocked: null` in the same write. A ticket is marked Deployed (Live)
-     only when the train merges, and the train merges only on these records.
+     connecting servers). If `ph-wordpress` is not connected, or is connected
+     without the tools this deploy needs (`angie-*` for snippets,
+     `mcp-adapter-discover-abilities` / `mcp-adapter-execute-ability` for
+     posts), write nothing to the site. Fall back to the earlier behaviour:
+     append to the train's cards a note starting "WordPress side NOT
+     applied: personalisationhub.com WordPress MCP not available in this
+     session", holding the Claude Code desktop prompt that applies it and
+     runs the live checks, and carry on to step 4 (report `done`): the code
+     merge is not held for it. Never use `offline2online-elementor`.
    - **Send a heartbeat while you apply (14 Dec 2026)**: when you start this
      step, and again after each ticket you apply, PATCH only these sub-fields
      of the project's `deployRoutine` (the same masked write as step 4, so
@@ -1557,14 +1503,14 @@ own `readyToDeploy` is information, not permission.
      apply is never cut off. Beat at least every 10 minutes, even inside one
      long ticket. Two limits (`trainHandover` in `functions/train-lock.js`):
      no heartbeat for 25 minutes, or 2 hours after the fire whatever you are
-     doing (the hard cap), and the deploy is REFUSED without you (14 Dec
-     2026): each ticket with a WordPress side is flagged waiting-on-input
-     ("WordPress step may be incomplete", naming the last ticket you
-     applied), the tickets stay Approved for Deployment and nothing merges.
-     If no Deploy session runs at all for a PH Website click, after 5
-     minutes the same happens with "WordPress side NOT applied: no Deploy
-     session ran…". Other projects' trains never send a heartbeat and are
-     handed over as before.
+     doing (the hard cap), and the train is handed over without you, each
+     ticket with a WordPress side noted "WordPress step may be incomplete"
+     with the last ticket you applied named. If no Deploy session runs at
+     all for a PH Website click, after 5 minutes each ticket with a
+     WordPress side is noted "WordPress side NOT applied: no Deploy session
+     ran. Run the desktop prompt or redeploy." and the train is handed over
+     so the code still ships. Other projects' trains never send a heartbeat
+     and are handed over as before.
    - **Snapshot first**: before the first write, record on the card the
      current version (files and sizes, or content) of every snippet, page
      and post you will change, as `ph-website/README.md` → "How a deploy
@@ -1585,15 +1531,13 @@ own `readyToDeploy` is information, not permission.
      Once that ticket's live check passes, delete the draft copies it applied
      (never the published post itself), and say so in the note.
    - **Record it**: append a note to each ticket saying what was applied,
-     the snapshot it replaced and what the live check showed, and write its
-     `wordpressStep` (above).
+     the snapshot it replaced and what the live check showed.
    - **Trade-off, by design**: the site goes live a few minutes before
      `main` merges. If the merge then fails (a conflict, red CI), the site
      is ahead of `main`: roll back by republishing the snapshot versions
      (README step 4), or let the retried deploy carry it.
-4. **If steps 1 and 2 both held (and, for PH Website, step 3d applied every
-   ticket's WordPress side, passed its live checks and recorded each
-   ticket's `wordpressStep`), report `deployRoutine.status: "done"` —
+4. **If steps 1 and 2 both held (and, for PH Website, step 3d did not fail),
+   report `deployRoutine.status: "done"` —
    that report IS the hand-over.** Do not PATCH `trainReady` yourself.
    Every Deploy run on 25 Sep, 2 Oct and twice on 4 Oct 2026 had that write
    refused by its own permission layer ("Modify Shared Resources"), so the

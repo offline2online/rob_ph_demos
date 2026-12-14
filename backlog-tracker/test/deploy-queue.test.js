@@ -163,7 +163,7 @@ test("pruning drops finished deploys and keeps a conflicted one for a day", () =
 
 test("the queue gate comes before main is merged in, the train tests and the version bump", () => {
   const src = fs.readFileSync(path.join(__dirname, "../scripts/run-backlog-automation.js"), "utf8");
-  const body = src.slice(src.indexOf("async function processDeployTrain("), src.indexOf("async function reconcileMergedTrains()"));
+  const body = src.slice(src.indexOf("async function processDeployTrain(project)"), src.indexOf("async function reconcileMergedTrains()"));
   const at = (s) => { const i = body.indexOf(s); assert.ok(i > 0, `missing: ${s}`); return i; };
   const gate = at("const queued = await deployQueueGate(project, deployBranch);");
   const held = at('trainHold: "queued"');
@@ -180,7 +180,7 @@ test("the queue gate comes before main is merged in, the train tests and the ver
 
 test("finishTrain takes the train off the queue and asks for the next run", () => {
   const src = fs.readFileSync(path.join(__dirname, "../scripts/run-backlog-automation.js"), "utf8");
-  const body = src.slice(src.indexOf("async function finishTrain("), src.indexOf("async function processDeployTrain("));
+  const body = src.slice(src.indexOf("async function finishTrain("), src.indexOf("async function processDeployTrain(project)"));
   // Every member of a release group leaves the queue (just the project itself without one).
   assert.ok(/for \(const pid of releaseGroups\.trainProjectIdsOf\(project\)\)[^\n]*await leaveDeployQueue\(pid\)/.test(body));
   assert.ok(body.includes("followUpReasons.push"));

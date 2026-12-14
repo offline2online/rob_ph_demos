@@ -53,7 +53,7 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // (test/train-lock.test.js) without requiring this whole script, which
 // runs main() for real the moment it's required (see the bottom of this
 // file).
-const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText } = require("../functions/train-lock");
+const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide } = require("../functions/train-lock");
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
@@ -564,12 +564,8 @@ async function trainProjectsById(project) {
   return out;
 }
 
-// `opts.mask` names the update mask instead of the top-level keys, so a
-// write can set some sub-fields of a map (deployRoutine.status) and keep the
-// rest (deployRoutine.firedAt, sessionUrl).
-async function patchProject(projectId, fields, opts = {}) {
-  const maskPaths = Array.isArray(opts.mask) && opts.mask.length ? opts.mask : Object.keys(fields);
-  const fieldPaths = maskPaths.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+async function patchProject(projectId, fields) {
+  const fieldPaths = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
   const res = await fetch(`${FIRESTORE_BASE}/projects/${projectId}?${fieldPaths}`, {
     method: "PATCH",
     headers: await firestoreHeaders(),
@@ -7611,7 +7607,7 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
 // projects/{id}.trainReady once it has verified every ticket in the DEPLOY
 // REQUEST really is on the branch and nothing on the branch is still in
 // testing; this merges the whole branch to main as ONE PR.
-async function processDeployTrain(project, opts = {}) {
+async function processDeployTrain(project) {
   project = await withGroup(project);
   console.log(`[deploy-train] ${project.id}: ${project.name}${project.releaseGroup ? ` (release group ${project.releaseGroup.name}: ${project.trainProjectIds.join(", ")})` : ""}`);
   // This Deploy to Main click is consumed here, whatever the outcome. The
@@ -7656,9 +7652,6 @@ async function processDeployTrain(project, opts = {}) {
     });
     return;
   }
-  // PH Website: no merge before every ticket's WordPress side is live
-  // (JGOn4JkrP6FRwx8L93Q5). Before the queue, the version bump and main.
-  if (!(await wordpressGateAllowsMerge(project, onTrain, opts.changedPathsOf || ticketChangedPaths))) return;
   if (!remoteBranchExists(deployBranch)) {
     await patchTrainProjects(project, {
       trainReady: false, trainStatus: "idle",
@@ -8768,13 +8761,10 @@ async function reconcileHumanMergedPrs() {
 // lock was never the right filter. Projects are few; the select keeps each
 // row to the fields the predicate reads.
 //
-// PH Website (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026): a decision with
-// `refuse` (no Deploy session ran, or it went quiet / hit the 2-hour cap
-// before finishing the WordPress step 3d) is NOT handed over. Each train
-// ticket with a WordPress side (hasWordPressSide) is flagged waiting-on-input
-// with the reason and stays Approved for Deployment, the click is consumed
-// (deployRequestHandledAt) and the Deploy to Main record says why; nothing
-// merges until a Deploy session records every ticket's WordPress step.
+// PH Website (14 Dec 2026): a hand-over with a wordpressNote (no Deploy
+// session ran, or it went quiet / hit the 2-hour cap during the WordPress
+// step 3d) first notes each train ticket with a WordPress side
+// (hasWordPressSide), then hands over as before so the code still ships.
 // `opts.changedPathsOf(item, project)` returns the paths a ticket's own
 // commits change, or null when unknown (tests stub it; the default reads git).
 async function reconcileDeployRequests(opts = {}) {
@@ -8794,9 +8784,13 @@ async function reconcileDeployRequests(opts = {}) {
     const handover = trainHandover(project, now);
     if (!handover) continue;
     const reason = handover.reason;
-    if (handover.refuse) {
-      await refuseWordPressHandover(project, handover, changedPathsOf, now);
-      continue;
+    if (handover.wordpressNote) {
+      try {
+        await noteWordPressHandover(project, handover, changedPathsOf);
+      } catch (err) {
+        // The notes are a warning, not a gate: the code still ships.
+        console.log(`[deploy-train] ${project.id}: couldn't note the WordPress side (${scrubSecrets(err.message)}) — handing over anyway`);
+      }
     }
     console.log(`[deploy-train] ${project.id}: handing the train to the pipeline — ${reason}`);
     await patchProject(project.id, {
@@ -8807,87 +8801,22 @@ async function reconcileDeployRequests(opts = {}) {
   }
 }
 
-// The `blocked.kind` of a flag the WordPress step puts on an Approved ticket;
-// processDeployTrain clears it once that ticket's step is recorded.
-const WORDPRESS_BLOCK_KIND = "wordpress-step";
-function wordpressBlock(note, at) {
-  return { reason: "waiting-on-input", kind: WORDPRESS_BLOCK_KIND, note, setBy: "board-automation", setAt: at };
-}
-
-// Flags every ticket on a PH Website train that has a WordPress side with
-// what trainHandover found (wordpressHandoverNoteText), as a keyed note (one
-// per Deploy to Main click, so a re-run replaces it) and blocked
-// waiting-on-input, then records the refusal on the project: the click is
-// consumed and trainReady stays unset, so nothing merges.
-async function refuseWordPressHandover(project, handover, changedPathsOf, now = Date.now()) {
-  const stamp = new Date(now).toISOString();
+// Notes every ticket on a PH Website train that has a WordPress side with
+// what trainHandover found (wordpressHandoverNoteText). One keyed note per
+// Deploy to Main click, so a re-run replaces it rather than adding another.
+async function noteWordPressHandover(project, handover, changedPathsOf) {
   const items = onTrainItems(await itemsForProject(project.id));
   const text = wordpressHandoverNoteText(handover, items);
+  if (!text) return;
   const key = `wordpress-handover:${String(project.deployNotifyRequestedAt || "")}`;
-  let flagged = 0;
   for (const item of items) {
     let paths = null;
     try { paths = changedPathsOf(item, project); } catch { paths = null; }
     if (!hasWordPressSide(item, paths)) continue;
-    try {
-      appendNote(item, text, { key });
-      await patchItem(item.id, { notes: item.notes, blocked: wordpressBlock(text, stamp), updatedAt: stamp });
-      flagged++;
-      console.log(`[deploy-train] ${item.id}: WordPress side not applied — flagged waiting-on-input, train not handed over (${handover.kind})`);
-    } catch (err) {
-      console.log(`[deploy-train] ${item.id}: couldn't flag the WordPress side (${scrubSecrets(err.message)}) — the train is still not handed over`);
-    }
+    appendNote(item, text, { key });
+    await patchItem(item.id, { notes: item.notes, updatedAt: new Date().toISOString() });
+    console.log(`[deploy-train] ${item.id}: noted the WordPress side before the hand-over (${handover.kind})`);
   }
-  const errorMessage = `Not merged: ${handover.reason}. ${flagged} PH Website ticket${flagged === 1 ? "" : "s"} with a WordPress side ${flagged === 1 ? "is" : "are"} flagged and stay${flagged === 1 ? "s" : ""} Approved for Deployment. Click Deploy to Main again to apply the WordPress side and merge.`;
-  console.log(`[deploy-train] ${project.id}: NOT handing the PH Website train over — ${handover.reason}`);
-  const fields = { trainReady: false, deployRequestHandledAt: stamp, trainNote: errorMessage, updatedAt: stamp };
-  const mask = Object.keys(fields);
-  // Stop the Deploy to Main spinner with the reason, keeping firedAt and
-  // sessionUrl; a click that never fired a session has no record to update.
-  if (handover.kind !== "no-fire") {
-    fields.deployRoutine = { status: "error", errorMessage, finishedAt: new Date(now) };
-    mask.push("deployRoutine.status", "deployRoutine.errorMessage", "deployRoutine.finishedAt");
-  }
-  await patchProject(project.id, fields, { mask });
-}
-
-// processDeployTrain's WordPress gate (JGOn4JkrP6FRwx8L93Q5): a PH Website
-// train merges only when every ticket with a WordPress side has a
-// wordpressStep record for this click saying applied with its live checks
-// passed, or not needed with a reason (train-lock.js, wordpressStepGate).
-// Returns true when the merge may go ahead; otherwise flags the tickets,
-// records the refusal on the project and returns false. A passing gate
-// clears the flags it set earlier.
-async function wordpressGateAllowsMerge(project, onTrain, changedPathsOf = ticketChangedPaths) {
-  const blocking = wordpressStepGate(project, onTrain, changedPathsOf);
-  const stamp = new Date().toISOString();
-  if (!blocking.length) {
-    for (const item of onTrain) {
-      if (item.blocked && item.blocked.kind === WORDPRESS_BLOCK_KIND) {
-        await patchItem(item.id, { blocked: null, updatedAt: stamp });
-      }
-    }
-    return true;
-  }
-  const key = `wordpress-gate:${String(project.deployNotifyRequestedAt || "")}`;
-  for (const b of blocking) {
-    const item = onTrain.find((i) => i.id === b.id);
-    const note = wordpressGateNoteText(b.problem);
-    try {
-      appendNote(item, note, { key });
-      await patchItem(item.id, { notes: item.notes, blocked: wordpressBlock(note, stamp), updatedAt: stamp });
-    } catch (err) {
-      console.log(`[deploy-train] ${b.id}: couldn't flag the WordPress gate (${scrubSecrets(err.message)}) — the train is still not merged`);
-    }
-  }
-  console.log(`[deploy-train] ${project.id}: ${blocking.length} ticket(s) have no applied WordPress step for this click — refusing to merge the PH Website train`);
-  await patchTrainProjects(project, {
-    trainReady: false, trainStatus: "idle",
-    trainNote: `Not merged: the WordPress side is not recorded as applied with its live checks passed for ${blocking.map((b) => `"${b.title.replace(/\s+/g, " ").trim().slice(0, 80) || b.id}" (${b.problem})`).join("; ")}. ` +
-      "A PH Website ticket goes live only after its WordPress step. Click Deploy to Main again once a Deploy session can reach the personalisationhub.com WordPress MCP.",
-    updatedAt: stamp,
-  });
-  return false;
 }
 
 // Every path a ticket's own commit(s) on its train change, or null when git
@@ -9367,7 +9296,7 @@ module.exports = {
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step
-  reconcileDeployRequests, refuseWordPressHandover, wordpressGateAllowsMerge, ticketChangedPaths, WORDPRESS_BLOCK_KIND,
+  reconcileDeployRequests, noteWordPressHandover, ticketChangedPaths,
   withGroup, itemsForTrain, patchTrainProjects, processDeployTrain, finishTrain, reconcileMergedTrains, retestPlan, retestUnrunWorkflows, flushBuildRequests, gateRunFor,
   closeNotifyRoutines,
   // test/train-rejudge.test.js — a ticket left with no verdict by a revert is re-tested

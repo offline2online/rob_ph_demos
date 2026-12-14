@@ -522,11 +522,6 @@ service cloud.firestore {
         // preview. The automation lands a PH Website patch only with one of
         // them (functions/preview-links.js), so a browser never writes them.
         "previewLinks", "previewNotApplicable",
-        // The PH Website WordPress step (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026):
-        // the Deploy session's record that a ticket's WordPress side was
-        // applied and checked live. processDeployTrain merges a PH Website
-        // train only on it, so a browser never writes it.
-        "wordpressStep",
         // Heartbeats and build attempts (14 Nov 2026): a build session's own
         // report (status, heartbeatAt, phase, attemptId), the id of the
         // attempt the card is waiting on, and the id a patch was handed back

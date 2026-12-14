@@ -217,27 +217,23 @@ test("a Routine's free text never reaches the board through the hand-over reason
     assert.strictEqual(trainHandoverReason(project, NOW), null);
   });
 
-  test("PH Website: heartbeat 26 minutes ago — refused (not handed over), the WordPress step may be incomplete", () => {
+  test("PH Website: heartbeat 26 minutes ago — handed over, the WordPress step may be incomplete", () => {
     const project = phClick(41, { status: "in-progress", firedAt: iso(NOW - 40 * MIN), heartbeatAt: iso(NOW - 26 * MIN), lastAppliedItemId: "t1" });
     const h = trainHandover(project, NOW);
     assert.ok(h);
     assert.strictEqual(h.kind, "heartbeat-stale");
     assert.strictEqual(h.wordpressNote, "may-be-incomplete");
-    assert.strictEqual(h.refuse, true, "a PH Website train is never handed over without its WordPress step");
     assert.match(h.reason, /stopped sending heartbeats/);
   });
 
-  test("hard cap: fired over 2 hours ago with a recent heartbeat is refused, and the card note names the last ticket applied", () => {
+  test("hard cap: fired over 2 hours ago with a recent heartbeat is handed over, and the card note names the last ticket applied", () => {
     const project = phClick(125, { status: "in-progress", firedAt: iso(NOW - DEPLOY_ROUTINE_HARD_CAP_MS - MIN), heartbeatAt: iso(NOW - 2 * MIN), lastAppliedItemId: "tAbc123" });
     const h = trainHandover(project, NOW);
     assert.strictEqual(h.kind, "hard-cap");
     assert.strictEqual(h.lastAppliedItemId, "tAbc123");
-    assert.strictEqual(h.refuse, true);
     const note = wordpressHandoverNoteText(h, [{ id: "tAbc123", title: "Blog layout tweak" }, { id: "other", title: "x" }]);
     assert.match(note, /^WordPress step may be incomplete/);
     assert.match(note, /Last ticket applied: "Blog layout tweak" \(tAbc123\)/);
-    assert.match(note, /The train was not merged/);
-    assert.ok(!/desktop prompt/i.test(note), "no desktop-prompt fallback (JGOn4JkrP6FRwx8L93Q5)");
     // Just under the cap, the same fresh heartbeat holds the train.
     const under = phClick(125, { status: "in-progress", firedAt: iso(NOW - DEPLOY_ROUTINE_HARD_CAP_MS + MIN), heartbeatAt: iso(NOW - 2 * MIN) });
     assert.strictEqual(trainHandover(under, NOW), null);
@@ -255,20 +251,18 @@ test("a Routine's free text never reaches the board through the hand-over reason
     assert.strictEqual(trainHandover(project, NOW).kind, "abandoned");
   });
 
-  test("no fire on a PH Website train: after 5 minutes it is refused with the NOT applied note", () => {
+  test("no fire on a PH Website train: after 5 minutes the hand-over carries the NOT applied note", () => {
     assert.strictEqual(trainHandover(phClick(4), NOW), null);
     const h = trainHandover(phClick(6), NOW);
     assert.strictEqual(h.kind, "no-fire");
     assert.strictEqual(h.wordpressNote, "not-applied-no-fire");
-    assert.strictEqual(h.refuse, true);
     assert.strictEqual(wordpressHandoverNoteText(h, []), WORDPRESS_NOT_APPLIED_NO_FIRE);
-    assert.strictEqual(WORDPRESS_NOT_APPLIED_NO_FIRE, "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.");
+    assert.strictEqual(WORDPRESS_NOT_APPLIED_NO_FIRE, "WordPress side NOT applied: no Deploy session ran. Run the desktop prompt or redeploy.");
   });
 
-  test("a PH Website session that never reached step 3d (no heartbeat) is refused at 25 minutes with a NOT applied note", () => {
+  test("a PH Website session that never reached step 3d (no heartbeat) is handed over at 25 minutes with a NOT applied note", () => {
     const h = trainHandover(phClick(27, { status: "in-progress", firedAt: iso(NOW - 26 * MIN) }), NOW);
     assert.strictEqual(h.kind, "abandoned");
-    assert.strictEqual(h.refuse, true);
     assert.match(wordpressHandoverNoteText(h, []), /^WordPress side NOT applied: the Deploy session stopped reporting/);
   });
 
@@ -278,12 +272,10 @@ test("a Routine's free text never reaches the board through the hand-over reason
     const h = trainHandover(other({ status: "in-progress", firedAt: iso(NOW - 26 * MIN) }), NOW);
     assert.strictEqual(h.kind, "abandoned");
     assert.strictEqual(h.wordpressNote, null);
-    assert.strictEqual(h.refuse, false);
     assert.match(h.reason, /never reported back/);
     const noFire = trainHandover(other(null), NOW);
     assert.strictEqual(noFire.kind, "no-fire");
     assert.strictEqual(noFire.wordpressNote, null);
-    assert.strictEqual(noFire.refuse, false);
   });
 
   test("a done or error report on a PH Website train behaves as before", () => {
@@ -297,54 +289,6 @@ test("a Routine's free text never reaches the board through the hand-over reason
     assert.strictEqual(hasWordPressSide({ title: "Publish two blog posts" }, []), true);
     assert.strictEqual(hasWordPressSide({ title: "Fix a test" }, null), true, "unknown diff fails open");
     assert.strictEqual(hasWordPressSide({ title: "Tidy the tour test", desc: "Test-only change" }, ["ph-website/tests/tour.test.mjs"]), false);
-  });
-}
-
-// ── PH Website: a ticket is Deployed (Live) only after its WordPress step ──
-// JGOn4JkrP6FRwx8L93Q5 (14 Dec 2026): wordpressStepGate fails closed and is
-// bound to the Deploy to Main click.
-{
-  const { wordpressStepGate, wordpressStepProblem, wordpressGateNoteText } = require("../functions/train-lock");
-  const CLICK = "2026-12-14T00:10:00.123456Z";
-  const ph = { id: "P", repoFolder: "ph-website", deployNotifyRequestedAt: CLICK };
-  const paths = { snip: ["ph-website/snippets/x/x.php"], test: ["ph-website/tests/tour.test.mjs"] };
-  const changed = (i) => (i.id in paths ? paths[i.id] : null);
-  const applied = { status: "applied", liveCheck: "passed", deployClickAt: CLICK, at: "2026-12-14T00:20:00Z" };
-
-  test("gate: a WordPress-side ticket with no wordpressStep blocks the merge; a test-only one does not", () => {
-    const out = wordpressStepGate(ph, [{ id: "snip", title: "Tour copy" }, { id: "test", title: "Tidy the tour test", desc: "Test-only change" }], changed);
-    assert.deepStrictEqual(out.map((b) => b.id), ["snip"]);
-    assert.match(out[0].problem, /no WordPress step was recorded/);
-  });
-
-  test("gate: applied with live checks passed for THIS click lets it merge", () => {
-    assert.deepStrictEqual(wordpressStepGate(ph, [{ id: "snip", title: "Tour copy", wordpressStep: applied }], changed), []);
-  });
-
-  test("gate fails closed: another click's record, a failed live check, a reasonless not-needed, unavailable, malformed", () => {
-    assert.match(wordpressStepProblem({ wordpressStep: { ...applied, deployClickAt: "2026-12-13T09:00:00Z" } }, CLICK), /earlier Deploy to Main click/);
-    assert.match(wordpressStepProblem({ wordpressStep: { ...applied, liveCheck: "failed" } }, CLICK), /live check did not pass/);
-    assert.match(wordpressStepProblem({ wordpressStep: { status: "not-needed", deployClickAt: CLICK } }, CLICK), /without a reason/);
-    assert.strictEqual(wordpressStepProblem({ wordpressStep: { status: "not-needed", reason: "Only the tour test changed.", deployClickAt: CLICK } }, CLICK), null);
-    assert.match(wordpressStepProblem({ wordpressStep: { status: "unavailable", error: "ph-wp-mcp: PH_WP_MCP_AUTH is not set", deployClickAt: CLICK } }, CLICK), /could not run: ph-wp-mcp: PH_WP_MCP_AUTH is not set/);
-    assert.match(wordpressStepProblem({ wordpressStep: { status: "applied?", deployClickAt: CLICK } }, CLICK), /not valid/);
-    assert.match(wordpressStepProblem({ wordpressStep: "applied" }, CLICK), /no WordPress step/);
-    assert.match(wordpressStepProblem({ wordpressStep: applied }, null), /earlier Deploy to Main click/, "no click to bind to fails closed");
-  });
-
-  test("gate: an unreadable diff counts as a WordPress side (fail closed)", () => {
-    assert.strictEqual(wordpressStepGate(ph, [{ id: "unknown", title: "Footer year" }], changed).length, 1);
-  });
-
-  test("gate: any other project's train is never gated", () => {
-    assert.deepStrictEqual(wordpressStepGate({ ...ph, repoFolder: "backlog-tracker" }, [{ id: "snip", title: "Tour copy" }], changed), []);
-  });
-
-  test("gate note: a plain statement, no desktop prompt, no ticket ids", () => {
-    const note = wordpressGateNoteText("no WordPress step was recorded for this deploy");
-    assert.match(note, /^Not deployed: no WordPress step was recorded for this deploy, so the PH Website train was not merged/);
-    assert.match(note, /personalisationhub\.com WordPress MCP/);
-    assert.ok(!/desktop prompt|\?$/i.test(note));
   });
 }
 
