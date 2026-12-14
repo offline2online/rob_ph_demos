@@ -449,6 +449,25 @@ body {
   border-radius: 6px; padding: 7px 10px; font-size: 12.5px; font-weight: 600;
 }
 .test-link-btn:hover { opacity: .85; }
+/* PH Website preview links (73agiaIxnNmO4OGchNw4): one filled primary
+   button per WordPress draft, at the top of a Ready for Testing card and of
+   Edit item. Material Symbols, the console's own tokens. */
+.preview-links { display: flex; flex-direction: column; gap: 6px; }
+.preview-links-card { margin: 8px 0 4px; }
+.preview-links-modal { margin: 0 0 12px; }
+.preview-link-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--primary); color: #fff; text-decoration: none;
+  border-radius: 6px; padding: 8px 12px; font-size: 13px; font-weight: 600; line-height: 1.3;
+  min-height: 36px; box-sizing: border-box;
+}
+.preview-link-btn .material-symbols-outlined { font-size: 18px; }
+.preview-link-btn .preview-link-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.preview-link-btn:hover { opacity: .88; }
+.preview-link-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.preview-link-btn.preview-link-unchecked { background: var(--primary-tint); color: var(--primary); }
+.preview-links-none { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+.preview-links-none .material-symbols-outlined { font-size: 16px; }
 .approve-btn:disabled { opacity: .5; cursor: not-allowed; }
 /* State line for a link that opens a checked-in build (previewState). */
 .preview-state {

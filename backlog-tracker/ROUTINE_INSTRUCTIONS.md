@@ -692,7 +692,65 @@ ticket's WordPress side (snippets, Elementor edits, posts) is applied through
 train head, after the train checks pass and before it reports `done`: see that
 flow's step **3d** below, which is the one place the procedure is written. The
 site therefore goes live a few minutes before `main` merges. A build session
-never applies anything to the live site. Never use `offline2online-elementor`.
+never applies anything to the live site; the one thing it writes there is a
+WordPress **draft** for its preview link (next section). Never use
+`offline2online-elementor`.
+
+## PH Website builds: a preview link for every post or page changed (14 Dec 2026)
+
+A PH Website ticket reaches Ready for Testing with a **Preview** button for each
+blog post or page it changes, so the tester opens the change itself
+(`73agiaIxnNmO4OGchNw4`; `REQUIREMENTS.md` → "Preview links on PH Website
+tickets"). In a PH Website build (`projectId` `ezm0maxN6hmtogaW5M2P`), before
+packaging:
+
+1. **Put each post or page the ticket changes on the site as a draft**, through
+   `ph-wordpress` as `ph-mcp`, and nothing else:
+   - a new blog post: `ph-blog/create-post` with `status: "draft"` (its
+     default; comments are closed, as on every live post);
+   - a change to a published post or page: a **new draft copy** of it (same
+     template, Elementor data and page settings), with the ticket's edits
+     applied to the copy and a title ending "(preview <ticket id>)". Never
+     update, publish, unpublish or delete published content in a build:
+     `ph-blog/update-post` on a live post is a live change.
+   - Drafts are not public, so a preview is neither indexed nor live until the
+     Deploy session publishes the change. Never set a draft to `publish`,
+     `private` or a password: that makes it reachable.
+   - If the Elementor abilities cannot copy a page without PHP, say so in the
+     `[build]` note and treat that page as not previewable (step 3).
+2. **Check each draft** by reading it back as `ph-mcp` (REST `context=edit` or
+   the read ability): it exists, `status` is `draft`, and a post has
+   `comment_status: "closed"`, and its content shows the change. An anonymous
+   fetch of a draft preview never answers 200, so do not try to make it; the
+   read-back is the check, and the record says so.
+3. **Hand them back in the same PATCH as `patchFiles`** (both fields and their
+   `updateMask` entries on every PH Website build, so an earlier build's
+   values never linger):
+   - `previewLinks`: an `arrayValue` of maps, one per draft:
+     `label` (what it is, e.g. "Blog post: Retail media in 2027"), `url` (the
+     draft's preview: `https://personalisationhub.com/?p=<id>&preview=true`, or
+     `?page_id=<id>&preview=true` for a page), `kind` (`"post"` or `"page"`),
+     `httpStatus` (integerValue `200` once step 2 passed; anything else is shown
+     as unchecked and does not count), `verifiedVia` (`"wp-rest-edit"`),
+     `checkedAt` (timestampValue from `date -u`), and `sourceId` (integerValue,
+     the published post or page a draft copy stands for) when there is one.
+   - `previewNotApplicable`: `nullValue` when there are links; otherwise one
+     sentence (four words or more) saying why there is nothing to preview,
+     e.g. "Snippet-only code change: no post or page content changes." and
+     the links array empty.
+   Only `https` links on personalisationhub.com (or a subdomain) are kept. The
+   automation refuses to land a PH Website patch with neither a working link
+   nor a reason ("Not built: a PH Website ticket needs at least one working
+   preview link…") and rebuilds it once (`functions/preview-links.js`).
+4. **Say it in the `testSummary` and Test steps**: name each preview, that it
+   opens for someone signed in to WordPress, and that the live page stays as
+   it is until the ticket is deployed.
+
+**Deploy (step 3d)** applies the change to the live post or page (a new post:
+publish the draft itself; a draft copy: apply its content to `sourceId`), checks
+it live, and then deletes the draft copies it applied, so no preview drafts pile
+up. A ticket sent back with Failed testing keeps its drafts; its rebuild makes
+new ones and deletes the old ones it finds by title.
 
 ## Complete the intake sections first (4 Oct 2026)
 
@@ -903,6 +961,9 @@ ticket once automatically.
      person set by hand since the last landing wins over it (REQUIREMENTS.md
      → "A card's own test page survives every landing"), so never write
      `previewUrl` yourself to steer the page; hand back `previewPath`.
+   - `previewLinks` / `previewNotApplicable` on every **PH Website** build:
+     see "PH Website builds: a preview link for every post or page changed".
+     Without one of them the patch does not land.
    - `patchAttemptId`: the build attempt id from your fire text's
      `HEARTBEAT` line, when it has one (see "Heartbeat and build attempt").
    - `builtByModel`: the exact model id that did the build (see
@@ -1465,6 +1526,10 @@ own `readyToDeploy` is information, not permission.
      and what failed. Never report `done` with a partial apply. If the
      restore also fails, report `"error"` listing exactly what is left
      live.
+   - **Preview drafts** (`previewLinks` on a ticket): a new post's draft is
+     what you publish; a draft copy's content is applied to its `sourceId`.
+     Once that ticket's live check passes, delete the draft copies it applied
+     (never the published post itself), and say so in the note.
    - **Record it**: append a note to each ticket saying what was applied,
      the snapshot it replaced and what the live check showed.
    - **Trade-off, by design**: the site goes live a few minutes before

@@ -97,6 +97,7 @@
   <link rel="modulepreload" href="js/user-management.js">
   <link rel="modulepreload" href="js/whiteboard-core.js">
   <link rel="modulepreload" href="js/wp-publish-status.js">
+  <link rel="modulepreload" href="js/preview-links.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js">
@@ -699,6 +700,7 @@
           <h2 id="ei-title">Edit item</h2>
           <button type="button" class="modal-close" id="ei-close" aria-label="Close">&times;</button>
         </div>
+        <div id="ei-preview-links" hidden></div>
         <label class="field-label" for="ei-title-input">Title</label>
         <input type="text" id="ei-title-input" maxlength="200">
         <span class="char-count" id="ei-title-count"></span>

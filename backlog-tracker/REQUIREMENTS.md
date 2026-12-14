@@ -210,6 +210,8 @@ copy `public/js/release-groups.js`).
   previewUrl?: string,          // a Ready for Testing card's own "Test this" link
   previewPath?: string,         // 4 Dec 2026 (CymrwmmCMCRjgkQ1adWb) — the card's own test page, repo-relative with any ?query/#fragment ("ph-website/review/index.html?ind=banking"). Handed back by a build session with its patch, or written by the automation when it finds a link set by hand; every landing pins it to the commit instead of guessing. See "Test/preview link"
   previewLinkedPath?: string | null, // 4 Dec 2026 — the page (path and query after the sha) the automation last wrote into this card's githack link, guessed or from previewPath; a link whose page differs from it was changed since (Set test link, dsp-board.yml) and wins over previewPath. Automation only
+  previewLinks?: [{ label: string, url: string, kind: "post" | "page", httpStatus: number, verifiedVia?: string, checkedAt?: string, sourceId?: number }], // 14 Dec 2026 (73agiaIxnNmO4OGchNw4) — a PH Website ticket's WordPress drafts, one per post or page changed, checked by its build session; drawn as Preview buttons. Pipeline only. See "Preview links on PH Website tickets"
+  previewNotApplicable?: string | null, // 14 Dec 2026 — why a PH Website ticket has nothing to preview (a snippet-only change); without it or a working previewLinks entry its patch does not land. Pipeline only
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
@@ -4701,6 +4703,54 @@ has no finalised state and staff tasks are unaffected.
   `firestore.rules` lets only an admin change `finalised` / `finalisedLog`.
 - **First use:** Display Types & DSP Integration and Retail Media Insights &
   Analytics Dashboards, once their pre-freeze code reviews are complete.
+
+## Preview links on PH Website tickets (14 Dec 2026, ticket `73agiaIxnNmO4OGchNw4`)
+
+A PH Website ticket (a blog post, a new or changed page on personalisationhub.com)
+reaches Ready for Testing with a **Preview** button at the top of its card, one per
+post or page changed, so the tester opens the change itself instead of hunting for a
+test URL in the code.
+
+- **Who makes them.** The PH Website build session, through the personalisationhub.com
+  WordPress MCP (`ph-wordpress`, as `ph-mcp`), puts each post or page the ticket changes
+  on the site as a **WordPress draft**: a new post with `ph-blog/create-post` (status
+  `draft`, comments closed, as live posts are); a change to a published post or page as
+  a new draft copy, the edits applied to the copy, never to the published item. Drafts
+  are not public, so they are not indexed and not live until the Deploy session
+  publishes the change (`ROUTINE_INSTRUCTIONS.md` → "PH Website builds: a preview link
+  for every post or page changed").
+- **The link** is the draft's own WordPress preview (`/?p=<id>&preview=true`,
+  `/?page_id=<id>&preview=true`): it opens for someone signed in to WordPress.
+- **The check.** Before handing back, the session reads each draft back as `ph-mcp`
+  (it exists, status `draft`, comments closed on a post) and records `httpStatus: 200`
+  with `verifiedVia` saying how (an anonymous fetch of a draft preview never answers
+  200, so the card never claims one).
+- **Fields** (pipeline only; `firestore.rules` → `itemPipelineFields`), written in the
+  same PATCH as the patch:
+  `previewLinks: [{label, url, kind: "post" | "page", httpStatus, verifiedVia, checkedAt, sourceId?}]`
+  (`sourceId`: the published post or page a draft copy stands for), and
+  `previewNotApplicable?: string`, one sentence on why there is nothing to preview (a
+  snippet-only code change). Only `https` links on personalisationhub.com (or a
+  subdomain) are shown; anything else is dropped (`functions/preview-links.js`,
+  `public/js/preview-links.js`, which must agree).
+- **The board.** A Ready for Testing card shows the buttons right under its title
+  ("Preview", or "Preview: <label>" when there are several; a link not checked as
+  working is drawn in the lighter style); with `previewNotApplicable` it shows "No
+  preview: <reason>" instead. Edit item shows the same block at the top. The MCP
+  ticket and Ready for Testing board tools return `previewLinks` and
+  `previewNotApplicable`.
+- **The gate.** `run-backlog-automation.js` → `processApplyPatch` refuses to land a
+  patch on a PH Website ticket (by project, `ezm0maxN6hmtogaW5M2P`) that has neither a
+  working link (`httpStatus` 200) nor a reason of at least four words: the card is
+  noted "Not built: a PH Website ticket needs at least one working preview link…" and
+  rebuilt once, the same way as an unfilled intake section. So such a ticket cannot
+  reach Ready for Testing without one.
+- **Deploy.** The Deploy session applies the ticket's change live (step 3d) and then
+  deletes the preview drafts it stood in for.
+
+Tests: `test/preview-links.test.mjs` (both readers agree, the guard), console-click
+"a PH Website ticket shows one Preview button per draft…" and "…a snippet-only ticket
+says why".
 
 ## Non-GitHub deployment targets (Elementor / WordPress)
 

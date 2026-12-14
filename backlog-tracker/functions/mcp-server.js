@@ -47,6 +47,7 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const logger = require("firebase-functions/logger");
 const { defineSecret } = require("firebase-functions/params");
 const kanban = require("./kanban");
+const previewLinks = require("./preview-links");
 const identity = require("./identity");
 const leads = require("./leads");
 const prospects = require("./prospects");
@@ -1951,6 +1952,10 @@ function previewStateFields(d) {
     previewState: d.previewState || null,
     previewSha: d.previewSha || null,
     previewUpdatedAt: tsToISO(d.previewUpdatedAt) || (typeof d.previewUpdatedAt === "string" ? d.previewUpdatedAt : null),
+    // PH Website tickets: the WordPress drafts the build checked (one per
+    // post or page changed), or why there is nothing to preview.
+    previewLinks: previewLinks.previewLinksOf(d).map(({ label, url, kind, working }) => ({ label, url, kind, working })),
+    previewNotApplicable: previewLinks.previewNotApplicableReason(d) || null,
   };
 }
 function trainTestOut(d) {

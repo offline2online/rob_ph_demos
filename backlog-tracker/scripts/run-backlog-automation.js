@@ -60,6 +60,7 @@ const releaseGroups = require("../functions/release-groups");
 const { syncProjectDocs, syncAllProjectDocs, resolveRepoFolder } = require("./docs-sync-lib");
 const { syncMirroredInterfaces } = require("./interface-mirror-lib");
 const { hasIntakePlaceholder } = require("../functions/intake");
+const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
 const { modelGuardRefusal, modelEscalation } = require("../functions/model-requirement");
@@ -5894,6 +5895,22 @@ async function processApplyPatch(item) {
       `The build session has to complete them from the code and the spec in the same PATCH as its patch (ROUTINE_INSTRUCTIONS.md → "Complete the intake sections first").`;
     const plan = selfHealPlan(item, project, why);
     const notes = await appendNote(item, `${why} ${plan.sentence}`);
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+    if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+    return;
+  }
+
+  // Preview links on PH Website tickets (73agiaIxnNmO4OGchNw4): a PH Website
+  // patch lands only with at least one working preview link (a WordPress
+  // draft the session checked) or a stated reason there is nothing to preview
+  // (functions/preview-links.js). Refused like an unfilled intake section:
+  // noted, and rebuilt once.
+  const previewRefusal = previewLinkRefusal(item);
+  if (previewRefusal) {
+    console.log(`[apply-patch] ${item.id}: refusing — PH Website patch without a working preview link`);
+    const project = await getProject(item.projectId).catch(() => null);
+    const plan = selfHealPlan(item, project, previewRefusal.why);
+    const notes = await appendNote(item, `${previewRefusal.why} ${plan.sentence}`);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
