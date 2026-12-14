@@ -644,7 +644,7 @@ service cloud.firestore {
         (!("previewUrl" in incoming()) || incoming().previewUrl == null
           || (incoming().previewUrl is string && incoming().previewUrl.size() <= 2000 && incoming().previewUrl.matches("^https?://.*"))) &&
         // Per-ticket model requirement: unset means "standard".
-        (!("model" in incoming()) || incoming().model == null || incoming().model in ["standard", "advanced"]) &&
+        (!("model" in incoming()) || incoming().model == null || incoming().model in ["standard", "advanced", "fable"]) &&
         // Flow 8/9: true while model follows the classifier's suggestion; a
         // person's own choice writes false.
         (!("modelAuto" in incoming()) || incoming().modelAuto is bool) &&

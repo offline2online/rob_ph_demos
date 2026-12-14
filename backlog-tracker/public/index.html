@@ -359,6 +359,7 @@
             <option value="auto">Auto — suggested from the description</option>
             <option value="standard">Standard — the default build model</option>
             <option value="advanced">Advanced — Claude Opus only</option>
+            <option value="fable">Fable 5.2 — video and animation</option>
           </select>
           <p class="field-hint model-suggest" id="ni-model-suggest" aria-live="polite">Suggested: Standard</p>
         </div>
@@ -743,9 +744,10 @@
           <option value="auto">Auto — suggested from the description</option>
           <option value="standard">Standard — the default build model</option>
           <option value="advanced">Advanced — Claude Opus only</option>
+          <option value="fable">Fable 5.2 — video and animation</option>
         </select>
         <p class="field-hint model-suggest" id="ei-model-suggest" aria-live="polite"></p>
-        <p class="field-hint">Which Claude model must build and review this ticket. Auto follows the suggestion, which is worked out again whenever the description is saved; Standard or Advanced is your choice and is never changed by it. An Advanced ticket is never built on a lesser model: if Claude Opus isn't available it is skipped and flagged instead.</p>
+        <p class="field-hint">Which Claude model must build and review this ticket. Auto follows the suggestion, which is worked out again whenever the description is saved; Standard, Advanced or Fable 5.2 is your choice and is never changed by it. An Advanced ticket is never built on a lesser model: if Claude Opus isn't available it is skipped and flagged instead. Fable 5.2 is for video and animation work: it is built and reviewed on Claude Fable 5.2 only, and skipped and flagged if that isn't available.</p>
         <p class="field-hint model-log" id="ei-model-log" hidden></p>
         <label class="field-label" for="ei-deps-search">Builds after</label>
         <div class="ei-deps-chips" id="ei-deps-chips"></div>

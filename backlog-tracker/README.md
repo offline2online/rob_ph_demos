@@ -314,7 +314,11 @@ safe and moving:
   admin can register an Advanced (Opus) Routine with the MCP tool
   `set_advanced_routine_binding` (server-only `modelRoutineBindings/advanced`);
   Advanced tickets bound for the shared Routine then fire on it. See
-  `REQUIREMENTS.md` → "Per-ticket model requirement".
+  `REQUIREMENTS.md` → "Per-ticket model requirement". A third value, Fable
+  (`model: "fable"`, 14 Dec 2026), is for video and animation work: built and
+  reviewed on Claude Fable 5.2 only, flagged "Not built: needs Fable" when no
+  Fable run is available (`REQUIREMENTS.md` → "Fable 5.2 for video and
+  animation").
 - **Model, skills and tools chosen per ticket** (16 Nov 2026, "Flow 8/9") —
   `public/js/model-suggest.js` (generated CommonJS copy
   `functions/model-suggest.js`, `scripts/gen-model-suggest-cjs.sh`) suggests
