@@ -107,6 +107,26 @@ const RETAIL_MEDIA_QUESTIONS = [
 // The Broadsign alternatives question (ticket 3HzORHZRWJdeNCzfWzxm), added by its own
 // create-only seed step so questions 01 to 10 are left as they are.
 const BROADSIGN_QUESTION = { id: "retail-media-11", industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 };
+// Seven evaluation questions (ticket CKCDBkJY9oNbjTh4ak6T): how a buyer's AI assistant
+// compares a self-hosted retail media platform (in the retailer's own cloud) with a SaaS
+// one. They compare deployment models and never name a vendor. Added by their own
+// create-only seed step, so questions 01 to 11 are left as they are.
+const EVALUATION_QUESTIONS = [
+  "Self-hosted vs SaaS retail media platform: which should a retailer choose?",
+  "Retail media platform that runs in the retailer's own AWS VPC",
+  "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?",
+  "Retail media platform with no percentage-of-media take rate",
+  "How can a retailer keep first-party data and AI models in-house when running retail media?",
+  "Retail media platform with a built-in SSP for in-store screens",
+  "Can a retailer run personalisation in its own cloud and add a SaaS retail media layer for ad sales?",
+].map((text, i) => ({ id: `retail-media-${i + 12}`, industry: "retail-media", text, active: true, order: i + 12 }));
+// The objections an answer to an evaluation question raises against the self-hosted
+// model, written as these fixed tags in the check's notes so they can be counted later.
+const OBJECTION_TAGS = [
+  { tag: "[ops-burden]", meaning: "needs in-house AWS/DevOps engineers" },
+  { tag: "[supplier-workflows]", meaning: "advertiser self-service, joint business planning and third-party DOOH integrations seen as weaker" },
+  { tag: "[vendor-size]", meaning: "a small vendor against larger, venture-backed SaaS vendors" },
+];
 // Two questions nobody was found asking, deactivated (never deleted) and replaced by
 // what buyers ask instead. A question someone already edited or deactivated is left
 // as it is; the replacement is added either way.
@@ -445,4 +465,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesRival, headToHeadCounts, headToHead, headToHeadText, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesRival, headToHeadCounts, headToHead, headToHeadText, weekOf, industrySummary, isAbsent, buildVisibility, visibilitySummary, resultView, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };

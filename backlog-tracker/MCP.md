@@ -1686,7 +1686,23 @@ check's results, shown on Promote › Conversion Funnel.
   swap of two questions for two buyers ask (deactivated, never deleted), and the
   12 Dec 2026 baseline with only the AI answer checks actually run, and
   `retail-media-11` "What are the best Broadsign alternatives for in-store retail
-  media?" (27 active
+  media?", and the seven Retail Media evaluation questions `retail-media-12` to
+  `retail-media-18` (self-hosted against SaaS; ticket CKCDBkJY9oNbjTh4ak6T) (34 active
   questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
   AI visibility"). A question a person edited or deactivated, and any run but
   the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.
+- **Objection tags on the Retail Media evaluation questions** (ticket
+  CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
+  retailer should choose between a self-hosted retail media platform (in its own
+  cloud) and a SaaS one. When you record a check on one of them, write in the
+  row's `notes` each objection the answer raised against the self-hosted model,
+  as these exact tags (any that apply, or none), so they can be counted later:
+  - `[ops-burden]`: it needs in-house AWS/DevOps engineers to run;
+  - `[supplier-workflows]`: advertiser self-service, joint business planning and
+    third-party DOOH integrations are seen as weaker;
+  - `[vendor-size]`: a small vendor against larger, venture-backed SaaS vendors.
+
+  Example: `notes: "[ops-burden] [vendor-size] Recommended the self-hosted model
+  for data ownership."` These questions compare deployment models: keep vendor
+  names out of the notes' own wording and put any vendors the answer named in
+  `otherVendors`, as on every other question.

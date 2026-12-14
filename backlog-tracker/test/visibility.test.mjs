@@ -5,6 +5,7 @@
 import assert from "node:assert";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "../public/js/visibility-core.js";
@@ -75,19 +76,19 @@ await test("the tools are list_visibility_questions and get_visibility_summary (
 
 const snapshot = (db) => JSON.stringify([db.state.visibilityQuestions, db.state.visibilityChecks, db.state.consoleConfig]);
 
-await test("a fresh database: the first call seeds 27 active questions (11 Retail Media, 8 Fuel & Convenience, 8 Grocery) plus 2 deactivated, and the corrected baseline", async () => {
+await test("a fresh database: the first call seeds 34 active questions (18 Retail Media, 8 Fuel & Convenience, 8 Grocery) plus 2 deactivated, and the corrected baseline", async () => {
   stubDb = fakeDb();
   const list = body(await tools.list_visibility_questions.run({}, editor));
-  assert.strictEqual(list.count, 27);
+  assert.strictEqual(list.count, 34);
   assert.deepStrictEqual([...new Set(list.questions.map((q) => q.industry))], ["retail-media", "convenience", "grocery"], "Retail Media first, then Fuel & Convenience, then Grocery");
-  assert.deepStrictEqual(["retail-media", "convenience", "grocery"].map((i) => list.questions.filter((q) => q.industry === i).length), [11, 8, 8]);
+  assert.deepStrictEqual(["retail-media", "convenience", "grocery"].map((i) => list.questions.filter((q) => q.industry === i).length), [18, 8, 8]);
   assert.deepStrictEqual(list.questions.slice(0, 10).map((q) => q.text), core.RETAIL_MEDIA_QUESTIONS.map((q) => q.text));
   assert.deepStrictEqual([list.questions[10].id, list.questions[10].text, list.questions[10].active], ["retail-media-11", "What are the best Broadsign alternatives for in-store retail media?", true]);
   assert.ok(list.questions.some((q) => q.text === "How do you advertise on fuel pump screens?"));
   assert.ok(list.questions.some((q) => q.text === "How much does supermarket digital signage cost?"));
   assert.ok(!list.questions.some((q) => /own AWS account|personalised with AI/.test(q.text)), "the swapped-out questions are not active");
   const all = body(await tools.list_visibility_questions.run({ includeInactive: true }, editor));
-  assert.strictEqual(all.count, 29);
+  assert.strictEqual(all.count, 36);
   assert.deepStrictEqual(all.questions.filter((q) => !q.active).map((q) => q.id).sort(), ["convenience-07", "grocery-05"]);
   const checks = Object.values(stubDb.state.visibilityChecks);
   const web = checks.filter((c) => c.runDate === "2026-12-12" && c.surface === "web-search" && c.siteRank === "none");
@@ -111,7 +112,7 @@ await test("a fresh database: the first call seeds 27 active questions (11 Retai
   assert.deepStrictEqual([by["retail-media"].named.n, by["retail-media"].named.of, by["retail-media"].named.share], [1, 3, 33.3]);
   assert.deepStrictEqual([by.convenience.named.n, by.convenience.named.of], [0, 2]);
   assert.deepStrictEqual([by.grocery.named.n, by.grocery.named.of], [0, 1]);
-  assert.deepStrictEqual(by["retail-media"].uncheckedQuestions.map((q) => q.id), ["retail-media-05", "retail-media-09", "retail-media-11"]);
+  assert.deepStrictEqual(by["retail-media"].uncheckedQuestions.map((q) => q.id), ["retail-media-05", "retail-media-09", "retail-media-11", ...core.EVALUATION_QUESTIONS.map((q) => q.id)]);
   assert.ok(by.convenience.namedInstead.some((v) => v.vendor === "Eagle Eye"));
   // A second call changes nothing.
   const before = snapshot(stubDb);
@@ -149,12 +150,12 @@ function firstSeedOnly() {
 await test("the live database (first seed already run): the next call adds Retail Media, swaps two questions and corrects the AI rows, with no duplicates", async () => {
   stubDb = firstSeedOnly();
   const r = await ensureVisibilitySeed(stubDb);
-  assert.deepStrictEqual(r.steps, ["visibilitySeedRetailMedia", "visibilitySeedQuestionSwap", "visibilitySeedAiBaseline", "visibilitySeedBroadsignQuestion"]);
-  assert.deepStrictEqual([r.questions, r.deactivated, r.corrected, r.removed], [13, 2, 1, 2]);
+  assert.deepStrictEqual(r.steps, ["visibilitySeedRetailMedia", "visibilitySeedQuestionSwap", "visibilitySeedAiBaseline", "visibilitySeedBroadsignQuestion", "visibilitySeedEvaluationQuestions"]);
+  assert.deepStrictEqual([r.questions, r.deactivated, r.corrected, r.removed], [20, 2, 1, 2]);
   assert.strictEqual(r.checks, 11 + 2, "8 Retail Media searches, 3 Retail Media AI rows, convenience-04 and grocery-03");
   const qs = stubDb.state.visibilityQuestions;
-  assert.strictEqual(Object.keys(qs).length, 29);
-  assert.strictEqual(Object.values(qs).filter((q) => q.active !== false).length, 27);
+  assert.strictEqual(Object.keys(qs).length, 36);
+  assert.strictEqual(Object.values(qs).filter((q) => q.active !== false).length, 34);
   assert.deepStrictEqual([qs["convenience-07"].active, qs["grocery-05"].active], [false, false]);
   assert.strictEqual(qs["convenience-07"].text, "Can we run our own in-store media network in our own AWS account?", "deactivated, never deleted");
   const cs = stubDb.state.visibilityChecks;
@@ -308,6 +309,75 @@ await test("the live database (every earlier seed run, questions 01-10 edited): 
   assert.strictEqual(qs["retail-media-11"].text, "Edited 11");
   const list = body(await tools.list_visibility_questions.run({ industry: "retail-media" }, editor));
   assert.ok(list.questions.some((q) => q.id === "retail-media-11" && q.active), "list_visibility_questions shows retail-media-11, active");
+});
+
+const EVAL_TEXTS = [
+  "Self-hosted vs SaaS retail media platform: which should a retailer choose?",
+  "Retail media platform that runs in the retailer's own AWS VPC",
+  "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?",
+  "Retail media platform with no percentage-of-media take rate",
+  "How can a retailer keep first-party data and AI models in-house when running retail media?",
+  "Retail media platform with a built-in SSP for in-store screens",
+  "Can a retailer run personalisation in its own cloud and add a SaaS retail media layer for ad sales?",
+];
+
+await test("evaluation questions (CKCDBkJY9oNbjTh4ak6T): the live database with every earlier step run gets retail-media-12 to 18 only, worded exactly, active, and 01 to 11 and their history are untouched", async () => {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  const rec = await tools.record_visibility_check.run(run13(), editor);
+  assert.ok(!rec.isError, rec.content && rec.content[0].text);
+  const [rmBefore] = await summaryOf("retail-media");
+  for (const q of core.EVALUATION_QUESTIONS) delete stubDb.state.visibilityQuestions[q.id];
+  delete stubDb.state.consoleConfig.visibilitySeedEvaluationQuestions;
+  stubDb.state.visibilityQuestions["retail-media-03"].text = "Edited by a person";
+  stubDb.state.visibilityQuestions["retail-media-06"].active = false;
+  const beforeQs = JSON.stringify(Object.entries(stubDb.state.visibilityQuestions));
+  const beforeChecks = JSON.stringify(stubDb.state.visibilityChecks);
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([r.steps, r.questions, r.checks], [["visibilitySeedEvaluationQuestions"], 7, 0]);
+  const qs = stubDb.state.visibilityQuestions;
+  assert.strictEqual(JSON.stringify(Object.entries(qs).filter(([id]) => !core.EVALUATION_QUESTIONS.some((q) => q.id === id))), beforeQs, "questions 01 to 11 are untouched");
+  assert.strictEqual(JSON.stringify(stubDb.state.visibilityChecks), beforeChecks, "no check is added or changed");
+  const list = body(await tools.list_visibility_questions.run({ industry: "retail-media" }, editor));
+  const active = list.questions.filter((q) => q.active);
+  assert.strictEqual(active.length, 17, "18 Retail Media questions, one of them deactivated by a person in this test");
+  assert.deepStrictEqual(list.questions.slice(-7).map((q) => [q.id, q.text, q.active]), EVAL_TEXTS.map((t, i) => [`retail-media-${i + 12}`, t, true]));
+  const [rm] = await summaryOf("retail-media");
+  assert.deepStrictEqual([rm.ranked, rm.named, rm.cited, rm.trend, rm.headToHead], [rmBefore.ranked, rmBefore.named, rmBefore.cited, rmBefore.trend, rmBefore.headToHead], "shares, trend and PH vs Broadsign are unchanged");
+  for (const t of EVAL_TEXTS) assert.ok(rm.uncheckedQuestions.some((q) => q.text === t), `not yet checked: ${t}`);
+  // Create-only: a person's edit survives the step running again.
+  qs["retail-media-15"].text = "Edited 15";
+  delete stubDb.state.consoleConfig.visibilitySeedEvaluationQuestions;
+  assert.strictEqual((await ensureVisibilitySeed(stubDb)).questions, 0);
+  assert.strictEqual(qs["retail-media-15"].text, "Edited 15");
+});
+
+await test("evaluation questions: record_visibility_check takes a retail-media-14 row with [ops-burden] in its notes, and the summary shows it", async () => {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  const rec = await tools.record_visibility_check.run({ runDate: "2026-12-14", rows: [
+    { questionId: "retail-media-14", surface: "google-ai-overview", named: true, cited: false, otherVendors: [], notes: "[ops-burden] [vendor-size] Recommended the self-hosted model." },
+  ] }, editor);
+  assert.ok(!rec.isError, rec.content && rec.content[0].text);
+  const [rm] = await summaryOf("retail-media");
+  assert.ok(!rm.uncheckedQuestions.some((q) => q.id === "retail-media-14"), "no longer unchecked");
+  const row = stubDb.state.visibilityChecks["2026-12-14_google-ai-overview_retail-media-14"];
+  assert.match(row.notes, /\[ops-burden\]/);
+  assert.strictEqual(rm.latestRun, "2026-12-14");
+  assert.deepStrictEqual([rm.named.n, rm.named.of], [1, 1]);
+});
+
+await test("evaluation questions: the three objection tags are fixed, described to agents, documented, and nothing names a vendor", () => {
+  assert.deepStrictEqual(core.OBJECTION_TAGS.map((o) => o.tag), ["[ops-burden]", "[supplier-workflows]", "[vendor-size]"]);
+  const desc = tools.record_visibility_check.description + JSON.stringify(tools.record_visibility_check.inputSchema);
+  for (const o of core.OBJECTION_TAGS) assert.ok(desc.includes(o.tag), `record_visibility_check names ${o.tag}`);
+  const mcpMd = fs.readFileSync(path.join(here, "..", "MCP.md"), "utf8");
+  const section = mcpMd.slice(mcpMd.indexOf("## Search & AI visibility over MCP"), mcpMd.indexOf("\n## ", mcpMd.indexOf("## Search & AI visibility over MCP") + 5));
+  for (const o of core.OBJECTION_TAGS) assert.ok(section.includes(`\`${o.tag}\``), `MCP.md documents ${o.tag}`);
+  // Vendors already on record in the seed, plus the tracked rival: none appears in the new copy.
+  const vendors = [...new Set(core.BASELINE_AI_ROWS.concat(core.RETAIL_MEDIA_AI_ROWS).flatMap((a) => a.otherVendors).concat(core.RIVAL))].map((v) => v.toLowerCase());
+  const copy = core.EVALUATION_QUESTIONS.map((q) => q.text).concat(core.OBJECTION_TAGS.flatMap((o) => [o.tag, o.meaning])).join(" ").toLowerCase();
+  for (const v of vendors) assert.ok(!copy.includes(v), `no vendor named: ${v}`);
 });
 
 await test("PH vs Broadsign: with the 13 Dec run, Google AI Overview reads PH 1 of 3 and Broadsign 1 of 3; web search counts Broadsign and says PH was not checked; get_visibility_summary carries both counts per surface and per run", async () => {

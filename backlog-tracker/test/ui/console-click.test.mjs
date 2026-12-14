@@ -4637,6 +4637,7 @@ const scenarios = [
         "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
         "retail-media-10": { industry: "retail-media", text: "Best in-store retail media software 2026", active: true, order: 10 },
         "retail-media-11": { industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 },
+        "retail-media-14": { industry: "retail-media", text: "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?", active: true, order: 14 },
         "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
       },
       visibilityChecks: {
@@ -4666,6 +4667,9 @@ const scenarios = [
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="web-search"]`)).trim(), "–", "no web search that run");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] [data-vis-h2h]').count(), 0, "only Retail Media shows it");
       await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
+      // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
+      await c.visible('#funnel-vis [data-vis-question="retail-media-14"]', "evaluation question 14 is listed");
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "not checked yet on any surface");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },
