@@ -34,6 +34,33 @@ function ai_tours() {
 /* ------------------------------------------------------------------ robots.txt */
 
 /**
+ * "Allow: /" added inside the "*" group, straight after its last rule (14 Dec 2026): appended at the end it followed SEOPress's Sitemap
+ * line, outside the group for a strict parser. No "*" group: one is opened at the top.
+ */
+function robots_star_allow( $out ) {
+	if ( '' === $out ) {
+		return "User-agent: *\nAllow: /";
+	}
+	$lines = explode( "\n", $out );
+	$star  = null;
+	foreach ( $lines as $i => $l ) {
+		if ( preg_match( '/^\s*User-agent:\s*\*\s*$/i', $l ) ) {
+			$star = $i;
+			break;
+		}
+	}
+	if ( null === $star ) {
+		return "User-agent: *\nAllow: /\n\n" . $out;
+	}
+	$at = $star + 1;
+	while ( $at < count( $lines ) && preg_match( '/^\s*(User-agent|Allow|Disallow|Crawl-delay)\s*:/i', $lines[ $at ] ) ) {
+		$at++;
+	}
+	array_splice( $lines, $at, 0, array( 'Allow: /' ) );
+	return implode( "\n", $lines );
+}
+
+/**
  * WordPress's robots.txt output, kept as it is, plus the sitemap and one explicit allow group for the named agents.
  * A crawler that matches a named group ignores the "*" group, so the group repeats the "*" group's Disallow lines.
  * $allow: extra paths named in that group with their own "Allow:" line (the ph_ai_robots_allow filter, e.g. a page that has just
@@ -44,8 +71,12 @@ function robots_txt_text( $output, $public = true, array $allow = array() ) {
 	if ( ! $public ) {
 		return $out . "\n"; // "Discourage search engines" is on: say nothing more.
 	}
+	// One Sitemap line (14 Dec 2026): SEOPress adds "Sitemap: <site>/sitemaps.xml", which /sitemap_index.xml redirects to, so that
+	// line and our own are dropped here and ours is written once, last. Any other Sitemap line (another host, another file) is kept.
+	$out = preg_replace( '#^[ \t]*Sitemap:[ \t]*https?://(?:www\.)?personalisationhub\.com/(?:sitemaps|sitemap_index)\.xml[ \t]*(?:\r?\n|$)#mi', '', $out );
+	$out = rtrim( preg_replace( "/\n{3,}/", "\n\n", $out ) );
 	if ( ! preg_match( '/^\s*Allow:\s*\/\s*$/mi', $out ) ) {
-		$out = ( '' === $out ? 'User-agent: *' : $out ) . "\nAllow: /";
+		$out = robots_star_allow( $out );
 	}
 	$dis = array();
 	if ( preg_match_all( '/^\s*Disallow:\s*(\S.*?)\s*$/mi', $out, $m ) ) {
@@ -66,10 +97,7 @@ function robots_txt_text( $output, $public = true, array $allow = array() ) {
 		}
 		$out .= $dis ? implode( "\n", $dis ) . "\n" : '';
 	}
-	if ( ! preg_match( '/^\s*Sitemap:\s*' . preg_quote( PH_AI_SITEMAP, '/' ) . '\s*$/mi', $out ) ) {
-		$out = rtrim( $out ) . "\n\nSitemap: " . PH_AI_SITEMAP;
-	}
-	return rtrim( $out ) . "\n";
+	return rtrim( $out ) . "\n\nSitemap: " . PH_AI_SITEMAP . "\n";
 }
 
 /* ------------------------------------------------------------------ twins */
@@ -297,12 +325,95 @@ function ai_answers_llms_filter( $text, ?array $all = null ) {
 	return implode( '', $parts );
 }
 
+/* ------------------------------------------------------------------ robots.txt as a static file */
+
+/**
+ * A physical robots.txt in the web root is served by the host before WordPress runs (14 Dec 2026: personalisationhub.com answered
+ * /robots.txt from a 2023 file, "User-agent: * / Allow: /", ec-source static), so the robots_txt filter above never reached the live
+ * file. robots_static_retire() moves such a file aside (renamed, never deleted) so WordPress serves robots.txt itself, but only when
+ * every rule in it is already in WordPress's filtered output, so nothing in it is lost. Status: absent | renamed | mismatch | failed.
+ */
+const PH_ROBOTS_STATIC_OPTION = 'ph_robots_static_file';
+const PH_ROBOTS_STATIC_SUFFIX = '.ph-static-bak';
+
+/** The non-empty, non-comment lines of a robots.txt, whitespace collapsed and lower-cased, for comparing two versions. */
+function robots_rule_lines( $text ) {
+	$out = array();
+	foreach ( preg_split( '/\r\n|\r|\n/', (string) $text ) as $l ) {
+		$l = strtolower( trim( preg_replace( '/\s+/', ' ', preg_replace( '/#.*$/', '', $l ) ) ) );
+		$l = preg_replace( '/\s*:\s*/', ': ', $l, 1 );
+		if ( '' !== $l ) {
+			$out[] = $l;
+		}
+	}
+	return $out;
+}
+
+/** True when every rule line of the static file is in the dynamic output. */
+function robots_static_covered( $static, $dynamic ) {
+	$have = array_flip( robots_rule_lines( $dynamic ) );
+	foreach ( robots_rule_lines( $static ) as $l ) {
+		if ( ! isset( $have[ $l ] ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** Move the static file at $path aside when $dynamic (WordPress's filtered robots.txt) covers it. Returns array( status, backup ). */
+function robots_static_retire( $path, $dynamic ) {
+	if ( ! is_file( $path ) ) {
+		return array( 'absent', '' );
+	}
+	$static = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	if ( false === $static ) {
+		return array( 'failed', '' );
+	}
+	if ( ! robots_static_covered( $static, $dynamic ) ) {
+		return array( 'mismatch', '' );
+	}
+	$bak = $path . PH_ROBOTS_STATIC_SUFFIX;
+	if ( file_exists( $bak ) ) {
+		$bak .= '-' . gmdate( 'YmdHis' );
+	}
+	return @rename( $path, $bak ) ? array( 'renamed', $bak ) : array( 'failed', '' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+}
+
+/** WordPress's own robots.txt for this site, as do_robots() prints it: its default rules through the robots_txt filters. */
+function robots_wp_output() {
+	$public = (bool) get_option( 'blog_public' );
+	$out    = "User-agent: *\n";
+	if ( $public ) {
+		$path = (string) wp_parse_url( site_url(), PHP_URL_PATH );
+		$out .= "Disallow: $path/wp-admin/\nAllow: $path/wp-admin/admin-ajax.php\n";
+	} else {
+		$out .= "Disallow: /\n";
+	}
+	return (string) apply_filters( 'robots_txt', $out, $public );
+}
+
 /* ------------------------------------------------------------------ WordPress glue */
 
 if ( function_exists( 'add_filter' ) ) {
+	// Priority 9999 (14 Dec 2026, was 20): after SEOPress and any other robots_txt filter, so the one Sitemap line is really the last.
 	add_filter( 'robots_txt', function ( $output, $public = true ) {
 		return robots_txt_text( $output, (bool) $public, (array) apply_filters( 'ph_ai_robots_allow', array() ) );
-	}, 20, 2 );
+	}, 9999, 2 );
+
+	// A static robots.txt in the web root hides the filter above: check at most hourly, move it aside when nothing in it would be lost,
+	// and record the outcome in the ph_robots_static_file option (status, backup, at) for the deploy check.
+	add_action( 'init', function () {
+		if ( get_transient( 'ph_robots_static_checked' ) ) {
+			return;
+		}
+		set_transient( 'ph_robots_static_checked', 1, HOUR_IN_SECONDS );
+		list( $status, $bak ) = robots_static_retire( ABSPATH . 'robots.txt', robots_wp_output() );
+		$prev = get_option( PH_ROBOTS_STATIC_OPTION );
+		if ( 'absent' === $status && is_array( $prev ) && 'renamed' === ( $prev['status'] ?? '' ) ) {
+			return; // keep the record of the rename
+		}
+		update_option( PH_ROBOTS_STATIC_OPTION, array( 'status' => $status, 'backup' => $bak ? basename( $bak ) : '', 'at' => gmdate( 'c' ) ), false );
+	}, 99 );
 
 	add_filter( 'ph_llms_txt', function ( $text ) {
 		return ai_tours_llms_filter( $text );
