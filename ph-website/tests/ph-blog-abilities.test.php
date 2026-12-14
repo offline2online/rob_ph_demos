@@ -31,7 +31,7 @@ if ( ! function_exists( 'add_filter' ) ) {
 	function add_filter( $tag, $fn ) { $GLOBALS['pba_hooks'][ $tag ][] = $fn; }
 }
 require_once dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php';
-use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick};
+use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick,gmt_to_mysql,check_date_gmt,scheduled_status,faq_from_html,faq_ld,post_move_target,retire_on_publish,act_with_icon};
 
 $U = schema_for( 'upload' );
 $C = schema_for( 'create' );
@@ -97,6 +97,25 @@ ok( null !== validate_input( array( 'post_id' => 12, 'status' => 'trash' ), $P )
 ok( null !== validate_input( array( 'post_id' => 12, 'x' => 1 ), $P ), 'update: unknown key refused' );
 ok( null === validate_input( array( 'post_id' => 12, 'excerpt' => '' ), $P ), 'update: empty excerpt allowed (clears it)' );
 
+/* date_gmt (1.2.0): a UTC time in one exact form, for scheduling a post */
+ok( null === validate_input( $post + array( 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $C ), 'create: date_gmt accepted' );
+ok( null === validate_input( array( 'post_id' => 12, 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $P ), 'update: date_gmt accepted' );
+ok( '2026-12-14 20:00:00' === gmt_to_mysql( '2026-12-14T20:00:00Z' ), 'date_gmt: 7:00am 15 Dec Sydney is 2026-12-14 20:00:00 UTC' );
+ok( null === check_date_gmt( '2026-12-14T20:00:00Z' ), 'date_gmt: valid' );
+foreach ( array( '2026-12-15T07:00:00+11:00', '2026-12-14 20:00:00', '2026-12-14T20:00:00', '2026-02-30T20:00:00Z', '2026-12-14T24:00:00Z', '2026-12-14T20:60:00Z', '1999-12-14T20:00:00Z', 'tomorrow at 7', '', 20261214 ) as $bad ) {
+	ok( null !== check_date_gmt( $bad ), 'date_gmt: refused: ' . var_export( $bad, true ) );
+}
+ok( null !== validate_input( $post + array( 'date_gmt' => 'soon' ), $C ), 'date_gmt: wrong length refused by schema' );
+ok( null !== validate_input( $post + array( 'post_date' => '2026-12-15 07:00:00' ), $C ), 'create: post_date is not an input (UTC only)' );
+ok( 'future' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'publish with a later time is scheduled (future)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 21:00:00' ), 'publish with a past time publishes now (deploy after the slot)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:30', '2026-12-14 20:00:00' ), 'under a minute ahead publishes now, as wp_insert_post does' );
+ok( 'draft' === scheduled_status( 'draft', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'a draft with a time stays a draft' );
+ok( 'publish' === scheduled_status( 'publish', null, '2026-12-14 03:00:00' ), 'no date_gmt: publish as before' );
+ok( false !== strpos( $src0 = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php' ), "\$out['edit_date']     = true" ) && false !== strpos( $src0, 'get_date_from_gmt( $gmt )' ), 'date_gmt sets post_date_gmt, the local post_date and edit_date' );
+ok( false !== strpos( $src0, "'future' === \$old_status" ) && false !== strpos( $src0, "refresh_blog( 'publish' )" ), 'a scheduled post going live refreshes /blog/' );
+ok( false !== strpos( $src0, "'post_status'      => 'future'" ) && false !== strpos( $src0, 'check_and_publish_future_post( $id )' ) && false !== strpos( $src0, "set_transient( 'ph_blog_missed_check', 1, 60 )" ) && false !== strpos( $src0, 'wp_doing_cron()' ), 'missed schedule: an overdue scheduled post is published by the next request, at most once a minute, never from cron or WP-CLI' );
+
 /* category must exist (stubbed lookup) */
 $cats = array( 'retail-media' => true );
 ok( null === check_category( 'retail-media', isset( $cats['retail-media'] ) ), 'category: existing accepted' );
@@ -130,7 +149,7 @@ ok( 3 === count( $GLOBALS['pba_reg'] ?? array() ), 'exactly three abilities' );
 $js = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.js' );
 ok( false !== strpos( $js, 'https://calendly.com/rob-offline2online' ) && false !== strpos( $js, 'window.PH_SITE_DEMO(null)' ) && false !== strpos( $js, 'typeof window.PH_SITE_DEMO !== "function"' ), 'blog.js: in-post Calendly links open the demo pop-up, fall back to the link' );
 $mp = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/main.php' );
-ok( false !== strpos( $mp, "const VER       = '1.1.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.1.1 requires abilities.php' );
+ok( false !== strpos( $mp, "const VER       = '1.2.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.2.1 requires abilities.php' );
 
 /* Read next: next older post in the Articles list, series resolve to part 1 */
 $rn = function ( $id, $ser = '', $part = 0 ) { return array( 'id' => $id, 'series' => $ser, 'part' => $part ); };
@@ -145,6 +164,66 @@ $l4 = array( $rn( 9, 'a', 2 ), $rn( 8, 'a', 1 ), $rn( 7 ) );
 ok( readnext_pick( 7, $l4 ) === 8, 'oldest wraps to newest series post -> part 1' );
 ok( readnext_pick( 1, array( $rn( 1 ) ) ) === null, 'single post -> none' );
 ok( readnext_pick( 99, $l2 ) === null, 'unknown post -> none' );
+
+/* 1.2.1: FAQPage from the post's own FAQ block */
+$faq_html = '<p>Intro</p><!-- wp:html --><section class="ph-blog-faq" aria-label="Frequently asked questions"><h2>Frequently asked questions</h2>'
+	. '<h3>How long does it take?</h3><p>About 1 hour 15 minutes &amp; then <a href="/x/">your work</a>.</p>'
+	. '<h3>Do I need   loyalty data?</h3><p>No.</p><p>Second paragraph.</p>'
+	. '<h3>Empty answer?</h3>'
+	. '<h3></h3><p>Orphan answer.</p></section><!-- /wp:html --><h3>Not in the FAQ</h3><p>Ignored.</p>';
+$pairs = faq_from_html( $faq_html );
+ok( count( $pairs ) === 2, 'faq: two complete pairs, empty question or answer dropped, h3 outside the section ignored' );
+ok( $pairs[0] === array( 'q' => 'How long does it take?', 'a' => 'About 1 hour 15 minutes & then your work.' ), 'faq: answer is plain text, entities decoded, tags removed' );
+ok( $pairs[1] === array( 'q' => 'Do I need loyalty data?', 'a' => 'No. Second paragraph.' ), 'faq: whitespace collapsed; an answer runs to the next question' );
+ok( array() === faq_from_html( '<h2>FAQ</h2><h3>Q?</h3><p>A.</p>' ), 'faq: no ph-blog-faq section, no FAQ' );
+ok( null === faq_ld( array(), 'https://personalisationhub.com/x/' ), 'faq_ld: no pairs, no node' );
+$fl = faq_ld( $pairs, 'https://personalisationhub.com/x/' );
+ok( 'FAQPage' === $fl['@type'] && 'https://personalisationhub.com/x/#faq' === $fl['@id'] && 2 === count( $fl['mainEntity'] ), 'faq_ld: one FAQPage, one Question per pair' );
+ok( 'Question' === $fl['mainEntity'][0]['@type'] && 'How long does it take?' === $fl['mainEntity'][0]['name'] && 'Answer' === $fl['mainEntity'][0]['acceptedAnswer']['@type'] && $pairs[0]['a'] === $fl['mainEntity'][0]['acceptedAnswer']['text'], 'faq_ld: question and answer text match the visible FAQ' );
+ok( false !== strpos( $mp, 'faq_ld( faq_from_html( $post->post_content ), get_permalink( $post ) )' ), 'main.php: a post graph carries its FAQPage' );
+$css = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.css' );
+ok( false !== strpos( $css, 'body.ph-blog .ph-blog-faq h3{' ), 'blog.css: FAQ questions are styled' );
+
+/* 1.2.1: the retired post answers 301 to its replacement once that is live, and is drafted when it goes live */
+$mv = array( 'own-or-outsource-in-store-media' => 'build-buy-or-join-retail-media-network' );
+ok( post_move_target( '/own-or-outsource-in-store-media/' ) === array( 'build-buy-or-join-retail-media-network', '' ), 'move: the live map sends the old post to the new one' );
+ok( post_move_target( '/own-or-outsource-in-store-media', 'GET', $mv ) === array( 'build-buy-or-join-retail-media-network', '' ), 'move: without the trailing slash' );
+ok( post_move_target( '/Own-Or-Outsource-In-Store-Media/?format=md', 'HEAD', $mv ) === array( 'build-buy-or-join-retail-media-network', 'format=md' ), 'move: case-insensitive, HEAD, query kept' );
+ok( null === post_move_target( '/own-or-outsource-in-store-media/', 'POST', $mv ), 'move: POST is left alone' );
+ok( null === post_move_target( '/blog/own-or-outsource-in-store-media/', 'GET', $mv ) && null === post_move_target( '/', 'GET', $mv ) && null === post_move_target( '/build-buy-or-join-retail-media-network/', 'GET', $mv ), 'move: other paths are left alone' );
+ok( false !== strpos( $mp, "if ( ! \$to || 'publish' !== \$to->post_status ) {" ), 'main.php: no redirect until the replacement is published' );
+ok( retire_on_publish( 'publish', 'future', 'build-buy-or-join-retail-media-network', $mv ) === array( 'own-or-outsource-in-store-media' ), 'retire: scheduled post going live drafts the old one' );
+ok( retire_on_publish( 'publish', 'draft', 'build-buy-or-join-retail-media-network', $mv ) === array( 'own-or-outsource-in-store-media' ), 'retire: published from draft' );
+ok( array() === retire_on_publish( 'publish', 'publish', 'build-buy-or-join-retail-media-network', $mv ), 'retire: an update to the live post does nothing' );
+ok( array() === retire_on_publish( 'future', 'draft', 'build-buy-or-join-retail-media-network', $mv ) && array() === retire_on_publish( 'draft', 'auto-draft', 'build-buy-or-join-retail-media-network', $mv ), 'retire: scheduling or a draft does nothing' );
+ok( array() === retire_on_publish( 'publish', 'draft', 'some-other-post', $mv ), 'retire: other posts do nothing' );
+
+/* 1.2.1: the action box gets its icon back when kses removed it, once */
+$stripped = '<aside class="ph-blog-act"><div><h3>One thing</h3><p>Do it.</p></div></aside>';
+$fixed    = act_with_icon( $stripped );
+ok( 1 === substr_count( $fixed, '<svg class="ph-blog-ic"' ) && 0 === strpos( $fixed, '<aside class="ph-blog-act"><svg' ), 'act icon: restored first in the box' );
+ok( act_with_icon( $fixed ) === $fixed, 'act icon: never added twice' );
+ok( 1 === substr_count( act_with_icon( '<aside aria-label="x" class="ph-blog-act">' . "\n" . '<svg class="ph-blog-ic"></svg><div></div></aside>' ), '<svg' ), 'act icon: an existing icon is kept (any attribute order, whitespace)' );
+$ph = act_with_icon( '<aside class="ph-blog-act"><span class="ph-blog-ic" aria-hidden="true"></span><div><h3>One thing</h3></div></aside>' );
+ok( 0 === strpos( $ph, '<aside class="ph-blog-act"><svg class="ph-blog-ic"' ) && false === strpos( $ph, '<span' ) && 1 === substr_count( $ph, '<svg' ), 'act icon: the empty placeholder span becomes the icon' );
+ok( act_with_icon( $ph ) === $ph, 'act icon: placeholder replaced once' );
+ok( 1 === substr_count( act_with_icon( '<aside class="ph-blog-act"><span aria-hidden="true" class="ph-blog-ic"></span><div></div></aside>' ), '<svg' ) && false === strpos( act_with_icon( '<aside class="ph-blog-act"><span aria-hidden="true" class="ph-blog-ic"></span><div></div></aside>' ), '<span' ), 'act icon: placeholder as kses saves it (attributes reordered)' );
+ok( act_with_icon( '<aside class="ph-blog-rel"><div></div></aside><p>x</p>' ) === '<aside class="ph-blog-rel"><div></div></aside><p>x</p>', 'act icon: other boxes untouched' );
+ok( false !== strpos( $mp, "act_with_icon( \$html )" ), 'main.php: the_content restores the icon' );
+
+/* 1.2.1: the post file for the Build, buy or join post */
+$pf = dirname( __DIR__ ) . '/posts/build-buy-or-join-retail-media-network.md';
+$pt = is_file( $pf ) ? file_get_contents( $pf ) : '';
+ok( '' !== $pt, 'posts/build-buy-or-join-retail-media-network.md exists' );
+$body = substr( $pt, (int) strpos( $pt, "\n---\n" ) + 5 );
+$words = str_word_count( preg_replace( '/\]\([^)]*\)/', ']', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $body ) ) );
+ok( $words >= 900 && $words <= 1400, "post: 900 to 1,400 words ($words)" );
+ok( 3 === preg_match_all( '/^### .+\?$/m', $body ), 'post: three FAQ questions' );
+foreach ( array( '/industries/retail-media/', '/white-label-retail-media-platform/', '/run-your-own-rmn/' ) as $l ) {
+	ok( false !== strpos( $body, 'https://personalisationhub.com' . $l ), "post: links to $l" );
+}
+ok( false !== strpos( $body, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $body, 'https://calendly.com/rob-offline2online/30min' ), 'post: standard Try Free with AWS and demo CTA' );
+ok( ! preg_match( '/the only platform|personaliz|australia|sydney|\$\{(?![A-Za-z]+\})/i', $body ), 'post: no "the only platform", no z spelling, no Sydney or Australia positioning' );
 
 if ( ! empty( $standalone ) ) {
 	fwrite( STDOUT, $fails ? "ph-blog-abilities: $fails of $n FAILED\n" : "ph-blog-abilities: all $n checks passed\n" );

@@ -647,5 +647,23 @@
       "checked": "2026-12-12",
       "note": "Not created on the site (no snippet in angie-list-snippets)."
     }
+  },
+  {
+    "id": null,
+    "title": "PH Performance",
+    "version": "1.0.0",
+    "folder": "ph-performance",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 17872,
+        "sha256": "7d48deaf0469d96cd99bf0aac6c76b8e9d9f5cb47574e2e7eb403b6748290a24"
+      }
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-14",
+      "note": "Not created on the site (written 14 Dec 2026, ticket 6ndI85v8VCwbIt1zgaDU)."
+    }
   }
 ]

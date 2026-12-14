@@ -14,6 +14,13 @@ const UP_MAX_BYTES   = 15728640; // 15 MB
 const UP_TIMEOUT     = 30;
 const UP_MIME        = [ 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' ];
 const POST_MAX_CHARS = 100000;
+/**
+ * Retired posts (1.2.1): old slug => the slug of the post that replaces it. The old URL answers 301 to the new post
+ * only once the new post is published, and the old post is set to draft when the new one goes live (main.php).
+ */
+const POST_MOVES = [
+	'own-or-outsource-in-store-media' => 'build-buy-or-join-retail-media-network',
+];
 
 /* ---------- pure validation ---------- */
 
@@ -27,6 +34,7 @@ function schema_for( $which ) {
 		'category'          => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 200 ],
 		'status'            => [ 'type' => 'string', 'enum' => [ 'publish', 'draft' ], 'default' => 'draft' ],
 		'featured_media_id' => [ 'type' => 'integer', 'minimum' => 1 ],
+		'date_gmt'          => [ 'type' => 'string', 'minLength' => 20, 'maxLength' => 20 ],
 	];
 	switch ( $which ) {
 		case 'upload':
@@ -133,6 +141,119 @@ function check_mime( $mime ) {
 
 function check_category( $slug, $exists ) {
 	return $exists ? null : "category \"$slug\" does not exist. Categories are never created automatically.";
+}
+
+/**
+ * date_gmt is a UTC time written exactly as YYYY-MM-DDTHH:MM:SSZ (e.g. 2026-12-14T20:00:00Z, 7:00am 15 Dec in Sydney).
+ * Returns the MySQL form ('2026-12-14 20:00:00') or null when it is not a real UTC time in that form.
+ */
+function gmt_to_mysql( $v ) {
+	if ( ! is_string( $v ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/', $v, $m ) ) {
+		return null;
+	}
+	if ( ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || (int) $m[4] > 23 || (int) $m[5] > 59 || (int) $m[6] > 59 || (int) $m[1] < 2000 ) {
+		return null;
+	}
+	return "{$m[1]}-{$m[2]}-{$m[3]} {$m[4]}:{$m[5]}:{$m[6]}";
+}
+
+function check_date_gmt( $v ) {
+	return null === gmt_to_mysql( $v ) ? 'date_gmt must be a UTC time written as YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-12-14T20:00:00Z.' : null;
+}
+
+/**
+ * The status WordPress stores for a requested status and publish time ($now_gmt and $date_gmt in MySQL form).
+ * wp_insert_post turns publish with a time a minute or more ahead into future (scheduled); a draft stays a draft.
+ */
+function scheduled_status( $status, $date_gmt, $now_gmt ) {
+	if ( 'publish' === $status && null !== $date_gmt && strtotime( $date_gmt . ' UTC' ) - strtotime( $now_gmt . ' UTC' ) >= 60 ) {
+		return 'future';
+	}
+	return $status;
+}
+
+/** Plain text of an HTML fragment: tags out, entities decoded, whitespace collapsed. */
+function plain_text( $html ) {
+	$t = preg_replace( '#<br\s*/?>|</(p|li|div|h[1-6]|ul|ol|blockquote)>#i', ' ', (string) $html ); // block ends become spaces
+	$t = html_entity_decode( strip_tags( $t ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	return trim( preg_replace( '/\s+/u', ' ', $t ) );
+}
+
+/**
+ * The FAQ of a post (1.2.1): the h3 question and answer pairs inside its <section class="ph-blog-faq"> block, as
+ * [['q' => ..., 'a' => ...], ...]. The answer is everything after a question up to the next question. Pairs with an
+ * empty question or answer are dropped. No section, no pairs.
+ */
+function faq_from_html( $html ) {
+	if ( ! preg_match( '#<section\b[^>]*class="[^"]*\bph-blog-faq\b[^"]*"[^>]*>(.*?)</section>#is', (string) $html, $m ) ) {
+		return [];
+	}
+	$parts = preg_split( '#<h3\b[^>]*>#i', $m[1] );
+	array_shift( $parts );
+	$out = [];
+	foreach ( $parts as $part ) {
+		$qa = preg_split( '#</h3>#i', $part, 2 );
+		$q  = plain_text( $qa[0] );
+		$a  = plain_text( $qa[1] ?? '' );
+		if ( '' !== $q && '' !== $a ) {
+			$out[] = [ 'q' => $q, 'a' => $a ];
+		}
+	}
+	return $out;
+}
+
+/** FAQPage JSON-LD node for the pairs, or null when there are none. $url is the post's permalink. */
+function faq_ld( $pairs, $url ) {
+	if ( ! $pairs ) {
+		return null;
+	}
+	return [
+		'@type'      => 'FAQPage',
+		'@id'        => $url . '#faq',
+		'url'        => $url,
+		'mainEntity' => array_map( function ( $p ) {
+			return [ '@type' => 'Question', 'name' => $p['q'], 'acceptedAnswer' => [ '@type' => 'Answer', 'text' => $p['a'] ] ];
+		}, array_values( $pairs ) ),
+	];
+}
+
+/**
+ * Retired post redirect: for a request URI and method, [new slug, query] when the path is exactly a POST_MOVES old
+ * slug (case-insensitive, with or without the trailing slash; GET and HEAD only), else null. The caller only
+ * redirects when the new post is published.
+ */
+function post_move_target( $request_uri, $method = 'GET', $moves = POST_MOVES ) {
+	if ( ! in_array( strtoupper( (string) $method ), [ 'GET', 'HEAD' ], true ) ) {
+		return null;
+	}
+	$parts = explode( '?', (string) $request_uri, 2 );
+	$path  = strtolower( trim( (string) parse_url( $parts[0], PHP_URL_PATH ), '/' ) );
+	if ( '' === $path || ! isset( $moves[ $path ] ) ) {
+		return null;
+	}
+	return [ $moves[ $path ], isset( $parts[1] ) ? $parts[1] : '' ];
+}
+
+/**
+ * The "One thing to do" box's check icon (1.2.1). wp_kses_post drops <svg> from posts written through create-post, which
+ * leaves .ph-blog-act's two-column grid with its text in the icon column. Such posts carry an empty
+ * <span class="ph-blog-ic"></span> in its place (kses keeps it, so the grid holds), which becomes the icon when the page renders.
+ */
+const ACT_ICON = '<svg class="ph-blog-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+
+function act_with_icon( $html ) {
+	// an empty <span class="ph-blog-ic"></span> placeholder (kept by kses, so the grid holds before this runs) becomes the icon
+	return (string) preg_replace( '#(<aside\b[^>]*\bclass="[^"]*\bph-blog-act\b[^"]*"[^>]*>)\s*(?:<span\b[^>]*\bclass="ph-blog-ic"[^>]*>\s*</span>)?(?!\s*<svg\b)#i', '$1' . ACT_ICON, (string) $html );
+}
+
+/** Old slugs to retire (set to draft) when the post $slug moves from $old_status to $new_status: only on going live. */
+function retire_on_publish( $new_status, $old_status, $slug, $moves = POST_MOVES ) {
+	if ( 'publish' !== $new_status || 'publish' === $old_status ) {
+		return [];
+	}
+	return array_keys( array_filter( $moves, function ( $to ) use ( $slug ) {
+		return $to === $slug;
+	} ) );
 }
 
 /* ---------- WordPress side ---------- */
@@ -242,6 +363,15 @@ function prepare_post_fields( $in, $self = 0 ) {
 	if ( isset( $in['status'] ) ) {
 		$out['post_status'] = $in['status'];
 	}
+	if ( isset( $in['date_gmt'] ) ) {
+		if ( $e = check_date_gmt( $in['date_gmt'] ) ) {
+			return err( 'date', $e );
+		}
+		$gmt                  = gmt_to_mysql( $in['date_gmt'] );
+		$out['post_date_gmt'] = $gmt;
+		$out['post_date']     = get_date_from_gmt( $gmt ); // local time in the site's timezone (Settings > General)
+		$out['edit_date']     = true; // without it wp_update_post drops the date of a draft
+	}
 	if ( isset( $in['featured_media_id'] ) ) {
 		$att = get_post( $in['featured_media_id'] );
 		if ( ! $att || 'attachment' !== $att->post_type || ! wp_attachment_is_image( $att->ID ) ) {
@@ -299,6 +429,7 @@ function post_result( $id ) {
 		'link'              => get_permalink( $id ),
 		'slug'              => $p->post_name,
 		'status'            => $p->post_status,
+		'date_gmt'          => '0000-00-00 00:00:00' === $p->post_date_gmt ? '' : str_replace( ' ', 'T', $p->post_date_gmt ) . 'Z',
 		'category'          => $cats ? $cats[0] : '',
 		'featured_media_id' => (int) get_post_thumbnail_id( $id ),
 		'blog_refreshed'    => refresh_blog( $p->post_status ),
@@ -376,6 +507,37 @@ function update_post( $in ) {
 	return post_result( $id );
 }
 
+/* a scheduled post going live purges the cached /blog/ too, as create-post and update-post do for a publish */
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( 'publish' === $new_status && 'future' === $old_status && $post && 'post' === $post->post_type ) {
+		refresh_blog( 'publish' );
+	}
+}, 10, 3 );
+
+/*
+ * Missed schedule: this host does not spawn WP-Cron from front-end traffic (see the PH Support Centre 1.4.1 note in
+ * ph-website/README.md), so a scheduled post could stay "future" past its time. At most once a minute, any request
+ * publishes up to five scheduled posts whose time has passed; check_and_publish_future_post() re-checks the time itself.
+ */
+add_action( 'init', function () {
+	if ( ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) || ( defined( 'WP_CLI' ) && WP_CLI ) || get_transient( 'ph_blog_missed_check' ) ) {
+		return;
+	}
+	set_transient( 'ph_blog_missed_check', 1, 60 );
+	$due = get_posts( [
+		'post_type'        => 'post',
+		'post_status'      => 'future',
+		'date_query'       => [ [ 'column' => 'post_date_gmt', 'before' => gmdate( 'Y-m-d H:i:s' ), 'inclusive' => true ] ],
+		'posts_per_page'   => 5,
+		'fields'           => 'ids',
+		'no_found_rows'    => true,
+		'suppress_filters' => true,
+	] );
+	foreach ( $due as $id ) {
+		check_and_publish_future_post( $id );
+	}
+}, 30 );
+
 /* ---------- registration ---------- */
 
 add_action( 'wp_abilities_api_categories_init', function () {
@@ -398,6 +560,7 @@ add_action( 'wp_abilities_api_init', function () {
 			'link'              => [ 'type' => 'string' ],
 			'slug'              => [ 'type' => 'string' ],
 			'status'            => [ 'type' => 'string' ],
+			'date_gmt'          => [ 'type' => 'string' ],
 			'category'          => [ 'type' => 'string' ],
 			'featured_media_id' => [ 'type' => 'integer' ],
 		],
@@ -423,7 +586,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/create-post', [
 		'label'               => 'Create blog post',
-		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Returns {id, link, slug, status, category, featured_media_id}.',
+		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Optional date_gmt (UTC, YYYY-MM-DDTHH:MM:SSZ) sets the publish time: with status publish a future time schedules the post (status future), a past time publishes it now. Returns {id, link, slug, status, date_gmt, category, featured_media_id}.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'create' ),
 		'output_schema'       => $result,
@@ -435,7 +598,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/update-post', [
 		'label'               => 'Update blog post',
-		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. Returns the same shape as create-post.',
+		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. date_gmt with status publish schedules a draft (future time) or publishes it (past time). Returns the same shape as create-post.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'update' ),
 		'output_schema'       => $result,
