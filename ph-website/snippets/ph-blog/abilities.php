@@ -14,6 +14,13 @@ const UP_MAX_BYTES   = 15728640; // 15 MB
 const UP_TIMEOUT     = 30;
 const UP_MIME        = [ 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' ];
 const POST_MAX_CHARS = 100000;
+/**
+ * Retired posts (1.2.1): old slug => the slug of the post that replaces it. The old URL answers 301 to the new post
+ * only once the new post is published, and the old post is set to draft when the new one goes live (main.php).
+ */
+const POST_MOVES = [
+	'own-or-outsource-in-store-media' => 'build-buy-or-join-retail-media-network',
+];
 
 /* ---------- pure validation ---------- */
 
@@ -163,6 +170,90 @@ function scheduled_status( $status, $date_gmt, $now_gmt ) {
 		return 'future';
 	}
 	return $status;
+}
+
+/** Plain text of an HTML fragment: tags out, entities decoded, whitespace collapsed. */
+function plain_text( $html ) {
+	$t = preg_replace( '#<br\s*/?>|</(p|li|div|h[1-6]|ul|ol|blockquote)>#i', ' ', (string) $html ); // block ends become spaces
+	$t = html_entity_decode( strip_tags( $t ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	return trim( preg_replace( '/\s+/u', ' ', $t ) );
+}
+
+/**
+ * The FAQ of a post (1.2.1): the h3 question and answer pairs inside its <section class="ph-blog-faq"> block, as
+ * [['q' => ..., 'a' => ...], ...]. The answer is everything after a question up to the next question. Pairs with an
+ * empty question or answer are dropped. No section, no pairs.
+ */
+function faq_from_html( $html ) {
+	if ( ! preg_match( '#<section\b[^>]*class="[^"]*\bph-blog-faq\b[^"]*"[^>]*>(.*?)</section>#is', (string) $html, $m ) ) {
+		return [];
+	}
+	$parts = preg_split( '#<h3\b[^>]*>#i', $m[1] );
+	array_shift( $parts );
+	$out = [];
+	foreach ( $parts as $part ) {
+		$qa = preg_split( '#</h3>#i', $part, 2 );
+		$q  = plain_text( $qa[0] );
+		$a  = plain_text( $qa[1] ?? '' );
+		if ( '' !== $q && '' !== $a ) {
+			$out[] = [ 'q' => $q, 'a' => $a ];
+		}
+	}
+	return $out;
+}
+
+/** FAQPage JSON-LD node for the pairs, or null when there are none. $url is the post's permalink. */
+function faq_ld( $pairs, $url ) {
+	if ( ! $pairs ) {
+		return null;
+	}
+	return [
+		'@type'      => 'FAQPage',
+		'@id'        => $url . '#faq',
+		'url'        => $url,
+		'mainEntity' => array_map( function ( $p ) {
+			return [ '@type' => 'Question', 'name' => $p['q'], 'acceptedAnswer' => [ '@type' => 'Answer', 'text' => $p['a'] ] ];
+		}, array_values( $pairs ) ),
+	];
+}
+
+/**
+ * Retired post redirect: for a request URI and method, [new slug, query] when the path is exactly a POST_MOVES old
+ * slug (case-insensitive, with or without the trailing slash; GET and HEAD only), else null. The caller only
+ * redirects when the new post is published.
+ */
+function post_move_target( $request_uri, $method = 'GET', $moves = POST_MOVES ) {
+	if ( ! in_array( strtoupper( (string) $method ), [ 'GET', 'HEAD' ], true ) ) {
+		return null;
+	}
+	$parts = explode( '?', (string) $request_uri, 2 );
+	$path  = strtolower( trim( (string) parse_url( $parts[0], PHP_URL_PATH ), '/' ) );
+	if ( '' === $path || ! isset( $moves[ $path ] ) ) {
+		return null;
+	}
+	return [ $moves[ $path ], isset( $parts[1] ) ? $parts[1] : '' ];
+}
+
+/**
+ * The "One thing to do" box's check icon (1.2.1). wp_kses_post drops <svg> from posts written through create-post, which
+ * leaves .ph-blog-act's two-column grid with its text in the icon column. Such posts carry an empty
+ * <span class="ph-blog-ic"></span> in its place (kses keeps it, so the grid holds), which becomes the icon when the page renders.
+ */
+const ACT_ICON = '<svg class="ph-blog-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+
+function act_with_icon( $html ) {
+	// an empty <span class="ph-blog-ic"></span> placeholder (kept by kses, so the grid holds before this runs) becomes the icon
+	return (string) preg_replace( '#(<aside\b[^>]*\bclass="[^"]*\bph-blog-act\b[^"]*"[^>]*>)\s*(?:<span\b[^>]*\bclass="ph-blog-ic"[^>]*>\s*</span>)?(?!\s*<svg\b)#i', '$1' . ACT_ICON, (string) $html );
+}
+
+/** Old slugs to retire (set to draft) when the post $slug moves from $old_status to $new_status: only on going live. */
+function retire_on_publish( $new_status, $old_status, $slug, $moves = POST_MOVES ) {
+	if ( 'publish' !== $new_status || 'publish' === $old_status ) {
+		return [];
+	}
+	return array_keys( array_filter( $moves, function ( $to ) use ( $slug ) {
+		return $to === $slug;
+	} ) );
 }
 
 /* ---------- WordPress side ---------- */
