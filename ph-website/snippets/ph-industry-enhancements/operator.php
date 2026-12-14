@@ -41,12 +41,12 @@ const OPERATOR_LIVE          = true;
 const OPERATOR_SLUG          = 'run-your-own-rmn';
 const OPERATOR_PATH          = '/run-your-own-rmn/';
 const OPERATOR_TITLE         = 'Run Your Own RMN';
-const OPERATOR_DOC_TITLE     = 'Run Your Own Retail Media Network (RMN) - Personalisation Hub';
+const OPERATOR_DOC_TITLE     = 'How to Start a Retail Media Network | Personalisation Hub';
 /** The page's public address (canonical, og:url, JSON-LD, llms.txt and the twin). */
 const OPERATOR_URL           = 'https://personalisationhub.com/run-your-own-rmn/';
 const OPERATOR_SITE          = 'https://personalisationhub.com';
-const OPERATOR_META_DESC     = 'Run your own retail media network (RMN) on a white-label platform with real-time in-store personalisation. Estimate your earnings and take the tour.';
-const OPERATOR_OG_TITLE      = 'Run Your Own Retail Media Network (RMN)';
+const OPERATOR_META_DESC     = 'Start a retail media network across venues you don\'t own, on a white-label platform in your own AWS account. Estimate your earnings and take the tour.';
+const OPERATOR_OG_TITLE      = 'How to Start a Retail Media Network | Personalisation Hub';
 /** Used for og:image only when neither the home page nor SEOPress names a social image: the home hero, which shows content. */
 const OPERATOR_OG_FALLBACK   = 'https://personalisationhub.com/wp-content/uploads/2026/11/home-hero-bg.webp';
 const OPERATOR_LLMS_SUMMARY  = 'for people who want to start their own retail media network across venues they don\'t own: a white-label retail media platform under your own brand with real-time in-store personalisation, in your own AWS account; estimate your earnings with the earnings estimator (benefits calculator) and take the interactive product tour.';
@@ -228,7 +228,7 @@ function operator_robots( array $robots ) {
 	return $robots;
 }
 
-/** The browser and SEOPress title on the page: "Run Your Own Retail Media Network (RMN) - Personalisation Hub". Other pages are untouched. */
+/** The browser and SEOPress title on the page: "How to Start a Retail Media Network | Personalisation Hub" (14 Dec 2026, target search "start a retail media network"). Other pages are untouched. */
 function operator_document_title( $title ) {
 	return operator_is_page() ? OPERATOR_DOC_TITLE : $title;
 }

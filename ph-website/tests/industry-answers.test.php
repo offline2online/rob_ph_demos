@@ -257,7 +257,7 @@ foreach ( $paths as $key => $path ) {
 	ok( false !== strpos( $tm, $e['pointers'][0][0] . ' [' . $e['pointers'][0][1] . '](https://personalisationhub.com' . $e['pointers'][0][2] . ').' ), "$key twin: the pointers, absolute" );
 }
 ok( 'How does a retailer launch an in-store retail media network?' === $rm['howto']['q'] && 'How do I start my own retail media network?' === $rmn['howto']['q'] && 'How do you launch a retail media network on a white-label platform?' === $wl['howto']['q'], 'each page has its own main question' );
-ok( 'Personalisation Hub is a white-label retail media and in-store personalisation platform, self-hosted in your own AWS account.' === $rmn['definition'], 'Run Your Own RMN: its one-sentence definition' );
+ok( 'Personalisation Hub is a white-label retail media and in-store personalisation platform for anyone who wants to start a retail media network, self-hosted in your own AWS account.' === $rmn['definition'], 'Run Your Own RMN: its one-sentence definition' );
 ok( ! isset( $wl['definition'] ) && ! isset( $wl['faq'] ) && ! isset( $rmn['faq'] ) && ! empty( $wl['one_h1'] ), 'White Label: its opening paragraph is its definition; its FAQ (PH Agent Endpoint) and the RMN FAQ (operator-content.php) are not duplicated here; one H1' );
 ok( '' === ind_faq_html( 'run-your-own-rmn' ) && null === ind_faq_ld_node( 'white-label-retail-media-platform' ) && null === ind_twin_faq_md( 'run-your-own-rmn' ), 'no second FAQ or FAQPage for the pages that have their own' );
 /* Keyword split: only the White Label page asks the white label question; the industry page's main question and steps never use the keyword */
