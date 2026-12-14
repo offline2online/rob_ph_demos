@@ -18,7 +18,8 @@
 // swap of two questions nobody asks for two they do; and the correction of the AI
 // answer baseline to the checks actually run (ticket CijQ5fl92AcNG140iE9x); and the
 // Retail Media question retail-media-11, Broadsign alternatives (ticket
-// 3HzORHZRWJdeNCzfWzxm). Fixed
+// 3HzORHZRWJdeNCzfWzxm); and the seven Retail Media evaluation questions
+// retail-media-12 to 18, self-hosted against SaaS (ticket CKCDBkJY9oNbjTh4ak6T). Fixed
 // ids, create-only, so an edited or deactivated question is never put back; the
 // swap and the correction change only what the seed itself wrote, so a person's
 // edit, deactivation or later run is left as it is.
@@ -84,6 +85,12 @@ const SEED_STEPS = [
       const out = { questions: 0 };
       const q = core.BROADSIGN_QUESTION;
       if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      return out;
+    } },
+  { marker: "visibilitySeedEvaluationQuestions", meta: { questions: core.EVALUATION_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0 };
+      for (const q of core.EVALUATION_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
 ];
@@ -159,7 +166,7 @@ function visibilityTools(h) {
     },
     {
       name: "record_visibility_check",
-      description: `Record one visibility run: one row per question per surface (google-web, google-ai-overview, web-search, or another lower-case slug such as perplexity or chatgpt), up to ${core.VIS_LIMITS.rows} rows. siteRank is personalisationhub.com's position in the top 10 (1-10), "none" when it is not there, or null when the surface has no ranking (an AI answer). named: the answer names Personalisation Hub; cited: it cites or links personalisationhub.com (true, false, or null when not checked). otherVendors: other vendors the answer names; citedSources: the domains it cites. Re-sending the same runDate, surface and question replaces that row, so a run is never counted twice. Any invalid row (unknown question id, surface or industry) and nothing is written.`,
+      description: `Record one visibility run: one row per question per surface (google-web, google-ai-overview, web-search, or another lower-case slug such as perplexity or chatgpt), up to ${core.VIS_LIMITS.rows} rows. siteRank is personalisationhub.com's position in the top 10 (1-10), "none" when it is not there, or null when the surface has no ranking (an AI answer). named: the answer names Personalisation Hub; cited: it cites or links personalisationhub.com (true, false, or null when not checked). otherVendors: other vendors the answer names; citedSources: the domains it cites. Re-sending the same runDate, surface and question replaces that row, so a run is never counted twice. Any invalid row (unknown question id, surface or industry) and nothing is written. On the Retail Media evaluation questions (retail-media-12 to retail-media-18, self-hosted against SaaS), notes name each objection the answer raised against the self-hosted model with these tags: ${core.OBJECTION_TAGS.map((o) => `${o.tag} (${o.meaning})`).join("; ")}.`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -178,7 +185,7 @@ function visibilityTools(h) {
                 cited: { type: ["boolean", "null"] },
                 otherVendors: { type: "array", items: { type: "string" }, maxItems: core.VIS_LIMITS.vendors },
                 citedSources: { type: "array", items: { type: "string" }, maxItems: core.VIS_LIMITS.sources, description: "Domains (a URL is reduced to its domain)." },
-                notes: { type: "string" },
+                notes: { type: "string", description: "Optional. On retail-media-12 to retail-media-18, name each objection to the self-hosted model the answer raised: [ops-burden], [supplier-workflows], [vendor-size]." },
               },
               required: ["questionId", "surface"], additionalProperties: false,
             },

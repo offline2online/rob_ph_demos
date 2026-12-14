@@ -1494,6 +1494,64 @@ T("TC-XB1", "cross-board dependencies: a ticket blocked by an Agent Board ticket
   await p.done();
 });
 
+// Approval tickets (uTgCKSNOnAJTZsgMSCex): every link opens in a new tab, one Approve replaces the tick boxes (off while the
+// content is not delivered), and Request changes opens a Claude chat that already holds the ticket, its items and links.
+T("TC-AP1", "approval ticket: links open in a new tab, Approve waits for the content, then ticks every approval at once and leaves a later step open; Request changes carries the ticket to Claude", async (prof) => {
+  const AG = "K3AF0sdCWQ56SRIIOrEE";
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Approve the launch LinkedIn post and video" });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], {
+    description: '<p>Links:</p><ul><li>Blog post: <a href="https://example.test/launch-post/">Launch post</a></li><li>Video: https://example.test/video.mp4</li></ul>',
+    acceptanceCriteria: ["ap000001\t0\tLinkedIn post text approved", "ap000002\t0\tVideo approved", "ap000003\t0\tPosted on LinkedIn after the blog post is live"],
+    links: [{ type: "is blocked by", key: AG }],
+  });
+  const lock = (locked) => ({ key: "PH-20", locked, overridden: false, override: null, blocks: [],
+    waitingOn: [{ board: "agent", key: AG, title: "Launch LinkedIn post copy", column: locked ? "Ready for Testing" : "Merged to Main (Live)", status: locked ? "ready-for-testing" : "published-live", delivered: !locked, closed: !locked, gone: false, withdrawn: false }] });
+  seed.docs.kanbanLocks = { "PH-20": lock(true) };
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$('[data-field="signoff"]'), "the Approval panel");
+  // 1. Every link in the description opens its item in a new tab, the typed address included.
+  const links = await p.$$eval("#f-description-ro a", (as) => as.map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]));
+  assert.deepEqual(links, [["https://example.test/launch-post/", "_blank", "noopener noreferrer"], ["https://example.test/video.mp4", "_blank", "noopener noreferrer"]]);
+  // 2. While the content is not delivered, Approve is off and says what it waits for.
+  assert.equal(await p.$eval("#f-approve", (b) => b.disabled), true, "Approve is off while locked");
+  assert.match(await p.textContent("#f-approve-why"), /Approve opens when this is delivered: Launch LinkedIn post copy/);
+  // 3. Request changes opens a new Claude chat holding the ticket, its items, its links and the agent ticket.
+  const href = await p.getAttribute("#f-request-changes", "href");
+  assert.equal(await p.getAttribute("#f-request-changes", "target"), "_blank");
+  assert.ok(href.startsWith("https://claude.ai/new?q="), href);
+  const q = decodeURIComponent(href.slice(href.indexOf("q=") + 2));
+  for (const want of ["PH-20", "Approve the launch LinkedIn post and video", "LinkedIn post text approved", "Video approved", "Launch post: https://example.test/launch-post/", "https://example.test/video.mp4", `${AG}: Launch LinkedIn post copy`, 'kanban_get_task("PH-20")', "kanban_comment", "add_item_comment"]) assert.ok(q.includes(want), `the chat carries ${want}`);
+  assert.ok(!q.includes("- Posted on LinkedIn"), "a later step is not an item to approve");
+  // The content is delivered: Approve opens, live.
+  await p.evaluate((l) => { const b = globalThis.__fbStub; b.col("kanbanLocks").set("PH-20", l); b.notify(); }, lock(false));
+  await eventually(async () => assert.equal(await p.$eval("#f-approve", (b) => b.disabled), false));
+  await press(p, "#f-approve");
+  // Both approvals are ticked in one go, logged and commented; the posting step stays open, so the ticket does too.
+  const ticks = async () => (await stored(p, "PH-20")).acceptanceCriteria.map((l) => l.split("\t")[1]);
+  await eventually(async () => assert.deepEqual(await ticks(), ["1", "1", "0"]));
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/activity\//)).some((w) => w.data.text === "approved this ticket: LinkedIn post text approved; Video approved")));
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/comments\//)).some((w) => w.data.text === "Approved: LinkedIn post text approved; Video approved.")));
+  await eventually(async () => assert.match(await p.textContent('[data-field="signoff"]'), /Approved · still to do: Posted on LinkedIn after the blog post is live/));
+  assert.equal(await p.$("#f-approve"), null, "nothing left to approve");
+  assert.equal((await stored(p, "PH-20")).status, "backlog");
+  await p.done();
+});
+
+T("TC-AP2", "approval ticket: when every item is an approval, Approve completes the ticket, which releases the agent tickets waiting on it", async (prof) => {
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "ready-for-testing", resolution: null, open: true, title: "Weekly blog sign-off", labels: ["approval"] });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], { acceptanceCriteria: ["ap000001\t0\tBlog post approved", "ap000002\t1\tVideo approved"] });
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$("#f-approve"), "the Approve button (label approval)");
+  await press(p, "#f-approve");
+  await eventually(async () => { const t = await stored(p, "PH-20"); assert.equal(t.status, "done"); assert.equal(t.resolution, "completed"); });
+  assert.deepEqual((await stored(p, "PH-20")).acceptanceCriteria.map((l) => l.split("\t")[1]), ["1", "1"]);
+  await p.done();
+});
+
 T("TC-68", "acceptance criteria: shown, ticked and edited in the modal with an activity line each, counted on the card, updated live, and saved with a new ticket (PH-22)", async (prof) => {
   const line = (i, done, text) => `crit000${i}\t${done}\t${text}`;
   const texts = ["Field A is required", "Saves on Enter", "Shows an error on 500", "Clears on cancel", "Keyboard reachable"];

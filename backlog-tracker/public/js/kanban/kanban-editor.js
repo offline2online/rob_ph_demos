@@ -532,6 +532,42 @@ export const KBEditor = (function () {
     return box.innerHTML;
   }
 
+  // Links in a description or comment as shown (uTgCKSNOnAJTZsgMSCex): every web address opens its item in a
+  // new tab in one click. A link is given target=_blank (rel noopener), and an address typed or pasted as plain
+  // text becomes a link. Applied to already-sanitised HTML; code blocks and existing links are left alone.
+  const BARE_URL = /https?:\/\/[^\s<>"')\]]+/gi;
+  function linkify(html) {
+    if (!html) return html;
+    const t = document.createElement("template"); t.innerHTML = html;
+    t.content.querySelectorAll("a[href]").forEach((a) => {
+      if (!/^https?:\/\//i.test(a.getAttribute("href") || "")) return;
+      a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
+    });
+    const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement && n.parentElement.closest("a, pre, code, .kb-mention")) continue;
+      BARE_URL.lastIndex = 0;
+      if (BARE_URL.test(n.nodeValue)) hits.push(n);
+    }
+    for (const n of hits) {
+      const frag = document.createDocumentFragment(), text = n.nodeValue;
+      let at = 0;
+      BARE_URL.lastIndex = 0;
+      for (let m = BARE_URL.exec(text); m; m = BARE_URL.exec(text)) {
+        const url = m[0].replace(/[.,;:!?]+$/, "");
+        if (m.index > at) frag.append(text.slice(at, m.index));
+        const a = document.createElement("a");
+        a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        frag.append(a);
+        at = m.index + url.length;
+      }
+      if (at < text.length) frag.append(text.slice(at));
+      n.replaceWith(frag);
+    }
+    return t.innerHTML;
+  }
+
   // A code block shown in a description or comment (KB-MOD-3) wraps inside the panel (kanban.css .kb-code) and
   // carries a Copy button for its whole text, which the page's click handler copies (data-copy-code). Added to
   // already-sanitised HTML: sanitize() refuses buttons in stored HTML, so this one is always the page's own.
@@ -555,5 +591,5 @@ export const KBEditor = (function () {
   // Resolves once Quill is loaded; call before create().
   async function ready() { Quill = await loadQuill(); }
 
-  return { ready, create, setHtml, getHtml, getText, toText, sanitize, withCodeCopy, codeText, mentionsIn, looksLikeHtml, cssUrl };
+  return { ready, create, setHtml, getHtml, getText, toText, sanitize, linkify, withCodeCopy, codeText, mentionsIn, looksLikeHtml, cssUrl };
 })();
