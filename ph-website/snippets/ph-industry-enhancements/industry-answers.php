@@ -35,11 +35,6 @@
  *   (placed after the steps); without that container nothing is printed;
  * - 'howto_ld' => true: a HowTo JSON-LD node whose steps are the visible steps word for word (this page only).
  * An empty definition block (no definition, no pointers, no date) is never printed.
- * Clean heroes built in Elementor (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD: Run Your Own RMN, Retail Media, Fuel & Convenience, Grocery):
- * - 'intro': the page's one hero paragraph, which opens with the definition. The definition is then never printed under the H1; 'intro'
- *   is the SoftwareApplication description, and the twin carries it as its opening paragraph (md.php, OPERATOR_HERO_P);
- * - 'hero_pointer': [ [ lead, link text, path ], ... ], the pointer line the page shows under its buttons (typed in Elementor, CSS ID
- *   ph-ind-pointer-line, styled in enhance.css). Never printed by this file; the twin carries it as one line.
  * A page outside /industries/ is matched from the Elementor document's own id (data-elementor-type="wp-page"), so the fill works on
  * the page, its ?format=md twin and /llms-full.txt alike.
  */
@@ -144,7 +139,7 @@ function ind_def_html( $key, $iso = '', $date = '', ?array $all = null ) {
 	if ( ! $e ) {
 		return '';
 	}
-	$inner = ( isset( $e['definition'] ) && ! isset( $e['intro'] ) ? '<p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>' : '' ) . ind_pointers_html( $key, $all );
+	$inner = ( isset( $e['definition'] ) ? '<p class="ph-ind-def-s">' . ind_esc( $e['definition'] ) . '</p>' : '' ) . ind_pointers_html( $key, $all );
 	if ( '' !== (string) $iso && '' !== (string) $date && empty( $e['updated_end'] ) ) {
 		$inner .= ind_updated_html( $iso, $date );
 	}
@@ -284,7 +279,7 @@ function ind_retail_software_node( $key, ?array $offer = null, ?array $all = nul
 		'@id'                 => 'https://personalisationhub.com/#software',
 		'name'                => 'Personalisation Hub',
 		'url'                 => 'https://personalisationhub.com/',
-		'description'         => $e['intro'] ?? $e['definition'],
+		'description'         => $e['definition'],
 		'applicationCategory' => 'BusinessApplication',
 		'operatingSystem'     => IND_RETAIL_OS,
 		'publisher'           => [ '@id' => 'https://personalisationhub.com/#organization' ],
@@ -293,28 +288,6 @@ function ind_retail_software_node( $key, ?array $offer = null, ?array $all = nul
 		$node['offers'] = $offer;
 	}
 	return $node;
-}
-
-/**
- * ld.php's graph for $key with the WebPage's dateModified set to $iso (the page's modified time, the same time as its end-of-page "Last
- * updated" line) for an entry with 'updated_end'; unchanged otherwise (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD).
- */
-function ind_webpage_modified_json( $json, $key, $iso, ?array $all = null ) {
-	$e = ind_answers( $key, $all );
-	if ( ! $e || empty( $e['updated_end'] ) || '' === (string) $iso ) {
-		return $json;
-	}
-	$g = json_decode( (string) $json, true );
-	if ( ! is_array( $g ) || ! isset( $g['@graph'] ) || ! is_array( $g['@graph'] ) ) {
-		return $json;
-	}
-	foreach ( $g['@graph'] as $i => $n ) {
-		if ( isset( $n['@type'] ) && 'WebPage' === $n['@type'] ) {
-			$g['@graph'][ $i ]['dateModified'] = (string) $iso;
-			return json_encode( $g, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
-		}
-	}
-	return $json;
 }
 
 /** ld.php's graph for $key with its shared #software node replaced by ind_retail_software_node() (its offer kept); unchanged otherwise. */
@@ -490,25 +463,18 @@ function ind_twin_with_faq( $md, $key, ?array $all = null ) {
 }
 
 /**
- * The twin's opening answers for an entry with a main question or pointers: the definition (not for an entry with 'intro', whose twin
- * opens with that paragraph already), the "If you are a ..." pointers or the one 'hero_pointer' line (absolute links) and the main
- * question as a "## " section with its numbered steps. '' for an entry without either (Fuel & Convenience and Grocery).
+ * The twin's opening answers for an entry with a main question or pointers: the definition, the "If you are a ..." pointers (absolute
+ * links) and the main question as a "## " section with its numbered steps. '' for an entry without either (so the Fuel & Convenience
+ * and Grocery twins are unchanged).
  */
 function ind_twin_answers_md( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );
-	if ( ! $e || ( empty( $e['howto'] ) && empty( $e['pointers'] ) && empty( $e['hero_pointer'] ) ) ) {
+	if ( ! $e || ( empty( $e['howto'] ) && empty( $e['pointers'] ) ) ) {
 		return '';
 	}
-	$md = isset( $e['definition'] ) && ! isset( $e['intro'] ) ? $e['definition'] . "\n\n" : '';
+	$md = isset( $e['definition'] ) ? $e['definition'] . "\n\n" : '';
 	foreach ( ( $e['pointers'] ?? [] ) as $p ) {
 		$md .= $p[0] . ' [' . $p[1] . '](' . IND_ANSWERS_SITE . $p[2] . ").\n\n";
-	}
-	if ( ! empty( $e['hero_pointer'] ) ) {
-		$line = [];
-		foreach ( $e['hero_pointer'] as $p ) {
-			$line[] = $p[0] . ' [' . $p[1] . '](' . IND_ANSWERS_SITE . $p[2] . ').';
-		}
-		$md .= implode( ' ', $line ) . "\n\n";
 	}
 	if ( ! empty( $e['howto']['q'] ) ) {
 		$md .= '## ' . $e['howto']['q'] . "\n\n";
