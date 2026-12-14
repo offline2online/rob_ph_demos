@@ -1507,6 +1507,25 @@ const scenarios = [
       assert.strictEqual(adds[0].data.model, "advanced");
     },
   },
+  // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
+  {
+    name: "New backlog item: Model Fable 5.2 is saved on the new card",
+    seed: () => only("r1"),
+    async run(c) {
+      await c.boardReady();
+      await c.click(".new-item-btn", "+ New backlog item");
+      await c.visible("#ni-backdrop");
+      c.at("pick Fable 5.2", "#ni-model-select");
+      await c.page.selectOption("#ni-model-select", "fable");
+      await c.page.fill("#ni-desc-input", "Animated video for the weekly blog post");
+      await c.click("#ni-submit", "Add to backlog");
+      const writes = await c.waitWrites(1);
+      const adds = writes.filter((x) => x.op === "add" && x.path.startsWith("backlogItems/"));
+      assert.strictEqual(adds.length, 1, JSON.stringify(writes));
+      assert.strictEqual(adds[0].data.model, "fable");
+      assert.strictEqual(adds[0].data.modelAuto, false);
+    },
+  },
   {
     name: "Send to Agent: an agent ticket made from a Staff Kanban ticket links back to it",
     seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { kanbanKey: "PH-12", ownerEmail: "editor@ph.example" }); return s; },
@@ -1629,6 +1648,37 @@ const scenarios = [
       await c.page.focus("#ei-pipeline-toggle");
       await c.page.keyboard.press("Space");
       await until(async () => (await c.page.getAttribute("#ei-pipeline-toggle", "aria-expanded")) === "true", "the section to open by keyboard");
+    },
+  },
+  {
+    name: "Model: a Fable card shows its chip and build log; Edit item keeps Fable and can set it",
+    seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { model: "fable", modelAuto: false, builtByModel: "claude-fable-5-2" }); return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .model-badge', "Fable 5.2", "the Fable chip");
+      const tip = await c.page.getAttribute('.card[data-id="b1"] .model-badge', "title");
+      assert.match(tip, /Claude Fable 5\.2 only/);
+      assert.match(tip, /Built on claude-fable-5-2/);
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.inputValue("#ei-model-select"), "fable");
+      await c.page.selectOption("#ei-model-select", "advanced");
+      await c.page.selectOption("#ei-model-select", "fable");
+      await c.page.fill("#ei-title-input", "Weekly blog video");
+      await c.click("#ei-save", "Save changes");
+      const writes = await c.waitWrites(1);
+      const w = writes.find((x) => x.path === "backlogItems/b1");
+      assert.ok(w, JSON.stringify(writes));
+      assert.ok(!("model" in w.data), "an unchanged Fable choice is not rewritten");
+    },
+  },
+  {
+    name: "Model: a Fable card no Fable run could build says it needs Fable, not Opus",
+    seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { model: "fable", blocked: { reason: "model-unavailable", note: "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again." } }); return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .blocked-flag-model-unavailable', "Not built: needs Fable", "the flag");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-answer-btn').count(), 0, "no question to answer");
     },
   },
   {

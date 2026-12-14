@@ -1394,7 +1394,8 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
       .where("projectId", "==", event.params.projectId)
       .get();
     // An Advanced ticket reviewed on anything but an Opus counts as not
-    // reviewed (Flow 8/9, model-suggest.js → reviewNeedsOpus).
+    // reviewed (Flow 8/9, model-suggest.js → reviewNeedsOpus), and a Fable
+    // ticket reviewed on anything but a Fable likewise (reviewNeedsFable).
     let items = itemsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .filter((i) => i.status === "ready-for-testing" && i.deployCommit && !modelSuggest.reviewedForCommit(i));
@@ -1445,7 +1446,7 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
         ? `These are ${group.owner}'s agent tickets, so this session runs under their own Claude account. Review only the tickets listed here.\n\n`
         : (fireable.length > 1 ? `Agent tickets in this batch are reviewed by their owners' own sessions; review only the tickets listed here.\n\n` : "");
       return `${projectPromptBlock}=== REVIEW REQUEST for "${projectName}" (projectId: ${event.params.projectId}) on the Backlog Tracker & FAQs board ===\n` +
-        `This is the post-build code-review gate, not an investigate-and-fix request. Load the ph-reviewer skill (skills/{skillId} where slug == "ph-reviewer") and follow ROUTINE_INSTRUCTIONS.md's own "Review Batch" flow section. Review the ${batch.length} ticket${batch.length === 1 ? "" : "s"} below together as one batch. This gate expects the most capable model (latest Claude Opus): state which model this session runs as in the review log and flag it there if it is a lesser one. Each ticket below carries its own Model requirement: a ticket marked Advanced is reviewed on Claude Opus only (delegate its review to an Opus subagent if this session is not Opus; if none is available, write reviewStatus "blocked" with reviewReason "model-unavailable: needs Claude Opus" and leave it unreviewed), and every reviewed ticket gets reviewedByModel set to the exact model id that reviewed it, as ROUTINE_INSTRUCTIONS.md → "Per-ticket model requirement" says. Test each ticket against its own Outcome and Test steps, check docs against code, and apply the bounce cap, all as set out in the Review Batch flow. Only a kick-back changes a ticket's status, exactly as that flow describes.\n\n` +
+        `This is the post-build code-review gate, not an investigate-and-fix request. Load the ph-reviewer skill (skills/{skillId} where slug == "ph-reviewer") and follow ROUTINE_INSTRUCTIONS.md's own "Review Batch" flow section. Review the ${batch.length} ticket${batch.length === 1 ? "" : "s"} below together as one batch. This gate expects the most capable model (latest Claude Opus): state which model this session runs as in the review log and flag it there if it is a lesser one. Each ticket below carries its own Model requirement: a ticket marked Advanced is reviewed on Claude Opus only (delegate its review to an Opus subagent if this session is not Opus; if none is available, write reviewStatus "blocked" with reviewReason "model-unavailable: needs Claude Opus" and leave it unreviewed), a ticket marked Fable is reviewed on Claude Fable 5.2 only, the same way (its tag says how), and every reviewed ticket gets reviewedByModel set to the exact model id that reviewed it, as ROUTINE_INSTRUCTIONS.md → "Per-ticket model requirement" says. Test each ticket against its own Outcome and Test steps, check docs against code, and apply the bounce cap, all as set out in the Review Batch flow. Only a kick-back changes a ticket's status, exactly as that flow describes.\n\n` +
         ownerLine +
         (automatic ? `This review was requested automatically when these tickets landed (they are Advanced, or touch security or the release pipeline), before the Ready for Testing hand-off presents them. Review only the tickets listed here; a kick-back counts as a send-back.\n\n` : "") +
         `${batch.length} built, not-yet-reviewed ticket${batch.length === 1 ? "" : "s"} on ${after.deployBranch || "the integration branch"}:\n${itemLines}${selfReportHint}${boardAccessBlock()}`;
@@ -2481,10 +2482,11 @@ exports.onDeployRoutineSettled = onDocumentWritten(
     if (routineBefore === routineAfter) return; // only the Routine's own reports (and the fire's write) are events here
     const handover = trainHandover(after, Date.now());
     if (!handover) return;
-    // A PH Website hand-over that must first note its tickets' WordPress side
-    // (no Deploy session, one that went quiet, or the 2-hour cap) is left to
-    // run-backlog-automation.js's reconcileDeployRequests, which writes those
-    // notes and then sets trainReady (ROUTINE_INSTRUCTIONS.md, step 3d).
+    // A PH Website train whose WordPress step did not finish (no Deploy
+    // session, one that went quiet, or the 2-hour cap) is never handed over
+    // here: run-backlog-automation.js's reconcileDeployRequests flags its
+    // tickets waiting-on-input and records the refusal instead
+    // (ROUTINE_INSTRUCTIONS.md, step 3d; JGOn4JkrP6FRwx8L93Q5).
     if (handover.wordpressNote) return;
     const reason = handover.reason;
     logger.info("Deploy Routine settled without handing the train over — setting trainReady for the pipeline", {

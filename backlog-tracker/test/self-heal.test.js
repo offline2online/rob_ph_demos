@@ -154,6 +154,13 @@ async function test(name, fn) {
     assert.match(senior.text, /^Passed to the senior model \(Advanced, Claude Opus\) to make the call, try 1 of 2/);
     assert.match(senior.answer, /`options` is 2 to 4 short choices/);
     assert.deepStrictEqual(Object.keys(autoAnswerPlan(q({ autoAnswers: 2, model: "advanced" }), now).fields), ["autoRetries"], "an Advanced ticket is not raised again");
+    // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) is never raised to Advanced: it stays on Fable 5.2.
+    const fableSenior = autoAnswerPlan(q({ autoAnswers: 2, model: "fable", blocked: { setBy: "claude" } }), now);
+    assert.ok(fableSenior && fableSenior.senior, "a Fable ticket still gets its senior tries");
+    assert.deepStrictEqual(Object.keys(fableSenior.fields), ["autoRetries"], "a Fable ticket's model is not rewritten to Advanced");
+    assert.match(fableSenior.text, /^Passed to the senior model \(kept on Fable 5\.2, the ticket's required model\) to make the call, try 1 of 2/);
+    assert.doesNotMatch(fableSenior.text, /Opus/);
+    assert.deepStrictEqual(Object.keys(autoAnswerPlan(q({ autoAnswers: 2, model: "fable", modelAuto: false }), now).fields), ["autoRetries"]);
     const setAt = Date.parse(q({}).blocked.setAt);
     assert.strictEqual(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1 }), setAt + 10 * 60 * 1000), null, "its second try waits 30 minutes");
     assert.ok(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1 }), setAt + 31 * 60 * 1000));
