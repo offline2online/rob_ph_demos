@@ -1,13 +1,15 @@
 "use strict";
 // Promote › Conversion Funnel › Search & AI visibility, the MCP side (ticket
 // iPMrZNcvSd43glBLa1e1; the page is public/js/visibility-section.js). Three tools:
-//   list_visibility_questions (viewer): the question sets per industry.
-//   get_visibility_summary (viewer): per industry, the share of questions where
+//   list_visibility_questions (viewer): the question sets per industry and topic set.
+//   get_visibility_summary (viewer): per industry or topic set, the share of questions where
 //     personalisationhub.com ranks in the top 10, the share of AI answers naming
 //     and citing Personalisation Hub, each with the change against the previous
 //     run, the weekly trend, the vendors named instead, and the active questions
 //     where the site is absent (content gaps for the weekly blog routine), and
-//     per surface the PH vs Broadsign counts (headToHead: brandNamed, broadsignNamed).
+//     per surface the PH vs competitor counts (headToHead: brandNamed, and per tracked
+//     competitor broadsignNamed, criteoNamed and the competitors map; the list is
+//     COMPETITORS in visibility-core.js).
 //   record_visibility_check (editor): writes one run's rows, one per question per
 //     surface; validates industry, surface and question ids; idempotent per
 //     question, surface and run date (the row's id is runDate_surface_questionId).
@@ -19,7 +21,10 @@
 // answer baseline to the checks actually run (ticket CijQ5fl92AcNG140iE9x); and the
 // Retail Media question retail-media-11, Broadsign alternatives (ticket
 // 3HzORHZRWJdeNCzfWzxm); and the seven Retail Media evaluation questions
-// retail-media-12 to 18, self-hosted against SaaS (ticket CKCDBkJY9oNbjTh4ak6T). Fixed
+// retail-media-12 to 18, self-hosted against SaaS (ticket CKCDBkJY9oNbjTh4ak6T); and the
+// 15 Dec 2026 questions with their baseline run: retail-media-19 to 22 and the three
+// topic sets, omni-channel personalisation, connected experiences and digital signage
+// for retail (ticket 5IDmxJcEnQfQpBQBCDhF). Fixed
 // ids, create-only, so an edited or deactivated question is never put back; the
 // swap and the correction change only what the seed itself wrote, so a person's
 // edit, deactivation or later run is left as it is.
@@ -93,6 +98,14 @@ const SEED_STEPS = [
       for (const q of core.EVALUATION_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
+  { marker: "visibilitySeedTopicSets", meta: { baselineDate: core.DEC15_DATE, questions: core.DEC15_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0, checks: 0 };
+      for (const q of core.DEC15_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      // Create-only: a 15 Dec row a person or agent already recorded is left as it is.
+      for (const r of core.dec15SeedChecks()) if (!have.checks.has(r.id)) { batch.set(store.collection(CHECKS).doc(r.id), checkDoc(r)); out.checks++; }
+      return out;
+    } },
 ];
 
 async function ensureVisibilitySeed(store = db()) {
@@ -123,15 +136,16 @@ async function loadAll(store = db()) {
   };
 }
 
-const INDUSTRY_ARG = { type: "string", enum: core.VIS_INDUSTRIES, description: `A website industry slug: ${core.VIS_INDUSTRIES.join(", ")}. Leave out for every industry.` };
+const GROUPS_TEXT = `a website industry (${core.VIS_INDUSTRIES.join(", ")}) or a topic set (${core.VIS_TOPICS.join(", ")})`;
+const INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for every industry and topic set.` };
 
 function visibilityTools(h) {
   const { textResult, toolError, audit } = h;
-  const badIndustry = (v) => (v != null && v !== "" && !core.isIndustrySlug(v) ? `industry "${v}" is not one of ${core.VIS_INDUSTRIES.join(", ")}.` : "");
+  const badIndustry = (v) => (v != null && v !== "" && !core.isGroupSlug(v) ? `industry "${v}" is not one of ${core.VIS_GROUPS.join(", ")}.` : "");
   return [
     {
       name: "list_visibility_questions",
-      description: "The buyer questions tracked for search and AI visibility (Promote › Conversion Funnel › Search & AI visibility), per website industry: id, industry, text, active. record_visibility_check takes these ids.",
+      description: `The buyer questions tracked for search and AI visibility (Promote › Conversion Funnel › Search & AI visibility), per website industry and per topic set (a topic set is a tracked group that is not a website industry; its slug goes in the same industry field): id, industry, text, active. industry takes ${GROUPS_TEXT}. record_visibility_check takes these ids.`,
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -145,14 +159,14 @@ function visibilityTools(h) {
         await ensureVisibilitySeed();
         const { questions } = await loadAll();
         const out = questions.filter((q) => (!a.industry || q.industry === a.industry) && (a.includeInactive || q.active))
-          .sort((x, y) => core.VIS_INDUSTRIES.indexOf(x.industry) - core.VIS_INDUSTRIES.indexOf(y.industry) || x.order - y.order || x.text.localeCompare(y.text))
+          .sort((x, y) => core.VIS_GROUPS.indexOf(x.industry) - core.VIS_GROUPS.indexOf(y.industry) || x.order - y.order || x.text.localeCompare(y.text))
           .map((q) => ({ id: q.id, industry: q.industry, industryName: core.industryLabel(q.industry), text: q.text, active: q.active }));
         return textResult({ count: out.length, surfaces: core.KNOWN_SURFACES, questions: out });
       },
     },
     {
       name: "get_visibility_summary",
-      description: "Search and AI visibility per website industry: the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps; and headToHead, PH against Broadsign per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, broadsignNamed (answers whose otherVendors include Broadsign, of answers)}], history: the same per run, oldest first}.",
+      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps; and headToHead, PH against each tracked competitor (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, broadsignNamed (answers whose otherVendors include Broadsign, of answers), criteoNamed (answers whose otherVendors include Criteo, CitrusAd or PromoteIQ, of answers), competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor)}], history: the same per run, oldest first}, for every industry and topic set.`,
       scope: "board.read",
       inputSchema: { type: "object", properties: { industry: INDUSTRY_ARG }, additionalProperties: false },
       async run(args) {
@@ -166,7 +180,7 @@ function visibilityTools(h) {
     },
     {
       name: "record_visibility_check",
-      description: `Record one visibility run: one row per question per surface (google-web, google-ai-overview, web-search, or another lower-case slug such as perplexity or chatgpt), up to ${core.VIS_LIMITS.rows} rows. siteRank is personalisationhub.com's position in the top 10 (1-10), "none" when it is not there, or null when the surface has no ranking (an AI answer). named: the answer names Personalisation Hub; cited: it cites or links personalisationhub.com (true, false, or null when not checked). otherVendors: other vendors the answer names; citedSources: the domains it cites. Re-sending the same runDate, surface and question replaces that row, so a run is never counted twice. Any invalid row (unknown question id, surface or industry) and nothing is written. On the Retail Media evaluation questions (retail-media-12 to retail-media-18, self-hosted against SaaS), notes name each objection the answer raised against the self-hosted model with these tags: ${core.OBJECTION_TAGS.map((o) => `${o.tag} (${o.meaning})`).join("; ")}.`,
+      description: `Record one visibility run: one row per question per surface (google-web, google-ai-overview, web-search, or another lower-case slug such as perplexity or chatgpt), up to ${core.VIS_LIMITS.rows} rows. siteRank is personalisationhub.com's position in the top 10 (1-10), "none" when it is not there, or null when the surface has no ranking (an AI answer). named: the answer names Personalisation Hub; cited: it cites or links personalisationhub.com (true, false, or null when not checked). otherVendors: other vendors the answer names; citedSources: the domains it cites. Re-sending the same runDate, surface and question replaces that row, so a run is never counted twice. Questions belong to ${GROUPS_TEXT}; a row's optional industry takes either kind of slug. Any invalid row (unknown question id, surface, or industry or topic slug) and nothing is written. On the Retail Media evaluation questions (retail-media-12 to retail-media-18, self-hosted against SaaS), notes name each objection the answer raised against the self-hosted model with these tags: ${core.OBJECTION_TAGS.map((o) => `${o.tag} (${o.meaning})`).join("; ")}.`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -179,7 +193,7 @@ function visibilityTools(h) {
               properties: {
                 questionId: { type: "string", description: "From list_visibility_questions." },
                 surface: { type: "string", description: `e.g. ${core.KNOWN_SURFACES.join(", ")}.` },
-                industry: { type: "string", enum: core.VIS_INDUSTRIES, description: "Optional: checked against the question's industry." },
+                industry: { type: "string", enum: core.VIS_GROUPS, description: "Optional: the question's industry or topic set slug, checked against the question's own." },
                 siteRank: { type: ["integer", "string", "null"], description: "1-10, \"none\", or null." },
                 named: { type: ["boolean", "null"] },
                 cited: { type: ["boolean", "null"] },

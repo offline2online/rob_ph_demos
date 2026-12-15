@@ -4639,13 +4639,17 @@ const scenarios = [
         "retail-media-11": { industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 },
         "retail-media-14": { industry: "retail-media", text: "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?", active: true, order: 14 },
         "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
+        "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: true, order: 1 },
+        "connected-experiences-04": { industry: "connected-experiences", text: "Let shoppers control in-store screens from their phone", active: true, order: 4 },
       },
       visibilityChecks: {
+        "2026-12-15_google-ai-overview_connected-experiences-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
+        "2026-12-15_web-search_connected-experiences-01": { runDate: "2026-12-15", surface: "web-search", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo"], citedSources: [] },
         "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad"], citedSources: [] },
         "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
         "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
@@ -4657,15 +4661,35 @@ const scenarios = [
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
       await c.visible(h2h, "the PH vs Broadsign block");
       assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
-      assert.match(await c.text(`${h2h} .funnel-ai-sub`), /PH vs Broadsign · 13 Dec 2026/, "the latest run");
+      assert.match(await c.text(`${h2h} .funnel-ai-sub`), /PH vs Broadsign and Criteo · 13 Dec 2026/, "the latest run, every tracked competitor (5IDmxJcEnQfQpBQBCDhF)");
       const line = (s) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] b`).then((t) => t.trim());
-      assert.strictEqual(await line("google-ai-overview"), "PH named in 1 of 3 answers · Broadsign named in 1 of 3");
-      assert.strictEqual(await line("web-search"), "PH not checked · Broadsign named in 1 of 2");
+      assert.strictEqual(await line("google-ai-overview"), "PH named in 1 of 3 answers · Broadsign named in 1 of 3 · Criteo named in 2 of 3", "CitrusAd counts as Criteo");
+      assert.strictEqual(await line("web-search"), "PH not checked · Broadsign named in 1 of 2 · Criteo named in 0 of 2");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-run]`, (els) => els.map((e) => e.dataset.visH2hRun)), ["2026-12-12", "2026-12-13"], "one row per run");
-      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="google-ai-overview"]`)).trim(), "PH named in 1 of 2 · Broadsign named in 1 of 2");
+      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="google-ai-overview"]`)).trim(), "PH named in 1 of 2 · Broadsign named in 1 of 2 · Criteo named in 0 of 2");
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-run="2026-12-12"] [data-vis-h2h-cell="web-search"]`)).trim(), "–", "no web search that run");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] [data-vis-h2h]').count(), 0, "only Retail Media shows it");
+      // 5IDmxJcEnQfQpBQBCDhF: a topic set is a block like an industry's, after the industries, with its own
+      // figures, vendors and questions; an unchecked question reads "–"; the question form offers the topics.
+      assert.strictEqual(await c.page.$$eval("#funnel-vis [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join()), "retail-media,grocery,connected-experiences", "the topic set comes after the industries");
+      const topic = '#funnel-vis [data-vis-ind="connected-experiences"]';
+      assert.strictEqual((await c.text(`${topic} .vis-ind-name`)).trim(), "Connected experiences");
+      assert.strictEqual(await c.page.$eval(`${topic} [data-vis-metric="named"] .funnel-card-value`, (el) => el.textContent.trim()), "0%", "not named in its one AI answer");
+      assert.match(await c.text(`${topic} [data-vis-metric="ranked"] .vis-of`), /0 of 1 · 15 Dec 2026/);
+      assert.strictEqual(await c.page.getAttribute(`${topic} [data-vis-vendor]`, "data-vis-vendor"), "VendorT", "Named instead");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="connected-experiences-01"] [data-vis-cell="web-search"]')).trim(), "Not in top 10");
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="connected-experiences-04"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "left unchecked");
+      assert.strictEqual(await c.page.locator(`${topic} [data-vis-h2h]`).count(), 0, "no head-to-head block on a topic set");
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
+      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.slice(-3).map((o) => `${o.value}=${o.textContent}`).join()), "omnichannel-personalisation=Omni-channel personalisation,connected-experiences=Connected experiences,retail-digital-signage=Digital signage for retail", "the topic sets follow the industries");
+      await c.page.selectOption("#funnel-vis-form-industry", "retail-digital-signage");
+      await c.page.fill("#funnel-vis-form-text", "Digital signage for pharmacies");
+      await c.click("#funnel-vis-form-save", "Save");
+      const topicQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the topic question's write", 5000);
+      assert.strictEqual(topicQ.data.industry, "retail-digital-signage");
       await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
       // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
       await c.visible('#funnel-vis [data-vis-question="retail-media-14"]', "evaluation question 14 is listed");

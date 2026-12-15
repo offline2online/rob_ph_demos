@@ -95,10 +95,12 @@ service cloud.firestore {
     // Change the board: everyone except an explicit "viewer". A viewer is
     // the read-only role an admin picks when someone (or someone's agent)
     // should see the board without being able to move anything on it.
-    // A Search & AI visibility question: one of the nine website industries, 1-300 characters of text.
+    // A Search & AI visibility question: one of the nine website industries or the three topic sets
+    // (VIS_GROUPS in public/js/visibility-core.js), 1-300 characters of text.
     function isVisibilityQuestion(d) {
       return d.keys().hasOnly(["industry", "text", "active", "order", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
-        && d.industry in ["banking", "convenience", "fashion", "grocery", "hospitality", "pharmacy", "qsr", "retail-media", "telco"]
+        && d.industry in ["banking", "convenience", "fashion", "grocery", "hospitality", "pharmacy", "qsr", "retail-media", "telco",
+                         "omnichannel-personalisation", "connected-experiences", "retail-digital-signage"]
         && d.text is string && d.text.size() > 0 && d.text.size() <= 300
         && d.active is bool
         && (!("order" in d) || d.order is number);

@@ -25,8 +25,12 @@ const { visibilityTools, ensureVisibilitySeed } = require("../functions/visibili
 let n = 0;
 async function test(name, fn) { await fn(); n++; console.log(`  ok  ${name}`); }
 
-function fakeDb() {
-  const state = {};
+// The 15 Dec 2026 seed step (topic sets, ticket 5IDmxJcEnQfQpBQBCDhF) has its own tests at the
+// end. Every earlier test describes the tracker before it, so fakeDb() marks that step as
+// already run; fakeDb({ fresh: true }) is a database where nothing has run.
+const TOPICS_MARKER = "visibilitySeedTopicSets";
+function fakeDb(opts = {}) {
+  const state = opts.fresh ? {} : { consoleConfig: { [TOPICS_MARKER]: { skippedInTest: true } } };
   const col = (c) => (state[c] = state[c] || {});
   const ref = (c, id) => ({
     id,
@@ -143,7 +147,7 @@ function firstSeedOnly() {
     rows.push({ runDate: "2026-12-12", surface: "google-ai-overview", questionId: id, industry: x.industry, question: x.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: OLD_NOTE, recordedByEmail: "seed" });
   }
   db.state.visibilityChecks = Object.fromEntries(rows.map((r) => [core.checkId(r.runDate, r.surface, r.questionId), r]));
-  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 } };
+  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 }, [TOPICS_MARKER]: { skippedInTest: true } };
   return db;
 }
 
@@ -389,17 +393,17 @@ await test("PH vs Broadsign: with the 13 Dec run, Google AI Overview reads PH 1 
   const h = rm.headToHead;
   assert.strictEqual(h.latestRun, "2026-12-13");
   assert.deepStrictEqual(h.surfaces, [
-    { surface: "google-ai-overview", answers: 3, brandNamed: 1, brandChecked: 3, broadsignNamed: 1 },
-    { surface: "web-search", answers: 7, brandNamed: null, brandChecked: 0, broadsignNamed: 3 },
+    { surface: "google-ai-overview", answers: 3, brandNamed: 1, brandChecked: 3, broadsignNamed: 1, criteoNamed: 2, competitors: { broadsign: 1, criteo: 2 } },
+    { surface: "web-search", answers: 7, brandNamed: null, brandChecked: 0, broadsignNamed: 3, criteoNamed: 0, competitors: { broadsign: 3, criteo: 0 } },
   ], "AI answers first; Broadsign any case and trimmed, not \"Broadsign Reach\"");
-  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 1 of 3 answers · Broadsign named in 1 of 3");
-  assert.strictEqual(core.headToHeadText(h.surfaces[1]), "PH not checked · Broadsign named in 3 of 7");
+  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 1 of 3 answers · Broadsign named in 1 of 3 · Criteo named in 2 of 3");
+  assert.strictEqual(core.headToHeadText(h.surfaces[1]), "PH not checked · Broadsign named in 3 of 7 · Criteo named in 0 of 7");
   assert.deepStrictEqual(h.history.map((x) => x.runDate), ["2026-12-12", "2026-12-13"], "every run, oldest first");
   assert.deepStrictEqual(h.history[0].surfaces.map((c) => [c.surface, c.brandNamed, c.brandChecked, c.broadsignNamed, c.answers]),
     [["google-ai-overview", 1, 3, 1, 3], ["web-search", null, 0, 0, 8]], "the 12 Dec baseline");
   const [gro] = await summaryOf("grocery");
   assert.deepStrictEqual(gro.headToHead.surfaces.map((c) => [c.surface, c.broadsignNamed]), [["google-ai-overview", 0], ["web-search", 0]], "every industry has the counts");
-  assert.strictEqual(core.headToHeadText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }, true), "PH named in 1 of 2 checked · Broadsign named in 0 of 4", "only checked answers count for PH");
+  assert.strictEqual(core.headToHeadText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }, true), "PH named in 1 of 2 checked · Broadsign named in 0 of 4 · Criteo named in 0 of 4", "only checked answers count for PH; counts from before Criteo was tracked read 0");
   assert.deepStrictEqual(core.headToHead([]), { latestRun: null, surfaces: [], history: [] });
 });
 
@@ -418,6 +422,184 @@ await test("display helpers: shares, changes and results read plainly", () => {
   assert.deepStrictEqual(lines.ranked, ["0,40 100,20"]);
   assert.deepStrictEqual(lines.named, ["0,40"]);
   assert.deepStrictEqual(lines.cited, []);
+});
+
+// ── Topic sets, Criteo head-to-head and the 15 Dec 2026 questions (ticket 5IDmxJcEnQfQpBQBCDhF) ──
+const TOPIC_TEXTS = {
+  "omnichannel-personalisation": ["Omnichannel personalization platform for retail", "In-store personalization software", "Personalisation platform for physical retail", "Software to connect online and in-store customer experience"],
+  "connected-experiences": ["Connected retail experience platform", "QR code in-store experience platform", "Connected store experience software", "Let shoppers control in-store screens from their phone"],
+  "retail-digital-signage": ["Retail digital signage software", "AI digital signage for retail", "Digital signage software for supermarkets", "Digital signage for convenience stores", "Personalized digital signage in store"],
+};
+const RM_DEC15_TEXTS = ["Criteo alternatives for retail media", "Criteo retail media alternative for in-store screens", "Retail media platform for physical stores", "In-store screen advertising platform for retailers"];
+
+await test("topic sets: three tracked groups beside the nine industries, by slug and name, listed after them", () => {
+  assert.deepStrictEqual(core.VIS_TOPIC_NAMES, { "omnichannel-personalisation": "Omni-channel personalisation", "connected-experiences": "Connected experiences", "retail-digital-signage": "Digital signage for retail" });
+  assert.deepStrictEqual(core.VIS_INDUSTRY_NAMES, INDUSTRY_NAMES, "the industry slugs are unchanged");
+  assert.deepStrictEqual(core.VIS_GROUPS, core.VIS_INDUSTRIES.concat(Object.keys(TOPIC_TEXTS)));
+  assert.strictEqual(core.industrySlugOf("connected-experiences"), "connected-experiences");
+  assert.strictEqual(core.industrySlugOf("Digital signage for retail"), "retail-digital-signage");
+  assert.strictEqual(core.industryLabel("omnichannel-personalisation"), "Omni-channel personalisation");
+  assert.deepStrictEqual(core.questionFromInput({ industry: "retail-digital-signage", text: "Digital signage for pharmacies" }).errors, []);
+  assert.match(core.questionFromInput({ industry: "signage", text: "x" }).errors[0], /industry must be one of .*retail-digital-signage/);
+  for (const name of ["list_visibility_questions", "get_visibility_summary"]) {
+    assert.deepStrictEqual(tools[name].inputSchema.properties.industry.enum, core.VIS_GROUPS, `${name} takes the topic slugs`);
+    for (const slug of core.VIS_TOPICS) assert.ok(tools[name].description.includes(slug), `${name} names ${slug}`);
+  }
+  assert.deepStrictEqual(tools.record_visibility_check.inputSchema.properties.rows.items.properties.industry.enum, core.VIS_GROUPS);
+  for (const slug of core.VIS_TOPICS) assert.ok(tools.record_visibility_check.description.includes(slug), `record_visibility_check names ${slug}`);
+});
+
+await test("a fresh database: 51 active questions, 22 Retail Media, 4 omni-channel personalisation, 4 connected experiences, 5 digital signage for retail, worded exactly", async () => {
+  stubDb = fakeDb({ fresh: true });
+  const all = body(await tools.list_visibility_questions.run({}, editor));
+  assert.strictEqual(all.count, 51);
+  assert.deepStrictEqual([...new Set(all.questions.map((q) => q.industry))], ["retail-media", "convenience", "grocery", "omnichannel-personalisation", "connected-experiences", "retail-digital-signage"], "the topic sets come after the industries");
+  for (const [slug, texts] of Object.entries(TOPIC_TEXTS)) {
+    const list = body(await tools.list_visibility_questions.run({ industry: slug }, editor));
+    assert.deepStrictEqual(list.questions.map((q) => [q.id, q.text, q.active, q.industryName]), texts.map((t, i) => [`${slug}-0${i + 1}`, t, true, core.VIS_TOPIC_NAMES[slug]]), slug);
+  }
+  const rm = body(await tools.list_visibility_questions.run({ industry: "retail-media" }, editor));
+  assert.strictEqual(rm.count, 22);
+  assert.deepStrictEqual(rm.questions.slice(-4).map((q) => [q.id, q.text]), RM_DEC15_TEXTS.map((t, i) => [`retail-media-${19 + i}`, t]));
+  // No question text names a vendor other than Broadsign and Criteo.
+  const others = [...new Set(core.DEC15_BASELINE.flatMap((b) => b.otherVendors))].filter((v) => !["Broadsign", "Criteo"].includes(v)).map((v) => v.toLowerCase());
+  const text = core.DEC15_QUESTIONS.map((q) => q.text).join(" | ").toLowerCase();
+  for (const v of others) assert.ok(!text.includes(v), `no other vendor named: ${v}`);
+  // A second call changes nothing.
+  const before = snapshot(stubDb);
+  assert.deepStrictEqual(await ensureVisibilitySeed(stubDb), { seeded: false });
+  await tools.get_visibility_summary.run({}, editor);
+  assert.strictEqual(snapshot(stubDb), before);
+});
+
+await test("the 15 Dec 2026 baseline: get_visibility_summary with no industry returns the three topic sets beside the industries, each with ranked, named and cited for that run and namedInstead filled", async () => {
+  stubDb = fakeDb({ fresh: true });
+  const s = await summaryOf();
+  assert.deepStrictEqual(s.map((i) => i.industry), ["retail-media", "convenience", "grocery", "omnichannel-personalisation", "connected-experiences", "retail-digital-signage"]);
+  const by = Object.fromEntries(s.map((i) => [i.industry, i]));
+  const shape = (g) => [g.name, g.questions, g.latestRun, g.ranked.n, g.ranked.of, g.ranked.share, g.ranked.date, g.named.n, g.named.of, g.named.share, g.cited.n, g.cited.of, g.cited.share];
+  assert.deepStrictEqual(shape(by["omnichannel-personalisation"]), ["Omni-channel personalisation", 4, "2026-12-15", 0, 4, 0, "2026-12-15", 0, 4, 0, 0, 4, 0]);
+  assert.deepStrictEqual(shape(by["connected-experiences"]), ["Connected experiences", 4, "2026-12-15", 0, 3, 0, "2026-12-15", 0, 3, 0, 0, 3, 0]);
+  assert.deepStrictEqual(shape(by["retail-digital-signage"]), ["Digital signage for retail", 5, "2026-12-15", 0, 5, 0, "2026-12-15", 0, 5, 0, 0, 5, 0]);
+  assert.deepStrictEqual(by["connected-experiences"].uncheckedQuestions, [{ id: "connected-experiences-04", text: "Let shoppers control in-store screens from their phone" }], "not checked on 15 Dec: left unchecked");
+  assert.deepStrictEqual(by["connected-experiences"].absentQuestions.map((q) => q.id), ["connected-experiences-01", "connected-experiences-02", "connected-experiences-03"]);
+  assert.deepStrictEqual(by["connected-experiences"].namedInstead.map((v) => v.vendor).sort(), ["Bitly", "Cognizant", "LivePerson", "Medallia", "Mercaux", "NTT DATA", "QR Code Chimp", "Qualtrics", "SAP Emarsys", "Salesforce"]);
+  assert.deepStrictEqual(by["omnichannel-personalisation"].namedInstead[0], { vendor: "Shopify Plus", count: 2, lastSeen: "2026-12-15" }, "named in two answers");
+  assert.deepStrictEqual(by["retail-digital-signage"].namedInstead.slice(0, 3).map((v) => [v.vendor, v.count]), [["OptiSigns", 3], ["ScreenCloud", 3], ["Yodeck", 2]], "most named first");
+  assert.deepStrictEqual(by["retail-digital-signage"].trend, [{ week: "2026-12-14", ranked: 0, named: 0, cited: 0 }]);
+  assert.strictEqual(by["retail-digital-signage"].headToHead.latestRun, "2026-12-15", "every group has the head-to-head counts");
+  // One google-ai-overview row and one web-search row per checked question.
+  const cs = Object.values(stubDb.state.visibilityChecks).filter((c) => c.runDate === "2026-12-15");
+  assert.strictEqual(cs.length, 32);
+  for (const b of core.DEC15_BASELINE) {
+    const ai = stubDb.state.visibilityChecks[`2026-12-15_google-ai-overview_${b.questionId}`], web = stubDb.state.visibilityChecks[`2026-12-15_web-search_${b.questionId}`];
+    assert.deepStrictEqual([ai.named, ai.cited, ai.siteRank, ai.otherVendors], [false, false, null, b.otherVendors], b.questionId);
+    assert.deepStrictEqual([web.named, web.cited, web.siteRank, web.otherVendors], [null, null, "none", []], b.questionId);
+    assert.match(web.notes, /Google, signed out, no location/);
+  }
+  assert.ok(!cs.some((c) => c.questionId === "connected-experiences-04"));
+  assert.match(stubDb.state.visibilityChecks["2026-12-15_web-search_retail-media-19"].notes, /capterra\.co\.uk, trustradius\.com, letsmetrix\.com/);
+  assert.match(stubDb.state.visibilityChecks["2026-12-15_web-search_retail-media-20"].notes, /criteo\.com held positions 2, 3, 5, 8 and 9/);
+  assert.match(stubDb.state.visibilityChecks["2026-12-15_web-search_retail-media-22"].notes, /criteo\.com was at position 8/);
+  assert.deepStrictEqual(stubDb.state.visibilityChecks["2026-12-15_google-ai-overview_retail-digital-signage-05"].otherVendors, []);
+  // The summary for one topic set alone.
+  const [only] = await summaryOf("connected-experiences");
+  assert.deepStrictEqual(shape(only), shape(by["connected-experiences"]));
+});
+
+await test("Retail Media head-to-head: Broadsign and Criteo per surface for the runs on 12, 13 and 15 Dec; on 15 Dec Google AI Overview names Criteo in more answers than Broadsign; broadsignNamed is unchanged", async () => {
+  // Before the 15 Dec step: the counts as they were.
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  await tools.record_visibility_check.run(run13(), editor);
+  const [old] = await summaryOf("retail-media");
+  // The same database once the 15 Dec step has run.
+  delete stubDb.state.consoleConfig[TOPICS_MARKER];
+  const [rm] = await summaryOf("retail-media");
+  const h = rm.headToHead;
+  assert.deepStrictEqual(h.history.map((x) => x.runDate), ["2026-12-12", "2026-12-13", "2026-12-15"]);
+  const cell = (date, surface) => { const c = h.history.find((x) => x.runDate === date).surfaces.find((x) => x.surface === surface); return [c.answers, c.broadsignNamed, c.criteoNamed, c.competitors]; };
+  assert.deepStrictEqual(cell("2026-12-12", "google-ai-overview"), [3, 1, 1, { broadsign: 1, criteo: 1 }]);
+  assert.deepStrictEqual(cell("2026-12-12", "web-search"), [8, 0, 0, { broadsign: 0, criteo: 0 }]);
+  assert.deepStrictEqual(cell("2026-12-13", "google-ai-overview"), [3, 1, 2, { broadsign: 1, criteo: 2 }]);
+  assert.deepStrictEqual(cell("2026-12-13", "web-search"), [7, 3, 0, { broadsign: 3, criteo: 0 }]);
+  assert.deepStrictEqual(cell("2026-12-15", "google-ai-overview"), [4, 1, 3, { broadsign: 1, criteo: 3 }]);
+  assert.deepStrictEqual(cell("2026-12-15", "web-search"), [4, 0, 0, { broadsign: 0, criteo: 0 }]);
+  assert.strictEqual(h.latestRun, "2026-12-15");
+  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 0 of 4 answers · Broadsign named in 1 of 4 · Criteo named in 3 of 4");
+  // The runs that were there before read exactly as they did: broadsignNamed and everything else.
+  assert.deepStrictEqual(h.history.slice(0, 2), old.headToHead.history);
+  // Every group has the same per-competitor counts per run.
+  const [gro] = await summaryOf("grocery");
+  assert.deepStrictEqual(gro.headToHead.history.map((x) => [x.runDate, x.surfaces.map((c) => [c.surface, c.competitors])]), [["2026-12-12", [["google-ai-overview", { broadsign: 0, criteo: 1 }], ["web-search", { broadsign: 0, criteo: 0 }]]]], "grocery-03's answer named Criteo");
+});
+
+await test("the competitor list is one config: Broadsign, and Criteo with CitrusAd and PromoteIQ counted as Criteo (any case, the whole entry)", () => {
+  assert.deepStrictEqual(core.COMPETITORS.map((k) => [k.key, k.name]), [["broadsign", "Broadsign"], ["criteo", "Criteo"]]);
+  const row = (surface, otherVendors) => ({ runDate: "2026-12-20", surface, questionId: "q", named: false, otherVendors });
+  const [c] = core.headToHeadCounts([row("chatgpt", ["criteo"]), row("chatgpt", ["CITRUSAD ", "Broadsign"]), row("chatgpt", ["PromoteIQ", "Criteo"]), row("chatgpt", ["Epsilon/CitrusAd", "Criteo Retail Media", "Broadsign Reach"]), row("chatgpt", [])]);
+  assert.deepStrictEqual([c.answers, c.broadsignNamed, c.criteoNamed, c.competitors], [5, 1, 3, { broadsign: 1, criteo: 3 }], "an answer naming both Criteo and PromoteIQ counts once");
+  assert.strictEqual(core.RIVAL, "Broadsign");
+  assert.strictEqual(core.competitorNames(), "Broadsign and Criteo");
+});
+
+await test("record_visibility_check takes a row for a topic question; an unknown slug is refused with a clear error and nothing is written", async () => {
+  stubDb = fakeDb({ fresh: true });
+  await ensureVisibilitySeed(stubDb);
+  const count = () => Object.keys(stubDb.state.visibilityChecks).length;
+  const before = count();
+  const bad = await tools.record_visibility_check.run({ runDate: "2026-12-22", rows: [
+    { questionId: "connected-experiences-04", surface: "google-ai-overview", industry: "connected-experiences", named: true, cited: false },
+    { questionId: "connected-experiences-01", surface: "google-ai-overview", industry: "connected-retail", named: false, cited: false },
+  ] }, editor);
+  assert.ok(bad.isError);
+  assert.match(bad.content[0].text, /^Nothing was written\. rows\[1\]: industry "connected-retail" is not one of .*connected-experiences, retail-digital-signage\./);
+  assert.strictEqual(count(), before, "nothing written, not even the valid row");
+  const wrong = await tools.record_visibility_check.run({ runDate: "2026-12-22", rows: [{ questionId: "connected-experiences-04", surface: "google-ai-overview", industry: "retail-digital-signage", named: true }] }, editor);
+  assert.ok(wrong.isError && /does not match the question's industry "connected-experiences"/.test(wrong.content[0].text));
+  for (const name of ["list_visibility_questions", "get_visibility_summary"]) {
+    const r = await tools[name].run({ industry: "connected-retail" }, editor);
+    assert.ok(r.isError && /industry "connected-retail" is not one of .*omnichannel-personalisation/.test(r.content[0].text), name);
+  }
+  assert.strictEqual(count(), before);
+  const ok = body(await tools.record_visibility_check.run({ runDate: "2026-12-22", rows: [
+    { questionId: "connected-experiences-04", surface: "google-ai-overview", industry: "connected-experiences", named: true, cited: true, otherVendors: ["VendorA"], citedSources: ["personalisationhub.com"] },
+    { questionId: "connected-experiences-04", surface: "web-search", siteRank: 6 },
+  ] }, editor));
+  assert.deepStrictEqual([ok.rows, ok.created, ok.replaced], [2, 2, 0]);
+  assert.strictEqual(stubDb.state.visibilityChecks["2026-12-22_google-ai-overview_connected-experiences-04"].industry, "connected-experiences");
+  const [ce] = await summaryOf("connected-experiences");
+  assert.deepStrictEqual([ce.latestRun, ce.uncheckedQuestions, ce.named.n, ce.named.of, ce.named.change, ce.ranked.n, ce.ranked.of, ce.ranked.change], ["2026-12-22", [], 1, 1, 100, 1, 1, 100]);
+  assert.deepStrictEqual(ce.trend.map((t) => t.week), ["2026-12-14", "2026-12-21"]);
+});
+
+await test("the live database (every earlier step run, a 13 Dec run recorded, questions edited): the 15 Dec step adds its 17 questions and 32 rows only, and existing data is unchanged", async () => {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  await tools.record_visibility_check.run(run13(), editor);
+  stubDb.state.visibilityQuestions["retail-media-03"].text = "Edited by a person";
+  stubDb.state.visibilityQuestions["retail-media-06"].active = false;
+  const [conBefore] = await summaryOf("convenience");
+  const beforeQs = JSON.stringify(Object.entries(stubDb.state.visibilityQuestions));
+  const beforeChecks = JSON.stringify(Object.entries(stubDb.state.visibilityChecks));
+  delete stubDb.state.consoleConfig[TOPICS_MARKER];
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([r.steps, r.questions, r.checks], [[TOPICS_MARKER], 17, 32]);
+  assert.deepStrictEqual([stubDb.state.consoleConfig[TOPICS_MARKER].baselineDate, stubDb.state.consoleConfig[TOPICS_MARKER].questions], ["2026-12-15", 17]);
+  const isNew = (id) => core.DEC15_QUESTIONS.some((q) => q.id === id);
+  assert.strictEqual(JSON.stringify(Object.entries(stubDb.state.visibilityQuestions).filter(([id]) => !isNew(id))), beforeQs, "the existing questions are untouched");
+  assert.strictEqual(JSON.stringify(Object.entries(stubDb.state.visibilityChecks).filter(([, c]) => c.runDate !== "2026-12-15")), beforeChecks, "the existing rows are untouched");
+  const [con] = await summaryOf("convenience");
+  assert.deepStrictEqual(con, conBefore, "another industry's summary reads exactly as before");
+  // Create-only: a 15 Dec row an agent already recorded, and an edited question, survive the step running again.
+  stubDb.state.visibilityChecks["2026-12-15_google-ai-overview_retail-media-19"] = { ...stubDb.state.visibilityChecks["2026-12-15_google-ai-overview_retail-media-19"], named: true, recordedByEmail: "sam@ph.example" };
+  stubDb.state.visibilityQuestions["retail-digital-signage-02"].text = "Edited";
+  delete stubDb.state.visibilityChecks["2026-12-15_web-search_retail-media-21"];
+  delete stubDb.state.consoleConfig[TOPICS_MARKER];
+  const again = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([again.questions, again.checks], [0, 1], "only the missing row is written");
+  assert.strictEqual(stubDb.state.visibilityChecks["2026-12-15_google-ai-overview_retail-media-19"].named, true);
+  assert.strictEqual(stubDb.state.visibilityQuestions["retail-digital-signage-02"].text, "Edited");
 });
 
 console.log(`visibility: ${n} passed`);

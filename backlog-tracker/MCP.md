@@ -1649,8 +1649,10 @@ and a turn reads through the MCP server's own read tools as that member:
 `public/js/visibility-core.js`). Buyer questions per website industry (slugs
 `retail-media`, `convenience`, `grocery`, `banking`, `fashion`, `hospitality`,
 `pharmacy`, `qsr`, `telco`: Retail Media first, then Fuel & Convenience, then
-Grocery & Supermarkets, the order lists and summaries use) and the weekly
-check's results, shown on Promote › Conversion Funnel.
+Grocery & Supermarkets, the order lists and summaries use), then the topic sets
+(same field: `omnichannel-personalisation`, `connected-experiences`,
+`retail-digital-signage`), and the weekly check's results, shown on Promote ›
+Conversion Funnel.
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
   `{id, industry, industryName, text, active}`.
@@ -1664,13 +1666,13 @@ check's results, shown on Promote › Conversion Funnel.
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
   routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign, ticket 3HzORHZRWJdeNCzfWzxm): `{latestRun, surfaces: [{surface,
-  answers, brandNamed, brandChecked, broadsignNamed}], history: [{runDate,
+  Broadsign and Criteo): `{latestRun, surfaces: [{surface, answers, brandNamed,
+  brandChecked, broadsignNamed, criteoNamed, competitors}], history: [{runDate,
   surfaces}]}` (history oldest first). `brandNamed` is the answers naming
   Personalisation Hub, of `brandChecked` (the answers where that was checked;
   null when none was, as on `web-search`); `broadsignNamed` is the answers whose
-  `otherVendors` include "Broadsign" (any case), of `answers`. AI answer surfaces
-  first.
+  `otherVendors` include "Broadsign" (any case), of `answers`; `criteoNamed` the
+  same for "Criteo", "CitrusAd", "PromoteIQ". AI answer surfaces first.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
@@ -1687,8 +1689,8 @@ check's results, shown on Promote › Conversion Funnel.
   12 Dec 2026 baseline with only the AI answer checks actually run, and
   `retail-media-11` "What are the best Broadsign alternatives for in-store retail
   media?", and the seven Retail Media evaluation questions `retail-media-12` to
-  `retail-media-18` (self-hosted against SaaS; ticket CKCDBkJY9oNbjTh4ak6T) (34 active
-  questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
+  `retail-media-18` (self-hosted against SaaS; ticket CKCDBkJY9oNbjTh4ak6T), and the
+  15 Dec 2026 run (`retail-media-19` to `22`, 13 topic questions) (51 active questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
   AI visibility"). A question a person edited or deactivated, and any run but
   the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.
 - **Objection tags on the Retail Media evaluation questions** (ticket

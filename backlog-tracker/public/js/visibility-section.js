@@ -1,5 +1,5 @@
 // Promote › Conversion Funnel › Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1):
-// per industry, the share of buyer questions where personalisationhub.com ranks in
+// per industry and per topic set, the share of buyer questions where personalisationhub.com ranks in
 // the top 10, the share of AI answers naming and citing Personalisation Hub (each
 // with the change against the previous run), a weekly trend chart, the vendors
 // named instead, and the questions with their latest result per surface (history
@@ -12,8 +12,8 @@
 import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
-  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_INDUSTRIES, industryLabel, surfaceLabel, KNOWN_SURFACES,
-  fmtShare, fmtPoints, resultText, trendLines, METRICS, HEAD_TO_HEAD_INDUSTRIES, headToHeadText, RIVAL,
+  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_GROUPS, industryLabel, surfaceLabel, KNOWN_SURFACES,
+  fmtShare, fmtPoints, resultText, trendLines, METRICS, HEAD_TO_HEAD_INDUSTRIES, headToHeadText, competitorNames, competitorAliasText,
 } from "./visibility-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -51,9 +51,9 @@ export function mountVisibilitySection({ db, $ }) {
     const q = id ? questions.find((x) => x.id === id) : null;
     editing = { id: q ? q.id : null };
     const sel = $("funnel-vis-form-industry");
-    sel.innerHTML = VIS_INDUSTRIES.map((s) => `<option value="${esc(s)}">${esc(industryLabel(s))}</option>`).join("");
-    const slugFromFilter = VIS_INDUSTRIES.find((s) => industryLabel(s) === industry) || "";
-    sel.value = q ? q.industry : slugFromFilter || VIS_INDUSTRIES[0];
+    sel.innerHTML = VIS_GROUPS.map((s) => `<option value="${esc(s)}">${esc(industryLabel(s))}</option>`).join("");
+    const slugFromFilter = VIS_GROUPS.find((s) => industryLabel(s) === industry) || "";
+    sel.value = q ? q.industry : slugFromFilter || VIS_GROUPS[0];
     $("funnel-vis-form-text").value = q ? q.text : "";
     $("funnel-vis-form-title").textContent = q ? "Edit question" : "Add question";
     $("funnel-vis-form-error").textContent = "";
@@ -198,11 +198,12 @@ export function mountVisibilitySection({ db, $ }) {
     return `<div class="vis-vendors"><h5 class="funnel-ai-sub" id="funnel-vis-v-${esc(v.slug)}">Named instead${tip("Vendors named in AI answers to this industry's questions, by how many answers named them, over every run.")}</h5>`
       + `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table" aria-labelledby="funnel-vis-v-${esc(v.slug)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Vendor</th><th scope="col">Answers</th><th scope="col">Last named</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
-  // PH vs Broadsign (ticket 3HzORHZRWJdeNCzfWzxm): the latest run per surface, then every run.
+  // PH vs Broadsign and Criteo (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF; the list is
+  // COMPETITORS in visibility-core.js): the latest run per surface, then every run.
   function headToHeadHtml(v) {
     if (!HEAD_TO_HEAD_INDUSTRIES.includes(v.slug)) return "";
     const h = v.headToHead;
-    const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}">PH vs ${esc(RIVAL)}${h.latestRun ? ` · ${esc(fmtDate(h.latestRun))}` : ""}${tip(`For the latest run, per surface: the answers naming Personalisation Hub, of the answers where that was checked, and the answers naming ${RIVAL}, of every answer. Below, the same for every run.`)}</h5>`;
+    const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}">PH vs ${esc(competitorNames())}${h.latestRun ? ` · ${esc(fmtDate(h.latestRun))}` : ""}${tip(`For the latest run, per surface: the answers naming Personalisation Hub, of the answers where that was checked, and the answers naming ${competitorNames()}, each of every answer.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the same for every run.`)}</h5>`;
     if (!h.surfaces.length) return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}<span class="vis-none">Not checked yet</span></div>`;
     const lines = `<ul class="vis-hist vis-h2h-latest" aria-labelledby="funnel-vis-h-${esc(v.slug)}">`
       + h.surfaces.map((c) => `<li data-vis-h2h-surface="${esc(c.surface)}"><span class="vis-hist-surface">${esc(surfaceLabel(c.surface))}</span><b>${esc(headToHeadText(c))}</b></li>`).join("") + `</ul>`;
@@ -213,7 +214,7 @@ export function mountVisibilitySection({ db, $ }) {
       return `<tr data-vis-h2h-run="${esc(run.runDate)}"><th scope="row" class="funnel-ind-name-col">${esc(fmtDate(run.runDate))}</th>`
         + surfaces.map((s) => `<td data-vis-h2h-cell="${esc(s)}">${esc(by.has(s) ? headToHeadText(by.get(s), true) : "–")}</td>`).join("") + `</tr>`;
     }).join("");
-    const table = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`PH vs ${RIVAL} by run`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Run</th>`
+    const table = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`PH vs ${competitorNames()} by run`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Run</th>`
       + surfaces.map((s) => `<th scope="col">${esc(surfaceLabel(s))}</th>`).join("") + `</tr></thead><tbody>${rows}</tbody></table></div>`;
     return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}${lines}${table}</div>`;
   }
