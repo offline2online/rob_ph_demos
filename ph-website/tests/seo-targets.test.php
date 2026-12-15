@@ -19,7 +19,7 @@ function ok( $cond, $msg ) {
 $root = dirname( __DIR__ );
 $dir  = $root . '/snippets/ph-industry-enhancements';
 $cfg  = json_decode( (string) file_get_contents( $root . '/pages/seo-targets.json' ), true );
-ok( is_array( $cfg ) && 5 === count( $cfg['pages'] ?? array() ), 'seo-targets.json: five pages' );
+ok( is_array( $cfg ) && 9 === count( $cfg['pages'] ?? array() ), 'seo-targets.json: nine pages (five retail media, fuel and grocery; four Search & AI pages since 15 Dec 2026)' );
 
 $titles = array();
 $descs  = array();
@@ -28,7 +28,8 @@ foreach ( $cfg['pages'] as $p ) {
 	$d  = $p['description'];
 	$tg = $p['target'];
 	// Run Your Own RMN's title is set word for word by ticket 4CtWuldbFaHYH1KWJGXD ("Run Your Own Retail Media Network (RMN) | Personalisation Hub", 61).
-	$max = '/run-your-own-rmn/' === $p['path'] ? 61 : 60;
+	// Search & AI (15 Dec 2026, ticket nFeLypYPSzSufeVsJzDQ) sets the /personalisation/ (69) and /amazon-signage/ (61) titles word for word.
+	$max = array( '/run-your-own-rmn/' => 61, '/personalisation/' => 69, '/amazon-signage/' => 61 )[ $p['path'] ] ?? 60;
 	ok( strlen( $t ) >= 50 && strlen( $t ) <= $max, "{$p['path']}: title 50 to $max characters (" . strlen( $t ) . ')' );
 	ok( strlen( $d ) >= 140 && strlen( $d ) <= 155, "{$p['path']}: meta description 140 to 155 characters (" . strlen( $d ) . ')' );
 	ok( false !== stripos( $t, $tg ) || false !== stripos( str_replace( 'How to Start', 'Start', $t ), $tg ), "{$p['path']}: title names \"$tg\"" );
@@ -45,7 +46,7 @@ foreach ( $cfg['pages'] as $p ) {
 	$titles[] = strtolower( $t );
 	$descs[]  = strtolower( $d );
 }
-ok( count( array_unique( $titles ) ) === 5 && count( array_unique( $descs ) ) === 5, 'every title and meta description is unique' );
+ok( count( array_unique( $titles ) ) === 9 && count( array_unique( $descs ) ) === 9, 'every title and meta description is unique' );
 $by = array_column( $cfg['pages'], null, 'path' );
 
 /* The code prints the same values: ld.php's WebPage name and description, operator.php's title, meta, Open Graph and Twitter */
@@ -98,6 +99,30 @@ ok( 7 === count( $cfg['oldUrlLinks'] ) && $cfg['retiredUrl']['to'] === '/white-l
 $homeIds = array_column( array_filter( $cfg['oldUrlLinks'], function ( $l ) { return 2389 === $l['postId']; } ), 'elementId' );
 sort( $homeIds );
 ok( array( '205de96', '972d063' ) === $homeIds, 'Home lists both old-URL links: the container wrapper link and its Icon widget' );
+
+/* Search & AI (15 Dec 2026, ticket nFeLypYPSzSufeVsJzDQ): one page each for omnichannel personalisation and retail digital signage.
+   The titles are the ticket's, word for word; the H1s are the ones legacy-copy-v5.php writes into Elementor. */
+$want = array(
+	'/personalisation/' => 'Omnichannel Personalisation Platform for Retail | Personalisation Hub',
+	'/ai-agents/'       => 'AI Agents for Retail Personalisation | Personalisation Hub',
+	'/digital-signage/' => 'AI Digital Signage Software for Retail | Personalisation Hub',
+	'/amazon-signage/'  => 'Amazon Signage Stick for Retail Screens | Personalisation Hub',
+);
+foreach ( $want as $path => $title ) {
+	ok( isset( $by[ $path ] ) && $title === $by[ $path ]['title'], "$path: title is the ticket's \"$title\"" );
+}
+ok( 'Omnichannel personalisation for retail, online and in-store.' === $by['/personalisation/']['h1'], '/personalisation/: H1 is the ticket\'s' );
+ok( false !== stripos( $by['/digital-signage/']['h1'], 'retail digital signage' ), '/digital-signage/: H1 says retail digital signage' );
+ok( false === stripos( $by['/ai-agents/']['title'] . ' ' . $by['/ai-agents/']['h1'], 'omnichannel' ), '/ai-agents/: no Omnichannel in its title or H1' );
+foreach ( $cfg['pages'] as $p ) {
+	if ( '/personalisation/' !== $p['path'] ) {
+		ok( false === stripos( $p['title'], 'omnichannel' ), "{$p['path']}: only /personalisation/ targets omnichannel in its title" );
+	}
+}
+$v5 = (string) file_get_contents( $dir . '/legacy-copy-v5.php' );
+foreach ( array( '/personalisation/', '/digital-signage/' ) as $path ) {
+	ok( false !== strpos( $v5, "'replace' => '" . $by[ $path ]['h1'] . "'" ), "$path: legacy-copy-v5.php writes the same H1" );
+}
 
 fwrite( STDOUT, $GLOBALS['st_fails'] ? "seo-targets: {$GLOBALS['st_fails']} of {$GLOBALS['st_n']} checks FAILED\n" : "seo-targets: all {$GLOBALS['st_n']} checks passed\n" );
 exit( $GLOBALS['st_fails'] ? 1 : 0 );

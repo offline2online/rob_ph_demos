@@ -18,7 +18,8 @@ foreach ( $all as $id => $f ) {
 	ok( isset( $allowed[ $id ] ) && in_array( $allowed[ $id ][1], array( 'feature', 'home' ), true ), "faq: $id is an allow-listed feature (or home) page" );
 	ok( ! in_array( $allowed[ $id ][0], array( '/retail-media-platform/' ), true ), "faq: $id is not the old retail media slug" );
 	$qn = count( $f['questions'] );
-	ok( 3266 === $id ? 10 === $qn : ( $qn >= 4 && $qn <= 6 ), "faq: $id has 4 to 6 questions, the White Label page 10 ($qn)" );
+	// 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ): /digital-signage/ (7020) and /personalisation/ (3566) carry five sourced buyer questions on top of their six.
+	ok( 3266 === $id ? 10 === $qn : ( in_array( $id, array( 7020, 3566 ), true ) ? 11 === $qn : ( $qn >= 4 && $qn <= 6 ) ), "faq: $id has 4 to 6 questions, the White Label page 10, Digital Signage and Personalisation 11 ($qn)" );
 	foreach ( $f['questions'] as $q ) {
 		$txt = $q['q'] . ' ' . $q['a'] . ' ' . $q['d'];
 		ok( preg_match( '/personali[sz]/i', $txt ) ? stripos( $txt, 'personalization' ) === false && stripos( $txt, 'personalize' ) === false : true, 'faq: personalisation spelled with an S: ' . $q['q'] );
@@ -102,3 +103,37 @@ ok( strpos( $html, 'style=' ) === false && strpos( $html, '<style' ) === false, 
 ok( strpos( $css, '#169BC2' ) !== false && strpos( $css, '#0F7A9A' ) !== false && strpos( $css, 'text-transform:none' ) !== false, 'faq css: brand teal links, no title-casing' );
 ok( strpos( $css, '@media (max-width:767px)' ) !== false && strpos( $css, 'position:fixed' ) === false, 'faq css: mobile rule, nothing fixed' );
 ok( strlen( $css ) < 2500, 'faq css: small (design guide s.7)' );
+
+/* Search & AI (15 Dec 2026, ticket nFeLypYPSzSufeVsJzDQ): the buyer questions on /digital-signage/ and /personalisation/, first in each block,
+   in the FAQPage JSON-LD in the same order; the cost answer states the pricing cards; no client, vendor or player brand in the new answers. */
+$ds_new = array( 'What is retail digital signage software?', 'How much does digital signage software cost?', 'Does digital signage increase sales?', 'How do you measure whether digital signage is working?', 'How do you keep digital signage content fresh?' );
+$ps_new = array( 'What is omnichannel personalisation?', 'What is the difference between omnichannel and multichannel personalisation?', 'How do you personalise the in-store experience?', 'What are the benefits of omnichannel personalisation for retailers?', 'Is omnichannel personalisation safe for customer data?' );
+foreach ( array( 7020 => array( $ds_new, 'Retail digital signage questions' ), 3566 => array( $ps_new, 'Omnichannel personalisation questions' ) ) as $pid => $want ) {
+	$fq = faq_for( $pid );
+	ok( $want[0] === array_slice( array_column( $fq['questions'], 'q' ), 0, 5 ), "faq: $pid opens with its five buyer questions" );
+	ok( $want[1] === $fq['heading'], "faq: $pid heading is \"{$want[1]}\"" );
+	ok( array_column( $fq['questions'], 'q' ) === array_column( faq_graph( $pid )['mainEntity'], 'name' ), "faq: $pid FAQPage lists exactly the visible questions" );
+	foreach ( array_slice( $fq['questions'], 0, 5 ) as $q ) {
+		$t = $q['q'] . ' ' . $q['a'] . ' ' . $q['d'];
+		ok( ! preg_match( '/\b(Samsung|LG|BrightSign|Android|ChromeOS|Fire TV|Amazon Signage|Walmart|Tesco|Coles|Woolworths|Sephora|Shopify|Salesforce|McKinsey|Sydney|Australia)\b/i', $t ), "faq: $pid names no client, vendor or player brand and no city or country: " . $q['q'] );
+		$w = str_word_count( $q['a'] . ' ' . $q['d'] );
+		ok( $w >= 40 && $w <= 80, "faq: $pid buyer answer and detail are 40 to 80 words ($w): " . $q['q'] );
+	}
+}
+$cost = '';
+foreach ( faq_for( 7020 )['questions'] as $q ) { if ( 'How much does digital signage software cost?' === $q['q'] ) { $cost = $q['a'] . ' ' . $q['d']; } }
+foreach ( \AngieSnippets\PhAgentEndpoint___ID__\retail_media_prices() as $p ) {
+	if ( 'store' !== $p[2] ) {
+		ok( false !== strpos( $cost, $p[0] . ' is USD ' . number_format( $p[1] ) . ' per ' . $p[2] . ' per month' ) || false !== strpos( $cost, $p[0] . ' of USD ' . number_format( $p[1] ) . ' per ' . $p[2] . ' per month' ), 'faq: the digital signage cost answer states the ' . $p[0] . ' card' );
+	}
+}
+ok( false !== strpos( $cost, '30-day free trial' ), 'faq: the digital signage cost answer names the 30-day free trial' );
+
+/* Owner's comments, 15 Dec 2026 (and ticket KmslnZNbO5nA4kXK3Ftp): value copy leads with retail media revenue, then the joint incremental in-store sales. */
+foreach ( array( 7020 => 'Does digital signage increase sales?', 3566 => 'What are the benefits of omnichannel personalisation for retailers?' ) as $pid => $qq ) {
+	$va = '';
+	foreach ( faq_for( $pid )['questions'] as $q ) { if ( $qq === $q['q'] ) { $va = $q['a']; } }
+	$m = stripos( $va, 'retail media revenue' );
+	$j = stripos( $va, 'incremental' );
+	ok( false !== $m && false !== $j && $m < $j && false !== stripos( $va, 'retailer and the brand' ) && ! preg_match( '/\d+\s*%/', $va ), "faq: $pid value answer: retail media revenue first, then joint incremental sales for retailer and brand, no new statistics" );
+}

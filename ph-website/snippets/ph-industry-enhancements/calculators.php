@@ -114,7 +114,7 @@ function simple_calculator( $key, array $sp ) {
 		'title'    => $sp['name'] . ' business model calculator',
 		'summary'  => 'Enter a few figures about your estate (' . implode( ', ', $labels ) . ') and get an estimated incremental revenue a year from ' . ( $rm ? 'retail media on your own screens and personalised offers' : 'personalised offers' ) . ', with a simple 3-year business model workbook (.xlsx) pre-filled with those figures.',
 		'label'    => 'Estimated incremental revenue a year (USD)',
-		'outcome'  => 'Estimated incremental revenue a year (USD): ' . ( $rm ? 'retail media revenue from screen time sold, plus ' : '' ) . 'extra ' . $sp['buy'] . ' from a higher conversion rate with personalised offers, multiplied by their value. The workbook repeats the annual figure over three years.',
+		'outcome'  => 'Estimated incremental revenue a year (USD): ' . ( $rm ? 'retail media revenue from screen time sold, plus ' : '' ) . 'extra ' . $sp['buy'] . ' from a higher conversion rate with personalised offers, multiplied by their value. The workbook repeats the annual figure over three years.' . ( empty( $sp['joint'] ) ? '' : ' ' . $sp['joint'] ),
 		'audience' => $sp['audience'],
 		'fields'   => function () use ( $sp ) {
 			return $sp['fields'];

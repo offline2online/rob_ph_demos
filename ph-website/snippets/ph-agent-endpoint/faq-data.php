@@ -16,14 +16,66 @@
  * Page 2389 (home, 14 Dec 2026, ticket ocCZWvzRxaZXwiOvhXsa) describes the AWS architecture as Support > Documentation > Personalisation Hub
  * Core Platform Architecture does: OpenSearch holds logs only, analytics events go Kinesis Data Firehose > S3 > Glue > Athena, queues run on
  * ElastiCache (Redis), and there is no Amazon MSK or Kafka. The Squid proxy line stays.
+ * Pages 7020 (/digital-signage/) and 3566 (/personalisation/), 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI): each opens its FAQ
+ * with five buyer questions sourced from search (the questions buyers ask about retail digital signage software and omnichannel
+ * personalisation; sources on the ticket), so each now has eleven. Headings "Retail digital signage questions" and "Omnichannel
+ * personalisation questions". The cost answer states the AI-Native Digital Signage and Base Platform Licence cards
+ * (retail_media_prices() in lib.php; tests/faq.test.php keeps them equal). No client, vendor or player brand names in the new answers.
+ * Value copy follows the owner's 15 Dec 2026 comments (and ticket KmslnZNbO5nA4kXK3Ftp): retail media revenue first, then the joint
+ * incremental in-store sales from personalised offers as a clear second layer; no new statistics.
  */
 if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_AE_TESTS' ) ) {
 	return array();
 }
 return array(
 	7020 => array(
-		'heading'   => 'Digital signage questions',
+		'heading'   => 'Retail digital signage questions',
 		'questions' => array(
+			array(
+				'q'     => 'What is retail digital signage software?',
+				'a'     => 'Retail digital signage software runs the screens in your stores: it decides what each screen plays, when and for whom. AI-native digital signage adds live store data, the shopper in front of the screen and AI agents that create the campaigns.',
+				'd'     => 'Personalisation Hub runs it in your own AWS account and connects it to queueing, appointments, store sites and your customer data, so the screens are part of the same journey as your website and app.',
+				'links' => array(
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+					array( 'Enable digital signage', '/support-centre/digital-signage/enable-digital-signage/' ),
+				),
+			),
+			array(
+				'q'     => 'How much does digital signage software cost?',
+				'a'     => 'AI-Native Digital Signage is USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month. Both are billed through your AWS account, after a 30-day free trial.',
+				'd'     => 'The player runs on the screens and players you already have, so new hardware is often not needed. Large display volumes and 1, 2 or 3-year terms are negotiable.',
+				'links' => array(
+					array( 'Enable digital signage', '/support-centre/digital-signage/enable-digital-signage/' ),
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+				),
+			),
+			array(
+				'q'     => 'Does digital signage increase sales?',
+				'a'     => 'Yes, in two ways. First, your screens earn retail media revenue when brands buy slots on them; second, personalised offers shown at the moment of decision drive incremental in-store sales that the retailer and the brand share.',
+				'd'     => 'Offers are matched to the shopper and the store using your first-party and loyalty data, computer vision, edge models and AI agents, all in your own AWS account, and what played is connected to in-store transactions.',
+				'links' => array(
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you measure whether digital signage is working?',
+				'a'     => 'Check two things: that each screen plays what it should, and that what it plays changes what people buy. Proof of play shows the first; linking plays to transactions shows the second.',
+				'd'     => 'The campaign playback audit shows what each display played, and Insights / Analytics reports campaign performance, in-store transactions included.',
+				'links' => array(
+					array( 'View the campaign playback audit for a display', '/support-centre/digital-signage/view-the-campaign-playback-audit-for-a-display/' ),
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you keep digital signage content fresh?',
+				'a'     => 'Schedule and target it, so each screen plays what suits its store, the time of day and the audience instead of one loop for weeks. AI agents can draft a new campaign from a short brief.',
+				'd'     => 'Content can follow store opening hours, weather and stock, and each campaign\'s next version is optimised from how the last one performed.',
+				'links' => array(
+					array( 'Localise campaigns with store segments', '/support-centre/launching-campaigns/localise-campaigns-with-store-segments/' ),
+					array( 'Generate storyboard, copy and creative with AI', '/support-centre/launching-campaigns/generate-storyboard-copy-and-creative-with-ai/' ),
+				),
+			),
 			array(
 				'q'     => 'What is AI-native digital signage?',
 				'a'     => 'It is digital signage you run on your own domain, in your own AWS account, with AI agents that help create the campaigns the screens play. Screens play the playlist of their display type, so one upload reaches every screen of that type.',
@@ -84,8 +136,53 @@ return array(
 		),
 	),
 	3566 => array(
-		'heading'   => 'In-store personalisation questions',
+		'heading'   => 'Omnichannel personalisation questions',
 		'questions' => array(
+			array(
+				'q'     => 'What is omnichannel personalisation?',
+				'a'     => 'Omnichannel personalisation gives each customer one connected experience across your website, app and stores, using the same first-party data in every channel. What a shopper did online shapes what they see in-store, and the other way round.',
+				'd'     => 'Personalisation Hub is an omnichannel personalisation platform for retail: you build one campaign and launch it on the website, the mobile app and the store\'s screens, store sites and staff tablets.',
+				'links' => array(
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
+				),
+			),
+			array(
+				'q'     => 'What is the difference between omnichannel and multichannel personalisation?',
+				'a'     => 'Multichannel personalisation tailors each channel on its own, with its own data. Omnichannel personalisation joins every channel to one view of the customer, so the store knows what the website knows.',
+				'd'     => 'In Personalisation Hub the Visitor API brings your CDP, CRM or loyalty data into the store visit, so a screen, a store site and a staff tablet all react to the same visitor.',
+				'links' => array(
+					array( 'Connect your mobile app or third-party system to the Visitor API', '/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/' ),
+					array( 'Use customer and decisioning data to personalise the store visit', '/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you personalise the in-store experience?',
+				'a'     => 'Start with check-in: when a shopper joins a queue, books an appointment, collects an order, scans a QR code or comes within range, the store knows who is there and why. Screens, store sites and staff tablets then adapt to that visitor.',
+				'd'     => 'Campaigns can be targeted by store segment, display, reason for visit or customer data, and staff see the visitor\'s context before they serve them.',
+				'links' => array(
+					array( 'Use customer and decisioning data to personalise the store visit', '/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/' ),
+					array( 'Trigger campaigns from customer or decisioning data', '/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/' ),
+				),
+			),
+			array(
+				'q'     => 'What are the benefits of omnichannel personalisation for retailers?',
+				'a'     => 'Your in-store screens earn retail media revenue from the brands you sell, and on top of that, personalised offers matched to each shopper drive incremental sales for the retailer and the brand together. One campaign also replaces separate builds for web, app and store.',
+				'd'     => 'Because the loop is closed, attribution includes in-store transactions, so brands see what their spend sold and the platform optimises each campaign\'s next version.',
+				'links' => array(
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+					array( 'Launch a new campaign', '/support-centre/launching-campaigns/launch-a-new-campaign/' ),
+				),
+			),
+			array(
+				'q'     => 'Is omnichannel personalisation safe for customer data?',
+				'a'     => 'It is when the data stays under your control. Personalisation Hub is self-hosted in your own AWS account, so customer data is used where it already lives and is never passed to us.',
+				'd'     => 'It sits behind your own security, privacy and compliance controls, and computer vision, when you use it, stores no images of shoppers.',
+				'links' => array(
+					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+					array( 'Does computer vision store images of shoppers?', '/support-centre/personalisation-and-ai/does-computer-vision-store-images-of-shoppers/' ),
+				),
+			),
 			array(
 				'q'     => 'What is in-store personalisation?',
 				'a'     => 'It is personalisation that follows a visitor through one store visit, across their phone, the store\'s screens and the staff tablet. It uses what the platform knows about the visitor and the store at that moment.',
