@@ -715,6 +715,9 @@ ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
 /* Comparison page, Personalisation Hub vs Broadsign (14 Dec 2026): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
 ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
+/* Comparison page, Personalisation Hub vs onQ Digital (16 Dec 2026, 0vOCmpLtu9QR53amxrhZ): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/onq-comparison-pages.test.mjs' ) . ' 2>&1', $onq_out, $onq_rc );
+ok( 0 === $onq_rc, 'onq-comparison-pages.test.mjs: ' . implode( ' ', $onq_out ) );
 
 /* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );

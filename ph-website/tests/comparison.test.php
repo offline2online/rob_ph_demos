@@ -174,6 +174,151 @@ ok( false !== strpos( (string) file_get_contents( $dir . '/main.php' ), "require
 ok( ! preg_match( '/wp_insert_post|wp_update_post|wp_delete_post|update_post_meta/', $src ), 'comparison.php never writes a post' );
 ok( false !== strpos( $src, "'broadsign-alternative'" ) && '/broadsign-alternative/' === CMP_PATH && 'https://personalisationhub.com/broadsign-alternative/' === CMP_URL, 'the page is /broadsign-alternative/' );
 
+/* ------------------------------------------------------------------ The onQ Digital page (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ) */
+$O  = 'onq-digital-alternative';
+$o  = cmp_get( $O );
+$od = cmp_def( $O );
+ok( cmp_content() === cmp_get() && cmp_get() === cmp_get( CMP_SLUG ), 'registry: the default page is still Broadsign, unchanged' );
+ok( '/onq-digital-alternative/' === $od['path'] && 'https://personalisationhub.com/onq-digital-alternative/' === $od['url'] && 'https://onqdigitalgroup.com.au' === $od['site'], 'onQ: the page is /onq-digital-alternative/, sources on onqdigitalgroup.com.au' );
+ok( 'Personalisation Hub vs onQ Digital for in-store retail media' === $o['h1'] && $o['h1'] === $o['title'], 'onQ: H1 is the ticket\'s wording' );
+ok( 3 === count( $o['opening'] ), 'onQ opening: two PH sentences, then one onQ sentence' );
+foreach ( $o['opening'] as $s ) {
+	ok( 1 === preg_match_all( '/[.!?](\s|$)/', $s ), 'onQ opening: each item is one sentence: ' . $s );
+}
+$op = $o['opening'][0] . ' ' . $o['opening'][1];
+ok( 0 === strpos( $op, 'Personalisation Hub ' ) && false === strpos( $op, 'onQ' ), 'onQ opening: the first two sentences are about Personalisation Hub' );
+foreach ( array( 'run its own retail media network', 'white-labelled', 'its own AWS account', 'self-service', 'personalised version', 'closed-loop measurement', 'own sales data' ) as $w ) {
+	ok( false !== strpos( $op, $w ), 'onQ opening: PH sentences say ' . $w );
+}
+ok( 0 === strpos( $o['opening'][2], 'onQ Digital ' ) && str_word_count( $o['opening'][2] ) <= 20 && false !== strpos( $o['opening'][2], 'screens' ) && false !== strpos( $o['opening'][2], 'installation' ) && false !== strpos( $o['opening'][2], 'cloud CMS' ) && false !== strpos( $o['opening'][2], 'SSP' ), 'onQ opening: one short sentence on onQ (screens, installation, a cloud CMS, an SSP)' );
+ok( ! empty( $o['opening_vs_src'] ), 'onQ opening: the onQ sentence has an onQ source' );
+ok( 'When Personalisation Hub suits better' === $o['ph_suits_h2'] && count( $o['ph_suits'] ) >= 4 && count( $o['ph_suits'] ) <= 5, 'onQ: "When Personalisation Hub suits better", 4 or 5 lines' );
+foreach ( $o['ph_suits'] as $s ) {
+	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'onQ' ), 'onQ PH suits: PH source, starts "You want", says nothing about onQ: ' . $s['text'] );
+}
+$oTopics = array( 'Personalisation at the screen', 'Sales attribution', 'Shopper data and hosting', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Audience analytics', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
+ok( array_column( $o['rows'], 'topic' ) === $oTopics && count( $o['rows'] ) >= 9 && count( $o['rows'] ) <= 11, 'onQ table: the ticket\'s 10 rows, PH strengths first' );
+ok( array( 'Personalisation Hub', 'onQ Digital' ) === $o['cols'], 'onQ table: the two columns' );
+$oPaths = array( '/', '/services/retail-media-cms', '/digital-signage-software', '/services/build' );
+foreach ( $o['rows'] as $r ) {
+	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'onQ table: a source for both cells: ' . $r['topic'] );
+	foreach ( $r['vs_src'] as $p ) {
+		ok( in_array( $p, $oPaths, true ) && 0 === strpos( cmp_src_url( $p, $O ), 'https://onqdigitalgroup.com.au/' ), 'onQ table: an onQ source is one of the ticket\'s onQ pages: ' . $r['topic'] . ' ' . $p );
+	}
+	if ( false !== stripos( $r['vs'], 'not stated' ) ) {
+		ok( substr_count( strtolower( $r['vs'] ), 'not stated' ) === substr_count( $r['vs'], 'Not stated on onQ\'s site' ), 'onQ table: "Not stated on onQ\'s site" spelled one way: ' . $r['topic'] );
+	}
+}
+/* Each onQ cell is exactly the ticket's fact for its row (quoted as given), or "Not stated on onQ's site." */
+$oRow = function ( $t ) use ( $o, $oTopics ) { return $o['rows'][ array_search( $t, $oTopics, true ) ]; };
+$oFacts = array(
+	'Personalisation at the screen' => array( 'onQ CMS adjusts content "based on time, audience patterns, demand signals, or campaign triggers".', '/services/retail-media-cms' ),
+	'Sales attribution'             => array( 'A full-funnel view of campaigns "from bookings and scheduling through to impressions, delivery, proof-of-play, and ROI/ROAS". Closed-loop measurement against the retailer\'s own sales: Not stated on onQ\'s site.', '/digital-signage-software' ),
+	'Shopper data and hosting'      => array( 'onQ CMS is "a cloud-based digital signage platform". Whose cloud it runs in, and who owns the shopper data: Not stated on onQ\'s site.', '/services/retail-media-cms' ),
+	'White label'                   => array( 'Not stated on onQ\'s site.', null ),
+	'Advertiser self-service'       => array( 'onQ offers "self-service access for advertisers who want direct control".', '/digital-signage-software' ),
+	'How DSPs connect'              => array( 'Through onQ\'s own SSP, which connects to "over 35 demand-side platforms".', '/digital-signage-software' ),
+	'Audience analytics'            => array( 'onQ uses Bluetooth proximity data and camera vision analytics.', '/digital-signage-software' ),
+	'Hardware and installation'     => array( 'onQ supplies LCD, LED, transparent LED, kiosks and outdoor displays, with fabrication and nationwide installation.', '/services/build' ),
+	'Pricing and billing'           => array( 'Not stated on onQ\'s site.', null ),
+	'Free trial'                    => array( 'Not stated on onQ\'s site.', null ),
+);
+foreach ( $oFacts as $t => $f ) {
+	ok( $f[0] === $oRow( $t )['vs'], 'onQ fact, word for word as the ticket gives it: ' . $t );
+	if ( $f[1] ) {
+		ok( in_array( $f[1], $oRow( $t )['vs_src'], true ), 'onQ fact: sourced to the page the ticket names: ' . $t . ' ' . $f[1] );
+	}
+}
+ok( false === strpos( implode( ' ', array_column( $o['rows'], 'vs' ) ), '20' ), 'onQ: no "20+" DSP figure from the CMS page' );
+/* PH cells reuse the verified wording */
+foreach ( array( 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Pricing and billing', 'Free trial' ) as $t ) {
+	ok( $oRow( $t )['ph'] === $row( $t )['ph'], 'onQ: PH cell is the verified /broadsign-alternative/ wording: ' . $t );
+}
+ok( false !== strpos( $oRow( 'Shopper data and hosting' )['ph'], 'own AWS account (VPC)' ) && false !== strpos( $oRow( 'Shopper data and hosting' )['ph'], 'about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'onQ: hosting PH cell from the verified Hosting row' );
+ok( false !== strpos( $oRow( 'Hardware and installation' )['ph'], 'progressive web app that runs on any digital signage hardware' ) && false !== strpos( $c['faq'][4][1], 'progressive web app that runs on any digital signage hardware' ), 'onQ: hardware PH cell from the verified "existing screens" answer' );
+ok( false !== strpos( (string) file_get_contents( $dir . '/industry-faq.php' ), str_replace( "'", "\\'", $oRow( 'Audience analytics' )['ph'] ) ), 'onQ: audience analytics PH cell is the verified industry-faq.php sentence' );
+ok( 'When onQ Digital may suit better' === $o['suits_h2'] && count( $o['suits'] ) >= 2 && count( $o['suits'] ) <= 3, 'onQ: "When onQ Digital may suit better", 2 or 3 lines' );
+foreach ( $o['suits'] as $s ) {
+	ok( ! empty( $s['vs_src'] ), 'onQ suits: an onQ source: ' . $s['text'] );
+}
+$oq = array( 'What is the difference between Personalisation Hub and onQ Digital?', 'Is there an alternative to onQ CMS for retail media?', 'Can I run retail media on my existing screens without replacing hardware?', 'Why does self-hosting matter for retail media?', 'Does Personalisation Hub include sales attribution?', 'Which is better for a retailer launching its own retail media network?' );
+ok( array_column( $o['faq'], 0 ) === $oq, 'onQ FAQ: the ticket\'s six questions, as buyers search' );
+foreach ( $o['faq'] as $qa ) {
+	ok( preg_match( '/^(.+?[.:])(\s|$)/', $qa[1], $first ) && str_word_count( $first[1] ) <= 40, 'onQ FAQ: the first sentence answers on its own: ' . $qa[0] );
+	if ( preg_match( '/^(Can|Do|Does|Is|Are)\b/', $qa[0] ) ) {
+		ok( 1 === preg_match( '/^(Yes|No)\.\s/', $qa[1] ), 'onQ FAQ: a yes/no question is answered Yes. or No. first: ' . $qa[0] );
+	}
+	$w = str_word_count( $qa[1] );
+	ok( $w >= 35 && $w <= 80, "onQ FAQ: answer is 35 to 80 words ($w): " . $qa[0] );
+	ok( 0 === strpos( $qa[0], 'What is the difference' ) || ! empty( $o['faq_src'][ $qa[0] ] ), 'onQ FAQ: a PH source for the answer: ' . $qa[0] );
+}
+/* Media revenue first, the joint incremental sales opportunity a clear second layer */
+$last = $o['faq'][5][1];
+ok( false !== strpos( $last, 'media revenue comes first' ) && strpos( $last, 'sell slots' ) < strpos( $last, 'incremental sales' ), 'onQ: media revenue leads, the joint incremental sales second' );
+ok( false !== strpos( $o['faq'][4][1], 'Beyond media revenue' ) && false !== strpos( implode( ' ', array_column( $o['ph_suits'], 'text' ) ), 'incremental sales for you and the brands that fund them' ), 'onQ: the joint opportunity in a suits line and the sales attribution answer' );
+ok( array( 'Try Free with AWS', CMP_TRIAL ) === $o['cta'], 'onQ CTA: Try Free with AWS' );
+/* Every word the onQ page shows */
+$ov = array( $o['title'], $o['meta'], $o['h1'], $o['ph_suits_h2'], $o['table_h2'], $o['suits_h2'], $o['faq_h2'], $o['cta'][0], $o['llms'], $od['note'] );
+$ov = array_merge( $ov, $o['opening'], array_column( $o['ph_suits'], 'text' ), $o['cols'], array_column( $o['rows'], 'topic' ), array_column( $o['rows'], 'ph' ), array_column( $o['rows'], 'vs' ), array_column( $o['suits'], 'text' ) );
+foreach ( $o['faq'] as $qa ) {
+	$ov[] = $qa[0];
+	$ov[] = $qa[1];
+}
+$oall = implode( "\n", $ov );
+$phOnly = implode( "\n", array_merge( $o['opening'], array( $o['opening'][0] ), array_column( $o['ph_suits'], 'text' ), array_column( $o['rows'], 'ph' ), array_column( $o['faq'], 1 ) ) );
+ok( false !== strpos( $od['note'], 'onQ facts checked 16 December 2026' ), 'onQ: "onQ facts checked 16 December 2026" under the table' );
+ok( false === stripos( $oall, 'personaliz' ), 'onQ rules: personalisation spelled with an S' );
+ok( ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne|AUD)\b/', $phOnly ), 'onQ rules: no city or country in PH\'s own lines' );
+ok( preg_match( '/\bAustralia\b/', $o['suits'][2]['text'] ) && ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne)\b/', str_replace( array_column( $o['suits'], 'text' ), '', $oall ) ), 'onQ rules: Australia / Melbourne only in onQ\'s own claim, in "When onQ Digital may suit better"' );
+ok( ! preg_match( '/\bthe only\b|\bonly platform\b/i', $oall ), 'onQ rules: never "the only platform"' );
+ok( ! preg_match( '/integrat|alongside onQ|interoperab|compatible|with onQ|on top of onQ|onQ (partner|integration)|partner(s|ship)? with/i', $oall ), 'onQ rules: nothing suggests PH works with or integrates with onQ' );
+ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike onQ|locked[- ]in|lock-in)\b/i', $oall ), 'onQ rules: no disparaging wording' );
+ok( ! preg_match( '/\b(Broadsign|Azure|Google|Microsoft|Amazon|Place Exchange|Hivestack|Vistar|VIOOH|Trade Desk|TTD|DV360|Xandr|Magnite|PubMatic|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Metcash|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $oall ), 'onQ rules: no vendor other than onQ and PH, no client, prospect, DSP or SSP partner named' );
+preg_match_all( '/\d[\d,.]*\d|\d/', $oall, $onums );
+foreach ( array_unique( $onums[0] ) as $n ) {
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '30', '35' ), true ), 'onQ rules: every figure is a sourced one: ' . $n );
+}
+ok( ! preg_match( '/<[a-z\/]/i', $oall ), 'onQ rules: plain text only' );
+/* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the onQ page */
+$old = json_decode( cmp_faq_ld_json( $O ), true );
+ok( 'FAQPage' === $old['@type'] && $od['url'] . '#faq' === $old['@id'] && 6 === count( $old['mainEntity'] ), 'onQ FAQPage: one node, six questions, the page\'s own @id' );
+foreach ( $o['faq'] as $i => $qa ) {
+	ok( $old['mainEntity'][ $i ]['name'] === $qa[0] && $old['mainEntity'][ $i ]['acceptedAnswer']['text'] === $qa[1], 'onQ FAQPage: word for word: ' . $qa[0] );
+}
+$omd = cmp_twin( '16 December 2026', $O );
+ok( 0 === strpos( $omd, '# ' . $o['h1'] . "\n" ) && false !== strpos( $omd, 'Source: ' . $od['url'] ) && false !== strpos( $omd, 'Last updated: 16 December 2026' ), 'onQ twin: H1, source, Last updated' );
+foreach ( $o['rows'] as $r ) {
+	ok( false !== strpos( $omd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'onQ twin: table row: ' . $r['topic'] );
+}
+$oAfter = strpos( $omd, $od['note'] );
+ok( false !== $oAfter && false !== strpos( substr( $omd, $oAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $omd, '[Try Free with AWS](' ), 'onQ twin: the CTA straight after the table and again at the end' );
+ok( strpos( $omd, '## When Personalisation Hub suits better' ) < strpos( $omd, '## Side by side' ) && strpos( $omd, '## Side by side' ) < strpos( $omd, '## When onQ Digital may suit better' ) && false === strpos( $omd, 'Broadsign' ), 'onQ twin: order, and no Broadsign anywhere' );
+foreach ( $o['faq'] as $qa ) {
+	ok( false !== strpos( $omd, '### ' . $qa[0] . "\n\n" . $qa[1] ), 'onQ twin: FAQ: ' . $qa[0] );
+}
+ok( false === strpos( $omd, 'ph-website/' ) && false === strpos( $omd, 'cmp_content' ), 'onQ twin: no repo path or source note' );
+/* llms.txt: one Comparisons section, a line per live page */
+$lo = cmp_llms_filter( $llms, true, $O );
+ok( 1 === substr_count( $lo, '## Comparisons' ) && false !== strpos( $lo, '- [' . $o['h1'] . '](' . $od['url'] . '?format=md): How Personalisation Hub and onQ Digital compare' ) && false === strpos( $lo, CMP_URL ), 'llms.txt: onQ live alone makes the section with its line only' );
+ok( cmp_llms_filter( $llms, false, $O ) === $llms, 'llms.txt: onQ not live, unchanged' );
+$both = cmp_llms_filter( cmp_llms_filter( $llms, true ), true, $O );
+ok( 1 === substr_count( $both, '## Comparisons' ) && strpos( $both, CMP_URL . '?format=md' ) < strpos( $both, $od['url'] . '?format=md' ) && strpos( $both, $od['url'] ) < strpos( $both, '## Pricing and trial' ), 'llms.txt: both live, one section, Broadsign then onQ, before Pricing and trial' );
+ok( false !== strpos( $both, "?format=md): " . ucfirst( $c['llms'] ) . "\n- [" . $o['h1'] ), 'llms.txt: the onQ line follows the Broadsign line directly' );
+ok( cmp_llms_filter( $both, true, $O ) === $both && cmp_llms_filter( $both, true ) === $both, 'llms.txt: each line added once' );
+$both2 = cmp_llms_filter( cmp_llms_filter( $llms, true, $O ), true );
+ok( 1 === substr_count( $both2, '## Comparisons' ) && false !== strpos( $both2, CMP_URL ) && false !== strpos( $both2, $od['url'] ), 'llms.txt: either order gives one section with both lines' );
+ok( false !== strpos( cmp_llms_filter( "## Comparisons\n\n- [X](https://example.com/x?format=md): X.\n", true, $O ), "- [X](https://example.com/x?format=md): X.\n- [" . $o['h1'] ), 'llms.txt: appended to an existing list at the end of the file' );
+ok( null === cmp_agent_page( false, '', $O ), 'onQ agent endpoint: nothing before the page is live' );
+$oap = cmp_agent_page( true, '16 December 2026', $O );
+ok( $oap && $od['url'] === $oap['url'] && $oap['md'] === $omd && $o['h1'] === $oap['title'], 'onQ agent endpoint: the page and its twin once live' );
+ok( array( '/onq-digital-alternative/' ) === cmp_robots_allow( array(), true, $O ) && array() === cmp_robots_allow( array(), false, $O ) && array( CMP_PATH, '/onq-digital-alternative/' ) === cmp_robots_allow( cmp_robots_allow( array(), true ), true, $O ), 'onQ robots.txt: its path once, only when live, beside Broadsign\'s' );
+/* "Also compare: onQ Digital" on the Broadsign page, only once the onQ page is live; nothing from the onQ page to Broadsign */
+ok( array() === cmp_also( CMP_SLUG, array( CMP_SLUG ) ) && array( 'onQ Digital' => $od['url'] ) === cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ), 'also: Broadsign links to onQ only once onQ is live' );
+ok( array() === cmp_also( $O, array( CMP_SLUG, $O ) ), 'also: the onQ page names no other vendor, so it links to no other comparison' );
+$bmd = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ) );
+ok( false !== strpos( $bmd, "Also compare: [onQ Digital](" . $od['url'] . ")\n\nTry it: [Try Free with AWS]" ) && cmp_twin( '16 December 2026' ) === str_replace( "Also compare: [onQ Digital](" . $od['url'] . ")\n\n", '', $bmd ), 'also: the Broadsign twin gains exactly the "Also compare: onQ Digital" line before the closing CTA' );
+ok( 1 === substr_count( $src, "'onq-digital-alternative'" ) && false !== strpos( $src, "'checked' => CMP_ONQ_CHECKED" ), 'the onQ page is registered once, with its checked date' );
+
 fwrite( STDOUT, $fails ? "comparison: $fails of $count checks FAILED\n" : "comparison: all $count checks passed\n" );
 exit( $fails ? 1 : 0 );
 }
