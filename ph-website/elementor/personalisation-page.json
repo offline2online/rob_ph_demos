@@ -1,0 +1,5615 @@
+{
+ "page": 3566,
+ "path": "/personalisation/",
+ "ticket": "CzF19shxuN94GBbYNMQj",
+ "keep": [
+  "3f2b268",
+  "c0ec7ed",
+  "f32c13f"
+ ],
+ "sections": [
+  {
+   "id": "029f82cd",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-9bc97cf",
+      "g-53b9d9e"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-hero"
+    }
+   },
+   "elements": [
+    {
+     "id": "b159390d",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "c17d2311",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-469388a"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "8a02f046",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "b49628df",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d95d0ec"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "dccb4513",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-32ca410"
+               ]
+              },
+              "image": {
+               "$$type": "image",
+               "value": {
+                "src": {
+                 "$$type": "image-src",
+                 "value": {
+                  "id": null,
+                  "url": {
+                   "$$type": "url",
+                   "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-devices.png"
+                  },
+                  "alt": {
+                   "$$type": "string",
+                   "value": "Omnichannel personalisation icon"
+                  }
+                 }
+                },
+                "size": {
+                 "$$type": "string",
+                 "value": "full"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-image",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "1cd36ae3",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-af92302"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Omnichannel personalisation"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "83431107",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-b6ee017",
+              "e-83431107-713c"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h1"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Omnichannel personalisation for retail, online and in-store."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0",
+           "styles": {
+            "e-83431107-713c": {
+             "id": "e-83431107-713c",
+             "label": "local",
+             "type": "class",
+             "variants": [
+              {
+               "meta": {
+                "breakpoint": "desktop",
+                "state": null
+               },
+               "props": {
+                "font-size": {
+                 "$$type": "size",
+                 "value": {
+                  "size": 46,
+                  "unit": "px"
+                 }
+                }
+               },
+               "custom_css": null
+              },
+              {
+               "meta": {
+                "breakpoint": "tablet",
+                "state": null
+               },
+               "props": {
+                "font-size": {
+                 "$$type": "size",
+                 "value": {
+                  "size": 40,
+                  "unit": "px"
+                 }
+                }
+               },
+               "custom_css": null
+              },
+              {
+               "meta": {
+                "breakpoint": "mobile",
+                "state": null
+               },
+               "props": {
+                "font-size": {
+                 "$$type": "size",
+                 "value": {
+                  "size": 30,
+                  "unit": "px"
+                 }
+                }
+               },
+               "custom_css": null
+              }
+             ]
+            }
+           }
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "fb3747a3",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "beebe4d4",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-3f4380f",
+              "e-beebe4d4-ec2e"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Omnichannel personalisation (also written omni-channel) gives each customer one connected experience across your website, app and stores, using the same first-party data in every channel. Personalisation Hub is the omnichannel personalisation platform for retail that carries it into the store, onto screens, store sites and staff tablets, from one campaign running in your own cloud."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0",
+           "styles": {
+            "e-beebe4d4-ec2e": {
+             "id": "e-beebe4d4-ec2e",
+             "label": "local",
+             "type": "class",
+             "variants": [
+              {
+               "meta": {
+                "breakpoint": "desktop",
+                "state": null
+               },
+               "props": {
+                "font-size": {
+                 "$$type": "size",
+                 "value": {
+                  "size": 17,
+                  "unit": "px"
+                 }
+                }
+               },
+               "custom_css": null
+              },
+              {
+               "meta": {
+                "breakpoint": "mobile",
+                "state": null
+               },
+               "props": {
+                "font-size": {
+                 "$$type": "size",
+                 "value": {
+                  "size": 16,
+                  "unit": "px"
+                 }
+                }
+               },
+               "custom_css": null
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "7b44329f",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-4263023",
+              "e-7b44329f-918b"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "a1a3716d",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-6829861"
+               ]
+              },
+              "text": {
+               "$$type": "escaped-html",
+               "value": "Try Free with AWS"
+              },
+              "link": {
+               "$$type": "link",
+               "value": {
+                "destination": {
+                 "$$type": "url",
+                 "value": "https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=622e3017-f790-4cac-8a2e-4ebb3339f6b4&sc_channel=el&source=personalisationhub"
+                },
+                "isTargetBlank": {
+                 "$$type": "boolean",
+                 "value": true
+                },
+                "tag": {
+                 "$$type": "string",
+                 "value": "a"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-button",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "d8d6e688",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-33c1b60"
+               ]
+              },
+              "text": {
+               "$$type": "escaped-html",
+               "value": "Arrange a Demo"
+              },
+              "link": {
+               "$$type": "link",
+               "value": {
+                "destination": {
+                 "$$type": "url",
+                 "value": "#elementor-action%3Aaction%3Dpopup%3Aopen%26settings%3DeyJpZCI6IjI2NTgiLCJ0b2dnbGUiOmZhbHNlfQ%3D%3D"
+                },
+                "isTargetBlank": {
+                 "$$type": "boolean",
+                 "value": false
+                },
+                "tag": {
+                 "$$type": "string",
+                 "value": "a"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-button",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0",
+           "styles": {
+            "e-7b44329f-918b": {
+             "id": "e-7b44329f-918b",
+             "label": "local",
+             "type": "class",
+             "variants": [
+              {
+               "meta": {
+                "breakpoint": "mobile",
+                "state": null
+               },
+               "props": {
+                "flex-direction": {
+                 "$$type": "string",
+                 "value": "column"
+                },
+                "align-items": {
+                 "$$type": "string",
+                 "value": "flex-start"
+                }
+               },
+               "custom_css": null
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "9d19e6a6",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-5fcab6d"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "30 days free, then billed through AWS."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "bd82206e",
+       "elType": "widget",
+       "widgetType": "html",
+       "settings": {
+        "html": "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin href=\"https://personalisationhub.com/wp-content/uploads/elementor/google-fonts/fonts/kantumruypro-1q2ay5aeckp34vebspfomjxwlepbew.woff2\"><img class=\"ph-omni-hero-img\" src=\"https://personalisationhub.com/wp-content/uploads/2026/11/OmniChannel-Personalisation.webp\" alt=\"One campaign shown at the same time on a tablet, a phone and an in-store screen\" width=\"1366\" height=\"768\" decoding=\"async\" fetchpriority=\"high\" style=\"display:block;width:100%;max-width:760px;height:auto;margin:40px auto 0;border-radius:20px\">",
+        "_element_id": "ph-omni-hero-image"
+       },
+       "elements": [],
+       "isInner": false
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "ph-omni-v1"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "60f973c3",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-764f202"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-journey"
+    }
+   },
+   "elements": [
+    {
+     "id": "92db2c43",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "6aa3af58",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-7ab9389"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "1ecd2fc4",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "bd615b75",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d95d0ec"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "89db9924",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-af92302"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Built for retail"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "a80a21ab",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-3073cdc"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h2"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "One connected journey, from the first click to the store visit"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "5b84e64d",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-434e645"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Unlike generic personalisation tools, Personalisation Hub was built for omnichannel retail from day one. It supports every step of the customer journey: pre-visit engagement and personalised offers, in-store check-in and queue management, staff-assisted sales and post-visit follow-ups."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "104650ee",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-434e645"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Appointment booking, queue management and staff notifications are built in, so your team knows what a customer prefers as they arrive and can give one-to-one service at scale."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "a2a9dcfd",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-9ed02fe"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "What you get"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "90a635f4",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a9808f9"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "a2b2ff9d",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "be2ff251",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "A better in-store experience"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "9b169354",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "7c7d8967",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "Staff who know the customer"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "2a4e326e",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "60013346",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "More loyalty and repeat visits"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "72c0225d",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-15292ee",
+            "e-72c0225d-5306"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "dea49472",
+           "elType": "widget",
+           "widgetType": "html",
+           "settings": {
+            "html": "<figure class=\"ph-omni-fig ph-omni-checkin\" data-ph-omni>\n<style>\n.ph-omni-fig{margin:0 auto;width:100%;max-width:600px;box-sizing:border-box;background:#fff;border:1px solid #DCE1EB;border-radius:16px;padding:20px}\n.ph-omni-fig svg{display:block;width:100%;height:auto;font-family:inherit;overflow:visible}\n.ph-omni-fig:not(.is-in) *{animation-play-state:paused!important}\n.ph-omni-checkin .t{font-weight:700;font-size:15px;fill:#1C2540}\n.ph-omni-checkin .s{font-size:12px;fill:#5A6479}\n.ph-omni-checkin .w{font-weight:700;font-size:10px;fill:#fff}\n.ph-omni-checkin .k{font-weight:700;font-size:10px;fill:#1C2540}\n.ph-omni-checkin .dot{offset-path:path(\"M80 178C150 250 200 250 260 178S380 250 440 178\");offset-distance:0%;animation:ph-omni-walk 9s ease-in-out infinite}\n.ph-omni-checkin .st{opacity:.45;animation:ph-omni-st 9s infinite both}\n.ph-omni-checkin .st2{animation-delay:3s}.ph-omni-checkin .st3{animation-delay:6s}\n.ph-omni-checkin .tick{stroke-dasharray:22;stroke-dashoffset:22;animation:ph-omni-tick 9s infinite both;animation-delay:3s}\n@keyframes ph-omni-walk{0%,8%{offset-distance:0%}36%,44%{offset-distance:50%}72%,100%{offset-distance:100%}}\n@keyframes ph-omni-st{0%{opacity:.45}6%,34%{opacity:1}44%,100%{opacity:.45}}\n@keyframes ph-omni-tick{0%,4%{stroke-dashoffset:22}12%,60%{stroke-dashoffset:0}70%,100%{stroke-dashoffset:22}}\n@media (prefers-reduced-motion:reduce){.ph-omni-fig *{animation:none!important}.ph-omni-checkin .dot{display:none}.ph-omni-checkin .st{opacity:1}.ph-omni-checkin .tick{stroke-dashoffset:0}}\n</style>\n<svg viewBox=\"0 0 520 290\" role=\"img\" aria-labelledby=\"ph-omni-ci-t ph-omni-ci-d\" xmlns=\"http://www.w3.org/2000/svg\">\n<title id=\"ph-omni-ci-t\">Animated diagram of the online-to-in-store check-in flow</title>\n<desc id=\"ph-omni-ci-d\">A shopper browses an offer on their phone, checks in when they arrive at the store, and the in-store screen and the staff tablet then show the same offer.</desc>\n<path d=\"M80 178C150 250 200 250 260 178S380 250 440 178\" fill=\"none\" stroke=\"#DCE1EB\" stroke-width=\"2\" stroke-dasharray=\"3 7\"/>\n<g class=\"st st1\"><rect x=\"52\" y=\"52\" width=\"56\" height=\"104\" rx=\"10\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"59\" y=\"64\" width=\"42\" height=\"34\" rx=\"4\" fill=\"#EF60A7\"/><text class=\"w\" x=\"80\" y=\"85\" text-anchor=\"middle\">20% off</text><path d=\"M60 108h40M60 116h28\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/><rect x=\"60\" y=\"126\" width=\"40\" height=\"16\" rx=\"8\" fill=\"#60D838\"/><text class=\"k\" x=\"80\" y=\"137.5\" text-anchor=\"middle\">Save</text></g>\n<g class=\"st st2\"><path d=\"M222 156V84l38-26 38 26v72z\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\" stroke-linejoin=\"round\"/><rect x=\"246\" y=\"118\" width=\"28\" height=\"38\" rx=\"2\" fill=\"#F5F6FA\" stroke=\"#1C2540\" stroke-width=\"2\"/><circle cx=\"260\" cy=\"92\" r=\"13\" fill=\"#60D838\"/><path class=\"tick\" d=\"M253 92l5 5 9-10\" fill=\"none\" stroke=\"#1C2540\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g class=\"st st3\"><rect x=\"392\" y=\"44\" width=\"58\" height=\"92\" rx=\"4\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"398\" y=\"50\" width=\"46\" height=\"40\" rx=\"3\" fill=\"#EF60A7\"/><text class=\"w\" x=\"421\" y=\"74\" text-anchor=\"middle\">20% off</text><path d=\"M399 100h44M399 108h30\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/><text class=\"k\" x=\"421\" y=\"127\" text-anchor=\"middle\">Welcome</text><path d=\"M421 136v10M408 146h26\" stroke=\"#1C2540\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n<rect x=\"456\" y=\"108\" width=\"54\" height=\"40\" rx=\"6\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><circle cx=\"469\" cy=\"122\" r=\"5\" fill=\"#169BC2\"/><path d=\"M479 119h24M479 126h16M463 138h40\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/></g>\n<circle class=\"dot\" r=\"8\" fill=\"#1C2540\"/>\n<text class=\"t\" x=\"80\" y=\"26\" text-anchor=\"middle\">1. Online</text>\n<text class=\"t\" x=\"260\" y=\"26\" text-anchor=\"middle\">2. Check-in</text>\n<text class=\"t\" x=\"440\" y=\"26\" text-anchor=\"middle\">3. In store</text>\n<text class=\"s\" x=\"80\" y=\"262\" text-anchor=\"middle\">Browses an offer</text><text class=\"s\" x=\"80\" y=\"278\" text-anchor=\"middle\">on web or app</text>\n<text class=\"s\" x=\"260\" y=\"262\" text-anchor=\"middle\">Queue, booking, collection,</text><text class=\"s\" x=\"260\" y=\"278\" text-anchor=\"middle\">QR code or proximity</text>\n<text class=\"s\" x=\"440\" y=\"262\" text-anchor=\"middle\">Screen and staff tablet</text><text class=\"s\" x=\"440\" y=\"278\" text-anchor=\"middle\">show the same offer</text>\n</svg>\n<noscript><style>.ph-omni-fig:not(.is-in) *{animation-play-state:running!important}</style></noscript>\n<script>(function(){if(window.__phOmniAnim)return;window.__phOmniAnim=1;function go(){var f=document.querySelectorAll(\"[data-ph-omni]\");if(!(\"IntersectionObserver\" in window)){for(var i=0;i<f.length;i++)f[i].classList.add(\"is-in\");return}var o=new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle(\"is-in\",e.isIntersecting)})},{rootMargin:\"80px\"});for(var j=0;j<f.length;j++)o.observe(f[j])}if(document.readyState===\"loading\")document.addEventListener(\"DOMContentLoaded\",go);else go()})();</script>\n</figure>",
+            "_element_id": "ph-omni-checkin"
+           },
+           "elements": [],
+           "isInner": false
+          },
+          {
+           "id": "9ec8f12c",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-5fcab6d"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "How it works: a shopper browses an offer on your website or app, checks in when they arrive (queue, booking, collection, QR code or proximity), and the in-store screen and the staff tablet then show the same offer."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-72c0225d-5306": {
+           "id": "e-72c0225d-5306",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 480,
+                "unit": "px"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-journey"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "178add62",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-53b9d9e"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-ai"
+    }
+   },
+   "elements": [
+    {
+     "id": "d0191222",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "803707bf",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-7ab9389"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "d7704a8a",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "2ad16157",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d95d0ec"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "037e783b",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-af92302"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "AI-native platform"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "79f29bab",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-3073cdc"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h2"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Every campaign improves the next one"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "dff9a022",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-434e645"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Personalisation Hub was built for the AI era, not retrofitted for it. AI and machine learning run through every layer of the platform and learn from customer interactions online and in-store. The closed loop analyses how each campaign performs and optimises its next version (content, timing and targeting), so it drives more revenue without manual rules."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "16295e95",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-434e645"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "A model-agnostic generative AI harness lets marketers create, test and scale personalised content variations, from product creatives to messaging for each customer segment."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "eb807b66",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-9ed02fe"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "How the closed loop works"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "1dd4055a",
+           "elType": "widget",
+           "widgetType": "html",
+           "settings": {
+            "html": "<ol class=\"ph-omni-steps\" style=\"margin:12px 0 0;padding-left:1.3em;color:#5A6479;font-size:15.5px;line-height:1.55\"><li style=\"margin:0 0 6px\"><strong style=\"color:#1C2540\">Campaign created:</strong> you brief one campaign and AI agents build its creative.</li><li style=\"margin:0 0 6px\"><strong style=\"color:#1C2540\">Delivered across touchpoints:</strong> the website, the mobile app, in-store screens and staff tablets.</li><li style=\"margin:0 0 6px\"><strong style=\"color:#1C2540\">Results captured:</strong> what each touchpoint showed and what it sold.</li><li style=\"margin:0 0 6px\"><strong style=\"color:#1C2540\">Next version optimised:</strong> content, timing and targeting, and the loop starts again.</li></ol>",
+            "_element_id": "ph-omni-loop-steps"
+           },
+           "elements": [],
+           "isInner": false
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "1ba4105e",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-15292ee",
+            "e-1ba4105e-3f6f"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "e336df8b",
+           "elType": "widget",
+           "widgetType": "html",
+           "settings": {
+            "html": "<figure class=\"ph-omni-fig ph-omni-loop\" data-ph-omni>\n<style>\n.ph-omni-fig{margin:0 auto;width:100%;max-width:600px;box-sizing:border-box;background:#fff;border:1px solid #DCE1EB;border-radius:16px;padding:20px}\n.ph-omni-fig svg{display:block;width:100%;height:auto;font-family:inherit;overflow:visible}\n.ph-omni-fig:not(.is-in) *{animation-play-state:paused!important}\n.ph-omni-loop .t{font-weight:700;font-size:17px;fill:#1C2540}\n.ph-omni-loop .s{font-size:13.5px;fill:#5A6479}\n.ph-omni-loop .halo text{paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}\n.ph-omni-loop .n{fill:#fff;stroke:#DCE1EB;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ph-omni-node 12s infinite both}\n.ph-omni-loop .n1{--c:#169BC2}.ph-omni-loop .n2{--c:#EF60A7;animation-delay:3s}.ph-omni-loop .n3{--c:#FE9226;animation-delay:6s}.ph-omni-loop .n4{--c:#3FA61F;animation-delay:9s}\n.ph-omni-loop .i1{stroke:#169BC2}.ph-omni-loop .i2{stroke:#EF60A7}.ph-omni-loop .i3{stroke:#FE9226}.ph-omni-loop .i4{stroke:#3FA61F}\n.ph-omni-loop .orb{transform-origin:260px 215px;animation:ph-omni-spin 12s linear infinite}\n.ph-omni-loop .dev{opacity:.5;animation:ph-omni-dev 12s infinite both}\n.ph-omni-loop .d1{animation-delay:3s}.ph-omni-loop .d2{animation-delay:3.5s}.ph-omni-loop .d3{animation-delay:4s}.ph-omni-loop .d4{animation-delay:4.5s}\n.ph-omni-loop .bar{transform-box:fill-box;transform-origin:bottom;animation:ph-omni-bar 12s infinite both;animation-delay:6s}\n.ph-omni-loop .chip{animation:ph-omni-chip 12s infinite both}\n.ph-omni-loop .c1{animation-delay:9s}.ph-omni-loop .c2{animation-delay:9.6s}.ph-omni-loop .c3{animation-delay:10.2s}\n@keyframes ph-omni-node{0%,24%{stroke:var(--c);stroke-width:4;transform:scale(1.1)}30%,100%{stroke:#DCE1EB;stroke-width:2;transform:scale(1)}}\n@keyframes ph-omni-spin{to{transform:rotate(360deg)}}\n@keyframes ph-omni-dev{0%{opacity:.5}4%,60%{opacity:1}75%,100%{opacity:.5}}\n@keyframes ph-omni-bar{0%{transform:scaleY(.25)}12%,70%{transform:scaleY(1)}85%,100%{transform:scaleY(.25)}}\n@keyframes ph-omni-chip{0%{opacity:.3}5%,22%{opacity:1}30%,100%{opacity:.3}}\n@media (prefers-reduced-motion:reduce){.ph-omni-fig *{animation:none!important}.ph-omni-loop .orb{display:none}.ph-omni-loop .n{stroke:var(--c);stroke-width:3}.ph-omni-loop .dev,.ph-omni-loop .chip{opacity:1}}\n</style>\n<svg viewBox=\"0 0 520 430\" role=\"img\" aria-labelledby=\"ph-omni-loop-t ph-omni-loop-d\" xmlns=\"http://www.w3.org/2000/svg\">\n<title id=\"ph-omni-loop-t\">Animated diagram of the closed loop</title>\n<desc id=\"ph-omni-loop-d\">A campaign is created once, delivered across the website, the mobile app, in-store screens and staff tablets, its results are captured, and the next version is optimised for content, timing and targeting. Then the loop starts again.</desc>\n<circle cx=\"260\" cy=\"215\" r=\"150\" fill=\"none\" stroke=\"#DCE1EB\" stroke-width=\"2\" stroke-dasharray=\"3 7\"/>\n<path d=\"M366 109l8 2-2 8\" fill=\"none\" stroke=\"#9AA3B5\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n<path d=\"M154 321l-8-2 2-8\" fill=\"none\" stroke=\"#9AA3B5\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n<g class=\"orb\"><circle cx=\"260\" cy=\"65\" r=\"7\" fill=\"#1C2540\"/><circle cx=\"260\" cy=\"65\" r=\"12\" fill=\"none\" stroke=\"#1C2540\" stroke-opacity=\".25\" stroke-width=\"2\"/></g>\n<g aria-hidden=\"true\">\n<g class=\"dev d1\"><rect x=\"196\" y=\"160\" width=\"58\" height=\"42\" rx=\"5\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><path d=\"M196 170h58\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"202\" y=\"176\" width=\"22\" height=\"20\" rx=\"2\" fill=\"#EF60A7\"/><path d=\"M230 179h18M230 186h18M230 193h11\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/></g>\n<g class=\"dev d2\"><rect x=\"278\" y=\"152\" width=\"30\" height=\"54\" rx=\"6\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"283\" y=\"160\" width=\"20\" height=\"16\" rx=\"2\" fill=\"#169BC2\"/><path d=\"M284 183h18M284 190h12\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/><rect x=\"284\" y=\"195\" width=\"18\" height=\"6\" rx=\"3\" fill=\"#60D838\"/></g>\n<g class=\"dev d3\"><rect x=\"204\" y=\"222\" width=\"38\" height=\"58\" rx=\"3\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"209\" y=\"227\" width=\"28\" height=\"26\" rx=\"2\" fill=\"#FE9226\"/><path d=\"M210 260h26M210 267h17\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/><path d=\"M223 280v8M213 288h20\" stroke=\"#1C2540\" stroke-width=\"2\" stroke-linecap=\"round\"/></g>\n<g class=\"dev d4\"><rect x=\"264\" y=\"232\" width=\"62\" height=\"44\" rx=\"6\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><circle cx=\"279\" cy=\"248\" r=\"6\" fill=\"#60D838\"/><path d=\"M291 245h28M291 252h20M272 264h46\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/></g>\n</g>\n<g><circle class=\"n n1\" cx=\"260\" cy=\"65\" r=\"30\"/><path class=\"i1\" d=\"M250 56h14l6 6v14h-20zM255 66h10M255 71h7\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g><circle class=\"n n2\" cx=\"410\" cy=\"215\" r=\"30\"/><path class=\"i2\" d=\"M398 219a12 12 0 0124 0M403 219a7 7 0 0114 0M410 219v.5M410 204v-4\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></g>\n<g><circle class=\"n n3\" cx=\"260\" cy=\"365\" r=\"30\"/><g fill=\"#FE9226\"><rect class=\"bar\" x=\"247\" y=\"362\" width=\"6\" height=\"14\" rx=\"1.5\"/><rect class=\"bar\" x=\"257\" y=\"355\" width=\"6\" height=\"21\" rx=\"1.5\"/><rect class=\"bar\" x=\"267\" y=\"349\" width=\"6\" height=\"27\" rx=\"1.5\"/></g></g>\n<g><circle class=\"n n4\" cx=\"110\" cy=\"215\" r=\"30\"/><path class=\"i4\" d=\"M98 207h24M98 215h24M98 223h24\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><g fill=\"#fff\" stroke=\"#3FA61F\" stroke-width=\"2.4\"><circle cx=\"105\" cy=\"207\" r=\"3.4\"/><circle cx=\"116\" cy=\"215\" r=\"3.4\"/><circle cx=\"108\" cy=\"223\" r=\"3.4\"/></g></g>\n<text class=\"t\" x=\"260\" y=\"22\" text-anchor=\"middle\">1. Campaign created</text>\n<g class=\"halo\"><text class=\"t\" x=\"410\" y=\"270\" text-anchor=\"middle\">2. Delivered</text>\n<text class=\"s\" x=\"410\" y=\"288\" text-anchor=\"middle\">to every touchpoint</text>\n<text class=\"t\" x=\"260\" y=\"418\" text-anchor=\"middle\">3. Results captured</text>\n<text class=\"t\" x=\"110\" y=\"270\" text-anchor=\"middle\">4. Optimised</text>\n<g class=\"s\" text-anchor=\"middle\"><text class=\"chip c1\" x=\"110\" y=\"288\">content</text><text class=\"chip c2\" x=\"110\" y=\"304\">timing</text><text class=\"chip c3\" x=\"110\" y=\"320\">targeting</text></g></g>\n</svg>\n<noscript><style>.ph-omni-fig:not(.is-in) *{animation-play-state:running!important}</style></noscript>\n<script>(function(){if(window.__phOmniAnim)return;window.__phOmniAnim=1;function go(){var f=document.querySelectorAll(\"[data-ph-omni]\");if(!(\"IntersectionObserver\" in window)){for(var i=0;i<f.length;i++)f[i].classList.add(\"is-in\");return}var o=new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle(\"is-in\",e.isIntersecting)})},{rootMargin:\"80px\"});for(var j=0;j<f.length;j++)o.observe(f[j])}if(document.readyState===\"loading\")document.addEventListener(\"DOMContentLoaded\",go);else go()})();</script>\n</figure>",
+            "_element_id": "ph-omni-loop"
+           },
+           "elements": [],
+           "isInner": false
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-1ba4105e-3f6f": {
+           "id": "e-1ba4105e-3f6f",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 480,
+                "unit": "px"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-ai-native"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "e48a9ca1",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-764f202"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-first-party"
+    }
+   },
+   "elements": [
+    {
+     "id": "ce6cdb66",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "771c83ec",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-7ab9389"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "02a29d04",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-15292ee",
+            "e-02a29d04-e1cb"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "d6af1a1f",
+           "elType": "widget",
+           "widgetType": "html",
+           "settings": {
+            "html": "<figure class=\"ph-omni-fig ph-omni-data\" data-ph-omni>\n<style>\n.ph-omni-fig{margin:0 auto;width:100%;max-width:600px;box-sizing:border-box;background:#fff;border:1px solid #DCE1EB;border-radius:16px;padding:20px}\n.ph-omni-fig svg{display:block;width:100%;height:auto;font-family:inherit;overflow:visible}\n.ph-omni-fig:not(.is-in) *{animation-play-state:paused!important}\n.ph-omni-data .t{font-weight:700;font-size:15px;fill:#1C2540}\n.ph-omni-data .s{font-size:12px;fill:#5A6479}\n.ph-omni-data .g{font-size:12px;fill:#9AA3B5}\n.ph-omni-data .w{font-weight:700;font-size:10px;fill:#fff}\n.ph-omni-data .flow{stroke-dasharray:4 8;animation:ph-omni-flow 1.2s linear infinite}\n.ph-omni-data .p{animation:ph-omni-pulse 6s infinite both}\n.ph-omni-data .p2{animation-delay:2s}.ph-omni-data .p3{animation-delay:4s}\n.ph-omni-data .wall{animation:ph-omni-wall 6s infinite both}\n@keyframes ph-omni-flow{to{stroke-dashoffset:-24}}\n@keyframes ph-omni-pulse{0%,30%{stroke:#3FA61F;stroke-width:3.5}40%,100%{stroke:#1C2540;stroke-width:2}}\n@keyframes ph-omni-wall{0%,100%{stroke-opacity:.55}50%{stroke-opacity:1}}\n@media (prefers-reduced-motion:reduce){.ph-omni-fig *{animation:none!important}}\n</style>\n<svg viewBox=\"0 0 520 300\" role=\"img\" aria-labelledby=\"ph-omni-fp-t ph-omni-fp-d\" xmlns=\"http://www.w3.org/2000/svg\">\n<title id=\"ph-omni-fp-t\">Animated diagram of first-party data staying inside the retailer's own cloud</title>\n<desc id=\"ph-omni-fp-d\">Customer data, Personalisation Hub and the screens it drives all sit inside the retailer's own cloud account. Data flows between them inside that boundary, and nothing crosses it to a third party.</desc>\n<rect class=\"wall\" x=\"14\" y=\"38\" width=\"372\" height=\"248\" rx=\"18\" fill=\"#F5F6FA\" stroke=\"#3FA61F\" stroke-width=\"2.5\" stroke-dasharray=\"8 6\"/>\n<path d=\"M30 28a9 9 0 019-9 12 12 0 0123-2 9 9 0 012 18H39a9 9 0 01-9-7z\" fill=\"#fff\" stroke=\"#3FA61F\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n<text class=\"t\" x=\"80\" y=\"29\">Your own cloud</text>\n<path class=\"flow\" d=\"M112 150h50M262 150h50\" fill=\"none\" stroke=\"#3FA61F\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n<g><path class=\"p p1\" d=\"M44 122v56c0 8 14 14 32 14s32-6 32-14v-56\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><ellipse class=\"p p1\" cx=\"76\" cy=\"122\" rx=\"32\" ry=\"13\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><path d=\"M44 150c0 8 14 14 32 14s32-6 32-14\" fill=\"none\" stroke=\"#9AA3B5\" stroke-width=\"2\"/></g>\n<g><rect class=\"p p2\" x=\"166\" y=\"112\" width=\"92\" height=\"76\" rx=\"12\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><path d=\"M184 150c10-22 22-22 28 0s18 22 28 0\" fill=\"none\" stroke=\"#169BC2\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M184 150c10 22 22 22 28 0s18-22 28 0\" fill=\"none\" stroke=\"#EF60A7\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-opacity=\".85\"/></g>\n<g><rect class=\"p p3\" x=\"316\" y=\"110\" width=\"50\" height=\"76\" rx=\"4\" fill=\"#fff\" stroke=\"#1C2540\" stroke-width=\"2\"/><rect x=\"322\" y=\"116\" width=\"38\" height=\"30\" rx=\"3\" fill=\"#FE9226\"/><text class=\"w\" x=\"341\" y=\"135\" text-anchor=\"middle\">For you</text><path d=\"M323 156h36M323 164h24\" stroke=\"#9AA3B5\" stroke-width=\"3\" stroke-linecap=\"round\"/><path d=\"M341 186v10M330 196h22\" stroke=\"#1C2540\" stroke-width=\"2\" stroke-linecap=\"round\"/></g>\n<text class=\"s\" x=\"76\" y=\"216\" text-anchor=\"middle\">Customer data</text><text class=\"s\" x=\"76\" y=\"232\" text-anchor=\"middle\">CDP, CRM, loyalty</text>\n<text class=\"s\" x=\"212\" y=\"216\" text-anchor=\"middle\">Personalisation Hub</text><text class=\"s\" x=\"212\" y=\"232\" text-anchor=\"middle\">self-hosted</text>\n<text class=\"s\" x=\"341\" y=\"222\" text-anchor=\"middle\">Screens,</text><text class=\"s\" x=\"341\" y=\"238\" text-anchor=\"middle\">sites, tablets</text>\n<path d=\"M392 150h40\" stroke=\"#C5CBD8\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-dasharray=\"4 8\"/>\n<circle cx=\"412\" cy=\"150\" r=\"12\" fill=\"#fff\" stroke=\"#B3261E\" stroke-width=\"2.5\"/><path d=\"M405 143l14 14M419 143l-14 14\" stroke=\"#B3261E\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\n<path d=\"M444 158a11 11 0 0111-11 14 14 0 0127-2 11 11 0 012 22h-29a11 11 0 01-11-9z\" fill=\"#fff\" stroke=\"#C5CBD8\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n<text class=\"g\" x=\"470\" y=\"190\" text-anchor=\"middle\">Third parties</text><text class=\"g\" x=\"470\" y=\"206\" text-anchor=\"middle\">receive nothing</text>\n</svg>\n<noscript><style>.ph-omni-fig:not(.is-in) *{animation-play-state:running!important}</style></noscript>\n<script>(function(){if(window.__phOmniAnim)return;window.__phOmniAnim=1;function go(){var f=document.querySelectorAll(\"[data-ph-omni]\");if(!(\"IntersectionObserver\" in window)){for(var i=0;i<f.length;i++)f[i].classList.add(\"is-in\");return}var o=new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle(\"is-in\",e.isIntersecting)})},{rootMargin:\"80px\"});for(var j=0;j<f.length;j++)o.observe(f[j])}if(document.readyState===\"loading\")document.addEventListener(\"DOMContentLoaded\",go);else go()})();</script>\n</figure>",
+            "_element_id": "ph-omni-data"
+           },
+           "elements": [],
+           "isInner": false
+          },
+          {
+           "id": "40004ba1",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-5fcab6d"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "How it works: your customer data, Personalisation Hub and the screens, store sites and staff tablets it drives all sit inside your own cloud account. Data moves between them inside that boundary and third parties receive nothing."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-02a29d04-e1cb": {
+           "id": "e-02a29d04-e1cb",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 480,
+                "unit": "px"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "flex-basis": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "dd612c91",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "5e1410e9",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d95d0ec"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "4170e4da",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-af92302"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "First-party data"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "6f1ab09a",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-3073cdc"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h2"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Your data stays yours"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "82de3151",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-434e645"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Personalisation Hub runs inside your own cloud environment, behind your firewall. It activates first-party data without exporting it to third-party clouds, so you keep full data ownership, privacy and compliance. That suits regulated industries and brands with strict governance standards."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "9ac5d383",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-9ed02fe"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "What you keep"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "245306bd",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a9808f9"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "5a5909c7",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "2bbfa33a",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "Full control of first-party data"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "84b1cd3b",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "f7df2ca0",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "Built for data protection rules"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "60345cdd",
+             "elType": "e-flexbox",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-8034ecc"
+               ]
+              }
+             },
+             "elements": [
+              {
+               "id": "38bcd1d9",
+               "elType": "widget",
+               "settings": {
+                "classes": {
+                 "$$type": "classes",
+                 "value": [
+                  "g-cc5b894"
+                 ]
+                },
+                "paragraph": {
+                 "$$type": "escaped-html",
+                 "value": "Safe personalisation in your own environment"
+                }
+               },
+               "elements": [],
+               "widgetType": "e-paragraph",
+               "editor_settings": {
+                "title": "omni"
+               },
+               "version": "0.0"
+              }
+             ],
+             "isInner": false,
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-first-party"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "3b3faad3",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-53b9d9e"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-walkthrough"
+    }
+   },
+   "elements": [
+    {
+     "id": "cb791094",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "e7a6aca7",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-5f74812"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "1fe3f51b",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d95d0ec"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "5af6930f",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-af92302"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Guided walkthrough"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "adc05c9f",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3073cdc"
+           ]
+          },
+          "tag": {
+           "$$type": "string",
+           "value": "h2"
+          },
+          "title": {
+           "$$type": "escaped-html",
+           "value": "See a campaign go from brief to every touchpoint"
+          }
+         },
+         "elements": [],
+         "widgetType": "e-heading",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "f673ae75",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-434e645"
+           ]
+          },
+          "paragraph": {
+           "$$type": "escaped-html",
+           "value": "Three short guided demos on real Personalisation Hub screens, with a fictional retailer. Pick one to start."
+          }
+         },
+         "elements": [],
+         "widgetType": "e-paragraph",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "87953dca",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-267aa2d"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "929c0264",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "130747b3",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "076569b6",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "1"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "e31fac94",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Automated campaign creative"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "3ba6e2c7",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Brief a campaign by talking or typing, and AI agents create the creative for every touchpoint, in your brand."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "1e950c96",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "c93a993b",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "6f454e09",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "2"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "84fcf816",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Localisation and scheduling"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "72fe66c1",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Every store gets its own version, scheduled around its opening hours and local context."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "d2cdf85d",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "38adbcb6",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "45fefa4b",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "3"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "a8fd31fa",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Personalisation"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "38a72c71",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "The right offer appears the moment a customer checks in, on the screen and on the staff tablet."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "cf91cb8f",
+       "elType": "widget",
+       "widgetType": "html",
+       "settings": {
+        "html": "<div class=\"ph-omni-tour\" id=\"ph-tour\" data-ph-omni-tour=\"fashion\">\n<style>\n.ph-omni-tour{width:100%;min-width:0;margin-top:24px}\n.ph-omni-tour iframe{display:block;width:100%;border:0;min-height:640px;background:transparent;color-scheme:normal}\n@media (max-width:699px){.ph-omni-tour iframe{min-height:900px}}\n.ph-omni-tour-fallback{margin:0;padding:32px 24px;border-radius:16px;background:#0F1424;color:#fff;font-size:15px;line-height:1.5}\n.ph-omni-tour-fallback a{color:#60D838;text-decoration:underline;text-transform:none}\n</style>\n<p class=\"ph-omni-tour-fallback\">The guided walkthrough runs in your browser and needs JavaScript. <a href=\"/industries/fashion/#ph-tour\">Open the guided walkthrough on the industry page</a>.</p>\n<script>\n(function(){var box=document.currentScript&&document.currentScript.parentNode;if(!box||box.getAttribute(\"data-ph-omni-ready\"))return;box.setAttribute(\"data-ph-omni-ready\",\"1\");\nvar ind=box.getAttribute(\"data-ph-omni-tour\"),test=false;try{if(/[?&]ph_test=1(&|$)/.test(location.search))sessionStorage.setItem(\"ph_test\",\"1\");test=sessionStorage.getItem(\"ph_test\")===\"1\"}catch(e){test=/[?&]ph_test=1(&|$)/.test(location.search)}\nwindow.PH_TOUR=window.PH_TOUR||{endpoint:\"/wp-json/ph-site/v1/tour-lead\",nonce:\"\",brandEndpoint:\"/wp-json/ph-site/v1/tour-brand\",arrangeDemo:function(){if(typeof window.PH_SITE_DEMO===\"function\")window.PH_SITE_DEMO(box)}};\nfunction mount(){if(box.querySelector(\"iframe\"))return;var fb=box.querySelector(\".ph-omni-tour-fallback\");if(fb)fb.parentNode.removeChild(fb);\nvar f=document.createElement(\"iframe\");f.className=\"ph-omni-tour-frame\";f.title=\"Guided walkthrough: campaign creative, localisation and scheduling, personalisation\";f.loading=\"lazy\";f.src=\"/industries/\"+ind+\"/tour/?embed=1\"+(test?\"&ph_test=1\":\"\");\nf.setAttribute(\"scrolling\",\"no\");f.setAttribute(\"allow\",\"fullscreen\");f.setAttribute(\"allowfullscreen\",\"\");box.appendChild(f);\nvar pinned=null,nativeFs=false;\nfunction pin(on){var de=document.documentElement,b=document.body;if(on&&!pinned){pinned={css:f.style.cssText,html:de.style.overflow,body:b.style.overflow};f.style.cssText=\"position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;max-height:none;min-height:0;border:0;z-index:2147483000;background:#0F1424\";de.style.overflow=\"hidden\";b.style.overflow=\"hidden\"}else if(!on&&pinned){f.style.cssText=pinned.css;de.style.overflow=pinned.html;b.style.overflow=pinned.body;pinned=null}}\nfunction inView(){try{box.scrollIntoView({block:\"nearest\"})}catch(x){box.scrollIntoView()}}\nwindow.addEventListener(\"message\",function(e){var d=e.data;if(e.origin!==location.origin||e.source!==f.contentWindow||!d)return;if(d.type===\"ph-tour-fullscreen\"){var on=d.on===true;pin(on);if(!on)inView();return}if(d.type!==\"ph-tour-height\"||pinned)return;var h=Math.round(Number(d.h));if(h>0&&h<20000)f.style.height=h+\"px\"});\ndocument.addEventListener(\"fullscreenchange\",function(){var on=document.fullscreenElement===f;if(nativeFs&&!on)inView();nativeFs=on})}\nif(\"IntersectionObserver\" in window){var o=new IntersectionObserver(function(es){if(es.some(function(e){return e.isIntersecting})){o.disconnect();mount()}},{rootMargin:\"600px\"});o.observe(box)}else mount();\nif(location.hash===\"#ph-tour\")setTimeout(function(){mount();box.scrollIntoView()},0)})();\n</script>\n</div>",
+        "_element_id": "ph-omni-tour"
+       },
+       "elements": [],
+       "isInner": false
+      },
+      {
+       "id": "bcdc6299",
+       "elType": "widget",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-5fcab6d"
+         ]
+        },
+        "paragraph": {
+         "$$type": "escaped-html",
+         "value": "Enter your details once to unlock all three demos. Your company name is then used throughout the walkthrough."
+        }
+       },
+       "elements": [],
+       "widgetType": "e-paragraph",
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-walkthrough"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "06f06dbd",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-764f202"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-connect"
+    }
+   },
+   "elements": [
+    {
+     "id": "5e897c0d",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "eb2a6c3b",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-5f74812"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "8370219d",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d95d0ec"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "df4bfb94",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-af92302"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Online to in-store"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "4017dffb",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3073cdc"
+           ]
+          },
+          "tag": {
+           "$$type": "string",
+           "value": "h2"
+          },
+          "title": {
+           "$$type": "escaped-html",
+           "value": "Connecting online and in-store customer experience"
+          }
+         },
+         "elements": [],
+         "widgetType": "e-heading",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "1235da53",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-267aa2d"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "cfd7b687",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-755e2b6"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "6731fcb8",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "94e7b721",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "1"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "d2c9d7d3",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Connect online and in-store experiences"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "86e50b64",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Deliver the personalised, cross-channel experience customers expect, using your own first-party data and your mobile app and website interactions in bricks-and-mortar stores."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "0f9e6f50",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-755e2b6"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "fbad0c0b",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "f1d3b11a",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "2"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "56b66552",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Identify customers in store"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "d536766a",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "The store finder connects an anonymous website visit to the store visit that follows. Customers check in on arrival by queue, appointment, click and collect, QR code, proximity or your own check-in through the Visitor API."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "61c2bf66",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-755e2b6"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "8d2739e4",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "5630615f",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "3"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "b4e0cff3",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Use the customer insights you already have"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "61a7811a",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Bring your existing customer and decisioning data into the store to drive more targeted campaigns and offers, secure the sale and get more from the programmes you already run."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "ab67a0e6",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-755e2b6"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "94d01c77",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-ee9e1ef"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "81ee1b9a",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-b71d19a"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "4"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "6b89c85e",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d43bbad"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Keep improving the experience"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "be1094ce",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "See how customers really behave in every store, and use those insights to refine the experience, grow revenue, improve NPS and reduce operating costs."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-connect"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "487ff218",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-53b9d9e"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-features"
+    }
+   },
+   "elements": [
+    {
+     "id": "74065992",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "e66a9be2",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-5f74812"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "a09a8243",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d95d0ec"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "5e07013b",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-af92302"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Features"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "702717a0",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3073cdc"
+           ]
+          },
+          "tag": {
+           "$$type": "string",
+           "value": "h2"
+          },
+          "title": {
+           "$$type": "escaped-html",
+           "value": "Retail personalisation features"
+          }
+         },
+         "elements": [],
+         "widgetType": "e-heading",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "530023f7",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-267aa2d"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "77e44063",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-77e44063-8cac"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "e34f9eab",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-campaign.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Active campaigns icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "933c5fb6",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Active campaigns"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "b58e69e1",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Localise and personalise campaigns from one central platform. Default, localised and personalised versions are co-ordinated from the data and insights you have."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-77e44063-8cac": {
+           "id": "e-77e44063-8cac",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "831031e4",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-831031e4-708d"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "3ec48ef7",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-devices.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Personalised interactions icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "62acc7e4",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Personalised interactions"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "2d920b28",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Use mobile app and website interactions to make the store visit more personal, and feed in-store interactions back to your customer and decisioning platforms for a consistent experience across channels."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-831031e4-708d": {
+           "id": "e-831031e4-708d",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "fe731c2a",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-fe731c2a-e86a"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "27bf50c3",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-storefront.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Campaign targeting icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "5d057c06",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Campaign targeting"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "82c93d59",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Trigger personalised campaigns in real time in your mobile app, on staff tablets and on in-store screens, so offers appear at the point of purchase."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-fe731c2a-e86a": {
+           "id": "e-fe731c2a-e86a",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "fc65bfee",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-fc65bfee-0764"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "e050435b",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-groups.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Staff assisted icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "f06f78c1",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Staff assisted"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "463bb839",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Give store staff AI-selected offers and insights that open up-sell and cross-sell opportunities, and keep a personal, human touch in every store."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-fc65bfee-0764": {
+           "id": "e-fc65bfee-0764",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "e61c494c",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-e61c494c-666c"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "de4f1c06",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-connected-tv.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Retail media network icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "15abc1b6",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Retail media network"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "65cd0a32",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Personalise the campaigns and ads on your digital signage or in-store retail media network with your own first-party data, and keep optimising targeting from real-world results."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-e61c494c-666c": {
+           "id": "e-e61c494c-666c",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        },
+        {
+         "id": "d87664ea",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-664996c",
+            "e-d87664ea-1833"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "4361f81b",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-shield-lock.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "First-party data icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "762af1dc",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "First-party data"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "27d869de",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "The platform is self-hosted and runs on your own domains, so your customer data can be used for targeting. It was designed for personalisation without third-party cookies."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0",
+         "styles": {
+          "e-d87664ea-1833": {
+           "id": "e-d87664ea-1833",
+           "label": "local",
+           "type": "class",
+           "variants": [
+            {
+             "meta": {
+              "breakpoint": "desktop",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 30,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            },
+            {
+             "meta": {
+              "breakpoint": "mobile",
+              "state": null
+             },
+             "props": {
+              "min-width": {
+               "$$type": "size",
+               "value": {
+                "size": 100,
+                "unit": "%"
+               }
+              }
+             },
+             "custom_css": null
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-features"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "2bc34169",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-764f202"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-related"
+    }
+   },
+   "elements": [
+    {
+     "id": "dd1d941a",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "4c14d4a6",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-5f74812"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "823d4120",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d95d0ec"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "6d0cffd9",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-af92302"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Explore the platform"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "0182d3a3",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3073cdc"
+           ]
+          },
+          "tag": {
+           "$$type": "string",
+           "value": "h2"
+          },
+          "title": {
+           "$$type": "escaped-html",
+           "value": "Where omnichannel personalisation goes next"
+          }
+         },
+         "elements": [],
+         "widgetType": "e-heading",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "1746c64a",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-267aa2d"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "7f760613",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-6bd1c20"
+           ]
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/digital-signage/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [
+          {
+           "id": "2989fddf",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-connected-tv.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Retail digital signage icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "a7a24df6",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Retail digital signage"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "1c9a922d",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Every screen in every store, localised and personalised from one place."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "4b9542c6",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-7533560"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "d9bbd785",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-cbb9dc4"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Explore AI digital signage software for retail"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "1e61049c",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-1058245"
+               ]
+              },
+              "image": {
+               "$$type": "image",
+               "value": {
+                "src": {
+                 "$$type": "image-src",
+                 "value": {
+                  "id": null,
+                  "url": {
+                   "$$type": "url",
+                   "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-arrow-forward.png"
+                  },
+                  "alt": {
+                   "$$type": "string",
+                   "value": "Arrow"
+                  }
+                 }
+                },
+                "size": {
+                 "$$type": "string",
+                 "value": "full"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-image",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "6e21413b",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-6bd1c20"
+           ]
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/white-label-retail-media-platform/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [
+          {
+           "id": "c940b2a1",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-trending-up.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Retail media platform icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "55f44b03",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Retail media platform"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "13cf7833",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Sell your in-store screens to brands on a white label retail media platform."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "762a04fd",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-7533560"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "54dbc271",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-cbb9dc4"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Explore the white label retail media platform"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "9b53fbbe",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-1058245"
+               ]
+              },
+              "image": {
+               "$$type": "image",
+               "value": {
+                "src": {
+                 "$$type": "image-src",
+                 "value": {
+                  "id": null,
+                  "url": {
+                   "$$type": "url",
+                   "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-arrow-forward.png"
+                  },
+                  "alt": {
+                   "$$type": "string",
+                   "value": "Arrow"
+                  }
+                 }
+                },
+                "size": {
+                 "$$type": "string",
+                 "value": "full"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-image",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "7326fe00",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-6bd1c20"
+           ]
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/retail-media/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [
+          {
+           "id": "68f78b1c",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-insights.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Retail media for retailers icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "1e1f6690",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Retail media for retailers"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "17694d46",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "How retailers earn from their screens and prove the sale in store."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "84a3b941",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-7533560"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "5ef6b7e7",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-cbb9dc4"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Explore retail media for retailers"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "2bdaf58d",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-1058245"
+               ]
+              },
+              "image": {
+               "$$type": "image",
+               "value": {
+                "src": {
+                 "$$type": "image-src",
+                 "value": {
+                  "id": null,
+                  "url": {
+                   "$$type": "url",
+                   "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-arrow-forward.png"
+                  },
+                  "alt": {
+                   "$$type": "string",
+                   "value": "Arrow"
+                  }
+                 }
+                },
+                "size": {
+                 "$$type": "string",
+                 "value": "full"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-image",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "75182531",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-6bd1c20"
+           ]
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/store-sites/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [
+          {
+           "id": "cd88bb36",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2182340"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-how-to-reg.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Mobile store sites icon"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "5b8b0ec8",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-2bb5a29"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h3"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "Mobile store sites"
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "aff8b075",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-a414115"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "A mobile site for every store, with check-in and click and collect."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "2365fe58",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-7533560"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "229ebd41",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-cbb9dc4"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Explore mobile store sites"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "4fd4df32",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-1058245"
+               ]
+              },
+              "image": {
+               "$$type": "image",
+               "value": {
+                "src": {
+                 "$$type": "image-src",
+                 "value": {
+                  "id": null,
+                  "url": {
+                   "$$type": "url",
+                   "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-ic-green-arrow-forward.png"
+                  },
+                  "alt": {
+                   "$$type": "string",
+                   "value": "Arrow"
+                  }
+                 }
+                },
+                "size": {
+                 "$$type": "string",
+                 "value": "full"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-image",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-related"
+   },
+   "version": "0.0"
+  },
+  {
+   "id": "1d538afb",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-c1421ee",
+      "g-53b9d9e"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-industries"
+    }
+   },
+   "elements": [
+    {
+     "id": "a1300613",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "63db310a",
+       "elType": "widget",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-f20037c"
+         ]
+        },
+        "paragraph": {
+         "$$type": "escaped-html",
+         "value": "Omnichannel personalisation by industry"
+        }
+       },
+       "elements": [],
+       "widgetType": "e-paragraph",
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      },
+      {
+       "id": "125b8194",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-d7e9e9d"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "3760e465",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Grocery and supermarkets"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/grocery/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "a526efa5",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Fuel and convenience"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/convenience/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "9e784d2d",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Pharmacy"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/pharmacy/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "fdec5289",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Telco retail"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/telco/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "df3f25c5",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Pubs and hospitality"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/hospitality/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "629689f6",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Fashion and department stores"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/fashion/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "38c237b4",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Quick service restaurants"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/qsr/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "698d68a4",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Banking"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/banking/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "0a337444",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "Retail media"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/retail-media/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "c244334f",
+         "elType": "widget",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-3c74772"
+           ]
+          },
+          "text": {
+           "$$type": "escaped-html",
+           "value": "All industries"
+          },
+          "link": {
+           "$$type": "link",
+           "value": {
+            "destination": {
+             "$$type": "url",
+             "value": "https://personalisationhub.com/industries/"
+            },
+            "isTargetBlank": {
+             "$$type": "boolean",
+             "value": false
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "a"
+            }
+           }
+          }
+         },
+         "elements": [],
+         "widgetType": "e-button",
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-industries"
+   },
+   "version": "0.0"
+  },
+  {
+   "keep": "3f2b268"
+  },
+  {
+   "keep": "c0ec7ed"
+  },
+  {
+   "id": "fa489d5e",
+   "elType": "e-flexbox",
+   "settings": {
+    "classes": {
+     "$$type": "classes",
+     "value": [
+      "g-4577899",
+      "g-f7d89af"
+     ]
+    },
+    "_cssid": {
+     "$$type": "string",
+     "value": "ph-omni-cta"
+    }
+   },
+   "elements": [
+    {
+     "id": "e3ee4b0a",
+     "elType": "e-flexbox",
+     "settings": {
+      "classes": {
+       "$$type": "classes",
+       "value": [
+        "g-b050f16"
+       ]
+      }
+     },
+     "elements": [
+      {
+       "id": "8a152ca6",
+       "elType": "e-flexbox",
+       "settings": {
+        "classes": {
+         "$$type": "classes",
+         "value": [
+          "g-7ab9389"
+         ]
+        }
+       },
+       "elements": [
+        {
+         "id": "61926f7c",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-d2d4989"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "52d70937",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-d95d0ec"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "ff7df32b",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-183c588"
+               ]
+              },
+              "paragraph": {
+               "$$type": "escaped-html",
+               "value": "Try it yourself"
+              }
+             },
+             "elements": [],
+             "widgetType": "e-paragraph",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "a44f7b05",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-41a9243"
+             ]
+            },
+            "tag": {
+             "$$type": "string",
+             "value": "h2"
+            },
+            "title": {
+             "$$type": "escaped-html",
+             "value": "See it in your own stores."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-heading",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "d1bfd5ca",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-38cdd75"
+             ]
+            },
+            "paragraph": {
+             "$$type": "escaped-html",
+             "value": "Start a 30-day free trial on AWS Marketplace with minimal setup, then simply add it to your AWS bill. Or arrange a demo and we'll walk you through it."
+            }
+           },
+           "elements": [],
+           "widgetType": "e-paragraph",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          },
+          {
+           "id": "549fd16c",
+           "elType": "e-flexbox",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-4263023"
+             ]
+            }
+           },
+           "elements": [
+            {
+             "id": "073d35dd",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-6829861"
+               ]
+              },
+              "text": {
+               "$$type": "escaped-html",
+               "value": "Try Free with AWS"
+              },
+              "link": {
+               "$$type": "link",
+               "value": {
+                "destination": {
+                 "$$type": "url",
+                 "value": "https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=622e3017-f790-4cac-8a2e-4ebb3339f6b4&sc_channel=el&source=personalisationhub"
+                },
+                "isTargetBlank": {
+                 "$$type": "boolean",
+                 "value": true
+                },
+                "tag": {
+                 "$$type": "string",
+                 "value": "a"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-button",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            },
+            {
+             "id": "144189d8",
+             "elType": "widget",
+             "settings": {
+              "classes": {
+               "$$type": "classes",
+               "value": [
+                "g-1af89d4"
+               ]
+              },
+              "text": {
+               "$$type": "escaped-html",
+               "value": "Arrange a Demo"
+              },
+              "link": {
+               "$$type": "link",
+               "value": {
+                "destination": {
+                 "$$type": "url",
+                 "value": "#elementor-action%3Aaction%3Dpopup%3Aopen%26settings%3DeyJpZCI6IjI2NTgiLCJ0b2dnbGUiOmZhbHNlfQ%3D%3D"
+                },
+                "isTargetBlank": {
+                 "$$type": "boolean",
+                 "value": false
+                },
+                "tag": {
+                 "$$type": "string",
+                 "value": "a"
+                }
+               }
+              }
+             },
+             "elements": [],
+             "widgetType": "e-button",
+             "editor_settings": {
+              "title": "omni"
+             },
+             "version": "0.0"
+            }
+           ],
+           "isInner": false,
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        },
+        {
+         "id": "307e0ff2",
+         "elType": "e-flexbox",
+         "settings": {
+          "classes": {
+           "$$type": "classes",
+           "value": [
+            "g-15292ee"
+           ]
+          }
+         },
+         "elements": [
+          {
+           "id": "750f1953",
+           "elType": "widget",
+           "settings": {
+            "classes": {
+             "$$type": "classes",
+             "value": [
+              "g-4b258af"
+             ]
+            },
+            "image": {
+             "$$type": "image",
+             "value": {
+              "src": {
+               "$$type": "image-src",
+               "value": {
+                "id": null,
+                "url": {
+                 "$$type": "url",
+                 "value": "https://personalisationhub.com/wp-content/uploads/2026/11/ph-ind-aws-marketplace.png"
+                },
+                "alt": {
+                 "$$type": "string",
+                 "value": "Available in AWS Marketplace"
+                }
+               }
+              },
+              "size": {
+               "$$type": "string",
+               "value": "full"
+              }
+             }
+            }
+           },
+           "elements": [],
+           "widgetType": "e-image",
+           "editor_settings": {
+            "title": "omni"
+           },
+           "version": "0.0"
+          }
+         ],
+         "isInner": false,
+         "editor_settings": {
+          "title": "omni"
+         },
+         "version": "0.0"
+        }
+       ],
+       "isInner": false,
+       "editor_settings": {
+        "title": "omni"
+       },
+       "version": "0.0"
+      }
+     ],
+     "isInner": false,
+     "editor_settings": {
+      "title": "omni"
+     },
+     "version": "0.0"
+    }
+   ],
+   "isInner": false,
+   "editor_settings": {
+    "title": "omni-cta"
+   },
+   "version": "0.0"
+  },
+  {
+   "keep": "f32c13f"
+  }
+ ]
+}
