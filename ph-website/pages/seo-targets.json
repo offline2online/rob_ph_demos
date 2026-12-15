@@ -1,5 +1,5 @@
 {
-  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step.",
+  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed.",
   "retiredUrl": {
     "from": "/retail-media-platform/",
     "to": "/white-label-retail-media-platform/",
@@ -52,6 +52,44 @@
       "title": "Grocery Retail Media for Supermarkets | Personalisation Hub",
       "description": "Grocery retail media and supermarket digital signage: personalised in-store screens driven by your loyalty data, supplier-funded and in your own cloud.",
       "h1": "Bigger baskets on every shop."
+    },
+    {
+      "path": "/personalisation/",
+      "postId": 3566,
+      "source": "seopress",
+      "target": "omnichannel personalisation",
+      "secondary": ["platform", "retail"],
+      "title": "Omnichannel Personalisation Platform for Retail | Personalisation Hub",
+      "description": "An omnichannel personalisation platform for retail: one campaign across web, app and in-store screens, driven by your first-party data in your own cloud.",
+      "h1": "Omnichannel personalisation for retail, online and in-store."
+    },
+    {
+      "path": "/ai-agents/",
+      "postId": 6254,
+      "source": "seopress",
+      "target": "AI agents for retail personalisation",
+      "title": "AI Agents for Retail Personalisation | Personalisation Hub",
+      "description": "AI agents for retail personalisation: your own agents and models write the brief, storyboard and creative for each campaign, inside your own AWS account.",
+      "h1": "An AI-First Platform Since Day One"
+    },
+    {
+      "path": "/digital-signage/",
+      "postId": 7020,
+      "source": "seopress",
+      "target": "digital signage software",
+      "secondary": ["retail"],
+      "title": "AI Digital Signage Software for Retail | Personalisation Hub",
+      "description": "AI digital signage software for retail: screens that play what suits the store and the shopper, on the hardware you have, in your own AWS account.",
+      "h1": "Retail digital signage, made personal"
+    },
+    {
+      "path": "/amazon-signage/",
+      "postId": 8877,
+      "source": "seopress",
+      "target": "Amazon Signage Stick",
+      "title": "Amazon Signage Stick for Retail Screens | Personalisation Hub",
+      "description": "Amazon Signage Stick for retail screens: an affordable 4K player with Personalisation Hub preloaded, managed remotely and run in your own AWS account.",
+      "h1": "Professional Signage Made Simple"
     }
   ],
   "oldUrlLinks": [

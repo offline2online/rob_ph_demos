@@ -248,6 +248,27 @@ Sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guara
 ## Real-time targeting for advertisers
 Advertisers build a default campaign plus localised and personalised versions, using only the targeting criteria you approve. The screen picks the right version in the moment: the store, the local conditions, or the loyalty member standing in front of it.
 
+## Beyond media revenue: the bigger joint prize
+Media revenue from your screens is the core of the case, and it comes first. Beyond it is a bigger prize you share with the brands you stock: more sales in store.
+
+- **Personalised offers at the moment of decision:** Offers are surfaced on the screen in front of the shopper while they decide, in store. The extra sales are incremental for you and for the brand, together.
+- **More from every advertising dollar:** Endemic brands, the brands you already sell, fund offers matched to the shopper and the store context, so their spend works harder on the products on your shelves.
+- **Every signal you have:** First-party and loyalty data, optional computer vision, edge models and agentic AI that builds and optimises campaigns, all in your own environment: the platform runs in your own AWS account and the vision model on the screen\'s own device.
+- **Everyone wins:** You earn media revenue plus incremental sales. The brand gets measurable incremental sales from its spend, proven back to the campaign with closed-loop measurement.
+
+### Example uplift
+Illustrative example using the Personalisation Hub benefits calculator\'s method; your figures will differ. It is not a result or a claim.
+
+Example network: 100 stores, 1,000 shoppers per store per day, 20% of shoppers buy, $30 average spend per purchase. Sales today: about $219M a year.
+
+- **Conversion up 5%** (20% to 21% of shoppers buying): about 365,000 extra purchases, about $11M extra sales a year.
+- **Conversion up 10%** (to 22%): about 730,000 extra purchases, about $22M extra sales a year.
+- **Conversion up 15%, the calculator\'s default** (to 23%): about 1.1M extra purchases, about $33M extra sales a year.
+
+This incremental sales value is shared between you and the brands funding the offers, on top of your media revenue. [Try your own numbers in the benefits calculator](https://personalisationhub.com/industries/retail-media/#ph-ind-calculator).
+
+Why your data makes the difference: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf), 2020).
+
 ## How a visit is personalised
 1. **Advertiser brief** (Advertiser self-service): An advertiser wants new-to-brand buyers in its category, in chosen stores and dayparts. Result: A clear, sellable audience.
 2. **Audience** (Your CDP and loyalty data): The audience is built from your own first-party data, inside your cloud. Result: Precise targeting, no data shared.
@@ -263,6 +284,8 @@ Advertisers build a default campaign plus localised and personalised versions, u
 
 ## Benefits calculator
 Inputs: stores, screens per store, media revenue per screen per month, shoppers per store per day, in-store conversion percentage today, average offer spend. Assumptions: screen time sold (default 50%), premium for loyalty-targeted campaigns (default 30%), uplift in conversion from personalised offers (default 15%). Media: stores × screens × media revenue per screen × 12 × screen time sold × (1 + targeting premium). Offers: shoppers per day × 365 × today\'s offer conversion × the uplift percentage × average offer spend.
+
+Beyond media revenue: the incremental sales from personalised offers are the bigger joint prize, shared between you and the brands that fund the offers. [See an example uplift](https://personalisationhub.com/industries/retail-media/#example-uplift).
 
 ## FAQ
 **How do we launch our own in-store retail media network?**

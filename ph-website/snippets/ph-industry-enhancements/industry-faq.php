@@ -205,6 +205,19 @@ return [
 				'How do you prove in-store media drove extra sales, not sales that would have happened anyway?',
 				'You compare sales of the advertised products with what they would have been without the campaign, which is called incremental lift. That comparison needs a baseline, such as similar stores that did not run the campaign or the same stores in a period without it. Personalisation Hub supplies the data it is built on: every exposure matched to checkout and sales of the advertised products, store by store and screen by screen.',
 			],
+			/* 15 Dec 2026 (KmslnZNbO5nA4kXK3Ftp): media revenue stays the lead story; these three answer the bigger joint opportunity. */
+			[
+				'Is retail media only about selling ad space?',
+				'No. Selling screen time to brands is the first revenue line, and for most retail media teams the main one, but it is not the whole prize. Personalised offers on your in-store screens, shown at the moment of decision, drive incremental sales for you and the brand together. Endemic brands, the brands you already stock, get more from every advertising dollar, and you earn media revenue plus the extra sales.',
+			],
+			[
+				'How do personalised in-store offers increase sales for retailers and brands?',
+				'Personalised in-store offers increase sales by showing each shopper an offer that fits them and the moment, on the screen in front of them while they decide. A brand funds the offer for a product you already stock, and the screen picks it using your loyalty data, the store, the time, the weather and stock. More shoppers buy, so you sell more and the brand gets measurable incremental sales from its spend.',
+			],
+			[
+				'How do computer vision and edge AI improve in-store retail media results?',
+				'Computer vision and edge AI let a screen react to who is in front of it right now. Optional computer vision runs on the display\'s own device at the edge, uses only anonymous audience attributes such as age and gender, and stores no images of shoppers. Combined with your loyalty data, the store, the time, the weather and stock, the screen picks the best version of each campaign, and every result improves the next.',
+			],
 			[
 				'How much loyalty data or audience does a retailer need to start?',
 				'You can start with no loyalty data at all, because screens can already change content by store, time of day, weather and stock. Connecting your loyalty, CRM and CDP data later adds audiences that advertisers can target and sales they can be measured against, all inside your own AWS account. Start in one store on the 30-day free trial and connect more data as the network grows.',

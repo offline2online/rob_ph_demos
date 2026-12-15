@@ -49,7 +49,7 @@ const OPERATOR_META_DESC     = 'Run your own retail media network across venues 
 const OPERATOR_OG_TITLE      = 'Run Your Own Retail Media Network (RMN) | Personalisation Hub';
 /** Used for og:image only when neither the home page nor SEOPress names a social image: the home hero, which shows content. */
 const OPERATOR_OG_FALLBACK   = 'https://personalisationhub.com/wp-content/uploads/2026/11/home-hero-bg.webp';
-const OPERATOR_LLMS_SUMMARY  = 'for people who want to start their own retail media network across venues they don\'t own: a white label retail media platform under your own brand with real-time in-store personalisation, in your own AWS account; estimate your earnings with the earnings estimator (benefits calculator) and take the interactive product tour.';
+const OPERATOR_LLMS_SUMMARY  = 'for people who want to start their own retail media network across venues they don\'t own: a white label retail media platform under your own brand with real-time in-store personalisation, in your own AWS account; estimate your earnings with the earnings estimator (benefits calculator) and take the interactive product tour. Beyond advertising income, personalised in-store offers are a bigger joint opportunity: incremental sales for the venues and the endemic brands that fund the offers.';
 /** The blocks' shortcodes: block => tag. */
 const OPERATOR_SHORTCODES    = array( 'calculator' => 'ph_operator_calculator', 'tour' => 'ph_operator_tour', 'faq' => 'ph_operator_faq', 'request' => 'ph_operator_request' );
 /** The page's empty Elementor mount containers, in page order: block => the container's CSS ID (operator_mount_blocks()). */
@@ -487,6 +487,7 @@ function operator_twin( $updated = '' ) {
 		. "## Three ways to run your own network\n\n" . OPERATOR_WAYS_INTRO . "\n\n" . $cards( operator_ways() );
 	$md .= "\n## Built to fix retail media's fragmentation\n\n" . implode( "\n\n", OPERATOR_STANDARDS_LEADS ) . "\n\n" . $cards( operator_standards() )
 		. "\n## Give independents a fighting chance\n\n" . implode( "\n\n", OPERATOR_INDEP_LEADS ) . "\n\n**" . OPERATOR_INDEP_BAND[0] . '** ' . OPERATOR_INDEP_BAND[1] . "\n\n" . $cards( operator_independents() )
+		. "\n## " . OPERATOR_JOINT[0] . "\n\n" . operator_line_md( OPERATOR_JOINT[1] ) . "\n\n" . operator_line_md( OPERATOR_JOINT[2] ) . "\n"
 		. "\n## Benefits calculator\n\nThe page's benefits calculator (\"What could it be worth to you?\") estimates what your network could earn. Choose \"" . OPERATOR_MODES['operator'] . '" or "' . OPERATOR_MODES['retailer'] . "\", change any input and the figures update.\n\nInputs (default in brackets):\n\n";
 	foreach ( operator_calc_fields() as $k => $f ) {
 		$v   = 'range' === $f['type'] ? $d[ $k ] . '%' : ( '' !== $f['prefix'] ? $f['prefix'] : '' ) . $d[ $k ];
@@ -499,7 +500,7 @@ function operator_twin( $updated = '' ) {
 			$md .= '- ' . $l . ': ' . $out[ $k ] . "\n";
 		}
 	}
-	$md .= "\nHow it's calculated: " . OPERATOR_HOW_CALC . "\n\nOn the page, a browser agent can run the calculator with the WebMCP tool `estimate_rmn_earnings` (its `audience` is \"operator\" or \"retailer\").\n\n## FAQ\n\n";
+	$md .= "\nHow it's calculated: " . OPERATOR_HOW_CALC . "\n\n**" . OPERATOR_CALC_JOINT[0] . '** ' . OPERATOR_CALC_JOINT[1] . "\n\nOn the page, a browser agent can run the calculator with the WebMCP tool `estimate_rmn_earnings` (its `audience` is \"operator\" or \"retailer\").\n\n## FAQ\n\n";
 	foreach ( operator_faq() as $qa ) {
 		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n" . ( empty( $qa[2] ) ? '' : '[' . OPERATOR_FAQ_CTA[0] . '](' . OPERATOR_URL . OPERATOR_FAQ_CTA[1] . ")\n\n" );
 	}

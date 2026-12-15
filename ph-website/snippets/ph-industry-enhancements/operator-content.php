@@ -62,6 +62,25 @@ const OPERATOR_INDEP_BAND  = array(
 	'Most independent owners and smaller groups simply don\'t have the people or the hours to manage what plays on their screens, let alone optimise it. That\'s the gap you fill. You manage their screens for them, keep optimising in-store conversion, and sell advertising, ideally from the endemic brands they already stock. With someone motivated to grow their sales running it all, installing screens becomes an easy yes.',
 );
 
+/**
+ * "And the bigger joint opportunity" (15 Dec 2026, ticket KmslnZNbO5nA4kXK3Ftp): the band typed in Elementor straight after "Give
+ * independents a fighting chance" (ph-website/tools/joint-opportunity-pages.mjs holds the same words and puts it on the page), for the
+ * twin: [heading, the lead, the one-line illustrative example], each line [text before, link text, link, text after]. Advertising income
+ * stays the lead story; the example uses the benefits calculator's method and is labelled illustrative, never a result.
+ */
+const OPERATOR_JOINT = array(
+	'And the bigger joint opportunity',
+	array( 'Advertising income is the core of your network, and it comes first. Beyond it is a bigger joint opportunity: personalised offers in each venue, at the moment of decision, drive incremental sales for the venue and for the endemic brands that fund them, using first-party and loyalty data, optional computer vision, edge models and agentic AI. ', 'See the bigger joint prize', 'https://personalisationhub.com/industries/retail-media/#ph-joint-prize', '.' ),
+	array( 'Illustrative example using the Personalisation Hub benefits calculator\'s method; your figures will differ: across 100 stores with 1,000 shoppers a day each, 20% buying at $30 a purchase, lifting conversion by 15% (to 23%) adds about $33M in sales a year, shared by the stores and the brands funding the offers. ', 'See the example uplift', 'https://personalisationhub.com/industries/retail-media/#example-uplift', '.' ),
+);
+/** The calculator's labelled note under its result rows (no new figure, no change to the calculation): [label, text]. */
+const OPERATOR_CALC_JOINT = array( 'Beyond advertising income:', 'the extra sales row is the bigger joint opportunity, shared by the venues and the endemic brands that fund the offers.' );
+
+/** A [before, link text, link, after] line as markdown (the twin). */
+function operator_line_md( array $l ) {
+	return $l[0] . '[' . $l[1] . '](' . $l[2] . ')' . $l[3];
+}
+
 /** "Why it beats anything out there": [colour, title, text]. */
 function operator_why_items() {
 	return array(
@@ -301,6 +320,7 @@ function operator_calculator_html() {
 		. '</div><div class="phf-cout" aria-live="polite"><p class="phf-cout-l" data-lab="yours">' . esc_html( operator_calc_outputs()['yours'] ) . '</p><p class="phf-cout-v" data-out="yours">' . esc_html( $out['yours'] ) . '</p>'
 		. operator_out_rows( $out )
 		. '<div class="phf-how"><span class="phf-tip"><button type="button" class="phf-how-b" aria-describedby="c-how-tip" aria-expanded="false"><span class="phf-how-i" aria-hidden="true">i</span>How it&#39;s calculated</button><span class="phf-tipbox" role="tooltip" id="c-how-tip">' . esc_html( OPERATOR_HOW_CALC ) . '</span></span></div>'
+		. '<p class="phf-cjoint"><strong>' . esc_html( OPERATOR_CALC_JOINT[0] ) . '</strong> ' . esc_html( OPERATOR_CALC_JOINT[1] ) . '</p>'
 		. '<div class="phf-cctas"><a class="phf-pill" href="#request-info">Register your interest</a><a class="phf-pill phf-pill-o" href="#ph-ind-howto">See how it works</a></div>'
 		. '<div class="phf-perd" data-mode="operator"><span class="phf-clab"><span class="phf-perd-l" data-lab="perDisplay">' . esc_html( OPERATOR_PER_DISPLAY_LABEL ) . '</span>'
 		. operator_tip( 'c-perd-tip', 'About ' . strtolower( OPERATOR_PER_DISPLAY_LABEL ), OPERATOR_PER_DISPLAY_TIP ) . '</span><span class="phf-perd-v" data-out="perDisplay">' . esc_html( $out['perDisplay'] ) . '</span></div>'

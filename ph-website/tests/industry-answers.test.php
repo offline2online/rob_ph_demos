@@ -75,6 +75,10 @@ $asked = array(
 		'Should a retailer build, buy or join a retail media network?',
 		'How much should a retailer charge brands for in-store screen ads?',
 		'How do you prove in-store media drove extra sales, not sales that would have happened anyway?',
+		/* 15 Dec 2026 (KmslnZNbO5nA4kXK3Ftp): the bigger joint opportunity, after the media revenue questions */
+		'Is retail media only about selling ad space?',
+		'How do personalised in-store offers increase sales for retailers and brands?',
+		'How do computer vision and edge AI improve in-store retail media results?',
 		'How much loyalty data or audience does a retailer need to start?',
 		'Who runs a retail media network day to day?',
 		'Will in-store ads annoy shoppers?',
@@ -97,7 +101,7 @@ $dspQ = 'Can in-store screens be sold programmatically through DSPs?';
 $dspQs = array( $dspQ, 'Can DSPs see our shopper or loyalty data?', 'Can a programmatic campaign be personalised to the shopper at the screen?', 'How do retailers sell in-store screen advertising to brands?', 'How do in-store screens connect to DSPs?', 'What\'s the difference between a retail media platform and digital signage software?' );
 $positioning = 'DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.';
 ok( 1 === substr_count( implode( ' ', array_map( function ( $qa ) { return $qa[1]; }, $all['retail-media']['faq'] ) ), $positioning ), 'retail-media: the Release 5.0 positioning line appears once in the FAQ' );
-ok( 19 === count( $all['retail-media']['faq'] ), 'retail-media: 19 questions (14, plus five from Release 5.0)' );
+ok( 22 === count( $all['retail-media']['faq'] ), 'retail-media: 22 questions (14, plus five from Release 5.0, plus three on the bigger joint opportunity)' );
 $vendors = '/\b(Amazon Signage|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Broadsign|Scala|Stratacache|Vistar|Google|Trade Desk|Criteo|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|Larkspur|Fernhollow|Corvane)\b/';
 foreach ( $asked as $key => $qs ) {
 	$e   = ind_answers( $key );
@@ -217,7 +221,7 @@ ok( ! ind_faq_mounted_in( '[{"settings":{"_element_id":"ph-ind-faq-old"}}]' ) &&
 $mp = file_get_contents( $dir . '/main.php' );
 ok( false !== strpos( $mp, "require_once __DIR__ . '/industry-answers.php';" ) && strpos( $mp, "industry-answers.php" ) < strpos( $mp, "ai-hygiene.php'" ), 'main.php loads industry-answers.php before ai-hygiene.php' );
 ok( false !== strpos( $mp, 'ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) )' ), 'main.php prints the JSON-LD through ind_ld_json()' );
-ok( false !== strpos( $mp, "ASSETS_VERSION_10063 = '1.9.51'" ), 'assets version 1.9.51' );
+ok( preg_match( "/ASSETS_VERSION_10063 = '([0-9.]+)'/", $mp, $av ) && version_compare( $av[1], '1.9.51', '>=' ), 'assets version 1.9.51 or later (1.9.52: the RMN calculator note, KmslnZNbO5nA4kXK3Ftp)' );
 $as = file_get_contents( $dir . '/ai-surface.php' );
 ok( false !== strpos( $as, 'ind_twin_with_faq( $md, $key )' ), 'the twin takes its FAQ from the list once live' );
 $ah = file_get_contents( $dir . '/ai-hygiene.php' );
@@ -361,7 +365,7 @@ ok( false !== strpos( $rt, "> summary\n\nLaunching media in your own stores? See
 ok( ind_twin_with_answers( $rt, 'run-your-own-rmn' ) === $rt, 'RMN twin: adding twice changes nothing' );
 $rmt = ind_twin_with_faq( ind_twin_with_answers( $md['retail-media'], 'retail-media' ), 'retail-media' );
 ok( false !== strpos( $rmt, "## How does a retailer launch an in-store retail media network?\n\n1. **Install it in your own AWS account:**" ) && strpos( $rmt, '## How does a retailer launch' ) < strpos( $rmt, '## Key facts' ), 'Retail Media twin: the main question with its steps before Key facts' );
-ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 19 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, nineteen questions (five from Release 5.0)' );
+ok( false === strpos( $rmt, 'How do we launch our own in-store retail media network?' ) && 22 === substr_count( substr( $rmt, strpos( $rmt, "\n## FAQ\n" ) ), "\n**" ), 'Retail Media twin: the old launch question is merged, twenty-two questions (five from Release 5.0, three on the bigger joint opportunity)' );
 ok( false !== strpos( $rmt, "\n\nTry it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub)" ), 'Retail Media twin: the CTA is unchanged' );
 /* Wiring for the two pages outside /industries/ */
 $op = file_get_contents( $dir . '/operator.php' );
