@@ -567,6 +567,11 @@ async function main() {
   await check("A visibility question needs one of the nine industries or the three topic sets", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
   await check("A visibility question needs text", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq4"), { ...VQ, text: "" }));
   await check("A visibility question takes no unknown fields", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq5"), { ...VQ, siteRank: 1 }));
+  // pSj52cjm5d0YOBMvfnPN: a question may carry a location (the country the search is run from).
+  await check("An editor may add a visibility question with a location", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc"), { ...VQ, location: "Australia" }));
+  await check("An editor may clear a visibility question's location", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc"), { location: null, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" }));
+  await check("A visibility question's location is text of at most 60 characters", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc2"), { ...VQ, location: "x".repeat(61) }));
+  await check("A visibility question's location is not a number", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc3"), { ...VQ, location: 61 }));
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
   await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
   await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));

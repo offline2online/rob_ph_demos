@@ -7634,8 +7634,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     in the section, the question form and the MCP tools. The page's Industry
     filter lists website industries only, so a filtered page shows no topic set.
   - **Data:** `visibilityQuestions/{id}` `{industry (site slug or topic set slug), text (1-300
-    characters), active, order, createdAt, updatedAt, createdByEmail,
-    updatedByEmail}`: members read; editors create and update on the page
+    characters), active, order, location? (ticket pSj52cjm5d0YOBMvfnPN: the
+    country the search is run from, e.g. "Australia", 1-60 characters; absent or
+    null for none, which is Google with no location), createdAt, updatedAt,
+    createdByEmail, updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
     instead. `visibilityChecks/{runDate_surface_questionId}` `{runDate, surface,
     questionId, industry, question (the text when checked), siteRank (1-10,
@@ -7726,9 +7728,21 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        recorded). `connected-experiences-04` was not checked and has no rows.
        Create-only for questions and rows alike: an existing question, and a
        15 Dec row a person or agent already recorded, is left as it is.
-    On a fresh database that gives 51 active questions (22 Retail Media, 8 Fuel &
+    8. `visibilitySeedOnqQuestions` (ticket pSj52cjm5d0YOBMvfnPN): seven Retail
+       Media questions for ranking above onQ Digital (`ONQ_QUESTIONS`), active,
+       worded as buyers search, with no rows (the weekly rankings run records
+       their baseline): `retail-media-23` "onQ Digital alternatives" (location
+       Australia), `-24` "onQ CMS alternatives for retail media" (Australia),
+       `-25` "Best retail media platforms" (no location), `-26` "Best retail
+       media platforms Australia" (Australia), `-27` "Best retail media CMS
+       platforms" (no location), `-28` "Retail media operating system for
+       in-store screens" (no location), `-29` "onQ vs Broadsign" (Australia):
+       four with the location "Australia", because onQ Digital ranks mainly in
+       Australian searches. Create-only.
+    On a fresh database that gives 58 active questions (29 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
-    experiences, 5 Digital signage for retail) plus the 2 deactivated. Before
+    experiences, 5 Digital signage for retail) plus the 2 deactivated; 51 before
+    step 8. Before
     step 7 that was 34 active questions, 0% ranked for all three industries, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1; step 7 adds a 15 Dec run: Retail Media 0 of 4 ranked and 0 of 4
@@ -7755,10 +7769,23 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
-  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF and
-    38mva3bjPKMWj7lIuTKV):** two fixed lists in `visibility-core.js` (`{key,
-    name, aliases}`; add a line to the one a vendor belongs in). **`COMPETITORS`
-    holds Broadsign only: Broadsign is the only tracked competitor.**
+  - **Location (ticket pSj52cjm5d0YOBMvfnPN):** a question may carry a
+    `location`, the country the weekly rankings run sets Google to for it (until
+    then every run was Google, signed out, with no location). It shows beside the
+    question text as a small grey pill with the country ("Searched from <country>" on hover) and is set
+    in the question form's optional **Location** field; `list_visibility_questions`
+    returns it (null for none), as do the summary's `absentQuestions` and
+    `uncheckedQuestions`. Rows are recorded the same way whatever the location.
+  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
+    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** two fixed lists in
+    `visibility-core.js` (`{key, name, aliases}`; add a line to the one a vendor
+    belongs in). **`COMPETITORS` holds Broadsign and onQ Digital: they are the
+    tracked competitors.** For onQ Digital (onQ Digital Group,
+    onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
+    SSP, audience analytics and in-store audio) an `otherVendors` entry of "onQ",
+    "onQ Digital", "onQ Digital Group" or "onQ CMS" counts (any case, trimmed, the
+    whole entry); "OnQ Solutions" and "OnQ Marketing" are different companies and
+    do not count.
     **`ALSO_NAMED` holds Criteo, which is tracked as "also named", not as a
     competitor** (Rob, 15 Dec 2026: Criteo may be a partner; it is counted to see
     whether Personalisation Hub appears next to it). For Criteo an
@@ -7773,16 +7800,21 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     vendor's is the rows whose `otherVendors` name it, of every row on that surface.
     The summary computes these counts per surface, for the latest run and every
     run, for every industry and topic set (`headToHead`): `competitors
-    {broadsign}` (and `broadsignNamed`) and, apart from them, `alsoNamed
-    {criteo}`.
-  - **PH vs Broadsign (every group; tickets QYFI58W1pVdzP0lvK08R and
-    38mva3bjPKMWj7lIuTKV):** under each group's metric cards, a block headed
-    "PH vs Broadsign" that folds: open on Retail media, folded on every other
-    group (the chevron button opens it). Per run, oldest first, one line each
-    for the share of AI answers (rows where `named` was checked) naming
-    Personalisation Hub and Broadsign (`vendorShareRuns`), on a time axis, with
-    a legend of those two; then a small table of the latest run per surface
-    (Answers, Personalisation Hub, Broadsign, each "n of m"). **Criteo is not
+    {broadsign, onq}` (and `broadsignNamed`, `onqNamed`) and, apart from them,
+    `alsoNamed {criteo}`. The counts are recomputed from the stored
+    `otherVendors`, so runs recorded before onQ Digital was tracked have its
+    count too (0 so far).
+  - **PH vs Broadsign and onQ Digital (every group; tickets QYFI58W1pVdzP0lvK08R,
+    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** under each group's metric
+    cards, a block headed "PH vs Broadsign and onQ Digital" (the competitors'
+    names from `COMPETITORS`) that folds: open on Retail media, folded on every
+    other group (the chevron button opens it). Per run, oldest first, one line
+    each for the share of AI answers (rows where `named` was checked) naming
+    Personalisation Hub, Broadsign and onQ Digital (`vendorShareRuns`), on a time
+    axis, with a legend of those three (Broadsign dashed, onQ Digital dotted and
+    lighter); then a small table of the latest run per surface (Answers,
+    Personalisation Hub, Broadsign, onQ Digital, each "n of m"). The scorecard
+    tile is unchanged. **Criteo is not
     in the chart, the legend or the table.** Under the table, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
     the latest run (the surface's name after each count when there is more than
@@ -7837,7 +7869,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     visibility over MCP" is the guidance the weekly check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
   - **Editing:** editors get **Add question** (industry or topic, defaulting to the
-    filtered industry, and text; `firestore.rules` → `isVisibilityQuestion`
+    filtered industry, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
     accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
@@ -7847,8 +7879,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     MCP". The summary lists the active questions where the site is absent, for
     the weekly blog routine's content gaps, and per industry and topic set
     `headToHead`: the same counts per surface for the latest run and every run:
-    PH and the competitor (`brandNamed`, `broadsignNamed`, `competitors:
-    {broadsign}`: Broadsign is the only tracked competitor) and, apart from
+    PH and the competitors (`brandNamed`, `broadsignNamed`, `onqNamed`,
+    `competitors: {broadsign, onq}`: Broadsign and onQ Digital are the tracked
+    competitors) and, apart from
     them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
     competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
     then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also

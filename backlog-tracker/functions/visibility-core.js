@@ -12,7 +12,8 @@
 //
 // Two collections:
 //   visibilityQuestions/{id}: {industry (site slug, or a topic set's), text, active, order,
-//     createdAt, updatedAt, createdByEmail, updatedByEmail}. Editors add, edit
+//     location? (the country the search is run from, e.g. "Australia"; none = no location,
+//     ticket pSj52cjm5d0YOBMvfnPN), createdAt, updatedAt, createdByEmail, updatedByEmail}. Editors add, edit
 //     and deactivate them on the page (firestore.rules); never deleted, so a
 //     check row's question always exists.
 //   visibilityChecks/{runDate_surface_questionId}: one row per question per
@@ -55,7 +56,7 @@ const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Goog
 const KNOWN_SURFACES = Object.keys(SURFACE_LABELS);
 const SURFACE_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500 };
+const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500, location: 60 };
 const BASELINE_DATE = "2026-12-12";
 
 const isIndustrySlug = (v) => Object.prototype.hasOwnProperty.call(VIS_INDUSTRY_NAMES, String(v || ""));
@@ -248,6 +249,22 @@ const DEC15_BASELINE = [
   ["retail-digital-signage-05", [], ""],
 ].map(([questionId, otherVendors, web]) => ({ questionId, otherVendors, web }));
 const DEC15_NOTE = "15 Dec 2026 baseline: Google, signed out, no location.";
+
+// ── onQ Digital questions (ticket pSj52cjm5d0YOBMvfnPN) ─────────────────────
+// onQ Digital Group (Melbourne) ranks mainly in Australian searches, so the questions that
+// name it, and the Australian variant of "Best retail media platforms", carry the location
+// "Australia": the weekly rankings run checks them on Google set to Australia. Wording as
+// buyers search. Added by their own create-only seed step with no rows: the weekly run
+// records the baseline.
+const ONQ_QUESTIONS = [
+  ["onQ Digital alternatives", "Australia"],
+  ["onQ CMS alternatives for retail media", "Australia"],
+  ["Best retail media platforms", null],
+  ["Best retail media platforms Australia", "Australia"],
+  ["Best retail media CMS platforms", null],
+  ["Retail media operating system for in-store screens", null],
+  ["onQ vs Broadsign", "Australia"],
+].map(([text, location], i) => ({ id: `retail-media-${i + 23}`, industry: "retail-media", text, active: true, order: i + 23, ...(location ? { location } : {}) }));
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 function dec15SeedChecks() {
@@ -271,7 +288,12 @@ function rankOf(v) {
 }
 function normaliseQuestion(id, d) {
   const x = d || {};
-  return { id: String(id), industry: str(x.industry), text: str(x.text), active: x.active !== false, order: Number.isFinite(Number(x.order)) ? Number(x.order) : 999 };
+  return { id: String(id), industry: str(x.industry), text: str(x.text), active: x.active !== false, order: Number.isFinite(Number(x.order)) ? Number(x.order) : 999, location: locationOf(x.location) };
+}
+// A question's location: the trimmed text, or null for none (ticket pSj52cjm5d0YOBMvfnPN).
+function locationOf(v) {
+  const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, VIS_LIMITS.location) : null;
 }
 function normaliseCheck(id, d) {
   const x = d || {};
@@ -285,7 +307,8 @@ function normaliseCheck(id, d) {
 }
 
 // ── Validating what a person or agent sends ─────────────────────────────────
-// A question from the page or a tool: {industry, text, active?}.
+// A question from the page or a tool: {industry, text, active?, location?} (location: "" or
+// absent for none).
 function questionFromInput(input) {
   const x = input || {};
   const errors = [];
@@ -294,7 +317,9 @@ function questionFromInput(input) {
   if (!isGroupSlug(industry)) errors.push(`industry must be one of ${VIS_GROUPS.join(", ")}.`);
   if (!text) errors.push("text is required.");
   if (text.length > VIS_LIMITS.text) errors.push(`text is at most ${VIS_LIMITS.text} characters.`);
-  return { errors, fields: { industry, text, active: x.active !== false } };
+  const loc = String(x.location == null ? "" : x.location).replace(/\s+/g, " ").trim();
+  if (loc.length > VIS_LIMITS.location) errors.push(`location is at most ${VIS_LIMITS.location} characters.`);
+  return { errors, fields: { industry, text, active: x.active !== false, location: loc || null } };
 }
 // "https://www.Example.com/a?b" -> "example.com"; "" when it is not a domain.
 function domainOf(v) {
@@ -389,17 +414,20 @@ function runShares(rows) {
 }
 const METRICS = ["ranked", "named", "cited"];
 // ── PH vs competitors, and vendors also named (tickets 3HzORHZRWJdeNCzfWzxm,
-// 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV) ───
+// 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN) ───
 // Two lists of tracked vendors, each in the order shown. COMPETITORS: the vendors
-// Personalisation Hub is compared against ("PH vs ..."); Broadsign is the only one.
+// Personalisation Hub is compared against ("PH vs ..."): Broadsign and onQ Digital.
 // ALSO_NAMED: vendors counted only to see whether Personalisation Hub appears next to
 // them, never shown or returned as a competitor (Criteo may be a partner: Rob, 15 Dec
 // 2026). To track another vendor, add a line to the list it belongs in: its key names
 // its count (competitors[key] or alsoNamed[key]), its name is how it reads, and its
 // aliases are the otherVendors entries that count as it (any case, trimmed, the whole
 // entry: "Broadsign Reach" is not Broadsign). CitrusAd and PromoteIQ count as Criteo.
+// onQ Digital Group (onqdigitalgroup.com.au) counts under its names and its CMS; "OnQ
+// Solutions" and "OnQ Marketing" are different companies and never count.
 const COMPETITORS = [
   { key: "broadsign", name: "Broadsign", aliases: ["Broadsign"] },
+  { key: "onq", name: "onQ Digital", aliases: ["onQ", "onQ Digital", "onQ Digital Group", "onQ CMS"] },
 ];
 const ALSO_NAMED = [
   { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
@@ -417,7 +445,7 @@ const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
 // Hub, of brandChecked, the answers where that was checked; null when none was, as on
 // web search), and per tracked vendor the answers whose otherVendors list it, of every
-// answer: competitors {broadsign} (the same as broadsignNamed) and alsoNamed {criteo}
+// answer: competitors {broadsign, onq} (the same as broadsignNamed, onqNamed) and alsoNamed {criteo}
 // (criteoNamed repeats it for one release: DEPRECATED_NAMED_ALIASES).
 // Surfaces where PH naming was checked (AI answers) first.
 function headToHeadCounts(rows) {
@@ -467,7 +495,7 @@ const listText = (n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.
 const aliasText = (list) => list.map((k) => { const more = k.aliases.filter((a) => a.toLowerCase() !== k.name.toLowerCase()); return more.length ? `${listText(more)} count${more.length > 1 ? "" : "s"} as ${k.name}.` : ""; }).filter(Boolean).join(" ");
 const competitorAliasText = () => aliasText(COMPETITORS);
 const alsoNamedAliasText = () => aliasText(ALSO_NAMED);
-// "Broadsign": the tracked competitors, for the "PH vs ..." heading.
+// "Broadsign and onQ Digital": the tracked competitors, for the "PH vs ..." heading.
 const competitorNames = () => listText(COMPETITORS.map((k) => k.name));
 // Why a vendor is in ALSO_NAMED, for the page's info tooltip.
 const alsoNamedTip = (k) => `Tracked to see whether Personalisation Hub appears next to ${k.name}; not a competitor`;
@@ -527,7 +555,7 @@ function industrySummary(slug, questions, checks) {
     const bySurface = new Map();
     for (const r of history) if (!bySurface.has(r.surface)) bySurface.set(r.surface, r);
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
-    return { id: q.id, text: q.text, active: q.active, latest: latestRows, history, absent: isAbsent(latestRows) };
+    return { id: q.id, text: q.text, active: q.active, location: q.location || null, latest: latestRows, history, absent: isAbsent(latestRows) };
   });
   return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows, headToHead: headToHead(rows),
     baselineDate: runs.length ? runs[0].date : null, vendorRuns: vendorShareRuns(rows),
@@ -579,8 +607,8 @@ function visibilitySummary(questions, checks, industry) {
     trend: s.trend,
     namedInstead: s.namedInstead.slice(0, 20),
     headToHead: s.headToHead,
-    absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, latest: q.latest.map(resultView) })),
-    uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text })),
+    absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, location: q.location, latest: q.latest.map(resultView) })),
+    uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text, location: q.location })),
   }));
 }
 const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, notes: r.notes || null });
@@ -702,4 +730,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, dec15SeedChecks, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, COMPETITORS, ALSO_NAMED, DEPRECATED_NAMED_ALIASES, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, alsoNamedCount, headToHeadText, alsoNamedText, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, ONQ_QUESTIONS, dec15SeedChecks, normaliseQuestion, locationOf, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, COMPETITORS, ALSO_NAMED, DEPRECATED_NAMED_ALIASES, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, alsoNamedCount, headToHeadText, alsoNamedText, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
