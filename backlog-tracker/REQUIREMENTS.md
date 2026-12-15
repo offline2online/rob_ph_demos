@@ -7755,25 +7755,63 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
-  - **PH vs Broadsign and Criteo (shown on Retail Media only; tickets
-    3HzORHZRWJdeNCzfWzxm and 5IDmxJcEnQfQpBQBCDhF):** the tracked competitors are
+  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm and 5IDmxJcEnQfQpBQBCDhF):**
     one fixed list, `COMPETITORS` in `visibility-core.js` (`{key, name,
     aliases}`; add a line to track another): Broadsign, and Criteo, for which an
     `otherVendors` entry of "Criteo", "CitrusAd" or "PromoteIQ" counts (any case,
     trimmed, the whole entry, so "Epsilon/CitrusAd" does not; an answer naming
-    two of them counts once). The heading and the tooltip take their names from
-    that list. Under Retail Media's metric cards, for the latest run, one line per surface:
-    "PH named in X of N answers · Broadsign named in Y of N · Criteo named in Z
-    of N". PH's count is the
-    rows with `named` true, of the rows where `named` was checked ("of N checked
-    answers" when only some were; "PH not checked" when none were, as on
-    `web-search`); Broadsign's is the rows whose `otherVendors` has an entry equal
-    to "Broadsign" (any case, trimmed; "Broadsign Reach" does not count), of every
-    row on that surface. Surfaces where PH naming was checked (AI answers) come
-    first; surfaces are never summed. Below it, a table with one row per run
-    (oldest first) and one column per surface, the same counts in short form, so
-    the trend over the six-week goal shows. Same styles as the summary. The
-    summary computes the same counts, per run, for every industry and topic set.
+    two of them counts once); for Broadsign the entry equals "Broadsign" ("Broadsign
+    Reach" does not count). PH's count is the rows with `named` true, of the rows
+    where `named` was checked ("Not checked" when none were, as on `web-search`); a
+    vendor's is the rows whose `otherVendors` name it, of every row on that surface.
+    The summary computes these counts per surface, for the latest run and every
+    run, for every industry and topic set (`headToHead`).
+  - **Named in AI answers by run (every group; ticket QYFI58W1pVdzP0lvK08R,
+    replacing the per-run "PH vs Broadsign and Criteo" table):** under each
+    group's metric cards, a block that folds: open on Retail media, folded on
+    every other group (the chevron button opens it). Per run, oldest first, one
+    line each for the share of AI answers (rows where `named` was checked) naming
+    Personalisation Hub, Broadsign and Criteo (`vendorShareRuns`), on a time axis;
+    then a small table of the latest run per surface (Answers, Personalisation
+    Hub, Broadsign, Criteo, each "n of m"). **Criteo may be a partner (Rob, 15 Dec
+    2026):** the page labels Broadsign "Broadsign (competitor)" and Criteo only ever
+    "Criteo (also named)" (`vendorLabel`), and the heading is the neutral "Named
+    in AI answers by run": nothing on the page puts Criteo under a competitor,
+    rival or head-to-head heading. One run shows "Baseline only"; no AI answer
+    reads "Not checked yet".
+  - **Scorecard (ticket QYFI58W1pVdzP0lvK08R):** at the top of the section, one
+    tile per group shown, Retail media first, then the topic sets (Omni-channel
+    personalisation, Connected experiences, Digital signage for retail), then the
+    other website industries (`SCORECARD_ORDER`). Each tile: In top 10, Named in
+    AI answers and Cited in AI answers, with the latest share, the change in
+    points against the baseline (the first run that checked that metric; "Baseline"
+    while the latest run is the baseline) and against the previous run, green up
+    and red down ("–" with nothing to compare); the baseline date; and the active
+    questions with no run as "n not checked yet", a button that goes to the
+    group's question list ("All checked" when none). The group name goes to the
+    group's block. The groups' own blocks keep their order (industries, then
+    topic sets).
+  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
+    chart plots every run from the baseline on a time axis (the runs are the
+    weekly checks), the three shares as lines, the baseline as a dashed vertical
+    line, and each search and AI work live date (below) on or after the baseline
+    as a flagged vertical marker, hover for the tickets; a group with one run
+    shows its single point and "Baseline only".
+  - **Search & AI work (ticket QYFI58W1pVdzP0lvK08R):** under the scorecard, the
+    agent tickets doing search and AI work, picked by the "seo-geo" marker: a
+    title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
+    tag field, so the title prefix is the marker). Per ticket: the title (a link
+    to the card), the industries and topics its title names ("All" when none:
+    site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
+    and the day it went live (`mergedAt`, UTC). An archived ticket is listed only
+    if it went live; live tickets first, newest first, then Approved, Ready for
+    Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
+    of every group the title names, or of every group for site-wide work
+    (`workMarkers`). The page reads the tickets with one title range query per
+    prefix (`WORK_TITLE_PREFIXES`), which `firestore.rules` allows only to an
+    admin (who reads every ticket); for anyone else the list reads "Shown to
+    admins" and no markers are drawn. Under the Industry filter, the tickets for
+    that industry and the site-wide ones.
   - **Objection tags (Retail Media evaluation questions; ticket
     CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
     `retail-media-18` says in its `notes` which objections the answer raised
@@ -7797,7 +7835,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     the weekly blog routine's content gaps, and per industry and topic set
     `headToHead`: the same PH and competitor counts per surface (`brandNamed`,
     `broadsignNamed`, `criteoNamed`, and `competitors: {broadsign, criteo}`)
-    for the latest run and every run. All three tools take the topic set slugs
+    for the latest run and every run. Each of `ranked`, `named` and `cited` also
+    carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
+    QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
+    list above (only the tickets the caller may see: all for an admin, their own
+    for a member). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)

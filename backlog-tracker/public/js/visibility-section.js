@@ -9,11 +9,20 @@
 // firestore.rules refuses the write anyway); the results are written by the weekly
 // agent check over MCP (record_visibility_check), never on the page.
 // Rules in visibility-core.js. No explanatory copy: help is in the info tooltips.
-import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+// Ticket QYFI58W1pVdzP0lvK08R added, at the top, a scorecard (one tile per group: latest
+// share with the change against the baseline and the previous run, and the active
+// questions not checked yet) and the search and AI work list (tickets whose title starts
+// "Search & AI:" or "SEO", with their column and live date; read by admins, who may read
+// every ticket); per group, the trend over every run from the baseline, with the baseline
+// and each live date marked, and the share of AI answers naming Personalisation Hub,
+// Broadsign (the competitor) and Criteo (only ever "also named") per run, folded away
+// except for Retail media.
+import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_GROUPS, industryLabel, surfaceLabel, KNOWN_SURFACES,
-  fmtShare, fmtPoints, resultText, trendLines, METRICS, HEAD_TO_HEAD_INDUSTRIES, headToHeadText, competitorNames, competitorAliasText,
+  fmtShare, fmtPoints, resultText, METRICS, COMPETITORS, competitorCount, competitorAliasText, vendorLabel,
+  scorecardSort, WORK_TITLE_PREFIXES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines,
 } from "./visibility-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -26,14 +35,21 @@ const METRIC_INFO = {
   named: { label: "Named in AI answers", info: "AI answers that name Personalisation Hub, of the AI answers checked in the latest run that checked AI answers." },
   cited: { label: "Site cited", info: "AI answers that cite or link personalisationhub.com, of the AI answers checked in the latest run that checked citations." },
 };
+// The scorecard's rows (ticket QYFI58W1pVdzP0lvK08R).
+const TILE_LABELS = { ranked: "In top 10", named: "Named in AI answers", cited: "Cited in AI answers" };
+const SCORE_HELP = "Per industry and topic: the latest share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and against the previous run.";
+const WORK_HELP = "Agent tickets doing search and AI work: titles starting \"Search & AI:\" or \"SEO\". Each live date is marked on the trend charts of the industries and topics the title names, or on every chart when it names none.";
 
 export function mountVisibilitySection({ db, $ }) {
   let questions = [], checks = [], loaded = { q: false, c: false };
   let unsubs = [], bound = false;
   let industry = "";
   const open = new Set(); // expanded question ids
+  const fold = new Set(["retail-media"]); // groups whose "Named in AI answers by run" block is open
   let menu = null; // question id whose "⋯" menu is open
   let editing = null; // {id|null}
+  // Search and AI work: "loading", "ok", or "unavailable" (only admins read every ticket).
+  let work = [], workState = "loading";
   const me = () => { try { const u = getAuth().currentUser; return String((u && u.email) || "").toLowerCase(); } catch { return ""; } };
 
   function start() {
@@ -42,6 +58,18 @@ export function mountVisibilitySection({ db, $ }) {
       (err) => console.warn("backlog-tracker: visibility questions", err)));
     unsubs.push(onSnapshot(collection(db, "visibilityChecks"), (snap) => { checks = snap.docs.map((d) => normaliseCheck(d.id, d.data())); loaded.c = true; draw(); },
       (err) => console.warn("backlog-tracker: visibility checks", err)));
+    if (document.documentElement.dataset.consoleRole !== "admin") { workState = "unavailable"; return; }
+    // One title range per prefix; firestore.rules lets an admin read every ticket.
+    const sets = WORK_TITLE_PREFIXES.map(() => []);
+    WORK_TITLE_PREFIXES.forEach((p, i) => {
+      unsubs.push(onSnapshot(query(collection(db, "backlogItems"), where("title", ">", p), where("title", "<", `${p}`)), (snap) => {
+        sets[i] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const byId = new Map(sets.flat().map((x) => [x.id, x]));
+        work = workFromItems([...byId.values()]);
+        workState = "ok";
+        draw();
+      }, (err) => { console.warn("backlog-tracker: visibility work", err); workState = "unavailable"; draw(); }));
+    });
   }
   function stop() { unsubs.forEach((u) => u()); unsubs = []; closeMenu(); closeForm(); }
 
@@ -135,6 +163,23 @@ export function mountVisibilitySection({ db, $ }) {
         else setActive(id, act.dataset.visAct === "activate");
         return;
       }
+      const f = t.closest("[data-vis-fold]");
+      if (f) {
+        const slug = f.dataset.visFold;
+        if (fold.has(slug)) fold.delete(slug); else fold.add(slug);
+        draw();
+        const again = $("funnel-vis-body").querySelector(`[data-vis-fold="${CSS.escape(slug)}"]`);
+        if (again) again.focus();
+        return;
+      }
+      // A scorecard tile's name goes to its group; its "not checked yet" count to the group's questions.
+      const go = t.closest("[data-vis-goto], [data-vis-unchecked]");
+      if (go) {
+        const slug = go.dataset.visGoto || go.dataset.visUnchecked;
+        const target = go.dataset.visGoto ? $("funnel-vis-body").querySelector(`[data-vis-ind="${CSS.escape(slug)}"]`) : $(`funnel-vis-q-${slug}`);
+        if (target) { target.scrollIntoView({ block: "start", behavior: "smooth" }); target.setAttribute("tabindex", "-1"); target.focus({ preventScroll: true }); }
+        return;
+      }
       const exp = t.closest("[data-vis-expand]");
       if (exp) {
         const id = exp.dataset.visExpand;
@@ -175,20 +220,79 @@ export function mountVisibilitySection({ db, $ }) {
       + `<div class="funnel-card-value">${esc(fmtShare(d.share))}</div>`
       + `<div class="funnel-card-foot"><span class="vis-of">${esc(of)}</span>${delta}</div></div>`;
   }
-  function chartHtml(v) {
-    const W = 600, H = 120;
-    if (!v.trend.length) return "";
-    const lines = trendLines(v.trend, W, H);
-    const n = v.trend.length;
-    const x = (i) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
-    const dots = METRICS.map((m) => v.trend.map((t, i) => (t[m] == null ? "" : `<circle data-line="${m}" cx="${x(i).toFixed(1)}" cy="${(H - (t[m] / 100) * H).toFixed(1)}" r="3"><title>${esc(`${METRIC_INFO[m].label}, week of ${fmtDate(t.week)}: ${fmtShare(t[m])}`)}</title></circle>`)).join("")).join("");
-    const label = v.trend.map((t) => `${fmtDate(t.week)}: ${METRICS.map((m) => `${METRIC_INFO[m].label} ${fmtShare(t[m])}`).join(", ")}`).join("; ");
-    const legend = `<ul class="funnel-ai-legend vis-legend" aria-label="Lines">${METRICS.map((m) => `<li><span class="vis-swatch" data-line="${m}" aria-hidden="true"></span><span>${esc(METRIC_INFO[m].label)}</span></li>`).join("")}</ul>`;
-    return `<div class="vis-trend"><h5 class="funnel-ai-sub">Weekly trend${tip("Each week's latest run, 0 to 100%.")}</h5>${legend}`
-      + `<svg class="vis-chart" viewBox="-6 -6 ${W + 12} ${H + 12}" role="img" aria-label="${esc(`Weekly trend for ${v.name}: ${label}`)}" focusable="false">`
+  // A delta in points, coloured up or down ("–" with nothing to compare against).
+  // In the scorecard's narrow tiles the colour and the sign carry the direction, without the arrow.
+  function deltaHtml(c, title, attr) {
+    if (c == null) return `<span class="funnel-delta" ${attr} title="${esc(title)}">–</span>`;
+    return `<span class="funnel-delta ${c > 0 ? "up" : c < 0 ? "down" : ""}" ${attr} title="${esc(title)}">${esc(fmtPoints(c))}</span>`;
+  }
+  // Trend over every run from the baseline, on a time axis (ticket QYFI58W1pVdzP0lvK08R):
+  // the three shares, the baseline marked, and each search and AI work live date as a flag.
+  const W = 600, H = 120;
+  function markersSvg(marks, x) {
+    return marks.map((m) => `<g class="vis-mark" data-vis-mark="${esc(m.date)}"><title>${esc(`Went live ${fmtDate(m.date)}: ${m.items.map((i) => i.title).join("; ")}`)}</title>`
+      + `<line x1="${x(m.date)}" y1="0" x2="${x(m.date)}" y2="${H}"/><path d="M${x(m.date) - 5} -6 h10 l-5 7 z"/></g>`).join("");
+  }
+  function chartFrame(name, label, body, axisFrom, axisTo, baseline) {
+    return `<svg class="vis-chart" viewBox="-8 -8 ${W + 16} ${H + 16}" role="img" aria-label="${esc(label)}" focusable="false">`
       + `<line class="vis-grid" x1="0" y1="0" x2="${W}" y2="0"/><line class="vis-grid" x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/><line class="vis-grid" x1="0" y1="${H}" x2="${W}" y2="${H}"/>`
-      + METRICS.map((m) => lines[m].map((p) => `<polyline data-line="${m}" points="${p}"/>`).join("")).join("") + dots + `</svg>`
-      + `<div class="funnel-ai-axis" aria-hidden="true"><span>${esc(fmtDate(v.trend[0].week))}</span><span>${esc(fmtDate(v.trend[n - 1].week))}</span></div></div>`;
+      + body + `</svg>`
+      + `<div class="funnel-ai-axis" aria-hidden="true"><span>${esc(baseline ? `Baseline ${fmtDate(axisFrom)}` : fmtDate(axisFrom))}</span>${axisTo && axisTo !== axisFrom ? `<span>${esc(fmtDate(axisTo))}</span>` : ""}</div>`;
+  }
+  function chartHtml(v) {
+    const runs = v.runs.filter((r) => METRICS.some((m) => r[m].of > 0));
+    if (!runs.length) return "";
+    const base = runs[0].date;
+    const marks = workMarkers(work, v.slug).filter((m) => m.date >= base);
+    const axis = timeAxis(runs.map((r) => r.date).concat(marks.map((m) => m.date)), W);
+    const y = (s) => (H - (s / 100) * H).toFixed(1);
+    const lines = METRICS.map((m) => seriesLines(runs.map((r) => ({ date: r.date, value: r[m].of > 0 ? r[m].share : null })), axis.x, H).map((p) => `<polyline data-line="${m}" points="${p}"/>`).join("")).join("");
+    const dots = METRICS.map((m) => runs.map((r) => (r[m].of > 0 ? `<circle data-line="${m}" data-vis-run="${esc(r.date)}" cx="${axis.x(r.date)}" cy="${y(r[m].share)}" r="3.5"><title>${esc(`${TILE_LABELS[m]}, ${fmtDate(r.date)}: ${fmtShare(r[m].share)}`)}</title></circle>` : "")).join("")).join("");
+    const baseLine = `<line class="vis-base" data-vis-baseline="${esc(base)}" x1="${axis.x(base)}" y1="0" x2="${axis.x(base)}" y2="${H}"/>`;
+    const only = runs.length === 1;
+    const label = `Trend for ${v.name} from the baseline, ${fmtDate(base)}: ${runs.map((r) => `${fmtDate(r.date)}: ${METRICS.map((m) => `${TILE_LABELS[m]} ${fmtShare(r[m].of > 0 ? r[m].share : null)}`).join(", ")}`).join("; ")}`
+      + (marks.length ? `. Work went live: ${marks.map((m) => `${fmtDate(m.date)} (${m.items.map((i) => i.title).join("; ")})`).join("; ")}` : "");
+    const legend = `<ul class="funnel-ai-legend vis-legend" aria-label="Lines">${METRICS.map((m) => `<li><span class="vis-swatch" data-line="${m}" aria-hidden="true"></span><span>${esc(TILE_LABELS[m])}</span></li>`).join("")}`
+      + `<li><span class="vis-swatch vis-swatch-base" aria-hidden="true"></span><span>Baseline</span></li>`
+      + (marks.length ? `<li><span class="vis-swatch vis-swatch-mark" aria-hidden="true"></span><span>Work went live</span></li>` : "") + `</ul>`;
+    return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><h5 class="funnel-ai-sub">Weekly trend${tip("Every run from the baseline (the first run), 0 to 100%. Flags mark search and AI work going live; hover one for the tickets.")}${only ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</h5>${legend}`
+      + chartFrame(v.name, label, baseLine + markersSvg(marks, axis.x) + lines + dots, axis.from, axis.to, true) + `</div>`;
+  }
+  // Named in AI answers by run (ticket QYFI58W1pVdzP0lvK08R): per run, the share of AI answers
+  // naming Personalisation Hub, Broadsign (the competitor) and Criteo (only ever "also named"),
+  // and a small table of the latest run per surface. Folded away except Retail media.
+  const VENDOR_LINES = [{ key: "ph", label: "Personalisation Hub" }].concat(COMPETITORS.map((k, i) => ({ key: k.key, label: vendorLabel(k, i) })));
+  function headToHeadHtml(v) {
+    const isOpen = fold.has(v.slug);
+    const bodyId = `funnel-vis-h-body-${v.slug}`;
+    const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}"><button type="button" class="vis-fold" data-vis-fold="${esc(v.slug)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${esc(bodyId)}">`
+      + `<span class="material-symbols-outlined" aria-hidden="true">${isOpen ? "expand_more" : "chevron_right"}</span><span>Named in AI answers by run</span></button>`
+      + tip(`Per run, the share of AI answers naming Personalisation Hub, and naming ${VENDOR_LINES.slice(1).map((l) => l.label).join(" and ")}.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the latest run per surface.`) + `</h5>`;
+    let body = "";
+    if (isOpen) {
+      const runs = v.vendorRuns;
+      if (!runs.length) body = `<span class="vis-none">Not checked yet</span>`;
+      else {
+        const axis = timeAxis(runs.map((r) => r.runDate), W);
+        const y = (s) => (H - (s / 100) * H).toFixed(1);
+        const lines = VENDOR_LINES.map((l) => seriesLines(runs.map((r) => ({ date: r.runDate, value: r[l.key] ? r[l.key].share : null })), axis.x, H).map((p) => `<polyline data-line="${l.key}" points="${p}"/>`).join("")).join("");
+        const dots = VENDOR_LINES.map((l) => runs.map((r) => (r[l.key] ? `<circle data-line="${l.key}" data-vis-run="${esc(r.runDate)}" cx="${axis.x(r.runDate)}" cy="${y(r[l.key].share)}" r="3.5"><title>${esc(`${l.label}, ${fmtDate(r.runDate)}: ${fmtShare(r[l.key].share)} (${r[l.key].n} of ${r.answers} answers)`)}</title></circle>` : "")).join("")).join("");
+        const label = `AI answers naming each vendor for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${VENDOR_LINES.map((l) => `${l.label} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
+        const legend = `<ul class="funnel-ai-legend vis-legend" aria-label="Lines">${VENDOR_LINES.map((l) => `<li data-vis-vendor-line="${esc(l.key)}"><span class="vis-swatch" data-line="${esc(l.key)}" aria-hidden="true"></span><span>${esc(l.label)}</span></li>`).join("")}</ul>`;
+        const h = v.headToHead;
+        const table = h.surfaces.length
+          ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`Latest run, ${fmtDate(h.latestRun)}, per surface`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">${esc(`Latest run · ${fmtDate(h.latestRun)}`)}</th><th scope="col">Answers</th>`
+            + VENDOR_LINES.map((l) => `<th scope="col">${esc(l.label)}</th>`).join("") + `</tr></thead><tbody>`
+            + h.surfaces.map((c) => `<tr data-vis-h2h-surface="${esc(c.surface)}"><th scope="row" class="funnel-ind-name-col">${esc(surfaceLabel(c.surface))}</th><td>${esc(String(c.answers))}</td>`
+              + `<td data-vis-h2h-cell="ph">${esc(c.brandNamed == null ? "Not checked" : `${c.brandNamed} of ${c.brandChecked}`)}</td>`
+              + COMPETITORS.map((k) => `<td data-vis-h2h-cell="${esc(k.key)}">${esc(`${competitorCount(c, k.key)} of ${c.answers}`)}</td>`).join("") + `</tr>`).join("")
+            + `</tbody></table></div>`
+          : "";
+        body = legend + (runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : "")
+          + chartFrame(v.name, label, lines + dots, axis.from, axis.to, false) + table;
+      }
+    }
+    return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}<div class="vis-h2h-body" id="${esc(bodyId)}"${isOpen ? "" : " hidden"}>${body}</div></div>`;
   }
   function vendorsHtml(v) {
     const top = v.namedInstead.slice(0, 10);
@@ -197,26 +301,6 @@ export function mountVisibilitySection({ db, $ }) {
       : `<tr><td colspan="3" class="vis-none">None recorded</td></tr>`;
     return `<div class="vis-vendors"><h5 class="funnel-ai-sub" id="funnel-vis-v-${esc(v.slug)}">Named instead${tip("Vendors named in AI answers to this industry's questions, by how many answers named them, over every run.")}</h5>`
       + `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table" aria-labelledby="funnel-vis-v-${esc(v.slug)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Vendor</th><th scope="col">Answers</th><th scope="col">Last named</th></tr></thead><tbody>${body}</tbody></table></div></div>`;
-  }
-  // PH vs Broadsign and Criteo (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF; the list is
-  // COMPETITORS in visibility-core.js): the latest run per surface, then every run.
-  function headToHeadHtml(v) {
-    if (!HEAD_TO_HEAD_INDUSTRIES.includes(v.slug)) return "";
-    const h = v.headToHead;
-    const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}">PH vs ${esc(competitorNames())}${h.latestRun ? ` · ${esc(fmtDate(h.latestRun))}` : ""}${tip(`For the latest run, per surface: the answers naming Personalisation Hub, of the answers where that was checked, and the answers naming ${competitorNames()}, each of every answer.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the same for every run.`)}</h5>`;
-    if (!h.surfaces.length) return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}<span class="vis-none">Not checked yet</span></div>`;
-    const lines = `<ul class="vis-hist vis-h2h-latest" aria-labelledby="funnel-vis-h-${esc(v.slug)}">`
-      + h.surfaces.map((c) => `<li data-vis-h2h-surface="${esc(c.surface)}"><span class="vis-hist-surface">${esc(surfaceLabel(c.surface))}</span><b>${esc(headToHeadText(c))}</b></li>`).join("") + `</ul>`;
-    const surfaces = [...new Set(h.history.flatMap((run) => run.surfaces.map((c) => c.surface)))]
-      .sort((a, b) => { const i = h.surfaces.findIndex((c) => c.surface === a), j = h.surfaces.findIndex((c) => c.surface === b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); });
-    const rows = h.history.map((run) => {
-      const by = new Map(run.surfaces.map((c) => [c.surface, c]));
-      return `<tr data-vis-h2h-run="${esc(run.runDate)}"><th scope="row" class="funnel-ind-name-col">${esc(fmtDate(run.runDate))}</th>`
-        + surfaces.map((s) => `<td data-vis-h2h-cell="${esc(s)}">${esc(by.has(s) ? headToHeadText(by.get(s), true) : "–")}</td>`).join("") + `</tr>`;
-    }).join("");
-    const table = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`PH vs ${competitorNames()} by run`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">Run</th>`
-      + surfaces.map((s) => `<th scope="col">${esc(surfaceLabel(s))}</th>`).join("") + `</tr></thead><tbody>${rows}</tbody></table></div>`;
-    return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}${lines}${table}</div>`;
   }
   function questionsHtml(v) {
     const surfaces = [...new Set([...KNOWN_SURFACES.filter((s) => v.questionRows.some((q) => q.latest.some((r) => r.surface === s))), ...v.questionRows.flatMap((q) => q.latest.map((r) => r.surface))])];
@@ -250,6 +334,48 @@ export function mountVisibilitySection({ db, $ }) {
         : `<span class="vis-none">No questions yet</span>`)
       + `</div>`;
   }
+  // The scorecard (ticket QYFI58W1pVdzP0lvK08R): one tile per group, Retail media first,
+  // then the topic sets, then the other website industries.
+  function tileHtml(v) {
+    const rows = METRICS.map((m) => {
+      const d = v.latest[m];
+      const baseTitle = d.baselineDate ? `Baseline ${fmtDate(d.baselineDate)}: ${fmtShare(d.baselineShare)}` : "Not checked yet";
+      const prevTitle = d.prevDate ? `Previous run ${fmtDate(d.prevDate)}: ${fmtShare(d.prevShare)}` : "No previous run to compare with";
+      const vsBase = d.share != null && d.baselineChange == null
+        ? `<span class="vis-tile-base" data-vis-vs="baseline" title="${esc(baseTitle)}">Baseline</span>`
+        : deltaHtml(d.baselineChange, baseTitle, 'data-vis-vs="baseline"');
+      return `<tr data-vis-tile-metric="${m}"><th scope="row">${esc(TILE_LABELS[m])}</th><td class="vis-tile-share">${esc(fmtShare(d.share))}</td>`
+        + `<td>${vsBase}</td><td>${deltaHtml(d.change, prevTitle, 'data-vis-vs="previous"')}</td></tr>`;
+    }).join("");
+    const unchecked = v.uncheckedCount
+      ? `<button type="button" class="vis-tile-link" data-vis-unchecked="${esc(v.slug)}">${esc(`${v.uncheckedCount} not checked yet`)}</button>`
+      : `<span class="vis-of" data-vis-unchecked-none>${v.activeQuestions ? "All checked" : "No questions yet"}</span>`;
+    return `<div class="funnel-card vis-tile" role="listitem" data-vis-tile="${esc(v.slug)}">`
+      + `<button type="button" class="vis-tile-name" data-vis-goto="${esc(v.slug)}">${esc(v.name)}</button>`
+      + `<table class="vis-tile-table"><thead><tr><th scope="col"><span class="funnel-sr">Measure</span></th><th scope="col">Latest</th><th scope="col">vs baseline</th><th scope="col">vs previous</th></tr></thead><tbody>${rows}</tbody></table>`
+      + `<div class="vis-tile-foot"><span class="vis-of">${esc(v.baselineDate ? `Baseline ${fmtDate(v.baselineDate)}` : "No run yet")}</span>${unchecked}</div></div>`;
+  }
+  function scorecardHtml(list) {
+    return `<div class="vis-score-wrap"><h4 class="funnel-ai-sub" id="funnel-vis-score-title">Scorecard${tip(SCORE_HELP)}</h4>`
+      + `<div class="vis-score" role="list" aria-labelledby="funnel-vis-score-title">${scorecardSort(list).map(tileHtml).join("")}</div></div>`;
+  }
+  // Search and AI work: title, the groups it names, its column and the day it went live.
+  function workHtml(slug) {
+    const head = `<h4 class="funnel-ai-sub" id="funnel-vis-work-title">Search &amp; AI work${tip(WORK_HELP)}</h4>`;
+    let body;
+    if (workState === "unavailable") body = `<span class="vis-none" data-vis-work-state="unavailable">Shown to admins</span>`;
+    else if (workState === "loading") body = "";
+    else {
+      const list = slug ? workForGroup(work, slug) : work;
+      body = list.length
+        ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-work-table" aria-labelledby="funnel-vis-work-title"><thead><tr><th scope="col" class="funnel-ind-name-col">Ticket</th><th scope="col">Industry or topic</th><th scope="col">Column</th><th scope="col">Live</th></tr></thead><tbody>`
+          + list.map((w) => `<tr data-vis-work-item="${esc(w.id)}"><th scope="row" class="funnel-ind-name-col"><a class="vis-work-link" href="#item-${esc(w.id)}">${esc(w.title)}</a></th>`
+            + `<td>${esc(w.groups.length ? w.groups.map(industryLabel).join(", ") : "All")}</td><td data-vis-work-column>${esc(w.column)}</td><td data-vis-work-live>${esc(w.liveDate ? fmtDate(w.liveDate) : "–")}</td></tr>`).join("")
+          + `</tbody></table></div>`
+        : `<span class="vis-none" data-vis-work-state="empty">No search and AI work yet</span>`;
+    }
+    return `<div class="vis-work" data-vis-work>${head}${body}</div>`;
+  }
   function industryHtml(v) {
     return `<div class="vis-ind" data-vis-ind="${esc(v.slug)}"><h4 class="vis-ind-name">${esc(v.name)}</h4>`
       + `<div class="vis-metrics" role="list" aria-label="${esc(`${v.name} visibility`)}">${METRICS.map((m) => metricHtml(m, v)).join("")}</div>`
@@ -265,7 +391,7 @@ export function mountVisibilitySection({ db, $ }) {
     let body;
     if (!loaded.q || !loaded.c) body = "";
     else if (!v.industries.length) body = `<span class="vis-none" data-vis-state="empty">No questions yet</span>`;
-    else body = v.industries.map((i) => industryHtml(i)).join("");
+    else body = scorecardHtml(v.industries) + workHtml(v.filtered ? v.industries[0].slug : "") + v.industries.map((i) => industryHtml(i)).join("");
     $("funnel-vis-body").innerHTML = head + body;
     if (menu && !$("funnel-vis-body").querySelector(`[data-vis-menu="${CSS.escape(menu)}"]`)) closeMenu();
   }

@@ -1673,6 +1673,10 @@ Conversion Funnel.
   null when none was, as on `web-search`); `broadsignNamed` is the answers whose
   `otherVendors` include "Broadsign" (any case), of `answers`; `criteoNamed` the
   same for "Criteo", "CitrusAd", "PromoteIQ". AI answer surfaces first.
+  Each metric also has `baselineShare`, `baselineDate`, `baselineChange` (against
+  the first run that checked it). `work`: the search and AI tickets you can see
+  (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,
+  column, liveDate, groups}`, live first; quote it in the weekly rankings report.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
@@ -1683,16 +1687,11 @@ Conversion Funnel.
   or an industry that is not the question's own refuses the whole call. A row's
   id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
   never counts them twice.
-- Each tool first runs the seed steps, each once under its own marker: the 16
-  Fuel & Convenience and Grocery questions, the 10 Retail Media questions, the
-  swap of two questions for two buyers ask (deactivated, never deleted), and the
-  12 Dec 2026 baseline with only the AI answer checks actually run, and
-  `retail-media-11` "What are the best Broadsign alternatives for in-store retail
-  media?", and the seven Retail Media evaluation questions `retail-media-12` to
-  `retail-media-18` (self-hosted against SaaS; ticket CKCDBkJY9oNbjTh4ak6T), and the
-  15 Dec 2026 run (`retail-media-19` to `22`, 13 topic questions) (51 active questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
-  AI visibility"). A question a person edited or deactivated, and any run but
-  the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.
+- Each tool first runs the seed steps, each once under its own marker
+  (51 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
+  baselines are in REQUIREMENTS.md → Conversion Funnel → "Search & AI
+  visibility"). A question a person edited or deactivated, and any run but the
+  seed's own rows, is left as it is. Questions are edited on the page.
 - **Objection tags on the Retail Media evaluation questions** (ticket
   CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
   retailer should choose between a self-hosted retail media platform (in its own

@@ -41,10 +41,18 @@ function fakeDb(opts = {}) {
   });
   return {
     state,
-    collection: (c) => ({
-      get: async () => { const docs = Object.keys(col(c)).map((id) => ({ id, data: () => col(c)[id] })); return { docs, forEach: (f) => docs.forEach(f) }; },
-      doc: (id) => ref(c, id),
-    }),
+    collection: (c) => {
+      // where() for the work list's title ranges (ticket QYFI58W1pVdzP0lvK08R): ">", "<" and "==".
+      const q = (filters) => ({
+        where: (f, op, v) => q(filters.concat([[f, op, v]])),
+        get: async () => {
+          const ok = (d) => filters.every(([f, op, v]) => d[f] != null && (op === ">" ? d[f] > v : op === "<" ? d[f] < v : op === "==" ? d[f] === v : false));
+          const docs = Object.keys(col(c)).filter((id) => ok(col(c)[id])).map((id) => ({ id, data: () => col(c)[id] }));
+          return { docs, forEach: (f) => docs.forEach(f) };
+        },
+      });
+      return { get: q([]).get, where: q([]).where, doc: (id) => ref(c, id) };
+    },
     batch: () => { const ops = []; return { set: (r, d) => ops.push(() => r.set(d)), update: (r, d) => ops.push(() => r.update(d)), delete: (r) => ops.push(() => r.delete()), commit: async () => { for (const o of ops) await o(); } }; },
   };
 }
@@ -600,6 +608,91 @@ await test("the live database (every earlier step run, a 13 Dec run recorded, qu
   assert.deepStrictEqual([again.questions, again.checks], [0, 1], "only the missing row is written");
   assert.strictEqual(stubDb.state.visibilityChecks["2026-12-15_google-ai-overview_retail-media-19"].named, true);
   assert.strictEqual(stubDb.state.visibilityQuestions["retail-digital-signage-02"].text, "Edited");
+});
+
+// ── Scorecard, trends and work status (ticket QYFI58W1pVdzP0lvK08R) ──
+const admin = { email: "admin@ph.example", role: "admin", scopes: ["board.read", "board.write"] };
+// The live shape of the board's search and AI work, 15 Dec 2026.
+const WORK_ITEMS = {
+  w1: { title: "SEO: one target search per retail media, fuel and grocery page", status: "published-live", projectId: "web", mergedAt: "2026-12-14T08:16:55.798Z", boardOwnerEmail: "owner@example.com" },
+  w2: { title: "Search & AI: one omnichannel page and one retail signage page", status: "published-live", projectId: "web", mergedAt: "2026-12-14T20:01:00Z", boardOwnerEmail: "owner@example.com" },
+  w3: { title: "Search & AI: industry pages, signage and connected wording", status: "backlog", projectId: "web", boardOwnerEmail: "sam@ph.example" },
+  w4: { title: "Search & AI: Criteo comparison page for in-store retail media", status: "archived", projectId: "web", boardOwnerEmail: "owner@example.com" },
+  w5: { title: "SEO hygiene: noindex tags, plain post slugs, alt text, nav label", status: "archived", projectId: "web", mergedAt: "2026-12-10T09:00:00Z", boardOwnerEmail: "owner@example.com" },
+  w6: { title: "Search & AI: retail media FAQ answers", status: "ready-to-publish", projectId: "web", boardOwnerEmail: "owner@example.com" },
+  x1: { title: "Search tickets server-side by number", status: "published-live", projectId: "web", mergedAt: "2026-12-01T00:00:00Z" },
+  x2: { title: "SEOul store pilot", status: "backlog", projectId: "web" },
+};
+async function liveDb() {
+  stubDb = fakeDb();
+  await ensureVisibilitySeed(stubDb);
+  await tools.record_visibility_check.run(run13(), editor);
+  delete stubDb.state.consoleConfig[TOPICS_MARKER];
+  await ensureVisibilitySeed(stubDb);
+  stubDb.state.backlogItems = JSON.parse(JSON.stringify(WORK_ITEMS));
+  return stubDb;
+}
+
+await test("baseline: each metric carries the first run that checked it; Retail media's Named is 33.3% at the 12 Dec baseline and -33.3 pts since; a topic set at its 15 Dec baseline has no change yet", async () => {
+  await liveDb();
+  const out = body(await tools.get_visibility_summary.run({}, admin));
+  const by = Object.fromEntries(out.industries.map((s) => [s.industry, s]));
+  const rm = by["retail-media"];
+  assert.deepStrictEqual([rm.named.share, rm.named.baselineShare, rm.named.baselineDate, rm.named.baselineChange, rm.named.prevDate, rm.named.change], [0, 33.3, "2026-12-12", -33.3, "2026-12-13", -33.3]);
+  assert.deepStrictEqual([rm.cited.baselineShare, rm.cited.baselineDate, rm.ranked.baselineShare, rm.ranked.baselineChange], [33.3, "2026-12-12", 0, 0]);
+  for (const slug of core.VIS_TOPICS) {
+    for (const m of core.METRICS) assert.deepStrictEqual([by[slug][m].share, by[slug][m].baselineShare, by[slug][m].baselineDate, by[slug][m].baselineChange, by[slug][m].change], [0, 0, "2026-12-15", null, null], `${slug} ${m}: baseline only`);
+  }
+  const none = core.industrySummary("banking", [], []);
+  assert.deepStrictEqual([none.latest.named.baselineShare, none.latest.named.baselineDate, none.latest.named.baselineChange, none.baselineDate, none.uncheckedCount], [null, null, null, null, 0]);
+});
+
+await test("named in AI answers by run: Retail media's share of AI answers naming PH, Broadsign and Criteo on 12, 13 and 15 Dec; web search rows are not AI answers", async () => {
+  await liveDb();
+  const { questions, checks } = fromStore(stubDb);
+  const rm = core.industrySummary("retail-media", questions, checks);
+  assert.deepStrictEqual(rm.vendorRuns.map((r) => [r.runDate, r.answers, r.ph.share, r.broadsign.share, r.criteo.share]),
+    [["2026-12-12", 3, 33.3, 33.3, 33.3], ["2026-12-13", 3, 33.3, 33.3, 66.7], ["2026-12-15", 4, 0, 25, 75]]);
+  assert.strictEqual(rm.baselineDate, "2026-12-12");
+  const ce = core.industrySummary("connected-experiences", questions, checks);
+  assert.deepStrictEqual(ce.vendorRuns.map((r) => [r.runDate, r.answers]), [["2026-12-15", 3]], "a topic set: one run, its baseline");
+  assert.strictEqual(ce.uncheckedCount, 1, "connected-experiences-04 was not checked");
+  // The page's labels: Broadsign is the competitor; Criteo is only ever "also named".
+  assert.deepStrictEqual(core.COMPETITORS.map(core.vendorLabel), ["Broadsign (competitor)", "Criteo (also named)"]);
+});
+
+await test("work status: get_visibility_summary lists the search and AI tickets (\"Search & AI:\" or \"SEO\" titles) with column, live date and groups, live first; an archived ticket only once it went live; a member sees only their own", async () => {
+  await liveDb();
+  const out = body(await tools.get_visibility_summary.run({}, admin));
+  assert.deepStrictEqual(out.work.map((w) => [w.id, w.column, w.liveDate]),
+    [["w2", "Deployed", "2026-12-14"], ["w1", "Deployed", "2026-12-14"], ["w5", "Deployed", "2026-12-10"], ["w6", "Approved", ""], ["w3", "Backlog", ""]]);
+  const w1 = out.work.find((w) => w.id === "w1");
+  assert.deepStrictEqual(w1, { id: "w1", title: WORK_ITEMS.w1.title, projectId: "web", status: "published-live", column: "Deployed", liveDate: "2026-12-14", groups: ["retail-media", "convenience", "grocery"] });
+  assert.deepStrictEqual(out.work.find((w) => w.id === "w2").groups, ["omnichannel-personalisation", "retail-digital-signage"]);
+  assert.deepStrictEqual(out.work.find((w) => w.id === "w5").groups, [], "names no group: site-wide");
+  // One industry: the tickets naming it, and the site-wide ones.
+  const rmOnly = body(await tools.get_visibility_summary.run({ industry: "retail-media" }, admin));
+  assert.deepStrictEqual(rmOnly.work.map((w) => w.id), ["w1", "w5", "w6"]);
+  // A member who is not an admin sees only the tickets they own.
+  const mine = body(await tools.get_visibility_summary.run({}, editor));
+  assert.deepStrictEqual(mine.work.map((w) => w.id), ["w3"]);
+  // Markers for the trend charts: each live date once, oldest first.
+  assert.deepStrictEqual(core.workMarkers(out.work, "retail-media").map((m) => [m.date, m.items.map((i) => i.id)]), [["2026-12-10", ["w5"]], ["2026-12-14", ["w1"]]]);
+  assert.deepStrictEqual(core.workMarkers(out.work, "omnichannel-personalisation").map((m) => [m.date, m.items.map((i) => i.id)]), [["2026-12-10", ["w5"]], ["2026-12-14", ["w2"]]]);
+  // Timestamps in every form the client and admin SDKs hand back.
+  for (const v of ["2026-12-14T08:16:55Z", Date.parse("2026-12-14T08:16:55Z"), new Date("2026-12-14T08:16:55Z"), { toMillis: () => Date.parse("2026-12-14T08:16:55Z") }, { toDate: () => new Date("2026-12-14T08:16:55Z") }, { _seconds: Date.parse("2026-12-14T08:16:55Z") / 1000 }]) assert.strictEqual(core.dayOf(v), "2026-12-14");
+  assert.strictEqual(core.dayOf(null), "");
+});
+
+await test("scorecard and charts: Retail media first, then the topic sets, then the other industries; a time axis from the baseline; lines break on a run that did not check a metric", () => {
+  assert.deepStrictEqual(core.SCORECARD_ORDER, ["retail-media", "omnichannel-personalisation", "connected-experiences", "retail-digital-signage", "convenience", "grocery", "banking", "fashion", "hospitality", "pharmacy", "qsr", "telco"]);
+  assert.deepStrictEqual(core.scorecardSort([{ slug: "grocery" }, { slug: "connected-experiences" }, { slug: "retail-media" }]).map((s) => s.slug), ["retail-media", "connected-experiences", "grocery"]);
+  const axis = core.timeAxis(["2026-12-12", "2026-12-13", "2026-12-15", "2026-12-14"], 600);
+  assert.deepStrictEqual([axis.from, axis.to, axis.x("2026-12-12"), axis.x("2026-12-15"), axis.x("2026-12-14")], ["2026-12-12", "2026-12-15", 0, 600, 400]);
+  assert.strictEqual(core.timeAxis(["2026-12-15"], 600).x("2026-12-15"), 300, "one run sits in the middle");
+  assert.deepStrictEqual(core.seriesLines([{ date: "2026-12-12", value: 0 }, { date: "2026-12-13", value: 50 }, { date: "2026-12-14", value: null }, { date: "2026-12-15", value: 100 }], axis.x, 120), ["0,120 200,60", "600,0"]);
+  assert.ok(["Search & AI: x", "search & ai: x", "SEO: x", "SEO hygiene: x"].every(core.isSeoGeoTitle));
+  assert.ok(!["SEOul pilot", "Search tickets", "Conversion Funnel: search and AI ranking trends"].some(core.isSeoGeoTitle));
 });
 
 console.log(`visibility: ${n} passed`);

@@ -161,6 +161,8 @@ function run(q) {
       if (c.op === "==") rows = rows.filter((r) => same(r.data[c.field], c.value));
       else if (c.op === "!=") rows = rows.filter((r) => r.data[c.field] !== undefined && !same(r.data[c.field], c.value));
       else if (c.op === "array-contains") rows = rows.filter((r) => Array.isArray(r.data[c.field]) && r.data[c.field].some((x) => same(x, c.value)));
+      // Ranges (a title prefix, Search & AI visibility's work list): only documents that have the field.
+      else if (c.op === ">" || c.op === "<" || c.op === ">=" || c.op === "<=") rows = rows.filter((r) => { if (r.data[c.field] === undefined) return false; const k = cmp(r.data[c.field], c.value); return c.op === ">" ? k > 0 : c.op === "<" ? k < 0 : c.op === ">=" ? k >= 0 : k <= 0; });
       else throw new Error(`firebase-stub: where operator ${c.op} not implemented`);
     }
   }

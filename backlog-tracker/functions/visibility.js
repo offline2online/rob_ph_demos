@@ -9,7 +9,10 @@
 //     where the site is absent (content gaps for the weekly blog routine), and
 //     per surface the PH vs competitor counts (headToHead: brandNamed, and per tracked
 //     competitor broadsignNamed, criteoNamed and the competitors map; the list is
-//     COMPETITORS in visibility-core.js).
+//     COMPETITORS in visibility-core.js); each metric also carries baselineShare,
+//     baselineDate and baselineChange (against the first run that checked it), and the
+//     summary carries `work`: the search and AI work tickets (titles starting "Search &
+//     AI:" or "SEO") with their column and live date (ticket QYFI58W1pVdzP0lvK08R).
 //   record_visibility_check (editor): writes one run's rows, one per question per
 //     surface; validates industry, surface and question ids; idempotent per
 //     question, surface and run date (the row's id is runDate_surface_questionId).
@@ -30,6 +33,7 @@
 // edit, deactivation or later run is left as it is.
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./visibility-core");
+const membership = require("./project-membership");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const QUESTIONS = "visibilityQuestions";
@@ -136,6 +140,17 @@ async function loadAll(store = db()) {
   };
 }
 
+// The search and AI work tickets the caller may see (project-membership.canSeeTicket):
+// one Firestore range on title per prefix in WORK_TITLE_PREFIXES, then workFromItems.
+async function loadWork(session, store = db()) {
+  const items = new Map();
+  for (const p of core.WORK_TITLE_PREFIXES) {
+    const snap = await store.collection("backlogItems").where("title", ">", p).where("title", "<", `${p}\uf8ff`).get();
+    snap.forEach((d) => { const x = d.data() || {}; if (membership.canSeeTicket(x, session)) items.set(d.id, { id: d.id, ...x }); });
+  }
+  return core.workFromItems([...items.values()]);
+}
+
 const GROUPS_TEXT = `a website industry (${core.VIS_INDUSTRIES.join(", ")}) or a topic set (${core.VIS_TOPICS.join(", ")})`;
 const INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for every industry and topic set.` };
 
@@ -166,16 +181,19 @@ function visibilityTools(h) {
     },
     {
       name: "get_visibility_summary",
-      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps; and headToHead, PH against each tracked competitor (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, broadsignNamed (answers whose otherVendors include Broadsign, of answers), criteoNamed (answers whose otherVendors include Criteo, CitrusAd or PromoteIQ, of answers), competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor)}], history: the same per run, oldest first}, for every industry and topic set.`,
+      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet, for picking content gaps; and headToHead, PH against each tracked competitor (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, broadsignNamed (answers whose otherVendors include Broadsign, of answers), criteoNamed (answers whose otherVendors include Criteo, CitrusAd or PromoteIQ, of answers), competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor)}], history: the same per run, oldest first}, for every industry and topic set. Each of ranked, named and cited also carries baselineShare, baselineDate and baselineChange: the share in the first run that checked it (the baseline) and the change in points since (null while the latest run is the baseline). Beside the industries, work: the search and AI work tickets you can see (titles starting "Search & AI:" or "SEO"), each {id, title, projectId, status, column (Backlog, Ready for Testing, Approved, Deployed), liveDate (YYYY-MM-DD when it went live, else ""), groups (the industry and topic slugs its title names; [] for site-wide work)}, live ones first, newest first.`,
       scope: "board.read",
       inputSchema: { type: "object", properties: { industry: INDUSTRY_ARG }, additionalProperties: false },
-      async run(args) {
+      async run(args, session) {
         const a = args || {};
         const bad = badIndustry(a.industry);
         if (bad) return toolError(bad);
         await ensureVisibilitySeed();
         const { questions, checks } = await loadAll();
-        return textResult({ industries: core.visibilitySummary(questions, checks, a.industry || "") });
+        let work = [];
+        try { work = await loadWork(session); } catch (err) { console.warn("visibility: work list", err && err.message); }
+        if (a.industry) work = core.workForGroup(work, a.industry);
+        return textResult({ industries: core.visibilitySummary(questions, checks, a.industry || ""), work });
       },
     },
     {
@@ -230,4 +248,4 @@ function visibilityTools(h) {
   ];
 }
 
-module.exports = { visibilityTools, ensureVisibilitySeed, loadAll, QUESTIONS, CHECKS, SEED_STEPS };
+module.exports = { visibilityTools, ensureVisibilitySeed, loadAll, loadWork, QUESTIONS, CHECKS, SEED_STEPS };
