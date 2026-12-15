@@ -127,6 +127,11 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "omnichannel-page.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 15 Dec 2026 (F2Rd7ntQMbU0D6hcW53e): the production check itself (tests/e2e-live.mjs): its leak rule (a public plugin asset link is
+// not a leak), its calculator count (nine industries; the Run Your Own RMN line is allowed) and its handling of the edge (a Cloudflare
+// 429 or challenge page is tried again, then COULD NOT CHECK and exit 2, never FAIL). A fixture server on 127.0.0.1, no network.
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "e2e-live.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 12 Dec 2026: PH Quiet Versions (no WordPress/Elementor version in pages or feeds; readme.html and license.txt deleted).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "quiet-versions.test.php")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
