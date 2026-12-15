@@ -25,7 +25,7 @@ use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers
 $all = require $dir . '/industry-faq.php';
 $ld  = require $dir . '/ld.php';
 $md  = require $dir . '/md.php';
-ok( array_keys( $all ) === array( 'convenience', 'grocery', 'retail-media', 'run-your-own-rmn', 'white-label-retail-media-platform' ), 'entries for convenience, grocery and the three retail media pages only' );
+ok( array_keys( $all ) === array( 'convenience', 'grocery', 'retail-media', 'run-your-own-rmn', 'white-label-retail-media-platform', 'pharmacy', 'telco', 'hospitality', 'fashion', 'qsr', 'banking' ), 'entries for convenience, grocery, the three retail media pages and (15 Dec 2026, tests/industry-search.test.php) the six other industry pages' );
 ok( ind_answers_all() === $all, 'ind_answers_all() reads industry-faq.php' );
 
 /* The ticket's questions, every one on its page */
@@ -205,8 +205,8 @@ foreach ( array( 'convenience', 'grocery', 'retail-media' ) as $key ) {
 }
 ok( false !== strpos( ind_twin_faq_md( 'grocery' ), '[How the retail media platform works](https://personalisationhub.com/white-label-retail-media-platform/)' ), 'grocery twin: the link is absolute' );
 
-/* Other industries are untouched */
-foreach ( array( 'telco', 'pharmacy', 'hospitality', 'banking', 'industries' ) as $key ) {
+/* The industries hub has no entry and is untouched (the six other industry pages have entries since 15 Dec 2026: tests/industry-search.test.php) */
+foreach ( array( 'industries' ) as $key ) {
 	ok( null === ind_answers( $key ) && '' === ind_faq_html( $key ), "$key: no entry" );
 	ok( ind_ld_json( $ld[ $key ], $key, true ) === $ld[ $key ], "$key: JSON-LD unchanged" );
 	ok( ind_twin_with_faq( $md[ $key ], $key ) === $md[ $key ], "$key: twin unchanged" );

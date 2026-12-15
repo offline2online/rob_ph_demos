@@ -158,3 +158,47 @@ add_filter( 'elementor/frontend/the_content', function ( $content ) {
 	$tours = constant( __NAMESPACE__ . '\\TOUR_INDUSTRIES' );
 	return isset( $tours[ $key ]['path'] ) ? tour_fallback_fill( $content, $tours[ $key ]['path'] ) : $content;
 }, 25 );
+
+/*
+ * The tour page's title (15 Dec 2026, ticket HUjKekXDdgYX69DEh6wy). Every walkthrough URL (/industries/<key>/tour, /run-your-own-rmn/tour)
+ * serves the one tour page, whose static <title> reads "Interactive product tour · Telco Retail"; the page's script corrects it in the
+ * browser, so crawlers and link previews saw "Telco Retail" on /industries/retail-media/tour/ and every other tour. tour_title_fix()
+ * rewrites that <title> to the industry of the requested path on the server, with the same names the script uses (TOUR_INDUSTRIES, with
+ * "Telco Retail" for telco). tour.php is not changed: it is too big for the deploy route, so the rewrite is an output buffer opened just
+ * before tour.php answers the request (template_redirect, priority -1).
+ */
+function tour_title_name( $path ) {
+	if ( ! defined( __NAMESPACE__ . '\\TOUR_INDUSTRIES' ) ) {
+		return '';
+	}
+	$p = rtrim( (string) $path, '/' );
+	foreach ( constant( __NAMESPACE__ . '\\TOUR_INDUSTRIES' ) as $key => $t ) {
+		if ( isset( $t['path'] ) && $t['path'] === $p ) {
+			return 'telco' === $key ? 'Telco Retail' : (string) $t['name'];
+		}
+	}
+	return '';
+}
+
+/** The tour page HTML with its first <title> naming the industry of $path; unchanged for any other path. Pure apart from the constant. */
+function tour_title_fix( $html, $path ) {
+	$name = tour_title_name( $path );
+	if ( '' === $name ) {
+		return $html;
+	}
+	$title = '<title>Interactive product tour · ' . htmlspecialchars( $name, ENT_QUOTES, 'UTF-8' ) . ' | Personalisation Hub</title>';
+	$out   = preg_replace( '#<title>[^<]*</title>#', str_replace( [ '\\', '$' ], [ '\\\\', '\\$' ], $title ), (string) $html, 1 );
+	return null === $out ? $html : $out;
+}
+
+add_action( 'template_redirect', function () {
+	$method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET';
+	$uri    = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+	$path   = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	if ( 'GET' !== $method || '' === tour_title_name( $path ) ) {
+		return;
+	}
+	ob_start( function ( $html ) use ( $path ) {
+		return tour_title_fix( $html, $path );
+	} );
+}, -1 );

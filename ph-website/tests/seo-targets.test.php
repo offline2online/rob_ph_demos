@@ -19,7 +19,7 @@ function ok( $cond, $msg ) {
 $root = dirname( __DIR__ );
 $dir  = $root . '/snippets/ph-industry-enhancements';
 $cfg  = json_decode( (string) file_get_contents( $root . '/pages/seo-targets.json' ), true );
-ok( is_array( $cfg ) && 9 === count( $cfg['pages'] ?? array() ), 'seo-targets.json: nine pages (five retail media, fuel and grocery; four Search & AI pages since 15 Dec 2026)' );
+ok( is_array( $cfg ) && 15 === count( $cfg['pages'] ?? array() ), 'seo-targets.json: fifteen pages (five retail media, fuel and grocery; four Search & AI pages and, since ticket HUjKekXDdgYX69DEh6wy, the six other industry pages, 15 Dec 2026)' );
 
 $titles = array();
 $descs  = array();
@@ -29,7 +29,7 @@ foreach ( $cfg['pages'] as $p ) {
 	$tg = $p['target'];
 	// Run Your Own RMN's title is set word for word by ticket 4CtWuldbFaHYH1KWJGXD ("Run Your Own Retail Media Network (RMN) | Personalisation Hub", 61).
 	// Search & AI (15 Dec 2026, ticket nFeLypYPSzSufeVsJzDQ) sets the /personalisation/ (69) and /amazon-signage/ (61) titles word for word.
-	$max = array( '/run-your-own-rmn/' => 61, '/personalisation/' => 69, '/amazon-signage/' => 61 )[ $p['path'] ] ?? 60;
+	$max = array( '/run-your-own-rmn/' => 61, '/personalisation/' => 69, '/amazon-signage/' => 61, '/industries/pharmacy/' => 64, '/industries/telco/' => 61, '/industries/hospitality/' => 67, '/industries/fashion/' => 63, '/industries/banking/' => 63 )[ $p['path'] ] ?? 60;
 	ok( strlen( $t ) >= 50 && strlen( $t ) <= $max, "{$p['path']}: title 50 to $max characters (" . strlen( $t ) . ')' );
 	ok( strlen( $d ) >= 140 && strlen( $d ) <= 155, "{$p['path']}: meta description 140 to 155 characters (" . strlen( $d ) . ')' );
 	ok( false !== stripos( $t, $tg ) || false !== stripos( str_replace( 'How to Start', 'Start', $t ), $tg ), "{$p['path']}: title names \"$tg\"" );
@@ -46,12 +46,12 @@ foreach ( $cfg['pages'] as $p ) {
 	$titles[] = strtolower( $t );
 	$descs[]  = strtolower( $d );
 }
-ok( count( array_unique( $titles ) ) === 9 && count( array_unique( $descs ) ) === 9, 'every title and meta description is unique' );
+ok( count( array_unique( $titles ) ) === 15 && count( array_unique( $descs ) ) === 15, 'every title and meta description is unique' );
 $by = array_column( $cfg['pages'], null, 'path' );
 
 /* The code prints the same values: ld.php's WebPage name and description, operator.php's title, meta, Open Graph and Twitter */
 $ld = require $dir . '/ld.php';
-foreach ( array( 'retail-media' => '/industries/retail-media/', 'convenience' => '/industries/convenience/', 'grocery' => '/industries/grocery/' ) as $key => $path ) {
+foreach ( array( 'retail-media' => '/industries/retail-media/', 'convenience' => '/industries/convenience/', 'grocery' => '/industries/grocery/', 'pharmacy' => '/industries/pharmacy/', 'telco' => '/industries/telco/', 'hospitality' => '/industries/hospitality/', 'fashion' => '/industries/fashion/', 'qsr' => '/industries/qsr/', 'banking' => '/industries/banking/' ) as $key => $path ) {
 	$g  = json_decode( $ld[ $key ], true );
 	$wp = null;
 	foreach ( $g['@graph'] as $node ) {

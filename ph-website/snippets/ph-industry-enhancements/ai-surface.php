@@ -259,6 +259,8 @@ function industry_twin( $key, $updated = null ) {
 		$faq = ai_ld_faq_md( $key );
 		$md  = null === $faq ? $md : ai_twin_set_faq( $md, $faq );
 	}
+	/* "Connected across app, web and store" (ticket HUjKekXDdgYX69DEh6wy): the band every industry page shows, before the FAQ. */
+	$md = function_exists( __NAMESPACE__ . '\\ind_twin_with_connected' ) ? ind_twin_with_connected( $md, $key ) : $md;
 	return ai_twin_with_updated( $md, null === $updated ? ai_industry_modified_date( $key ) : $updated );
 }
 
@@ -302,11 +304,12 @@ function ai_answers_llms_filter( $text, ?array $all = null ) {
 	}
 	$parts = preg_split( '/(?=^## )/m', $text );
 	foreach ( ind_answers_all( $all ) as $key => $e ) {
-		if ( ! is_array( $e ) || empty( $e['howto']['q'] ) ) {
+		/* 'howto': the page's main question; 'llms_faq' (the six industry pages, ticket HUjKekXDdgYX69DEh6wy): the questions its FAQ answers. */
+		$add = ! is_array( $e ) ? '' : ( ! empty( $e['howto']['q'] ) ? ' Main question answered: ' . $e['howto']['q'] : ind_llms_questions( (string) $key, $all ) );
+		if ( '' === $add ) {
 			continue;
 		}
 		$url = preg_quote( ind_answers_url( (string) $key, $all ), '/' );
-		$add = ' Main question answered: ' . $e['howto']['q'];
 		foreach ( $parts as $i => $part ) {
 			if ( 0 === strpos( $part, '## Interactive product tours' ) || 0 === strpos( $part, '## Business model calculator' ) ) {
 				continue;
