@@ -716,6 +716,10 @@ ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
 ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
 
+/* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
+ok( 0 === $cx_rc, 'connected.test.php: ' . implode( ' ', $cx_out ) );
+
 /* Sourced first-party data figures (14 Dec 2026, x6f5qAMkPWKOq6MkEXLR): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/sourced-figures.test.php' ) . ' 2>&1', $sfg_out, $sfg_rc );
 ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
