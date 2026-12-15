@@ -7,14 +7,14 @@
     "live": {
       "matchesRepo": false,
       "liveVersion": "1.9.51",
-      "note": "Deployed 15 Dec 2026 (Deploy to Main of the PH Website train, tickets KVSggWSfuFDhlgP11Axj, x6f5qAMkPWKOq6MkEXLR, 6WDi3MPMzpiBbih6zkWW and 1Sxz34HKpqV1DRgjC70I; clicked 14 Dec 23:38 UTC, applied at about 00:00 UTC on 15 Dec): live is assets 1.9.51, published from the train head ed9455ab. Changed by this deploy: enhance.css (19,442 bytes; sha256 79bb1b571055... on its public URL, equal to the repo), main.php (8,658, the same size as before, version constant 1.9.51), md.php (46,644) and operator-content.php (40,962); all four are byte-identical to ed9455ab, so md.php and operator-content.php now match the repo. Every other live file was as the 1.9.50 record had it. One file has changed since: the next Deploy to Main (ticket N98EXzB14pyxehMcMp5G, clicked 00:20 UTC on 15 Dec 2026, applied 00:27-00:40 UTC from train head 4578da51) published comparison.php, live at 25,480 bytes where it was 20,544, equal to the repo; it changes no asset, so the assets version stays 1.9.51. Against the repo as it is now: every file is live and matches the repo by size (and the public .js/.css by sha256) except these. main.php (8,658 live) and llms.php (6,591 live) are live as deployed; the repo is ahead of them, and holds connected.php (23,086, not live), for the connected retail experiences page (ticket owfhEJZ3iaLuz7HInaWQ, not yet deployed), and their liveBytes/liveSha256 below are the deployed files. tour.php is live at 58,032 bytes, not the repo's 179,204: its walkthrough assets are split into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
+      "note": "Deployed 15 Dec 2026 (Deploy to Main of the PH Website train, tickets KVSggWSfuFDhlgP11Axj, x6f5qAMkPWKOq6MkEXLR, 6WDi3MPMzpiBbih6zkWW and 1Sxz34HKpqV1DRgjC70I; clicked 14 Dec 23:38 UTC, applied at about 00:00 UTC on 15 Dec): live is assets 1.9.51, published from the train head ed9455ab. Changed by this deploy: enhance.css (19,442 bytes; sha256 79bb1b571055... on its public URL, equal to the repo), main.php (8,658, the same size as before, version constant 1.9.51), md.php (46,644) and operator-content.php (40,962); all four are byte-identical to ed9455ab, so md.php and operator-content.php now match the repo. Every other live file was as the 1.9.50 record had it. One file has changed since: the next Deploy to Main (ticket N98EXzB14pyxehMcMp5G, clicked 00:20 UTC on 15 Dec 2026, applied 00:27-00:40 UTC from train head 4578da51) published comparison.php, live at 25,480 bytes where it was 20,544, equal to the repo; it changes no asset, so the assets version stays 1.9.51. Three more files went live with the Deploy to Main after that (tickets owfhEJZ3iaLuz7HInaWQ, xkKR8UDhrkgGOygya4mO and X8ATu2DJTxi6XN1Tm6Bw, clicked 01:06 UTC on 15 Dec 2026, snippet published at about 01:16 UTC from train head eaa08289; 51 files live): connected.php is new (23,086 bytes, sha256 f9c665cf99ea...), main.php went from 8,658 to 8,699 (75370e8ff005...) and llms.php from 6,591 to 6,619 (ac182feec42a...). The Deploy session read all three back byte-identical to eaa08289, so main.php and llms.php match the repo again and their liveBytes/liveSha256 overrides are gone; the other 48 live sizes were unchanged, and the assets version stays 1.9.51 (no asset changed). connected.php is the connected retail experiences page's file; the same deploy published the page (11056) at /connected-retail-experiences/. This entry is the site as that deploy left it, against the repo at eaa08289: every file is live and matches the repo by size (and the public .js/.css by sha256) except these. tour.php is live at 58,032 bytes, not the repo's 179,204: its walkthrough assets are split into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false. Not in this entry yet: the repo has since moved to assets 1.9.52 (tickets KmslnZNbO5nA4kXK3Ftp and nFeLypYPSzSufeVsJzDQ: nine changed files and the new legacy-copy-v5.php), and the next Deploy to Main published them (read as ph-mcp at 05:58 UTC on 15 Dec 2026: 52 files live, main.php 8,745, llms.php 7,216, connected.php still 23,086). The files list, liveSizes and fileMatchesRepo below do not describe that deploy; its record is ticket ZVHy8BOGmHb0RyzVJoHn.",
       "checked": "2026-12-15",
-      "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy sessions at about 00:00 and 00:40 UTC on 15 Dec 2026 and read again at about 00:45 UTC for this record, with the same result (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (enhance.css read again on 15 Dec 2026: 19,442 bytes, sha256 equal to the repo)",
+      "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy sessions at about 00:00, 00:40 and 01:16 UTC on 15 Dec 2026 (the 01:16 read: 51 files; connected.php, main.php and llms.php were also read back and compared byte for byte with train head eaa08289) (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (enhance.css read again on 15 Dec 2026: 19,442 bytes, sha256 equal to the repo)",
       "liveSizes": {
-        "main.php": 8658,
+        "main.php": 8699,
         "ld.php": 51174,
         "md.php": 46644,
-        "llms.php": 6591,
+        "llms.php": 6619,
         "enhance.js": 47193,
         "enhance.css": 19442,
         "footer.css": 2587,
@@ -60,13 +60,14 @@
         "tour-assets-rmn.php": 56695,
         "tour-assets-std.php": 65678,
         "seo-hygiene.php": 8046,
-        "comparison.php": 25480
+        "comparison.php": 25480,
+        "connected.php": 23086
       },
       "fileMatchesRepo": {
-        "main.php": false,
+        "main.php": true,
         "ld.php": true,
         "md.php": true,
-        "llms.php": false,
+        "llms.php": true,
         "enhance.js": true,
         "enhance.css": true,
         "footer.css": true,
@@ -112,7 +113,8 @@
         "tour-assets-rmn.php": false,
         "tour-assets-std.php": false,
         "seo-hygiene.php": true,
-        "comparison.php": true
+        "comparison.php": true,
+        "connected.php": true
       }
     },
     "files": [
@@ -244,16 +246,12 @@
       {
         "name": "llms.php",
         "bytes": 6619,
-        "sha256": "ac182feec42a0bd3eaf435e9fbaebcf20354ab2639caedc577d02398d0a85d13",
-        "liveBytes": 6591,
-        "liveSha256": "d382b5eb278c5b518258a9ff333b83a2697233adf5799a2a6e3449d3b2a52dfc"
+        "sha256": "ac182feec42a0bd3eaf435e9fbaebcf20354ab2639caedc577d02398d0a85d13"
       },
       {
         "name": "main.php",
         "bytes": 8699,
-        "sha256": "75370e8ff00510ef55c7c58d5476e9e4bef8b41a05fa2af743848596152ffe78",
-        "liveBytes": 8658,
-        "liveSha256": "1d0197a94d128fa115ff562bdeebc6906f752e705af36390cba565510eff872e"
+        "sha256": "75370e8ff00510ef55c7c58d5476e9e4bef8b41a05fa2af743848596152ffe78"
       },
       {
         "name": "md.php",
