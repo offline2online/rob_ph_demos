@@ -43,7 +43,10 @@ const LEGAL = ["privacy-policy", "legal", "support"];
 const INDUSTRIES = ["convenience", "hospitality", "telco", "pharmacy", "retail-media", "grocery", "fashion", "qsr", "banking"];
 const TOOL_NAMES = ["describe_platform", "list_industries", "get_industry", "get_feature", "search_help", "get_help_article", "start_free_trial", "book_demo", "get_installation_spec", "calculate_business_model"];
 const LEAKS = /Fatal error|Warning:|Notice:|Stack trace|Traceback|\/var\/www|\/home\/|wp-content\/plugins|PDOException|mysqli|at .+\.(js|php):\d+/i;
-const DEMO_NAMES = /lindt|mipharmacy|amazon-signage|australian-pork|coca-cola|webdemo|lego-comp/i;
+// Demo and client page names that must never appear in a twin or in llms.txt. "amazon-signage" is not one:
+// /amazon-signage/ is the public hardware page (README, "Search & AI: one page each for omnichannel
+// personalisation and retail digital signage") and /digital-signage/ links to it.
+const DEMO_NAMES = /lindt|mipharmacy|australian-pork|coca-cola|webdemo|lego-comp/i;
 
 class Skip extends Error {}
 const fail = (m) => { throw new Error(m); };

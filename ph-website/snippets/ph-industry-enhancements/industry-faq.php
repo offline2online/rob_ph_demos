@@ -30,6 +30,7 @@ return [
 		'definition'  => 'Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account.',
 		'intro'       => 'Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account. It uses your app and loyalty data, the time and the weather to put the right offer on every screen from pump to counter, so more customers walk in and buy.',
 		'updated_end' => true,
+		'connected'   => [ 'Personalisation Hub brings omnichannel personalisation to fuel and convenience: the same first-party data decides what your app, your website and every screen from pump to counter show, so each customer gets one connected experience from an app offer to the till. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an app offer onto the forecourt, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a customer drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right offer for every moment.' ],
 		'faq'         => [
 			[
 				'What software can a convenience store chain use to personalise offers in store?',
@@ -101,6 +102,7 @@ return [
 		'definition'  => 'Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account.',
 		'intro'       => 'Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account. Your loyalty data already knows what each shopper buys, and Personalisation Hub brings it into the aisle, so screens, the app and the deli counter respond to who\'s shopping right now.',
 		'updated_end' => true,
+		'connected'   => [ 'Personalisation Hub brings omnichannel personalisation to supermarkets: the same first-party data decides what your app, your website and every screen in the aisle show, so each shopper gets one connected experience from an online list to the checkout. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an online shop into the store, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a shopper drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right offer for every aisle.' ],
 		'faq'         => [
 			[
 				'What is an in-store personalisation platform for supermarkets?',
@@ -166,6 +168,7 @@ return [
 			[ 'Comparing platforms? See the', 'White Label Retail Media Platform', '/white-label-retail-media-platform/' ],
 		],
 		'updated_end'  => true,
+		'connected'    => [ 'Retail media works best as part of omnichannel personalisation: the same first-party data decides what your app, your website and every store screen show, so shoppers get one connected experience and advertisers reach them across every channel you own. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' joins online and in-store, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a shopper drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' decides what each screen plays.' ],
 		'howto'      => [
 			'q'     => 'How does a retailer launch an in-store retail media network?',
 			'steps' => [
@@ -316,6 +319,263 @@ return [
 				[ 'Who owns the data', 'You, in the systems you build and run', 'Typically shared with, or held by, the network operator', 'You: shopper and sales data stay in your own AWS account' ],
 				[ 'Who owns advertiser relationships', 'You, through your own sales team', 'Typically the network operator, who sells to the brands', 'You: advertisers buy from your network and run their own campaigns through self-service' ],
 				[ 'Upfront technology cost', 'The full cost of designing, building and running the technology', 'Typically little or none, in exchange for a share of media revenue', 'No build cost: a 30-day free trial, then billed through your AWS account' ],
+			],
+		],
+	],
+	/*
+	 * The six other industry pages (15 Dec 2026, ticket HUjKekXDdgYX69DEh6wy, "Search & AI: industry pages, signage and connected
+	 * wording"): each page's closing FAQ, grown from three questions to eight or nine buyer questions for "<industry> digital signage"
+	 * and "<industry> personalisation" searches, with at least one on digital signage, one on phone-to-screen or QR control and one on
+	 * joining online and in-store. Same rules as above (answer-first, 40 to 80 words, live features only, no names). The page's
+	 * three earlier questions are kept, their answers grown to the same rule. Their slogan H1s and heroes are unchanged, so these
+	 * entries carry no 'definition' or 'intro'. Where a question touches retail media, media revenue leads and the joint incremental
+	 * sales opportunity is the second layer (Rob, 15 Dec 2026). Each question's source is recorded on the ticket.
+	 */
+	'pharmacy' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to pharmacies: the same first-party data decides what your app, your website and every screen in the pharmacy show, so each customer gets one connected experience from an online order to the counter. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an online visit into the pharmacy, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a customer drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right campaign for every moment.' ],
+		'faq'       => [
+			[
+				'What is pharmacy digital signage?',
+				'Pharmacy digital signage is the screens in a pharmacy window, aisles, waiting area and counter, managed centrally to show health, service and product messages. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is waiting, so front-of-house promotions, service information and queue updates reach the right customer at the right moment, in every pharmacy.',
+			],
+			[
+				'What should pharmacy screens show while customers wait for a prescription?',
+				'Pharmacy screens should show the queue and wait time first, then helpful content that fits the moment: services such as vaccinations or health checks, seasonal health tips and front-of-house offers. Personalisation Hub joins the virtual queue and appointments to the screens, so a waiting customer sees when they will be served, and the campaign changes with the time of day, the weather and stock.',
+			],
+			[
+				'How does personalisation work in a pharmacy?',
+				'Personalisation in a pharmacy means each screen, the app and the website show what suits the customer and the moment. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, then picks the campaign for each screen and hands the customer over to the pharmacist with the context they need, all inside your own AWS account.',
+			],
+			[
+				'Can customers control a pharmacy screen from their phone?',
+				'Yes. With QR Control a pharmacy screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They choose a product guide or a service on the phone and it plays on the screen, while the next step, such as joining the queue, appears on their phone.',
+			],
+			[
+				'How do we connect our app and website with the pharmacy?',
+				'You connect them by letting the app, the website and the pharmacy work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub, and check-in by virtual queue, appointment, click and collect or a QR scan tells it who has arrived, so an online order or a booked service carries straight through to the screens and the counter.',
+			],
+			[
+				'Is customer health information used for targeting?',
+				'No. Targeting and advertising use aggregate or de-identified data only, and promotions apply to front-of-house products only, never to products that need pharmacist approval. The pharmacist view is for serving the customer, never for advertising. The platform runs in your own AWS account, so customer data stays under your control and suppliers see campaign results, never the data behind them.',
+			],
+			[
+				'Can a pharmacy earn retail media revenue from its screens?',
+				'Yes. Suppliers can book your pharmacy screens as a retail media channel: they choose pharmacies, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised front-of-house offers are a joint opportunity: extra in-store sales shared between you and the brands that fund them.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your pharmacies, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one pharmacy. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one pharmacy before you roll out.',
+			],
+		],
+	],
+	'telco' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to telco retail: the same first-party data decides what your app, your website and every screen in the store show, so a customer who compares plans online gets one connected experience when they walk in. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an online visit into the store, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a customer drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right campaign for every moment.' ],
+		'faq'       => [
+			[
+				'What is telco retail digital signage?',
+				'Telco retail digital signage is the window, wall, wait-area and counter screens in a mobile or broadband store, managed centrally to show plans, devices and offers. With Personalisation Hub each screen chooses what to play from the time, stock and who is in the store, so walk-in offers, queue updates and upgrade messages reach the right customer while they shop or wait.',
+			],
+			[
+				'How does personalisation work in a telco store?',
+				'Personalisation in a telco store means the screens, the app and the website show what suits each customer and the moment. Personalisation Hub combines live store context with your own CDP, CRM and loyalty data, so an existing customer due an upgrade and a first-time walk-in see different offers, and the store team sees the context before the conversation starts.',
+			],
+			[
+				'How can digital signage reduce waiting in a telco store?',
+				'Digital signage reduces waiting by showing customers where they are in the queue and putting the wait to use. Personalisation Hub joins the virtual queue and appointments to the screens: customers check in, see their place and expected wait, and browse plans and devices that fit them, so the conversation with the team starts from what they already looked at.',
+			],
+			[
+				'Can customers control a store screen from their phone?',
+				'Yes. With QR Control a store screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They compare plans or devices on the phone and the screen shows their choice, while the next step, such as joining the queue, appears on their phone.',
+			],
+			[
+				'How do we join online and in-store for telco customers?',
+				'You join them by letting the app, the website and the store work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub, and check-in by virtual queue, appointment, click and collect or a QR scan tells it who has arrived, so a plan compared online or an order placed in the app carries through to the store screens and the team.',
+			],
+			[
+				'Can we add our own check-in?',
+				'Yes. Alongside the built-in virtual queue, appointments, click and collect, QR and proximity check-in, you can add your own through the Visitor API and edge models. Every check-in method feeds the same customer context, so the screens, the app and the store team respond the same way however the customer arrived, and your existing systems keep doing their job.',
+			],
+			[
+				'Can telco stores earn retail media revenue from their screens?',
+				'Yes. Device and accessory brands can book your store screens as a retail media channel: they choose stores, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised in-store offers are a joint opportunity: extra sales shared between you and the brands that fund them.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your stores, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one store before you roll out.',
+			],
+		],
+	],
+	'hospitality' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to pubs and venues: the same first-party data decides what your app, your website, your bookings and every screen in the venue show, so each guest gets one connected experience from the booking to the bar. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries a booking into the venue, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a guest drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right content for every session.' ],
+		'faq'       => [
+			[
+				'What is pub digital signage?',
+				'Pub digital signage is the screens behind the bar, by the entrance, in dining areas and outside, managed centrally to show menus, events, sport and offers. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is in the room, so a quiet afternoon, a busy match night and a Sunday lunch each get the right content.',
+			],
+			[
+				'What should screens in a pub or venue show?',
+				'Screens in a pub or venue should show what helps the guest right now: the menu and today\'s specials, upcoming events and fixtures, happy hour or set-menu offers, and booking or waitlist updates. Personalisation Hub changes them by daypart, weather and stock, and can follow the room, so the screens promote food at lunch and drinks and events in the evening.',
+			],
+			[
+				'How does personalisation work in pubs and hospitality venues?',
+				'Personalisation in a venue means the screens, the app and the website respond to each guest and the session. Personalisation Hub combines live venue context (time, weather and stock) with your own CRM and loyalty data, so a regular sees an offer that fits what they usually order, a new guest sees what the venue is known for, and quiet periods get their own offers.',
+			],
+			[
+				'Can guests control a venue screen from their phone?',
+				'Yes. With QR Control a venue screen shows a QR code that keeps changing; the guest scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse the menu, events or offers on the phone and the screen shows their choice, while the next step, such as joining the waitlist, appears on their phone.',
+			],
+			[
+				'How do we connect bookings, our app and the venue?',
+				'You connect them by letting bookings, the app, the website and the venue work from the same guest context. Your CRM or loyalty data reaches Personalisation Hub, and a booking, the waitlist or a QR scan tells it who has arrived, so what a guest booked or ordered online carries through to the screens and the team on the night.',
+			],
+			[
+				'Does it work with our booking system?',
+				'Yes. Use the built-in bookings and waitlist, or connect your existing booking system through APIs, so check-in and screens stay in sync. Either way a booking tells the platform who is coming and when, so the venue can greet the guest, show the right offers on the night and follow up afterwards, without the team switching between systems.',
+			],
+			[
+				'Can a pub earn revenue from drinks brands on its screens?',
+				'Yes. Drinks and food brands can book your venue screens as a media channel: they choose venues, screens and sessions, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised offers are a joint opportunity: extra sales shared between you and the brands that fund them.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your venues, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one venue. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one venue before you roll out.',
+			],
+		],
+	],
+	'fashion' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to fashion and department stores: the same first-party data decides what your app, your website and every screen in the store show, so a shopper who saved a look online gets one connected experience from the window to the fitting room. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries online browsing into the store, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a shopper drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right campaign for every moment.' ],
+		'faq'       => [
+			[
+				'What is digital signage for fashion retail?',
+				'Digital signage for fashion retail is the window, entrance, floor, fitting-room and till screens in a fashion or department store, managed centrally to show collections, looks and offers. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is in the store, so the window and the floor always show what will sell today.',
+			],
+			[
+				'How does in-store personalisation work in fashion stores?',
+				'In-store personalisation in fashion means the screens, the app and the website respond to each shopper and the moment. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, so a shopper who browsed a collection online can see it in store, and the screens never promote a size or line that has sold out.',
+			],
+			[
+				'Can shoppers browse a store screen from their phone?',
+				'Yes. With QR Control a store screen shows a QR code that keeps changing; the shopper scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse looks or a product guide on the phone and the screen shows their choice, while the next step, such as booking a fitting room, appears on their phone.',
+			],
+			[
+				'How do we join online browsing and the store?',
+				'You join them by letting the app, the website and the store work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub on your own domain, and check-in by appointment, click and collect or a QR scan tells it who has arrived, so what a shopper saved or ordered online carries through to the screens and the team.',
+			],
+			[
+				'Does it rely on third-party cookies?',
+				'No. Personalisation Hub runs on your own domain with first-party data, so it links online and in-store behaviour without third-party cookies. Your customer data stays in your own AWS account, and the website, the app and the store screens all read the same first-party context, so personalisation keeps working as browsers block third-party tracking.',
+			],
+			[
+				'How can screens help in the fitting room?',
+				'Screens help in the fitting room by keeping the queue moving and suggesting what goes with what the shopper is trying on. Personalisation Hub joins the fitting-room queue to the screens, so shoppers see their place and wait time, and the screen can show matching items that are in stock in this store, which staff can bring to the room.',
+			],
+			[
+				'Can fashion stores sell screen time to brands?',
+				'Yes. Brands and concessions can book your store screens as a retail media channel: they choose stores, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised in-store offers are a joint opportunity: extra sales shared between you and the brands that fund them.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your stores, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one store before you roll out.',
+			],
+		],
+	],
+	'qsr' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to quick service restaurants: the same first-party data decides what your app, your website, your menu boards and order points show, so each customer gets one connected experience from an app order to the counter. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an app order into the restaurant, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a customer drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right menu for every daypart.' ],
+		'faq'       => [
+			[
+				'What is QSR digital signage?',
+				'QSR digital signage is the digital menu boards, drive-thru screens, order points and promotional screens in a quick service restaurant, managed centrally. With Personalisation Hub each screen chooses what to play from the daypart, the weather, stock and who is ordering, so breakfast, lunch and late-night menus change by themselves and every restaurant shows offers it can actually serve.',
+			],
+			[
+				'How do personalised digital menu boards work?',
+				'Personalised digital menu boards change what they promote for the moment and the customer. Personalisation Hub switches the board by daypart, pushes items that suit the weather, drops items that are running low and, when a loyalty member is recognised at the order point or in the app, suggests an add-on that fits what they usually order, so order value rises without slowing service.',
+			],
+			[
+				'Can we change menu board content centrally?',
+				'Yes. Update a promotion once and it rolls out to every restaurant, adapted to local dayparts, weather and events. Restaurants can be grouped into segments, such as drive-thru sites or city centre sites, so each group gets the version that suits it, and every change is scheduled and tracked from one place instead of store by store.',
+			],
+			[
+				'Can personalisation work at the drive-thru?',
+				'Yes. Drive-thru screens are managed like every other screen in the restaurant, so they change by daypart, weather and stock, and they can follow the order: when an app member checks in or an order is placed, the screen can suggest an add-on that fits it. The same campaign carries through to the order point and the pick-up screen.',
+			],
+			[
+				'Can customers control a restaurant screen from their phone?',
+				'Yes. With QR Control a restaurant screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse the menu or a combo on the phone and the screen shows their choice, while the next step, such as ordering ahead, appears on their phone.',
+			],
+			[
+				'How do we connect app orders and the restaurant?',
+				'You connect them by letting the app, the website and the restaurant work from the same customer context. Your CRM or loyalty data reaches Personalisation Hub, and an app order, a queue check-in or a QR scan tells it who has arrived, so the order screen, the menu boards and the team see the same order and the right follow-up offer.',
+			],
+			[
+				'Is our customer data shared outside our business?',
+				'No. Personalisation Hub is self-hosted in your own AWS account, so customer, loyalty and order data stays inside your own cloud and never passes through us. Audiences are built inside your environment, and any brand funding a promotion sees campaign results, never the customer data behind them, so you keep control of your data and your customer relationships.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the menu boards, order points and screens already in your restaurants, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one restaurant. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one restaurant before you roll out.',
+			],
+		],
+	],
+	'banking' => [
+		'llms_faq'  => true,
+		'connected' => [ 'Personalisation Hub brings omnichannel personalisation to bank branches: the same first-party data decides what your app, your website and every screen in the branch show, so a customer who starts a home loan enquiry online gets one connected experience when they walk in. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' carries an online journey into the branch, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a customer drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' picks the right message for every moment.' ],
+		'faq'       => [
+			[
+				'What is bank branch digital signage?',
+				'Bank branch digital signage is the window, wall, waiting-area and counter screens in a branch, managed centrally to show products, services and queue information. With Personalisation Hub each screen chooses what to play from the time, the branch and who is waiting, so home loan, savings and service messages reach the right customer while they wait, in every branch.',
+			],
+			[
+				'How does personalisation work in a bank branch?',
+				'Personalisation in a branch means the screens, the app and the website respond to each customer and the moment. Personalisation Hub combines live branch context with your own CRM data inside your own AWS account, so a customer who booked a home loan appointment sees relevant information while they wait, and the banker sees the context before the conversation starts.',
+			],
+			[
+				'How can branch screens help customers waiting for an appointment?',
+				'Branch screens help by showing customers their place in the queue and putting the wait to use. Personalisation Hub joins the virtual queue and appointments to the screens: customers check in, see when they will be served and browse general information about the products and services they came for, so the meeting with the banker starts from what they already looked at.',
+			],
+			[
+				'Can customers use their phone with branch screens?',
+				'Yes. With QR Control a branch screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse a product guide on the phone and the screen shows their choice, while the next step, such as booking an appointment, appears on their own phone.',
+			],
+			[
+				'How do we join online banking journeys and the branch?',
+				'You join them by letting the app, the website and the branch work from the same customer context. Your CRM data reaches Personalisation Hub inside your own cloud, and check-in by virtual queue, appointment or a QR scan tells it who has arrived, so an enquiry started online carries through to the branch screens and the banker.',
+			],
+			[
+				'How does it fit our security requirements?',
+				'It is self-hosted in your own AWS account, so it sits behind your existing security, privacy and compliance controls, and your customer data never passes through us. Your own team decides which data the platform may use, audiences are built inside your environment, and you keep the same access, audit and data-residency controls you apply to your other systems.',
+			],
+			[
+				'Do we need new screens?',
+				'No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your branches, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.',
+			],
+			[
+				'How do we get started?',
+				'Start a 30-day free trial on AWS Marketplace and run it in one branch. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it\'s simply added to your AWS bill, and you can cancel any time, so you can prove results in one branch before you roll out.',
 			],
 		],
 	],

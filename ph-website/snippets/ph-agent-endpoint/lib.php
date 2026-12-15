@@ -368,7 +368,39 @@ function md_block( \DOMNode $n, array &$lines, $depth = 0 ) {
 				$lines[] = '> ' . str_replace( "\n", ' ', $txt );
 				$lines[] = '';
 			}
-		} elseif ( $t === 'a' || $t === 'span' || $t === 'strong' || $t === 'em' || $t === 'b' || $t === 'i' ) {
+		} elseif ( $t === 'a' ) {
+			/* A link that is a block of its own (a button, a linked card) keeps its address (15 Dec 2026, ticket CzF19shxuN94GBbYNMQj):
+			   it used to print as its text alone, so a page's buttons and card links were missing from its twin. A card (a link around a
+			   heading and paragraphs) prints its content as blocks and its last line of text becomes the link. Popup and script links
+			   ("#...", javascript:, data:) stay plain text, as inline. */
+			$href = trim( $c->getAttribute( 'href' ) );
+			$link = $href !== '' && $href[0] !== '#' && ! preg_match( '/^(javascript|data):/i', $href );
+			$card = false;
+			foreach ( $c->getElementsByTagName( '*' ) as $d ) {
+				if ( preg_match( '/^(h[1-6]|p|ul|ol|table)$/i', $d->nodeName ) ) {
+					$card = true;
+					break;
+				}
+			}
+			if ( $card ) {
+				$at = count( $lines );
+				md_block( $c, $lines, $depth );
+				for ( $k = count( $lines ) - 1; $link && $k >= $at; $k-- ) {
+					if ( $lines[ $k ] !== '' ) {
+						if ( $lines[ $k ][0] !== '#' && false === strpos( $lines[ $k ], '](' ) ) {
+							$lines[ $k ] = '[' . $lines[ $k ] . '](' . $href . ')';
+						}
+						break;
+					}
+				}
+			} else {
+				$txt = md_clean( str_replace( "\n", ' ', md_inline( $c ) ) );
+				if ( $txt !== '' ) {
+					$lines[] = $link ? '[' . $txt . '](' . $href . ')' : $txt;
+					$lines[] = '';
+				}
+			}
+		} elseif ( $t === 'span' || $t === 'strong' || $t === 'em' || $t === 'b' || $t === 'i' ) {
 			$txt = md_clean( md_inline( $c ) );
 			if ( $txt !== '' ) {
 				$lines[] = $txt;
