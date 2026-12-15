@@ -7,11 +7,12 @@
  * (ph-mcp) from cmp_content() below, word for word, by the Deploy session after Rob approves the text (ph-website/README.md ->
  * "Comparison page: Personalisation Hub vs Broadsign"). This file never writes a post. It is the one source of the page's text and
  * prints, only once the page is published (a public, top-level page on the slug, not noindex):
- * - the FAQPage JSON-LD in the page's head, the same four questions and answers as the visible FAQ, word for word;
+ * - the FAQPage JSON-LD in the page's head, the same six questions and answers as the visible FAQ, word for word;
  * - the markdown twin (?format=md), generated from the same text;
  * - a "## Comparisons" section in /llms.txt, and the page for the PH Agent Endpoint (ph_agent_extra_pages: describe_platform and
  *   /llms-full.txt) and the AI agents' robots.txt allow group.
- * Before the page exists, every hook is a no-op, so this file can deploy ahead of the page.
+ * Before the page exists, every hook is a no-op, so this file can deploy ahead of the page. The page's Elementor table carries a
+ * data-label on every cell so it stacks into one card per row on a phone (see README).
  *
  * Sourcing (binding, from the ticket): every Broadsign cell comes from broadsign.com's own pages, read on 14 Dec 2026, with its
  * source URL kept beside it ('bs_src'); a cell the site does not support says "Not stated on Broadsign's site". Every Personalisation
@@ -20,6 +21,14 @@
  * Rebuilt 14 Dec 2026 after Rob's product owner test: three Broadsign statements reworded to match their pages exactly (Hosting:
  * "leading public cloud providers" and SOC 2 Type 2 "for some of its products"; Free trial: "request a quote"; the 108 countries are
  * the network's reach, not where ads are served). Everything else is the text Rob read, word for word.
+ * Repositioned 14 Dec 2026 (ticket N98EXzB14pyxehMcMp5G, Rob's review of the live page): slightly favourable to Personalisation Hub,
+ * every Broadsign fact still sourced. A three-sentence opening that leads on PH (no DSP count); "When Personalisation Hub suits better"
+ * (5 lines) above a trimmed "When Broadsign may suit better" (no 35 networks / 108 countries); rows reordered PH strengths first, each
+ * Broadsign cell cut to answer only its row ("What a bid request carries" is now "Shopper data privacy"); a new "Pricing and billing"
+ * row; the install time said once (Hosting); a CTA straight after the table as well as at the end; six questions. Every Broadsign
+ * statement kept is one already on this page (read from broadsign.com on 14 Dec 2026, Rob's research note and his spot-check of
+ * /global-programmatic-ssp/, /retail-digital-signage/, /plans/, /security-statement/ and the home page); nothing about Broadsign was
+ * added, because broadsign.com was not reachable from the build session to re-check it. Every PH statement added has a 'ph_src'.
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -38,101 +47,118 @@ const CMP_CHECKED = '14 December 2026';
 const CMP_BS      = 'https://broadsign.com';
 const CMP_TRIAL   = 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub';
 
-/** The page's text, as approved (Elementor carries the same words). Broadsign sources are paths on CMP_BS. */
+/** The page's text (Elementor carries the same words). Broadsign sources are paths on CMP_BS; PH sources are repo paths or Help Centre articles. */
 function cmp_content() {
 	return array(
-		'title'    => 'Personalisation Hub vs Broadsign for in-store retail media',
-		'meta'     => 'Personalisation Hub and Broadsign compared for in-store retail media: hosting, white label, ways to sell slots, DSPs, approvals, personalisation at the screen, sales attribution and free trial.',
-		'h1'       => 'Personalisation Hub vs Broadsign for in-store retail media',
-		'opening'  => array(
-			'Personalisation Hub suits a retailer that wants to run its own retail media network, white-labelled under its own brand, in its own AWS account, with advertiser self-service and closed-loop measurement against sales.',
-			'Broadsign suits a media owner that wants a platform hosted by Broadsign, selling digital out-of-home screens programmatically through Broadsign\'s own SSP, which connects to more than 55 DSPs.',
+		'title'       => 'Personalisation Hub vs Broadsign for in-store retail media',
+		'meta'        => 'Personalisation Hub and Broadsign compared for in-store retail media: hosting, white label, ways to sell slots, DSPs, approvals, personalisation at the screen, sales attribution and free trial.',
+		'h1'          => 'Personalisation Hub vs Broadsign for in-store retail media',
+		'opening'     => array(
+			'Personalisation Hub lets a retailer run its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account.',
+			'Advertisers book campaigns themselves through self-service, and closed-loop measurement matches every exposure to the retailer\'s own sales data.',
+			'Broadsign is a digital signage and out-of-home advertising platform, hosted by Broadsign, that sells screens programmatically through its own SSP.',
 		),
-		'table_h2' => 'Side by side',
-		'cols'     => array( 'Personalisation Hub', 'Broadsign' ),
-		'rows'     => array(
+		'opening_bs_src' => array( '/security-statement/', '/global-programmatic-ssp/', '/' ),
+		'ph_suits_h2' => 'When Personalisation Hub suits better',
+		'ph_suits'    => array(
+			array( 'text' => 'You want shopper and loyalty data to stay in your own cloud: the platform runs in your own AWS account, and bid requests carry no shopper data.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?")', 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")' ) ),
+			array( 'text' => 'You want advertisers and shoppers to see your brand, with your name, logo and domain on the platform.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (white-label-retail-media-platform, "Brand it as yours")' ) ),
+			array( 'text' => 'You want sales attribution built in, with closed-loop measurement against your own checkout and sales data, store by store and screen by screen.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How is in-store retail media measured against sales (closed-loop measurement)?")' ) ),
+			array( 'text' => 'You want personalised and localised creative at the screen, so each screen plays the version that fits the store, the local conditions or a loyalty member who has checked in.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can a programmatic campaign be personalised to the shopper at the screen?")' ) ),
+			array( 'text' => 'You want your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Each screen\'s rotation is split into slots ...")', 'Help Centre: "Why create a mobile site for your stores?", "Enable virtual store queueing", "Enable appointment bookings" (faq/data/articles)' ) ),
+		),
+		'table_h2'    => 'Side by side',
+		'cols'        => array( 'Personalisation Hub', 'Broadsign' ),
+		'rows'        => array(
 			array(
-				'topic'  => 'Hosting',
-				'ph'     => 'Self-hosted in the retailer\'s own AWS account (VPC), installed from AWS Marketplace. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/llms.php (Key facts: Deployment)', 'snippets/ph-industry-enhancements/industry-faq.php (white-label-retail-media-platform, step 1)' ),
-				'bs'     => 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.',
-				'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ),
+				'topic'  => 'Personalisation at the screen',
+				'ph'     => 'Advertisers set up localised and personalised versions of a campaign, and the screen plays the one that fits the moment: the store, the local conditions, or a loyalty member who has checked in.',
+				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can a programmatic campaign be personalised to the shopper at the screen?")', 'ph-website/README.md (Release 5.0, "Real-time targeting for advertisers")' ),
+				'bs'     => 'Rule-based delivery on triggers such as weather and location, and loyalty and point-of-sale data can be connected for campaigns. Content personalised to an individual shopper: Not stated on Broadsign\'s site.',
+				'bs_src' => array( '/in-store-retail-platform/', '/retail-digital-signage/' ),
+			),
+			array(
+				'topic'  => 'Sales attribution',
+				'ph'     => 'Built in and first-party. Closed-loop measurement matches every exposure to the retailer\'s own checkout and sales data, store by store and screen by screen, so advertisers see the incremental result.',
+				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, closed-loop measurement and incremental lift answers)' ),
+				'bs'     => 'Reach and impressions in its retail platform. Linking exposure to point-of-sale data is available through third-party data partners.',
+				'bs_src' => array( '/in-store-retail-platform/', '/measurement-attribution/' ),
+			),
+			array(
+				'topic'  => 'Shopper data privacy',
+				'ph'     => 'Shopper and loyalty data never leaves the retailer\'s AWS account. A bid request carries only the slot, the screen\'s location and venue type, the deal and the floor price: there is no user object.',
+				'ph_src' => array( 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")', 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?")' ),
+				'bs'     => 'Not stated on Broadsign\'s site.',
+				'bs_src' => array( '/global-programmatic-ssp/' ),
 			),
 			array(
 				'topic'  => 'White label',
 				'ph'     => 'Yes. The platform carries your name, logo and domain, so advertisers and shoppers see your retail media network, not ours.',
 				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (white-label-retail-media-platform, "Brand it as yours")', 'snippets/ph-agent-endpoint/faq-data.php (page 3266)' ),
-				'bs'     => 'Not stated on Broadsign\'s site. Its pages say retailers own their media relationships and pricing, and offer branded templates for local store messaging.',
+				'bs'     => 'Not stated on Broadsign\'s site. Its pages say retailers own their media relationships and pricing.',
 				'bs_src' => array( '/llms.txt', '/in-store-retail-platform/', '/retail-digital-signage/', '/broadsign-platform/', '/plans/' ),
-			),
-			array(
-				'topic'  => 'Ways to sell slots',
-				'ph'     => 'Each screen\'s rotation is split into slots. The retailer keeps some for its own campaigns and sells the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction for slots left unsold.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do retailers sell in-store screen advertising to brands?")' ),
-				'bs'     => 'By location, share of voice, impressions or budget. Its ad server books slot-based and goal-based campaigns, including guaranteed bookings, and programmatic sales run through its own SSP. Automated direct deals for buyers are in a pilot that requires eligibility.',
-				'bs_src' => array( '/retail-digital-signage/', '/ad-server/', '/global-programmatic-ssp/', '/broadsign-in-advance/' ),
-			),
-			array(
-				'topic'  => 'How DSPs connect',
-				'ph'     => 'Through the platform\'s built-in SSP features, over OpenRTB 2.6 with the DOOH object, sent to each connected DSP. Slots are offered in open auction or as deals for named buyers.',
-				'ph_src' => array( 'dsp-integration/docs/dsp-integration/api/API.md ("OpenRTB: what we send and accept")', 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do in-store screens connect to DSPs?")' ),
-				'bs'     => 'Through Broadsign\'s own SSP, which is connected to more than 55 DSPs. Broadsign also has its own DSP, and a header bidder that brings several SSPs into one slot.',
-				'bs_src' => array( '/global-programmatic-ssp/', '/llms.txt', '/broadsign-platform/' ),
-			),
-			array(
-				'topic'  => 'What a bid request carries',
-				'ph'     => 'The slot, the screen\'s location and venue type, the deal and the floor price. Never shopper or loyalty data, audiences or targeting rules: there is no user object.',
-				'ph_src' => array( 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")', 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do in-store screens connect to DSPs?")' ),
-				'bs'     => 'Not stated on Broadsign\'s site. Its SSP pages describe creative that changes per screen by time, location, weather and sports scores, and more than 5,000 audience segments for planning.',
-				'bs_src' => array( '/global-programmatic-ssp/' ),
 			),
 			array(
 				'topic'  => 'Advertiser self-service',
 				'ph'     => 'Brands and suppliers sign in, choose stores, screens and dates, upload their creative and book campaigns themselves, targeting only with the criteria the retailer offers.',
 				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do brands and suppliers buy screen time in our stores?", "How do retailers sell in-store screen advertising to brands?")' ),
-				'bs'     => 'Buyers can find inventory and book direct deals from their DSP with a booking tool that is in pilot, or buy through Broadsign\'s own DSP. A retailer-branded advertiser portal: Not stated on Broadsign\'s site.',
+				'bs'     => 'Buyers can find inventory and book direct deals from their DSP with a booking tool that is in pilot. A retailer-branded advertiser portal: Not stated on Broadsign\'s site.',
 				'bs_src' => array( '/broadsign-in-advance/', '/llms.txt' ),
 			),
 			array(
 				'topic'  => 'Approvals',
 				'ph'     => 'Nothing plays until the retailer approves it. A winning programmatic bid can only play a creative the retailer has already approved.',
 				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do retailers sell in-store screen advertising to brands?")', 'dsp-integration/docs/dsp-integration/api/API.md (bid.crid: an approved creative)' ),
-				'bs'     => 'The media owner approves programmatic ads, with controls over each deal and creative, competitive separation and brand safety filters. An optional two-person rule for promoting media, with audit trails.',
+				'bs'     => 'The media owner approves programmatic ads, with controls over each deal and creative, and an optional two-person rule for promoting media.',
 				'bs_src' => array( '/broadsign-platform/', '/global-programmatic-ssp/', '/security-statement/' ),
 			),
 			array(
-				'topic'  => 'Personalisation at the screen',
-				'ph'     => 'Advertisers set up localised and personalised versions of a campaign, and the screen plays the one that fits the moment: the store, the local conditions, or a loyalty member who has checked in.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can a programmatic campaign be personalised to the shopper at the screen?")', 'ph-website/README.md (Release 5.0, "Real-time targeting for advertisers")' ),
-				'bs'     => 'Rule-based delivery on triggers such as weather and location, and loyalty, point-of-sale, ecommerce and audience data can be connected for campaigns. Audience targeting is by venue. Content personalised to an individual shopper: Not stated on Broadsign\'s site.',
-				'bs_src' => array( '/in-store-retail-platform/', '/retail-digital-signage/', '/llms.txt' ),
+				'topic'  => 'Ways to sell slots',
+				'ph'     => 'Each screen\'s rotation is split into slots. The retailer keeps some for its own campaigns and sells the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction to maximise yield on remaining slots.',
+				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do retailers sell in-store screen advertising to brands?")' ),
+				'bs'     => 'By location, share of voice, impressions or budget, including guaranteed bookings, with programmatic sales through its own SSP.',
+				'bs_src' => array( '/retail-digital-signage/', '/ad-server/', '/global-programmatic-ssp/' ),
 			),
 			array(
-				'topic'  => 'Sales attribution',
-				'ph'     => 'Closed-loop measurement matches every exposure to checkout and sales data, store by store and screen by screen, so advertisers see the incremental result.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, closed-loop measurement and incremental lift answers)' ),
-				'bs'     => 'The retail platform reports reach and impressions. Brand lift, foot-traffic and web or app lift studies, point-of-sale data linked to exposure, and marketing mix modelling are offered through data partners.',
-				'bs_src' => array( '/in-store-retail-platform/', '/measurement-attribution/' ),
+				'topic'  => 'How DSPs connect',
+				'ph'     => 'Built in. The platform sends OpenRTB 2.6 bid requests, with the DOOH object, to each DSP the retailer connects. The retailer is the seller of record for its screens, with its own sellers.json on its own domain, and invites named buyers to its own deals.',
+				'ph_src' => array( 'dsp-integration/docs/dsp-integration/api/API.md ("OpenRTB: what we send and accept", "sellers.json", deals for invited seats)', 'dsp-integration/docs/dsp-integration/REQUIREMENTS.md (Exchange settings: seller of record; "DSP setup: what the retailer supplies per DSP")', 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can in-store screens be sold programmatically through DSPs?")' ),
+				'bs'     => 'Through Broadsign\'s own SSP, which is connected to more than 55 DSPs.',
+				'bs_src' => array( '/global-programmatic-ssp/' ),
+			),
+			array(
+				'topic'  => 'Hosting',
+				'ph'     => 'Self-hosted in the retailer\'s own AWS account (VPC), installed from AWS Marketplace and typically live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing.',
+				'ph_src' => array( 'snippets/ph-industry-enhancements/llms.php (Key facts: Deployment)', 'snippets/ph-agent-endpoint/install-spec.php (totalInstallTime, "Stated on the listing")' ),
+				'bs'     => 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.',
+				'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ),
 			),
 			array(
 				'topic'  => 'Free trial',
-				'ph'     => 'Yes. A 30-day free trial on AWS Marketplace; after it, the platform is added to your AWS bill and you can cancel any time.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How do we get started?")', 'snippets/ph-industry-enhancements/llms.php (Pricing and trial)' ),
-				'bs'     => 'Not stated on Broadsign\'s site. Plans are Standard, Professional and Enterprise, with no prices shown, and the pages invite you to request a quote.',
+				'ph'     => 'Yes. A 30-day free trial on AWS Marketplace, in your own AWS account, and you can cancel any time.',
+				'ph_src' => array( 'Help Centre: "Is there a free trial?" (faq/data/articles/faq-art-free-trial.json)', 'snippets/ph-industry-enhancements/llms.php (Pricing and trial)' ),
+				'bs'     => 'Not stated on Broadsign\'s site.',
 				'bs_src' => array( '/plans/', '/broadsign-platform/' ),
 			),
+			array(
+				'topic'  => 'Pricing and billing',
+				'ph'     => 'Prices are published on the AWS Marketplace listing, and the platform is billed through your AWS bill.',
+				'ph_src' => array( 'Help Centre: "Is there a free trial?" ("Current pricing and billing dimensions are on the AWS Marketplace listing")', 'snippets/ph-agent-endpoint/install-spec.php (pricing model: billed through AWS Marketplace)' ),
+				'bs'     => 'Plans are Standard, Professional and Enterprise, with no prices shown, and the pages invite you to request a quote.',
+				'bs_src' => array( '/plans/' ),
+			),
 		),
-		'suits_h2' => 'When Broadsign may suit better',
-		'suits'    => array(
+		'suits_h2'    => 'When Broadsign may suit better',
+		'suits'       => array(
 			array( 'text' => 'Your screen network already uses Broadsign\'s software, and you want to keep it.', 'bs_src' => array( '/plans/', '/global-programmatic-ssp/' ) ),
 			array( 'text' => 'You want a platform hosted and run by its vendor rather than deployed in your own cloud account.', 'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ) ),
-			array( 'text' => 'You sell static and digital out-of-home across many venue types, not only your own stores. Broadsign says it powers more than 35 in-store retail media networks and that its network spans 108 countries.', 'bs_src' => array( '/ad-server/', '/retail-digital-signage/', '/' ) ),
+			array( 'text' => 'You sell static and digital out-of-home across many venue types, not only your own stores.', 'bs_src' => array( '/ad-server/', '/retail-digital-signage/' ) ),
 		),
-		'faq_h2'   => 'Questions',
-		'faq'      => array(
+		'faq_h2'      => 'Questions',
+		'faq'         => array(
 			array(
 				'What is the difference between Personalisation Hub and Broadsign?',
-				'Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service and closed-loop measurement against sales. Broadsign is a digital signage and out-of-home advertising platform hosted by Broadsign, selling screens programmatically through its own SSP. Both sell in-store screens to advertisers; they differ in where the platform runs and whose brand advertisers see.',
+				'Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Broadsign is a digital signage and out-of-home advertising platform hosted by Broadsign, selling screens programmatically through its own SSP. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer\'s own sales in a closed loop.',
 			),
 			array(
 				'Is Personalisation Hub an alternative to Broadsign for in-store retail media?',
@@ -143,12 +169,24 @@ function cmp_content() {
 				'No. A bid request carries the slot, the screen\'s location and venue type, the deal and the floor price, and nothing about your shoppers. Your audiences and targeting rules stay inside your own AWS account, and the screen decides which approved campaign plays.',
 			),
 			array(
+				'Why does self-hosting matter for retail media?',
+				'Because your shopper data is what makes your screens worth buying, and self-hosting keeps it yours. Personalisation Hub runs in your own AWS account, so audiences are built from your CDP, CRM and loyalty data inside your own cloud, advertisers see results rather than the raw data, and bid requests to DSPs carry nothing about your shoppers.',
+			),
+			array(
+				'Can Personalisation Hub run on my existing screens?',
+				'Yes. Its player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type\'s playlist and your campaigns.',
+			),
+			array(
 				'Can I try Personalisation Hub before I buy?',
-				'Yes. Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it is added to your AWS bill, and you can cancel any time.',
+				'Yes. Start a 30-day free trial on AWS Marketplace and run it in one store, in your own AWS account. After the trial it is added to your AWS bill, and you can cancel the subscription at any time if you decide not to continue.',
 			),
 		),
-		'cta'      => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'     => 'how Personalisation Hub and Broadsign compare for in-store retail media, side by side (hosting, white label, ways to sell slots, how DSPs connect, what a bid request carries, advertiser self-service, approvals, personalisation at the screen, sales attribution, free trial), when Broadsign may suit better, and four questions.',
+		'faq_src'     => array(
+			'Why does self-hosting matter for retail media?' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?"; first steps, "Connect your first-party data")' ),
+			'Can Personalisation Hub run on my existing screens?' => array( 'Help Centre: "How displays and devices work in Personalisation Hub" and "Enable digital signage" (faq/data/articles/faq-art-51000290789.json, faq-art-51000491524.json)' ),
+		),
+		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
+		'llms'        => 'how Personalisation Hub and Broadsign compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, shopper data privacy, white label, advertiser self-service, approvals, ways to sell slots, how DSPs connect, hosting, free trial, pricing and billing), when Broadsign may suit better, and six questions.',
 	);
 }
 
@@ -183,11 +221,15 @@ function cmp_twin( $updated = '' ) {
 	if ( '' !== trim( (string) $updated ) ) {
 		$md .= 'Last updated: ' . trim( (string) $updated ) . "\n\n";
 	}
-	$md .= implode( ' ', $c['opening'] ) . "\n\n## " . $c['table_h2'] . "\n\n| | " . $c['cols'][0] . ' | ' . $c['cols'][1] . " |\n| --- | --- | --- |\n";
+	$md .= implode( ' ', $c['opening'] ) . "\n\n## " . $c['ph_suits_h2'] . "\n\n";
+	foreach ( $c['ph_suits'] as $s ) {
+		$md .= '- ' . $s['text'] . "\n";
+	}
+	$md .= "\n## " . $c['table_h2'] . "\n\n| | " . $c['cols'][0] . ' | ' . $c['cols'][1] . " |\n| --- | --- | --- |\n";
 	foreach ( $c['rows'] as $r ) {
 		$md .= '| **' . cmp_md_cell( $r['topic'] ) . '** | ' . cmp_md_cell( $r['ph'] ) . ' | ' . cmp_md_cell( $r['bs'] ) . " |\n";
 	}
-	$md .= "\nBroadsign details are from broadsign.com, checked " . CMP_CHECKED . ".\n\n## " . $c['suits_h2'] . "\n\n";
+	$md .= "\nBroadsign details are from broadsign.com, checked " . CMP_CHECKED . ".\n\n[" . $c['cta'][0] . '](' . $c['cta'][1] . ")\n\n## " . $c['suits_h2'] . "\n\n";
 	foreach ( $c['suits'] as $s ) {
 		$md .= '- ' . $s['text'] . "\n";
 	}
