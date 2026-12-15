@@ -720,6 +720,10 @@ ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
 ok( 0 === $cx_rc, 'connected.test.php: ' . implode( ' ', $cx_out ) );
 
+/* Search & AI: industry pages, signage and connected wording (15 Dec 2026, HUjKekXDdgYX69DEh6wy): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/industry-search.test.php' ) . ' 2>&1', $isr_out, $isr_rc );
+ok( 0 === $isr_rc, 'industry-search.test.php: ' . implode( ' ', $isr_out ) );
+
 /* Sourced first-party data figures (14 Dec 2026, x6f5qAMkPWKOq6MkEXLR): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/sourced-figures.test.php' ) . ' 2>&1', $sfg_out, $sfg_rc );
 ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );

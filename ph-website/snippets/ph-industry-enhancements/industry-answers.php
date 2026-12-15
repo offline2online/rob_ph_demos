@@ -195,6 +195,60 @@ function ind_howto_html( $key, ?array $all = null ) {
 	return $h . '</ol></section>';
 }
 
+/*
+ * "Connected across app, web and store" (15 Dec 2026, ticket HUjKekXDdgYX69DEh6wy): an entry's 'connected' is the copy of the band of
+ * that name every industry page shows, a list of plain strings and [ link text, path ] links (to /personalisation/,
+ * /connected-retail-experiences/ and /digital-signage/). The band itself is typed in Elementor (tools/industry-search-pages.mjs writes
+ * it from this same list); this file prints it only into the markdown twin, so the page and the twin say the same thing.
+ */
+const IND_CONNECTED_H = 'Connected across app, web and store';
+
+/** The band's paragraph as HTML (links underlined in the paragraph's own style by the Elementor element), or '' without 'connected'. */
+function ind_connected_html( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['connected'] ) ) {
+		return '';
+	}
+	$h = '';
+	foreach ( $e['connected'] as $part ) {
+		$h .= is_array( $part ) ? '<a href="' . ind_esc( $part[1] ) . '">' . ind_esc( $part[0] ) . '</a>' : ind_esc( $part );
+	}
+	return $h;
+}
+
+/** The band as a twin section ("## Connected across app, web and store" and the paragraph, absolute links), or ''. */
+function ind_connected_md( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['connected'] ) ) {
+		return '';
+	}
+	$md = '';
+	foreach ( $e['connected'] as $part ) {
+		$md .= is_array( $part ) ? '[' . $part[0] . '](' . IND_ANSWERS_SITE . $part[1] . ')' : $part;
+	}
+	return '## ' . IND_CONNECTED_H . "\n\n" . $md . "\n\n";
+}
+
+/** A twin with the connected section before its "## FAQ" section (or at the end), once; unchanged without 'connected'. */
+function ind_twin_with_connected( $md, $key, ?array $all = null ) {
+	$md  = (string) $md;
+	$add = ind_connected_md( $key, $all );
+	if ( '' === $add || false !== strpos( $md, '## ' . IND_CONNECTED_H . "\n" ) ) {
+		return $md;
+	}
+	$at = strpos( $md, "\n## FAQ\n" );
+	return false === $at ? rtrim( $md ) . "\n\n" . $add : substr( $md, 0, $at + 1 ) . $add . substr( $md, $at + 1 );
+}
+
+/** " Questions answered: <q1> <q2> ..." for an entry with 'llms_faq' (its own line in /llms.txt), or ''. */
+function ind_llms_questions( $key, ?array $all = null ) {
+	$e = ind_answers( $key, $all );
+	if ( ! $e || empty( $e['llms_faq'] ) || empty( $e['faq'] ) ) {
+		return '';
+	}
+	return ' Questions answered: ' . implode( ' ', array_map( function ( $qa ) { return $qa[0]; }, $e['faq'] ) );
+}
+
 /** The FAQPage node for the page's graph: exactly the visible questions and answers (plain text). */
 function ind_faq_ld_node( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );

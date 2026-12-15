@@ -111,6 +111,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 15 Dec 2026 (owfhEJZ3iaLuz7HInaWQ): the Elementor edits that link four pages to /connected-retail-experiences/ (pure functions, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "connected-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 15 Dec 2026 (HUjKekXDdgYX69DEh6wy): the industry pages' signage H2s, FAQ mounts, connected band and Home's white label links
+// (pure functions on fixture pages, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "industry-search-pages.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (4Rzzo9Dt0GaJAOBeqHdE): the Store Sites creative: new images, the three-step section and the icon set (pure functions
 // and repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "store-sites-creative.test.mjs")], { encoding: "utf8" });

@@ -1,5 +1,5 @@
 {
-  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed.",
+  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed. Since 15 Dec 2026 (ticket HUjKekXDdgYX69DEh6wy) it also gives the six other industry pages (pharmacy, telco, pubs and hospitality, fashion, QSR, banking) one target each, \"<industry> digital signage\" with personalisation, in the title and one H2 (\"h2\", written in Elementor by tools/industry-search-pages.mjs); their slogan H1s stay. Five of those titles run past 60 characters, as the ticket's example does.",
   "retiredUrl": {
     "from": "/retail-media-platform/",
     "to": "/white-label-retail-media-platform/",
@@ -90,6 +90,72 @@
       "title": "Amazon Signage Stick for Retail Screens | Personalisation Hub",
       "description": "Amazon Signage Stick for retail screens: an affordable 4K player with Personalisation Hub preloaded, managed remotely and run in your own AWS account.",
       "h1": "Professional Signage Made Simple"
+    },
+    {
+      "path": "/industries/pharmacy/",
+      "postId": 9893,
+      "source": "seopress",
+      "target": "pharmacy digital signage",
+      "secondary": ["personalisation"],
+      "title": "Pharmacy Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Pharmacy digital signage and personalisation: screens, app and web that show the right offer and queue update for every customer, in your own AWS account.",
+      "h1": "Sell more. Serve better.",
+      "h2": "Pharmacy Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/telco/",
+      "postId": 9878,
+      "source": "seopress",
+      "target": "telco digital signage",
+      "secondary": ["personalisation"],
+      "title": "Telco Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Telco digital signage and personalisation: store screens, app and web that turn walk-ins into new plans, with virtual queues, in your own AWS account.",
+      "h1": "More walk-ins. More new subscriptions.",
+      "h2": "Telco Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/hospitality/",
+      "postId": 9861,
+      "source": "seopress",
+      "target": "hospitality digital signage",
+      "secondary": ["personalisation"],
+      "title": "Hospitality Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Hospitality digital signage and personalisation for pubs and venues: screens, bookings and offers that follow each session, in your own AWS account.",
+      "h1": "Higher revenue per head, every session.",
+      "h2": "Pub and Hospitality Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/fashion/",
+      "postId": 10002,
+      "source": "seopress",
+      "target": "fashion digital signage",
+      "secondary": ["personalisation"],
+      "title": "Fashion Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Fashion digital signage and personalisation: window, floor and fitting-room screens joined to your app and web, with first-party data in your own cloud.",
+      "h1": "Turn browsers into buyers.",
+      "h2": "Fashion Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/qsr/",
+      "postId": 10018,
+      "source": "seopress",
+      "target": "QSR digital signage",
+      "secondary": ["personalisation"],
+      "title": "QSR Digital Signage & Personalisation | Personalisation Hub",
+      "description": "QSR digital signage and personalisation: menu boards, drive-thru and order screens that change by daypart, weather and stock, in your own AWS account.",
+      "h1": "Sell more from every screen you own.",
+      "h2": "QSR Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/banking/",
+      "postId": 10034,
+      "source": "seopress",
+      "target": "banking digital signage",
+      "secondary": ["personalisation"],
+      "title": "Banking Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Banking digital signage and personalisation: branch screens, app and web that join online journeys and the branch, inside your own AWS account.",
+      "h1": "Turn branch visits into home loans.",
+      "h2": "Banking Digital Signage & Personalisation"
     }
   ],
   "oldUrlLinks": [
