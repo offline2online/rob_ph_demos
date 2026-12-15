@@ -736,6 +736,10 @@ ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omnichannel-page.test.php' ) . ' 2>&1', $omni_out, $omni_rc );
 ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );
 
+/* In-store retail media statistics page (15 Dec 2026, Ln0LKfIbrUTiRubxMAtq): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/stats.test.php' ) . ' 2>&1', $sts_out, $sts_rc );
+ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
