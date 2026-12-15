@@ -563,7 +563,8 @@ async function main() {
   await check("A viewer may read a visibility question", "allow", () => getDoc(doc(as(VIEWER), "visibilityQuestions/vq1")));
   await check("A viewer cannot add a visibility question", "deny", () => setDoc(doc(as(VIEWER), "visibilityQuestions/vq2"), VQ));
   await check("A stranger cannot read a visibility question", "deny", () => getDoc(doc(as(STRANGER), "visibilityQuestions/vq1")));
-  await check("A visibility question needs one of the nine industries", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
+  await check("An editor may add a visibility question on a topic set", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-topic"), { ...VQ, industry: "connected-experiences" }));
+  await check("A visibility question needs one of the nine industries or the three topic sets", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
   await check("A visibility question needs text", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq4"), { ...VQ, text: "" }));
   await check("A visibility question takes no unknown fields", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq5"), { ...VQ, siteRank: 1 }));
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));

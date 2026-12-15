@@ -7617,11 +7617,23 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 - **Search & AI visibility (12 Dec 2026, ticket iPMrZNcvSd43glBLa1e1;
   `public/js/visibility-section.js`, rules in `visibility-core.js`, MCP tools in
   `functions/visibility.js`, tests `test/visibility.test.mjs` and the "Search & AI
-  visibility" click-through scenario).** Per website industry, whether
-  personalisationhub.com ranks in search and whether AI answers name
-  Personalisation Hub for the questions buyers in that industry ask, week by
-  week, under By industry.
-  - **Data:** `visibilityQuestions/{id}` `{industry (site slug), text (1-300
+  visibility" click-through scenario).** Per website industry and per topic
+  set, whether personalisationhub.com ranks in search and whether AI answers
+  name Personalisation Hub for the questions buyers in that industry or on that
+  topic ask, week by week, under By industry.
+  - **Topic sets (15 Dec 2026, ticket 5IDmxJcEnQfQpBQBCDhF):** three tracked
+    groups that are not website industries: `omnichannel-personalisation`
+    (Omni-channel personalisation), `connected-experiences` (Connected
+    experiences) and `retail-digital-signage` (Digital signage for retail)
+    (`VIS_TOPIC_NAMES` in `visibility-core.js`; `VIS_GROUPS` is the nine
+    industries followed by the topics). A topic set behaves like an industry
+    everywhere: its slug is stored in the same `industry` field of a question
+    and a check row, and it has its own questions, runs, shares, trend, Named
+    instead, absent and unchecked questions and head-to-head counts. The
+    industry slugs are unchanged. Topic sets are listed after the industries,
+    in the section, the question form and the MCP tools. The page's Industry
+    filter lists website industries only, so a filtered page shows no topic set.
+  - **Data:** `visibilityQuestions/{id}` `{industry (site slug or topic set slug), text (1-300
     characters), active, order, createdAt, updatedAt, createdByEmail,
     updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
@@ -7689,10 +7701,39 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        deployment models and name no vendor. Create-only; questions 01 to 11 and
        their history are not touched, and the seven show as not checked yet until
        a run records them.
-    On a fresh database that gives 34 active questions (18 Retail Media, 8 Fuel &
-    Convenience, 8 Grocery) plus the 2 deactivated, 0% ranked for all three, and
+    7. `visibilitySeedTopicSets` (ticket 5IDmxJcEnQfQpBQBCDhF): the 15 Dec 2026
+       questions (`DEC15_QUESTIONS`), active, worded exactly as buyers search (US
+       spelling kept), naming no vendor other than Broadsign and Criteo:
+       `retail-media-19` "Criteo alternatives for retail media",
+       `retail-media-20` "Criteo retail media alternative for in-store screens",
+       `retail-media-21` "Retail media platform for physical stores",
+       `retail-media-22` "In-store screen advertising platform for retailers";
+       `omnichannel-personalisation-01` to `-04` "Omnichannel personalization
+       platform for retail", "In-store personalization software",
+       "Personalisation platform for physical retail", "Software to connect
+       online and in-store customer experience"; `connected-experiences-01` to
+       `-04` "Connected retail experience platform", "QR code in-store experience
+       platform", "Connected store experience software", "Let shoppers control
+       in-store screens from their phone"; `retail-digital-signage-01` to `-05`
+       "Retail digital signage software", "AI digital signage for retail",
+       "Digital signage software for supermarkets", "Digital signage for
+       convenience stores", "Personalized digital signage in store". And their
+       15 Dec 2026 baseline (`DEC15_BASELINE`; Google, signed out, no location):
+       for each of the 16 questions checked, one `google-ai-overview` row (not
+       named, not cited, `siteRank` null, the vendors the answer named in
+       `otherVendors`) and one `web-search` row (`siteRank` "none", `named` and
+       `cited` null as on every web search row; the notes carry the top results
+       recorded). `connected-experiences-04` was not checked and has no rows.
+       Create-only for questions and rows alike: an existing question, and a
+       15 Dec row a person or agent already recorded, is left as it is.
+    On a fresh database that gives 51 active questions (22 Retail Media, 8 Fuel &
+    Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
+    experiences, 5 Digital signage for retail) plus the 2 deactivated. Before
+    step 7 that was 34 active questions, 0% ranked for all three industries, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
-    0 of 1. Until a tool has run, the section reads "No questions yet".
+    0 of 1; step 7 adds a 15 Dec run: Retail Media 0 of 4 ranked and 0 of 4
+    named, and each topic set 0% ranked, named and cited. Until a tool has run,
+    the section reads "No questions yet".
   - **Shares (per industry, latest run):** **Ranked top 10**: questions with a
     top-10 `siteRank` on any surface, of the questions whose ranking was checked
     (a non-null `siteRank`). **Named in AI answers** / **Site cited**: rows with
@@ -7706,24 +7747,84 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     industry's AI answers over every run, with how many answers named them and
     when last) and **Questions** (the latest result per surface: "#7", "Not in
     top 10", "Not named, not cited"; a question opens to its every run with the
-    vendors and sources named). Industries shown: every industry with a question
-    or a check, Retail Media first, then Fuel & Convenience, then Grocery &
-    Supermarkets, then the rest in the website's order (the same order in the
-    question form's industry list and `list_visibility_questions`); under the
+    vendors and sources named). Groups shown: every industry and topic set with
+    a question or a check, Retail Media first, then Fuel & Convenience, then
+    Grocery & Supermarkets, then the rest in the website's order, then the topic
+    sets (the same order in the question form's list and
+    `list_visibility_questions`); under the
     page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
-  - **PH vs Broadsign (Retail Media only; ticket 3HzORHZRWJdeNCzfWzxm):**
-    under Retail Media's metric cards, for the latest run, one line per surface:
-    "PH named in X of N answers · Broadsign named in Y of N". PH's count is the
-    rows with `named` true, of the rows where `named` was checked ("of N checked
-    answers" when only some were; "PH not checked" when none were, as on
-    `web-search`); Broadsign's is the rows whose `otherVendors` has an entry equal
-    to "Broadsign" (any case, trimmed; "Broadsign Reach" does not count), of every
-    row on that surface. Surfaces where PH naming was checked (AI answers) come
-    first; surfaces are never summed. Below it, a table with one row per run
-    (oldest first) and one column per surface, the same counts in short form, so
-    the trend over the six-week goal shows. Same styles as the summary.
+  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF and
+    38mva3bjPKMWj7lIuTKV):** two fixed lists in `visibility-core.js` (`{key,
+    name, aliases}`; add a line to the one a vendor belongs in). **`COMPETITORS`
+    holds Broadsign only: Broadsign is the only tracked competitor.**
+    **`ALSO_NAMED` holds Criteo, which is tracked as "also named", not as a
+    competitor** (Rob, 15 Dec 2026: Criteo may be a partner; it is counted to see
+    whether Personalisation Hub appears next to it). For Criteo an
+    `otherVendors` entry of "Criteo", "CitrusAd" or "PromoteIQ" counts (any case,
+    trimmed, the whole entry, so "Epsilon/CitrusAd" does not; an answer naming
+    two of them counts once); for Broadsign the entry equals "Broadsign" ("Broadsign
+    Reach" does not count). Nothing on the page, in the tool descriptions or in
+    the summary's field names calls a vendor in `ALSO_NAMED` a competitor or a
+    rival, or sets it beside "vs". The Criteo questions (`retail-media-19`,
+    `-20` and the others) and every recorded row are unchanged. PH's count is the rows with `named` true, of the rows
+    where `named` was checked ("Not checked" when none were, as on `web-search`); a
+    vendor's is the rows whose `otherVendors` name it, of every row on that surface.
+    The summary computes these counts per surface, for the latest run and every
+    run, for every industry and topic set (`headToHead`): `competitors
+    {broadsign}` (and `broadsignNamed`) and, apart from them, `alsoNamed
+    {criteo}`.
+  - **PH vs Broadsign (every group; tickets QYFI58W1pVdzP0lvK08R and
+    38mva3bjPKMWj7lIuTKV):** under each group's metric cards, a block headed
+    "PH vs Broadsign" that folds: open on Retail media, folded on every other
+    group (the chevron button opens it). Per run, oldest first, one line each
+    for the share of AI answers (rows where `named` was checked) naming
+    Personalisation Hub and Broadsign (`vendorShareRuns`), on a time axis, with
+    a legend of those two; then a small table of the latest run per surface
+    (Answers, Personalisation Hub, Broadsign, each "n of m"). **Criteo is not
+    in the chart, the legend or the table.** Under the table, a separate
+    quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
+    the latest run (the surface's name after each count when there is more than
+    one), with an info tooltip: "Tracked to see whether Personalisation Hub
+    appears next to Criteo; not a competitor", followed by "CitrusAd and
+    PromoteIQ count as Criteo." Criteo's count per run is not drawn on the
+    page; it is in the summary's `history`. No label carries a "(competitor)"
+    or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
+    "Not checked yet".
+  - **Scorecard (ticket QYFI58W1pVdzP0lvK08R):** at the top of the section, one
+    tile per group shown, Retail media first, then the topic sets (Omni-channel
+    personalisation, Connected experiences, Digital signage for retail), then the
+    other website industries (`SCORECARD_ORDER`). Each tile: In top 10, Named in
+    AI answers and Cited in AI answers, with the latest share, the change in
+    points against the baseline (the first run that checked that metric; "Baseline"
+    while the latest run is the baseline) and against the previous run, green up
+    and red down ("–" with nothing to compare); the baseline date; and the active
+    questions with no run as "n not checked yet", a button that goes to the
+    group's question list ("All checked" when none). The group name goes to the
+    group's block. The groups' own blocks keep their order (industries, then
+    topic sets).
+  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
+    chart plots every run from the baseline on a time axis (the runs are the
+    weekly checks), the three shares as lines, the baseline as a dashed vertical
+    line, and each search and AI work live date (below) on or after the baseline
+    as a flagged vertical marker, hover for the tickets; a group with one run
+    shows its single point and "Baseline only".
+  - **Search & AI work (ticket QYFI58W1pVdzP0lvK08R):** under the scorecard, the
+    agent tickets doing search and AI work, picked by the "seo-geo" marker: a
+    title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
+    tag field, so the title prefix is the marker). Per ticket: the title (a link
+    to the card), the industries and topics its title names ("All" when none:
+    site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
+    and the day it went live (`mergedAt`, UTC). An archived ticket is listed only
+    if it went live; live tickets first, newest first, then Approved, Ready for
+    Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
+    of every group the title names, or of every group for site-wide work
+    (`workMarkers`). The page reads the tickets with one title range query per
+    prefix (`WORK_TITLE_PREFIXES`), which `firestore.rules` allows only to an
+    admin (who reads every ticket); for anyone else the list reads "Shown to
+    admins" and no markers are drawn. Under the Industry filter, the tickets for
+    that industry and the site-wide ones.
   - **Objection tags (Retail Media evaluation questions; ticket
     CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
     `retail-media-18` says in its `notes` which objections the answer raised
@@ -7735,17 +7836,27 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
     visibility over MCP" is the guidance the weekly check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
-  - **Editing:** editors get **Add question** (industry, defaulting to the
-    filtered one, and text) and, per question, a "⋯" menu with **Edit question**
+  - **Editing:** editors get **Add question** (industry or topic, defaulting to the
+    filtered industry, and text; `firestore.rules` → `isVisibilityQuestion`
+    accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
     MCP". The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps, and per industry `headToHead`: the
-    same PH and Broadsign counts per surface (`brandNamed`, `broadsignNamed`)
-    for the latest run and every run.
+    the weekly blog routine's content gaps, and per industry and topic set
+    `headToHead`: the same counts per surface for the latest run and every run:
+    PH and the competitor (`brandNamed`, `broadsignNamed`, `competitors:
+    {broadsign}`: Broadsign is the only tracked competitor) and, apart from
+    them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
+    competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
+    then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also
+    carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
+    QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
+    list above (only the tickets the caller may see: all for an admin, their own
+    for a member). All three tools take the topic set slugs
+    wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per

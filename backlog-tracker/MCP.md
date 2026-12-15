@@ -1649,8 +1649,10 @@ and a turn reads through the MCP server's own read tools as that member:
 `public/js/visibility-core.js`). Buyer questions per website industry (slugs
 `retail-media`, `convenience`, `grocery`, `banking`, `fashion`, `hospitality`,
 `pharmacy`, `qsr`, `telco`: Retail Media first, then Fuel & Convenience, then
-Grocery & Supermarkets, the order lists and summaries use) and the weekly
-check's results, shown on Promote › Conversion Funnel.
+Grocery & Supermarkets, the order lists and summaries use), then the topic sets
+(same field: `omnichannel-personalisation`, `connected-experiences`,
+`retail-digital-signage`), and the weekly check's results, shown on Promote ›
+Conversion Funnel.
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
   `{id, industry, industryName, text, active}`.
@@ -1664,13 +1666,20 @@ check's results, shown on Promote › Conversion Funnel.
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
   routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign, ticket 3HzORHZRWJdeNCzfWzxm): `{latestRun, surfaces: [{surface,
-  answers, brandNamed, brandChecked, broadsignNamed}], history: [{runDate,
-  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
+  Broadsign, the only tracked competitor): `{latestRun, surfaces: [{surface,
+  answers, brandNamed, brandChecked, broadsignNamed, competitors: {broadsign},
+  alsoNamed: {criteo}, criteoNamed}], history: [{runDate, surfaces}]}` (history
+  oldest first). `brandNamed` is the answers naming
   Personalisation Hub, of `brandChecked` (the answers where that was checked;
   null when none was, as on `web-search`); `broadsignNamed` is the answers whose
-  `otherVendors` include "Broadsign" (any case), of `answers`. AI answer surfaces
-  first.
+  `otherVendors` include "Broadsign" (any case), of `answers`. Criteo is tracked
+  as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
+  "CitrusAd", "PromoteIQ" the same way. `criteoNamed` repeats it, read-only,
+  for one release. AI answer surfaces first.
+  Each metric also has `baselineShare`, `baselineDate`, `baselineChange` (against
+  the first run that checked it). `work`: the search and AI tickets you can see
+  (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,
+  column, liveDate, groups}`, live first; quote it in the weekly rankings report.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
@@ -1681,16 +1690,11 @@ check's results, shown on Promote › Conversion Funnel.
   or an industry that is not the question's own refuses the whole call. A row's
   id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
   never counts them twice.
-- Each tool first runs the seed steps, each once under its own marker: the 16
-  Fuel & Convenience and Grocery questions, the 10 Retail Media questions, the
-  swap of two questions for two buyers ask (deactivated, never deleted), and the
-  12 Dec 2026 baseline with only the AI answer checks actually run, and
-  `retail-media-11` "What are the best Broadsign alternatives for in-store retail
-  media?", and the seven Retail Media evaluation questions `retail-media-12` to
-  `retail-media-18` (self-hosted against SaaS; ticket CKCDBkJY9oNbjTh4ak6T) (34 active
-  questions on a fresh database; REQUIREMENTS.md → Conversion Funnel → "Search &
-  AI visibility"). A question a person edited or deactivated, and any run but
-  the seed's own 12 Dec rows, is left as it is. Questions are edited on the page.
+- Each tool first runs the seed steps, each once under its own marker
+  (51 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
+  baselines are in REQUIREMENTS.md → Conversion Funnel → "Search & AI
+  visibility"). A question a person edited or deactivated, and any run but the
+  seed's own rows, is left as it is. Questions are edited on the page.
 - **Objection tags on the Retail Media evaluation questions** (ticket
   CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
   retailer should choose between a self-hosted retail media platform (in its own
