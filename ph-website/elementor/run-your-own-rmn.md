@@ -138,6 +138,14 @@ The three-step band repeated "How do I start my own retail media network?" (the 
   3. PH Orange. "Conversion you keep improving": "You continually optimise each venue's own promotions, personalised to the customers in front of them, so more visitors buy."
   4. PH Green. "A way to fight back": "Extra income and extra sales help them hold their own on price and experience against the big chains."
 
+### 8a. And the bigger joint opportunity: CSS ID `joint-opportunity` (15 Dec 2026, ticket KmslnZNbO5nA4kXK3Ftp)
+
+- Straight after section 8. The same layout and styles as section 2 (H2 on the left, Lead paragraphs on the right), two paragraphs; each link keeps the paragraph's font, size, colour and case, underlined. Advertising income stays the lead story of the page; this band is the second layer. Put on the page by `node ph-website/tools/joint-opportunity-pages.mjs` (the same words as `OPERATOR_JOINT` in `operator-content.php`, which the twin prints).
+- H2: "And the bigger joint opportunity"
+- "Advertising income is the core of your network, and it comes first. Beyond it is a bigger joint opportunity: personalised offers in each venue, at the moment of decision, drive incremental sales for the venue and for the endemic brands that fund them, using first-party and loyalty data, optional computer vision, edge models and agentic AI. " then the link "See the bigger joint prize" to `https://personalisationhub.com/industries/retail-media/#ph-joint-prize`, then ".".
+- "Illustrative example using the Personalisation Hub benefits calculator's method; your figures will differ: across 100 stores with 1,000 shoppers a day each, 20% buying at $30 a purchase, lifting conversion by 15% (to 23%) adds about $33M in sales a year, shared by the stores and the brands funding the offers. " then the link "See the example uplift" to `https://personalisationhub.com/industries/retail-media/#example-uplift`, then ".".
+- The calculator (section 7) also shows a labelled note under "How it's calculated", rendered by the snippet: "Beyond advertising income: the extra sales row is the bigger joint opportunity, shared by the venues and the endemic brands that fund the offers." Nothing to change in Elementor for it.
+
 ### 9. FAQ: mount container, CSS ID `ph-rmn-faq`
 
 - One full-width e-flexbox, padding 0, **empty**, with the CSS ID `ph-rmn-faq` (`_cssid`).

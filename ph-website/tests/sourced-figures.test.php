@@ -45,11 +45,15 @@ $all = $rm . "\n" . implode( "\n", $cards ) . "\n" . $brief;
 sf_ok( 0 === preg_match( '/9 out of 10/i', $all ), 'no "9 out of 10" claim' );
 sf_ok( 0 === preg_match( '/\b75\s*(%|percent)/i', $all ), 'no multi-channel 75 percent figure (its original could not be opened)' );
 sf_ok( 0 === preg_match( '/(?<!up to )\b(2x|1\.5x)\b/', $all ), 'every 2x and 1.5x keeps "up to"' );
-sf_ok( 3 === substr_count( $all, 'compared with companies with limited data integration' ), 'the scope clause appears with each of the three 2x figures' );
+sf_ok( 4 === substr_count( $all, 'compared with companies with limited data integration' ), 'the scope clause appears with each of the four 2x figures (the fourth is the Example uplift source, KmslnZNbO5nA4kXK3Ftp)' );
 sf_ok( 0 === preg_match( '/the only platform/i', $all ), 'never "the only platform"' );
 sf_ok( 0 === preg_match( '/personaliz/i', $STAT2 . $CTRL . $CONS ), 'British spelling in the new lines' );
 sf_ok( 0 === preg_match( '/control (group|store)s? (is|are) run|runs? (a )?control/i', $all ), 'no claim that the platform runs control groups' );
 
-sf_ok( 12 === $n, "all 12 checks ran (got $n)" );
+/* 15 Dec 2026 (KmslnZNbO5nA4kXK3Ftp): the Example uplift block's source line names publisher, report title and year next to the figure and
+   links the original; the example rows are labelled illustrative, not a result. */
+sf_ok( false !== strpos( $rm, "\n\nWhy your data makes the difference: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](" . $L2 . "), 2020).\n" ), 'Retail Media twin: the Example uplift source line with publisher, title, year and the original link' );
+sf_ok( false !== strpos( $rm, "### Example uplift\nIllustrative example using the Personalisation Hub benefits calculator's method; your figures will differ." ), 'Retail Media twin: the example is labelled illustrative' );
+sf_ok( 14 === $n, "all 14 checks ran (got $n)" );
 fwrite( STDOUT, $fails ? "sourced-figures: $fails of $n checks FAILED\n" : "sourced-figures: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

@@ -6,6 +6,8 @@
  * tests/simple-model.test.* keep the two equal.
  *
  * - simple_specs()  : per industry: type ('conv' | 'rm'), names and the inputs in page order (same ids and defaults as CALC in enhance.js).
+ *                     Optional 'joint' (Retail Media, 15 Dec 2026): a labelled line on the bigger joint opportunity, added to the workbook's
+ *                     Notes and to the calculator's outcome text (calculators.php); it changes no figure.
  * - simple_calc()   : the formula. 'total' is the incremental revenue a year, the figure the page shows; 'total3' is three years of it.
  * - simple_xlsx()   : the downloadable workbook, pre-filled with the visitor's values, every step a live formula.
  * - REST            : see simple-lead.php.
@@ -63,6 +65,8 @@ function simple_specs() {
 		),
 		'retail-media' => array(
 			'type' => 'rm', 'name' => 'Retail Media', 'file' => 'Retail-Media', 'site' => 'store', 'visits' => 'Shoppers', 'buy' => 'offer purchases', 'audience' => 'Retailers launching an in-store retail media network',
+			/* 15 Dec 2026 (KmslnZNbO5nA4kXK3Ftp): media revenue stays the headline; this labelled line names the bigger joint opportunity (no new figure). */
+			'joint' => 'Media revenue is the headline of this case. Beyond it, the incremental sales from personalised offers are the bigger joint opportunity, shared between you and the brands that fund the offers.',
 			'fields' => $rm( 400, 8, 2000 ),
 		),
 		'grocery'      => array(
@@ -194,6 +198,9 @@ function simple_xlsx( $key, $v ) {
 		'A simple model: each of the three years repeats the annual figure. No ramp-up, growth or churn is assumed.',
 		'Targeting uses your own customer and loyalty data, or aggregate data only. Customer data stays in your own environment.',
 	);
+	if ( ! empty( $sp['joint'] ) ) {
+		$notes[] = $sp['joint'];
+	}
 	foreach ( $notes as $n ) {
 		$r++;
 		$a[ $r ] = array( telco_cell( 'A' . $r, $n ) );

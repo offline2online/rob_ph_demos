@@ -193,3 +193,6 @@ body .phf .phf-ph-side{width:96px}
 body .phf .phf-faq-q{font-size:18px}
 body .phf .phf-faq-a{padding:0 4px 20px}
 }
+/* 15 Dec 2026 (KmslnZNbO5nA4kXK3Ftp): the calculator's labelled note on the bigger joint opportunity, under "How it's calculated". */
+body .phf .phf-cjoint{margin:12px 0 0;font-size:14px;line-height:1.5;color:#A3ACC0}
+body .phf .phf-cjoint strong{color:#E9EDF6;font-weight:600}
