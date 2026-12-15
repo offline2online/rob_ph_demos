@@ -1646,16 +1646,14 @@ and a turn reads through the MCP server's own read tools as that member:
 ## Search & AI visibility over MCP
 
 (12 Dec 2026; `functions/visibility.js`, rules in
-`public/js/visibility-core.js`). Buyer questions per website industry (slugs
-`retail-media`, `convenience`, `grocery`, `banking`, `fashion`, `hospitality`,
-`pharmacy`, `qsr`, `telco`: Retail Media first, then Fuel & Convenience, then
-Grocery & Supermarkets, the order lists and summaries use), then the topic sets
-(same field: `omnichannel-personalisation`, `connected-experiences`,
-`retail-digital-signage`), and the weekly check's results, shown on Promote ›
-Conversion Funnel.
+`public/js/visibility-core.js`). Buyer questions per website industry
+(`retail-media`, `convenience`, `grocery` first, then the other six; the
+tools' `industry` enum lists them), then the topic sets (same field), and the
+weekly check's results, shown on Promote › Conversion Funnel.
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
-  `{id, industry, industryName, text, active}`.
+  `{id, industry, industryName, text, active, location}` (the country to
+  search from, or null).
 - `get_visibility_summary` (viewer; optional `industry`): per industry,
   `ranked` (questions with personalisationhub.com in the top 10 on any surface,
   of the questions whose search results were checked), `named` and `cited` (AI
@@ -1666,13 +1664,14 @@ Conversion Funnel.
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
   routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign, the only tracked competitor): `{latestRun, surfaces: [{surface,
-  answers, brandNamed, brandChecked, broadsignNamed, competitors: {broadsign},
-  alsoNamed: {criteo}, criteoNamed}], history: [{runDate, surfaces}]}` (history
-  oldest first). `brandNamed` is the answers naming
+  Broadsign and onQ Digital): `{latestRun, surfaces: [{surface,
+  answers, brandNamed, brandChecked, broadsignNamed, onqNamed, competitors:
+  {broadsign, onq}, alsoNamed: {criteo}, criteoNamed}], history: [{runDate,
+  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
   Personalisation Hub, of `brandChecked` (the answers where that was checked;
   null when none was, as on `web-search`); `broadsignNamed` is the answers whose
-  `otherVendors` include "Broadsign" (any case), of `answers`. Criteo is tracked
+  `otherVendors` include "Broadsign" (any case), of `answers`; `onqNamed` the
+  same for onQ Digital (aliases in `COMPETITORS`). Criteo is tracked
   as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
   "CitrusAd", "PromoteIQ" the same way. `criteoNamed` repeats it, read-only,
   for one release. AI answer surfaces first.
@@ -1691,7 +1690,7 @@ Conversion Funnel.
   id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
   never counts them twice.
 - Each tool first runs the seed steps, each once under its own marker
-  (51 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
+  (58 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
   baselines are in REQUIREMENTS.md → Conversion Funnel → "Search & AI
   visibility"). A question a person edited or deactivated, and any run but the
   seed's own rows, is left as it is. Questions are edited on the page.

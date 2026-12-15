@@ -4647,7 +4647,9 @@ const scenarios = [
     // per surface (Broadsign from otherVendors, any case; PH "Not checked" where the surface never checks naming).
     // Criteo is not a competitor: no line, legend entry or column, only a separate quieter "Also named: Criteo n of m"
     // line per surface with an info tooltip. Open on Retail Media, folded on every other group.
-    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign by run and latest run per surface, with a separate Also named: Criteo line",
+    // pSj52cjm5d0YOBMvfnPN: onQ Digital is a second competitor (a line, a legend entry and a column; "onQ Digital Group"
+    // counts, "OnQ Solutions" does not), and a question's location shows beside its text and is set in the form.
+    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign and onQ Digital by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
     seed: () => seed({
       visibilityQuestions: {
         "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
@@ -4655,6 +4657,7 @@ const scenarios = [
         "retail-media-10": { industry: "retail-media", text: "Best in-store retail media software 2026", active: true, order: 10 },
         "retail-media-11": { industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 },
         "retail-media-14": { industry: "retail-media", text: "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?", active: true, order: 14 },
+        "retail-media-23": { industry: "retail-media", text: "onQ Digital alternatives", active: true, order: 23, location: "Australia" },
         "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
         "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: true, order: 1 },
         "connected-experiences-04": { industry: "connected-experiences", text: "Let shoppers control in-store screens from their phone", active: true, order: 4 },
@@ -4665,8 +4668,8 @@ const scenarios = [
         "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
         "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC", "OnQ Solutions"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad", "onQ Digital Group"], citedSources: [] },
         "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
         "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
@@ -4676,20 +4679,23 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
-      await c.visible(h2h, "the PH vs Broadsign block");
+      await c.visible(h2h, "the PH vs Broadsign and onQ Digital block");
       assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
-      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs Broadsign", "the head-to-head names Broadsign only");
+      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs Broadsign and onQ Digital", "the head-to-head names the two competitors");
       assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-fold]`, "aria-expanded"), "true", "open on Retail Media");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign"], "Criteo is not in the legend");
-      for (const l of ["ph", "broadsign"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital"], "Criteo is not in the legend");
+      for (const l of ["ph", "broadsign", "onq"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
       assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
       assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="broadsign"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="onq"] title`, (els) => els.map((e) => e.textContent)),
+        ["onQ Digital, 12 Dec 2026: 0% (0 of 2 answers)", "onQ Digital, 13 Dec 2026: 33.3% (1 of 3 answers)"], "onQ Digital Group counts as onQ Digital; OnQ Solutions does not");
+      assert.notStrictEqual(await c.page.$eval(`${h2h} .vis-chart polyline[data-line="onq"]`, (el) => getComputedStyle(el).strokeDasharray), await c.page.$eval(`${h2h} .vis-chart polyline[data-line="broadsign"]`, (el) => getComputedStyle(el).strokeDasharray), "the two competitor lines are drawn differently");
       const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
-      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign")], ["1 of 3", "1 of 3"]);
-      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign")], ["Not checked", "1 of 2"]);
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("google-ai-overview", "onq")], ["1 of 3", "1 of 3", "1 of 3"]);
+      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign"), await cell("web-search", "onq")], ["Not checked", "1 of 2", "0 of 2"]);
       assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign", "onQ Digital"]);
       // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
       const also = `${h2h} [data-vis-also="criteo"]`;
       await c.visible(also, "the Also named line");
@@ -4731,6 +4737,23 @@ const scenarios = [
       await c.click("#funnel-vis-form-save", "Save");
       const topicQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the topic question's write", 5000);
       assert.strictEqual(topicQ.data.industry, "retail-digital-signage");
+      assert.strictEqual(topicQ.data.location, null, "no location unless one is given");
+      // pSj52cjm5d0YOBMvfnPN: the location shows beside the question text, and the form sets it.
+      const loc = '#funnel-vis [data-vis-question="retail-media-23"] [data-vis-location]';
+      await c.visible(loc, "the location beside the question");
+      assert.strictEqual((await c.text(loc)).trim(), "Australia");
+      assert.strictEqual(await c.page.getAttribute(loc, "title"), "Searched from Australia");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-location]').count(), 0, "a question with no location shows none");
+      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-location"), "", "a new question starts with no location");
+      await c.page.selectOption("#funnel-vis-form-industry", "retail-media");
+      await c.page.fill("#funnel-vis-form-text", "onQ CMS alternatives for retail media");
+      await c.page.fill("#funnel-vis-form-location", "Australia");
+      await c.click("#funnel-vis-form-save", "Save");
+      const locQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "onQ CMS alternatives for retail media"), "the located question's write", 5000);
+      assert.strictEqual(locQ.data.location, "Australia");
       await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
       // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
       await c.visible('#funnel-vis [data-vis-question="retail-media-14"]', "evaluation question 14 is listed");

@@ -462,7 +462,7 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-form { top: 56px; right: var(--ap-s2); width: min(420px, calc(100% - 32px)); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--ap-s1); }
 .vis-form h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .vis-form-row { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-muted); }
-.vis-form-row select, .vis-form-row textarea { min-height: 44px; padding: 8px 10px; box-sizing: border-box; font: inherit; font-size: 14px; color: var(--text); background: rgba(120, 120, 128, .1); border: 0; border-radius: 8px; }
+.vis-form-row select, .vis-form-row textarea, .vis-form-row input { min-height: 44px; padding: 8px 10px; box-sizing: border-box; font: inherit; font-size: 14px; color: var(--text); background: rgba(120, 120, 128, .1); border: 0; border-radius: 8px; }
 .vis-form-error { min-height: 0; font-size: 13px; color: var(--ap-down); }
 .vis-form-error:empty { display: none; }
 .vis-form-foot { display: flex; justify-content: flex-end; gap: var(--ap-s1); }
@@ -490,6 +490,8 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-chart .vis-mark path { fill: var(--text-muted); }
 .vis-chart [data-line="broadsign"] { opacity: .6; } .vis-chart polyline[data-line="broadsign"] { stroke-dasharray: 8 5; }
 .vis-swatch[data-line="broadsign"] { opacity: .6; border-top-style: dashed; }
+.vis-chart [data-line="onq"] { opacity: .35; } .vis-chart polyline[data-line="onq"] { stroke-dasharray: 2 5; }
+.vis-swatch[data-line="onq"] { opacity: .35; border-top-style: dotted; }
 .vis-also { margin: var(--ap-s1) 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vis-also .funnel-info { font-size: 16px; }
 .vis-swatch-base { border-top: 1.5px dashed var(--text-muted); }
