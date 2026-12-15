@@ -147,6 +147,11 @@
         "sha256": "8a4382042e352218697eae3ff52d165f196783609d9b050d7948d02704606f1a"
       },
       {
+        "name": "connected.php",
+        "bytes": 23086,
+        "sha256": "f9c665cf99eac75b3edcfb15956697590702788122993214473c12cd78e4ffe1"
+      },
+      {
         "name": "cta.css",
         "bytes": 2400,
         "sha256": "39f8854b72cebae497e8da3e56be834afc204f32986647946bce4badee439c4a"
