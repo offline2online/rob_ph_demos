@@ -151,3 +151,10 @@
 #ph-ind-pointer-line a{font-size:inherit;font-weight:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
 #ph-ind-pointer-line a:hover{text-decoration-thickness:2px}
 #ph-ind-pointer-line a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
+/* Pointer line links (1.9.51, ticket 1Sxz34HKpqV1DRgjC70I). The site kit styles every link (.elementor-kit-6 a: the accent font, 18px,
+   weight 500, capitalised) and Elementor removes the underline (.elementor a). Both load after this file and tie
+   .ph-ind-pointer-line a on specificity, so on the White Label page the two links in the small line came out larger, bolder,
+   capitalised and with no underline. These selectors outrank both: a pointer line link, in the class line (White Label) or the CSS ID
+   line (Run Your Own RMN, Retail Media), keeps the line's own font, size, weight, case, line height and colour, and is underlined. */
+.elementor .ph-ind-pointer-line a,.ph-ind-pointer-line.ph-ind-pointer-line a,#ph-ind-pointer-line a{font-family:inherit;font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;text-transform:none;color:inherit;text-decoration:underline;text-underline-offset:3px}
+.elementor .ph-ind-pointer-line a:hover,.ph-ind-pointer-line.ph-ind-pointer-line a:hover{text-decoration-thickness:2px}

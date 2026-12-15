@@ -130,13 +130,13 @@ try {
   // 1. Copy and section order.
   let p = await open();
   const heads = await p.evaluate(() => [...document.querySelectorAll("main h1, main h2")].map((h) => h.textContent.trim()));
-  assert.deepStrictEqual(heads, ["Run Your Own Retail Media Network", "Your head start in a changing industry", "Three ways to run your own network", "Any business with a physical presence", "Built to fix retail media's fragmentation", "What could it be worth to you?", "Give independents a fighting chance", "Running your own RMN", "See a retail media network run end to end", "Register your interest in running your own RMN"], "section order");
+  assert.deepStrictEqual(heads, ["Run Your Own Retail Media Network", "How do I start my own retail media network?", "Your head start in a changing industry", "Three ways to run your own network", "Any business with a physical presence", "Built to fix retail media's fragmentation", "What could it be worth to you?", "Give independents a fighting chance", "Running your own RMN", "See a retail media network run end to end", "Register your interest in running your own RMN"], "section order");
   const all = await p.evaluate(() => document.querySelector("main").textContent);
   ok((await text(p, "main h1")) === "Run Your Own Retail Media Network", "H1 (an Elementor Heading widget)");
   const blocks = await p.evaluate(() => [...document.querySelectorAll(".phf")].map((b) => [b.dataset.phf, b.parentElement.id, b.parentElement.children.length, !!b.closest("[data-elementor-type=wp-page]")]));
   assert.deepStrictEqual(blocks, [["calculator", "ph-rmn-calculator", 1, true], ["faq", "ph-rmn-faq", 1, true], ["tour", "ph-rmn-tour", 1, true], ["request", "ph-rmn-request", 1, true]], "the three blocks, each once, the only thing inside its mount container on the Elementor page, in the brief's order");
   ok(["ph-rmn-calculator", "ph-rmn-faq", "ph-rmn-tour", "ph-rmn-request"].every((id) => body.split('id="' + id + '"').length === 2) && ["calculator", "faq", "tour", "request"].every((k) => body.split('data-phf="' + k + '"').length === 2) && body.split('"@type":"FAQPage"').length === 2, "the blocks and the FAQPage JSON-LD are in the server's HTML (the first response), once each, before any script runs");
-  ok((await p.evaluate(() => [...document.querySelectorAll(".elementor-element[id]")].map((e) => e.id).join())) === "top,why,who,venues,standards,ph-rmn-calculator,independents,ph-rmn-faq,ph-rmn-tour,ph-rmn-request" && (await p.evaluate(() => ["calculator", "faq", "tour"].every((id) => document.getElementById(id).closest(".phf")))), "anchors: the Elementor sections' and mount containers' CSS IDs, and the blocks' own #calculator, #faq and #tour");
+  ok((await p.evaluate(() => [...document.querySelectorAll(".elementor-element[id]")].map((e) => e.id).join())) === "top,ph-ind-howto,why,who,venues,standards,ph-rmn-calculator,independents,ph-rmn-faq,ph-rmn-tour,ph-rmn-request" && (await p.evaluate(() => ["calculator", "faq", "tour"].every((id) => document.getElementById(id).closest(".phf")))), "anchors: the Elementor sections' and mount containers' CSS IDs, and the blocks' own #calculator, #faq and #tour");
   ok((await p.evaluate(() => document.querySelectorAll("h1").length)) === 1, "exactly one H1 on the page");
   for (const s of ["Benefits calculator", "Your network", "Your figures", "Assumptions", "Your potential income a year", "How it's calculated", "Running your own RMN", "What is a retail media network?", "How do I get started?", "Interactive product tour", "Unlock the product tour", "Tell us a little about yourself to watch the full walkthrough. Our team will also follow up with more on the opportunity.", "Operator or team", "Retailer", "For retailers, those extra sales in your stores are added to your income."]) ok(all.includes(s), "block copy: " + s);
   // The tour band's intro names "a network operator" by request (v3 ticket, 15 Nov 2026); everywhere else the replaced copy stays gone.
@@ -377,8 +377,16 @@ try {
 
   // 4. CTAs go to their anchors; #tour focuses the first empty field. operator.js leaves the header alone.
   p = await open();
+  // Every in-page #anchor the blocks print (operator-content.php) resolves to an id the page renders. #content and #cookie-settings are site-wide.
+  const deadAnchors = await p.evaluate(() => [...document.querySelectorAll(".phf a[href^='#']")].map((a) => a.getAttribute("href").slice(1)).filter((id) => !["content", "cookie-settings"].includes(id) && !document.getElementById(decodeURIComponent(id))));
+  ok(deadAnchors.length === 0, "every in-page anchor in the blocks resolves to an id on the page: " + JSON.stringify(deadAnchors));
   ok((await p.getAttribute("#top .elementor-button >> nth=0", "href")) === "#calculator" && (await p.getAttribute("#top .elementor-button >> nth=1", "href")) === "#request-info", "hero CTAs (Elementor buttons, the brief's anchors)");
-  ok((await p.getAttribute(".phf-cctas a:first-child", "href")) === "#request-info" && (await p.getAttribute(".phf-cctas a:last-child", "href")) === "#how", "calculator CTAs");
+  ok((await p.getAttribute(".phf-cctas a:first-child", "href")) === "#request-info" && (await p.getAttribute(".phf-cctas a:last-child", "href")) === "#ph-ind-howto", "calculator CTAs");
+  ok(!(await p.$('a[href="#how"]')), 'no a[href="#how"] on the page (the three-step "How It Works" band and its #how anchor were removed, 4CtWuldbFaHYH1KWJGXD)');
+  await p.click(".phf-cctas a:last-child");
+  await p.waitForFunction(() => Math.abs(document.getElementById("ph-ind-howto").getBoundingClientRect().top) < 200, null, { timeout: 5000 }).catch(() => {});
+  ok(await p.evaluate(() => { const t = document.getElementById("ph-ind-howto").getBoundingClientRect().top; return location.hash === "#ph-ind-howto" && Math.abs(t) < 200 && document.querySelector("#ph-ind-howto h2").textContent === "How do I start my own retail media network?" && document.querySelectorAll("#ph-ind-howto ol li").length === 5; }), "the calculator's See how it works scrolls to the five steps, How do I start my own retail media network?");
+  await p.evaluate(() => window.scrollTo(0, 0));
   await p.click(".phf-cctas a:first-child");
   await p.waitForFunction(() => document.activeElement && document.activeElement.id === "r-fn");
   ok(await p.evaluate(() => { const t = document.getElementById("request-info").getBoundingClientRect().top; return location.hash === "#request-info" && t >= 0 && t < 200; }), "the calculator's Register your interest scrolls to #request-info and focuses its Full name");

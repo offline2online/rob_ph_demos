@@ -8,6 +8,7 @@
 // 3. The CLI (hero-layout.mjs) against a local server: exit 0 on a clean page, 1 on a broken one, 2 on a 404, a redirect or a login
 //    page (never a pass), --baseline counts only regressions, --strict pages must pass outright, --shots writes PNGs, --cookie-env sends
 //    cookies to the page's own host, --dry-run lists the 18 pages.
+// 4. Pointer line links: enhance.css followed by the kit's link style; the links keep the line's size, weight and case, underlined.
 // Skips (exit 0) when Playwright or php is not available.
 import { createRequire } from "module";
 import fs from "fs";
@@ -169,6 +170,32 @@ try {
     ok(r.code === 2, "CLI: an unknown page label exits 2");
   } finally {
     server.close();
+  }
+  // 4. Pointer line links (ticket 1Sxz34HKpqV1DRgjC70I): the real enhance.css, then the site kit's link style and Elementor's own, in the
+  //    order the live page loads them. A link in the small line keeps the line's size, weight and case and is underlined, in the class
+  //    line (White Label) and the CSS ID line (Run Your Own RMN, Retail Media), at both widths. Without the fix's rule the class line fails.
+  {
+    const enhance = fs.readFileSync(path.join(here, "..", "snippets", "ph-industry-enhancements", "enhance.css"), "utf8");
+    const KIT = ".elementor a{box-shadow:none;text-decoration:none}.elementor-kit-6 a{font-family:Georgia,serif;font-size:18px;font-weight:500;text-transform:capitalize;font-style:normal;line-height:1em;letter-spacing:.5px}";
+    const FIXED = ".elementor .ph-ind-pointer-line a,.ph-ind-pointer-line.ph-ind-pointer-line a,#ph-ind-pointer-line a{";
+    ok(enhance.includes(FIXED), "enhance.css has the pointer line link rule that outranks the kit");
+    const doc = (css) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><style>${KIT}</style></head><body class="elementor-kit-6"><div class="elementor elementor-3266"><div class="e-con" id="ph-ind-pointers"><p class="ph-ind-pointer-line" data-phind="pointers">Launching media in your own stores? See <a href="/industries/retail-media/">retail media for retailers</a>.</p></div><p id="ph-ind-pointer-line" style="font-size:14px;line-height:1.5">Comparing platforms? See the <a href="/white-label-retail-media-platform/">white label retail media platform</a>.</p></div></body></html>`;
+    const read = async (css, vp) => {
+      const p = await browser.newPage({ viewport: vp });
+      await p.setContent(doc(css), { waitUntil: "load" });
+      const r = await p.evaluate(() => [".ph-ind-pointer-line", "#ph-ind-pointer-line"].map((sel) => {
+        const line = document.querySelector(sel), a = line.querySelector("a"), l = getComputedStyle(line), s = getComputedStyle(a);
+        const same = (k) => s[k] === l[k];
+        return { sel, size: s.fontSize, ok: s.fontSize === "14px" && same("fontSize") && same("fontWeight") && same("fontFamily") && same("lineHeight") && same("letterSpacing") && same("color") && s.textTransform === "none" && s.textDecorationLine === "underline", got: [s.fontSize, s.fontWeight, s.textTransform, s.textDecorationLine, s.lineHeight].join(" ") };
+      }));
+      await p.close();
+      return r;
+    };
+    for (const vp of VPS) {
+      for (const r of await read(enhance, vp)) ok(r.ok, `pointer line link ${r.sel} at ${vp.width}x${vp.height} keeps the line's size, weight and case, underlined: ${r.got}`);
+    }
+    const before = await read(enhance.split(FIXED).join(".ph-unused a{"), VPS[0]);
+    ok(before[0].size === "18px" && !before[0].ok, "without that rule the kit's link style wins on the class line (the reported fault): " + before[0].got);
   }
   // Pure helpers
   const pages = heroPages();

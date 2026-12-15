@@ -716,6 +716,10 @@ ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
 ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
 
+/* Sourced first-party data figures (14 Dec 2026, x6f5qAMkPWKOq6MkEXLR): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/sourced-figures.test.php' ) . ' 2>&1', $sfg_out, $sfg_rc );
+ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );

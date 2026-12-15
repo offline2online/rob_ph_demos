@@ -240,6 +240,8 @@ Advertisers choose stores, screens and dates, upload creative and book it themse
 ## What secure first-party data targeting means for you
 Audiences are built from your own CDP, CRM and loyalty data inside your own cloud. Targeted media sells at a premium, advertisers see reach and sales results rather than raw data, and your shopper data never leaves your control, which protects the trust that makes the network worth buying. DSPs see the slot, the screen\'s location and venue type, the deal and a price. They never receive your shopper data, your audiences or your targeting rules.
 
+Why first-party data matters to advertisers: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf)).
+
 ## Programmatic demand
 Sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It\'s an extra revenue stream on the inventory you already sell.
 
@@ -252,7 +254,7 @@ Advertisers build a default campaign plus localised and personalised versions, u
 3. **Bid wins, screen decides** (DSP buyers): A winning DSP bid activates the advertiser\'s approved campaigns. The display chooses which one plays, on the device.
 4. **In store** (Entrance, shelf and aisle screens): Advertiser creative plays when and where the audience shops, adapted to stock and weather. Result: Reach at the moment of choice.
 5. **Across channels** (App and website): The same campaign reaches the audience in your app and on your website. Result: One campaign, every touchpoint.
-6. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Result: Advertisers book again.
+6. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Advertisers want results measured against a control group, across several touchpoints rather than one channel at a time. Closed-loop attribution supplies the exposure-to-sales data that comparison needs, for every exposure in the campaign. Result: Advertisers book again.
 
 ## Examples
 - **New to brand · hot day · drinks brand:** localisation (Sat 1:20pm · weekend shop; Hot · 30°C; Sparkling water · high stock · aisle 6); customer data (New to brand · buys a competing water; Health-conscious shopper · loyalty member; Brand-funded · 20% off first pack); campaign "Sparkling and ice-cold." shown on website, mobile app, entrance screen and smart shelf.
