@@ -2,21 +2,21 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.50",
+    "version": "1.9.51",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
-      "liveVersion": "1.9.50",
-      "note": "Deployed 14 Dec 2026, evening (Deploy to Main of the PH Website train, tickets 3uyZzNDbVsFTqtsg4ZP8, 4CtWuldbFaHYH1KWJGXD and rNOqtnZaCZHwubKVORvu; about 19:30 UTC): live is assets 1.9.50, published from the train head 6f16d5e7, and the deploy checked all 50 live files byte for byte against that commit. Changed by this deploy: enhance.css, industry-answers.php, industry-faq.php, llms.php, main.php, md.php, operator-content.php, operator.js, operator.php, ai-hygiene.php and ai-surface.php. Every other live file is as the 1.9.49 record had it. Against the repo as it is now: every file is live and matches the repo by size (and the public .js/.css by sha256) except four. md.php (45,941 live) and operator-content.php (40,347 live) are live as deployed from 6f16d5e7; the repo is ahead of them by the sourced first-party data figures (ticket x6f5qAMkPWKOq6MkEXLR, not yet deployed), and their liveBytes/liveSha256 below are the 6f16d5e7 files. tour.php is live at 58,032 bytes, not the repo's 179,204: its walkthrough assets are split into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
-      "checked": "2026-12-14",
-      "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy session at about 19:30 UTC and read again at about 23:00 UTC for this record, with the same result (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026)",
+      "liveVersion": "1.9.51",
+      "note": "Deployed 15 Dec 2026 (Deploy to Main of the PH Website train, tickets KVSggWSfuFDhlgP11Axj, x6f5qAMkPWKOq6MkEXLR, 6WDi3MPMzpiBbih6zkWW and 1Sxz34HKpqV1DRgjC70I; clicked 14 Dec 23:38 UTC, applied at about 00:00 UTC on 15 Dec): live is assets 1.9.51, published from the train head ed9455ab. Changed by this deploy: enhance.css (19,442 bytes; sha256 79bb1b571055... on its public URL, equal to the repo), main.php (8,658, the same size as before, version constant 1.9.51), md.php (46,644) and operator-content.php (40,962); all four are byte-identical to ed9455ab, so md.php and operator-content.php now match the repo. Every other live file was as the 1.9.50 record had it. One file has changed since: the next Deploy to Main (ticket N98EXzB14pyxehMcMp5G, clicked 00:20 UTC on 15 Dec 2026, applied 00:27-00:40 UTC from train head 4578da51) published comparison.php, live at 25,480 bytes where it was 20,544, equal to the repo; it changes no asset, so the assets version stays 1.9.51. Against the repo as it is now: every file is live and matches the repo by size (and the public .js/.css by sha256) except these. main.php (8,658 live) and llms.php (6,591 live) are live as deployed; the repo is ahead of them, and holds connected.php (23,086, not live), for the connected retail experiences page (ticket owfhEJZ3iaLuz7HInaWQ, not yet deployed), and their liveBytes/liveSha256 below are the deployed files. tour.php is live at 58,032 bytes, not the repo's 179,204: its walkthrough assets are split into tour-assets-rmn.php (56,695) and tour-assets-std.php (65,678), which are live and not in the repo, because the full tour.php is too large to send through the ph-mcp MCP. tour-page.php is not live (optional, never deployed). The four franchise* files live (15-18 bytes each) are stubs not in the repo. fileMatchesRepo says, per live file, whether it equals the repo file; a file not in the repo is false.",
+      "checked": "2026-12-15",
+      "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy sessions at about 00:00 and 00:40 UTC on 15 Dec 2026 and read again at about 00:45 UTC for this record, with the same result (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (enhance.css read again on 15 Dec 2026: 19,442 bytes, sha256 equal to the repo)",
       "liveSizes": {
         "main.php": 8658,
         "ld.php": 51174,
-        "md.php": 45941,
+        "md.php": 46644,
         "llms.php": 6591,
         "enhance.js": 47193,
-        "enhance.css": 18369,
+        "enhance.css": 19442,
         "footer.css": 2587,
         "nav.css": 4116,
         "site.js": 2621,
@@ -46,7 +46,7 @@
         "franchise.css": 15,
         "franchise.js": 15,
         "operator.php": 47623,
-        "operator-content.php": 40347,
+        "operator-content.php": 40962,
         "operator.css": 17810,
         "operator.js": 30270,
         "legacy-copy-v4.php": 22770,
@@ -60,13 +60,13 @@
         "tour-assets-rmn.php": 56695,
         "tour-assets-std.php": 65678,
         "seo-hygiene.php": 8046,
-        "comparison.php": 20544
+        "comparison.php": 25480
       },
       "fileMatchesRepo": {
-        "main.php": true,
+        "main.php": false,
         "ld.php": true,
-        "md.php": false,
-        "llms.php": true,
+        "md.php": true,
+        "llms.php": false,
         "enhance.js": true,
         "enhance.css": true,
         "footer.css": true,
@@ -98,7 +98,7 @@
         "franchise.css": false,
         "franchise.js": false,
         "operator.php": true,
-        "operator-content.php": false,
+        "operator-content.php": true,
         "operator.css": true,
         "operator.js": true,
         "legacy-copy-v4.php": true,
@@ -143,8 +143,8 @@
       },
       {
         "name": "comparison.php",
-        "bytes": 20544,
-        "sha256": "8a4382042e352218697eae3ff52d165f196783609d9b050d7948d02704606f1a"
+        "bytes": 25480,
+        "sha256": "0b6a32c2bbbc91a0a7eb205fac417896ecb5f6262580a96fa7ae2069ec2bdc8a"
       },
       {
         "name": "connected.php",
@@ -168,8 +168,8 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 18369,
-        "sha256": "5e5d395dbdbf7985fcb2114de6d6f201c03fc3cda2b5b1bb468423b9f3f07ded"
+        "bytes": 19442,
+        "sha256": "79bb1b57105539ff4c3f47cb6239a520c33f59cc1e5343eac6a21384d02046c0"
       },
       {
         "name": "enhance.js",
@@ -243,20 +243,22 @@
       },
       {
         "name": "llms.php",
-        "bytes": 6591,
-        "sha256": "d382b5eb278c5b518258a9ff333b83a2697233adf5799a2a6e3449d3b2a52dfc"
+        "bytes": 6619,
+        "sha256": "ac182feec42a0bd3eaf435e9fbaebcf20354ab2639caedc577d02398d0a85d13",
+        "liveBytes": 6591,
+        "liveSha256": "d382b5eb278c5b518258a9ff333b83a2697233adf5799a2a6e3449d3b2a52dfc"
       },
       {
         "name": "main.php",
-        "bytes": 8658,
-        "sha256": "7f2333f29eda3716fd07996b828a5cc6ea91d1918bdd0686c283da51d05027ae"
+        "bytes": 8699,
+        "sha256": "75370e8ff00510ef55c7c58d5476e9e4bef8b41a05fa2af743848596152ffe78",
+        "liveBytes": 8658,
+        "liveSha256": "1d0197a94d128fa115ff562bdeebc6906f752e705af36390cba565510eff872e"
       },
       {
         "name": "md.php",
         "bytes": 46644,
-        "sha256": "6125325b4e843370080dccdabd91c61b76e97d390dab0417161b7c5f486e88f3",
-        "liveBytes": 45941,
-        "liveSha256": "c351b572e04c1018aed219f3bad92f5821c6b72060ec639eaaa1eeacfa623363"
+        "sha256": "6125325b4e843370080dccdabd91c61b76e97d390dab0417161b7c5f486e88f3"
       },
       {
         "name": "nav.css",
@@ -266,9 +268,7 @@
       {
         "name": "operator-content.php",
         "bytes": 40962,
-        "sha256": "cafe763053721141c438fb53a6d60e7972e91ce081981c8c148d3b1812f58941",
-        "liveBytes": 40347,
-        "liveSha256": "d6a159fbd5c2cb4691137e8bd974ddfd15b23bf1ab7baf3f69b2a96518265971"
+        "sha256": "cafe763053721141c438fb53a6d60e7972e91ce081981c8c148d3b1812f58941"
       },
       {
         "name": "operator.css",
