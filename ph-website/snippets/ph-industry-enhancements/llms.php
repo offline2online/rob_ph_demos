@@ -43,14 +43,14 @@ Try it: 30-day free trial on AWS Marketplace (https://aws.amazon.com/marketplace
 
 ## Platform
 
-- [Digital Signage](https://personalisationhub.com/digital-signage/): AI-native digital signage for any screen, with playlists, scheduling and AI-assisted campaign creation.
+- [Digital Signage](https://personalisationhub.com/digital-signage/): AI digital signage software for retail: AI-native digital signage chooses what each in-store screen plays from live store data and the shopper in front of it, on any screen, with scheduling, AI-assisted campaign creation and a line for each industry.
 - [Queue Management](https://personalisationhub.com/retail-queue-management/): virtual store queue with QR check-in, SMS updates and a staff tablet.
 - [Appointment Booking](https://personalisationhub.com/retail-appointment-bookings/): customers book a store visit or order collection, with reminders and QR check-in.
 - [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/): for buyers comparing retail media platforms: a white label retail media platform to run your own retail media network under your own brand, self-hosted in your AWS VPC and installed in about 1 hour 15 minutes, with advertiser self-service and closed loop measurement. Beyond media revenue, personalised in-store offers are a bigger joint opportunity: incremental sales for the retailer and the brands that fund the offers.
 - [Mobile Store Sites](https://personalisationhub.com/store-sites/): a mobile store site for every store, a mobile web page that changes with the visitor\'s context, no app to install.
-- [Personalisation](https://personalisationhub.com/personalisation/): in-store personalisation across phone, screens and staff tablet, using your first-party data.
+- [Personalisation](https://personalisationhub.com/personalisation/): the omnichannel personalisation platform for retail: one connected experience across website, app and stores from the same first-party data, carried into the store on screens, store sites and staff tablets.
 - [Localisation and Geo-Targeting](https://personalisationhub.com/localisation-geo-targeting/): target campaigns by store segment, location, weather and stock.
-- [AI Agents](https://personalisationhub.com/ai-agents/): AI agents that write the brief, storyboard and creative for a campaign, using any model you choose.
+- [AI Agents](https://personalisationhub.com/ai-agents/): AI agents for retail personalisation that write the brief, storyboard and creative for a campaign, using any model you choose.
 - [Support Centre](https://personalisationhub.com/support-centre/): set-up guides, how-tos and reference articles.
 - [Blog](https://personalisationhub.com/blog/): articles on in-store personalisation, retail media and digital signage.
 ';
