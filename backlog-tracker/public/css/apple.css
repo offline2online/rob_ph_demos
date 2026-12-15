@@ -489,9 +489,9 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-chart .vis-mark line { stroke: var(--text-muted); stroke-width: 1.5; }
 .vis-chart .vis-mark path { fill: var(--text-muted); }
 .vis-chart [data-line="broadsign"] { opacity: .6; } .vis-chart polyline[data-line="broadsign"] { stroke-dasharray: 8 5; }
-.vis-chart [data-line="criteo"] { opacity: .35; } .vis-chart polyline[data-line="criteo"] { stroke-dasharray: 2 4; }
 .vis-swatch[data-line="broadsign"] { opacity: .6; border-top-style: dashed; }
-.vis-swatch[data-line="criteo"] { opacity: .35; border-top-style: dotted; }
+.vis-also { margin: var(--ap-s1) 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.vis-also .funnel-info { font-size: 16px; }
 .vis-swatch-base { border-top: 1.5px dashed var(--text-muted); }
 .vis-swatch-mark { width: 0; height: 12px; border-top: 0; border-left: 1.5px solid var(--text-muted); }
 .vis-fold { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }

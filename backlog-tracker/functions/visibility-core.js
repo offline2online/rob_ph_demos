@@ -388,15 +388,25 @@ function runShares(rows) {
   };
 }
 const METRICS = ["ranked", "named", "cited"];
-// ── PH vs competitors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF) ───
-// The tracked competitors, in the order they are shown. To track another, add a line:
-// its key names its count (competitors[key] and `${key}Named`), its name is how it
-// reads, and its aliases are the otherVendors entries that count as it (any case, trimmed, the
-// whole entry: "Broadsign Reach" is not Broadsign). CitrusAd and PromoteIQ count as Criteo.
+// ── PH vs competitors, and vendors also named (tickets 3HzORHZRWJdeNCzfWzxm,
+// 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV) ───
+// Two lists of tracked vendors, each in the order shown. COMPETITORS: the vendors
+// Personalisation Hub is compared against ("PH vs ..."); Broadsign is the only one.
+// ALSO_NAMED: vendors counted only to see whether Personalisation Hub appears next to
+// them, never shown or returned as a competitor (Criteo may be a partner: Rob, 15 Dec
+// 2026). To track another vendor, add a line to the list it belongs in: its key names
+// its count (competitors[key] or alsoNamed[key]), its name is how it reads, and its
+// aliases are the otherVendors entries that count as it (any case, trimmed, the whole
+// entry: "Broadsign Reach" is not Broadsign). CitrusAd and PromoteIQ count as Criteo.
 const COMPETITORS = [
   { key: "broadsign", name: "Broadsign", aliases: ["Broadsign"] },
+];
+const ALSO_NAMED = [
   { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
 ];
+// Count fields kept under their old flat name for one release, for callers written
+// before alsoNamed: criteoNamed repeats alsoNamed.criteo. Read alsoNamed instead.
+const DEPRECATED_NAMED_ALIASES = ["criteo"];
 const RIVAL = COMPETITORS[0].name; // the first tracked competitor (kept for callers that read it)
 const HEAD_TO_HEAD_INDUSTRIES = ["retail-media"]; // shown on the page; the summary has it for every group
 const namesCompetitor = (r, comp) => {
@@ -406,21 +416,24 @@ const namesCompetitor = (r, comp) => {
 const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
 // Hub, of brandChecked, the answers where that was checked; null when none was, as on
-// web search), and per competitor the answers whose otherVendors list it, of every
-// answer: competitors {broadsign, criteo} and the same as broadsignNamed / criteoNamed.
+// web search), and per tracked vendor the answers whose otherVendors list it, of every
+// answer: competitors {broadsign} (the same as broadsignNamed) and alsoNamed {criteo}
+// (criteoNamed repeats it for one release: DEPRECATED_NAMED_ALIASES).
 // Surfaces where PH naming was checked (AI answers) first.
 function headToHeadCounts(rows) {
   const by = new Map();
   for (const r of rows) {
-    const c = by.get(r.surface) || { surface: r.surface, answers: 0, brandNamed: 0, brandChecked: 0, competitors: Object.fromEntries(COMPETITORS.map((k) => [k.key, 0])) };
+    const c = by.get(r.surface) || { surface: r.surface, answers: 0, brandNamed: 0, brandChecked: 0, competitors: Object.fromEntries(COMPETITORS.map((k) => [k.key, 0])), alsoNamed: Object.fromEntries(ALSO_NAMED.map((k) => [k.key, 0])) };
     c.answers++;
     if (r.named != null) { c.brandChecked++; if (r.named) c.brandNamed++; }
     for (const k of COMPETITORS) if (namesCompetitor(r, k)) c.competitors[k.key]++;
+    for (const k of ALSO_NAMED) if (namesCompetitor(r, k)) c.alsoNamed[k.key]++;
     by.set(r.surface, c);
   }
   return [...by.values()].map((c) => {
-    const { competitors, ...rest } = c;
-    return { ...rest, brandNamed: c.brandChecked ? c.brandNamed : null, ...Object.fromEntries(COMPETITORS.map((k) => [`${k.key}Named`, competitors[k.key]])), competitors };
+    const { competitors, alsoNamed, ...rest } = c;
+    return { ...rest, brandNamed: c.brandChecked ? c.brandNamed : null, ...Object.fromEntries(COMPETITORS.map((k) => [`${k.key}Named`, competitors[k.key]])),
+      ...Object.fromEntries(ALSO_NAMED.filter((k) => DEPRECATED_NAMED_ALIASES.includes(k.key)).map((k) => [`${k.key}Named`, alsoNamed[k.key]])), competitors, alsoNamed };
   }).sort((a, b) => (b.brandChecked > 0) - (a.brandChecked > 0) || surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
 }
 // The latest run's counts and every run's, oldest first.
@@ -432,8 +445,11 @@ function headToHead(rows) {
 }
 // One competitor's count on a surface (0 when the counts predate it).
 const competitorCount = (c, key) => Number((c && c.competitors && c.competitors[key]) ?? (c && c[`${key}Named`]) ?? 0);
-// "PH named in 1 of 3 answers · Broadsign named in 1 of 3 · Criteo named in 2 of 3" /
-// "PH not checked · Broadsign named in 3 of 7 · Criteo named in 0 of 7".
+// One also-named vendor's count on a surface (0 when the counts predate it; counts made
+// before the lists were split had it under competitors).
+const alsoNamedCount = (c, key) => Number((c && c.alsoNamed && c.alsoNamed[key]) ?? (c && c.competitors && c.competitors[key]) ?? (c && c[`${key}Named`]) ?? 0);
+// "PH named in 1 of 3 answers · Broadsign named in 1 of 3" /
+// "PH not checked · Broadsign named in 3 of 7". Competitors only: see alsoNamedText.
 function headToHeadText(c, short) {
   if (!c) return "–";
   const of = short ? "" : " answers";
@@ -441,11 +457,20 @@ function headToHeadText(c, short) {
     : `PH named in ${c.brandNamed} of ${c.brandChecked}${c.brandChecked < c.answers ? " checked" : ""}${of}`;
   return [ph].concat(COMPETITORS.map((k) => `${k.name} named in ${competitorCount(c, k.key)} of ${c.answers}`)).join(" · ");
 }
-// "CitrusAd and PromoteIQ count as Criteo." for each competitor with other names; "" with none.
+// "Also named: Criteo 2 of 3": the also-named vendors' counts on a surface; "" with no list.
+function alsoNamedText(c) {
+  if (!c || !ALSO_NAMED.length) return "";
+  return `Also named: ${ALSO_NAMED.map((k) => `${k.name} ${alsoNamedCount(c, k.key)} of ${c.answers}`).join(" · ")}`;
+}
+// "CitrusAd and PromoteIQ count as Criteo." for each listed vendor with other names; "" with none.
 const listText = (n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n[0] || "");
-const competitorAliasText = () => COMPETITORS.map((k) => { const more = k.aliases.filter((a) => a.toLowerCase() !== k.name.toLowerCase()); return more.length ? `${listText(more)} count${more.length > 1 ? "" : "s"} as ${k.name}.` : ""; }).filter(Boolean).join(" ");
-// "Broadsign and Criteo": the tracked competitors, for a heading.
+const aliasText = (list) => list.map((k) => { const more = k.aliases.filter((a) => a.toLowerCase() !== k.name.toLowerCase()); return more.length ? `${listText(more)} count${more.length > 1 ? "" : "s"} as ${k.name}.` : ""; }).filter(Boolean).join(" ");
+const competitorAliasText = () => aliasText(COMPETITORS);
+const alsoNamedAliasText = () => aliasText(ALSO_NAMED);
+// "Broadsign": the tracked competitors, for the "PH vs ..." heading.
 const competitorNames = () => listText(COMPETITORS.map((k) => k.name));
+// Why a vendor is in ALSO_NAMED, for the page's info tooltip.
+const alsoNamedTip = (k) => `Tracked to see whether Personalisation Hub appears next to ${k.name}; not a competitor`;
 // Monday of the date's week, "YYYY-MM-DD".
 function weekOf(date) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -510,7 +535,8 @@ function industrySummary(slug, questions, checks) {
 }
 // Per run, oldest first, the share of AI answers (rows where naming Personalisation Hub
 // was checked) that name Personalisation Hub, and that name each tracked vendor in
-// COMPETITORS (ticket QYFI58W1pVdzP0lvK08R): {runDate, answers, ph: {n, share}, <key>: {n, share}}.
+// COMPETITORS and ALSO_NAMED (ticket QYFI58W1pVdzP0lvK08R): {runDate, answers, ph: {n, share},
+// <key>: {n, share}}. The page charts Personalisation Hub and the competitors only.
 // A run with no AI answer is left out.
 function vendorShareRuns(rows) {
   const dates = [...new Set(rows.filter((r) => r.runDate).map((r) => r.runDate))].sort(byDate);
@@ -520,7 +546,7 @@ function vendorShareRuns(rows) {
     if (!ai.length) continue;
     const ph = ai.filter((r) => r.named).length;
     const run = { runDate, answers: ai.length, ph: { n: ph, share: pct(ph, ai.length) } };
-    for (const k of COMPETITORS) { const n = ai.filter((r) => namesCompetitor(r, k)).length; run[k.key] = { n, share: pct(n, ai.length) }; }
+    for (const k of COMPETITORS.concat(ALSO_NAMED)) { const n = ai.filter((r) => namesCompetitor(r, k)).length; run[k.key] = { n, share: pct(n, ai.length) }; }
     out.push(run);
   }
   return out;
@@ -563,9 +589,6 @@ const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r
 // The scorecard's order: Retail media, then the topic sets, then the other website industries.
 const SCORECARD_ORDER = ["retail-media"].concat(VIS_TOPICS, VIS_INDUSTRIES.filter((s) => s !== "retail-media"));
 const scorecardSort = (list) => list.slice().sort((a, b) => SCORECARD_ORDER.indexOf(a.slug) - SCORECARD_ORDER.indexOf(b.slug));
-// The tracked vendors' labels on the page: the first is the competitor; the others are
-// shown as "also named", never as a competitor (Rob, 15 Dec 2026).
-const vendorLabel = (k, i) => (i === 0 ? `${k.name} (competitor)` : `${k.name} (also named)`);
 // Search and AI work ("seo-geo"): agent tickets whose title starts "Search & AI:" or "SEO".
 // The board has no tag field, so the title prefix is the marker. The queries read the
 // titles from each of WORK_TITLE_PREFIXES (a Firestore range on title); isSeoGeoTitle decides.
@@ -679,4 +702,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, dec15SeedChecks, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, COMPETITORS, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, headToHeadText, competitorAliasText, competitorNames, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, vendorLabel, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, dec15SeedChecks, normaliseQuestion, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, COMPETITORS, ALSO_NAMED, DEPRECATED_NAMED_ALIASES, RIVAL, HEAD_TO_HEAD_INDUSTRIES, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, alsoNamedCount, headToHeadText, alsoNamedText, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };

@@ -1666,13 +1666,16 @@ Conversion Funnel.
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
   routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign and Criteo): `{latestRun, surfaces: [{surface, answers, brandNamed,
-  brandChecked, broadsignNamed, criteoNamed, competitors}], history: [{runDate,
-  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
+  Broadsign, the only tracked competitor): `{latestRun, surfaces: [{surface,
+  answers, brandNamed, brandChecked, broadsignNamed, competitors: {broadsign},
+  alsoNamed: {criteo}, criteoNamed}], history: [{runDate, surfaces}]}` (history
+  oldest first). `brandNamed` is the answers naming
   Personalisation Hub, of `brandChecked` (the answers where that was checked;
   null when none was, as on `web-search`); `broadsignNamed` is the answers whose
-  `otherVendors` include "Broadsign" (any case), of `answers`; `criteoNamed` the
-  same for "Criteo", "CitrusAd", "PromoteIQ". AI answer surfaces first.
+  `otherVendors` include "Broadsign" (any case), of `answers`. Criteo is tracked
+  as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
+  "CitrusAd", "PromoteIQ" the same way. `criteoNamed` repeats it, read-only,
+  for one release. AI answer surfaces first.
   Each metric also has `baselineShare`, `baselineDate`, `baselineChange` (against
   the first run that checked it). `work`: the search and AI tickets you can see
   (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,

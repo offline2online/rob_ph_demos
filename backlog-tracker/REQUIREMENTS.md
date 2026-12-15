@@ -7755,30 +7755,43 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page's **Industry filter**,
     that industry only (even if empty). The other filters and the date range do
     not apply (runs are weekly checks, not GA4 days).
-  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm and 5IDmxJcEnQfQpBQBCDhF):**
-    one fixed list, `COMPETITORS` in `visibility-core.js` (`{key, name,
-    aliases}`; add a line to track another): Broadsign, and Criteo, for which an
+  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF and
+    38mva3bjPKMWj7lIuTKV):** two fixed lists in `visibility-core.js` (`{key,
+    name, aliases}`; add a line to the one a vendor belongs in). **`COMPETITORS`
+    holds Broadsign only: Broadsign is the only tracked competitor.**
+    **`ALSO_NAMED` holds Criteo, which is tracked as "also named", not as a
+    competitor** (Rob, 15 Dec 2026: Criteo may be a partner; it is counted to see
+    whether Personalisation Hub appears next to it). For Criteo an
     `otherVendors` entry of "Criteo", "CitrusAd" or "PromoteIQ" counts (any case,
     trimmed, the whole entry, so "Epsilon/CitrusAd" does not; an answer naming
     two of them counts once); for Broadsign the entry equals "Broadsign" ("Broadsign
-    Reach" does not count). PH's count is the rows with `named` true, of the rows
+    Reach" does not count). Nothing on the page, in the tool descriptions or in
+    the summary's field names calls a vendor in `ALSO_NAMED` a competitor or a
+    rival, or sets it beside "vs". The Criteo questions (`retail-media-19`,
+    `-20` and the others) and every recorded row are unchanged. PH's count is the rows with `named` true, of the rows
     where `named` was checked ("Not checked" when none were, as on `web-search`); a
     vendor's is the rows whose `otherVendors` name it, of every row on that surface.
     The summary computes these counts per surface, for the latest run and every
-    run, for every industry and topic set (`headToHead`).
-  - **Named in AI answers by run (every group; ticket QYFI58W1pVdzP0lvK08R,
-    replacing the per-run "PH vs Broadsign and Criteo" table):** under each
-    group's metric cards, a block that folds: open on Retail media, folded on
-    every other group (the chevron button opens it). Per run, oldest first, one
-    line each for the share of AI answers (rows where `named` was checked) naming
-    Personalisation Hub, Broadsign and Criteo (`vendorShareRuns`), on a time axis;
-    then a small table of the latest run per surface (Answers, Personalisation
-    Hub, Broadsign, Criteo, each "n of m"). **Criteo may be a partner (Rob, 15 Dec
-    2026):** the page labels Broadsign "Broadsign (competitor)" and Criteo only ever
-    "Criteo (also named)" (`vendorLabel`), and the heading is the neutral "Named
-    in AI answers by run": nothing on the page puts Criteo under a competitor,
-    rival or head-to-head heading. One run shows "Baseline only"; no AI answer
-    reads "Not checked yet".
+    run, for every industry and topic set (`headToHead`): `competitors
+    {broadsign}` (and `broadsignNamed`) and, apart from them, `alsoNamed
+    {criteo}`.
+  - **PH vs Broadsign (every group; tickets QYFI58W1pVdzP0lvK08R and
+    38mva3bjPKMWj7lIuTKV):** under each group's metric cards, a block headed
+    "PH vs Broadsign" that folds: open on Retail media, folded on every other
+    group (the chevron button opens it). Per run, oldest first, one line each
+    for the share of AI answers (rows where `named` was checked) naming
+    Personalisation Hub and Broadsign (`vendorShareRuns`), on a time axis, with
+    a legend of those two; then a small table of the latest run per surface
+    (Answers, Personalisation Hub, Broadsign, each "n of m"). **Criteo is not
+    in the chart, the legend or the table.** Under the table, a separate
+    quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
+    the latest run (the surface's name after each count when there is more than
+    one), with an info tooltip: "Tracked to see whether Personalisation Hub
+    appears next to Criteo; not a competitor", followed by "CitrusAd and
+    PromoteIQ count as Criteo." Criteo's count per run is not drawn on the
+    page; it is in the summary's `history`. No label carries a "(competitor)"
+    or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
+    "Not checked yet".
   - **Scorecard (ticket QYFI58W1pVdzP0lvK08R):** at the top of the section, one
     tile per group shown, Retail media first, then the topic sets (Omni-channel
     personalisation, Connected experiences, Digital signage for retail), then the
@@ -7833,9 +7846,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
     MCP". The summary lists the active questions where the site is absent, for
     the weekly blog routine's content gaps, and per industry and topic set
-    `headToHead`: the same PH and competitor counts per surface (`brandNamed`,
-    `broadsignNamed`, `criteoNamed`, and `competitors: {broadsign, criteo}`)
-    for the latest run and every run. Each of `ranked`, `named` and `cited` also
+    `headToHead`: the same counts per surface for the latest run and every run:
+    PH and the competitor (`brandNamed`, `broadsignNamed`, `competitors:
+    {broadsign}`: Broadsign is the only tracked competitor) and, apart from
+    them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
+    competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
+    then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also
     carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
     QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
     list above (only the tickets the caller may see: all for an admin, their own

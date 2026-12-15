@@ -4642,11 +4642,12 @@ const scenarios = [
     },
   },
   {
-    // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R: per group, "Named in AI answers by run": the share of AI answers naming
-    // Personalisation Hub, Broadsign (the competitor) and Criteo ("also named", never a competitor) per run as three
-    // lines, and the latest run per surface (Broadsign from otherVendors, any case; PH "Not checked" where the surface
-    // never checks naming). Open on Retail Media, folded on every other group.
-    name: "Conversion Funnel: Search & AI visibility - named in AI answers by run, PH, Broadsign and Criteo (also named), latest run per surface",
+    // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV: per group, "PH vs Broadsign": the share of AI
+    // answers naming Personalisation Hub and Broadsign (the only competitor) per run as two lines, and the latest run
+    // per surface (Broadsign from otherVendors, any case; PH "Not checked" where the surface never checks naming).
+    // Criteo is not a competitor: no line, legend entry or column, only a separate quieter "Also named: Criteo n of m"
+    // line per surface with an info tooltip. Open on Retail Media, folded on every other group.
+    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign by run and latest run per surface, with a separate Also named: Criteo line",
     seed: () => seed({
       visibilityQuestions: {
         "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
@@ -4675,20 +4676,34 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
-      await c.visible(h2h, "the named in AI answers block");
+      await c.visible(h2h, "the PH vs Broadsign block");
       assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
-      assert.match(await c.text(`${h2h} .funnel-ai-sub`), /Named in AI answers by run/, "a neutral heading");
+      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs Broadsign", "the head-to-head names Broadsign only");
       assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-fold]`, "aria-expanded"), "true", "open on Retail Media");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign (competitor)", "Criteo (also named)"], "Criteo is only ever also named");
-      for (const l of ["ph", "broadsign", "criteo"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="criteo"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
-      assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="criteo"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /Criteo \(also named\), 13 Dec 2026: 66\.7% \(2 of 3 answers\)/, "CitrusAd counts as Criteo");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign"], "Criteo is not in the legend");
+      for (const l of ["ph", "broadsign"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
+      assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
+      assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="broadsign"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
       const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
-      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("google-ai-overview", "criteo")], ["1 of 3", "1 of 3", "2 of 3"]);
-      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign"), await cell("web-search", "criteo")], ["Not checked", "1 of 2", "0 of 2"]);
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign")], ["1 of 3", "1 of 3"]);
+      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign")], ["Not checked", "1 of 2"]);
+      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign"]);
+      // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
+      const also = `${h2h} [data-vis-also="criteo"]`;
+      await c.visible(also, "the Also named line");
+      assert.strictEqual((await c.text(also)).replace(/\s+/g, " ").trim().replace(/\s*info$/, ""), "Also named: Criteo 2 of 3 Google AI Overview · 0 of 2 Web search");
+      assert.strictEqual(await c.page.getAttribute(`${also} .funnel-info`, "title"), "Tracked to see whether Personalisation Hub appears next to Criteo; not a competitor. CitrusAd and PromoteIQ count as Criteo.");
+      assert.ok(await c.page.$eval(also, (el) => el.previousElementSibling && !!el.previousElementSibling.querySelector(".vis-h2h-table")), "it sits under the table, apart from it");
+      assert.ok(await c.page.$eval(also, (el) => parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentElement.querySelector(".vis-h2h-table td")).fontSize)), "quieter than the table");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
       assert.match(await c.text(`${h2h} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
-      assert.ok(!/criteo \(competitor\)|rival|head-to-head/i.test(await c.text("#funnel-vis-body")), "Criteo is never under a competitor, rival or head-to-head heading");
+      // Nowhere in the section does "vs", "competitor" or "rival" sit next to Criteo: in the text, a tooltip or a label
+      // (the Also named line's own tooltip says "not a competitor", the wording the ticket gives).
+      const said = await c.page.$eval("#funnel-vis-body", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
+      assert.ok(!/(\bvs\b|versus|competitor|rival|head-to-head)[^\n]{0,40}criteo|criteo[^\n]{0,40}(\bvs\b|versus|competitor|rival|head-to-head)/i.test(said), "Criteo is never beside vs, competitor, rival or head-to-head");
+      assert.ok(!/\(competitor\)|\(also named\)|rival/i.test(said), "no vendor label carries a competitor or also-named suffix");
       // Every other group has the block, folded; opened, a group with no AI answer reads "Not checked yet".
       const gro = '#funnel-vis [data-vis-h2h="grocery"]';
       assert.strictEqual(await c.page.getAttribute(`${gro} [data-vis-fold]`, "aria-expanded"), "false", "folded on Grocery");
@@ -4799,8 +4814,10 @@ const scenarios = [
       assert.strictEqual((await c.text(`${ce} [data-vis-baseline-only]`)).trim(), "Baseline only");
       assert.strictEqual(await c.page.locator(`${ce} circle[data-line="named"]`).count(), 1);
       assert.strictEqual(await c.page.locator(`${ce} [data-vis-mark]`).count(), 0, "no work names it");
-      // Retail media's PH, Broadsign and Criteo lines across the 12, 13 and 15 Dec runs.
+      // Retail media's PH and Broadsign lines across the 12, 13 and 15 Dec runs; Criteo only in the Also named line.
       assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] circle[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="retail-media"] [data-line="criteo"]').count(), 0);
+      assert.match((await c.text('#funnel-vis [data-vis-h2h="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },

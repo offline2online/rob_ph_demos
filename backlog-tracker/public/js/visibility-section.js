@@ -14,14 +14,15 @@
 // questions not checked yet) and the search and AI work list (tickets whose title starts
 // "Search & AI:" or "SEO", with their column and live date; read by admins, who may read
 // every ticket); per group, the trend over every run from the baseline, with the baseline
-// and each live date marked, and the share of AI answers naming Personalisation Hub,
-// Broadsign (the competitor) and Criteo (only ever "also named") per run, folded away
-// except for Retail media.
+// and each live date marked, and "PH vs Broadsign": the share of AI answers naming
+// Personalisation Hub and Broadsign (the only competitor) per run, folded away except for
+// Retail media, with a separate quieter "Also named: Criteo n of m" line under it
+// (ticket 38mva3bjPKMWj7lIuTKV: Criteo is tracked, never shown as a competitor).
 import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
   normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_GROUPS, industryLabel, surfaceLabel, KNOWN_SURFACES,
-  fmtShare, fmtPoints, resultText, METRICS, COMPETITORS, competitorCount, competitorAliasText, vendorLabel,
+  fmtShare, fmtPoints, resultText, METRICS, COMPETITORS, ALSO_NAMED, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip,
   scorecardSort, WORK_TITLE_PREFIXES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines,
 } from "./visibility-core.js";
 
@@ -45,7 +46,7 @@ export function mountVisibilitySection({ db, $ }) {
   let unsubs = [], bound = false;
   let industry = "";
   const open = new Set(); // expanded question ids
-  const fold = new Set(["retail-media"]); // groups whose "Named in AI answers by run" block is open
+  const fold = new Set(["retail-media"]); // groups whose "PH vs Broadsign" block is open
   let menu = null; // question id whose "⋯" menu is open
   let editing = null; // {id|null}
   // Search and AI work: "loading", "ok", or "unavailable" (only admins read every ticket).
@@ -258,15 +259,27 @@ export function mountVisibilitySection({ db, $ }) {
     return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><h5 class="funnel-ai-sub">Weekly trend${tip("Every run from the baseline (the first run), 0 to 100%. Flags mark search and AI work going live; hover one for the tickets.")}${only ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</h5>${legend}`
       + chartFrame(v.name, label, baseLine + markersSvg(marks, axis.x) + lines + dots, axis.from, axis.to, true) + `</div>`;
   }
-  // Named in AI answers by run (ticket QYFI58W1pVdzP0lvK08R): per run, the share of AI answers
-  // naming Personalisation Hub, Broadsign (the competitor) and Criteo (only ever "also named"),
-  // and a small table of the latest run per surface. Folded away except Retail media.
-  const VENDOR_LINES = [{ key: "ph", label: "Personalisation Hub" }].concat(COMPETITORS.map((k, i) => ({ key: k.key, label: vendorLabel(k, i) })));
+  // PH vs Broadsign (tickets QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV): per run, the share of
+  // AI answers naming Personalisation Hub and each competitor (COMPETITORS: Broadsign only), and
+  // a small table of the latest run per surface. Folded away except Retail media. The vendors
+  // in ALSO_NAMED (Criteo) are never a line, a legend entry or a column here: each gets one
+  // quieter line under the table, its latest count per surface (alsoNamedHtml).
+  const VENDOR_LINES = [{ key: "ph", label: "Personalisation Hub" }].concat(COMPETITORS.map((k) => ({ key: k.key, label: k.name })));
+  const H2H_TITLE = `PH vs ${competitorNames()}`;
+  function alsoNamedHtml(h) {
+    if (!h.surfaces.length) return "";
+    return ALSO_NAMED.map((k) => {
+      const more = alsoNamedAliasText();
+      return `<div class="vis-also" data-vis-also="${esc(k.key)}"><span class="vis-also-label">Also named:</span> <span>${esc(k.name)}</span> `
+        + h.surfaces.map((c) => `<span data-vis-also-surface="${esc(c.surface)}">${esc(`${alsoNamedCount(c, k.key)} of ${c.answers}`)}${h.surfaces.length > 1 ? ` <span class="vis-also-on">${esc(surfaceLabel(c.surface))}</span>` : ""}</span>`).join(`<span aria-hidden="true"> · </span>`)
+        + tip(`${alsoNamedTip(k)}${more ? `. ${more}` : ""}`) + `</div>`;
+    }).join("");
+  }
   function headToHeadHtml(v) {
     const isOpen = fold.has(v.slug);
     const bodyId = `funnel-vis-h-body-${v.slug}`;
     const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}"><button type="button" class="vis-fold" data-vis-fold="${esc(v.slug)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${esc(bodyId)}">`
-      + `<span class="material-symbols-outlined" aria-hidden="true">${isOpen ? "expand_more" : "chevron_right"}</span><span>Named in AI answers by run</span></button>`
+      + `<span class="material-symbols-outlined" aria-hidden="true">${isOpen ? "expand_more" : "chevron_right"}</span><span>${esc(H2H_TITLE)}</span></button>`
       + tip(`Per run, the share of AI answers naming Personalisation Hub, and naming ${VENDOR_LINES.slice(1).map((l) => l.label).join(" and ")}.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the latest run per surface.`) + `</h5>`;
     let body = "";
     if (isOpen) {
@@ -289,7 +302,7 @@ export function mountVisibilitySection({ db, $ }) {
             + `</tbody></table></div>`
           : "";
         body = legend + (runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : "")
-          + chartFrame(v.name, label, lines + dots, axis.from, axis.to, false) + table;
+          + chartFrame(v.name, label, lines + dots, axis.from, axis.to, false) + table + alsoNamedHtml(h);
       }
     }
     return `<div class="vis-h2h" data-vis-h2h="${esc(v.slug)}">${head}<div class="vis-h2h-body" id="${esc(bodyId)}"${isOpen ? "" : " hidden"}>${body}</div></div>`;

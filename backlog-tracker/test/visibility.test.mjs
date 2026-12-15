@@ -401,17 +401,20 @@ await test("PH vs Broadsign: with the 13 Dec run, Google AI Overview reads PH 1 
   const h = rm.headToHead;
   assert.strictEqual(h.latestRun, "2026-12-13");
   assert.deepStrictEqual(h.surfaces, [
-    { surface: "google-ai-overview", answers: 3, brandNamed: 1, brandChecked: 3, broadsignNamed: 1, criteoNamed: 2, competitors: { broadsign: 1, criteo: 2 } },
-    { surface: "web-search", answers: 7, brandNamed: null, brandChecked: 0, broadsignNamed: 3, criteoNamed: 0, competitors: { broadsign: 3, criteo: 0 } },
+    { surface: "google-ai-overview", answers: 3, brandNamed: 1, brandChecked: 3, broadsignNamed: 1, criteoNamed: 2, competitors: { broadsign: 1 }, alsoNamed: { criteo: 2 } },
+    { surface: "web-search", answers: 7, brandNamed: null, brandChecked: 0, broadsignNamed: 3, criteoNamed: 0, competitors: { broadsign: 3 }, alsoNamed: { criteo: 0 } },
   ], "AI answers first; Broadsign any case and trimmed, not \"Broadsign Reach\"");
-  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 1 of 3 answers · Broadsign named in 1 of 3 · Criteo named in 2 of 3");
-  assert.strictEqual(core.headToHeadText(h.surfaces[1]), "PH not checked · Broadsign named in 3 of 7 · Criteo named in 0 of 7");
+  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 1 of 3 answers · Broadsign named in 1 of 3");
+  assert.strictEqual(core.alsoNamedText(h.surfaces[0]), "Also named: Criteo 2 of 3");
+  assert.strictEqual(core.headToHeadText(h.surfaces[1]), "PH not checked · Broadsign named in 3 of 7");
   assert.deepStrictEqual(h.history.map((x) => x.runDate), ["2026-12-12", "2026-12-13"], "every run, oldest first");
   assert.deepStrictEqual(h.history[0].surfaces.map((c) => [c.surface, c.brandNamed, c.brandChecked, c.broadsignNamed, c.answers]),
     [["google-ai-overview", 1, 3, 1, 3], ["web-search", null, 0, 0, 8]], "the 12 Dec baseline");
   const [gro] = await summaryOf("grocery");
   assert.deepStrictEqual(gro.headToHead.surfaces.map((c) => [c.surface, c.broadsignNamed]), [["google-ai-overview", 0], ["web-search", 0]], "every industry has the counts");
-  assert.strictEqual(core.headToHeadText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }, true), "PH named in 1 of 2 checked · Broadsign named in 0 of 4 · Criteo named in 0 of 4", "only checked answers count for PH; counts from before Criteo was tracked read 0");
+  assert.strictEqual(core.headToHeadText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }, true), "PH named in 1 of 2 checked · Broadsign named in 0 of 4", "only checked answers count for PH");
+  assert.strictEqual(core.alsoNamedText({ surface: "x", answers: 4, brandNamed: 1, brandChecked: 2, broadsignNamed: 0 }), "Also named: Criteo 0 of 4", "counts from before Criteo was tracked read 0");
+  assert.strictEqual(core.alsoNamedCount({ answers: 4, competitors: { broadsign: 1, criteo: 2 } }, "criteo"), 2, "counts made while Criteo sat under competitors still read");
   assert.deepStrictEqual(core.headToHead([]), { latestRun: null, surfaces: [], history: [] });
 });
 
@@ -515,7 +518,7 @@ await test("the 15 Dec 2026 baseline: get_visibility_summary with no industry re
   assert.deepStrictEqual(shape(only), shape(by["connected-experiences"]));
 });
 
-await test("Retail Media head-to-head: Broadsign and Criteo per surface for the runs on 12, 13 and 15 Dec; on 15 Dec Google AI Overview names Criteo in more answers than Broadsign; broadsignNamed is unchanged", async () => {
+await test("Retail Media: Broadsign (the competitor) and Criteo (also named, never under competitors) per surface for the runs on 12, 13 and 15 Dec; on 15 Dec Google AI Overview names Criteo in more answers than Broadsign; broadsignNamed is unchanged", async () => {
   // Before the 15 Dec step: the counts as they were.
   stubDb = fakeDb();
   await ensureVisibilitySeed(stubDb);
@@ -526,29 +529,48 @@ await test("Retail Media head-to-head: Broadsign and Criteo per surface for the 
   const [rm] = await summaryOf("retail-media");
   const h = rm.headToHead;
   assert.deepStrictEqual(h.history.map((x) => x.runDate), ["2026-12-12", "2026-12-13", "2026-12-15"]);
-  const cell = (date, surface) => { const c = h.history.find((x) => x.runDate === date).surfaces.find((x) => x.surface === surface); return [c.answers, c.broadsignNamed, c.criteoNamed, c.competitors]; };
-  assert.deepStrictEqual(cell("2026-12-12", "google-ai-overview"), [3, 1, 1, { broadsign: 1, criteo: 1 }]);
-  assert.deepStrictEqual(cell("2026-12-12", "web-search"), [8, 0, 0, { broadsign: 0, criteo: 0 }]);
-  assert.deepStrictEqual(cell("2026-12-13", "google-ai-overview"), [3, 1, 2, { broadsign: 1, criteo: 2 }]);
-  assert.deepStrictEqual(cell("2026-12-13", "web-search"), [7, 3, 0, { broadsign: 3, criteo: 0 }]);
-  assert.deepStrictEqual(cell("2026-12-15", "google-ai-overview"), [4, 1, 3, { broadsign: 1, criteo: 3 }]);
-  assert.deepStrictEqual(cell("2026-12-15", "web-search"), [4, 0, 0, { broadsign: 0, criteo: 0 }]);
+  const cell = (date, surface) => { const c = h.history.find((x) => x.runDate === date).surfaces.find((x) => x.surface === surface); return [c.answers, c.broadsignNamed, c.criteoNamed, c.competitors, c.alsoNamed]; };
+  assert.deepStrictEqual(cell("2026-12-12", "google-ai-overview"), [3, 1, 1, { broadsign: 1 }, { criteo: 1 }]);
+  assert.deepStrictEqual(cell("2026-12-12", "web-search"), [8, 0, 0, { broadsign: 0 }, { criteo: 0 }]);
+  assert.deepStrictEqual(cell("2026-12-13", "google-ai-overview"), [3, 1, 2, { broadsign: 1 }, { criteo: 2 }]);
+  assert.deepStrictEqual(cell("2026-12-13", "web-search"), [7, 3, 0, { broadsign: 3 }, { criteo: 0 }]);
+  assert.deepStrictEqual(cell("2026-12-15", "google-ai-overview"), [4, 1, 3, { broadsign: 1 }, { criteo: 3 }]);
+  assert.deepStrictEqual(cell("2026-12-15", "web-search"), [4, 0, 0, { broadsign: 0 }, { criteo: 0 }]);
   assert.strictEqual(h.latestRun, "2026-12-15");
-  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 0 of 4 answers · Broadsign named in 1 of 4 · Criteo named in 3 of 4");
+  assert.strictEqual(core.headToHeadText(h.surfaces[0]), "PH named in 0 of 4 answers · Broadsign named in 1 of 4");
+  assert.strictEqual(core.alsoNamedText(h.surfaces[0]), "Also named: Criteo 3 of 4", "the 15 Dec Google AI Overview Criteo count is unchanged");
   // The runs that were there before read exactly as they did: broadsignNamed and everything else.
   assert.deepStrictEqual(h.history.slice(0, 2), old.headToHead.history);
-  // Every group has the same per-competitor counts per run.
+  // Every group has the same counts per run: competitors holds Broadsign only, alsoNamed Criteo.
   const [gro] = await summaryOf("grocery");
-  assert.deepStrictEqual(gro.headToHead.history.map((x) => [x.runDate, x.surfaces.map((c) => [c.surface, c.competitors])]), [["2026-12-12", [["google-ai-overview", { broadsign: 0, criteo: 1 }], ["web-search", { broadsign: 0, criteo: 0 }]]]], "grocery-03's answer named Criteo");
+  assert.deepStrictEqual(gro.headToHead.history.map((x) => [x.runDate, x.surfaces.map((c) => [c.surface, c.competitors, c.alsoNamed])]), [["2026-12-12", [["google-ai-overview", { broadsign: 0 }, { criteo: 1 }], ["web-search", { broadsign: 0 }, { criteo: 0 }]]]], "grocery-03's answer named Criteo");
+  // Ticket 38mva3bjPKMWj7lIuTKV: in every group, on the latest run and every run in history, no
+  // surface lists Criteo under competitors, and criteoNamed only repeats alsoNamed.criteo.
+  for (const g of await summaryOf()) for (const c of g.headToHead.surfaces.concat(g.headToHead.history.flatMap((x) => x.surfaces))) {
+    assert.deepStrictEqual(Object.keys(c.competitors), ["broadsign"], `${g.industry} ${c.surface}`);
+    assert.deepStrictEqual(Object.keys(c.alsoNamed), ["criteo"], `${g.industry} ${c.surface}`);
+    assert.strictEqual(c.criteoNamed, c.alsoNamed.criteo);
+    assert.strictEqual(c.broadsignNamed, c.competitors.broadsign);
+  }
 });
 
-await test("the competitor list is one config: Broadsign, and Criteo with CitrusAd and PromoteIQ counted as Criteo (any case, the whole entry)", () => {
-  assert.deepStrictEqual(core.COMPETITORS.map((k) => [k.key, k.name]), [["broadsign", "Broadsign"], ["criteo", "Criteo"]]);
+await test("two lists: COMPETITORS is Broadsign only; ALSO_NAMED is Criteo, with CitrusAd and PromoteIQ counted as Criteo (any case, the whole entry)", () => {
+  assert.deepStrictEqual(core.COMPETITORS.map((k) => [k.key, k.name]), [["broadsign", "Broadsign"]]);
+  assert.deepStrictEqual(core.ALSO_NAMED.map((k) => [k.key, k.name, k.aliases]), [["criteo", "Criteo", ["Criteo", "CitrusAd", "PromoteIQ"]]]);
   const row = (surface, otherVendors) => ({ runDate: "2026-12-20", surface, questionId: "q", named: false, otherVendors });
   const [c] = core.headToHeadCounts([row("chatgpt", ["criteo"]), row("chatgpt", ["CITRUSAD ", "Broadsign"]), row("chatgpt", ["PromoteIQ", "Criteo"]), row("chatgpt", ["Epsilon/CitrusAd", "Criteo Retail Media", "Broadsign Reach"]), row("chatgpt", [])]);
-  assert.deepStrictEqual([c.answers, c.broadsignNamed, c.criteoNamed, c.competitors], [5, 1, 3, { broadsign: 1, criteo: 3 }], "an answer naming both Criteo and PromoteIQ counts once");
+  assert.deepStrictEqual([c.answers, c.broadsignNamed, c.criteoNamed, c.competitors, c.alsoNamed], [5, 1, 3, { broadsign: 1 }, { criteo: 3 }], "an answer naming both Criteo and PromoteIQ counts once");
   assert.strictEqual(core.RIVAL, "Broadsign");
-  assert.strictEqual(core.competitorNames(), "Broadsign and Criteo");
+  assert.strictEqual(core.competitorNames(), "Broadsign");
+  assert.strictEqual(core.competitorAliasText(), "");
+  assert.strictEqual(core.alsoNamedAliasText(), "CitrusAd and PromoteIQ count as Criteo.");
+  assert.strictEqual(core.alsoNamedTip(core.ALSO_NAMED[0]), "Tracked to see whether Personalisation Hub appears next to Criteo; not a competitor");
+  // The tool's description and the docs never call Criteo a competitor.
+  const desc = tools.get_visibility_summary.description;
+  assert.match(desc, /only tracked competitor \(Broadsign\)/);
+  assert.match(desc, /competitors: \{broadsign\}/);
+  assert.match(desc, /alsoNamed: \{criteo\}/);
+  assert.match(desc, /NOT competitors/);
 });
 
 await test("record_visibility_check takes a row for a topic question; an unknown slug is refused with a clear error and nothing is written", async () => {
@@ -657,8 +679,8 @@ await test("named in AI answers by run: Retail media's share of AI answers namin
   const ce = core.industrySummary("connected-experiences", questions, checks);
   assert.deepStrictEqual(ce.vendorRuns.map((r) => [r.runDate, r.answers]), [["2026-12-15", 3]], "a topic set: one run, its baseline");
   assert.strictEqual(ce.uncheckedCount, 1, "connected-experiences-04 was not checked");
-  // The page's labels: Broadsign is the competitor; Criteo is only ever "also named".
-  assert.deepStrictEqual(core.COMPETITORS.map(core.vendorLabel), ["Broadsign (competitor)", "Criteo (also named)"]);
+  // The counts are kept for both lists; the page charts Personalisation Hub and the competitors only.
+  assert.strictEqual(core.vendorLabel, undefined, "no label pairs a vendor with \"competitor\" or \"also named\" any more");
 });
 
 await test("work status: get_visibility_summary lists the search and AI tickets (\"Search & AI:\" or \"SEO\" titles) with column, live date and groups, live first; an archived ticket only once it went live; a member sees only their own", async () => {
