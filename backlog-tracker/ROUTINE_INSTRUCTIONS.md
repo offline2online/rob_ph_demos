@@ -1627,6 +1627,20 @@ own `readyToDeploy` is information, not permission.
      current version (files and sizes, or content) of every snippet, page
      and post you will change, as `ph-website/README.md` → "How a deploy
      works" step 1 says.
+   - **Preflight every credential the train's steps need, before the first
+     write (17 Dec 2026)**: read every ticket's deploy steps (its README
+     section) and, for each service they write to, prove access with a call
+     that writes nothing. For the question bank's sync to WordPress (any
+     train that marks pages synced, pushes entries or runs
+     `faq-migration.mjs`), call the PH Agent Console's
+     `sync_site_questions {all: true, dryRun: true}`: an `error` in its
+     answer (no ph-mcp credential, or one that signs in as another user)
+     means the deploy cannot finish. Write NOTHING (no snippet, no page, no
+     question bank write) and stop as in "No WordPress MCP" above, flagging
+     the tickets `waiting-on-input` with that error word for word, which
+     names what the admin must add and where. On 16 Dec 2026 a session found
+     the missing credential only at the migration's step 3, after the bank's
+     135 retire writes, and had to roll the site back around them.
    - **Rendered layout baseline, before the first write (14 Dec 2026,
      rNOqtnZaCZHwubKVORvu)**: run `node ph-website/tests/hero-layout.mjs --json
      <scratch>/hero-before.json` (every industry page, every feature page and
