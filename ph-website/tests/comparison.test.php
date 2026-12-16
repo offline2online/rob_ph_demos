@@ -314,10 +314,152 @@ ok( $oap && $od['url'] === $oap['url'] && $oap['md'] === $omd && $o['h1'] === $o
 ok( array( '/onq-digital-alternative/' ) === cmp_robots_allow( array(), true, $O ) && array() === cmp_robots_allow( array(), false, $O ) && array( CMP_PATH, '/onq-digital-alternative/' ) === cmp_robots_allow( cmp_robots_allow( array(), true ), true, $O ), 'onQ robots.txt: its path once, only when live, beside Broadsign\'s' );
 /* "Also compare: onQ Digital" on the Broadsign page, only once the onQ page is live; nothing from the onQ page to Broadsign */
 ok( array() === cmp_also( CMP_SLUG, array( CMP_SLUG ) ) && array( 'onQ Digital' => $od['url'] ) === cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ), 'also: Broadsign links to onQ only once onQ is live' );
-ok( array() === cmp_also( $O, array( CMP_SLUG, $O ) ), 'also: the onQ page names no other vendor, so it links to no other comparison' );
+ok( array() === cmp_also( $O, array( CMP_SLUG, $O ) ), 'also: the onQ page links to no other comparison until the Fusion Signage page is live (never to Broadsign)' );
 $bmd = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ) );
 ok( false !== strpos( $bmd, "Also compare: [onQ Digital](" . $od['url'] . ")\n\nTry it: [Try Free with AWS]" ) && cmp_twin( '16 December 2026' ) === str_replace( "Also compare: [onQ Digital](" . $od['url'] . ")\n\n", '', $bmd ), 'also: the Broadsign twin gains exactly the "Also compare: onQ Digital" line before the closing CTA' );
 ok( 1 === substr_count( $src, "'onq-digital-alternative'" ) && false !== strpos( $src, "'checked' => CMP_ONQ_CHECKED" ), 'the onQ page is registered once, with its checked date' );
+
+/* ------------------------------------------------------------------ The Fusion Signage page (16 Dec 2026, ticket frq5ya8Ktd702T5BArS9) */
+$F  = 'fusion-signage-alternative';
+$f  = cmp_get( $F );
+$fd = cmp_def( $F );
+ok( cmp_content() === cmp_get() && cmp_onq_content() === cmp_get( $O ), 'registry: the Broadsign and onQ texts are unchanged by the Fusion Signage page' );
+ok( '/fusion-signage-alternative/' === $fd['path'] && 'https://personalisationhub.com/fusion-signage-alternative/' === $fd['url'] && 'https://fusionsignage.com.au' === $fd['site'] && 'Fusion Signage' === $fd['vendor'], 'Fusion: the page is /fusion-signage-alternative/, sources on fusionsignage.com.au' );
+ok( 'Personalisation Hub vs Fusion Signage for in-store retail media' === $f['h1'] && $f['h1'] === $f['title'], 'Fusion: H1 is the ticket\'s wording' );
+ok( 3 === count( $f['opening'] ) && $f['opening'][0] === $o['opening'][0] && $f['opening'][1] === $o['opening'][1], 'Fusion opening: the two PH sentences used on the onQ page' );
+ok( 'Fusion Signage is a cloud-based digital signage CMS for designing, scheduling and managing content across screens.' === $f['opening'][2] && ! empty( $f['opening_vs_src'] ), 'Fusion opening: then the ticket\'s one Fusion Signage sentence, sourced' );
+ok( 'When Personalisation Hub suits better' === $f['ph_suits_h2'] && 5 === count( $f['ph_suits'] ), 'Fusion: "When Personalisation Hub suits better", 5 lines' );
+foreach ( $f['ph_suits'] as $s ) {
+	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'Fusion' ), 'Fusion PH suits: PH source, starts "You want", says nothing about Fusion Signage: ' . $s['text'] );
+}
+$fps = implode( ' ', array_column( $f['ph_suits'], 'text' ) );
+foreach ( array( 'sell your screen inventory to brands as your own retail media network', 'self-service under your brand', 'personalised creative at the screen', 'closed-loop measurement', 'your own cloud' ) as $w ) {
+	ok( false !== strpos( $fps, $w ), 'Fusion PH suits: the ticket\'s line: ' . $w );
+}
+ok( 0 === strpos( $f['ph_suits'][0]['text'], 'You want to sell your screen inventory' ), 'Fusion PH suits: retail media revenue leads' );
+$fTopics = array( 'Personalisation at the screen', 'Retail media and advertiser self-service', 'Programmatic demand', 'Sales attribution', 'Shopper data and hosting', 'White label', 'AI and audience analytics', 'Hardware', 'Pricing and billing', 'Free trial' );
+ok( array_column( $f['rows'], 'topic' ) === $fTopics && count( $f['rows'] ) >= 9 && count( $f['rows'] ) <= 11, 'Fusion table: the ticket\'s rows, PH strengths first, 9 to 11' );
+ok( array( 'Personalisation Hub', 'Fusion Signage' ) === $f['cols'], 'Fusion table: the two columns' );
+$fPaths = array( '/', '/features', '/solutions/retail' );
+$NS     = 'Not stated on Fusion Signage\'s site';
+foreach ( $f['rows'] as $r ) {
+	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'Fusion table: a source for both cells: ' . $r['topic'] );
+	foreach ( $r['vs_src'] as $p ) {
+		ok( in_array( $p, $fPaths, true ) && 0 === strpos( cmp_src_url( $p, $F ), 'https://fusionsignage.com.au/' ), 'Fusion table: a Fusion source is one of the ticket\'s fusionsignage.com.au pages: ' . $r['topic'] . ' ' . $p );
+	}
+	if ( false !== stripos( $r['vs'], 'not stated' ) ) {
+		ok( substr_count( strtolower( $r['vs'] ), 'not stated' ) === substr_count( $r['vs'], $NS ), 'Fusion table: "Not stated on Fusion Signage\'s site" spelled one way: ' . $r['topic'] );
+	}
+}
+/* Each Fusion cell is exactly the ticket's fact for its row (quoted as given), or "Not stated on Fusion Signage's site." */
+$fRow   = function ( $t ) use ( $f, $fTopics ) { return $f['rows'][ array_search( $t, $fTopics, true ) ]; };
+$fFacts = array(
+	'Personalisation at the screen'            => array( 'Scheduling and dayparting, which "updates content based on the time of day". Audience-based personalisation: Not stated on Fusion Signage\'s site.', '/features' ),
+	'Retail media and advertiser self-service' => array( 'Not stated on Fusion Signage\'s site.', null ),
+	'Programmatic demand'                      => array( 'Not stated on Fusion Signage\'s site.', null ),
+	'Sales attribution'                        => array( 'Not stated on Fusion Signage\'s site. Reports are included in its Pro tier, and it lists BI and POS integrations.', '/features' ),
+	'Shopper data and hosting'                 => array( 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: Not stated on Fusion Signage\'s site.', '/features' ),
+	'White label'                              => array( 'Not stated on Fusion Signage\'s site.', null ),
+	'AI and audience analytics'                => array( 'Not stated on Fusion Signage\'s site.', '/solutions/retail' ),
+	'Hardware'                                 => array( 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.', '/features' ),
+	'Pricing and billing'                      => array( 'Licences are "generally per screen or media player", with prices listed on its site.', '/' ),
+	'Free trial'                               => array( 'A 21-day free trial, with no credit card required.', '/solutions/retail' ),
+);
+foreach ( $fFacts as $t => $fact ) {
+	ok( $fact[0] === $fRow( $t )['vs'], 'Fusion fact, word for word as the ticket gives it: ' . $t );
+	if ( $fact[1] ) {
+		ok( in_array( $fact[1], $fRow( $t )['vs_src'], true ), 'Fusion fact: sourced to the page the ticket names: ' . $t . ' ' . $fact[1] );
+	}
+}
+ok( in_array( '/', $fRow( 'Sales attribution' )['vs_src'], true ) && in_array( '/', $fRow( 'Shopper data and hosting' )['vs_src'], true ), 'Fusion facts from the home page (Pro tier reports; SOC 2 / ISO 27001) cite it' );
+$fvs = implode( ' ', array_column( $f['rows'], 'vs' ) );
+ok( ! preg_match( '/\$|\bAUD\b|per month|\/mo\b/i', $fvs ), 'Fusion: no dollar prices quoted' );
+/* PH cells reuse the verified wording of /broadsign-alternative/ and /onq-digital-alternative/ */
+$phSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Retail media and advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Shopper data and hosting' => $oRow( 'Shopper data and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'AI and audience analytics' => $oRow( 'Audience analytics' )['ph'], 'Hardware' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
+foreach ( $phSame as $t => $ph ) {
+	ok( $ph === $fRow( $t )['ph'], 'Fusion: PH cell is verified wording from the Broadsign or onQ page: ' . $t );
+}
+ok( false !== strpos( $fRow( 'Pricing and billing' )['ph'], 'AWS Marketplace listing' ) && false !== strpos( $fRow( 'Pricing and billing' )['ph'], 'AWS bill' ), 'Fusion: PH pricing on the AWS Marketplace listing, billed through the AWS bill' );
+ok( 'When Fusion Signage may suit better' === $f['suits_h2'] && count( $f['suits'] ) >= 2 && count( $f['suits'] ) <= 3, 'Fusion: "When Fusion Signage may suit better", 2 or 3 lines' );
+foreach ( $f['suits'] as $s ) {
+	ok( ! empty( $s['vs_src'] ), 'Fusion suits: a Fusion source: ' . $s['text'] );
+}
+$fsu = implode( ' ', array_column( $f['suits'], 'text' ) );
+ok( false !== strpos( $fsu, 'no advertising sales' ) && false !== strpos( $fsu, 'per-screen pricing' ) && false !== strpos( $fsu, 'local support in Australia' ), 'Fusion suits: the ticket\'s three fair lines' );
+$fq = array( 'What is the difference between Personalisation Hub and Fusion Signage?', 'Is there an alternative to Fusion Signage for retail media?', 'Can I sell ads on my store screens with a digital signage CMS?', 'Can I keep my existing screens?', 'Does Personalisation Hub include sales attribution?', 'Which is better for a retailer launching its own retail media network?' );
+ok( array_column( $f['faq'], 0 ) === $fq, 'Fusion FAQ: the ticket\'s six questions, as buyers search' );
+foreach ( $f['faq'] as $qa ) {
+	ok( preg_match( '/^(.+?[.:])(\s|$)/', $qa[1], $first ) && str_word_count( $first[1] ) <= 40, 'Fusion FAQ: the first sentence answers on its own: ' . $qa[0] );
+	if ( preg_match( '/^(Can|Do|Does|Is|Are)\b/', $qa[0] ) ) {
+		ok( 1 === preg_match( '/^(Yes|No)\.\s/', $qa[1] ), 'Fusion FAQ: a yes/no question is answered Yes. or No. first: ' . $qa[0] );
+	}
+	$w = str_word_count( $qa[1] );
+	ok( $w >= 35 && $w <= 80, "Fusion FAQ: answer is 35 to 80 words ($w): " . $qa[0] );
+	ok( 0 === strpos( $qa[0], 'What is the difference' ) || ! empty( $f['faq_src'][ $qa[0] ] ), 'Fusion FAQ: a PH source for the answer: ' . $qa[0] );
+}
+ok( false !== strpos( $f['faq'][0][1], $f['opening'][2] ), 'Fusion FAQ: the difference answer describes Fusion Signage in the opening\'s words' );
+$flast = $f['faq'][5][1];
+ok( false !== strpos( $flast, 'media revenue comes first' ) && strpos( $flast, 'sell slots' ) < strpos( $flast, 'incremental sales' ), 'Fusion: media revenue leads, the joint incremental sales second' );
+ok( false !== strpos( $f['faq'][4][1], 'Beyond media revenue' ) && false !== strpos( $fps, 'incremental sales for you and the brands that fund them' ), 'Fusion: the joint opportunity in a suits line and the sales attribution answer' );
+ok( array( 'Try Free with AWS', CMP_TRIAL ) === $f['cta'], 'Fusion CTA: Try Free with AWS' );
+/* Every word the Fusion page shows */
+$fv = array( $f['title'], $f['meta'], $f['h1'], $f['ph_suits_h2'], $f['table_h2'], $f['suits_h2'], $f['faq_h2'], $f['cta'][0], $f['llms'], $fd['note'] );
+$fv = array_merge( $fv, $f['opening'], array_column( $f['ph_suits'], 'text' ), $f['cols'], array_column( $f['rows'], 'topic' ), array_column( $f['rows'], 'ph' ), array_column( $f['rows'], 'vs' ), array_column( $f['suits'], 'text' ) );
+foreach ( $f['faq'] as $qa ) {
+	$fv[] = $qa[0];
+	$fv[] = $qa[1];
+}
+$fall   = implode( "\n", $fv );
+$fphOnly = implode( "\n", array_merge( array( $f['opening'][0], $f['opening'][1] ), array_column( $f['ph_suits'], 'text' ), array_column( $f['rows'], 'ph' ), array_column( $f['faq'], 1 ) ) );
+ok( 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.' === $fd['note'], 'Fusion: "Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au." under the table' );
+ok( false === stripos( $fall, 'personaliz' ), 'Fusion rules: personalisation spelled with an S' );
+ok( ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne|AUD)\b/', $fphOnly ), 'Fusion rules: no city or country in PH\'s own lines' );
+ok( preg_match( '/\bAustralia\b/', $f['suits'][2]['text'] ) && ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne)\b/', str_replace( $f['suits'][2]['text'], '', $fall ) ), 'Fusion rules: Australia only in Fusion Signage\'s own claim, in "When Fusion Signage may suit better"' );
+ok( ! preg_match( '/\bthe only\b|\bonly platform\b/i', $fall ), 'Fusion rules: never "the only platform"' );
+ok( ! preg_match( '/alongside Fusion|interoperab|compatible with|with Fusion|on top of Fusion|Fusion Signage (partner|integration)|integrat\w* (with|into) (Fusion|Personalisation Hub)|partner(s|ship)? with/i', $fall ), 'Fusion rules: nothing suggests PH works with or integrates with Fusion Signage' );
+ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike Fusion|locked[- ]in|lock-in)\b/i', $fall ), 'Fusion rules: no disparaging wording' );
+ok( ! preg_match( '/\b(Broadsign|onQ|Engagis|Azure|Google|Microsoft|Amazon Signage|Fire TV|Android|Chrome|ChromeOS|BrightSign|Samsung|Tizen|LG|webOS|Philips|Sony|Panasonic|IAdea|Raspberry|Windows|Apple|iPad|Power BI|Tableau|Square|Lightspeed|Shopify|Vend|Canva|Dropbox|YouTube|Vimeo|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Trade Desk|DV360|Xandr|Magnite|Vistar|Hivestack|Place Exchange|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $fall ), 'Fusion rules: no vendor other than Fusion Signage and PH, no screen or player maker, integration, client or prospect named' );
+preg_match_all( '/\d[\d,.]*\d|\d/', $fall, $fnums );
+foreach ( array_unique( $fnums[0] ) as $n ) {
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2', '2.6', '16', '2026', '21', '27001', '30' ), true ), 'Fusion rules: every figure is a sourced one: ' . $n );
+}
+ok( ! preg_match( '/<[a-z\/]/i', $fall ), 'Fusion rules: plain text only' );
+/* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the Fusion page */
+$fld = json_decode( cmp_faq_ld_json( $F ), true );
+ok( 'FAQPage' === $fld['@type'] && $fd['url'] . '#faq' === $fld['@id'] && 6 === count( $fld['mainEntity'] ), 'Fusion FAQPage: one node, six questions, the page\'s own @id' );
+foreach ( $f['faq'] as $i => $qa ) {
+	ok( $fld['mainEntity'][ $i ]['name'] === $qa[0] && $fld['mainEntity'][ $i ]['acceptedAnswer']['text'] === $qa[1], 'Fusion FAQPage: word for word: ' . $qa[0] );
+}
+$fmd = cmp_twin( '16 December 2026', $F, cmp_also( $F, array( CMP_SLUG, $O, $F ) ) );
+ok( 0 === strpos( $fmd, '# ' . $f['h1'] . "\n" ) && false !== strpos( $fmd, 'Source: ' . $fd['url'] ) && false !== strpos( $fmd, 'Last updated: 16 December 2026' ), 'Fusion twin: H1, source, Last updated' );
+foreach ( $f['rows'] as $r ) {
+	ok( false !== strpos( $fmd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'Fusion twin: table row: ' . $r['topic'] );
+}
+$fAfter = strpos( $fmd, $fd['note'] );
+ok( false !== $fAfter && false !== strpos( substr( $fmd, $fAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $fmd, '[Try Free with AWS](' ), 'Fusion twin: the CTA straight after the table and again at the end' );
+ok( strpos( $fmd, '## When Personalisation Hub suits better' ) < strpos( $fmd, '## Side by side' ) && strpos( $fmd, '## Side by side' ) < strpos( $fmd, '## When Fusion Signage may suit better' ) && ! preg_match( '/Broadsign|onQ|Also compare/', $fmd ), 'Fusion twin: order, and no other vendor or Also compare line' );
+foreach ( $f['faq'] as $qa ) {
+	ok( false !== strpos( $fmd, '### ' . $qa[0] . "\n\n" . $qa[1] ), 'Fusion twin: FAQ: ' . $qa[0] );
+}
+ok( false === strpos( $fmd, 'ph-website/' ) && false === strpos( $fmd, 'cmp_' ), 'Fusion twin: no repo path or source note' );
+ok( cmp_llms_filter( $llms, false, $F ) === $llms, 'llms.txt: Fusion not live, unchanged' );
+$all3 = cmp_llms_filter( cmp_llms_filter( cmp_llms_filter( $llms, true ), true, $O ), true, $F );
+ok( 1 === substr_count( $all3, '## Comparisons' ) && false !== strpos( $all3, '- [' . $f['h1'] . '](' . $fd['url'] . '?format=md): How Personalisation Hub and Fusion Signage compare' ), 'llms.txt: the Fusion page\'s own line in the one Comparisons section' );
+ok( strpos( $all3, CMP_URL . '?format=md' ) < strpos( $all3, $od['url'] . '?format=md' ) && strpos( $all3, $od['url'] . '?format=md' ) < strpos( $all3, $fd['url'] . '?format=md' ) && strpos( $all3, $fd['url'] ) < strpos( $all3, '## Pricing and trial' ), 'llms.txt: Broadsign, onQ, then Fusion Signage, before Pricing and trial' );
+ok( cmp_llms_filter( $all3, true, $F ) === $all3, 'llms.txt: the Fusion line added once' );
+ok( null === cmp_agent_page( false, '', $F ), 'Fusion agent endpoint: nothing before the page is live' );
+$fap = cmp_agent_page( true, '16 December 2026', $F, cmp_also( $F, array( CMP_SLUG, $O, $F ) ) );
+ok( $fap && $fd['url'] === $fap['url'] && $fap['md'] === $fmd && $f['h1'] === $fap['title'], 'Fusion agent endpoint: the page and its twin once live' );
+ok( array( '/fusion-signage-alternative/' ) === cmp_robots_allow( array(), true, $F ) && array() === cmp_robots_allow( array(), false, $F ), 'Fusion robots.txt: its path once, only when live' );
+/* "Also compare": the Broadsign and onQ pages link to the Fusion page once it is live; the Fusion page links to no other vendor */
+ok( array( 'onQ Digital' => $od['url'], 'Fusion Signage' => $fd['url'] ) === cmp_also( CMP_SLUG, array( CMP_SLUG, $O, $F ) ) && array( 'onQ Digital' => $od['url'] ) === cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ), 'also: Broadsign links to onQ and, once it is live, Fusion Signage' );
+ok( array( 'Fusion Signage' => $fd['url'] ) === cmp_also( $O, array( CMP_SLUG, $O, $F ) ), 'also: the onQ page links to Fusion Signage once it is live, and never to Broadsign' );
+ok( array() === cmp_also( $F, array( CMP_SLUG, $O, $F ) ), 'also: the Fusion page names no other vendor, so it links to no other comparison' );
+$bmd3 = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, array( CMP_SLUG, $O, $F ) ) );
+ok( false !== strpos( $bmd3, 'Also compare: [onQ Digital](' . $od['url'] . '), [Fusion Signage](' . $fd['url'] . ")\n\nTry it: [Try Free with AWS]" ), 'also: the Broadsign twin says "Also compare: onQ Digital, Fusion Signage" before the closing CTA' );
+$omd3 = cmp_twin( '16 December 2026', $O, cmp_also( $O, array( CMP_SLUG, $O, $F ) ) );
+ok( false !== strpos( $omd3, 'Also compare: [Fusion Signage](' . $fd['url'] . ")\n\nTry it: [Try Free with AWS]" ) && $omd === str_replace( 'Also compare: [Fusion Signage](' . $fd['url'] . ")\n\n", '', $omd3 ), 'also: the onQ twin gains exactly "Also compare: Fusion Signage" before the closing CTA' );
+ok( 1 === substr_count( $src, "'fusion-signage-alternative'" ) && false !== strpos( $src, "'checked' => CMP_FUSION_CHECKED" ), 'the Fusion page is registered once, with its checked date' );
 
 fwrite( STDOUT, $fails ? "comparison: $fails of $count checks FAILED\n" : "comparison: all $count checks passed\n" );
 exit( $fails ? 1 : 0 );
