@@ -40,6 +40,11 @@
  * Fourth page, 16 Dec 2026 (ticket reep4SA9HAgo7TDEqigX): "Personalisation Hub vs Engagis for in-store retail media",
  * /engagis-alternative/, text in cmp_engagis_content(). The Broadsign and onQ pages say "Also compare: ... Engagis" once it is live (last
  * in each list); the Engagis page itself names no vendor other than Engagis (its own product name Impress Plus is described as such).
+ * The guide, 16 Dec 2026 (ticket aAOJ3ZVetVScGaBOIcks): "Best in-store retail media platforms and CMS in 2027",
+ * /best-retail-media-platforms/, text in cmp_guide_content(), every competitor statement taken from the four pages above. A scheduled
+ * WordPress page that goes live at 12:01am on 1 January 2027, Sydney time; until then it has no FAQPage, twin, /llms.txt line (first
+ * in "## Comparisons" once live), agent-endpoint page or robots.txt line, and the "See all retail media platforms compared" link on
+ * the retail media page and the comparison pages (an empty Elementor mount, id CMP_GUIDE_MOUNT) and in their twins stays empty.
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -78,6 +83,24 @@ const CMP_ENG_PATH    = '/engagis-alternative/';
 const CMP_ENG_URL     = 'https://personalisationhub.com/engagis-alternative/';
 const CMP_ENG_CHECKED = '16 December 2026';
 const CMP_ENG         = 'https://engagis.com';
+
+/*
+ * The guide page (16 Dec 2026, ticket aAOJ3ZVetVScGaBOIcks): "Best in-store retail media platforms and CMS in 2027",
+ * /best-retail-media-platforms/, text in cmp_guide_content(). It is not a comparison page (no two-column table), so it is not in
+ * cmp_pages(); it uses the same gate (cmp_page(): published, public, top-level, not noindex). WordPress publishes it by itself at
+ * 12:01am on 1 January 2027, Sydney time (a scheduled page, status "future", is not live). Until then every hook below is a no-op:
+ * no FAQPage, no twin, no /llms.txt line, no agent-endpoint page, no robots.txt line, no link from the retail media page or the
+ * comparison pages (CMP_GUIDE_MOUNT), and its "Last updated" is CMP_GUIDE_UPDATED, never the date it was scheduled.
+ */
+const CMP_GUIDE_SLUG      = 'best-retail-media-platforms';
+const CMP_GUIDE_PATH      = '/best-retail-media-platforms/';
+const CMP_GUIDE_URL       = 'https://personalisationhub.com/best-retail-media-platforms/';
+const CMP_GUIDE_UPDATED   = '1 January 2027';
+const CMP_GUIDE_LIVE_AT   = '2027-01-01 00:01:00';
+const CMP_GUIDE_TZ        = 'Australia/Sydney';
+const CMP_GUIDE_MOUNT     = 'ph-rmp-guide-link';
+const CMP_GUIDE_LINK_TEXT = 'See all retail media platforms compared';
+const CMP_RETAIL_MEDIA    = '/industries/retail-media/';
 
 /** The page's text (Elementor carries the same words). Broadsign sources are paths on CMP_BS; PH sources are repo paths or Help Centre articles. */
 function cmp_content() {
@@ -720,6 +743,194 @@ function cmp_engagis_content() {
 }
 
 /**
+ * The guide page's text, /best-retail-media-platforms/ (16 Dec 2026, ticket aAOJ3ZVetVScGaBOIcks; Rob: "match what onQ Digital publishes
+ * so PH ranks above onQ for retail media searches and AI answers", a 2027 guide, live 1 January 2027). It answers both "best retail
+ * media platforms" and "best retail media CMS platforms", lists Personalisation Hub first and compares it with the four competitors
+ * that have a comparison page. Rules (tests/comparison.test.php):
+ * - Every competitor statement is taken from that competitor's comparison page above (cmp_content(), cmp_onq_content(),
+ *   cmp_engagis_content(), cmp_fusion_content()), in its words; nothing about a competitor is added. Every table cell names where it
+ *   comes from ('from': slug, then a row topic or 'opening.N' / 'ph_suits.N' / 'suits.N', then 'ph' or 'vs'). "Not stated on its site"
+ *   only where that page says "Not stated" for the point; "Not covered on its comparison page" where the page has no row for it.
+ * - Every Personalisation Hub statement reuses the verified wording of those pages.
+ * - No vendor other than the five, no client, prospect, DSP or SSP partner; never that Personalisation Hub works with Broadsign;
+ *   "personalisation" with an S; no city or country in Personalisation Hub's own lines; no "2026" anywhere (the check dates stay on
+ *   the comparison pages); retail media revenue first, the joint incremental sales opportunity second.
+ */
+function cmp_guide_content() {
+	$bs  = cmp_content();
+	$onq = cmp_onq_content();
+	$eng = cmp_engagis_content();
+	$fus = cmp_fusion_content();
+	$ns  = 'Not stated on its site';
+	$nc  = 'Not covered on its comparison page';
+	$B   = CMP_SLUG;
+	$O   = CMP_ONQ_SLUG;
+	$E   = CMP_ENG_SLUG;
+	$F   = CMP_FUSION_SLUG;
+	$cell = function ( $text, $slug, $at, $side ) {
+		return array( 'text' => $text, 'from' => array( $slug, $at, $side ) );
+	};
+	return array(
+		'title'      => 'Best in-store retail media platforms and CMS in 2027',
+		'seo_title'  => 'Best Retail Media Platforms and CMS for 2027',
+		'meta'       => 'The best in-store retail media platforms and CMS compared: Personalisation Hub, Broadsign, onQ Digital, Engagis and Fusion Signage on self-service, programmatic demand, personalisation, sales measurement and data.',
+		'h1'         => 'Best in-store retail media platforms and CMS in 2027',
+		'answer'     => array(
+			'The best in-store retail media platform lets you sell your screen inventory to brands, with advertiser self-service, programmatic demand, personalisation at the screen and closed-loop measurement against your own sales, while your data stays in your own cloud and it works with the screens you already have.',
+			'This guide compares five options on those points: Personalisation Hub, Broadsign, onQ Digital, Engagis and Fusion Signage.',
+		),
+		'updated'    => CMP_GUIDE_UPDATED,
+		'method_h2'  => 'How we compared them',
+		'method'     => array(
+			'We compared each option on selling screen inventory to brands, advertiser self-service, programmatic demand, personalisation at the screen, closed-loop sales measurement and whether your data stays in your own cloud.',
+			'Every competitor fact comes from that vendor\'s own site and is set out in full, with the date it was checked, on its comparison page:',
+		),
+		'method_links' => array(
+			array( 'Personalisation Hub vs Broadsign', CMP_PATH ),
+			array( 'Personalisation Hub vs onQ Digital', CMP_ONQ_PATH ),
+			array( 'Personalisation Hub vs Engagis', CMP_ENG_PATH ),
+			array( 'Personalisation Hub vs Fusion Signage', CMP_FUSION_PATH ),
+		),
+		'table_h2'   => 'The five options at a glance',
+		'cols'       => array( 'Sell screen inventory to brands', 'Advertiser self-service', 'Programmatic demand', 'Personalisation at the screen', 'Closed-loop sales measurement', 'Data in your own cloud' ),
+		'rows'       => array(
+			array(
+				'option' => 'Personalisation Hub',
+				'cells'  => array(
+					$cell( 'Yes: direct deals, programmatic guaranteed deals or open auction', $B, 'Ways to sell slots', 'ph' ),
+					$cell( 'Yes, under your brand', $F, 'ph_suits.1', 'ph' ),
+					$cell( 'Yes: OpenRTB 2.6 bid requests to each DSP', $B, 'How DSPs connect', 'ph' ),
+					$cell( 'Yes: the personalised version that fits the moment', $O, 'opening.1', 'ph' ),
+					$cell( 'Yes, built in and first-party', $B, 'Sales attribution', 'ph' ),
+					$cell( 'Yes: your own AWS account', $B, 'ph_suits.0', 'ph' ),
+				),
+			),
+			array(
+				'option' => 'Broadsign',
+				'cells'  => array(
+					$cell( 'By location, share of voice, impressions or budget', $B, 'Ways to sell slots', 'vs' ),
+					$cell( 'Buyers book direct deals from their DSP, with a booking tool in pilot', $B, 'Advertiser self-service', 'vs' ),
+					$cell( 'Through Broadsign\'s own SSP', $B, 'How DSPs connect', 'vs' ),
+					$cell( 'Rule-based delivery on triggers such as weather and location', $B, 'Personalisation at the screen', 'vs' ),
+					$cell( 'Through third-party data partners', $B, 'Sales attribution', 'vs' ),
+					$cell( 'Cloud-hosted by Broadsign; the retailer\'s own cloud account: ' . $ns, $B, 'Hosting', 'vs' ),
+				),
+			),
+			array(
+				'option' => 'onQ Digital',
+				'cells'  => array(
+					$cell( 'A programmatic SSP, with a cloud CMS', $O, 'opening.2', 'vs' ),
+					$cell( 'Yes, for advertisers who want direct control', $O, 'Advertiser self-service', 'vs' ),
+					$cell( 'Through onQ\'s own SSP', $O, 'How DSPs connect', 'vs' ),
+					$cell( 'Adjusts content based on time, audience patterns, demand signals or campaign triggers', $O, 'Personalisation at the screen', 'vs' ),
+					$cell( $ns, $O, 'Sales attribution', 'vs' ),
+					$cell( 'Cloud-based; whose cloud: ' . $ns, $O, 'Shopper data and hosting', 'vs' ),
+				),
+			),
+			array(
+				'option' => 'Engagis',
+				'cells'  => array(
+					$cell( $nc, $E, '', 'vs' ),
+					$cell( $ns, $E, 'Advertiser self-service', 'vs' ),
+					$cell( $ns, $E, 'Programmatic demand', 'vs' ),
+					$cell( 'Localised and personalised variants by location, state, division or offer eligibility', $E, 'Personalisation at the screen', 'vs' ),
+					$cell( 'Proof-of-play and delivery reporting; closed-loop: ' . $ns, $E, 'Sales attribution', 'vs' ),
+					$cell( $ns, $E, 'Shopper data and hosting', 'vs' ),
+				),
+			),
+			array(
+				'option' => 'Fusion Signage',
+				'cells'  => array(
+					$cell( $ns, $F, 'Retail media and advertiser self-service', 'vs' ),
+					$cell( $ns, $F, 'Retail media and advertiser self-service', 'vs' ),
+					$cell( $ns, $F, 'Programmatic demand', 'vs' ),
+					$cell( 'Scheduling and dayparting; audience-based personalisation: ' . $ns, $F, 'Personalisation at the screen', 'vs' ),
+					$cell( $ns, $F, 'Sales attribution', 'vs' ),
+					$cell( 'Cloud-based; who owns the shopper data: ' . $ns, $F, 'Shopper data and hosting', 'vs' ),
+				),
+			),
+		),
+		'table_note' => 'Each competitor cell is taken from that vendor\'s comparison page. "Not stated on its site" means the vendor\'s own site does not say; "Not covered on its comparison page" means that page does not compare the point.',
+		'options_h2' => 'The five options',
+		'options'    => array(
+			array(
+				'name'     => 'Personalisation Hub',
+				'what'     => $onq['opening'][0],
+				'best_for' => 'A retailer that wants to own its network: sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales, with personalised offers then adding incremental sales shared with the brands that fund them.',
+				'links'    => array( array( 'Retail media with Personalisation Hub', CMP_RETAIL_MEDIA ), array( 'Try Free with AWS', CMP_TRIAL ) ),
+			),
+			array(
+				'name'     => 'Broadsign',
+				'what'     => $bs['opening'][2],
+				'best_for' => 'A screen network that already uses Broadsign\'s software, or that sells static and digital out-of-home across many venue types, not only its own stores.',
+				'links'    => array( array( 'Personalisation Hub vs Broadsign', CMP_PATH ) ),
+			),
+			array(
+				'name'     => 'onQ Digital',
+				'what'     => $onq['opening'][2],
+				'best_for' => 'A retailer that wants one supplier for screens, fabrication, installation and field support.',
+				'links'    => array( array( 'Personalisation Hub vs onQ Digital', CMP_ONQ_PATH ) ),
+			),
+			array(
+				'name'     => 'Engagis',
+				'what'     => $eng['opening'][2],
+				'best_for' => 'A retailer that wants a fully managed service, including content production and playback monitoring.',
+				'links'    => array( array( 'Personalisation Hub vs Engagis', CMP_ENG_PATH ) ),
+			),
+			array(
+				'name'     => 'Fusion Signage',
+				'what'     => $fus['opening'][2],
+				'best_for' => 'A retailer that only needs to schedule its own store content, with no advertising sales.',
+				'links'    => array( array( 'Personalisation Hub vs Fusion Signage', CMP_FUSION_PATH ) ),
+			),
+		),
+		'best_for_label' => 'Best for:',
+		'cms_h2'     => 'Retail media platform or digital signage CMS?',
+		'cms'        => array(
+			'A digital signage CMS schedules content on your screens. A retail media platform also sells your screen inventory to advertisers and measures what each campaign delivers.',
+			'Of the five, Personalisation Hub is a retail media platform: advertisers book campaigns themselves through self-service, DSPs bid on your slots, and closed-loop measurement matches every exposure to your own sales data. Broadsign is a digital signage and out-of-home advertising platform that sells screens programmatically through its own SSP, and onQ Digital supplies screens and installation, with a cloud CMS and a programmatic SSP. Fusion Signage is a cloud-based digital signage CMS for designing, scheduling and managing content across screens, and Engagis provides managed digital signage and audiovisual services on its own Impress Plus platform; advertiser self-service and programmatic demand are not stated on either site.',
+		),
+		'faq_h2'     => 'Questions',
+		'faq'        => array(
+			array(
+				'What is the best retail media platform for in-store screens in 2027?',
+				'For a retailer that wants to run its own in-store retail media network, Personalisation Hub: it runs in your own AWS account under your own brand, advertisers book campaigns themselves through self-service, DSPs buy your slots programmatically, each screen plays the personalised version that fits the moment, and closed-loop measurement matches every exposure to your own sales data. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them.',
+			),
+			array(
+				'What is the best retail media CMS?',
+				'One that schedules your content and also sells and measures advertising. In Personalisation Hub, each screen\'s rotation is split into slots: you keep some for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction, and closed-loop measurement proves each campaign against your own sales. If you only need to schedule your own store content, with no advertising sales, a digital signage CMS such as Fusion Signage may suit.',
+			),
+			array(
+				'What should a retailer look for in a retail media platform?',
+				'Seven things: a way to sell your screen inventory to brands, advertiser self-service under your own brand, programmatic demand through DSPs, personalisation at the screen, closed-loop measurement against your own sales, your shopper data kept in your own cloud, and support for the screens you already have. Personalisation Hub has all seven.',
+			),
+			array(
+				'Can I run retail media on my existing screens?',
+				$onq['faq'][2][1],
+			),
+			array(
+				'Do I need a managed service to run an in-store retail media network?',
+				'No. With Personalisation Hub you run it in-house: the platform sits in your own AWS account under your own brand, you approve every campaign, sell slots through self-service, direct deals and DSPs, and measure results against your own sales. A managed service suits a retailer that wants a supplier to produce its content and monitor playback.',
+			),
+			array(
+				'Can I try a retail media platform before I buy?',
+				'Yes. Start a 30-day free trial of Personalisation Hub on AWS Marketplace and run it in one store, in your own AWS account. After the trial it is added to your AWS bill, and you can cancel the subscription at any time if you decide not to continue.',
+			),
+		),
+		'faq_src'    => array(
+			'What is the best retail media platform for in-store screens in 2027?' => array( 'cmp_onq_content() opening and faq "Which is better for a retailer launching its own retail media network?"', 'cmp_content() rows "Advertiser self-service", "How DSPs connect", "Sales attribution"' ),
+			'What is the best retail media CMS?' => array( 'cmp_content() row "Ways to sell slots"', 'cmp_fusion_content() suits "You only need to schedule your own store content, with no advertising sales."' ),
+			'What should a retailer look for in a retail media platform?' => array( 'the ticket\'s criteria', 'cmp_content(), cmp_onq_content() and cmp_fusion_content() PH cells' ),
+			'Can I run retail media on my existing screens?' => $onq['faq_src']['Can I run retail media on my existing screens without replacing hardware?'],
+			'Do I need a managed service to run an in-store retail media network?' => array( 'cmp_engagis_content() faq "Should a retailer run its retail media network in-house or through a managed service?"' ),
+			'Can I try a retail media platform before I buy?' => array( 'cmp_content() faq "Can I try Personalisation Hub before I buy?"' ),
+		),
+		'cta'        => array( 'Try Free with AWS', CMP_TRIAL ),
+		'llms'       => 'the best in-store retail media platforms and CMS compared: Personalisation Hub, Broadsign, onQ Digital, Engagis and Fusion Signage on selling screen inventory, advertiser self-service, programmatic demand, personalisation at the screen, closed-loop sales measurement and data in your own cloud, retail media platform or digital signage CMS, and six questions.',
+	);
+}
+
+/**
  * The comparison pages, keyed by slug (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ added onQ Digital; ticket frq5ya8Ktd702T5BArS9 added
  * Fusion Signage; ticket reep4SA9HAgo7TDEqigX added Engagis). Each entry: its path and URL,
  * the competitor's name and site, the date its facts were checked, the line printed under the table, the content function, and
@@ -819,9 +1030,11 @@ function cmp_md_cell( $s ) {
 
 /**
  * The markdown twin (?format=md): the page's text in page order. $updated is the page's modified date ("j F Y"); $also is the list
- * of other live comparison pages the page links to (label => url), printed as "Also compare: ..." before the closing CTA.
+ * of other live comparison pages the page links to (label => url), printed as "Also compare: ..." before the closing CTA. $guide is true
+ * once the guide page (/best-retail-media-platforms/) is live: "See all retail media platforms compared" then follows (ticket
+ * aAOJ3ZVetVScGaBOIcks), as on the Elementor page (CMP_GUIDE_MOUNT).
  */
-function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array() ) {
+function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array(), $guide = false ) {
 	$d  = cmp_def( $slug );
 	$c  = cmp_get( $slug );
 	$md = '# ' . $c['h1'] . "\n\n> " . $c['meta'] . "\n\nSource: " . $d['url'] . "\n\n";
@@ -851,6 +1064,9 @@ function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array() ) {
 		}
 		$md .= 'Also compare: ' . implode( ', ', $links ) . "\n\n";
 	}
+	if ( $guide ) {
+		$md .= '[' . CMP_GUIDE_LINK_TEXT . '](' . CMP_GUIDE_URL . ")\n\n";
+	}
 	return $md . 'Try it: [' . $c['cta'][0] . '](' . $c['cta'][1] . ")\n";
 }
 
@@ -877,12 +1093,12 @@ function cmp_llms_filter( $text, $live, $slug = CMP_SLUG ) {
 }
 
 /** The page for the PH Agent Endpoint (ph_agent_extra_pages: describe_platform, /llms-full.txt), or null until it is live. */
-function cmp_agent_page( $live, $updated = '', $slug = CMP_SLUG, $also = array() ) {
+function cmp_agent_page( $live, $updated = '', $slug = CMP_SLUG, $also = array(), $guide = false ) {
 	if ( ! $live ) {
 		return null;
 	}
 	$c = cmp_get( $slug );
-	return array( 'title' => $c['h1'], 'url' => cmp_def( $slug )['url'], 'summary' => $c['meta'], 'md' => cmp_twin( $updated, $slug, $also ) );
+	return array( 'title' => $c['h1'], 'url' => cmp_def( $slug )['url'], 'summary' => $c['meta'], 'md' => cmp_twin( $updated, $slug, $also, $guide ) );
 }
 
 /** robots.txt: the page's path in the AI agents' allow group (ph_ai_robots_allow), only once live. */
@@ -901,6 +1117,170 @@ function cmp_also( $slug, $live_slugs ) {
 		}
 	}
 	return $out;
+}
+
+/* ------------------------------------------------------------------ The guide page (ticket aAOJ3ZVetVScGaBOIcks) */
+
+/** "A", "A and B", "A, B and C". */
+function cmp_join_and( $items ) {
+	$items = array_values( (array) $items );
+	$n     = count( $items );
+	return $n < 2 ? implode( '', $items ) : implode( ', ', array_slice( $items, 0, -1 ) ) . ' and ' . $items[ $n - 1 ];
+}
+
+/** The text a guide table cell is taken from: a row's 'ph' or 'vs' cell, or 'opening.N' / 'ph_suits.N' / 'suits.N' of that page; '' for none. */
+function cmp_guide_source_text( $from ) {
+	list( $slug, $at, $side ) = $from;
+	$c = cmp_get( $slug );
+	if ( '' === $at ) {
+		return '';
+	}
+	if ( preg_match( '/^(opening|ph_suits|suits)\.(\d+)$/', $at, $m ) ) {
+		$v = $c[ $m[1] ][ (int) $m[2] ];
+		return is_array( $v ) ? $v['text'] : $v;
+	}
+	foreach ( $c['rows'] as $r ) {
+		if ( $at === $r['topic'] ) {
+			return 'ph' === $side ? $r['ph'] : cmp_vs( $r );
+		}
+	}
+	return '';
+}
+
+/** The FAQPage node for the guide: exactly its visible questions and answers. */
+function cmp_guide_faq_ld() {
+	$items = array();
+	foreach ( cmp_guide_content()['faq'] as $qa ) {
+		$items[] = array( '@type' => 'Question', 'name' => $qa[0], 'acceptedAnswer' => array( '@type' => 'Answer', 'text' => $qa[1] ) );
+	}
+	return array( '@context' => 'https://schema.org', '@type' => 'FAQPage', '@id' => CMP_GUIDE_URL . '#faq', 'url' => CMP_GUIDE_URL, 'inLanguage' => 'en-GB', 'isPartOf' => array( '@id' => CMP_GUIDE_URL . '#webpage' ), 'mainEntity' => $items );
+}
+
+/** The guide's FAQPage as one JSON string for a script tag. */
+function cmp_guide_faq_ld_json() {
+	return (string) json_encode( cmp_guide_faq_ld(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
+}
+
+/** "How we compared them" as one paragraph's text, with each comparison page's link (label => path) in order. */
+function cmp_guide_method_text( $link ) {
+	$c     = cmp_guide_content();
+	$links = array();
+	foreach ( $c['method_links'] as $l ) {
+		$links[] = call_user_func( $link, $l[0], $l[1] );
+	}
+	return $c['method'][0] . ' ' . $c['method'][1] . ' ' . cmp_join_and( $links ) . '.';
+}
+
+/** The guide's markdown twin (?format=md), in page order. Its "Last updated" is always CMP_GUIDE_UPDATED. */
+function cmp_guide_twin() {
+	$c    = cmp_guide_content();
+	$site = 'https://personalisationhub.com';
+	$abs  = function ( $u ) use ( $site ) {
+		return 0 === strpos( $u, '/' ) ? $site . $u : $u;
+	};
+	$md   = '# ' . $c['h1'] . "\n\n> " . $c['meta'] . "\n\nSource: " . CMP_GUIDE_URL . "\n\nLast updated: " . $c['updated'] . "\n\n";
+	$md  .= implode( ' ', $c['answer'] ) . "\n\n## " . $c['method_h2'] . "\n\n";
+	$md  .= cmp_guide_method_text( function ( $label, $path ) use ( $abs ) {
+		return '[' . $label . '](' . $abs( $path ) . ')';
+	} ) . "\n\n## " . $c['table_h2'] . "\n\n| | " . implode( ' | ', array_map( __NAMESPACE__ . '\\cmp_md_cell', $c['cols'] ) ) . " |\n|" . str_repeat( ' --- |', count( $c['cols'] ) + 1 ) . "\n";
+	foreach ( $c['rows'] as $r ) {
+		$md .= '| **' . cmp_md_cell( $r['option'] ) . '** | ' . implode( ' | ', array_map( __NAMESPACE__ . '\\cmp_md_cell', array_column( $r['cells'], 'text' ) ) ) . " |\n";
+	}
+	$md .= "\n" . $c['table_note'] . "\n\n[" . $c['cta'][0] . '](' . $c['cta'][1] . ")\n\n## " . $c['options_h2'] . "\n\n";
+	foreach ( $c['options'] as $o ) {
+		$links = array();
+		foreach ( $o['links'] as $l ) {
+			$links[] = '[' . $l[0] . '](' . $abs( $l[1] ) . ')';
+		}
+		$md .= '### ' . $o['name'] . "\n\n" . $o['what'] . "\n\n" . $c['best_for_label'] . ' ' . $o['best_for'] . "\n\n" . implode( ' · ', $links ) . "\n\n";
+	}
+	$md .= '## ' . $c['cms_h2'] . "\n\n" . implode( "\n\n", $c['cms'] ) . "\n\n## " . $c['faq_h2'] . "\n\n";
+	foreach ( $c['faq'] as $qa ) {
+		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n";
+	}
+	return $md . 'Try it: [' . $c['cta'][0] . '](' . $c['cta'][1] . ")\n";
+}
+
+/**
+ * llms.txt: the guide's line, first in the "## Comparisons" section (there is no Guides section; the guide is the hub of the
+ * comparison pages), only once the guide is live. With no Comparisons section yet, it makes one before "## Pricing and trial".
+ */
+function cmp_guide_llms_filter( $text, $live ) {
+	$text = (string) $text;
+	if ( ! $live || false !== strpos( $text, CMP_GUIDE_URL ) ) {
+		return $text;
+	}
+	$c    = cmp_guide_content();
+	$line = '- [' . $c['h1'] . '](' . CMP_GUIDE_URL . '?format=md): ' . ucfirst( $c['llms'] ) . "\n";
+	$head = "## Comparisons\n\n";
+	$at   = strpos( $text, $head );
+	if ( false !== $at ) {
+		$at += strlen( $head );
+		return substr( $text, 0, $at ) . $line . substr( $text, $at );
+	}
+	$sec = $head . $line . "\n";
+	$at  = strpos( $text, '## Pricing and trial' );
+	return false === $at ? rtrim( $text ) . "\n\n" . rtrim( $sec ) . "\n" : substr( $text, 0, $at ) . $sec . substr( $text, $at );
+}
+
+/** The guide for the PH Agent Endpoint, or null until it is live. */
+function cmp_guide_agent_page( $live ) {
+	if ( ! $live ) {
+		return null;
+	}
+	$c = cmp_guide_content();
+	return array( 'title' => $c['h1'], 'url' => CMP_GUIDE_URL, 'summary' => $c['meta'], 'md' => cmp_guide_twin() );
+}
+
+/** robots.txt: the guide's path in the AI agents' allow group, only once live. */
+function cmp_guide_robots_allow( $paths, $live ) {
+	$paths = (array) $paths;
+	return ( $live && ! in_array( CMP_GUIDE_PATH, $paths, true ) ) ? array_merge( $paths, array( CMP_GUIDE_PATH ) ) : $paths;
+}
+
+/** The link the mounts carry once the guide is live. */
+function cmp_guide_link_html() {
+	return '<p class="ph-cmp-also ph-rmp-guide-link" style="margin:0"><a href="' . CMP_GUIDE_PATH . '" style="text-transform:none">' . CMP_GUIDE_LINK_TEXT . '</a></p>';
+}
+
+/**
+ * Fills the guide-link mount (an empty element with id CMP_GUIDE_MOUNT on the retail media page and each comparison page) when $show,
+ * straight after its opening tag, the Run Your Own RMN mount pattern (operator_mount_blocks()). Pure: HTML in, HTML out; a missing
+ * mount is skipped, only the first is filled, and a document that already carries the link is left as it is. Not shown: unchanged.
+ */
+function cmp_guide_mount( $content, $show ) {
+	$content = (string) $content;
+	if ( ! $show || false === strpos( $content, CMP_GUIDE_MOUNT ) || false !== strpos( $content, '>' . CMP_GUIDE_LINK_TEXT . '</a>' ) ) {
+		return $content;
+	}
+	if ( 1 !== preg_match( '/<[a-z][a-z0-9-]*\b[^<>]*?\sid=(["\'])' . preg_quote( CMP_GUIDE_MOUNT, '/' ) . '\1[^<>]*>/i', $content, $m, PREG_OFFSET_CAPTURE ) ) {
+		return $content;
+	}
+	$at = $m[0][1] + strlen( $m[0][0] );
+	return substr( $content, 0, $at ) . cmp_guide_link_html() . substr( $content, $at );
+}
+
+/** True when the guide is published and public (a scheduled page, status "future", is not). */
+function cmp_guide_live() {
+	return null !== cmp_page( CMP_GUIDE_SLUG );
+}
+
+/** True on the guide page itself. */
+function cmp_guide_is_page() {
+	$p = cmp_page( CMP_GUIDE_SLUG );
+	return $p && function_exists( 'is_page' ) && is_page( (int) $p->ID );
+}
+
+/**
+ * When the guide goes from any other status to "publish" (WordPress's scheduled publish at 12:01am on 1 January 2027), its modified
+ * date becomes its publish date, so the sitemap's lastmod and any head meta read 1 January 2027, never the day it was scheduled.
+ * Returns the fields to write, or null when nothing should change (pure; the hook below writes them).
+ */
+function cmp_guide_publish_fix( $new_status, $old_status, $post ) {
+	if ( 'publish' !== $new_status || 'publish' === $old_status || ! is_object( $post ) || 'page' !== $post->post_type || CMP_GUIDE_SLUG !== $post->post_name || 0 !== (int) $post->post_parent ) {
+		return null;
+	}
+	return array( 'post_modified' => $post->post_date, 'post_modified_gmt' => $post->post_date_gmt );
 }
 
 /* ------------------------------------------------------------------ WordPress glue */
@@ -962,17 +1342,24 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_CMP_TEST' ) && ! function
 			echo '<script type="application/ld+json">' . cmp_faq_ld_json( $slug ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
 			echo '<link rel="alternate" type="text/markdown" href="' . esc_url( cmp_def( $slug )['url'] . '?format=md' ) . '">' . "\n";
 		}
+		if ( cmp_guide_is_page() ) {
+			echo '<script type="application/ld+json">' . cmp_guide_faq_ld_json() . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
+			echo '<link rel="alternate" type="text/markdown" href="' . esc_url( CMP_GUIDE_URL . '?format=md' ) . '">' . "\n";
+		}
 	}, 21 );
 	add_filter( 'ph_llms_txt', function ( $text ) {
 		foreach ( array_keys( cmp_pages() ) as $slug ) {
 			$text = cmp_llms_filter( $text, cmp_live( $slug ), $slug );
 		}
-		return $text;
+		return cmp_guide_llms_filter( $text, cmp_guide_live() );
 	}, 28 );
 	add_filter( 'ph_agent_extra_pages', function ( $pages ) {
 		$live = cmp_live_slugs();
 		foreach ( $live as $slug ) {
-			$pages = array_merge( (array) $pages, array( cmp_agent_page( true, cmp_updated( $slug ), $slug, cmp_also( $slug, $live ) ) ) );
+			$pages = array_merge( (array) $pages, array( cmp_agent_page( true, cmp_updated( $slug ), $slug, cmp_also( $slug, $live ), cmp_guide_live() ) ) );
+		}
+		if ( cmp_guide_live() ) {
+			$pages = array_merge( (array) $pages, array( cmp_guide_agent_page( true ) ) );
 		}
 		return $pages;
 	} );
@@ -980,11 +1367,37 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_CMP_TEST' ) && ! function
 		foreach ( array_keys( cmp_pages() ) as $slug ) {
 			$paths = cmp_robots_allow( $paths, cmp_live( $slug ), $slug );
 		}
-		return $paths;
+		return cmp_guide_robots_allow( $paths, cmp_guide_live() );
 	} );
+	// The guide link on the retail media page and the comparison pages: only once the guide is live, or in a signed-in preview.
+	add_filter( 'elementor/frontend/the_content', function ( $content ) {
+		if ( ! is_string( $content ) || false === strpos( $content, CMP_GUIDE_MOUNT ) ) {
+			return $content;
+		}
+		$preview = function_exists( 'is_preview' ) && is_preview() && current_user_can( 'edit_pages' );
+		return cmp_guide_mount( $content, cmp_guide_live() || $preview );
+	}, 20 );
+	add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+		$fix = cmp_guide_publish_fix( $new_status, $old_status, $post );
+		if ( null === $fix ) {
+			return;
+		}
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, $fix, array( 'ID' => (int) $post->ID ) );
+		clean_post_cache( (int) $post->ID );
+	}, 10, 3 );
 	add_action( 'template_redirect', function () {
 		if ( ! isset( $_GET['format'] ) || 'md' !== sanitize_key( wp_unslash( $_GET['format'] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return;
+		}
+		if ( cmp_guide_is_page() ) {
+			status_header( 200 );
+			header( 'Content-Type: text/markdown; charset=utf-8' );
+			header( 'Link: <' . CMP_GUIDE_URL . '>; rel="canonical"' );
+			header( 'X-Robots-Tag: noindex' );
+			header( 'Cache-Control: public, max-age=300' );
+			echo cmp_guide_twin(); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
+			exit;
 		}
 		$slug = cmp_current_slug();
 		if ( null === $slug ) {
@@ -995,7 +1408,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_CMP_TEST' ) && ! function
 		header( 'Link: <' . cmp_def( $slug )['url'] . '>; rel="canonical"' );
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Cache-Control: public, max-age=300' );
-		echo cmp_twin( cmp_updated( $slug ), $slug, cmp_also( $slug, cmp_live_slugs() ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
+		echo cmp_twin( cmp_updated( $slug ), $slug, cmp_also( $slug, cmp_live_slugs() ), cmp_guide_live() ); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
 		exit;
 	}, -1 );
 }
