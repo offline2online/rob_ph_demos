@@ -20,7 +20,9 @@
 // 38mva3bjPKMWj7lIuTKV: Criteo is tracked, never shown as a competitor). Ticket
 // pSj52cjm5d0YOBMvfnPN added onQ Digital as a second competitor ("PH vs Broadsign and onQ
 // Digital": a line and a column) and a question's optional location (the country the
-// search is run from), shown beside its text and set in the question form.
+// search is run from), shown beside its text and set in the question form. Ticket
+// 07c07bsHKzUuJM4b1Cyn added Fusion Signage and Engagis: with four competitors the block
+// reads "PH vs competitors" (the full list wraps at phone width) and names them in its legend.
 import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
@@ -264,12 +266,15 @@ export function mountVisibilitySection({ db, $ }) {
       + chartFrame(v.name, label, baseLine + markersSvg(marks, axis.x) + lines + dots, axis.from, axis.to, true) + `</div>`;
   }
   // PH vs Broadsign (tickets QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV): per run, the share of
-  // AI answers naming Personalisation Hub and each competitor (COMPETITORS: Broadsign, onQ Digital), and
+  // AI answers naming Personalisation Hub and each competitor (COMPETITORS: Broadsign, onQ Digital,
+  // Fusion Signage, Engagis), and
   // a small table of the latest run per surface. Folded away except Retail media. The vendors
   // in ALSO_NAMED (Criteo) are never a line, a legend entry or a column here: each gets one
   // quieter line under the table, its latest count per surface (alsoNamedHtml).
   const VENDOR_LINES = [{ key: "ph", label: "Personalisation Hub" }].concat(COMPETITORS.map((k) => ({ key: k.key, label: k.name })));
-  const H2H_TITLE = `PH vs ${competitorNames()}`;
+  // Two competitors fit the heading ("PH vs Broadsign and onQ Digital"); more wrap at phone
+  // width, so the heading reads "PH vs competitors" and the legend and tooltip name them.
+  const H2H_TITLE = COMPETITORS.length > 2 ? "PH vs competitors" : `PH vs ${competitorNames()}`;
   function alsoNamedHtml(h) {
     if (!h.surfaces.length) return "";
     return ALSO_NAMED.map((k) => {
@@ -284,7 +289,7 @@ export function mountVisibilitySection({ db, $ }) {
     const bodyId = `funnel-vis-h-body-${v.slug}`;
     const head = `<h5 class="funnel-ai-sub" id="funnel-vis-h-${esc(v.slug)}"><button type="button" class="vis-fold" data-vis-fold="${esc(v.slug)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${esc(bodyId)}">`
       + `<span class="material-symbols-outlined" aria-hidden="true">${isOpen ? "expand_more" : "chevron_right"}</span><span>${esc(H2H_TITLE)}</span></button>`
-      + tip(`Per run, the share of AI answers naming Personalisation Hub, and naming ${VENDOR_LINES.slice(1).map((l) => l.label).join(" and ")}.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the latest run per surface.`) + `</h5>`;
+      + tip(`Per run, the share of AI answers naming Personalisation Hub, and naming ${competitorNames()}.${competitorAliasText() ? ` ${competitorAliasText()}` : ""} Below, the latest run per surface.`) + `</h5>`;
     let body = "";
     if (isOpen) {
       const runs = v.vendorRuns;

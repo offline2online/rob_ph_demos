@@ -7739,10 +7739,18 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        in-store screens" (no location), `-29` "onQ vs Broadsign" (Australia):
        four with the location "Australia", because onQ Digital ranks mainly in
        Australian searches. Create-only.
-    On a fresh database that gives 58 active questions (29 Retail Media, 8 Fuel &
+    9. `visibilitySeedFusionEngagisQuestions` (ticket 07c07bsHKzUuJM4b1Cyn): four
+       Retail Media questions for the competitors Fusion Signage and Engagis
+       (`FUSION_ENGAGIS_QUESTIONS`), active, worded as buyers search, with no rows
+       (the weekly rankings run records their baseline): `retail-media-30`
+       "Fusion Signage alternatives" (location Australia), `-31` "Engagis
+       alternatives" (Australia), `-32` "Digital signage CMS for retail media"
+       (no location), `-33` "Managed digital signage for retail media networks"
+       (Australia). Create-only.
+    On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
-    experiences, 5 Digital signage for retail) plus the 2 deactivated; 51 before
-    step 8. Before
+    experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
+    step 9 and 51 before step 8. Before
     step 7 that was 34 active questions, 0% ranked for all three industries, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1; step 7 adds a 15 Dec run: Retail Media 0 of 4 ranked and 0 of 4
@@ -7777,15 +7785,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     returns it (null for none), as do the summary's `absentQuestions` and
     `uncheckedQuestions`. Rows are recorded the same way whatever the location.
   - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
-    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** two fixed lists in
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN and 07c07bsHKzUuJM4b1Cyn):** two fixed lists in
     `visibility-core.js` (`{key, name, aliases}`; add a line to the one a vendor
-    belongs in). **`COMPETITORS` holds Broadsign and onQ Digital: they are the
-    tracked competitors.** For onQ Digital (onQ Digital Group,
+    belongs in). **`COMPETITORS` holds Broadsign, onQ Digital, Fusion Signage and
+    Engagis: they are the four tracked competitors** (Rob, 16 Dec 2026: onQ
+    Digital publishes head-to-head pages against Fusion Signage and Engagis;
+    Vistar Media is not tracked). For onQ Digital (onQ Digital Group,
     onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
     SSP, audience analytics and in-store audio) an `otherVendors` entry of "onQ",
     "onQ Digital", "onQ Digital Group" or "onQ CMS" counts (any case, trimmed, the
     whole entry); "OnQ Solutions" and "OnQ Marketing" are different companies and
-    do not count.
+    do not count. For Fusion Signage only the entry "Fusion Signage" counts: a
+    bare "Fusion", or another company with Fusion in its name, does not. For
+    Engagis "Engagis", "Engagis Impress Plus" or "Impress Plus" (its platform)
+    counts.
     **`ALSO_NAMED` holds Criteo, which is tracked as "also named", not as a
     competitor** (Rob, 15 Dec 2026: Criteo may be a partner; it is counted to see
     whether Personalisation Hub appears next to it). For Criteo an
@@ -7800,20 +7813,25 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     vendor's is the rows whose `otherVendors` name it, of every row on that surface.
     The summary computes these counts per surface, for the latest run and every
     run, for every industry and topic set (`headToHead`): `competitors
-    {broadsign, onq}` (and `broadsignNamed`, `onqNamed`) and, apart from them,
-    `alsoNamed {criteo}`. The counts are recomputed from the stored
-    `otherVendors`, so runs recorded before onQ Digital was tracked have its
-    count too (0 so far).
-  - **PH vs Broadsign and onQ Digital (every group; tickets QYFI58W1pVdzP0lvK08R,
-    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** under each group's metric
-    cards, a block headed "PH vs Broadsign and onQ Digital" (the competitors'
-    names from `COMPETITORS`) that folds: open on Retail media, folded on every
+    {broadsign, onq, fusion, engagis}` (and `broadsignNamed`, `onqNamed`,
+    `fusionNamed`, `engagisNamed`) and, apart from them, `alsoNamed {criteo}`.
+    The counts are recomputed from the stored `otherVendors`, so runs recorded
+    before onQ Digital, Fusion Signage and Engagis were tracked have their
+    counts too (0 so far).
+  - **PH vs competitors (every group; tickets QYFI58W1pVdzP0lvK08R,
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN and 07c07bsHKzUuJM4b1Cyn):** under
+    each group's metric cards, a block headed "PH vs competitors" (with two
+    competitors it read "PH vs Broadsign and onQ Digital"; the four names wrap at
+    phone width, so the legend, the tooltip and the table name them) that folds: open on Retail media, folded on every
     other group (the chevron button opens it). Per run, oldest first, one line
     each for the share of AI answers (rows where `named` was checked) naming
-    Personalisation Hub, Broadsign and onQ Digital (`vendorShareRuns`), on a time
-    axis, with a legend of those three (Broadsign dashed, onQ Digital dotted and
-    lighter); then a small table of the latest run per surface (Answers,
-    Personalisation Hub, Broadsign, onQ Digital, each "n of m"). The scorecard
+    Personalisation Hub, Broadsign, onQ Digital, Fusion Signage and Engagis
+    (`vendorShareRuns`), on a time axis, with a legend of those five (Broadsign
+    dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
+    Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
+    by stroke); then a small table of the latest run per surface (Answers,
+    Personalisation Hub, Broadsign, onQ Digital, Fusion Signage, Engagis, each "n
+    of m"; it scrolls sideways at phone width). The scorecard
     tile is unchanged. **Criteo is not
     in the chart, the legend or the table.** Under the table, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
@@ -7881,8 +7899,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     the weekly blog routine's content gaps, and per industry and topic set
     `headToHead`: the same counts per surface for the latest run and every run:
     PH and the competitors (`brandNamed`, `broadsignNamed`, `onqNamed`,
-    `competitors: {broadsign, onq}`: Broadsign and onQ Digital are the tracked
-    competitors) and, apart from
+    `fusionNamed`, `engagisNamed`, `competitors: {broadsign, onq, fusion,
+    engagis}`: Broadsign, onQ Digital, Fusion Signage and Engagis are the four
+    tracked competitors) and, apart from
     them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
     competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
     then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also

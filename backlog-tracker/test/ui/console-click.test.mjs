@@ -4697,7 +4697,10 @@ const scenarios = [
     // line per surface with an info tooltip. Open on Retail Media, folded on every other group.
     // pSj52cjm5d0YOBMvfnPN: onQ Digital is a second competitor (a line, a legend entry and a column; "onQ Digital Group"
     // counts, "OnQ Solutions" does not), and a question's location shows beside its text and is set in the form.
-    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign and onQ Digital by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
+    // 07c07bsHKzUuJM4b1Cyn: Fusion Signage and Engagis are the third and fourth competitors (a line each, drawn unlike
+    // Broadsign's and onQ's, a legend entry and a column; "Fusion" alone does not count, "Impress Plus" counts as
+    // Engagis); the heading reads "PH vs competitors" and the legend names the four.
+    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign, onQ Digital, Fusion Signage and Engagis by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
     seed: () => seed({
       visibilityQuestions: {
         "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
@@ -4715,11 +4718,11 @@ const scenarios = [
         "2026-12-15_web-search_connected-experiences-01": { runDate: "2026-12-15", surface: "web-search", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC", "OnQ Solutions"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo", "Fusion"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC", "OnQ Solutions", "Fusion Signage", "Impress Plus"], citedSources: [] },
         "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad", "onQ Digital Group"], citedSources: [] },
         "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
-        "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Engagis"], citedSources: [] },
         "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
       },
     }),
@@ -4727,23 +4730,31 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
-      await c.visible(h2h, "the PH vs Broadsign and onQ Digital block");
+      await c.visible(h2h, "the PH vs competitors block");
       assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
-      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs Broadsign and onQ Digital", "the head-to-head names the two competitors");
+      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
       assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-fold]`, "aria-expanded"), "true", "open on Retail Media");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital"], "Criteo is not in the legend");
-      for (const l of ["ph", "broadsign", "onq"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
+      assert.match(await c.page.getAttribute(`${h2h} .funnel-ai-sub .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
+      for (const l of ["ph", "broadsign", "onq", "fusion", "engagis"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
       assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
       assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="broadsign"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="onq"] title`, (els) => els.map((e) => e.textContent)),
         ["onQ Digital, 12 Dec 2026: 0% (0 of 2 answers)", "onQ Digital, 13 Dec 2026: 33.3% (1 of 3 answers)"], "onQ Digital Group counts as onQ Digital; OnQ Solutions does not");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="fusion"] title`, (els) => els.map((e) => e.textContent)),
+        ["Fusion Signage, 12 Dec 2026: 0% (0 of 2 answers)", "Fusion Signage, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Fusion Signage counts; a bare Fusion does not");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="engagis"] title`, (els) => els.map((e) => e.textContent)),
+        ["Engagis, 12 Dec 2026: 0% (0 of 2 answers)", "Engagis, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Impress Plus counts as Engagis");
+      const dash = (l) => c.page.$eval(`${h2h} .vis-chart polyline[data-line="${l}"]`, (el) => getComputedStyle(el).strokeDasharray);
+      const dashes = await Promise.all(["ph", "broadsign", "onq", "fusion", "engagis"].map(dash));
+      assert.strictEqual(new Set(dashes).size, 5, `every line is drawn differently: ${dashes.join(" | ")}`);
       assert.notStrictEqual(await c.page.$eval(`${h2h} .vis-chart polyline[data-line="onq"]`, (el) => getComputedStyle(el).strokeDasharray), await c.page.$eval(`${h2h} .vis-chart polyline[data-line="broadsign"]`, (el) => getComputedStyle(el).strokeDasharray), "the two competitor lines are drawn differently");
       const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
-      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("google-ai-overview", "onq")], ["1 of 3", "1 of 3", "1 of 3"]);
-      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign"), await cell("web-search", "onq")], ["Not checked", "1 of 2", "0 of 2"]);
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("google-ai-overview", "onq"), await cell("google-ai-overview", "fusion"), await cell("google-ai-overview", "engagis")], ["1 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
+      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign"), await cell("web-search", "onq"), await cell("web-search", "fusion"), await cell("web-search", "engagis")], ["Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
       assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign", "onQ Digital"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
       // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
       const also = `${h2h} [data-vis-also="criteo"]`;
       await c.visible(also, "the Also named line");

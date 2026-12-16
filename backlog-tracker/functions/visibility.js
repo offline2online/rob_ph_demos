@@ -7,9 +7,10 @@
 //     and citing Personalisation Hub, each with the change against the previous
 //     run, the weekly trend, the vendors named instead, and the active questions
 //     where the site is absent (content gaps for the weekly blog routine), and
-//     per surface the PH vs competitor counts (headToHead: brandNamed, broadsignNamed, onqNamed
-//     and the competitors map {broadsign, onq}: COMPETITORS in visibility-core.js, onQ Digital
-//     added by ticket pSj52cjm5d0YOBMvfnPN) and, apart
+//     per surface the PH vs competitor counts (headToHead: brandNamed, broadsignNamed, onqNamed,
+//     fusionNamed, engagisNamed and the competitors map {broadsign, onq, fusion, engagis}:
+//     COMPETITORS in visibility-core.js, onQ Digital added by ticket pSj52cjm5d0YOBMvfnPN,
+//     Fusion Signage and Engagis by ticket 07c07bsHKzUuJM4b1Cyn) and, apart
 //     from them, the vendors tracked as "also named" (alsoNamed {criteo}: ALSO_NAMED;
 //     Criteo is not a competitor; criteoNamed repeats alsoNamed.criteo for one release,
 //     ticket 38mva3bjPKMWj7lIuTKV); each metric also carries baselineShare,
@@ -32,7 +33,9 @@
 // topic sets, omni-channel personalisation, connected experiences and digital signage
 // for retail (ticket 5IDmxJcEnQfQpBQBCDhF); and the seven onQ Digital and retail media
 // platform questions retail-media-23 to 29, four with the location "Australia", with no
-// rows (ticket pSj52cjm5d0YOBMvfnPN). A question's optional location is the country the
+// rows (ticket pSj52cjm5d0YOBMvfnPN); and the four Fusion Signage, Engagis and retail media
+// signage questions retail-media-30 to 33, three with the location "Australia", with no
+// rows (ticket 07c07bsHKzUuJM4b1Cyn). A question's optional location is the country the
 // weekly rankings run sets Google to; list_visibility_questions returns it. Fixed
 // ids, create-only, so an edited or deactivated question is never put back; the
 // swap and the correction change only what the seed itself wrote, so a person's
@@ -123,6 +126,13 @@ const SEED_STEPS = [
       for (const q of core.ONQ_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
+  { marker: "visibilitySeedFusionEngagisQuestions", meta: { questions: core.FUSION_ENGAGIS_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0 };
+      // Unchecked: the weekly rankings run records their baseline (ticket 07c07bsHKzUuJM4b1Cyn).
+      for (const q of core.FUSION_ENGAGIS_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      return out;
+    } },
 ];
 
 async function ensureVisibilitySeed(store = db()) {
@@ -194,7 +204,7 @@ function visibilityTools(h) {
     },
     {
       name: "get_visibility_summary",
-      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet (uncheckedQuestions), each with its location (null for none), for picking content gaps; and headToHead, PH against the tracked competitors (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, ${core.COMPETITORS.map((k) => `${k.key}Named (answers whose otherVendors include ${k.aliases.join(", ")}, of answers)`).join(", ")}, competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor; a whole otherVendors entry, any case: "OnQ Solutions" and "OnQ Marketing" are other companies and do not count as onQ Digital), alsoNamed: {${core.ALSO_NAMED.map((k) => k.key).join(", ")}} (vendors tracked only to see whether Personalisation Hub appears next to them, NOT competitors: for ${core.ALSO_NAMED.map((k) => `${k.name}, the answers whose otherVendors include ${k.aliases.join(", ")}`).join("; ")}, of answers; never report one as a competitor or rival), criteoNamed (deprecated: the same number as alsoNamed.criteo, kept for one release; read alsoNamed)}], history: the same per run, oldest first}, for every industry and topic set. Each of ranked, named and cited also carries baselineShare, baselineDate and baselineChange: the share in the first run that checked it (the baseline) and the change in points since (null while the latest run is the baseline). Beside the industries, work: the search and AI work tickets you can see (titles starting "Search & AI:" or "SEO"), each {id, title, projectId, status, column (Backlog, Ready for Testing, Approved, Deployed), liveDate (YYYY-MM-DD when it went live, else ""), groups (the industry and topic slugs its title names; [] for site-wide work)}, live ones first, newest first.`,
+      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet (uncheckedQuestions), each with its location (null for none), for picking content gaps; and headToHead, PH against the tracked competitors (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, ${core.COMPETITORS.map((k) => `${k.key}Named (answers whose otherVendors include ${k.aliases.join(", ")}, of answers)`).join(", ")}, competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor; a whole otherVendors entry, any case: "OnQ Solutions" and "OnQ Marketing" are other companies and do not count as onQ Digital, and a bare "Fusion" or another company with Fusion in its name does not count as Fusion Signage), alsoNamed: {${core.ALSO_NAMED.map((k) => k.key).join(", ")}} (vendors tracked only to see whether Personalisation Hub appears next to them, NOT competitors: for ${core.ALSO_NAMED.map((k) => `${k.name}, the answers whose otherVendors include ${k.aliases.join(", ")}`).join("; ")}, of answers; never report one as a competitor or rival), criteoNamed (deprecated: the same number as alsoNamed.criteo, kept for one release; read alsoNamed)}], history: the same per run, oldest first}, for every industry and topic set. Each of ranked, named and cited also carries baselineShare, baselineDate and baselineChange: the share in the first run that checked it (the baseline) and the change in points since (null while the latest run is the baseline). Beside the industries, work: the search and AI work tickets you can see (titles starting "Search & AI:" or "SEO"), each {id, title, projectId, status, column (Backlog, Ready for Testing, Approved, Deployed), liveDate (YYYY-MM-DD when it went live, else ""), groups (the industry and topic slugs its title names; [] for site-wide work)}, live ones first, newest first.`,
       scope: "board.read",
       inputSchema: { type: "object", properties: { industry: INDUSTRY_ARG }, additionalProperties: false },
       async run(args, session) {

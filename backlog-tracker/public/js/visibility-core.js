@@ -262,6 +262,18 @@ export const ONQ_QUESTIONS = [
   ["Retail media operating system for in-store screens", null],
   ["onQ vs Broadsign", "Australia"],
 ].map(([text, location], i) => ({ id: `retail-media-${i + 23}`, industry: "retail-media", text, active: true, order: i + 23, ...(location ? { location } : {}) }));
+
+// ── Fusion Signage and Engagis questions (ticket 07c07bsHKzUuJM4b1Cyn) ──────
+// Two more retail media competitors (onQ Digital publishes head-to-head pages against both),
+// with the questions buyers search for them: retail-media-30 to 33, three located in
+// Australia. Added by their own create-only seed step with no rows: the weekly run records
+// the baseline.
+export const FUSION_ENGAGIS_QUESTIONS = [
+  ["Fusion Signage alternatives", "Australia"],
+  ["Engagis alternatives", "Australia"],
+  ["Digital signage CMS for retail media", null],
+  ["Managed digital signage for retail media networks", "Australia"],
+].map(([text, location], i) => ({ id: `retail-media-${i + 30}`, industry: "retail-media", text, active: true, order: i + 30, ...(location ? { location } : {}) }));
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 export function dec15SeedChecks() {
@@ -411,9 +423,10 @@ export function runShares(rows) {
 }
 export const METRICS = ["ranked", "named", "cited"];
 // ── PH vs competitors, and vendors also named (tickets 3HzORHZRWJdeNCzfWzxm,
-// 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN) ───
+// 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn) ───
 // Two lists of tracked vendors, each in the order shown. COMPETITORS: the vendors
-// Personalisation Hub is compared against ("PH vs ..."): Broadsign and onQ Digital.
+// Personalisation Hub is compared against ("PH vs competitors"): Broadsign, onQ Digital,
+// Fusion Signage and Engagis.
 // ALSO_NAMED: vendors counted only to see whether Personalisation Hub appears next to
 // them, never shown or returned as a competitor (Criteo may be a partner: Rob, 15 Dec
 // 2026). To track another vendor, add a line to the list it belongs in: its key names
@@ -421,10 +434,15 @@ export const METRICS = ["ranked", "named", "cited"];
 // aliases are the otherVendors entries that count as it (any case, trimmed, the whole
 // entry: "Broadsign Reach" is not Broadsign). CitrusAd and PromoteIQ count as Criteo.
 // onQ Digital Group (onqdigitalgroup.com.au) counts under its names and its CMS; "OnQ
-// Solutions" and "OnQ Marketing" are different companies and never count.
+// Solutions" and "OnQ Marketing" are different companies and never count. Fusion Signage
+// counts only by its full name: a bare "Fusion", or another company with Fusion in its name,
+// never does. Engagis counts as "Engagis", "Engagis Impress Plus" or its "Impress Plus"
+// platform (Rob, 16 Dec 2026; Vistar Media is not tracked).
 export const COMPETITORS = [
   { key: "broadsign", name: "Broadsign", aliases: ["Broadsign"] },
   { key: "onq", name: "onQ Digital", aliases: ["onQ", "onQ Digital", "onQ Digital Group", "onQ CMS"] },
+  { key: "fusion", name: "Fusion Signage", aliases: ["Fusion Signage"] },
+  { key: "engagis", name: "Engagis", aliases: ["Engagis", "Engagis Impress Plus", "Impress Plus"] },
 ];
 export const ALSO_NAMED = [
   { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
@@ -442,7 +460,8 @@ export const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
 // Hub, of brandChecked, the answers where that was checked; null when none was, as on
 // web search), and per tracked vendor the answers whose otherVendors list it, of every
-// answer: competitors {broadsign, onq} (the same as broadsignNamed, onqNamed) and alsoNamed {criteo}
+// answer: competitors {broadsign, onq, fusion, engagis} (the same as broadsignNamed, onqNamed,
+// fusionNamed, engagisNamed) and alsoNamed {criteo}
 // (criteoNamed repeats it for one release: DEPRECATED_NAMED_ALIASES).
 // Surfaces where PH naming was checked (AI answers) first.
 export function headToHeadCounts(rows) {
@@ -492,7 +511,8 @@ const listText = (n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.
 const aliasText = (list) => list.map((k) => { const more = k.aliases.filter((a) => a.toLowerCase() !== k.name.toLowerCase()); return more.length ? `${listText(more)} count${more.length > 1 ? "" : "s"} as ${k.name}.` : ""; }).filter(Boolean).join(" ");
 export const competitorAliasText = () => aliasText(COMPETITORS);
 export const alsoNamedAliasText = () => aliasText(ALSO_NAMED);
-// "Broadsign and onQ Digital": the tracked competitors, for the "PH vs ..." heading.
+// "Broadsign, onQ Digital, Fusion Signage and Engagis": the tracked competitors, for the
+// head-to-head's tooltip and summary text.
 export const competitorNames = () => listText(COMPETITORS.map((k) => k.name));
 // Why a vendor is in ALSO_NAMED, for the page's info tooltip.
 export const alsoNamedTip = (k) => `Tracked to see whether Personalisation Hub appears next to ${k.name}; not a competitor`;

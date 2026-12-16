@@ -1173,7 +1173,7 @@ async function rpc(token, method, params, id = 1) {
     });
     const viewerToken = tok.body.access_token;
     const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
-    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 58, "the baseline questions are seeded on first use: 29 Retail Media (seven of them the onQ Digital questions), 8 Fuel & Convenience, 8 Grocery and the 13 topic-set questions active");
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 62, "the baseline questions are seeded on first use: 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 8 Fuel & Convenience, 8 Grocery and the 13 topic-set questions active");
     const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
     assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
     const before = env.store.col("visibilityChecks").size;

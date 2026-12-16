@@ -497,6 +497,11 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-swatch[data-line="broadsign"] { opacity: .6; border-top-style: dashed; }
 .vis-chart [data-line="onq"] { opacity: .35; } .vis-chart polyline[data-line="onq"] { stroke-dasharray: 2 5; }
 .vis-swatch[data-line="onq"] { opacity: .35; border-top-style: dotted; }
+/* Fusion Signage and Engagis (ticket 07c07bsHKzUuJM4b1Cyn): a dash-dot line and a long, thin dash. */
+.vis-chart [data-line="fusion"] { opacity: .8; } .vis-chart polyline[data-line="fusion"] { stroke-dasharray: 10 4 2 4; stroke-width: 1.5; }
+.vis-swatch[data-line="fusion"] { opacity: .8; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px, var(--primary) 8px 9px, transparent 9px 11px); }
+.vis-chart [data-line="engagis"] { opacity: .5; } .vis-chart polyline[data-line="engagis"] { stroke-dasharray: 16 6; stroke-width: 1.5; }
+.vis-swatch[data-line="engagis"] { opacity: .5; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 10px, transparent 10px 14px); }
 .vis-also { margin: var(--ap-s1) 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vis-also .funnel-info { font-size: 16px; }
 .vis-swatch-base { border-top: 1.5px dashed var(--text-muted); }
