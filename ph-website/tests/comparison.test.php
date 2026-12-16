@@ -461,6 +461,280 @@ $omd3 = cmp_twin( '16 December 2026', $O, cmp_also( $O, array( CMP_SLUG, $O, $F 
 ok( false !== strpos( $omd3, 'Also compare: [Fusion Signage](' . $fd['url'] . ")\n\nTry it: [Try Free with AWS]" ) && $omd === str_replace( 'Also compare: [Fusion Signage](' . $fd['url'] . ")\n\n", '', $omd3 ), 'also: the onQ twin gains exactly "Also compare: Fusion Signage" before the closing CTA' );
 ok( 1 === substr_count( $src, "'fusion-signage-alternative'" ) && false !== strpos( $src, "'checked' => CMP_FUSION_CHECKED" ), 'the Fusion page is registered once, with its checked date' );
 
+/* ------------------------------------------------------------------ The Engagis page (16 Dec 2026, ticket reep4SA9HAgo7TDEqigX) */
+$E  = 'engagis-alternative';
+$e  = cmp_get( $E );
+$ed = cmp_def( $E );
+ok( cmp_content() === cmp_get() && cmp_onq_content() === cmp_get( $O ) && cmp_fusion_content() === cmp_get( $F ), 'registry: the Broadsign, onQ and Fusion Signage texts are unchanged by the Engagis page' );
+ok( '/engagis-alternative/' === $ed['path'] && 'https://personalisationhub.com/engagis-alternative/' === $ed['url'] && 'https://engagis.com' === $ed['site'] && 'Engagis' === $ed['vendor'], 'Engagis: the page is /engagis-alternative/, facts from engagis.com' );
+ok( 'Personalisation Hub vs Engagis for in-store retail media' === $e['h1'] && $e['h1'] === $e['title'], 'Engagis: H1 is the ticket\'s wording' );
+ok( 3 === count( $e['opening'] ) && $e['opening'][0] === $o['opening'][0] && $e['opening'][1] === $o['opening'][1], 'Engagis opening: the two PH sentences used on the onQ page' );
+ok( 'Engagis provides managed digital signage and audiovisual services on its own Impress Plus platform.' === $e['opening'][2] && ! empty( $e['opening_vs_src'] ), 'Engagis opening: then the ticket\'s one Engagis sentence, sourced' );
+ok( 'When Personalisation Hub suits better' === $e['ph_suits_h2'] && count( $e['ph_suits'] ) >= 4 && count( $e['ph_suits'] ) <= 5, 'Engagis: "When Personalisation Hub suits better", 4 or 5 lines' );
+foreach ( $e['ph_suits'] as $s ) {
+	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'Engagis' ), 'Engagis PH suits: PH source, starts "You want", says nothing about Engagis: ' . $s['text'] );
+}
+$eps = implode( ' ', array_column( $e['ph_suits'], 'text' ) );
+foreach ( array( 'run your retail media network yourself, in your own cloud', 'self-service under your brand', 'programmatic demand alongside your direct deals', 'closed-loop measurement', 'keep the screens you already have and choose your own installer' ) as $w ) {
+	ok( false !== strpos( $eps, $w ), 'Engagis PH suits: the ticket\'s line: ' . $w );
+}
+$eTopics = array( 'Personalisation at the screen', 'Advertiser self-service', 'Programmatic demand', 'Sales attribution', 'Shopper data and hosting', 'White label', 'How the network is run', 'Platform', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
+ok( array_column( $e['rows'], 'topic' ) === $eTopics && count( $e['rows'] ) >= 9 && count( $e['rows'] ) <= 11, 'Engagis table: the ticket\'s rows, PH strengths first, 9 to 11' );
+ok( array( 'Personalisation Hub', 'Engagis' ) === $e['cols'], 'Engagis table: the two columns' );
+$eSrc = array( 'Media Management & Content Services page', 'In-Store Retail Media Screens guide', 'site navigation' );
+$ENS  = 'Not stated on Engagis\'s site';
+foreach ( $e['rows'] as $r ) {
+	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'Engagis table: a source for both cells: ' . $r['topic'] );
+	foreach ( $r['vs_src'] as $p ) {
+		ok( in_array( $p, $eSrc, true ), 'Engagis table: an Engagis source is one of the ticket\'s engagis.com pages: ' . $r['topic'] . ' ' . $p );
+	}
+	if ( false !== stripos( $r['vs'], 'not stated' ) ) {
+		ok( substr_count( strtolower( $r['vs'] ), 'not stated' ) === substr_count( $r['vs'], $ENS ), 'Engagis table: "Not stated on Engagis\'s site" spelled one way: ' . $r['topic'] );
+	}
+}
+foreach ( array_merge( $e['opening_vs_src'], ...array_column( $e['suits'], 'vs_src' ) ) as $p ) {
+	ok( in_array( $p, $eSrc, true ), 'Engagis: opening and "may suit better" sources are the ticket\'s pages: ' . $p );
+}
+/* Each Engagis cell is exactly the ticket's fact for its row (quoted as given), or "Not stated on Engagis's site." */
+$eRow   = function ( $t ) use ( $e, $eTopics ) { return $e['rows'][ array_search( $t, $eTopics, true ) ]; };
+$eFacts = array(
+	'Personalisation at the screen' => array( '"Localised / personalised variants at scale" by location, state, division or offer eligibility, and "what\'s shown can change based on context", such as time of day and store location.', array( 'Media Management & Content Services page', 'In-Store Retail Media Screens guide' ) ),
+	'Advertiser self-service'       => array( 'Not stated on Engagis\'s site.', null ),
+	'Programmatic demand'           => array( 'Not stated on Engagis\'s site.', null ),
+	'Sales attribution'             => array( 'Proof-of-play, campaign delivery, reach, frequency and network utilisation reporting. Closed-loop sales measurement: Not stated on Engagis\'s site.', array( 'Media Management & Content Services page' ) ),
+	'Shopper data and hosting'      => array( 'Not stated on Engagis\'s site.', null ),
+	'White label'                   => array( 'Not stated on Engagis\'s site.', null ),
+	'How the network is run'        => array( 'Engagis runs it as a managed service: "We act as your dedicated digital signage content team", with in-house content production and playback monitoring.', array( 'Media Management & Content Services page' ) ),
+	'Platform'                      => array( 'Its own Impress Plus Digital Signage Platform.', array( 'Media Management & Content Services page' ) ),
+	'Hardware and installation'     => array( 'Its site navigation lists LCD, LED, e-paper and touch screens or kiosks, implementation, rollout and support.', array( 'site navigation' ) ),
+	'Pricing and billing'           => array( 'Not stated on Engagis\'s site.', null ),
+	'Free trial'                    => array( 'Not stated on Engagis\'s site.', null ),
+);
+foreach ( $eFacts as $t => $fact ) {
+	ok( $fact[0] === $eRow( $t )['vs'], 'Engagis fact, word for word as the ticket gives it: ' . $t );
+	if ( $fact[1] ) {
+		ok( $fact[1] === $eRow( $t )['vs_src'], 'Engagis fact: sourced to the page the ticket names: ' . $t );
+	}
+}
+foreach ( array( 'Localised / personalised variants at scale', 'what\'s shown can change based on context', 'We act as your dedicated digital signage content team' ) as $q ) {
+	ok( false !== strpos( implode( ' ', array_column( $e['rows'], 'vs' ) ), '"' . $q . '"' ), 'Engagis: the ticket\'s quotation kept in quotes: ' . $q );
+}
+/* PH cells reuse the verified wording of /broadsign-alternative/ and /onq-digital-alternative/ */
+$ePhSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Shopper data and hosting' => $oRow( 'Shopper data and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'Hardware and installation' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
+foreach ( $ePhSame as $t => $ph ) {
+	ok( $ph === $eRow( $t )['ph'], 'Engagis: PH cell is verified wording from the Broadsign or onQ page: ' . $t );
+}
+/* The two PH cells with no row to reuse are built only from verified sentences */
+ok( 'Personalisation Hub lets a retailer run its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account.' === cmp_content()['opening'][0] && 0 === strpos( $row( 'Approvals' )['ph'], 'Nothing plays until the retailer approves it.' ) && 'The retailer runs its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account. Nothing plays until the retailer approves it.' === $eRow( 'How the network is run' )['ph'], 'Engagis: "How the network is run" PH cell is the Broadsign page\'s first sentence and the first sentence of its Approvals cell' );
+$plat = $eRow( 'Platform' )['ph'];
+ok( false !== strpos( $row( 'Hosting' )['ph'], 'Self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== stripos( $plat, 'self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== strpos( cmp_content()['ph_suits'][4]['text'], 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ) && false !== strpos( $plat, 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ), 'Engagis: "Platform" PH cell is the Hosting cell and the store sites line of the Broadsign page' );
+ok( false !== strpos( $eRow( 'Pricing and billing' )['ph'], 'AWS Marketplace listing' ) && false !== strpos( $eRow( 'Pricing and billing' )['ph'], 'AWS bill' ) && false !== strpos( $eRow( 'Free trial' )['ph'], 'AWS Marketplace' ), 'Engagis: PH prices on the AWS Marketplace listing, billed through the AWS bill; free trial through AWS' );
+ok( 'When Engagis may suit better' === $e['suits_h2'] && count( $e['suits'] ) >= 2 && count( $e['suits'] ) <= 3, 'Engagis: "When Engagis may suit better", 2 or 3 lines' );
+$esu = implode( ' ', array_column( $e['suits'], 'text' ) );
+ok( false !== strpos( $esu, 'fully managed service, including content production and playback monitoring' ) && false !== strpos( $esu, 'one supplier for hardware, installation and ongoing support' ), 'Engagis suits: the ticket\'s two fair lines' );
+$eq = array( 'What is the difference between Personalisation Hub and Engagis?', 'Is there an alternative to Engagis for retail media?', 'Should a retailer run its retail media network in-house or through a managed service?', 'Can I keep my existing screens?', 'Does Personalisation Hub include sales attribution?', 'Which is better for a retailer launching its own retail media network?' );
+ok( array_column( $e['faq'], 0 ) === $eq, 'Engagis FAQ: the ticket\'s six questions, as buyers search' );
+foreach ( $e['faq'] as $qa ) {
+	ok( preg_match( '/^(.+?[.:])(\s|$)/', $qa[1], $first ) && str_word_count( $first[1] ) <= 40, 'Engagis FAQ: the first sentence answers on its own: ' . $qa[0] );
+	if ( preg_match( '/^(Can|Do|Does|Is|Are)\b/', $qa[0] ) ) {
+		ok( 1 === preg_match( '/^(Yes|No)\.\s/', $qa[1] ), 'Engagis FAQ: a yes/no question is answered Yes. or No. first: ' . $qa[0] );
+	}
+	$w = str_word_count( $qa[1] );
+	ok( $w >= 35 && $w <= 80, "Engagis FAQ: answer is 35 to 80 words ($w): " . $qa[0] );
+	ok( 0 === strpos( $qa[0], 'What is the difference' ) || ! empty( $e['faq_src'][ $qa[0] ] ), 'Engagis FAQ: a PH source for the answer: ' . $qa[0] );
+}
+ok( false !== strpos( $e['faq'][0][1], $e['opening'][2] ), 'Engagis FAQ: the difference answer describes Engagis in the opening\'s words' );
+$elast = $e['faq'][5][1];
+ok( false !== strpos( $elast, 'media revenue comes first' ) && strpos( $elast, 'sell slots' ) < strpos( $elast, 'incremental sales' ), 'Engagis: media revenue leads, the joint incremental sales second' );
+ok( false !== strpos( $e['faq'][4][1], 'Beyond media revenue' ), 'Engagis: the joint opportunity in the sales attribution answer' );
+ok( array( 'Try Free with AWS', CMP_TRIAL ) === $e['cta'], 'Engagis CTA: Try Free with AWS' );
+/* Every word the Engagis page shows */
+$ev = array( $e['title'], $e['meta'], $e['h1'], $e['ph_suits_h2'], $e['table_h2'], $e['suits_h2'], $e['faq_h2'], $e['cta'][0], $e['llms'], $ed['note'] );
+$ev = array_merge( $ev, $e['opening'], array_column( $e['ph_suits'], 'text' ), $e['cols'], array_column( $e['rows'], 'topic' ), array_column( $e['rows'], 'ph' ), array_column( $e['rows'], 'vs' ), array_column( $e['suits'], 'text' ) );
+foreach ( $e['faq'] as $qa ) {
+	$ev[] = $qa[0];
+	$ev[] = $qa[1];
+}
+$eall    = implode( "\n", $ev );
+$ephOnly = implode( "\n", array_merge( array( $e['opening'][0], $e['opening'][1] ), array_column( $e['ph_suits'], 'text' ), array_column( $e['rows'], 'ph' ), array_column( $e['faq'], 1 ) ) );
+ok( 'Engagis facts checked 16 December 2026 on engagis.com.' === $ed['note'], 'Engagis: "Engagis facts checked 16 December 2026 on engagis.com." under the table' );
+ok( false === stripos( $eall, 'personaliz' ), 'Engagis rules: personalisation spelled with an S' );
+ok( ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne|AUD)\b/', $eall ), 'Engagis rules: no Sydney or Australia anywhere on the page' );
+ok( ! preg_match( '/\bthe only\b|\bonly platform\b/i', $eall ), 'Engagis rules: never "the only platform"' );
+ok( ! preg_match( '/alongside Engagis|interoperab|compatible with|with Engagis|on top of Engagis|Engagis (partner|integration)|integrat\w* (with|into) (Engagis|Personalisation Hub)|partner(s|ship)? with/i', $eall ), 'Engagis rules: nothing suggests PH works with or integrates with Engagis' );
+ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike Engagis|locked[- ]in|lock-in)\b/i', $eall ), 'Engagis rules: no disparaging wording' );
+ok( ! preg_match( '/\b(Broadsign|onQ|Fusion|Azure|Google|Microsoft|Amazon Signage|Fire TV|Android|Chrome|ChromeOS|BrightSign|Samsung|Tizen|LG|webOS|Philips|Sony|Panasonic|IAdea|Raspberry|Windows|Apple|iPad|Power BI|Tableau|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Trade Desk|DV360|Xandr|Magnite|Vistar|Hivestack|Place Exchange|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $eall ), 'Engagis rules: no vendor other than Engagis and PH, no screen or player maker, client or prospect named' );
+ok( 3 === substr_count( $eall, 'Impress Plus' ), 'Engagis: "Impress Plus" only as Engagis\'s own platform name (opening, difference answer, Platform row)' );
+preg_match_all( '/\d[\d,.]*\d|\d/', $eall, $enums );
+foreach ( array_unique( $enums[0] ) as $n ) {
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '30' ), true ), 'Engagis rules: every figure is a sourced one: ' . $n );
+}
+ok( ! preg_match( '/<[a-z\/]/i', $eall ), 'Engagis rules: plain text only' );
+/* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the Engagis page */
+$eld = json_decode( cmp_faq_ld_json( $E ), true );
+ok( 'FAQPage' === $eld['@type'] && $ed['url'] . '#faq' === $eld['@id'] && 6 === count( $eld['mainEntity'] ), 'Engagis FAQPage: one node, six questions, the page\'s own @id' );
+foreach ( $e['faq'] as $i => $qa ) {
+	ok( $eld['mainEntity'][ $i ]['name'] === $qa[0] && $eld['mainEntity'][ $i ]['acceptedAnswer']['text'] === $qa[1], 'Engagis FAQPage: word for word: ' . $qa[0] );
+}
+$all4 = array( CMP_SLUG, $O, $F, $E );
+$emd  = cmp_twin( '16 December 2026', $E, cmp_also( $E, $all4 ) );
+ok( 0 === strpos( $emd, '# ' . $e['h1'] . "\n" ) && false !== strpos( $emd, 'Source: ' . $ed['url'] ) && false !== strpos( $emd, 'Last updated: 16 December 2026' ), 'Engagis twin: H1, source, Last updated' );
+foreach ( $e['rows'] as $r ) {
+	ok( false !== strpos( $emd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'Engagis twin: table row: ' . $r['topic'] );
+}
+$eAfter = strpos( $emd, $ed['note'] );
+ok( false !== $eAfter && false !== strpos( substr( $emd, $eAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $emd, '[Try Free with AWS](' ), 'Engagis twin: the CTA straight after the table and again at the end' );
+ok( strpos( $emd, '## When Personalisation Hub suits better' ) < strpos( $emd, '## Side by side' ) && strpos( $emd, '## Side by side' ) < strpos( $emd, '## When Engagis may suit better' ) && ! preg_match( '/Broadsign|onQ|Fusion|Also compare/', $emd ), 'Engagis twin: order, and no other vendor or Also compare line' );
+foreach ( $e['faq'] as $qa ) {
+	ok( false !== strpos( $emd, '### ' . $qa[0] . "\n\n" . $qa[1] ), 'Engagis twin: FAQ: ' . $qa[0] );
+}
+ok( false === strpos( $emd, 'ph-website/' ) && false === strpos( $emd, 'cmp_' ) && false === strpos( $emd, 'Media Management & Content Services page' ), 'Engagis twin: no repo path or source note' );
+ok( cmp_llms_filter( $llms, false, $E ) === $llms, 'llms.txt: Engagis not live, unchanged' );
+$all4l = cmp_llms_filter( cmp_llms_filter( cmp_llms_filter( cmp_llms_filter( $llms, true ), true, $O ), true, $F ), true, $E );
+ok( 1 === substr_count( $all4l, '## Comparisons' ) && false !== strpos( $all4l, '- [' . $e['h1'] . '](' . $ed['url'] . '?format=md): How Personalisation Hub and Engagis compare' ), 'llms.txt: the Engagis page\'s own line in the one Comparisons section' );
+ok( strpos( $all4l, $fd['url'] . '?format=md' ) < strpos( $all4l, $ed['url'] . '?format=md' ) && strpos( $all4l, $ed['url'] ) < strpos( $all4l, '## Pricing and trial' ), 'llms.txt: Broadsign, onQ, Fusion Signage, then Engagis, before Pricing and trial' );
+ok( cmp_llms_filter( $all4l, true, $E ) === $all4l, 'llms.txt: the Engagis line added once' );
+$only = cmp_llms_filter( cmp_llms_filter( $llms, true ), true, $E );
+ok( false !== strpos( $only, $ed['url'] . '?format=md' ) && 1 === substr_count( $only, '## Comparisons' ), 'llms.txt: the Engagis line also lands when Fusion Signage is not live' );
+ok( null === cmp_agent_page( false, '', $E ), 'Engagis agent endpoint: nothing before the page is live' );
+$eap = cmp_agent_page( true, '16 December 2026', $E, cmp_also( $E, $all4 ) );
+ok( $eap && $ed['url'] === $eap['url'] && $eap['md'] === $emd && $e['h1'] === $eap['title'], 'Engagis agent endpoint: the page and its twin once live' );
+ok( array( '/engagis-alternative/' ) === cmp_robots_allow( array(), true, $E ) && array() === cmp_robots_allow( array(), false, $E ), 'Engagis robots.txt: its path once, only when live' );
+/* "Also compare": the Broadsign and onQ pages link to the Engagis page (last) once it is live; the Engagis page links to no other vendor */
+ok( array( 'onQ Digital' => $od['url'], 'Fusion Signage' => $fd['url'], 'Engagis' => $ed['url'] ) === cmp_also( CMP_SLUG, $all4 ) && array( 'onQ Digital' => $od['url'], 'Engagis' => $ed['url'] ) === cmp_also( CMP_SLUG, array( CMP_SLUG, $O, $E ) ), 'also: Broadsign links to Engagis last, once it is live' );
+ok( array( 'Fusion Signage' => $fd['url'], 'Engagis' => $ed['url'] ) === cmp_also( $O, $all4 ) && array( 'Engagis' => $ed['url'] ) === cmp_also( $O, array( CMP_SLUG, $O, $E ) ), 'also: the onQ page links to Engagis once it is live, and never to Broadsign' );
+ok( array() === cmp_also( $E, $all4 ) && array() === cmp_also( $F, $all4 ), 'also: the Engagis and Fusion Signage pages link to no other comparison' );
+$bmd4 = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, $all4 ) );
+ok( false !== strpos( $bmd4, 'Also compare: [onQ Digital](' . $od['url'] . '), [Fusion Signage](' . $fd['url'] . '), [Engagis](' . $ed['url'] . ")\n\nTry it: [Try Free with AWS]" ), 'also: the Broadsign twin says "Also compare: onQ Digital, Fusion Signage, Engagis" before the closing CTA' );
+$omd4 = cmp_twin( '16 December 2026', $O, cmp_also( $O, $all4 ) );
+ok( false !== strpos( $omd4, 'Also compare: [Fusion Signage](' . $fd['url'] . '), [Engagis](' . $ed['url'] . ")\n\nTry it: [Try Free with AWS]" ) && $omd === str_replace( 'Also compare: [Fusion Signage](' . $fd['url'] . '), [Engagis](' . $ed['url'] . ")\n\n", '', $omd4 ), 'also: the onQ twin says "Also compare: Fusion Signage, Engagis" before the closing CTA' );
+ok( 1 === substr_count( $src, "'engagis-alternative'" ) && false !== strpos( $src, "'checked' => CMP_ENG_CHECKED" ), 'the Engagis page is registered once, with its checked date' );
+
+/* ------------------------------------------------------------------ The guide page (16 Dec 2026, ticket aAOJ3ZVetVScGaBOIcks) */
+$g    = cmp_guide_content();
+$gall = json_encode( $g, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . cmp_guide_twin() . cmp_guide_faq_ld_json() . cmp_guide_llms_filter( "## Comparisons\n\n", true );
+ok( 'best-retail-media-platforms' === CMP_GUIDE_SLUG && '/best-retail-media-platforms/' === CMP_GUIDE_PATH && 'https://personalisationhub.com/best-retail-media-platforms/' === CMP_GUIDE_URL, 'guide: the slug /best-retail-media-platforms/ (no year in it)' );
+ok( 'Best in-store retail media platforms and CMS in 2027' === $g['h1'] && $g['h1'] === $g['title'], 'guide: H1 and title "Best in-store retail media platforms and CMS in 2027"' );
+ok( 'Best Retail Media Platforms and CMS for 2027' === $g['seo_title'] && strlen( $g['meta'] ) <= 230, 'guide: SEO title along the lines of the ticket; a meta description' );
+ok( false === strpos( $gall, '2026' ), 'guide: no "2026" anywhere: text, SEO fields, twin, FAQPage and llms.txt line' );
+ok( '1 January 2027' === $g['updated'] && false !== strpos( cmp_guide_twin(), "Last updated: 1 January 2027\n" ), 'guide: Last updated 1 January 2027, in the twin too' );
+ok( '2027-01-01 00:01:00' === CMP_GUIDE_LIVE_AT && 'Australia/Sydney' === CMP_GUIDE_TZ, 'guide: goes live 12:01am 1 January 2027, Sydney time' );
+ok( 2 === count( $g['answer'] ), 'guide: a two-sentence answer first' );
+foreach ( array( 'sell your screen inventory to brands', 'advertiser self-service', 'programmatic demand', 'personalisation at the screen', 'closed-loop measurement', 'your own cloud', 'screens you already have' ) as $w ) {
+	ok( false !== strpos( $g['answer'][0], $w ), 'guide answer: what to look for: ' . $w );
+}
+ok( false !== strpos( $g['answer'][1], 'compares five options' ) && 0 === strpos( substr( $g['answer'][1], strpos( $g['answer'][1], ': ' ) + 2 ), 'Personalisation Hub' ), 'guide answer: compares five options, Personalisation Hub first' );
+$gOrder = array( 'Personalisation Hub', 'Broadsign', 'onQ Digital', 'Engagis', 'Fusion Signage' );
+ok( array_column( $g['rows'], 'option' ) === $gOrder && array_column( $g['options'], 'name' ) === $gOrder, 'guide: table rows and option sections: PH first, then Broadsign, onQ Digital, Engagis, Fusion Signage' );
+ok( count( $g['cols'] ) >= 6 && count( $g['cols'] ) <= 7, 'guide table: 6 or 7 criteria columns' );
+ok( array( 'Sell screen inventory to brands', 'Advertiser self-service', 'Programmatic demand', 'Personalisation at the screen', 'Closed-loop sales measurement', 'Data in your own cloud' ) === $g['cols'], 'guide table: the six criteria (advisor: "works with existing screens" left out, the Broadsign page has no row for it)' );
+$gstop = array( 'yes', 'its', 'site', 'not', 'stated', 'on', 'a', 'the', 'with', 'by', 'and', 'or' );
+$gwords = function ( $t ) {
+	preg_match_all( "/[a-z0-9][a-z0-9.\\-]*[a-z0-9]|[a-z0-9]/", str_replace( "'s", '', strtolower( $t ) ), $m );
+	return $m[0];
+};
+foreach ( $g['rows'] as $r ) {
+	ok( count( $r['cells'] ) === count( $g['cols'] ), 'guide table: a cell per column: ' . $r['option'] );
+	foreach ( $r['cells'] as $i => $cell ) {
+		$srcText = cmp_guide_source_text( $cell['from'] );
+		$label   = $r['option'] . ' / ' . $g['cols'][ $i ];
+		ok( strlen( $cell['text'] ) <= 100, 'guide table: a short answer: ' . $label );
+		if ( 'Not covered on its comparison page' === $cell['text'] ) {
+			ok( '' === $cell['from'][1] && 'Engagis' === $r['option'], 'guide table: "Not covered" only where the page has no row (Engagis, selling inventory): ' . $label );
+			continue;
+		}
+		ok( '' !== $srcText, 'guide table: the cell names a row of its comparison page: ' . $label );
+		$isPh = 'Personalisation Hub' === $r['option'];
+		ok( ( $isPh ? 'ph' : 'vs' ) === $cell['from'][2] && ( $isPh || cmp_def( $cell['from'][0] )['vendor'] === $r['option'] ), 'guide table: a competitor cell comes from that competitor\'s own page: ' . $label );
+		$missing = array_diff( $gwords( $cell['text'] ), $gwords( $srcText ), $gstop );
+		ok( array() === array_values( $missing ), 'guide table: worded as its comparison page (every word in the source cell): ' . $label . ' ' . implode( ',', $missing ) );
+		if ( false !== strpos( $cell['text'], 'Not stated' ) ) {
+			ok( false !== strpos( $srcText, 'Not stated' ) && false !== strpos( $cell['text'], 'Not stated on its site' ), 'guide table: "Not stated on its site" only where its page says Not stated: ' . $label );
+		}
+	}
+}
+$gb = cmp_content();
+$go = cmp_onq_content();
+$ge = cmp_engagis_content();
+$gf = cmp_fusion_content();
+ok( $g['options'][0]['what'] === $go['opening'][0] && $g['options'][1]['what'] === $gb['opening'][2] && $g['options'][2]['what'] === $go['opening'][2] && $g['options'][3]['what'] === $ge['opening'][2] && $g['options'][4]['what'] === $gf['opening'][2], 'guide options: each "what it is" sentence is its comparison page\'s own, word for word' );
+foreach ( $g['options'] as $o ) {
+	ok( '' !== $o['best_for'] && 1 === preg_match_all( '/[.!?](\s|$)/', $o['best_for'] ), 'guide options: "Best for" in one line: ' . $o['name'] );
+}
+ok( array( array( 'Retail media with Personalisation Hub', '/industries/retail-media/' ), array( 'Try Free with AWS', CMP_TRIAL ) ) === $g['options'][0]['links'], 'guide options: PH links to the retail media page and Try Free with AWS' );
+foreach ( array( 1 => CMP_PATH, 2 => CMP_ONQ_PATH, 3 => CMP_ENG_PATH, 4 => CMP_FUSION_PATH ) as $i => $path ) {
+	ok( $path === $g['options'][ $i ]['links'][0][1] && 1 === count( $g['options'][ $i ]['links'] ), 'guide options: links to its full comparison page: ' . $g['options'][ $i ]['name'] );
+}
+$bsSuit = strtolower( $gb['suits'][0]['text'] . ' ' . $gb['suits'][2]['text'] );
+ok( false !== strpos( $bsSuit, 'already uses broadsign' ) && false !== strpos( $bsSuit, 'static and digital out-of-home across many venue types, not only your own stores' ), 'guide options: Broadsign\'s "Best for" is its page\'s "may suit better" lines' );
+ok( false !== strpos( $go['suits'][0]['text'], 'one supplier for screens, fabrication, installation and field support' ) && false !== strpos( $g['options'][2]['best_for'], 'one supplier for screens, fabrication, installation and field support' ), 'guide options: onQ\'s "Best for" from its page' );
+ok( false !== strpos( $ge['suits'][0]['text'], 'a fully managed service, including content production and playback monitoring' ) && false !== strpos( $g['options'][3]['best_for'], 'a fully managed service, including content production and playback monitoring' ), 'guide options: Engagis\'s "Best for" from its page' );
+ok( false !== strpos( $gf['suits'][0]['text'], 'schedule your own store content, with no advertising sales' ) && false !== strpos( $g['options'][4]['best_for'], 'schedule its own store content, with no advertising sales' ), 'guide options: Fusion Signage\'s "Best for" from its page' );
+ok( 'How we compared them' === $g['method_h2'] && 4 === count( $g['method_links'] ) && false === strpos( implode( ' ', $g['method'] ), 'December' ), 'guide: "How we compared them" links each comparison page and prints no check date' );
+ok( 'Retail media platform or digital signage CMS?' === $g['cms_h2'] && false !== strpos( $g['cms'][0], 'schedules content' ) && false !== strpos( $g['cms'][0], 'sells your screen inventory to advertisers and measures' ), 'guide: the CMS section: a CMS schedules, a retail media platform also sells and measures' );
+foreach ( array( $gf['opening'][2], $ge['opening'][2] ) as $s ) {
+	ok( false !== strpos( $g['cms'][1], rtrim( substr( $s, strpos( $s, ' is ' ) !== false ? strpos( $s, ' is ' ) + 4 : strpos( $s, ' provides ' ) + 10 ), '.' ) ), 'guide CMS section: says what it is in its page\'s words: ' . $s );
+}
+ok( count( $g['faq'] ) >= 5 && count( $g['faq'] ) <= 6, 'guide: 5 or 6 questions' );
+foreach ( array( 'What is the best retail media platform for in-store screens in 2027?', 'What is the best retail media CMS?', 'What should a retailer look for in a retail media platform?', 'Can I run retail media on my existing screens?', 'Do I need a managed service to run an in-store retail media network?' ) as $q ) {
+	ok( in_array( $q, array_column( $g['faq'], 0 ), true ), 'guide FAQ: the ticket\'s question: ' . $q );
+}
+foreach ( $g['faq'] as $qa ) {
+	ok( isset( $g['faq_src'][ $qa[0] ] ), 'guide FAQ: a PH source for every answer: ' . $qa[0] );
+}
+ok( $g['faq'][3][1] === $go['faq'][2][1], 'guide FAQ: the existing screens answer is the onQ page\'s, word for word' );
+$f1 = $g['faq'][0][1];
+ok( strpos( $f1, 'self-service' ) < strpos( $f1, 'incremental sales' ) && false !== strpos( $f1, 'media revenue comes first' ), 'guide: retail media revenue first, the joint incremental sales opportunity second' );
+ok( array( 'Try Free with AWS', CMP_TRIAL ) === $g['cta'], 'guide: the CTA is Try Free with AWS' );
+/* naming and wording rules */
+$gtext = json_encode( array( $g['h1'], $g['meta'], $g['answer'], $g['method'], $g['method_links'], $g['cols'], $g['rows'], $g['table_note'], $g['options'], $g['cms'], $g['faq'], $g['llms'] ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+foreach ( array( 'Criteo', 'CitrusAd', 'PromoteIQ', 'Vistar', 'Koddi', 'Amazon Ads', 'Google', 'The Trade Desk', 'Hivestack', 'Place Exchange', 'VIOOH', 'Magnite', 'Xandr', 'Yahoo', 'Coles', 'Woolworths', 'Sydney', 'Melbourne', 'Australia', 'personaliz', 'the only platform' ) as $bad ) {
+	ok( false === stripos( $gtext, $bad ), 'guide: does not name or say: ' . $bad );
+}
+ok( 1 !== preg_match( '/\b(with|alongside|integrates? with|works with|partner\w*)\s+Broadsign\b/i', $gtext ), 'guide: never presents Personalisation Hub as working alongside Broadsign' );
+/* the FAQPage and the twin */
+$gld = cmp_guide_faq_ld();
+ok( 'FAQPage' === $gld['@type'] && CMP_GUIDE_URL === $gld['url'] && count( $gld['mainEntity'] ) === count( $g['faq'] ), 'guide FAQPage: one Question per visible question' );
+foreach ( $g['faq'] as $i => $qa ) {
+	ok( $qa[0] === $gld['mainEntity'][ $i ]['name'] && $qa[1] === $gld['mainEntity'][ $i ]['acceptedAnswer']['text'], 'guide FAQPage: equal to the visible FAQ, word for word: ' . $qa[0] );
+}
+$gmd = cmp_guide_twin();
+ok( 0 === strpos( $gmd, '# ' . $g['h1'] . "\n" ) && false !== strpos( $gmd, implode( ' ', $g['answer'] ) ) && false !== strpos( $gmd, '| **Personalisation Hub** | ' ) && false !== strpos( $gmd, "## Questions\n\n### " . $g['faq'][0][0] ), 'guide twin: H1, answer, table and questions in page order' );
+foreach ( $g['options'] as $o ) {
+	ok( false !== strpos( $gmd, '### ' . $o['name'] . "\n\n" . $o['what'] ), 'guide twin: the section for ' . $o['name'] );
+}
+ok( false !== strpos( $gmd, '[Personalisation Hub vs Engagis](https://personalisationhub.com/engagis-alternative/)' ) && 2 <= substr_count( $gmd, '[Try Free with AWS](' ), 'guide twin: links to the comparison pages; Try Free with AWS after the table and at the end' );
+/* gated on the page being live */
+$llmsIn = "# Personalisation Hub\n\n## Comparisons\n\n- [A](https://personalisationhub.com/broadsign-alternative/?format=md): a\n\n## Pricing and trial\n\n- x\n";
+ok( $llmsIn === cmp_guide_llms_filter( $llmsIn, false ), 'guide llms.txt: nothing while the guide is not live' );
+$llmsOut = cmp_guide_llms_filter( $llmsIn, true );
+ok( false !== strpos( $llmsOut, "## Comparisons\n\n- [Best in-store retail media platforms and CMS in 2027](" . CMP_GUIDE_URL . "?format=md): The best in-store" ) && false !== strpos( $llmsOut, "?format=md): The best in-store retail media platforms and CMS compared: " ), 'guide llms.txt: once live, first in "## Comparisons" (no Guides section)' );
+ok( $llmsOut === cmp_guide_llms_filter( $llmsOut, true ), 'guide llms.txt: added once' );
+$noCmp = "# PH\n\n## Pricing and trial\n\n- x\n";
+ok( 0 < strpos( cmp_guide_llms_filter( $noCmp, true ), "## Comparisons\n\n- [Best in-store" ) && strpos( cmp_guide_llms_filter( $noCmp, true ), '## Comparisons' ) < strpos( cmp_guide_llms_filter( $noCmp, true ), '## Pricing and trial' ), 'guide llms.txt: makes the Comparisons section before Pricing and trial when there is none' );
+ok( null === cmp_guide_agent_page( false ) && CMP_GUIDE_URL === cmp_guide_agent_page( true )['url'] && $gmd === cmp_guide_agent_page( true )['md'], 'guide agent endpoint: only once live, with the twin' );
+ok( array() === cmp_guide_robots_allow( array(), false ) && array( CMP_GUIDE_PATH ) === cmp_guide_robots_allow( array(), true ) && array( CMP_GUIDE_PATH ) === cmp_guide_robots_allow( array( CMP_GUIDE_PATH ), true ), 'guide robots.txt: its path once, only when live' );
+/* the link from the retail media page and the comparison pages */
+$mountV3 = '<div class="elementor-widget"><div id="ph-rmp-guide-link"></div><style>x</style></div><div id="other"></div>';
+ok( $mountV3 === cmp_guide_mount( $mountV3, false ), 'guide link: the mount stays empty until the guide is live' );
+$filled = cmp_guide_mount( $mountV3, true );
+ok( false !== strpos( $filled, '<div id="ph-rmp-guide-link"><p class="ph-cmp-also ph-rmp-guide-link" style="margin:0"><a href="/best-retail-media-platforms/" style="text-transform:none">See all retail media platforms compared</a></p></div>' ), 'guide link: once live, "See all retail media platforms compared" inside the mount' );
+ok( $filled === cmp_guide_mount( $filled, true ), 'guide link: filled once, a second render adds nothing' );
+$atomic = '<div class="e-flexbox e-b7d0f001-0001" id="ph-rmp-guide-link" data-id="b7d0f001"></div>';
+ok( false !== strpos( cmp_guide_mount( $atomic, true ), 'data-id="b7d0f001"><p class="ph-cmp-also ph-rmp-guide-link"' ), 'guide link: fills an atomic flexbox mount too' );
+ok( '<p>no mount</p>' === cmp_guide_mount( '<p>no mount</p>', true ), 'guide link: a page with no mount is unchanged' );
+$bsmd = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, $all4 ) );
+$bsmdG = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, $all4 ), true );
+ok( $bsmd === $bmd4 && false === strpos( $bsmd, CMP_GUIDE_LINK_TEXT ), 'guide link: the comparison twins are unchanged before the guide is live' );
+ok( false !== strpos( $bsmdG, ")\n\n[See all retail media platforms compared](" . CMP_GUIDE_URL . ")\n\nTry it: [Try Free with AWS]" ) && $bsmd === str_replace( '[See all retail media platforms compared](' . CMP_GUIDE_URL . ")\n\n", '', $bsmdG ), 'guide link: once live, each comparison twin says "See all retail media platforms compared" after "Also compare"' );
+ok( false !== strpos( cmp_agent_page( true, '', CMP_FUSION_SLUG, array(), true )['md'], CMP_GUIDE_LINK_TEXT ), 'guide link: the agent endpoint copy of a comparison page carries it too' );
+/* the publish date becomes the modified date (no 2026 lastmod) */
+$gp = (object) array( 'post_type' => 'page', 'post_name' => 'best-retail-media-platforms', 'post_parent' => 0, 'post_date' => '2027-01-01 00:01:00', 'post_date_gmt' => '2026-12-31 13:01:00' );
+ok( array( 'post_modified' => '2027-01-01 00:01:00', 'post_modified_gmt' => '2026-12-31 13:01:00' ) === cmp_guide_publish_fix( 'publish', 'future', $gp ), 'guide: on its scheduled publish, modified = published' );
+ok( null === cmp_guide_publish_fix( 'future', 'draft', $gp ) && null === cmp_guide_publish_fix( 'publish', 'publish', $gp ) && null === cmp_guide_publish_fix( 'publish', 'future', (object) array_merge( (array) $gp, array( 'post_name' => 'other' ) ) ), 'guide: no other status change or page is touched' );
+ok( false !== strpos( $src, "add_filter( 'elementor/frontend/the_content'" ) && false !== strpos( $src, 'cmp_guide_live() || $preview' ) && false !== strpos( $src, "current_user_can( 'edit_pages' )" ), 'guide link: filled on Elementor pages only when live, or in a signed-in preview' );
+ok( false === strpos( $src, 'wp_insert_post' ) && false === strpos( $src, 'wp_update_post' ), 'guide: the snippet never writes a post' );
+
 fwrite( STDOUT, $fails ? "comparison: $fails of $count checks FAILED\n" : "comparison: all $count checks passed\n" );
 exit( $fails ? 1 : 0 );
 }

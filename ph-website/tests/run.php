@@ -721,6 +721,12 @@ ok( 0 === $onq_rc, 'onq-comparison-pages.test.mjs: ' . implode( ' ', $onq_out ) 
 /* Comparison page, Personalisation Hub vs Fusion Signage (16 Dec 2026, frq5ya8Ktd702T5BArS9): its Elementor edits on fixture pages, no network */
 exec( 'node ' . escapeshellarg( __DIR__ . '/fusion-comparison-pages.test.mjs' ) . ' 2>&1', $fus_out, $fus_rc );
 ok( 0 === $fus_rc, 'fusion-comparison-pages.test.mjs: ' . implode( ' ', $fus_out ) );
+/* Comparison page, Personalisation Hub vs Engagis (16 Dec 2026, reep4SA9HAgo7TDEqigX): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/engagis-comparison-pages.test.mjs' ) . ' 2>&1', $eng_out, $eng_rc );
+ok( 0 === $eng_rc, 'engagis-comparison-pages.test.mjs: ' . implode( ' ', $eng_out ) );
+/* Guide page, best in-store retail media platforms and CMS in 2027 (16 Dec 2026, aAOJ3ZVetVScGaBOIcks): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/retail-media-guide-pages.test.mjs' ) . ' 2>&1', $gd_out, $gd_rc );
+ok( 0 === $gd_rc, 'retail-media-guide-pages.test.mjs: ' . implode( ' ', $gd_out ) );
 
 /* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
