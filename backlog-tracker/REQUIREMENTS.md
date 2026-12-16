@@ -7756,10 +7756,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     against the previous run that checked it ("–" with none). Rows count by run,
     whatever the question's current active flag.
   - **Section:** per industry, three metric cards (share, "n of m · run date",
-    change), the **Weekly trend** chart (each week's latest run per metric, three
-    tones of the accent, 0-100%), **Named instead** (vendors named in the
-    industry's AI answers over every run, with how many answers named them and
-    when last) and **Questions** (the latest result per surface: "#7", "Not in
+    change), the **Weekly trend** chart (every run from the baseline on a date
+    axis, three tones of the accent, 0-100%; see **Trend** below), **Named
+    instead** (vendors named in the industry's AI answers over every run, with
+    how many answers named them and when last) and **Questions** (the latest result per surface: "#7", "Not in
     top 10", "Not named, not cited"; a question opens to its every run with the
     vendors and sources named). Groups shown: every industry and topic set with
     a question or a check, Retail Media first, then Fuel & Convenience, then
