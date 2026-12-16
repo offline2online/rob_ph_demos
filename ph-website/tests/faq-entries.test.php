@@ -128,6 +128,20 @@ ok( 'ph_order' === $args['meta_key'] && 'ASC' === $args['orderby']['meta_value_n
 ok( array_key_exists( 'no_found_rows', $args ) && false === $args['no_found_rows'], 'query: no_found_rows is false, so the Loop Grid sees found_posts (Elementor shows "nothing found" at 0)' );
 ok( false !== strpos( $src, "'answer_md'      => faq_answer_md(" ), 'sync view: carries the answer as markdown (the deploy check compares the twin with it)' );
 ok( 1 === preg_match( "/function faq_find\\( \\\$bank_id \\) \\{\\s*\\\$q = get_posts\\( array\\( [^;]*'trash'/", $src ), 'sync: a re-sent bank id reuses its trashed entry, never a second one' );
+/* The 16 Dec 2026 20:08 deploy: the loop listed every entry by date and each item printed nothing */
+$tq = faq_entries_query_args( 10927 )['tax_query'];
+ok( faq_needs_page_args( 'ph_faq', array(), false, false, false, false ), 'page args: a front-end ph_faq query with no page tag gets the page args (the Loop Grid without the hook)' );
+ok( faq_needs_page_args( array( 'ph_faq' ), null, false, false, false, false ), 'page args: post_type as a one-item array too' );
+ok( ! faq_needs_page_args( 'ph_faq', $tq, false, false, false, false ), 'page args: a query already filtered to a page is left alone' );
+ok( ! faq_needs_page_args( 'ph_faq', array(), true, false, false, false ), 'page args: the sync\'s own query (suppress_filters) is left alone' );
+ok( ! faq_needs_page_args( 'ph_faq', array(), false, true, false, false ) && ! faq_needs_page_args( 'ph_faq', array(), false, false, true, false ) && ! faq_needs_page_args( 'ph_faq', array(), false, false, false, true ), 'page args: admin, the main query and REST are left alone' );
+ok( ! faq_needs_page_args( 'post', array(), false, false, false, false ) && ! faq_needs_page_args( array( 'ph_faq', 'post' ), array(), false, false, false, false ), 'page args: other post types are left alone' );
+$entry = (object) array( 'ID' => 11286, 'post_type' => 'ph_faq' );
+$tpl = (object) array( 'ID' => 11366, 'post_type' => 'elementor_library' );
+ok( $entry === faq_loop_entry( $entry, null ), 'loop entry: the global post when it is an entry' );
+ok( $entry === faq_loop_entry( $tpl, $entry ), 'loop entry: the entry the loop set up when the global post is the Loop Item template' );
+ok( null === faq_loop_entry( $tpl, null ) && null === faq_loop_entry( null, $tpl ), 'loop entry: nothing when neither is an entry' );
+ok( false !== strpos( $src, "add_action( 'the_post'" ) && false !== strpos( $src, "add_action( 'pre_get_posts'" ) && false !== strpos( $src, 'faq_loop_entry( get_post()' ), 'glue: the_post records the entry, the shortcode uses faq_loop_entry(), pre_get_posts applies the page args' );
 ok( false !== strpos( $src, "add_action( 'elementor/query/' . FAQ_QUERY_ID" ) && false !== strpos( $src, 'faq_entries_query_args( $page )' ) && false !== strpos( $src, 'new \\WP_Query( faq_entries_query_args( $page_id ) )' ), 'query: the loop hook and the schema use faq_entries_query_args()' );
 
 /* Registration: no public URL, archive, search or sitemap; read-only rights; comments off; REST and Abilities */

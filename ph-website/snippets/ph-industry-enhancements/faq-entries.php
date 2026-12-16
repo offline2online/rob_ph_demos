@@ -395,6 +395,41 @@ function faq_entries_query_args( $page_id ) {
 	);
 }
 
+/**
+ * Whether a front-end query for ph_faq still needs the page's args (the 16 Dec 2026 20:08 deploy, rolled back: the Loop Grid listed
+ * every entry by post date, so the elementor/query/ph_faq_page hook had not reached its query). A ph_faq query that is not the main
+ * query, not in the admin or REST, not the sync's own (suppress_filters) and not already filtered to a page's tag gets
+ * faq_entries_query_args() for the page being viewed, whichever widget built it.
+ */
+function faq_needs_page_args( $post_type, $tax_query, $suppress_filters, $is_admin, $is_main_query, $is_rest ) {
+	if ( $is_admin || $is_main_query || $is_rest || $suppress_filters ) {
+		return false;
+	}
+	if ( FAQ_TYPE !== $post_type && array( FAQ_TYPE ) !== (array) $post_type ) {
+		return false;
+	}
+	foreach ( (array) $tax_query as $t ) {
+		if ( is_array( $t ) && isset( $t['taxonomy'] ) && FAQ_TAX === $t['taxonomy'] ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * The entry [ph_faq_entry] prints: the global post when it is a ph_faq entry, otherwise the entry the loop last set up (the_post).
+ * While Elementor Pro renders a loop item it switches the global post to the Loop Item template, so get_post() alone gave the
+ * template and the shortcode printed nothing in each of the six items (the same 20:08 deploy). null when neither is an entry.
+ */
+function faq_loop_entry( $global_post, $loop_post ) {
+	foreach ( array( $global_post, $loop_post ) as $p ) {
+		if ( is_object( $p ) && isset( $p->post_type ) && FAQ_TYPE === $p->post_type ) {
+			return $p;
+		}
+	}
+	return null;
+}
+
 /* ------------------------------------------------------------------ WordPress glue */
 
 if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function_exists( __NAMESPACE__ . '\\faq_entries_hooked' ) ) {
@@ -805,9 +840,15 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 	} );
 
 	/* The Loop Item's one widget: [ph_faq_entry] prints the current loop entry (server-side, no script). */
+	/* The entry the loop set up last: Elementor's loop calls the_post() on its query before it renders each item. */
+	add_action( 'the_post', function ( $post ) {
+		if ( is_object( $post ) && isset( $post->post_type ) && FAQ_TYPE === $post->post_type ) {
+			$GLOBALS['ph_faq_loop_entry'] = $post;
+		}
+	} );
 	add_shortcode( 'ph_faq_entry', function () {
-		$p = get_post();
-		if ( ! $p || FAQ_TYPE !== $p->post_type ) {
+		$p = faq_loop_entry( get_post(), isset( $GLOBALS['ph_faq_loop_entry'] ) ? $GLOBALS['ph_faq_loop_entry'] : null );
+		if ( ! $p ) {
 			return '';
 		}
 		return faq_entry_html( (string) $p->post_title, wp_kses_post( (string) $p->post_content ), (int) get_post_meta( (int) $p->ID, 'ph_order', true ) );
@@ -826,6 +867,19 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 			$query->set( $k, $v );
 		}
 	} );
+	/* The same args for any other front-end ph_faq query (faq_needs_page_args()), in case the Query ID hook does not reach the loop. */
+	add_action( 'pre_get_posts', function ( $query ) {
+		if ( ! faq_needs_page_args( $query->get( 'post_type' ), $query->get( 'tax_query' ), (bool) $query->get( 'suppress_filters' ), is_admin(), $query->is_main_query(), defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return;
+		}
+		$page = (int) get_queried_object_id();
+		if ( ! $page ) {
+			return;
+		}
+		foreach ( faq_entries_query_args( $page ) as $k => $v ) {
+			$query->set( $k, $v );
+		}
+	}, 99 );
 
 	/* ---- the one FAQPage on a moved page ---- */
 
