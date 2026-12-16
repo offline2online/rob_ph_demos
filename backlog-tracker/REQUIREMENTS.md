@@ -7805,14 +7805,16 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     instead** (vendors named in the industry's AI answers over every run, with
     how many answers named them and when last) and **Questions** (the latest result per surface: "#7", "Not in
     top 10", "Not named, not cited"; a question opens to its every run with the
-    vendors and sources named). Groups shown: every industry and topic set with
-    a question or a check, Retail Media first, then Fuel & Convenience, then
-    Grocery & Supermarkets, then the rest in the website's order, then the topic
-    sets (the same order in the question form's list and
-    `list_visibility_questions`); under the
-    page's **Industry filter**,
-    that industry only (even if empty). The other filters and the date range do
-    not apply (runs are weekly checks, not GA4 days).
+    vendors and sources named). Groups shown: the three focus groups only, one
+    tab each, in tab order — Retail media, Omni-channel personalisation, Digital
+    signage for retail (`VIS_FOCUS_GROUPS`), each even with nothing in it yet;
+    no other industry or topic set is shown (see **Three focus groups, one tab
+    each** above). The question form's list holds the same three (plus a
+    question's own group when editing one outside them), and
+    `list_visibility_questions` lists the focus groups first, in tab order. The
+    page's **Industry filter** selects the Retail media tab when set to Retail
+    media and otherwise leaves the tabs as they are. The other filters and the
+    date range do not apply (runs are weekly checks, not GA4 days).
   - **Location (ticket pSj52cjm5d0YOBMvfnPN):** a question may carry a
     `location`, the country the weekly rankings run sets Google to for it (until
     then every run was Google, signed out, with no location). It shows beside the
