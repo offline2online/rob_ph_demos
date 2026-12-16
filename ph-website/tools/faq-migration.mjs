@@ -42,7 +42,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, esc, entryHtml, loopCss, sectionData, faqPages, plain,
+  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, esc, entryHtml, loopCss, sectionData, faqPages, plain,
   checkLoopMarkup, wp, fetchText, freshUrl, clearElementorCache,
 } from './faq-entries.mjs';
 
@@ -524,8 +524,11 @@ export function checkMovedPage(html, list) {
   const fp = faqPages(html);
   if (fp.length !== 1) problems.push(`${fp.length} FAQPage blocks (exactly one expected)`);
   else if (JSON.stringify(fp[0].questions.map(([q]) => q)) !== JSON.stringify(qa.map(([q]) => q))) problems.push('the FAQPage questions do not equal the visible questions');
-  for (const mk of AJAX_MARKERS) if (html.includes(mk)) problems.push(`client-side loading marker in the page: ${mk}`);
-  if (/class=["'][^"']*\b(ph-ind-faq|ph-faq-item|phf-faq)\b/.test(html.replace(/<style[\s\S]*?<\/style>/gi, ''))) problems.push('an old FAQ block is still in the page');
+  for (const mk of ajaxMarkersIn(html)) problems.push(`client-side loading marker in the page: ${mk}`);
+  // The old blocks by a class only they print: industry-faq.php's ph-ind-faq, phf-faq, and the PH Agent Endpoint's (snippet 10646
+  // faq.php) question heading ph-faq-q. Not ph-faq-item: the loop's own Loop Item container carries that class (faq-entries.mjs
+  // loopItemData), so the check failed the new FAQ itself on the home page (17 Dec 2026). Whole class names only.
+  if (/class=["'](?:[^"']*\s)?(ph-ind-faq|phf-faq|ph-faq-q)(?=[\s"'])/.test(html.replace(/<style[\s\S]*?<\/style>/gi, ''))) problems.push('an old FAQ block is still in the page');
   return problems;
 }
 

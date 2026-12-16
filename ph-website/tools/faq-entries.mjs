@@ -55,6 +55,15 @@ export const CHECK_PAGES = [
 ];
 // Markers of client-side loading in a Loop Grid (load more, infinite scroll, AJAX pagination): none may be on a moved page.
 export const AJAX_MARKERS = ['e-load-more-anchor', 'elementor-pagination', 'load_more_infinite_scroll', 'load_more_on_click', 'data-pagination'];
+/**
+ * The AJAX_MARKERS in a page, each matched as a whole class name or attribute, never as part of a longer one (17 Dec 2026: the
+ * home page's logo Image Carousel carries "elementor-pagination-position-outside", which html.includes() took for the loop's
+ * pagination and failed the FAQ migration's live check on /, /digital-signage/ and /personalisation/).
+ */
+export function ajaxMarkersIn(html) {
+  const src = String(html || '').replace(/<style[\s\S]*?<\/style>/gi, '');
+  return AJAX_MARKERS.filter((mk) => new RegExp(`(^|[\\s"'])${mk.replace(/[-_]/g, (c) => '\\' + c)}(?=[\\s"'=>]|$)`).test(src));
+}
 
 /** The pilot page's text from the snippet (php tools/cmp-content.php broadsign-alternative). */
 export function content() {
@@ -265,7 +274,7 @@ export function checkPageSource(html, faq) {
   const fp = faqPages(html);
   if (fp.length !== 1) problems.push(`${fp.length} FAQPage blocks (exactly one expected)`);
   else if (JSON.stringify(fp[0].questions) !== JSON.stringify(faq)) problems.push('the FAQPage does not equal the visible questions and answers');
-  for (const mk of AJAX_MARKERS) if (html.includes(mk)) problems.push(`client-side loading marker in the page: ${mk}`);
+  for (const mk of ajaxMarkersIn(html)) problems.push(`client-side loading marker in the page: ${mk}`);
   return problems;
 }
 

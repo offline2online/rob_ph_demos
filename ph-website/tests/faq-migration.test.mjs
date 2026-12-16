@@ -165,6 +165,13 @@ ok(checkMovedPage(good, two).length === 0, "a moved page with the loop and one F
 ok(checkMovedPage(good.replace("</head>", `<script type="application/ld+json">${JSON.stringify(ld)}</script></head>`), two).some((x) => /2 FAQPage/.test(x)), "two FAQPage blocks fail");
 ok(checkMovedPage(good + '<section class="ph-ind-faq"></section>', two).some((x) => /old FAQ/.test(x)), "an old FAQ block left fails");
 ok(checkMovedPage(good + '<div class="e-load-more-anchor"></div>', two).some((x) => /client-side/.test(x)), "load more fails");
+// 17 Dec 2026, the third refused deploy: two false positives on the home page.
+ok(checkMovedPage(good + '<div class="elementor-image-carousel-wrapper elementor-pagination-position-outside"></div>', two).length === 0, "a carousel's elementor-pagination-position-outside is not the loop's pagination: " + checkMovedPage(good + '<div class="elementor-pagination-position-outside"></div>', two).join("; "));
+ok(checkMovedPage(good + '<nav class="elementor-pagination" aria-label="Pagination"></nav>', two).some((x) => /elementor-pagination/.test(x)), "the loop's own pagination still fails");
+ok(checkMovedPage(good + '<div data-pagination="1"></div>', two).some((x) => /data-pagination/.test(x)), "a data-pagination attribute still fails");
+ok(checkMovedPage(good + '<div class="e-con e-child ph-faq-item"></div>', two).length === 0, "the Loop Item container's own ph-faq-item class is not an old block");
+ok(checkMovedPage(good + '<section class="ph-faq" id="questions"><div class="ph-faq-item"><h3 class="ph-faq-q">Q?</h3></div></section>', two).some((x) => /old FAQ/.test(x)), "the PH Agent Endpoint's old block (h3.ph-faq-q) still fails");
+ok(checkMovedPage(good + '<div class="phf-faq x"></div>', two).some((x) => /old FAQ/.test(x)), "phf-faq still fails");
 ok(checkTwin("### First?\n\nOne.\n\n### Second?\n\nTwo.\n", two).length === 0 && checkTwin("### First?\n\n### First?\n", two).length === 2, "the twin carries each question exactly once");
 
 console.log(fails ? `faq-migration.test.mjs: ${fails} of ${count} checks FAILED` : `faq-migration.test.mjs: all ${count} checks passed`);
