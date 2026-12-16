@@ -1633,14 +1633,19 @@ own `readyToDeploy` is information, not permission.
      that writes nothing. For the question bank's sync to WordPress (any
      train that marks pages synced, pushes entries or runs
      `faq-migration.mjs`), call the PH Agent Console's
-     `sync_site_questions {all: true, dryRun: true}`: an `error` in its
-     answer (no ph-mcp credential, or one that signs in as another user)
-     means the deploy cannot finish. Write NOTHING (no snippet, no page, no
-     question bank write) and stop as in "No WordPress MCP" above, flagging
-     the tickets `waiting-on-input` with that error word for word, which
-     names what the admin must add and where. On 16 Dec 2026 a session found
-     the missing credential only at the migration's step 3, after the bank's
-     135 retire writes, and had to roll the site back around them.
+     `sync_site_questions {all: true, dryRun: true}`. **Its "WordPress
+     credential not set" is NOT a stop**: the push is then done with this
+     session's own ph-mcp login, `PH_WP_MCP_AUTH` (the one every other write
+     to the site uses), through `ph-website/tools/faq-bank-push.mjs` (README
+     "FAQ migration" step 3). Prove that login first with `faq-bank-push.mjs
+     --dry-run --entries <list_site_questions {includeRetired: true} as
+     JSON> --pages <a JSON array of the page ids the train marks synced>`
+     (exit 0 = signed in as ph-mcp, nothing written). Stop before
+     any write only when NEITHER works (no `PH_WP_MCP_AUTH`, or it is not
+     ph-mcp): flag the tickets `waiting-on-input` naming both, and that
+     `PH_WP_MCP_AUTH` in the cloud environment is the fix. On 16 Dec 2026 a
+     session stopped twice over the console's missing key while it held a
+     working ph-mcp login, and the release sat Approved for hours.
    - **Rendered layout baseline, before the first write (14 Dec 2026,
      rNOqtnZaCZHwubKVORvu)**: run `node ph-website/tests/hero-layout.mjs --json
      <scratch>/hero-before.json` (every industry page, every feature page and
