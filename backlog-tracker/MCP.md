@@ -907,6 +907,114 @@ which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
 
+### Question bank over MCP
+
+(16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
+`public/js/site-questions-core.js`). The console holds the master copy of every
+question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
+Question bank. **Each question has exactly one owner page**, so pages stop competing
+for the same search; WordPress only displays what the bank holds (the one-way sync
+below pushes it there) and questions are never edited in WordPress. The page is
+read-only: these tools are the only writers.
+
+- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `includeRetired`):
+  `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
+  ref}, slugs, parentId, section, flag, updatedAt, updatedByEmail}`. With `page` (a
+  path such as `/personalisation/`, `/` for home, or a full personalisationhub.com URL)
+  it returns that page's questions in the page's order. `answer` is plain text with
+  links written `[text](/path/)`; `links` lists them. Retired entries are left out
+  unless `includeRetired`.
+- `get_site_question` (viewer; `id`): one entry, plus its variants.
+- `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
+  - **One owner page per question**: a question whose normalised text (case,
+    punctuation, s/z spelling, contractions such as what's, hyphens, stop words and
+    plurals ignored) equals another
+    approved or published question is refused and nothing is written. Update that
+    one, or word yours as a narrower variant of it. On a change this is checked when
+    the question, the status or the parent changes.
+  - **Near-duplicates**: a question sharing 60% or more of its words with another
+    (Jaccard similarity of the normalised word sets, each with three words or more;
+    `NEAR_DUPLICATE_THRESHOLD`), or holding every word of a two-word question with at
+    most two more (`contained: true`), is saved with `flag.nearDuplicates` for a person to
+    mark it as a variant (`parentId`) or reword it.
+  - **The variant rule**: a variant (`parentId`) has its own owner page (not its
+    parent's), its answer links to its parent's owner page (`[text](/parent-path/)`),
+    and it does not repeat its parent's question.
+  - **Status**: a new question is always `proposed`, whatever its source; a change
+    moves it forward only (`proposed`, `approved`, `published`), and an approved or
+    published question needs `ownerPath`. `source` is set on create and never
+    changes: `{kind: "visibility", ref: <visibility question id>}`,
+    `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
+- `retire_site_question` (editor; `id`, optional `reason`): retires an entry. It stays
+  in the bank but no longer owns its question. Final; a question with live variants
+  cannot be retired first.
+- `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
+  one page, with each page's path, WordPress page id, entry id and status),
+  `nearDuplicates` (pairs at or above the threshold, with the pages answering each),
+  `noPage` (approved or published questions with no owner page path or WordPress page
+  id), `flagged` and `counts`.
+- **Fed by search**: the weekly rankings run adds each of `get_visibility_summary`'s
+  `absentQuestions` that the bank does not already answer, with `upsert_site_question`
+  and `source {kind: "visibility", ref: <its id>}`, and each new buyer question it found
+  with `source {kind: "search-query", ref: <the search>}`. They go in as proposed, never
+  straight to published; a refusal means the bank already answers that question.
+- **The import**: the first call to any of these tools imports, once (marker
+  `consoleConfig/siteQuestionsImport`), every question the site printed on 16 Dec 2026:
+  each page's FAQ and its Key facts questions, in the page's order, as published with
+  source "existing page" (`site-questions-import.json` in functions/, made by
+  `scripts/site-questions-import.mjs`). Only the import writes published entries
+  directly, and it is not refused for equal questions: the duplicate report shows them.
+
+#### The one-way sync to WordPress
+
+(16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS; `functions/site-questions-sync.js`, rules in
+`public/js/site-questions-core.js`.) The bank is the only place a question changes. Each
+change is pushed to personalisationhub.com's ph_faq post type (REST `ph-faq/v1`,
+`ph-website/snippets/ph-industry-enhancements/faq-entries.php`) as the **ph-mcp** user,
+keyed by ph_bank_id = the entry's id: created if missing, updated if present,
+unpublished (a draft, never deleted) when retired. Nothing is read back into the bank,
+and an edit made in WordPress is overwritten.
+
+- **What is pushed**: approved and published entries whose owner page is **synced**
+  (`siteQuestionPages/{wpPageId}.synced`, set with `set_site_question_page_sync` once
+  that page's FAQ section is the ph_faq loop grid). Proposed entries, entries with no
+  WordPress page id and entries on pages that are not synced are **console-only**; an
+  entry that was pushed and then leaves a synced page is unpublished.
+- **Checked**: each push reads the entry back and compares title, content, owner page,
+  order and status. A mismatch is pushed once more; still different, the entry is
+  **sync failed** with the reason. A failed push that was not a refusal is retried
+  automatically (up to 3 times) on the next retry sweep. One push per entry at a
+  time (a lease), current text only; extra posts with one bank id are unpublished.
+- **Duplicate check first**: an entry whose question is approved or published on
+  another page in the bank, or that has no owner page, is refused before anything is
+  sent; WordPress's own duplicate refusal (409) is recorded the same way. Neither is
+  retried.
+- **Caches**: after a page's pushes the sync calls `POST ph-faq/v1/refresh
+  {owner_page_id}` (recorded as `unavailable` until the site has that route) and
+  fetches the page, its `?format=md` twin and `/llms.txt` with a cache-busting query.
+- **When it runs** (no scheduler job): at once when an entry is written; when a page's
+  synced flag changes; a retry of pending and failed entries at most every 2 minutes,
+  on the backlog automation's pipeline writes; and the **daily drift check** on the
+  hourly `aceToGa4` call, which overwrites every ph_faq entry that differs from the bank
+  and unpublishes entries with no bank id (or one the bank does not hold).
+- **Credential**: Settings → Integrations & MCP → "PH website sync — ph-mcp on
+  personalisationhub.com" (`mediaProviderKeys/phwordpress`, encrypted under
+  `MEDIA_KEYS_ENC_KEY`, never handed out by `/mediaKeys/v1/runtime`). Only
+  `ph-mcp:<application password>` is accepted, and every run checks WordPress signs it
+  in as ph-mcp. Until an admin saves it, pushed entries stay **pending** with the
+  reason "WordPress credential not set".
+- `sync_site_questions` (editor; `pageId`, or `all: true`; optional `dryRun`): pushes
+  one page's entries, or every page plus the drift check, now. `dryRun: true` lists
+  what would change (`actions`: kind upsert, unpublish, refuse; id, pageId, reason,
+  changes) and writes nothing.
+- `get_sync_status` (viewer; optional `pageId`, `logLimit`): each entry's `sync`
+  (`synced`, `pending`, `failed` with `reason`, `console-only`) and last sync time in
+  UTC and Sydney time, the synced pages, the last run and last drift check, `counts`,
+  and the sync log (`siteQuestionSyncLog`: pushed, unpublished, overwritten after an
+  edit in WordPress, refused, failed; with what changed).
+- `set_site_question_page_sync` (admin; `pageId`, `synced`, optional `path`): marks a
+  page synced or not. Turning it on pushes the page's entries at once.
+
 ## How it appears in a client
 
 `initialize` answers with the server's identity, so a client shows the
@@ -1646,54 +1754,57 @@ and a turn reads through the MCP server's own read tools as that member:
 ## Search & AI visibility over MCP
 
 (12 Dec 2026; `functions/visibility.js`, rules in
-`public/js/visibility-core.js`). Buyer questions per website industry
-(`retail-media`, `convenience`, `grocery` first, then the other six; the
-tools' `industry` enum lists them), then the topic sets (same field), and the
-weekly check's results, shown on Promote › Conversion Funnel.
+`public/js/visibility-core.js`). Buyer questions per website industry and topic
+set (one `industry` field; the enum lists every slug) and the weekly check's
+results, shown on Promote › Conversion Funnel.
+
+**The focus is three groups** (ticket CmyZ9LwO1iig8O16FmhS), one tab each on
+the page. Every `convenience`, `grocery` and `connected-experiences` question is
+**inactive, not deleted** (rows and history kept), so the weekly run skips them.
+**Competitors are per group** (`GROUP_VENDORS`):
+
+| Group | Competitors | Also named (not a competitor) |
+|---|---|---|
+| `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
+| `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
+| `omnichannel-personalisation` | none set yet (PH's own counts only) | none |
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
-  `{id, industry, industryName, text, active, location}` (the country to
-  search from, or null).
-- `get_visibility_summary` (viewer; optional `industry`): per industry,
-  `ranked` (questions with personalisationhub.com in the top 10 on any surface,
-  of the questions whose search results were checked), `named` and `cited` (AI
-  answers naming Personalisation Hub / citing personalisationhub.com, of the
-  answers checked), each `{n, of, share, date, prevShare, prevDate, change}`
-  (change in percentage points against the previous run that checked that
-  metric; null with none), the weekly `trend`, `namedInstead` (vendors with
-  counts), `absentQuestions` (active questions where the site is neither in the
-  top 10, named nor cited on any surface's latest result, for the weekly blog
-  routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign and onQ Digital): `{latestRun, surfaces: [{surface,
-  answers, brandNamed, brandChecked, broadsignNamed, onqNamed, competitors:
-  {broadsign, onq}, alsoNamed: {criteo}, criteoNamed}], history: [{runDate,
-  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
-  Personalisation Hub, of `brandChecked` (the answers where that was checked;
-  null when none was, as on `web-search`); `broadsignNamed` is the answers whose
-  `otherVendors` include "Broadsign" (any case), of `answers`; `onqNamed` the
-  same for onQ Digital (aliases in `COMPETITORS`). Criteo is tracked
-  as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
-  "CitrusAd", "PromoteIQ" the same way. `criteoNamed` repeats it, read-only,
-  for one release. AI answer surfaces first.
-  Each metric also has `baselineShare`, `baselineDate`, `baselineChange` (against
-  the first run that checked it). `work`: the search and AI tickets you can see
-  (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,
-  column, liveDate, groups}`, live first; quote it in the weekly rankings report.
+  `{id, industry, industryName, text, active, location}` (country to search
+  from, or null). Active only by default: the focus groups' questions.
+- `get_visibility_summary` (viewer; optional `industry`; none = the three focus
+  groups, any other by slug). Per group: `competitors`, `alsoNamed` (`[{key,
+  name}]`); `ranked` (questions in the top 10 on any surface, of those checked),
+  `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
+  those checked), each `{n, of, share, date, prevShare, prevDate, change,
+  baselineShare, baselineDate, baselineChange}` (points against the previous
+  run / the first run that checked it); `trend`; `namedInstead`;
+  `absentQuestions` (active, nowhere in the top 10, named or cited: the weekly
+  blog routine's content gaps); `uncheckedQuestions`; `headToHead`
+  `{latestRun, surfaces: [{surface, answers, brandNamed, brandChecked,
+  brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
+  count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
+  recomputed from `otherVendors`; PH counts null where not checked, as on
+  `web-search`; `competitors` only the group's own, `{}` for Omni-channel
+  personalisation; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
+  `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
+  and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
+  projectId, status, column, liveDate, groups}`, live first (`liveDate`: UTC day
+  of `mergedAt`, else of entering Deployed); for `industry`, its own and
+  site-wide; with none, the focus groups' and site-wide. Quote it in the weekly
+  rankings report.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
-  up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
-  or any other lower-case slug (`perplexity`, `chatgpt`); `siteRank` is 1-10,
-  `"none"` (not in the top 10) or null (the surface has no ranking); `named` /
-  `cited` true, false or null (not checked); `citedSources` are reduced to
-  domains. An unknown question id, an invalid surface, industry, rank or date,
-  or an industry that is not the question's own refuses the whole call. A row's
-  id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
-  never counts them twice.
-- Each tool first runs the seed steps, each once under its own marker
-  (58 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
-  baselines are in REQUIREMENTS.md → Conversion Funnel → "Search & AI
-  visibility"). A question a person edited or deactivated, and any run but the
-  seed's own rows, is left as it is. Questions are edited on the page.
+  up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
+  any lower-case slug; `siteRank` 1-10, `"none"` or null (no ranking); `named` /
+  `cited` true, false or null; `citedSources` become domains. Any invalid id,
+  surface, industry, rank or date refuses the whole call. Row id
+  `runDate_surface_questionId`: re-sending a run replaces its rows.
+- Each tool first runs the seed steps, each once under its own marker (42
+  active questions on a fresh database, the focus groups' only; steps and
+  baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
+  A person's edits and runs are left as they are. Questions are edited on the page.
 - **Objection tags on the Retail Media evaluation questions** (ticket
   CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
   retailer should choose between a self-hosted retail media platform (in its own

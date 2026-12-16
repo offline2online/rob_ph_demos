@@ -2,7 +2,7 @@
 // look as Prospects (TAM)). Pure view: leads-page.js owns loading and the lead drawer.
 //   const g = mountAceGrid({ host, pop, onOpenLead, onOpen });  g.setRows(rows, leads);  g.setLoading(true);
 import { loadAgGrid } from "./docs-grid.js";
-import { matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, formatDateTime, reviewTone, isPastDate, ACE_STAGES, ACE_REVIEW_STATUSES } from "./ace-core.js";
+import { matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, formatDateTime, reviewTone, isPastDate, aceScore, ACE_STAGES, ACE_REVIEW_STATUSES } from "./ace-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const PAGE = 50;
@@ -114,6 +114,16 @@ export function mountAceGrid({ host, pop, onOpenLead, onOpen = () => {} }) {
       }
       return w;
     };
+    // AWS's score as a plain number; the agent's prediction (AWS has not scored the
+    // draft yet) with a muted "Predicted"; nothing at all as a muted "Not scored".
+    const score = (p) => {
+      const s = aceScore(p.data);
+      if (s.value == null) { const n = el("span", "ace-none", "Not scored"); n.title = "AWS has not scored this opportunity yet"; return n; }
+      if (!s.predicted) return el("span", "", String(s.value));
+      const w = el("span", "ace-score is-predicted"); w.title = "Predicted by the Partner Central agent. AWS has not scored this opportunity yet.";
+      w.appendChild(el("span", "", String(s.value))); w.appendChild(el("span", "ace-none ace-score-tag", "Predicted"));
+      return w;
+    };
     const leadCell = (p) => {
       const l = matchLead(p.data, leads);
       if (!l) { const s = el("span", "ace-none", "No lead"); s.title = "No lead with this company name"; return s; }
@@ -134,7 +144,7 @@ export function mountAceGrid({ host, pop, onOpenLead, onOpen = () => {} }) {
     return [
       { field: "customer", headerName: "Customer", minWidth: 150, flex: 1.3, cellRenderer: trunc, tooltipValueGetter: tip },
       { colId: "name", field: "name", headerName: "Opportunity", minWidth: 220, flex: 2.4, cellRenderer: link, tooltipValueGetter: (p) => p.data && (p.data.name || p.data.id), pinned: phone && phone.matches ? "left" : null },
-      { colId: "aceScore", headerName: "Score", width: 90, type: "numericColumn", filter: "agNumberColumnFilter", valueGetter: (p) => (p.data && p.data.score != null && p.data.score !== "" ? Number(p.data.score) : null), valueFormatter: (p) => (p.value == null ? "" : String(p.value)) },
+      { colId: "aceScore", headerName: "Score", headerTooltip: "AWS Opportunity Quality Score (0-100)", width: 120, type: "numericColumn", filter: "agNumberColumnFilter", valueGetter: (p) => aceScore(p.data).value, cellRenderer: score },
       { field: "stage", headerName: "ACE stage", minWidth: 160, flex: 1.2, cellRenderer: stage, ...select("stage", ACE_STAGES) },
       { field: "reviewStatus", headerName: "Review status", minWidth: 170, flex: 1.2, cellRenderer: review, ...select("reviewStatus", ACE_REVIEW_STATUSES) },
       { colId: "monthly", headerName: "Monthly AWS revenue", headerTooltip: "Expected monthly AWS revenue", minWidth: 150, flex: 1, type: "numericColumn", cellClass: "ace-num", filter: "agNumberColumnFilter",

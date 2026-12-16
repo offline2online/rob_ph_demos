@@ -1,7 +1,7 @@
 // Promote section: routes, nav ids and how a page finds its mirrored documents.
 // Run with:  node test/promote-section.test.mjs
 import assert from "node:assert";
-import { PROMOTE_PAGES, promotePageFromHash, promoteHash, promoteNavId, mirrorBody, promoteDocsFor, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, parsePartnerDoc, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, PARTNER_MIRROR_PREFIX, promoteMarketFromHash, marketHash, parseMarketDoc, marketsFrom, MARKET_MIRROR_PREFIX } from "../public/js/promote-section.js";
+import { PROMOTE_PAGES, promotePageFromHash, promoteHash, promoteNavId, isFunnelSubRoute, mirrorBody, promoteDocsFor, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, parsePartnerDoc, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, PARTNER_MIRROR_PREFIX, promoteMarketFromHash, marketHash, parseMarketDoc, marketsFrom, MARKET_MIRROR_PREFIX } from "../public/js/promote-section.js";
 
 assert.strictEqual(promotePageFromHash("#promote"), "brand-guidelines");
 assert.strictEqual(promotePageFromHash("#promote/brand-guidelines"), "brand-guidelines");
@@ -18,6 +18,12 @@ assert.strictEqual(promotePageFromHash("#promote/prospects"), "prospects");
 assert.strictEqual(promoteHash("prospects"), "#promote/prospects");
 assert.strictEqual(promoteNavId("#promote/prospects"), "promote-prospects-btn");
 assert.strictEqual(promotePageFromHash("#promote/conversion-funnel"), "conversion-funnel");
+// CmyZ9LwO1iig8O16FmhS: a Search & AI visibility tab is a route inside the Conversion Funnel page.
+assert.strictEqual(promotePageFromHash("#promote/conversion-funnel/visibility/omnichannel-personalisation"), "conversion-funnel");
+assert.strictEqual(promoteNavId("#promote/conversion-funnel/visibility/retail-media"), "promote-funnel-btn");
+assert.strictEqual(isFunnelSubRoute("#promote/conversion-funnel/visibility/retail-media"), true);
+assert.strictEqual(isFunnelSubRoute("#promote/conversion-funnel"), false);
+assert.strictEqual(isFunnelSubRoute("#promote/leads"), false);
 assert.strictEqual(promoteNavId("#promote/conversion-funnel"), "promote-funnel-btn");
 assert.strictEqual(promotePageFromHash("#promote/license-manager"), "license-manager");
 assert.strictEqual(promoteNavId("#promote/license-manager"), "promote-licences-btn");

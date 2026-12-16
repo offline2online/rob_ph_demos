@@ -1452,6 +1452,12 @@
           <div class="vis-form-foot"><button type="button" class="btn-ghost" id="funnel-vis-form-cancel">Cancel</button><button type="submit" class="btn-primary" id="funnel-vis-form-save">Save</button></div>
         </form>
       </section>
+      <!-- Question bank (ticket T0b8wsoUHxdQnsJwr4Hm; js/question-bank-section.js, rules in js/site-questions-core.js):
+           every question the website answers, one owner page each, with the site-wide duplicate report. Read-only;
+           agents write it over MCP (functions/site-questions.js). -->
+      <section class="funnel-ai funnel-vis funnel-qb" id="funnel-qb" aria-labelledby="funnel-qb-title">
+        <div id="funnel-qb-body"></div>
+      </section>
       <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
       <section class="funnel-paid" id="funnel-paid" aria-label="Paid acquisition"></section>
       <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>

@@ -1,0 +1,3938 @@
+{
+ "readAt": "2026-12-16",
+ "site": "https://personalisationhub.com",
+ "entries": [
+  {
+   "id": "home-01",
+   "question": "What does self-hosted mean for Personalisation Hub?",
+   "answer": "Personalisation Hub is installed from AWS Marketplace into a private VPC in your own AWS account, on your own domain. There is no shared multi-tenant service. Your store, campaign and customer data stay in your account, in the AWS Region you choose at installation. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/); Install Personalisation Hub from AWS Marketplace (https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/).",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "home-02",
+   "question": "How long does installation take?",
+   "answer": "A little over one hour end to end. You launch a single CloudFormation stack from AWS Marketplace and run the Installation Wizard. The wizard asks for a Master Admin account, the environment type and size, and your platform domain, and then provisions the full stack. Help Centre: Install Personalisation Hub from AWS Marketplace (https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/); Step 1 — Deploy the platform through AWS Marketplace (https://personalisationhub.com/support-centre/platform-installation/step-1-deploy-the-platform-through-aws-marketplace/); Step 2 — Run the Installation Wizard (https://personalisationhub.com/support-centre/platform-installation/step-2-run-the-installation-wizard/).",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "home-03",
+   "question": "Where is my data stored and how is it secured?",
+   "answer": "In your own AWS account, in private subnets. It is encrypted at rest with customer-managed KMS keys and in transit with TLS. The core database is Amazon RDS for PostgreSQL, and cache, session data and queues are in Amazon ElastiCache (Redis). Campaign assets and backups are in Amazon S3, logs are in Amazon OpenSearch Service, and analytics event data flows through Amazon Kinesis Data Firehose to Amazon S3, where AWS Glue and Amazon Athena query it. You can also restrict platform access by IP address. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/); AWS deployment: resources provisioned (https://personalisationhub.com/support-centre/platform-installation/aws-deployment-resources-provisioned/); Step 7 — Restrict platform access by IP address (https://personalisationhub.com/support-centre/platform-installation/step-7-restrict-platform-access-by-ip-address/).",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "home-04",
+   "question": "What does the platform run on?",
+   "answer": "A set of microservices on Amazon EKS, with managed AWS services for data, analytics, generative AI (Amazon Bedrock), email and SMS (Amazon SES and Amazon SNS), search and encryption. Components scale independently. Outbound calls, such as those to AI model providers, leave through a Squid proxy. Help Centre: AWS deployment: architecture (https://personalisationhub.com/support-centre/platform-installation/aws-deployment-architecture/); AWS deployment: prerequisites (https://personalisationhub.com/support-centre/platform-installation/aws-deployment-prerequisites/); AWS deployment: lifecycle management (https://personalisationhub.com/support-centre/platform-installation/aws-deployment-lifecycle-management/).",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "home-05",
+   "question": "Is there a free trial?",
+   "answer": "Yes. The AWS Marketplace subscription includes a 30-day free trial of the licence, and you can cancel at any time. AWS infrastructure costs are billed separately, through your own AWS account. Help Centre: Is there a free trial? (https://personalisationhub.com/support-centre/getting-started/is-there-a-free-trial/); AWS deployment: prerequisites (https://personalisationhub.com/support-centre/platform-installation/aws-deployment-prerequisites/).",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "home-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "home-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "home-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "home-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "home-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "home-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/",
+   "ownerPageId": 2389,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-01",
+   "question": "What is retail digital signage software?",
+   "answer": "Retail digital signage software runs the screens in your stores: it decides what each screen plays, when and for whom. AI-native digital signage adds live store data, the shopper in front of the screen and AI agents that create the campaigns. Personalisation Hub runs it in your own AWS account and connects it to queueing, appointments, store sites and your customer data, so the screens are part of the same journey as your website and app. Help Centre: About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/); Enable digital signage (https://personalisationhub.com/support-centre/digital-signage/enable-digital-signage/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 1,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-02",
+   "question": "How much does digital signage software cost?",
+   "answer": "AI-Native Digital Signage is USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month. Both are billed through your AWS account, after a 30-day free trial. The player runs on the screens and players you already have, so new hardware is often not needed. Large display volumes and 1, 2 or 3-year terms are negotiable. Help Centre: Enable digital signage (https://personalisationhub.com/support-centre/digital-signage/enable-digital-signage/); About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 2,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-03",
+   "question": "Does digital signage increase sales?",
+   "answer": "Yes, in two ways. First, your screens earn retail media revenue when brands buy slots on them; second, personalised offers shown at the moment of decision drive incremental in-store sales that the retailer and the brand share. Offers are matched to the shopper and the store using your first-party and loyalty data, computer vision, edge models and AI agents, all in your own AWS account, and what played is connected to in-store transactions. Help Centre: Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/); Review campaign performance in Insights / Analytics (https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 3,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-04",
+   "question": "How do you measure whether digital signage is working?",
+   "answer": "Check two things: that each screen plays what it should, and that what it plays changes what people buy. Proof of play shows the first; linking plays to transactions shows the second. The campaign playback audit shows what each display played, and Insights / Analytics reports campaign performance, in-store transactions included. Help Centre: View the campaign playback audit for a display (https://personalisationhub.com/support-centre/digital-signage/view-the-campaign-playback-audit-for-a-display/); Review campaign performance in Insights / Analytics (https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 4,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-05",
+   "question": "How do you keep digital signage content fresh?",
+   "answer": "Schedule and target it, so each screen plays what suits its store, the time of day and the audience instead of one loop for weeks. AI agents can draft a new campaign from a short brief. Content can follow store opening hours, weather and stock, and each campaign's next version is optimised from how the last one performed. Help Centre: Localise campaigns with store segments (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-with-store-segments/); Generate storyboard, copy and creative with AI (https://personalisationhub.com/support-centre/launching-campaigns/generate-storyboard-copy-and-creative-with-ai/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 5,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-06",
+   "question": "What is AI-native digital signage?",
+   "answer": "It is digital signage you run on your own domain, in your own AWS account, with AI agents that help create the campaigns the screens play. Screens play the playlist of their display type, so one upload reaches every screen of that type. Campaigns can be scheduled, localised to a store or display, targeted at an audience, or triggered by a real-time event. The same platform also runs queueing, appointments and mobile store sites. Help Centre: About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/); Enable digital signage (https://personalisationhub.com/support-centre/digital-signage/enable-digital-signage/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 6,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-07",
+   "question": "Which screens and players does it support?",
+   "answer": "Any digital signage hardware. The player is a progressive web app (PWA) that is easily extended to the players you already use; Amazon Signage, Fire TV, ChromeOS and Android are examples. ChromeOS and Android devices are managed through your own MDM or CDM. Each display then shows its status, active playlist and any playback issues in the Displays & Devices list. Help Centre: Enable digital signage (https://personalisationhub.com/support-centre/digital-signage/enable-digital-signage/); Register a new display or device (https://personalisationhub.com/support-centre/digital-signage/register-a-new-display-or-device/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 7,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-08",
+   "question": "How does a campaign reach a screen?",
+   "answer": "A campaign is connected to a screen through the playlist of its display type. Add the campaign to the playlist once and every display of that type plays it. You choose the schedule, targeting and priority for each campaign, and can activate or deactivate it at any time. Help Centre: Create a display type and playlist (https://personalisationhub.com/support-centre/digital-signage/create-a-display-type-and-playlist/); Add a campaign to play on a digital signage display (https://personalisationhub.com/support-centre/launching-campaigns/add-a-campaign-to-play-on-a-digital-signage-display/); Prioritise which campaigns play first (https://personalisationhub.com/support-centre/launching-campaigns/prioritise-which-campaigns-play-first/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 8,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-09",
+   "question": "Can different stores or screens show different content?",
+   "answer": "Yes. Targeting rules combine store segments, display tags, the languages of staff on shift and visitors' reasons for visit, so each store or screen plays what suits it. Store segments group stores by mostly stable attributes such as demographics or a metro, regional or airport location. Weather and stock are handled dynamically, from each store's current temperature and real-time stock levels. Help Centre: Localise campaigns with store segments (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-with-store-segments/); Target campaigns at specific displays with display tags (https://personalisationhub.com/support-centre/launching-campaigns/target-campaigns-at-specific-displays-with-display-tags/); Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 9,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-10",
+   "question": "How do I know my screens are working?",
+   "answer": "The Displays & Devices list shows each screen's status and time offline, and the platform can notify you when a display goes offline. You can also view a display's log history and a campaign playback audit to find playback problems. Help Centre: View a display's status and time offline (https://personalisationhub.com/support-centre/digital-signage/view-a-displays-status-and-time-offline/); Get notified when a display goes offline (https://personalisationhub.com/support-centre/digital-signage/get-notified-when-a-display-goes-offline/); View the campaign playback audit for a display (https://personalisationhub.com/support-centre/digital-signage/view-the-campaign-playback-audit-for-a-display/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 10,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-11",
+   "question": "How do I switch digital signage on?",
+   "answer": "An HQ Admin user switches it on once for the organisation in Platform Admin, then once for each store that has screens. Allow about 5 minutes, plus your device management set-up. Until both are on, devices in that store cannot register or receive campaigns. Help Centre: Enable digital signage (https://personalisationhub.com/support-centre/digital-signage/enable-digital-signage/); Create a display type and playlist (https://personalisationhub.com/support-centre/digital-signage/create-a-display-type-and-playlist/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 11,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "digital-signage-12",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 12,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 13,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 14,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 15,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-16",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 16,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "digital-signage-17",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "order": 17,
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-01",
+   "question": "How do visitors check in when they arrive?",
+   "answer": "Visitors join the store queue by scanning a QR code on a display or kiosk, or staff greet them and add them manually. Visitors then get SMS updates, so they can browse instead of standing in line. A visitor can also scan a QR code on the staff tablet. Staff see the arrival on the tablet and pick the visitor up in turn. Help Centre: Let a visitor join the queue by scanning a QR code on a display (https://personalisationhub.com/support-centre/queue-management/let-a-visitor-join-the-queue-by-scanning-a-qr-code-on-a-display/); Let a visitor join the queue by scanning the QR code on the staff tablet (https://personalisationhub.com/support-centre/queue-management/let-a-visitor-join-the-queue-by-scanning-the-qr-code-on-the-staff-tablet/); Add a visitor to the queue manually (https://personalisationhub.com/support-centre/queue-management/add-a-visitor-to-the-queue-manually/).",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-queue-management-02",
+   "question": "How does the platform identify who has arrived?",
+   "answer": "When a visitor checks in, they give an identifier, so staff can find them and the platform can match them to the data you hold in your own systems. Matching uses the Visitor API. Staff can then see the visitor's recent interactions and profile data when they pick them up. Help Centre: Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/); View a visitor's recent interactions and profile data (https://personalisationhub.com/support-centre/queue-management/view-a-visitor-s-recent-interactions-and-profile-data/); Connect your mobile app or third-party system to the Visitor API (https://personalisationhub.com/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/).",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-queue-management-03",
+   "question": "How is the wait time estimated?",
+   "answer": "Each reason for visit has a time to serve. That time drives the estimated wait shown to visitors and the queue statistics shown to managers. You set the reasons for visit and their times when you set up queueing, and can tune them later. Help Centre: Add reason-for-visit categories and sub-categories (https://personalisationhub.com/support-centre/queue-management/add-reason-for-visit-categories-and-sub-categories/); Queue settings reference (https://personalisationhub.com/support-centre/queue-management/queue-settings-reference/); View store queueing stats and the staff status widget (https://personalisationhub.com/support-centre/queue-management/view-store-queueing-stats-and-the-staff-status-widget/).",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-queue-management-04",
+   "question": "What can staff do from the tablet?",
+   "answer": "Staff pick up a visitor, place them on hold, add notes and hand them over, all from the Retail Admin staff tablet. Every store and every staff member has Retail Admin, with admin, manager and staff roles and a personal login for their own store(s). Staff can also see which languages colleagues on shift speak, and a manager can remove a visitor from the queue or handle special requests. Help Centre: Pick up a visitor from the queue (https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/); Place a visitor on hold (https://personalisationhub.com/support-centre/queue-management/place-a-visitor-on-hold/); Handle visitors with special requests (language or business customers) (https://personalisationhub.com/support-centre/queue-management/handle-visitors-with-special-requests-language-or-business-customers/).",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-queue-management-05",
+   "question": "How long does it take to set up?",
+   "answer": "An HQ Admin user enables virtual store queueing in about 15 minutes. The default settings are fine for a first test. The set-up has four parts: enable queueing, add reason-for-visit categories, upload store staff, and set up the SMS sender ID. Help Centre: Enable virtual store queueing (https://personalisationhub.com/support-centre/queue-management/enable-virtual-store-queueing/); Update the platform's SMS sender ID (https://personalisationhub.com/support-centre/queue-management/update-the-platform-s-sms-sender-id/).",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-queue-management-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-queue-management-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-01",
+   "question": "What do appointment bookings do?",
+   "answer": "Customers choose a time to visit a store, collect an order or check in on arrival, instead of waiting in the store's virtual queue. Bookings are made for a service or a click-and-collect pickup, and the customer receives SMS and email messages. Help Centre: Enable appointment bookings (https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/); About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/).",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-appointment-bookings-02",
+   "question": "Who controls the available slots?",
+   "answer": "Each store sets its own slots per weekday and public holiday. HQ sets the template rules, such as duration, buffers, lead times and cancellation windows. Calendar blocking removes dates and times a store cannot serve. Help Centre: Set appointment slots per store and per day (https://personalisationhub.com/support-centre/appointment-bookings/set-appointment-slots-per-store-and-per-day/); Appointment template settings reference (https://personalisationhub.com/support-centre/appointment-bookings/appointment-template-settings-reference/); Block out dates and times for appointments (https://personalisationhub.com/support-centre/appointment-bookings/block-out-dates-and-times-for-appointments/).",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-appointment-bookings-03",
+   "question": "What messages do customers receive?",
+   "answer": "Customers receive SMS and email confirmations, reminders and check-in messages. SMS needs sending approved in AWS and a platform SMS sender ID set before you launch bookings. Help Centre: Appointment SMS and email notifications (https://personalisationhub.com/support-centre/appointment-bookings/appointment-sms-and-email-notifications/); Update the platform's SMS sender ID (https://personalisationhub.com/support-centre/queue-management/update-the-platform-s-sms-sender-id/).",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-appointment-bookings-04",
+   "question": "How do customers check in for an appointment?",
+   "answer": "On arrival the customer can scan the QR code on the entrance display to check in for the appointment and give an identifier so staff can find them. Staff are notified of the arrival and see the relevant insights when they pick the customer up. Help Centre: Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/); Enable appointment bookings (https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/).",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-appointment-bookings-05",
+   "question": "How long does set-up take?",
+   "answer": "About 10 minutes in HQ Admin, in four short procedures. You enable appointments in Platform Admin, enable them for each store, check your reason-for-visit list and decide how you will block out dates and public holidays. Stores need correct opening hours, because slots are offered inside them. Help Centre: Enable appointment bookings (https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/); Update your store's opening hours (Retail Admin) (https://personalisationhub.com/support-centre/stores-and-retail-data/update-your-stores-opening-hours-retail-admin/).",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "retail-appointment-bookings-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "retail-appointment-bookings-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-01",
+   "question": "What is a white label retail media platform?",
+   "answer": "It is software that lets a retailer run its own retail media network under its own brand, selling advertising space on its screens, app and website. Personalisation Hub provides the platform, hosted inside your own AWS VPC, so you do not have to build the technology. Advertisers and shoppers see your retail media network, with your name, logo and domain, not ours. Help Centre: Use cases supported by Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/); Benefits by industry (https://personalisationhub.com/support-centre/getting-started/benefits-by-industry/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-02",
+   "question": "What does a white label retail media platform include?",
+   "answer": "It includes what you need to run a retail media network under your own brand: advertiser self-service, first-party audience targeting, campaigns on your screens, app and website, and closed loop measurement. It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features let you sell your screen slots to outside buyers too. Help Centre: Use cases supported by Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/); Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-03",
+   "question": "Which in-store screens and players does it run on?",
+   "answer": "It runs on the screens and signage players you already have: the player is a progressive web app (PWA) that runs on any digital signage hardware. It is easily extended to the players already in your stores, so you can start with your entrance, aisle and counter screens, see every display's status centrally and add screens only where you want more reach. Help Centre: How displays and devices work in Personalisation Hub (https://personalisationhub.com/support-centre/digital-signage/how-displays-and-devices-work-in-personalisation-hub/); Register a new display or device (https://personalisationhub.com/support-centre/digital-signage/register-a-new-display-or-device/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-04",
+   "question": "Where does it run, and who owns the data?",
+   "answer": "It is self-hosted in your own AWS account and VPC, so shopper and sales data never leave your environment. There is no shared multi-tenant service. Audiences are built from your own first-party customer data and kept secure inside your environment. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-05",
+   "question": "How quickly can we launch our own retail media network?",
+   "answer": "Install it from AWS Marketplace and go live in about 1 hour 15 minutes, then add advertisers at your own pace. A 30-day free trial lets you run it in one store first. After the trial it is billed through your AWS account, and you can cancel any time. Help Centre: Install Personalisation Hub from AWS Marketplace (https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/); Is there a free trial? (https://personalisationhub.com/support-centre/getting-started/is-there-a-free-trial/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-06",
+   "question": "How is it priced?",
+   "answer": "It is a monthly subscription in USD, billed through your own AWS account after a 30-day free trial: USD 5,000 per instance per month for the base platform licence, plus USD 99 per display per month for signage and USD 99 per store per month where store personalisation is used. Billing annually saves 20%, and pricing is negotiable for large store or display volumes and for 1, 2 or 3-year terms. You can cancel any time. Help Centre: Is there a free trial? (https://personalisationhub.com/support-centre/getting-started/is-there-a-free-trial/); Install Personalisation Hub from AWS Marketplace (https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-07",
+   "question": "How do advertisers create campaigns?",
+   "answer": "Advertisers create their own ads and campaigns, and the platform keeps optimising them as results come in. You stay in control of which audiences and screens they can reach. Advertiser campaigns are targeted with the same rules as any other campaign, using the audiences and objectives you define. Help Centre: Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/); Define target audiences and campaign objectives (https://personalisationhub.com/support-centre/company-set-up-and-users/define-target-audiences-and-campaign-objectives/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 7,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-08",
+   "question": "How do advertisers see the results of their campaigns?",
+   "answer": "With closed loop measurement, the platform connects ad exposure to in-store and online sales, so advertisers see the sales their campaigns drove. Advertisers see reach and sales results, never the underlying shopper data. Results are measured against real sales inside your own cloud, so the proof stays in your environment too. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/); Benefits by industry (https://personalisationhub.com/support-centre/getting-started/benefits-by-industry/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 8,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-09",
+   "question": "Can it sell to DSPs?",
+   "answer": "Yes: built-in SSP features sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction. Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer. Help Centre: Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/); Benefits by industry (https://personalisationhub.com/support-centre/getting-started/benefits-by-industry/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 9,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-10",
+   "question": "Can DSPs see our shopper or loyalty data?",
+   "answer": "No. A DSP's bid carries a price, the advertiser and a creative reference, and nothing about your shoppers. Your audiences and targeting rules stay inside your own AWS account, and the choice of which campaign plays is made on the screen. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/).",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 10,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "white-label-retail-media-platform-11",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 11,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-12",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 12,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-13",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 13,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-14",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 14,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-15",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 15,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "white-label-retail-media-platform-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/white-label-retail-media-platform/",
+   "ownerPageId": 3266,
+   "order": 16,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-01",
+   "question": "What is a mobile store site?",
+   "answer": "It is a mobile web page that the platform generates for every store. Its content changes with the visitor's context, so there is no app to install. Each site is built from a mobile site template that defines the header, the menu items and whether visitors can scan a display's QR code from inside it. Help Centre: Why create a mobile site for your stores? (https://personalisationhub.com/support-centre/mobile-store-sites/why-create-a-mobile-site-for-your-stores/); Define your default mobile site template (https://personalisationhub.com/support-centre/mobile-store-sites/define-your-default-mobile-site-template/).",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "store-sites-02",
+   "question": "How does the site change for each visitor?",
+   "answer": "The menu changes with the visitor's state: Away from Store, Connected Store, Connected Display or Connected Website. The same link can offer directions on the way in, the queue once the visitor has checked in and an offer at a specific display. Help Centre: Why create a mobile site for your stores? (https://personalisationhub.com/support-centre/mobile-store-sites/why-create-a-mobile-site-for-your-stores/); Personalise a visitor's store experience (https://personalisationhub.com/support-centre/mobile-store-sites/personalise-a-visitors-store-experience/).",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "store-sites-03",
+   "question": "How do visitors reach the site?",
+   "answer": "Through the store's QR code, which you can download for each store, or by scanning a display's QR code with QR Control. Messages the platform sends, such as appointment confirmations, can also open the branch's site. Help Centre: Download a store's QR code for its mobile store site (https://personalisationhub.com/support-centre/stores-and-retail-data/download-a-stores-qr-code-for-its-mobile-store-site/); Why create a mobile site for your stores? (https://personalisationhub.com/support-centre/mobile-store-sites/why-create-a-mobile-site-for-your-stores/); About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/).",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "store-sites-04",
+   "question": "Can different parts of a store show different sites?",
+   "answer": "Yes. You can assign a different template to a store, a display or a zone, so the entrance, a gaming zone and the concierge each show their own menu. Allow about 30 minutes for a store with three zones. Help Centre: Assign a different mobile site template to a store, display or zone (https://personalisationhub.com/support-centre/mobile-store-sites/assign-a-different-mobile-site-template-to-a-store-display-or-zone/); Personalise a visitor's store experience (https://personalisationhub.com/support-centre/mobile-store-sites/personalise-a-visitors-store-experience/).",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "store-sites-05",
+   "question": "Can I choose which campaigns the site shows?",
+   "answer": "Yes. You choose which campaigns appear in the campaign carousel and the order they appear in. You can also create a call to action for campaigns that are on rotation. Help Centre: Choose which campaigns appear in the campaign carousel (https://personalisationhub.com/support-centre/mobile-store-sites/choose-which-campaigns-appear-in-the-campaign-carousel/); Control the order campaigns are presented in (https://personalisationhub.com/support-centre/mobile-store-sites/control-the-order-campaigns-are-presented-in/); Create a call to action for on-rotation campaigns (https://personalisationhub.com/support-centre/mobile-store-sites/create-a-call-to-action-for-on-rotation-campaigns/).",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "store-sites-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "store-sites-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/store-sites/",
+   "ownerPageId": 3477,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-01",
+   "question": "What is omnichannel personalisation?",
+   "answer": "Omnichannel personalisation gives each customer one connected experience across your website, app and stores, using the same first-party data in every channel. What a shopper did online shapes what they see in-store, and the other way round. Personalisation Hub is an omnichannel personalisation platform for retail: you build one campaign and launch it on the website, the mobile app and the store's screens, store sites and staff tablets. Help Centre: About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/); Use cases supported by Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 1,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-02",
+   "question": "What is the difference between omnichannel and multichannel personalisation?",
+   "answer": "Multichannel personalisation tailors each channel on its own, with its own data. Omnichannel personalisation joins every channel to one view of the customer, so the store knows what the website knows. In Personalisation Hub the Visitor API brings your CDP, CRM or loyalty data into the store visit, so a screen, a store site and a staff tablet all react to the same visitor. Help Centre: Connect your mobile app or third-party system to the Visitor API (https://personalisationhub.com/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/); Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 2,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-03",
+   "question": "How do you personalise the in-store experience?",
+   "answer": "Start with check-in: when a shopper joins a queue, books an appointment, collects an order, scans a QR code or comes within range, the store knows who is there and why. Screens, store sites and staff tablets then adapt to that visitor. Campaigns can be targeted by store segment, display, reason for visit or customer data, and staff see the visitor's context before they serve them. Help Centre: Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/); Trigger campaigns from customer or decisioning data (https://personalisationhub.com/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 3,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-04",
+   "question": "What are the benefits of omnichannel personalisation for retailers?",
+   "answer": "Your in-store screens earn retail media revenue from the brands you sell, and on top of that, personalised offers matched to each shopper drive incremental sales for the retailer and the brand together. One campaign also replaces separate builds for web, app and store. Because the loop is closed, attribution includes in-store transactions, so brands see what their spend sold and the platform optimises each campaign's next version. Help Centre: Review campaign performance in Insights / Analytics (https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/); Launch a new campaign (https://personalisationhub.com/support-centre/launching-campaigns/launch-a-new-campaign/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 4,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-05",
+   "question": "Is omnichannel personalisation safe for customer data?",
+   "answer": "It is when the data stays under your control. Personalisation Hub is self-hosted in your own AWS account, so customer data is used where it already lives and is never passed to us. It sits behind your own security, privacy and compliance controls, and computer vision, when you use it, stores no images of shoppers. Help Centre: Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/); Does computer vision store images of shoppers? (https://personalisationhub.com/support-centre/personalisation-and-ai/does-computer-vision-store-images-of-shoppers/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 5,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-06",
+   "question": "What is in-store personalisation?",
+   "answer": "It is personalisation that follows a visitor through one store visit, across their phone, the store's screens and the staff tablet. It uses what the platform knows about the visitor and the store at that moment. It starts with extensible store check-in: virtual queues, appointments, click-and-collect, context-aware store sites, QR and proximity are built in, and you can add your own check-in mechanisms through the Visitor API and customisable, updatable edge models. Help Centre: About Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/); Use cases supported by Personalisation Hub (https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 6,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-07",
+   "question": "What data does it use?",
+   "answer": "It uses your own first-party data, sent to the platform through the Visitor API from your CDP, CRM, loyalty or decisioning systems, together with store context such as segments and opening hours. The platform uses that data on every touch-point the visitor meets: the display at the door, the mobile store site on their phone, the staff tablet and the insights HQ sees afterwards. Help Centre: Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/); Connect your mobile app or third-party system to the Visitor API (https://personalisationhub.com/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/); Trigger campaigns from customer or decisioning data (https://personalisationhub.com/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 7,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-08",
+   "question": "What is QR Control?",
+   "answer": "QR Control lets a customer scan a code on a store screen and take it over from their own phone. The screen and the phone then work together and both reflect who the customer is. Instead of watching a passive screen, the customer can chat, play and explore. HQ enables it per display and sets the default QR code settings. Help Centre: How QR Control works (https://personalisationhub.com/support-centre/personalisation-and-ai/how-qr-control-works/); Why use QR Control: for retailers, brands and advertisers (https://personalisationhub.com/support-centre/personalisation-and-ai/why-use-qr-control/); Enable QR Control and set the default QR code settings (https://personalisationhub.com/support-centre/personalisation-and-ai/enable-qr-control-and-set-the-default-qr-code-settings/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 8,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-09",
+   "question": "Does it use cameras, and are images stored?",
+   "answer": "Computer vision is optional and needs a webcam connected to a display. The vision model runs on the display's own device at the edge, and only anonymous audience attributes are used to target campaigns. No images of shoppers are stored. Computer vision drives real-time targeting and creative optimisation; age and gender is the default model, and models can be customised with you. You set the targeting rule on the campaign and switch computer vision on for the display. Help Centre: Does computer vision store images of shoppers? (https://personalisationhub.com/support-centre/personalisation-and-ai/does-computer-vision-store-images-of-shoppers/); Target passers-by using computer vision at the edge (https://personalisationhub.com/support-centre/launching-campaigns/target-passers-by-using-computer-vision-at-the-edge/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 9,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-10",
+   "question": "Can it react to a visitor's position in the store?",
+   "answer": "Yes, with MIST proximity personalisation. A display changes what it plays as a known visitor's phone enters a zone or comes within range of a virtual beacon. You need MIST access points deployed in your stores and a MIST organisation ID and API token. HQ then maps each store to its MIST site and each display to a zone or virtual beacon. Help Centre: Enable proximity personalisation with MIST (https://personalisationhub.com/support-centre/personalisation-and-ai/enable-proximity-personalisation-with-mist/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 10,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-11",
+   "question": "How do I see what worked?",
+   "answer": "Insights / Analytics in HQ Admin gives you full visibility of what happens in your stores, and feeds your existing analytics for a complete 360° view. Because the loop is closed, marketing attribution can include in-store transactions. Use it to review how each campaign performed and decide what to run next. Help Centre: Review campaign performance in Insights / Analytics (https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/); Use customer and decisioning data to personalise the store visit (https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/).",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 11,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "personalisation-12",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 12,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 13,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 14,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 15,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-16",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 16,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "personalisation-17",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/personalisation/",
+   "ownerPageId": 3566,
+   "order": 17,
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-01",
+   "question": "What is localisation in Personalisation Hub?",
+   "answer": "It is targeting a campaign at the stores, displays or visitors where it will work best. Rules combine store and location data with queueing data and visitor data. The main inputs are store segments, display tags, the languages of staff on shift and visitors' reasons for visit. Help Centre: Localise campaigns with store segments (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-with-store-segments/); Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/).",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "localisation-geo-targeting-02",
+   "question": "What are fixed and variable store segments?",
+   "answer": "Fixed segments, such as Airport, Metro or Regional, group stores by stable attributes; variable segments can be updated per store. Weather and stock are handled dynamically, not by segments. Only HQ Admin can assign fixed segments. HQ Admin and store managers can assign variable ones. Help Centre: Localise campaigns with store segments (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-with-store-segments/); Localise campaigns by the skills of staff on shift (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-the-skills-of-staff-on-shift/).",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "localisation-geo-targeting-03",
+   "question": "Can a store manager change what plays locally?",
+   "answer": "Yes. A store manager can switch a variable segment on from the Retail Admin staff tablet, and the campaigns for that condition start or stop in that store. This lets a store update its own attributes without waiting for HQ, while weather and stock are picked up automatically from current temperature and real-time stock levels. Help Centre: Localise campaigns with store segments (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-with-store-segments/); Let retail staff activate triggered campaigns (https://personalisationhub.com/support-centre/personalisation-and-ai/let-retail-staff-activate-triggered-campaigns/).",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "localisation-geo-targeting-04",
+   "question": "Can I target specific screens?",
+   "answer": "Yes. Add display tags to displays, then target a campaign at those tags. Display tags let you pick out particular screens, whichever store they are in. Help Centre: Target campaigns at specific displays with display tags (https://personalisationhub.com/support-centre/launching-campaigns/target-campaigns-at-specific-displays-with-display-tags/); Target a campaign (https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/).",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "localisation-geo-targeting-05",
+   "question": "Can staff skills or visitor needs change what is shown?",
+   "answer": "Yes. You can localise campaigns by the skills and languages of the staff on shift and by visitors' reason for visit. Staff skills and languages come from each staff member's profile, and reasons for visit come from the visitors' queue and appointment choices. Help Centre: Localise campaigns by the skills of staff on shift (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-the-skills-of-staff-on-shift/); Localise campaigns by visitors' reason for visit (https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-visitors-reason-for-visit/).",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "localisation-geo-targeting-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "localisation-geo-targeting-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/localisation-geo-targeting/",
+   "ownerPageId": 3973,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-01",
+   "question": "How does the platform create campaigns with AI?",
+   "answer": "You describe the campaign to the AI assistant, by typing or speaking, and the platform writes the campaign brief. From the brief it generates a storyboard, copy and creative for each enabled touch-point. AI skills run in sequence: capture the request, write the brief, generate the storyboard and copy, then generate the creative and preview video. You review and refine each stage. Help Centre: Launch a new campaign (https://personalisationhub.com/support-centre/launching-campaigns/launch-a-new-campaign/); Generate storyboard, copy and creative with AI (https://personalisationhub.com/support-centre/launching-campaigns/generate-storyboard-copy-and-creative-with-ai/); AI agents and skills reference (https://personalisationhub.com/support-centre/personalisation-and-ai/ai-agents-and-skills-reference/).",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 1,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "ai-agents-02",
+   "question": "Which AI models does it use?",
+   "answer": "Any model you choose. A model-agnostic harness assigns a model to each AI skill; OpenAI, Google Gen AI and LTX are the defaults the creative process is first optimised for, and you can use any model, including your own internal models, as models evolve. Different skills can use different models. The platform calls the providers you configure from your own AWS account, through a Squid proxy. Help Centre: Connect AI models and providers (https://personalisationhub.com/support-centre/personalisation-and-ai/connect-ai-models-and-providers/); AI agents and skills reference (https://personalisationhub.com/support-centre/personalisation-and-ai/ai-agents-and-skills-reference/); Where is my data stored and how is the platform secured? (https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/).",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 2,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "ai-agents-03",
+   "question": "Will the AI follow our brand and objectives?",
+   "answer": "Yes. The brief draws on the target audiences, campaign objectives and brand guidelines that you define in the platform. Upload your brand guidelines once, and the AI agents use them for every campaign they create. Help Centre: Upload your brand guidelines for the AI agents (https://personalisationhub.com/support-centre/company-set-up-and-users/upload-your-brand-guidelines-for-the-ai-agents/); Define target audiences and campaign objectives (https://personalisationhub.com/support-centre/company-set-up-and-users/define-target-audiences-and-campaign-objectives/).",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 3,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "ai-agents-04",
+   "question": "Can we create a campaign without AI?",
+   "answer": "Yes. The same Launch a New Campaign button also offers a manual option, where you define the campaign information and upload the assets yourself. When the brief is written by hand, the two brief-stage AI skills are not used. The remaining generation steps only run if you select them on the campaign. Help Centre: Launch a new campaign (https://personalisationhub.com/support-centre/launching-campaigns/launch-a-new-campaign/); Generate storyboard, copy and creative with AI (https://personalisationhub.com/support-centre/launching-campaigns/generate-storyboard-copy-and-creative-with-ai/).",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 4,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "ai-agents-05",
+   "question": "How are campaigns optimised?",
+   "answer": "With closed-loop campaign optimisation enabled, the platform analyses how each campaign performs and optimises the next version of that campaign, so it drives more revenue. Optimisation works alongside targeting and prioritisation, and HQ can review campaign performance in Insights / Analytics. Help Centre: AI agents and skills reference (https://personalisationhub.com/support-centre/personalisation-and-ai/ai-agents-and-skills-reference/); Review campaign performance in Insights / Analytics (https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/); Prioritise which campaigns play first (https://personalisationhub.com/support-centre/launching-campaigns/prioritise-which-campaigns-play-first/).",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 5,
+   "slugs": [],
+   "section": "faq"
+  },
+  {
+   "id": "ai-agents-06",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Businesses with physical locations: stores, venues and branches",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-07",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-08",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain.",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-09",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems.",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 9,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-10",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 10,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "ai-agents-11",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account.",
+   "ownerPath": "/ai-agents/",
+   "ownerPageId": 6254,
+   "order": 11,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "run-your-own-rmn-01",
+   "question": "What is a retail media network?",
+   "answer": "A business selling advertising to brands across the places it reaches its customers: in-store screens and, for retailers, their website and app. What makes it retail media is the data: campaigns are targeted using first-party data about the venue and its customers, and, where sales data is shared, measured against what actually sells. When you run your own, you bring many independent venues together so brands can buy them as one network.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-02",
+   "question": "Who can run their own RMN?",
+   "answer": "An individual operator building a network across many venues of one kind, such as golf clubs. An operator team, ideally a retail media expert, an ad sales expert and an IT operations expert. Or a small to medium retailer that wants its own retail media network across its stores, website and app without enterprise costs. Whichever you are, the strongest applicants know their industry well and have existing relationships to build on.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-03",
+   "question": "How do I make money?",
+   "answer": "You sell direct to brands: each brand buys screen time across your network through a direct advertiser deal, by slot, at a fixed CPM (cost per thousand views) over an agreed period. Endemic brands, the ones your venues sell, are the natural first buyers because their ads can drive sales on the spot, but any brand that wants the audience can buy. The more venues and screens you add, the more you can earn.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-04",
+   "question": "What's in it for the venues?",
+   "answer": "A share of the advertising revenue you agree with them, slots to promote their own products and services, and promotions that adapt to the moment, such as time of day and weather, to lift sales. They don't have to find advertisers or run campaigns: that's your job.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-05",
+   "question": "What does it cost to get started?",
+   "answer": "There's a one-off platform setup fee, which keeps places for serious applicants ready to commit. After that you have a free roll-out runway to sign up venues and win your first advertisers before monthly platform fees apply, and those fees are based on outcomes, so we only grow when you do. Your other costs are your own AWS hosting, which scales with your network, and hardware. The full commercial terms for your industry are in the information pack.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-06",
+   "question": "What hardware do I need?",
+   "answer": "Every screen needs a media player to run your network's content, so even venues that already have screens need one plugged in. Players such as Amazon Signage are now low cost, and the platform runs on any signage player. Venues without screens also need a commercial display; we'll introduce you to recommended hardware partners for your industry.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-07",
+   "question": "Who pays for the screens and players?",
+   "answer": "It doesn't have to be you. A brand can fund the hardware as part of its advertising deal. A brand can commit to category exclusivity across your network for a set period, for example the only golf ball brand on screen for 12 months, which funds the roll-out. Or venues can buy their own. The information pack covers what works best in your industry.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 7,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-08",
+   "question": "Can I get exclusive rights to an industry?",
+   "answer": "Networks are set up by region and industry, and sized to the audience their venues reach. Exclusivity goes to people who know that industry and already have relationships with its venues and the brands that sell through them, because those relationships are what launch and grow a network. Places are limited, and you keep your exclusivity by hitting the agreed roll-out and growth milestones.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 8,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-09",
+   "question": "Which industries can I choose?",
+   "answer": "Any business with a physical location where people shop or spend time: car dealerships, golf clubs, sailing clubs and marinas, fuel and convenience, trade suppliers, rural and farm supplies, independent grocery, liquor stores, hardware, utility shopfronts, gyms and leisure centres, and cafés and bakeries. Your industry shapes the venues, hardware, advertisers and roll-out, so we ask for it when you register your interest.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 9,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-10",
+   "question": "What do I get?",
+   "answer": "The white label platform, under your brand and in your own AWS account, with the playbooks, templates and sales framework to launch. Campaigns are created by talking a brief to the AI campaign agent, which builds the creative for every screen type, and they can adapt to context such as time, weather and local stock. Venue and customer data stays in your account, and the network and its advertiser relationships are yours.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 10,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-11",
+   "question": "How do advertisers know it works?",
+   "answer": "Every campaign reports plays and views by screen and venue. Where a venue shares its sales data, results are matched to sales of the advertised products, which is what brands pay a premium for.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 11,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-12",
+   "question": "How does the earnings estimate work?",
+   "answer": "The calculator multiplies venues, visitors per venue per day, the share who view the ads and displays per venue to get monthly ad views, then applies the CPM to get ad revenue. Your potential income is your share of that, before costs. It also estimates extra sales from personalised offers, which Retailer mode adds to the retailer's potential incremental income. It's an estimate to explore the opportunity, not a forecast.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 12,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-13",
+   "question": "How do I start my own retail media network?",
+   "answer": "You start in five steps: register your interest, get set up on the white label platform in your own AWS account, sign up venues, win your first advertisers and grow on outcomes. We onboard you with the playbooks, templates and sales framework to launch, and you have time to sign up venues and win advertisers before monthly platform fees apply.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 13,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-14",
+   "question": "How long does it take to launch?",
+   "answer": "The platform installs in your own AWS account in about 1 hour 15 minutes, as stated on the AWS Marketplace listing, so the technology is not what holds you back. How fast your network launches depends on how quickly you sign up venues, put players on their screens and win your first advertisers, and the free roll-out runway gives you time to do that before monthly platform fees apply.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 14,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-15",
+   "question": "How are in-store ads measured to industry standards?",
+   "answer": "Impressions, audiences and outcomes are measured in line with the IAB and MRC in-store retail media standards, so results stand up next to every other channel. Every campaign reports plays and views by screen and venue, with the same formats and definitions in every venue, and where a venue shares its sales data, campaigns are measured from screen to sale to show what was truly incremental.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 15,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-16",
+   "question": "Can brands buy my network programmatically?",
+   "answer": "Yes. You can sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It's an extra revenue stream on the inventory you already sell. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 16,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-17",
+   "question": "Should I join an existing network or run my own retail media network?",
+   "answer": "Run your own if you know an industry and its venues and want to own the network, its advertisers and its income. Joining an existing network is simpler, but its owner sets the prices, keeps the advertiser relationships and decides what your venues earn. On the white label platform your network carries your brand and runs in your own AWS account, and you have time to sign up venues and win advertisers before monthly platform fees apply.",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 17,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "run-your-own-rmn-18",
+   "question": "How do I get started?",
+   "answer": "Register your interest and tell us your industry and the relationships you have in it. There's no commitment: we'll send an information pack with the commercial model, exclusivity, hardware options and roll-out plan, then book a 20-minute call. Places are limited in each industry, so register your interest now. [Register your interest](/run-your-own-rmn/#request-info)",
+   "ownerPath": "/run-your-own-rmn/",
+   "ownerPageId": 10785,
+   "order": 18,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-01",
+   "question": "What is the difference between Personalisation Hub and Broadsign?",
+   "answer": "Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Broadsign is a digital signage and out-of-home advertising platform hosted by Broadsign, selling screens programmatically through its own SSP. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer's own sales in a closed loop.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-02",
+   "question": "Is Personalisation Hub an alternative to Broadsign for in-store retail media?",
+   "answer": "Yes. Personalisation Hub is an alternative for retailers that want to run their own in-store retail media network: self-hosted in their own AWS account, white-labelled with their own name, logo and domain, and selling slots through direct deals, programmatic guaranteed deals and open auction. You can start with the 30-day free trial on AWS Marketplace.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-03",
+   "question": "Do DSPs see shopper data on Personalisation Hub?",
+   "answer": "No. A bid request carries the slot, the screen's location and venue type, the deal and the floor price, and nothing about your shoppers. Your audiences and targeting rules stay inside your own AWS account, and the screen decides which approved campaign plays.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-04",
+   "question": "Why does self-hosting matter for retail media?",
+   "answer": "Because your shopper data is what makes your screens worth buying, and self-hosting keeps it yours. Personalisation Hub runs in your own AWS account, so audiences are built from your CDP, CRM and loyalty data inside your own cloud, advertisers see results rather than the raw data, and bid requests to DSPs carry nothing about your shoppers.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-05",
+   "question": "Can Personalisation Hub run on my existing screens?",
+   "answer": "Yes. Its player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type's playlist and your campaigns.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "broadsign-alternative-06",
+   "question": "Can I try Personalisation Hub before I buy?",
+   "answer": "Yes. Start a 30-day free trial on AWS Marketplace and run it in one store, in your own AWS account. After the trial it is added to your AWS bill, and you can cancel the subscription at any time if you decide not to continue.",
+   "ownerPath": "/broadsign-alternative/",
+   "ownerPageId": 10927,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-01",
+   "question": "What is the difference between Personalisation Hub and onQ Digital?",
+   "answer": "Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. onQ Digital supplies screens and installation, with a cloud CMS and its own programmatic SSP. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer's own sales in a closed loop.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-02",
+   "question": "Is there an alternative to onQ CMS for retail media?",
+   "answer": "Yes. Personalisation Hub is an alternative for retailers that want to run their own in-store retail media network: self-hosted in their own AWS account, white-labelled with their own name, logo and domain, with advertiser self-service and closed-loop sales measurement built in. It runs on the screens you already have, and you can start with the 30-day free trial on AWS Marketplace.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-03",
+   "question": "Can I run retail media on my existing screens without replacing hardware?",
+   "answer": "Yes. Personalisation Hub's player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type's playlist and your campaigns.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-04",
+   "question": "Why does self-hosting matter for retail media?",
+   "answer": "Because your shopper data is what makes your screens worth buying, and self-hosting keeps it yours. Personalisation Hub runs in your own AWS account, so audiences are built from your CDP, CRM and loyalty data inside your own cloud, advertisers see results rather than the raw data, and bid requests to DSPs carry nothing about your shoppers.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-05",
+   "question": "Does Personalisation Hub include sales attribution?",
+   "answer": "Yes. Closed-loop measurement is built in: every exposure is matched to the retailer's own checkout and sales data, store by store and screen by screen, so advertisers see the incremental result rather than a count of plays. Beyond media revenue, personalised offers shown at the moment of decision drive incremental sales for you and the brands that fund them.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "onq-digital-alternative-06",
+   "question": "Which is better for a retailer launching its own retail media network?",
+   "answer": "Personalisation Hub suits a retailer that wants to own its network: run it in its own AWS account under its own brand, sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them. onQ Digital may suit a retailer that wants one supplier for screens and installation.",
+   "ownerPath": "/onq-digital-alternative/",
+   "ownerPageId": 11200,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-01",
+   "question": "What is a connected retail experience?",
+   "answer": "A connected retail experience is a store visit in which the shopper's phone, the store's screens, the retailer's app and website and the store team all work from the same customer context. What the shopper does on one changes what the others show. On Personalisation Hub that means scanning a screen with QR Control, browsing from phone to screen and a mobile store site for every store.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 1,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-02",
+   "question": "What is a connected store?",
+   "answer": "A connected store is a physical store that works as part of the same system as the retailer's app, website and customer data. Check-in tells the platform who has arrived, and the screens, the shopper's phone and the staff tablet respond to that person. The store stops being a separate channel and becomes one more place where the same journey continues.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 2,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-03",
+   "question": "How do you connect the online and in-store shopping experience?",
+   "answer": "You connect them by giving the store the same customer context your app and website already use. Your CDP, CRM or loyalty system sends that data to the platform, a check-in such as a QR scan, a queue or an appointment links it to the visit, and the screens, the mobile store site and the staff tablet then show content chosen for that shopper.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 3,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-04",
+   "question": "How are QR codes used in retail stores?",
+   "answer": "QR codes in stores open product information, offers, queues and bookings on the shopper's phone. On Personalisation Hub they do two more things: a store's QR code opens that store's mobile site, and a QR Control code on a screen connects the phone to that screen, so the shopper can choose what it plays and the retailer learns what they came for.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 4,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-05",
+   "question": "Do shoppers need an app to scan a QR code in store?",
+   "answer": "No. Shoppers scan the code with their phone camera and the mobile store site opens in the browser, with nothing to install or sign up for. If you have your own app, the same site can be embedded in it, so shoppers who already use the app get the same connected experience there.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 5,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-06",
+   "question": "What is QR Control?",
+   "answer": "QR Control lets a shopper scan a code on a store screen and take the screen over from their own phone. The screen and the phone then work together: the shopper picks an experience on the phone, it plays on the screen and a message with the next step appears on the phone. You enable it screen by screen.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 6,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-07",
+   "question": "What is phone-to-screen browsing?",
+   "answer": "Phone-to-screen browsing is when a shopper browses on their phone and a store screen shows what they choose. After scanning the screen's QR code, the shopper sees the experiences that screen can play, such as a product guide, a demonstration or a game, and starts one with a tap. The phone is the controller and the screen is the display.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 7,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-08",
+   "question": "What is a mobile store site?",
+   "answer": "A mobile store site is a mobile web page the platform creates for every store, with no app to install. Its menu changes with the shopper's context: directions and opening hours away from the store, the queue once they have checked in, and a screen's campaigns when they are connected to that screen.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 8,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-09",
+   "question": "Does a connected retail experience share our customer data?",
+   "answer": "No. Personalisation Hub is self-hosted in your own AWS account, so customer data stays under your control. The platform uses your own first-party data, sent from your CDP, CRM or loyalty system, to choose what each shopper sees in store, and what shoppers do in store is reported back to you.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 9,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "connected-retail-experiences-10",
+   "question": "How do we get started with connected retail experiences?",
+   "answer": "Start with one store. Take the 30-day free trial on AWS Marketplace, install the platform in your own AWS account, set up the store's mobile site and switch on QR Control for one screen. The screens you already have can be used, and you can add stores, zones and campaigns once the first one works.",
+   "ownerPath": "/connected-retail-experiences/",
+   "ownerPageId": 11056,
+   "order": 10,
+   "slugs": [
+    "connected-experiences"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-01",
+   "question": "Who is Personalisation Hub for?",
+   "answer": "Any business with physical stores, venues or branches",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 1,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-02",
+   "question": "Which industries does Personalisation Hub serve?",
+   "answer": "Fuel & Convenience, Pubs & Hospitality, Telco Retail, Pharmacy, Retail Media, Grocery & Supermarkets, Fashion & Department Stores, Quick Service Restaurants, Banking",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 2,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-03",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Websites, mobile apps, entrance and in-store screens, smart shelves, fuel pumps, menu boards, bar screens and ATMs",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 3,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-04",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 4,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-05",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 5,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-06",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 6,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-07",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 7,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-08",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/",
+   "ownerPageId": 9502,
+   "order": 8,
+   "slugs": [],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-01",
+   "question": "What is an in-store retail media platform?",
+   "answer": "An in-store retail media platform lets a retailer sell its store screens, app and website to brands and suppliers as advertising, and prove the sales that advertising drove. With Personalisation Hub it runs in your own AWS account: advertisers book campaigns themselves, audiences come from your own first-party data, and every exposure is matched to sales with closed-loop measurement.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-02",
+   "question": "How does a retailer launch an in-store retail media network?",
+   "answer": "A retailer launches one in five steps: install the platform, connect first-party data, choose what to sell, open advertiser self-service and measure against sales. With Personalisation Hub you start with the screens, app and website you already have, run it in one store on a 30-day free trial, prove the results to your first advertisers and then roll out across your stores.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-03",
+   "question": "How do brands and suppliers buy screen time in our stores?",
+   "answer": "Brands and suppliers buy screen time through self-service, in a direct deal with you: they choose stores, screens and dates, upload their creative and book the campaign themselves. You decide which audiences and screens they can reach, audiences are built from your own loyalty data, and campaigns keep optimising as results come in, so it needs no extra ad operations team.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-04",
+   "question": "How is in-store retail media measured against sales (closed-loop measurement)?",
+   "answer": "In-store retail media is measured with closed-loop measurement: every exposure is matched back to checkout and sales data. Personalisation Hub links each sale to the campaigns and screens that drove it, so advertisers see the incremental result rather than a count of plays or the raw data, and you see which screens pay for themselves. The same loop optimises each campaign's next version.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-05",
+   "question": "Should a retailer build, buy or join a retail media network?",
+   "answer": "Most retailers with their own stores should buy a platform and run the network themselves. Building the software in-house is a large engineering project, and joining a network or handing it to a media partner gives away control of the screens, inventory, shopper data and a share of the revenue. A self-hosted platform such as Personalisation Hub runs in your own AWS account, so you keep all four and advertisers book through self-service.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-06",
+   "question": "How much should a retailer charge brands for in-store screen ads?",
+   "answer": "Charge what your audience and its proven sales are worth to the brands that sell in your stores. In a direct deal, a brand buys slots in your screen rotation, by store, screen and daypart, at a fixed price over an agreed period, and you set the price of each deal. Closed-loop sales results are what support a higher price when the brand renews.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-07",
+   "question": "How do you prove in-store media drove extra sales, not sales that would have happened anyway?",
+   "answer": "You compare sales of the advertised products with what they would have been without the campaign, which is called incremental lift. That comparison needs a baseline, such as similar stores that did not run the campaign or the same stores in a period without it. Personalisation Hub supplies the data it is built on: every exposure matched to checkout and sales of the advertised products, store by store and screen by screen.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 7,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-08",
+   "question": "Is retail media only about selling ad space?",
+   "answer": "No. Selling screen time to brands is the first revenue line, and for most retail media teams the main one, but it is not the whole prize. Personalised offers on your in-store screens, shown at the moment of decision, drive incremental sales for you and the brand together. Endemic brands, the brands you already stock, get more from every advertising dollar, and you earn media revenue plus the extra sales.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 8,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-09",
+   "question": "How do personalised in-store offers increase sales for retailers and brands?",
+   "answer": "Personalised in-store offers increase sales by showing each shopper an offer that fits them and the moment, on the screen in front of them while they decide. A brand funds the offer for a product you already stock, and the screen picks it using your loyalty data, the store, the time, the weather and stock. More shoppers buy, so you sell more and the brand gets measurable incremental sales from its spend.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 9,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-10",
+   "question": "How do computer vision and edge AI improve in-store retail media results?",
+   "answer": "Computer vision and edge AI let a screen react to who is in front of it right now. Optional computer vision runs on the display's own device at the edge, uses only anonymous audience attributes such as age and gender, and stores no images of shoppers. Combined with your loyalty data, the store, the time, the weather and stock, the screen picks the best version of each campaign, and every result improves the next.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 10,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-11",
+   "question": "How much loyalty data or audience does a retailer need to start?",
+   "answer": "You can start with no loyalty data at all, because screens can already change content by store, time of day, weather and stock. Connecting your loyalty, CRM and CDP data later adds audiences that advertisers can target and sales they can be measured against, all inside your own AWS account. Start in one store on the 30-day free trial and connect more data as the network grows.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 11,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-12",
+   "question": "Who runs a retail media network day to day?",
+   "answer": "A small team inside the retailer runs it: someone who sells to brands and suppliers, and someone who plans the screens and reports results. Personalisation Hub handles most of the rest. Advertisers choose stores, screens and dates, upload their creative and book campaigns themselves, campaigns keep optimising as results come in, and the AI campaign agent can build creative from a brief, so you need no extra ad operations team.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 12,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-13",
+   "question": "Will in-store ads annoy shoppers?",
+   "answer": "No. In-store ads don't annoy shoppers when they are relevant and mixed with useful content. You decide how many campaigns play in each screen rotation and how many of those slots brands can buy, so your own offers, services and store information keep their place. Content changes with the time of day, weather, stock and the shoppers in front of the screen, so people see fewer, better-matched messages instead of the same ad on repeat.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 13,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-14",
+   "question": "Can in-store screens be sold programmatically through DSPs?",
+   "answer": "Yes. You can sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It's an extra revenue stream on the inventory you already sell. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 14,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-15",
+   "question": "Can DSPs see our shopper or loyalty data?",
+   "answer": "No. A DSP's bid carries a price, the advertiser and a creative reference, and nothing about your shoppers. Your audiences and targeting rules stay inside your own AWS account, and the choice of which campaign plays is made on the screen.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 15,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-16",
+   "question": "Can a programmatic campaign be personalised to the shopper at the screen?",
+   "answer": "Yes. The advertiser sets up localised and personalised versions in your platform and you approve them. When the DSP's bid wins, the screen plays the version that fits the moment, including for a loyalty member who has checked in.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 16,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-17",
+   "question": "How do retailers sell in-store screen advertising to brands?",
+   "answer": "Each screen's rotation is split into slots. The retailer keeps some for its own campaigns and sells the rest: as a direct deal with a brand, as a programmatic guaranteed deal through a DSP, or in open auction for slots left unsold. Brands sign in, build their campaigns and target them with only the criteria the retailer offers, and nothing plays until the retailer approves it.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 17,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-18",
+   "question": "How do in-store screens connect to DSPs?",
+   "answer": "Over standard OpenRTB. Each screen's slots are offered as programmatic inventory, in open auction or as deals for named buyers. The bid request carries the slot, the screen's location and venue type, and the floor price, but never shopper or loyalty data. When a bid wins, the advertiser's approved creative plays in the slot.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 18,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-19",
+   "question": "What's the difference between a retail media platform and digital signage software?",
+   "answer": "Digital signage software schedules content on screens. A retail media platform also sells screen slots to advertisers, lets them target and book campaigns, gives the retailer approval over what plays, and measures results against sales. Personalisation Hub does both from one platform, self-hosted in the retailer's own AWS account.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 19,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-20",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. Its player runs on the signage hardware you have, so you can start with the entrance, aisle and counter screens already in your stores and add screens only where you want more reach.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 20,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-21",
+   "question": "Do advertisers get access to our shopper data?",
+   "answer": "No. Audiences are built and activated inside your own cloud, from your own CDP, CRM and loyalty data. Advertisers see reach and sales results, never the underlying shopper data, which keeps you in control of who can reach which audiences and protects the trust that makes your network worth buying.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 21,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-22",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results to your first advertisers before you roll out.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 22,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-retail-media-23",
+   "question": "Who is Personalisation Hub for in Retail Media?",
+   "answer": "Retailers launching or growing their own in-store retail media network",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 23,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-24",
+   "question": "What results does Personalisation Hub help Retail Media businesses improve?",
+   "answer": "New media revenue, Less manual ad operations, Advertiser rebooking, Incremental sales",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 24,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-25",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, Entrance screen, Smart shelf",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 25,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-26",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 26,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-27",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 27,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-28",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 28,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-29",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 29,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-retail-media-30",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/retail-media/",
+   "ownerPageId": 9971,
+   "order": 30,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-01",
+   "question": "What software can a convenience store chain use to personalise offers in store?",
+   "answer": "A convenience chain can use Personalisation Hub, in-store personalisation and retail media software that runs in its own AWS account. It combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, and picks the offer for each moment on the mobile app, fuel pump screen, shopfront screen and counter screen. Every result is measured from screen to sale.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 1,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-02",
+   "question": "Can fuel pump and forecourt screens show personalised offers?",
+   "answer": "Yes. Fuel pump and forecourt screens at a gas station can show offers chosen for the moment: app members are recognised at the pump and offered something inside that fits the time of day, the weather and what is in stock. Shopfront screens add audience-aware creative with a dynamic QR code for the offer, and the same campaign follows through to the counter screen.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 2,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-03",
+   "question": "How do convenience retailers turn fuel-only customers into in-store shoppers?",
+   "answer": "They give fuel-only customers a reason to walk in while they are still at the pump. Personalisation Hub recognises app members at the pump and offers something inside that fits the moment, such as a free coffee with today's fill, then repeats it on the shopfront and counter screens. Fuel-to-store conversion is measured, so you can see which offers bring people in.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 3,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-04",
+   "question": "What is a retail media network for convenience stores, and how do suppliers pay for screen time?",
+   "answer": "A retail media network for convenience stores sells your forecourt, counter and in-store screens to suppliers as advertising. Suppliers book screen time by site and by daypart, upload their creative and pay you a media fee, and they often fund the offer too, such as two frozen drinks for $4 on a hot afternoon. Suppliers book and manage campaigns themselves, so it needs no extra ad operations team.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 4,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-05",
+   "question": "How can loyalty app data personalise offers on store screens?",
+   "answer": "Loyalty app data tells Personalisation Hub who is at the pump or in the store and what they usually buy, so the screens can show an offer that fits. An app member who only buys fuel can be offered a coffee, and a lapsed member can get a win-back meal deal. The data stays in your own AWS account, and suppliers see results, never the raw data.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 5,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-06",
+   "question": "What should a convenience chain look for in a digital signage platform?",
+   "answer": "Look for a forecourt digital signage platform that works on the screens you already have, changes content by site, daypart, weather and stock, and uses your own loyalty data without sharing it. It should manage every store and screen centrally, let suppliers buy screen time, measure results against sales and run on infrastructure you control. Personalisation Hub does all of this in your own AWS account.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 6,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-07",
+   "question": "Can we run our own in-store media network in our own AWS account?",
+   "answer": "Yes. Personalisation Hub is self-hosted in your own AWS account (VPC) and on your own domain, so your in-store media network, its audiences and its sales results stay under your control. You sell forecourt, counter and in-store screens under your own brand, suppliers book their own campaigns, and the platform is billed through your AWS account.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 7,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-08",
+   "question": "How is in-store media measured against sales?",
+   "answer": "In-store media is measured by matching every exposure to sales. Personalisation Hub links each campaign and screen to the purchases that followed, so you and your suppliers see the incremental result, store by store, rather than a count of plays. The same closed loop optimises each campaign's next version, and suppliers who can see what sold are more likely to book again.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 8,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-09",
+   "question": "How do you advertise on fuel pump screens?",
+   "answer": "You book screen time on the pump screens of the gas stations you want, by daypart, through the retailer's self-service. With Personalisation Hub, suppliers and brands choose sites, screens and dates, upload their creative and book the campaign themselves, while the retailer decides which screens and dayparts can be sold. Ads can change with the time of day, weather and stock, and app members can be offered something to buy inside.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 9,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-10",
+   "question": "Should a fuel retailer join a forecourt media network or run its own?",
+   "answer": "Run its own if it wants to keep the media revenue, the loyalty data and the supplier relationships. Joining a forecourt media network is less work, but that network sells your screens, sets the prices and pays you a share. Running your own on a self-service platform means suppliers book the pump, shopfront and counter screens themselves, so a small team can sell and report campaigns across every site.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 10,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-11",
+   "question": "Does pump and forecourt media drive in-store sales?",
+   "answer": "Yes. Pump and forecourt screens drive in-store sales when they give drivers a reason to walk in, such as a coffee or meal deal that fits the time of day and the weather. Personalisation Hub follows the offer through to the shopfront and counter screens, matches every exposure to sales and measures fuel-to-store conversion, so you can see which offers bring drivers inside and which don't.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 11,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-12",
+   "question": "How often should a convenience retailer message loyalty members?",
+   "answer": "Message loyalty members when there is a reason to, not on a fixed schedule. The best moment is when they are on site, at the pump, the shopfront or the counter, where an offer that fits the time, weather and stock can be used straight away. Personalisation Hub picks those moments from your own loyalty data and measures what each offer sold, so you can drop the messages that don't sell.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 12,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-13",
+   "question": "How do you stop pump screens annoying drivers?",
+   "answer": "Mix useful content with the ads and make every message fit the moment. Pump screens can show today's offers, local information and products from inside the store alongside paid supplier ads, and you decide how many campaigns play in each rotation and how many slots suppliers can buy. Content changes by site, daypart, weather and stock, so drivers see fewer, more relevant messages during the fill.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 13,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-14",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. Its player runs on the signage hardware you have, so you can start with the pump, window and counter screens already in your stores and add screens only where you want more reach.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 14,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-15",
+   "question": "Can we run it across thousands of stores?",
+   "answer": "Yes. Content, localisation and device monitoring are managed centrally for every store and screen, on infrastructure that scales in your own AWS account. Head office sets a campaign once, and each site gets the version that fits its location, daypart, weather and stock, so a national network runs from one place.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 15,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-16",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one site before you roll out.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 16,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-convenience-17",
+   "question": "Who is Personalisation Hub for in Fuel & Convenience?",
+   "answer": "Fuel and convenience store networks",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 17,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-18",
+   "question": "What results does Personalisation Hub help Fuel & Convenience businesses improve?",
+   "answer": "Fuel-to-store conversion, Basket size, App member visits, Retail media revenue",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 18,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-19",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Mobile app, Fuel pump screen, Shopfront screen, Counter screen",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 19,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-20",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 20,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-21",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 21,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-22",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 22,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-23",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 23,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-convenience-24",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/convenience/",
+   "ownerPageId": 9845,
+   "order": 24,
+   "slugs": [
+    "convenience"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-01",
+   "question": "What is an in-store personalisation platform for supermarkets?",
+   "answer": "An in-store personalisation platform decides what each screen, app and store site shows, moment by moment, for the shoppers in front of it. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, and personalises entrance screens, smart shelves, your app and your website in real time, inside your own AWS account.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 1,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-02",
+   "question": "How can supermarkets use loyalty data on in-store screens?",
+   "answer": "Supermarkets use loyalty data to decide what plays at the door and on the shelf for the shoppers who are there. Loyalty check-in and the live audience mix choose the content, so a lapsed Gold member can see double points on barbecue lines on a sunny Saturday. Your loyalty data is activated inside your own AWS account and is never shared with anyone.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 2,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-03",
+   "question": "What is an in-store retail media platform for grocery retailers?",
+   "answer": "An in-store retail media platform lets a grocer sell its aisle, end-cap and entrance screens, app and website to suppliers as advertising. With Personalisation Hub, suppliers choose stores, screens and dates and upload creative themselves, audiences are built from your loyalty data inside your own cloud, and every sale is proven back to the supplier that paid for it.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 3,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-04",
+   "question": "How do grocers prove in-store media drove sales (closed-loop measurement)?",
+   "answer": "Grocers prove it with closed-loop measurement: every exposure is matched back to checkout and sales data. Personalisation Hub links each sale to the campaigns and screens that drove it, so suppliers see the incremental result rather than raw data, and you see which screens paid for themselves. The same loop optimises each campaign's next version.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 4,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-05",
+   "question": "Can supermarket digital signage be personalised with AI?",
+   "answer": "Yes. Personalisation Hub is AI-native digital signage: it picks the next best experience for each screen from live store context and your own customer data, and its closed loop learns from sales to optimise each campaign's next version. AI agents can also create campaigns for your team, and everything runs inside your own AWS account.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 5,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-06",
+   "question": "Can a grocer run a white-label retail media network themselves?",
+   "answer": "Yes. Personalisation Hub runs in your own AWS account and on your own domain, so the retail media network carries your brand, your audiences and sales data stay with you, and suppliers book campaigns through self-service. You can start in one store, prove the results and then roll out across the estate. The features page explains how the platform works.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 6,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-07",
+   "question": "Can shoppers leave a deli or service counter queue and come back when called?",
+   "answer": "Yes. Shoppers scan the QR code on the counter display, join the queue from their phone and pick what they are there to buy, such as sliced meats or cheese, then keep shopping until they are called back to the counter. Staff see each reason, and screens can play offers that match what the people in the queue want, so waiting time becomes shopping time.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 7,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-08",
+   "question": "How much does supermarket digital signage cost, and how fast does it pay back?",
+   "answer": "It depends on how many stores and screens you run, so use the calculator on this page to estimate the return for your own stores. Personalisation Hub runs on the screens you already have, which keeps the hardware cost down. Start with a 30-day free trial on AWS Marketplace; after the trial it is added to your AWS bill, so you can see it pay back in one store before you roll out.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 8,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-09",
+   "question": "Where should screens go in a supermarket?",
+   "answer": "Put screens where shoppers make decisions: at the entrance, at the end of aisles, on the shelf edge and at deli and service counters. Entrance screens set out the day's offers, aisle and shelf-edge screens reach shoppers next to the product, and counter screens turn waiting time into shopping time. Start with the screens you already have, then add more where suppliers want to book and where results show they sell.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 9,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-10",
+   "question": "Can an independent or regional grocer run its own retail media network?",
+   "answer": "Yes. A regional grocer can run its own network without an ad operations team, because Personalisation Hub works on the screens it already has and suppliers book campaigns through self-service. Start in one store on the 30-day free trial, prove the results to your first suppliers and roll out store by store. Independent grocers can also be brought together into one network by an operator.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 10,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-11",
+   "question": "What happens to shoppers' loyalty data?",
+   "answer": "It stays in your own AWS account. Personalisation Hub is self-hosted, so audiences are built and activated inside your own cloud from your CDP, CRM and loyalty data, and the data is never shared. Suppliers and advertisers see reach and sales results, never the underlying shopper data, which keeps you in control of who can reach which audiences and protects the trust of your shoppers.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 11,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-12",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. Its player runs on the signage hardware you have, so your supermarket digital signage can start with the entrance, aisle and shelf-edge screens already in your stores and add screens only where you want more reach.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 12,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-13",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one store before you roll out.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 13,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-grocery-14",
+   "question": "Who is Personalisation Hub for in Grocery & Supermarkets?",
+   "answer": "Supermarkets and grocers",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 14,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-15",
+   "question": "What results does Personalisation Hub help Grocery & Supermarkets businesses improve?",
+   "answer": "Basket size, Category growth, Promotion uplift, Retail media revenue",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 15,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-16",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, Entrance screen, Smart shelf",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 16,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-17",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 17,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-18",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 18,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-19",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 19,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-20",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 20,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-grocery-21",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/grocery/",
+   "ownerPageId": 9986,
+   "order": 21,
+   "slugs": [
+    "grocery"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-01",
+   "question": "What is pharmacy digital signage?",
+   "answer": "Pharmacy digital signage is the screens in a pharmacy window, aisles, waiting area and counter, managed centrally to show health, service and product messages. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is waiting, so front-of-house promotions, service information and queue updates reach the right customer at the right moment, in every pharmacy.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 1,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-02",
+   "question": "What should pharmacy screens show while customers wait for a prescription?",
+   "answer": "Pharmacy screens should show the queue and wait time first, then helpful content that fits the moment: services such as vaccinations or health checks, seasonal health tips and front-of-house offers. Personalisation Hub joins the virtual queue and appointments to the screens, so a waiting customer sees when they will be served, and the campaign changes with the time of day, the weather and stock.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 2,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-03",
+   "question": "How does personalisation work in a pharmacy?",
+   "answer": "Personalisation in a pharmacy means each screen, the app and the website show what suits the customer and the moment. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, then picks the campaign for each screen and hands the customer over to the pharmacist with the context they need, all inside your own AWS account.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 3,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-04",
+   "question": "Can customers control a pharmacy screen from their phone?",
+   "answer": "Yes. With QR Control a pharmacy screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They choose a product guide or a service on the phone and it plays on the screen, while the next step, such as joining the queue, appears on their phone.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 4,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-05",
+   "question": "How do we connect our app and website with the pharmacy?",
+   "answer": "You connect them by letting the app, the website and the pharmacy work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub, and check-in by virtual queue, appointment, click and collect or a QR scan tells it who has arrived, so an online order or a booked service carries straight through to the screens and the counter.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 5,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-06",
+   "question": "Is customer health information used for targeting?",
+   "answer": "No. Targeting and advertising use aggregate or de-identified data only, and promotions apply to front-of-house products only, never to products that need pharmacist approval. The pharmacist view is for serving the customer, never for advertising. The platform runs in your own AWS account, so customer data stays under your control and suppliers see campaign results, never the data behind them.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 6,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-07",
+   "question": "Can a pharmacy earn retail media revenue from its screens?",
+   "answer": "Yes. Suppliers can book your pharmacy screens as a retail media channel: they choose pharmacies, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised front-of-house offers are a joint opportunity: extra in-store sales shared between you and the brands that fund them.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 7,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-08",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your pharmacies, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 8,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-09",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one pharmacy. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one pharmacy before you roll out.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 9,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-pharmacy-10",
+   "question": "Who is Personalisation Hub for in Pharmacy?",
+   "answer": "Community pharmacies and pharmacy groups",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 10,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-11",
+   "question": "What results does Personalisation Hub help Pharmacy businesses improve?",
+   "answer": "In-pharmacy conversion, Front-of-house basket, Walk-ins, Media revenue",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 11,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-12",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, Entrance screen, Smart shelf",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 12,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 13,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 14,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 15,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 16,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-pharmacy-17",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/pharmacy/",
+   "ownerPageId": 9893,
+   "order": 17,
+   "slugs": [
+    "pharmacy"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-01",
+   "question": "What is telco retail digital signage?",
+   "answer": "Telco retail digital signage is the window, wall, wait-area and counter screens in a mobile or broadband store, managed centrally to show plans, devices and offers. With Personalisation Hub each screen chooses what to play from the time, stock and who is in the store, so walk-in offers, queue updates and upgrade messages reach the right customer while they shop or wait.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 1,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-02",
+   "question": "How does personalisation work in a telco store?",
+   "answer": "Personalisation in a telco store means the screens, the app and the website show what suits each customer and the moment. Personalisation Hub combines live store context with your own CDP, CRM and loyalty data, so an existing customer due an upgrade and a first-time walk-in see different offers, and the store team sees the context before the conversation starts.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 2,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-03",
+   "question": "How can digital signage reduce waiting in a telco store?",
+   "answer": "Digital signage reduces waiting by showing customers where they are in the queue and putting the wait to use. Personalisation Hub joins the virtual queue and appointments to the screens: customers check in, see their place and expected wait, and browse plans and devices that fit them, so the conversation with the team starts from what they already looked at.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 3,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-04",
+   "question": "Can customers control a store screen from their phone?",
+   "answer": "Yes. With QR Control a store screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They compare plans or devices on the phone and the screen shows their choice, while the next step, such as joining the queue, appears on their phone.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 4,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-05",
+   "question": "How do we join online and in-store for telco customers?",
+   "answer": "You join them by letting the app, the website and the store work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub, and check-in by virtual queue, appointment, click and collect or a QR scan tells it who has arrived, so a plan compared online or an order placed in the app carries through to the store screens and the team.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 5,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-06",
+   "question": "Can we add our own check-in?",
+   "answer": "Yes. Alongside the built-in virtual queue, appointments, click and collect, QR and proximity check-in, you can add your own through the Visitor API and edge models. Every check-in method feeds the same customer context, so the screens, the app and the store team respond the same way however the customer arrived, and your existing systems keep doing their job.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 6,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-07",
+   "question": "Can telco stores earn retail media revenue from their screens?",
+   "answer": "Yes. Device and accessory brands can book your store screens as a retail media channel: they choose stores, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised in-store offers are a joint opportunity: extra sales shared between you and the brands that fund them.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 7,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-08",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your stores, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 8,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-09",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one store before you roll out.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 9,
+   "slugs": [
+    "telco"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-telco-10",
+   "question": "Who is Personalisation Hub for in Telco Retail?",
+   "answer": "Telco retail stores",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 10,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-11",
+   "question": "What results does Personalisation Hub help Telco Retail businesses improve?",
+   "answer": "Walk-ins, In-store conversion, Post-pay subscriptions, Walk-out rate",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 11,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-12",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, Entrance screen, Device display",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 12,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 13,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 14,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 15,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 16,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-telco-17",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "order": 17,
+   "slugs": [
+    "telco"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-01",
+   "question": "What is pub digital signage?",
+   "answer": "Pub digital signage is the screens behind the bar, by the entrance, in dining areas and outside, managed centrally to show menus, events, sport and offers. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is in the room, so a quiet afternoon, a busy match night and a Sunday lunch each get the right content.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 1,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-02",
+   "question": "What should screens in a pub or venue show?",
+   "answer": "Screens in a pub or venue should show what helps the guest right now: the menu and today's specials, upcoming events and fixtures, happy hour or set-menu offers, and booking or waitlist updates. Personalisation Hub changes them by daypart, weather and stock, and can follow the room, so the screens promote food at lunch and drinks and events in the evening.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 2,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-03",
+   "question": "How does personalisation work in pubs and hospitality venues?",
+   "answer": "Personalisation in a venue means the screens, the app and the website respond to each guest and the session. Personalisation Hub combines live venue context (time, weather and stock) with your own CRM and loyalty data, so a regular sees an offer that fits what they usually order, a new guest sees what the venue is known for, and quiet periods get their own offers.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 3,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-04",
+   "question": "Can guests control a venue screen from their phone?",
+   "answer": "Yes. With QR Control a venue screen shows a QR code that keeps changing; the guest scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse the menu, events or offers on the phone and the screen shows their choice, while the next step, such as joining the waitlist, appears on their phone.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 4,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-05",
+   "question": "How do we connect bookings, our app and the venue?",
+   "answer": "You connect them by letting bookings, the app, the website and the venue work from the same guest context. Your CRM or loyalty data reaches Personalisation Hub, and a booking, the waitlist or a QR scan tells it who has arrived, so what a guest booked or ordered online carries through to the screens and the team on the night.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 5,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-06",
+   "question": "Does it work with our booking system?",
+   "answer": "Yes. Use the built-in bookings and waitlist, or connect your existing booking system through APIs, so check-in and screens stay in sync. Either way a booking tells the platform who is coming and when, so the venue can greet the guest, show the right offers on the night and follow up afterwards, without the team switching between systems.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 6,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-07",
+   "question": "Can a pub earn revenue from drinks brands on its screens?",
+   "answer": "Yes. Drinks and food brands can book your venue screens as a media channel: they choose venues, screens and sessions, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised offers are a joint opportunity: extra sales shared between you and the brands that fund them.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 7,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-08",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your venues, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 8,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-09",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one venue. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one venue before you roll out.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 9,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-hospitality-10",
+   "question": "Who is Personalisation Hub for in Pubs & Hospitality?",
+   "answer": "Pubs, bars and hospitality venues",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 10,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-11",
+   "question": "What results does Personalisation Hub help Pubs & Hospitality businesses improve?",
+   "answer": "Revenue per head, Bookings, Quiet-period covers, Repeat visits",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 11,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-12",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Venue website, Venue app, Entrance screen, Bar screen",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 12,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 13,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 14,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 15,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 16,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-hospitality-17",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/hospitality/",
+   "ownerPageId": 9861,
+   "order": 17,
+   "slugs": [
+    "hospitality"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-01",
+   "question": "What is digital signage for fashion retail?",
+   "answer": "Digital signage for fashion retail is the window, entrance, floor, fitting-room and till screens in a fashion or department store, managed centrally to show collections, looks and offers. With Personalisation Hub each screen chooses what to play from the time, the weather, stock and who is in the store, so the window and the floor always show what will sell today.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 1,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-02",
+   "question": "How does in-store personalisation work in fashion stores?",
+   "answer": "In-store personalisation in fashion means the screens, the app and the website respond to each shopper and the moment. Personalisation Hub combines live store context (time, weather and stock) with your own CDP, CRM and loyalty data, so a shopper who browsed a collection online can see it in store, and the screens never promote a size or line that has sold out.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 2,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-03",
+   "question": "Can shoppers browse a store screen from their phone?",
+   "answer": "Yes. With QR Control a store screen shows a QR code that keeps changing; the shopper scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse looks or a product guide on the phone and the screen shows their choice, while the next step, such as booking a fitting room, appears on their phone.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 3,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-04",
+   "question": "How do we join online browsing and the store?",
+   "answer": "You join them by letting the app, the website and the store work from the same customer context. Your CDP, CRM or loyalty data reaches Personalisation Hub on your own domain, and check-in by appointment, click and collect or a QR scan tells it who has arrived, so what a shopper saved or ordered online carries through to the screens and the team.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 4,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-05",
+   "question": "Does it rely on third-party cookies?",
+   "answer": "No. Personalisation Hub runs on your own domain with first-party data, so it links online and in-store behaviour without third-party cookies. Your customer data stays in your own AWS account, and the website, the app and the store screens all read the same first-party context, so personalisation keeps working as browsers block third-party tracking.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 5,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-06",
+   "question": "How can screens help in the fitting room?",
+   "answer": "Screens help in the fitting room by keeping the queue moving and suggesting what goes with what the shopper is trying on. Personalisation Hub joins the fitting-room queue to the screens, so shoppers see their place and wait time, and the screen can show matching items that are in stock in this store, which staff can bring to the room.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 6,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-07",
+   "question": "Can fashion stores sell screen time to brands?",
+   "answer": "Yes. Brands and concessions can book your store screens as a retail media channel: they choose stores, screens and dates, upload their creative and pay you a media fee, and closed-loop measurement proves the sales each campaign drove. On top of that media revenue, personalised in-store offers are a joint opportunity: extra sales shared between you and the brands that fund them.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 7,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-08",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your stores, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 8,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-09",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one store. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one store before you roll out.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 9,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-fashion-10",
+   "question": "Who is Personalisation Hub for in Fashion & Department Stores?",
+   "answer": "Fashion and department stores",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 10,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-11",
+   "question": "What results does Personalisation Hub help Fashion & Department Stores businesses improve?",
+   "answer": "In-store conversion, Average transaction value, Click and collect add-ons, Footfall",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 11,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-12",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, Window screen, Fitting-room screen",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 12,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 13,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 14,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 15,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 16,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-fashion-17",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/fashion/",
+   "ownerPageId": 10002,
+   "order": 17,
+   "slugs": [
+    "fashion"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-01",
+   "question": "What is QSR digital signage?",
+   "answer": "QSR digital signage is the digital menu boards, drive-thru screens, order points and promotional screens in a quick service restaurant, managed centrally. With Personalisation Hub each screen chooses what to play from the daypart, the weather, stock and who is ordering, so breakfast, lunch and late-night menus change by themselves and every restaurant shows offers it can actually serve.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 1,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-02",
+   "question": "How do personalised digital menu boards work?",
+   "answer": "Personalised digital menu boards change what they promote for the moment and the customer. Personalisation Hub switches the board by daypart, pushes items that suit the weather, drops items that are running low and, when a loyalty member is recognised at the order point or in the app, suggests an add-on that fits what they usually order, so order value rises without slowing service.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 2,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-03",
+   "question": "Can we change menu board content centrally?",
+   "answer": "Yes. Update a promotion once and it rolls out to every restaurant, adapted to local dayparts, weather and events. Restaurants can be grouped into segments, such as drive-thru sites or city centre sites, so each group gets the version that suits it, and every change is scheduled and tracked from one place instead of store by store.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 3,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-04",
+   "question": "Can personalisation work at the drive-thru?",
+   "answer": "Yes. Drive-thru screens are managed like every other screen in the restaurant, so they change by daypart, weather and stock, and they can follow the order: when an app member checks in or an order is placed, the screen can suggest an add-on that fits it. The same campaign carries through to the order point and the pick-up screen.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 4,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-05",
+   "question": "Can customers control a restaurant screen from their phone?",
+   "answer": "Yes. With QR Control a restaurant screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse the menu or a combo on the phone and the screen shows their choice, while the next step, such as ordering ahead, appears on their phone.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 5,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-06",
+   "question": "How do we connect app orders and the restaurant?",
+   "answer": "You connect them by letting the app, the website and the restaurant work from the same customer context. Your CRM or loyalty data reaches Personalisation Hub, and an app order, a queue check-in or a QR scan tells it who has arrived, so the order screen, the menu boards and the team see the same order and the right follow-up offer.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 6,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-07",
+   "question": "Is our customer data shared outside our business?",
+   "answer": "No. Personalisation Hub is self-hosted in your own AWS account, so customer, loyalty and order data stays inside your own cloud and never passes through us. Audiences are built inside your environment, and any brand funding a promotion sees campaign results, never the customer data behind them, so you keep control of your data and your customer relationships.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 7,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-08",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the menu boards, order points and screens already in your restaurants, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 8,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-09",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one restaurant. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one restaurant before you roll out.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 9,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-qsr-10",
+   "question": "Who is Personalisation Hub for in Quick Service Restaurants?",
+   "answer": "Quick service restaurant chains",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 10,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-11",
+   "question": "What results does Personalisation Hub help Quick Service Restaurants businesses improve?",
+   "answer": "Average order value, Upsell take-up, Visit frequency, Promotion uplift",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 11,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-12",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Mobile app, Drive-thru screen, Menu board, Self-order kiosk",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 12,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-13",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 13,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-14",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 14,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-15",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 15,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-16",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 16,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-qsr-17",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/qsr/",
+   "ownerPageId": 10018,
+   "order": 17,
+   "slugs": [
+    "qsr"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-01",
+   "question": "What is bank branch digital signage?",
+   "answer": "Bank branch digital signage is the window, wall, waiting-area and counter screens in a branch, managed centrally to show products, services and queue information. With Personalisation Hub each screen chooses what to play from the time, the branch and who is waiting, so home loan, savings and service messages reach the right customer while they wait, in every branch.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 1,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-02",
+   "question": "How does personalisation work in a bank branch?",
+   "answer": "Personalisation in a branch means the screens, the app and the website respond to each customer and the moment. Personalisation Hub combines live branch context with your own CRM data inside your own AWS account, so a customer who booked a home loan appointment sees relevant information while they wait, and the banker sees the context before the conversation starts.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 2,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-03",
+   "question": "How can branch screens help customers waiting for an appointment?",
+   "answer": "Branch screens help by showing customers their place in the queue and putting the wait to use. Personalisation Hub joins the virtual queue and appointments to the screens: customers check in, see when they will be served and browse general information about the products and services they came for, so the meeting with the banker starts from what they already looked at.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 3,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-04",
+   "question": "Can customers use their phone with branch screens?",
+   "answer": "Yes. With QR Control a branch screen shows a QR code that keeps changing; the customer scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse a product guide on the phone and the screen shows their choice, while the next step, such as booking an appointment, appears on their own phone.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 4,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-05",
+   "question": "How do we join online banking journeys and the branch?",
+   "answer": "You join them by letting the app, the website and the branch work from the same customer context. Your CRM data reaches Personalisation Hub inside your own cloud, and check-in by virtual queue, appointment or a QR scan tells it who has arrived, so an enquiry started online carries through to the branch screens and the banker.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 5,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-06",
+   "question": "How does it fit our security requirements?",
+   "answer": "It is self-hosted in your own AWS account, so it sits behind your existing security, privacy and compliance controls, and your customer data never passes through us. Your own team decides which data the platform may use, audiences are built inside your environment, and you keep the same access, audit and data-residency controls you apply to your other systems.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 6,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-07",
+   "question": "Do we need new screens?",
+   "answer": "No. Personalisation Hub works with any digital signage device, alongside the check-in, app and data systems you already run. You register the screens and players already in your branches, and the platform manages what each one plays centrally, so you can start with the hardware you have and add screens only where they earn their place.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 7,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-08",
+   "question": "How do we get started?",
+   "answer": "Start a 30-day free trial on AWS Marketplace and run it in one branch. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing. After the trial it's simply added to your AWS bill, and you can cancel any time, so you can prove results in one branch before you roll out.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 8,
+   "slugs": [
+    "banking"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "industries-banking-09",
+   "question": "Who is Personalisation Hub for in Banking?",
+   "answer": "Banks with branch networks",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 9,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-10",
+   "question": "What results does Personalisation Hub help Banking businesses improve?",
+   "answer": "Home loan conversion, Lending appointments, Wait time, Staff utilisation",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 10,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-11",
+   "question": "Which screens and channels can Personalisation Hub personalise?",
+   "answer": "Website, Mobile app, ATM, Branch screen",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 11,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-12",
+   "question": "What data does Personalisation Hub use?",
+   "answer": "Time, weather and stock, plus your own CDP, CRM, loyalty and decisioning data",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 12,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-13",
+   "question": "Where does Personalisation Hub run?",
+   "answer": "Self-hosted in your own AWS account (VPC) and on your own domain",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 13,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-14",
+   "question": "Which devices does Personalisation Hub work with?",
+   "answer": "Any digital signage device, alongside your existing app and systems",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 14,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-15",
+   "question": "How can I try Personalisation Hub?",
+   "answer": "30-day free trial on AWS Marketplace, then billed through your AWS account",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 15,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  },
+  {
+   "id": "industries-banking-16",
+   "question": "How long does Personalisation Hub take to install?",
+   "answer": "Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.",
+   "ownerPath": "/industries/banking/",
+   "ownerPageId": 10034,
+   "order": 16,
+   "slugs": [
+    "banking"
+   ],
+   "section": "key-facts"
+  }
+ ]
+}

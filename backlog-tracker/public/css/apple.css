@@ -426,6 +426,16 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-head .vis-add { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; font-weight: 500; cursor: pointer; }
 .vis-head .vis-add .material-symbols-outlined { font-size: 20px; }
 .vis-ind + .vis-ind { margin-top: var(--ap-s2); padding-top: var(--ap-s2); border-top: .5px solid var(--ap-divider); }
+/* CmyZ9LwO1iig8O16FmhS: one tab per focus group (.pd-tabs scrolls sideways on a phone), the
+   group's scorecard tile at the top of its tab, and the questions' Absent or not checked / All toggle. */
+.vis-tabs { margin: 0 0 var(--ap-s2); }
+.vis-tabs .pd-tab { flex: 0 0 auto; }
+.vis-panel .vis-score-wrap { margin-bottom: var(--ap-s2); }
+.vis-panel .vis-tile { max-width: 560px; }
+.vis-tile-of { color: var(--text-muted); font-weight: 400 !important; }
+.vis-qview { margin: 0 0 var(--ap-s1); max-width: 100%; overflow-x: auto; }
+.vis-qview > button { white-space: nowrap; cursor: pointer; font: inherit; font-size: 13px; min-height: 44px; }
+.vis-questions + .vis-work { margin-top: var(--ap-s2); }
 .vis-ind-name { margin: 0 0 var(--ap-s1); font-size: 15px; font-weight: 600; }
 .vis-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ap-s1); margin-bottom: var(--ap-s2); }
 .vis-metric .funnel-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
@@ -456,6 +466,15 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-hist b { font-weight: 600; }
 .vis-hist-more { color: var(--text-muted); overflow-wrap: anywhere; }
 .vis-none { font-size: 14px; color: var(--text-muted); }
+/* Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the same parts as Search & AI visibility. */
+.funnel-qb .qb-part, .funnel-qb .qb-pg { margin-top: var(--ap-s1); }
+.funnel-qb .qb-page { white-space: nowrap; }
+.funnel-qb .qb-answer { font-size: 14px; line-height: 1.5; color: var(--text); max-width: 72ch; }
+.funnel-qb .qb-answer a { color: var(--primary, #169bc2); }
+/* Question bank sync to WordPress (ticket fAppe7i1v2DIeG6vL5iS): a failed push reads as a problem; the rest stay grey. */
+.funnel-qb .vis-pill[data-qb-sync="failed"] { background: var(--danger-tint, rgba(255, 59, 48, .12)); color: var(--danger); }
+.funnel-qb [data-qb-sync-cell] .vis-pill { margin-left: 0; }
+.funnel-qb .qb-sync-reason { display: block; margin-top: 2px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 .vis-h2h { margin-bottom: var(--ap-s2); }
 .vis-h2h .vis-hist { padding-top: 0; }
 .vis-h2h-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -492,6 +511,11 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-swatch[data-line="broadsign"] { opacity: .6; border-top-style: dashed; }
 .vis-chart [data-line="onq"] { opacity: .35; } .vis-chart polyline[data-line="onq"] { stroke-dasharray: 2 5; }
 .vis-swatch[data-line="onq"] { opacity: .35; border-top-style: dotted; }
+/* Fusion Signage and Engagis (ticket 07c07bsHKzUuJM4b1Cyn): a dash-dot line and a long, thin dash. */
+.vis-chart [data-line="fusion"] { opacity: .8; } .vis-chart polyline[data-line="fusion"] { stroke-dasharray: 10 4 2 4; stroke-width: 1.5; }
+.vis-swatch[data-line="fusion"] { opacity: .8; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px, var(--primary) 8px 9px, transparent 9px 11px); }
+.vis-chart [data-line="engagis"] { opacity: .5; } .vis-chart polyline[data-line="engagis"] { stroke-dasharray: 16 6; stroke-width: 1.5; }
+.vis-swatch[data-line="engagis"] { opacity: .5; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 10px, transparent 10px 14px); }
 .vis-also { margin: var(--ap-s1) 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .vis-also .funnel-info { font-size: 16px; }
 .vis-swatch-base { border-top: 1.5px dashed var(--text-muted); }

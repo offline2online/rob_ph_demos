@@ -1,6 +1,6 @@
 // Promote › Leads ACE table rules: public/js/ace-core.js.   node ace.test.mjs
 import assert from "node:assert/strict";
-import { summarise, matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, checkDocument, docDisplayName, formatDateTime } from "../public/js/ace-core.js";
+import { summarise, matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, aceScore, checkDocument, docDisplayName, formatDateTime } from "../public/js/ace-core.js";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
@@ -78,6 +78,15 @@ t("the dialog edits only what changed, and an empty create asks for title and cu
   assert.deepEqual(validateForm({ name: "A", customer: "B", targetCloseDate: "x", monthlyAmount: "-1" }).length, 2);
   assert.equal(savedMessage({ score: 72 }), "Saved to AWS ACE. Score 72.");
   assert.match(savedMessage({ score: null }, "Created in AWS ACE"), /^Created in AWS ACE\. Score not available/);
+  assert.equal(savedMessage({ score: 55, scoreSource: "predicted" }), "Saved to AWS ACE. Predicted score 55; AWS has not scored it yet.");
+});
+t("aceScore: AWS's score, the agent's prediction, or none (ticket GvgDrSDkux0HJKTSNu14)", () => {
+  assert.deepEqual(aceScore({ score: 64, scoreSource: "aws" }), { value: 64, predicted: false });
+  assert.deepEqual(aceScore({ score: 60 }), { value: 60, predicted: false }, "a row without scoreSource is AWS's");
+  assert.deepEqual(aceScore({ score: 55, scoreSource: "predicted" }), { value: 55, predicted: true });
+  assert.deepEqual(aceScore({ score: null }), { value: null, predicted: false });
+  assert.deepEqual(aceScore({ score: "" }), { value: null, predicted: false });
+  assert.deepEqual(aceScore(null), { value: null, predicted: false });
 });
 t("documents: PDF, Office, image and zip up to 50 MB only", () => {
   assert.equal(checkDocument({ name: "a.PDF", size: 10 }).contentType, "application/pdf");

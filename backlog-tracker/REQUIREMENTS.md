@@ -6804,6 +6804,7 @@ opportunities, Benefits API for funding drafts) with no long-lived AWS keys.
 - **ACE opportunities managed in the console (7 Nov 2026)**: an opportunity is viewed and managed inside the console, never by a link out to AWS. Columns now read **Customer, Opportunity, Score, ACE stage, Review status, Monthly AWS revenue, Expected delivery date (the ACE target close date), Created, Last updated, AWS account manager, Lead**; Score is always shown, directly right of the Opportunity column (8 Nov 2026). The grid (`.ace-grid`) has 12px padding inside its own grey border, so the header row, filters and ⋯ buttons do not sit on the boundary. The opportunity name is a button that opens the detail dialog (`public/js/ace-detail.js`, shell `#ace-backdrop`; also the first item of the ⋯ menu): every table value is editable except the ones AWS owns (Review status, Score, the dates it stamps, the AWS account manager, which are shown read-only), plus Next steps, Customer business problem and website. **Save to ACE** sends only the changed fields to `PATCH /partnerCentral/v1/ace/{id}`; the server reads the opportunity, overlays the changes and sends `UpdateOpportunity` (read-merge-write, read-only parts not sent back), drops the table cache and answers with the opportunity re-read from AWS, so the status line says "Saved to AWS ACE. Score N." and the table row updates with the refreshed score. **New opportunity** (header button, editors) opens the same dialog empty; an empty save says "Enter a title and customer."; **Create in ACE** posts `POST /partnerCentral/v1/ace` (title and customer required, created as Prospect). `GET /partnerCentral/v1/ace/{id}` returns one opportunity; all three `/v1/ace` routes are open to editors and admins (the older `/v1/opportunities` routes stay admin only) and still use only the closed `OPERATIONS` list. **Documents**: the dialog lists, attaches (PDF, Office, image or zip, up to 50 MB; checked in `checkDocument`) and removes files, with a download link each, in Firebase Storage `ace/{opportunityId}/{timestamp}-{name}` (`storage.rules`, editors; `public/js/ace-docs.js`). The Selling API cannot attach files, so documents stay in the console and are not sent to AWS. Limits: the UpdateOpportunity/CreateOpportunity payloads and the end-to-end run against the Sandbox catalogue (create, attach, edit, see it in Partner Central, score refresh) are untested live until the Partner Central role link works (`deploy/aws/README.md`). Tests: `test/ace.test.mjs`, `test/partner-central.test.js`, `test/ui/console-click.test.mjs` (dialog scenario).
 - **Partner Central agent over MCP (24 Nov 2026, ticket Eo1w5YvY0Xw8YhHDalWj)**: the console calls the AWS-hosted **Partner Central agents MCP server** (`https://partnercentral-agents-mcp.us-east-1.api.aws/mcp`, JSON-RPC 2.0 `tools/call`, answered as JSON or SSE, SigV4 signing name `partnercentral-agents-mcp`) with the same keyless role credentials as the Selling API. Only two MCP tools may be called (`AGENT_TOOLS`): `sendMessage` (`{content, catalog, sessionId?}`) and `getSession`; the catalogue is always the console's own (Sandbox until an admin types `LIVE`). **Settings → Integrations & MCP → AWS Partner Central → Ask the Partner Central agent** (admins only, as every route here): pick a session (New session, or one of the last 20 in this catalogue), optionally link a **Lead** and an **ACE opportunity ID**, type a request (e.g. list opportunities, build a customer profile, draft an opportunity) and press **Ask agent** (AI gradient button). The reply text and the **AI session id** show under it. **Every write waits for an admin**: when the agent answers `requires_approval`, each `tool_approval_request` is shown as an amber card with the AWS operation name and its full parameters, and **Approve** / **Reject** send a `tool_approval_response` for that `toolUseId` only. The server answers only a `toolUseId` it recorded as pending for that session, and only once (409 after); there is no "override" and nothing approves on its own. **AI session id logging**: each session is kept in `partnerCentralAgentSessions/{sessionId}` (server-only: catalogue, who started it, 48-hour expiry, linked lead/opportunity, the last reply, every approval with who decided and when). The first time a session is linked to a lead, one line is added to that lead's history ("Partner Central AI session <id> (<catalogue> catalogue) for ACE opportunity <id>, started from the console.", kind `note`) and the id goes in `leads/{id}.aiSessionIds`. An opportunity ID with no lead links the lead whose `aceOpportunityId` matches. A session from the other catalogue (409) or older than 48 hours (410) is refused, never silently replaced. Every call and decision is in `partnerCentralAudit` (`agent:sendMessage`, `agent:getSession`, `agent:approve`, `agent:reject`). Routes: `GET /v1/agent`, `POST /v1/agent/messages`, `POST /v1/agent/sessions/{id}` (re-read from AWS, the **Refresh session** button), `POST /v1/agent/sessions/{id}/approvals/{toolUseId}`. The role gains `partnercentral:UseSession` (`deploy/aws/partner-central-role.yaml`); benefit submission stays denied. The function's timeout is 180 s, but a Hosting rewrite still ends the browser's wait at 60 s: when a long answer times out, **Refresh session** reads it. Limits: endpoint, signing name and reply shapes come from AWS's getting-started guide as mirrored by a public client and are untested live until the Partner Central role link works; console MCP tools for staff agents are not part of this (a later ticket). Tests: `test/partner-central.test.js` (signing, both reply shapes, approval gate, logging, expiry), `test/ui/console-click.test.mjs` ("Partner Central agent" scenario).
 - **AWS funding drafts on the lead card (24 Nov 2026, ticket O37hnP69Cnn8N32HpHot)**: when a company lead becomes a **Hot Lead** (or is at Demo / Post-demo) or has an ACE opportunity (`leads/{id}.aceOpportunityId`), its summary drawer (Promote › Leads) shows an **AWS funding** section reading "Funding check suggested: Hot Lead" (or "ACE opportunity"); nothing runs by itself (no AWS call on a stage change, an import or in LIVE without an admin). An admin presses **Check funding eligibility** (AI gradient button; **Check again** afterwards) → `POST /partnerCentral/v1/funding/{leadId}/check`: one new Partner Central agent session (`sendMessage`, the console's catalogue, Sandbox until LIVE), linked to the lead and its ACE opportunity like any agent session, carrying the account context (customer, website, industry, countries, stores, customer AWS account ID, lead stage, ACE opportunity ID, research summary; never contact addresses). It asks the agent to check eligibility for POC funding, MAP, Innovation Sandbox credits and any other programme, estimate each amount, give the remaining budget where Partner Central shows it, and **draft** (never submit) the POC funding and Innovation Sandbox credit applications, ending with a fenced JSON block (`schemaVersion` 1: `programs[]` of program, eligible, reason, estimatedAmount, currency, budgetAvailable, draftId; null where unknown) that `parseFundingReply` reads defensively (last block wins; bad values become null; with no block the plain answer is shown instead). The result is kept in `leadFunding/{leadId}` (written only by the function, read by members; `firestore.rules`) and one line goes in the lead's history ("AWS funding checked (Sandbox catalogue): POC funding eligible, est. USD 25,000; … 2 drafts wait for an admin's approval. Drafts only; nothing was submitted."). The section lists each programme in the order POC, Innovation Sandbox, MAP, other, with a green/red/amber dot (Eligible / Not eligible / Unclear), the agent's estimate, **Budget available only when AWS returned it**, the reason and the draft state ("Draft waits for an admin's approval", "Draft <id>: submit it in Partner Central", "No draft yet"); then "N drafts wait for approval" with **Review drafts** (→ Settings → Integrations & MCP, the agent panel, where each `CreateBenefitApplication` waits for Approve / Reject), and the check's date, who ran it, the ACE opportunity and AI session id. **Refresh** (`…/refresh`) re-reads the session from AWS (a long answer, or draft ids after approval). **Drafts only**: the console refuses to approve any write whose operation name contains "submit" or whose parameters set an action/status/stage to submit (403, audited as `agent:approve` not ok, "submit refused: drafts only"); it can still be rejected; the role's IAM deny on `SubmitBenefitApplication` stays as the second layer. The account lead submits each draft in Partner Central as before. **After POC approval** an admin presses **POC approved** (`…/poc-approved`, optional amount, currency and reference; **Undo** clears it): the section shows "POC approved" and "Claim sign-off document due · Proof of execution · Skill: aws-ace-poc-claim", the existing claim / proof-of-execution sign-off document made by that skill, unchanged; a history line records it. Editors and viewers see the section read-only (the buttons are admin only, as every Partner Central route except `/v1/ace`). `leads` now accepts the function-written `aiSessionIds`, `aceOpportunityId` and `gaClientIds` keys in an editor's save (before, a lead the agent had logged a session on could no longer be edited). Limits: the reply format and budget fields are what the agent is asked for, untested live until the Partner Central role link works; MAP and other programmes are checked and shown but not drafted. Tests: `test/partner-central.test.js` (Sandbox eligibility on a test opportunity produces held drafts and no submit; a submit approval is refused; refresh; POC approved; parser), `test/leads.test.mjs` (funding-core.js), `test/ui/console-click.test.mjs` ("AWS funding" scenario).
+- **ACE Score comes from AWS's opportunity summary (16 Dec 2026, ticket GvgDrSDkux0HJKTSNu14)**: the Score column was empty for every row because it was read from `GetOpportunity`, which carries no score. AWS returns the 0-100 **Opportunity Quality Score** only from `GetAwsOpportunitySummary` (`Insights.OpportunityQuality.Score`, with `Trend`), now in the closed `OPERATIONS` list (read-only; covered by the role's `AWSPartnerCentralOpportunityManagement` policy) and called per row alongside `GetOpportunity` (`GET /v1/ace`, `GET /v1/ace/{id}`, the lead summary's ACE group). An opportunity AWS has not scored or does not hold yet (an unsubmitted Prospect draft answers `ResourceNotFoundException`, which is audited but not recorded as the connection's error; any other failure still is) takes the Partner Central agent's **predicted** score from its draft (`leadAce/{leadId}.predictedScore`, joined by `opportunityId`, one read). Each row carries `score`, `scoreSource` (`aws` | `predicted` | null) and `scoreTrend`. The cell shows AWS's score as a number, a predicted one as the number with a muted "Predicted" (tooltip: AWS has not scored it yet), and none as a muted "Not scored"; the detail dialog's Score fact and the save message say the same ("Predicted score N; AWS has not scored it yet."). Sorting and the number filter use the value. Tests: `test/partner-central.test.js`, `test/ace.test.mjs`, `test/ui/console-click.test.mjs`.
 - **Hot lead → ACE opportunity draft (24 Nov 2026, ticket qLIDYPTSvzKqYLLsI8kC)**: `functions/ace-draft.js`, wired in `functions/index.js`. **When**: a company lead's `stage` moves to `hot-lead` (Firestore trigger `aceDraftOnLeadWrite` on `leads/{id}`, so any route counts: drag, the summary's Stage select, MCP `update_lead_stage`, lead enrichment's automatic promotion) and its Prospects (TAM) company (`prospectCompanies/{companyDocId(name)}`) has `profile.primaryCloud` naming AWS ("AWS", "Amazon Web Services"), and neither the lead (`aceOpportunityId`) nor the company (`aceOpportunity.id`) has an opportunity. Otherwise the draft record says `skipped` with the reason (no TAM record, no primary cloud, "primary cloud is Azure, not AWS", already has an opportunity) and the agent is not called. A transaction claims the draft (`status: "drafting"`), so a retried trigger or a second click never drafts twice. **What is sent**: one `sendMessage` to the Partner Central agent (`agentMessage` in partner-central.js, linked to the lead, so the AI session id is logged on it as before) asking it to draft the opportunity at the Prospect stage in the console's catalogue (Sandbox until LIVE) from the lead record (company, website, industry, countries, stores, customer AWS account ID, primary cloud, company summary, contacts' names, titles and buying roles; never their addresses), the newest **industry one-pager** and **prospect pack** in the company's document library (title and link, asking the agent to attach them), and the lead's own notes (history kind `note`, newest 8, without the console's automatic lines: meeting notes and transcripts), trimmed to the agent's 4,000-character message; then to run the co-sell next-step and best-practice recommendations against the draft, apply them, aim for an **Opportunity Quality Score of 60+**, not submit or share it with AWS, and end with `PREDICTED_SCORE: NN` and `RECOMMENDATIONS:` lines (`parseDraftReply`: the last score line, 0–100, else none; up to 10 recommendations). **Approval gate**: the agent holds the create; it shows as an approval card in Settings → Integrations & MCP → AWS Partner Central and nothing is written to Partner Central until an admin approves it there. Nothing in this module approves. **Stored** in `leadAce/{leadId}` (server-only, like `partnerCentralAgentSessions`; not a lead field, because `firestore.rules` lists every key a lead may hold and a server-written key would make the next editor save of that lead fail): `status` (drafting / awaiting-approval / drafted / rejected / error / skipped), `reason`, `sessionId`, `catalog`, `at`, `by`, `auto`, `attempts`, `predictedScore`, `recommendations[]`, `attachments[]`, `pendingApprovals`, `replyText`, `opportunityId`, `aceStage`, `stageSync`. The trigger `aceDraftOnSessionWrite` (on `partnerCentralAgentSessions/{id}`) and every summary read settle a decision: approved → `drafted`, ACE stage Prospect, and the opportunity id the agent names in its reply (`O` + digits) is saved to the lead's `aceOpportunityId` with a history line; rejected → `rejected` (Draft again). The only lead fields this writes are `aceOpportunityId` and `history`. **Lead summary** (Promote › Leads, company leads; `GET /partnerCentral/v1/leads/{id}/ace`, editors and admins; `public/js/ace-draft-view.js`): an **ACE opportunity** group after AWS funding, shown once the lead has a draft or an opportunity or its company runs on AWS, read when the summary opens and again after a stage move: insights first (past target close date, no change in Partner Central for 30+ days, quality score under 60, no next steps; or "Closed lost: <reason>"; computed from the opportunity as Partner Central holds it, no agent call), Status (Not drafted yet / Drafting… / Draft waits for approval / Drafted / Create rejected in Settings / Couldn't draft / Not drafted, with the reason), the opportunity id (linking to Partner Central), ACE stage, a queued stage change ("Technical Validation · waits to be sent"), **Quality score** (Partner Central's own once the opportunity exists, else the agent's prediction, labelled "Partner Central" or "Predicted", with target 60), catalogue, the documents to attach or attached, the agent's open recommendations, **Review the write waiting for approval** (→ Settings) and, for admins, **Draft ACE opportunity** / **Draft again** (`POST /v1/leads/{id}/ace/draft`; hidden while a draft is being prepared or waits for approval, once drafted, or once there is an opportunity). **Stage progression**: lead → ACE stage: Hot Lead → Prospect, Demo → Qualified, Post-demo → Technical Validation, Closed Won → Committed, Lost → Closed Lost; nothing maps to Launched (a person's call). When a lead with a draft or opportunity moves stage, the trigger queues `stageSync {status: "pending", target}` (the newest move wins); a move backwards (or out of Closed Lost) is `flagged` with "ACE is not moved backwards" and never sent. Settings → AWS Partner Central → **Sync ACE stages** (`GET` / `POST /v1/ace-sync`, admins) sends every queued change for leads with an opportunity id as **one** agent message (a bulk opportunity update), held for approval like any write (`stageSync.status: "sent"`, then `done` or `rejected` once decided); leads still waiting for their opportunity stay queued. Assumed (not confirmed live): the agent accepts drafting and bulk stage updates in plain language and names the new opportunity id in its reply after approval; untested against the Sandbox until the Partner Central role link works (`deploy/aws/README.md`); until then a draft records "Couldn't draft" with AWS's reason. Tests: `test/ace-draft.test.js`, `test/ui/console-click.test.mjs` ("ACE opportunity: draft" scenario).
 
 ### Leads: AWS Partner Central lead enrichment, the lead score and Hot Lead promotion (24 Nov 2026)
@@ -7621,6 +7622,34 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   set, whether personalisationhub.com ranks in search and whether AI answers
   name Personalisation Hub for the questions buyers in that industry or on that
   topic ask, week by week, under By industry.
+  - **Three focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
+    Rob: "our only focus is optimizing for those three").** The section shows
+    only Retail media (`retail-media`), Omni-channel personalisation
+    (`omnichannel-personalisation`) and Digital signage for retail
+    (`retail-digital-signage`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
+    Under the heading, a tab bar (the console's `.pd-tabs` underline tabs,
+    teal ink; it scrolls sideways on a phone, the page does not): Retail media |
+    Omni-channel personalisation | Digital signage for retail, Retail media
+    selected by default; arrow keys, Home and End move between tabs. The
+    selected tab is kept in the URL, `#promote/conversion-funnel/visibility/<slug>`
+    (replaced, not pushed), so it can be linked and survives a reload; a link
+    naming any other slug opens Retail media and the URL is corrected
+    (`visTabFromHash`; `promote-section.js` → `isFunnelSubRoute` keeps the route
+    when the page opens). A tab holds only its group, in this order: its
+    scorecard, its head-to-head, its weekly trend beside Named instead, its
+    questions and its search and AI work. The page's Industry filter selects
+    the Retail media tab when set to Retail media (the only focus group that is
+    a website industry); any other industry leaves the tabs as they are, and a
+    tab in the URL wins over a filter that has not changed. Connected
+    experiences, Fuel & convenience, Grocery and every other industry are not
+    shown anywhere in the section. **Their data is kept:** the
+    `visibilitySeedFocusGroups` step (run once, under its marker in
+    `consoleConfig`) sets every question of `convenience`, `grocery` and
+    `connected-experiences` (`VIS_RETIRED_GROUPS`) inactive, whoever wrote it, so
+    the weekly rankings run stops checking them; nothing is deleted, their rows
+    and history stay stored, `list_visibility_questions` with `includeInactive`
+    lists them as inactive, and `get_visibility_summary` still answers each by
+    its slug. A question reactivated afterwards stays active.
   - **Topic sets (15 Dec 2026, ticket 5IDmxJcEnQfQpBQBCDhF):** three tracked
     groups that are not website industries: `omnichannel-personalisation`
     (Omni-channel personalisation), `connected-experiences` (Connected
@@ -7630,9 +7659,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     everywhere: its slug is stored in the same `industry` field of a question
     and a check row, and it has its own questions, runs, shares, trend, Named
     instead, absent and unchecked questions and head-to-head counts. The
-    industry slugs are unchanged. Topic sets are listed after the industries,
-    in the section, the question form and the MCP tools. The page's Industry
-    filter lists website industries only, so a filtered page shows no topic set.
+    industry slugs are unchanged. Lists (the MCP tools, `SCORECARD_ORDER`) put
+    the focus groups first, then the other topic sets, then the other
+    industries. Two topic sets are focus groups; `connected-experiences` is not,
+    and its questions are inactive (above).
   - **Data:** `visibilityQuestions/{id}` `{industry (site slug or topic set slug), text (1-300
     characters), active, order, location? (ticket pSj52cjm5d0YOBMvfnPN: the
     country the search is run from, e.g. "Australia", 1-60 characters; absent or
@@ -7739,10 +7769,24 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        in-store screens" (no location), `-29` "onQ vs Broadsign" (Australia):
        four with the location "Australia", because onQ Digital ranks mainly in
        Australian searches. Create-only.
-    On a fresh database that gives 58 active questions (29 Retail Media, 8 Fuel &
+    9. `visibilitySeedFusionEngagisQuestions` (ticket 07c07bsHKzUuJM4b1Cyn): four
+       Retail Media questions for the competitors Fusion Signage and Engagis
+       (`FUSION_ENGAGIS_QUESTIONS`), active, worded as buyers search, with no rows
+       (the weekly rankings run records their baseline): `retail-media-30`
+       "Fusion Signage alternatives" (location Australia), `-31` "Engagis
+       alternatives" (Australia), `-32` "Digital signage CMS for retail media"
+       (no location), `-33` "Managed digital signage for retail media networks"
+       (Australia). Create-only.
+    10. `visibilitySeedFocusGroups` (ticket CmyZ9LwO1iig8O16FmhS): sets every
+       question of `convenience`, `grocery` and `connected-experiences` inactive
+       (`active: false`, `updatedByEmail` "seed"), whoever wrote it; writes and
+       deletes no row. After it, a fresh database has 42 active questions (33
+       Retail Media, 4 Omni-channel personalisation, 5 Digital signage for
+       retail); the counts below are before it.
+    On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
-    experiences, 5 Digital signage for retail) plus the 2 deactivated; 51 before
-    step 8. Before
+    experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
+    step 9 and 51 before step 8. Before
     step 7 that was 34 active questions, 0% ranked for all three industries, and
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1; step 7 adds a 15 Dec run: Retail Media 0 of 4 ranked and 0 of 4
@@ -7756,10 +7800,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     against the previous run that checked it ("–" with none). Rows count by run,
     whatever the question's current active flag.
   - **Section:** per industry, three metric cards (share, "n of m · run date",
-    change), the **Weekly trend** chart (each week's latest run per metric, three
-    tones of the accent, 0-100%), **Named instead** (vendors named in the
-    industry's AI answers over every run, with how many answers named them and
-    when last) and **Questions** (the latest result per surface: "#7", "Not in
+    change), the **Weekly trend** chart (every run from the baseline on a date
+    axis, three tones of the accent, 0-100%; see **Trend** below), **Named
+    instead** (vendors named in the industry's AI answers over every run, with
+    how many answers named them and when last) and **Questions** (the latest result per surface: "#7", "Not in
     top 10", "Not named, not cited"; a question opens to its every run with the
     vendors and sources named). Groups shown: every industry and topic set with
     a question or a check, Retail Media first, then Fuel & Convenience, then
@@ -7776,16 +7820,33 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     in the question form's optional **Location** field; `list_visibility_questions`
     returns it (null for none), as do the summary's `absentQuestions` and
     `uncheckedQuestions`. Rows are recorded the same way whatever the location.
-  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
-    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** two fixed lists in
-    `visibility-core.js` (`{key, name, aliases}`; add a line to the one a vendor
-    belongs in). **`COMPETITORS` holds Broadsign and onQ Digital: they are the
-    tracked competitors.** For onQ Digital (onQ Digital Group,
+  - **Tracked vendors, per group (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
+    CmyZ9LwO1iig8O16FmhS):** every vendor is defined once in `VENDORS`
+    (`{key, name, aliases}`), and `GROUP_VENDORS` in `visibility-core.js` is the
+    one place that says, per focus group, who it is compared against
+    (`competitors`) and who is only counted as also named (`alsoNamed`):
+    - Retail media: competitors Broadsign, onQ Digital, Fusion Signage, Engagis;
+      also named Criteo.
+    - Digital signage for retail: competitors Broadsign, onQ Digital, Fusion
+      Signage, Engagis; nothing also named.
+    - Omni-channel personalisation: no competitors set yet; nothing also named.
+      Adding vendor keys to its `competitors` turns its head-to-head on, history
+      included, with no other change.
+    A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
+    `ALSO_NAMED` remain as Retail media's lists for callers that read them.
+    **Broadsign, onQ Digital, Fusion Signage and
+    Engagis are the four tracked competitors** (Rob, 16 Dec 2026: onQ
+    Digital publishes head-to-head pages against Fusion Signage and Engagis;
+    Vistar Media is not tracked). For onQ Digital (onQ Digital Group,
     onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
     SSP, audience analytics and in-store audio) an `otherVendors` entry of "onQ",
     "onQ Digital", "onQ Digital Group" or "onQ CMS" counts (any case, trimmed, the
     whole entry); "OnQ Solutions" and "OnQ Marketing" are different companies and
-    do not count.
+    do not count. For Fusion Signage only the entry "Fusion Signage" counts: a
+    bare "Fusion", or another company with Fusion in its name, does not. For
+    Engagis "Engagis", "Engagis Impress Plus" or "Impress Plus" (its platform)
+    counts.
     **`ALSO_NAMED` holds Criteo, which is tracked as "also named", not as a
     competitor** (Rob, 15 Dec 2026: Criteo may be a partner; it is counted to see
     whether Personalisation Hub appears next to it). For Criteo an
@@ -7798,24 +7859,36 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `-20` and the others) and every recorded row are unchanged. PH's count is the rows with `named` true, of the rows
     where `named` was checked ("Not checked" when none were, as on `web-search`); a
     vendor's is the rows whose `otherVendors` name it, of every row on that surface.
-    The summary computes these counts per surface, for the latest run and every
-    run, for every industry and topic set (`headToHead`): `competitors
-    {broadsign, onq}` (and `broadsignNamed`, `onqNamed`) and, apart from them,
-    `alsoNamed {criteo}`. The counts are recomputed from the stored
-    `otherVendors`, so runs recorded before onQ Digital was tracked have its
-    count too (0 so far).
-  - **PH vs Broadsign and onQ Digital (every group; tickets QYFI58W1pVdzP0lvK08R,
-    38mva3bjPKMWj7lIuTKV and pSj52cjm5d0YOBMvfnPN):** under each group's metric
-    cards, a block headed "PH vs Broadsign and onQ Digital" (the competitors'
-    names from `COMPETITORS`) that folds: open on Retail media, folded on every
-    other group (the chevron button opens it). Per run, oldest first, one line
+    PH's cited count is the rows with `cited` true, of the rows where `cited` was
+    checked. The summary computes these counts per surface, for the latest run
+    and every run, per group (`headToHead`): `brandNamed`, `brandCited`,
+    `competitors {key: count}` for that group's competitors only and, apart from
+    them, `alsoNamed {key: count}` for its also-named vendors only (`{}` when the
+    group has none); `broadsignNamed`, `onqNamed` and `criteoNamed` are kept for
+    one release whatever the group's lists (`DEPRECATED_NAMED_FIELDS`). The
+    counts are recomputed from the stored `otherVendors`, so a list edited later
+    applies to every run already recorded.
+  - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
+    CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
+    competitors" (with one or two competitors it names them, "PH vs Broadsign
+    and onQ Digital"; four names wrap at phone width, so the legend, the tooltip
+    and the table name them), always open. It compares PH with that group's own
+    competitors. Per run, oldest first, one line
     each for the share of AI answers (rows where `named` was checked) naming
-    Personalisation Hub, Broadsign and onQ Digital (`vendorShareRuns`), on a time
-    axis, with a legend of those three (Broadsign dashed, onQ Digital dotted and
-    lighter); then a small table of the latest run per surface (Answers,
-    Personalisation Hub, Broadsign, onQ Digital, each "n of m"). The scorecard
-    tile is unchanged. **Criteo is not
-    in the chart, the legend or the table.** Under the table, a separate
+    Personalisation Hub and each of the group's competitors, on Retail media and
+    Digital signage for retail Broadsign, onQ Digital, Fusion Signage and Engagis
+    (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
+    dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
+    Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
+    by stroke); then a small table of the latest run per surface (Answers, PH
+    named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
+    the surface never checks it; it scrolls sideways at phone width). A group
+    with no competitors set (Omni-channel personalisation) shows the same block
+    with PH's line and PH's named and cited counts only, and its heading's
+    tooltip starts "Competitors not set" (no copy under the chart); its Named
+    instead table is beside the trend as on every tab. **Criteo is not
+    in the chart, the legend or the table**, and is counted on Retail media only. Under the table on Retail media, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
     the latest run (the surface's name after each count when there is more than
     one), with an info tooltip: "Tracked to see whether Personalisation Hub
@@ -7824,39 +7897,45 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page; it is in the summary's `history`. No label carries a "(competitor)"
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
-  - **Scorecard (ticket QYFI58W1pVdzP0lvK08R):** at the top of the section, one
-    tile per group shown, Retail media first, then the topic sets (Omni-channel
-    personalisation, Connected experiences, Digital signage for retail), then the
-    other website industries (`SCORECARD_ORDER`). Each tile: In top 10, Named in
-    AI answers and Cited in AI answers, with the latest share, the change in
+  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at the
+    top of each tab, the group's tile (the cross-group row of tiles and the
+    per-group metric cards were replaced by it: the tabs are the groups). The
+    tile: In top 10, Named in AI answers and Cited in AI answers, with the
+    latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
     and red down ("–" with nothing to compare); the baseline date; and the active
-    questions with no run as "n not checked yet", a button that goes to the
-    group's question list ("All checked" when none). The group name goes to the
-    group's block. The groups' own blocks keep their order (industries, then
-    topic sets).
+    questions with no run as "n not checked yet", a button that shows the
+    group's absent or not checked questions and moves focus to them ("All
+    checked" when none, "No questions yet" with none).
+  - **Questions (per tab; CmyZ9LwO1iig8O16FmhS):** by default the group's
+    absent or not checked questions: active questions whose latest result on
+    every surface is no top 10, not named and not cited, or that no run has
+    checked yet. A two-button toggle, "Absent or not checked (n)" | "All
+    questions (n)", shows every question of the group (inactive ones with their
+    Inactive pill), each with its "⋯" menu and its history on expand.
   - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
     chart plots every run from the baseline on a time axis (the runs are the
     weekly checks), the three shares as lines, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
-  - **Search & AI work (ticket QYFI58W1pVdzP0lvK08R):** under the scorecard, the
-    agent tickets doing search and AI work, picked by the "seo-geo" marker: a
+  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at
+    the foot of each tab, the agent tickets doing search and AI work for that
+    group (titles naming it, and site-wide ones: `workForGroup`), picked by the "seo-geo" marker: a
     title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
     tag field, so the title prefix is the marker). Per ticket: the title (a link
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
-    and the day it went live (`mergedAt`, UTC). An archived ticket is listed only
+    and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
+    entered Deployed, `statusEnteredAt`). An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
     of every group the title names, or of every group for site-wide work
     (`workMarkers`). The page reads the tickets with one title range query per
     prefix (`WORK_TITLE_PREFIXES`), which `firestore.rules` allows only to an
     admin (who reads every ticket); for anyone else the list reads "Shown to
-    admins" and no markers are drawn. Under the Industry filter, the tickets for
-    that industry and the site-wide ones.
+    admins" and no markers are drawn.
   - **Objection tags (Retail Media evaluation questions; ticket
     CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
     `retail-media-18` says in its `notes` which objections the answer raised
@@ -7868,29 +7947,206 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
     visibility over MCP" is the guidance the weekly check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
-  - **Editing:** editors get **Add question** (industry or topic, defaulting to the
-    filtered industry, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
+  - **Editing:** editors get **Add question** (the three focus groups only,
+    defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
     accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
-    MCP". The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps, and per industry and topic set
-    `headToHead`: the same counts per surface for the latest run and every run:
-    PH and the competitors (`brandNamed`, `broadsignNamed`, `onqNamed`,
-    `competitors: {broadsign, onq}`: Broadsign and onQ Digital are the tracked
-    competitors) and, apart from
-    them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
-    competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
-    then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also
+    MCP". With no `industry`, `get_visibility_summary` returns the three focus
+    groups only, in tab order (any other group when asked for by its slug), and
+    `list_visibility_questions` (active questions, its default) lists only their
+    questions. The summary lists the active questions where the site is absent, for
+    the weekly blog routine's content gaps, and per group `competitors` and
+    `alsoNamed` (`[{key, name}]`, from `GROUP_VENDORS`) and `headToHead`: the
+    same counts per surface for the latest run and every run: PH (`brandNamed`,
+    `brandCited`) and that group's competitors (`competitors: {key: count}`)
+    and, apart from them, its also-named vendors (`alsoNamed: {key: count}`;
+    Criteo on Retail media, tracked as also named, not a competitor).
+    `broadsignNamed`, `onqNamed` and `criteoNamed` are kept for one release
+    (`DEPRECATED_NAMED_FIELDS`); read `competitors` and `alsoNamed`. Each of `ranked`, `named` and `cited` also
     carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
     QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
-    list above (only the tickets the caller may see: all for an admin, their own
-    for a member). All three tools take the topic set slugs
+    list above (only the tickets the caller may see, `canSeeTicket`: all for an
+    admin; for anyone else the tickets they own and those routed to them for
+    sign-off or deployment, as "Project membership and per-user visibility"
+    says), with the same `liveDate` fallback. With `industry` set, `work` holds
+    only the tickets naming that industry or topic set plus the site-wide ones
+    (`workForGroup`), as on that group's tab; with none, the tickets naming a
+    focus group plus the site-wide ones (`workForFocus`). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
+- **Question bank (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm;
+  `public/js/question-bank-section.js`, rules in `site-questions-core.js` with
+  the generated copy `functions/site-questions-core.js` made by
+  `test/site-questions-core-copy.mjs`, MCP tools in `functions/site-questions.js`,
+  tests `test/site-questions.test.mjs` and the "Question bank" click-through
+  scenario).** The console holds the master copy of every question answered on
+  personalisationhub.com. Questions come from what people actually search.
+  WordPress only displays what the bank holds (pushed there by the one-way sync
+  below), and questions are never edited in WordPress. A section under Search &
+  AI visibility.
+  - **The one-owner-page rule:** each question has exactly one owner page, so
+    pages stop competing with each other for the same search. A new or changed
+    entry whose normalised question equals one already approved or published is
+    refused and nothing is written. Normalised means case, punctuation, s/z
+    spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
+    plurals are ignored (`questionKey`). Contractions read as their full words
+    (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
+    "what is" and so on; don't as "do not"), so "What's omnichannel
+    personalisation?" is refused as equal to "What is omnichannel
+    personalisation?". A possessive keeps its noun (a visitor's position,
+    shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
+    do not count: omni-channel, omni channel and omnichannel are the same, as are
+    click-and-collect and click and collect. On a change, this is checked when
+    the question, the status or the parent changes.
+  - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
+    (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
+    person to mark as a variant or reword. The measure is the Jaccard similarity
+    of the two normalised word sets when each has at least three words
+    (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
+    personalisation?") is compared by containment instead: a question holding
+    every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
+    near-duplicate marked `contained` and shown as "contains", so "What does
+    omnichannel personalisation mean for retailers?" is flagged against it. A
+    one-word question, or one naming nothing but the product ("Who is
+    Personalisation Hub for?"), is too broad to compare this way.
+  - **The variant rule:** an entry can be a narrower variant of an owner
+    question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
+    grocery page as a variant of the owner question on /personalisation/. A
+    variant has its own owner page (never its parent's), its answer links to the
+    parent's owner page, and it does not repeat the parent's question text. An
+    owner question with live variants cannot be retired.
+  - **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
+    text up to 4,000 characters, no HTML; links written [text](/path/) or
+    [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
+    (WordPress page id or null), order (1-999 on that page), status (proposed,
+    approved, published, retired), source {kind: visibility (ref: a visibility
+    question id) | search-query (ref: the search from the Monday rankings check)
+    | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+    serves), parentId, section ("faq" or "key-facts" for imported questions, else
+    ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
+    read it. Only the MCP tools write it (admin SDK), and firestore.rules refuses
+    client writes, so the rules above are always enforced on the server.
+  - **Status:** a new entry is always proposed, including the weekly rankings
+    run's questions (never straight to published). A change moves status
+    forward only: proposed, then approved, then published. An approved or
+    published entry needs an owner page path. `retire_site_question` retires an
+    entry, which is final: the entry stays in the bank but no longer owns its
+    question.
+  - **Import of what the site prints today:** the first call to any Question bank
+    tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
+    each entry written with create(), never set(), so two first calls at once, or
+    an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
+    pages, as published, with source "existing page", in each page's own order,
+    with its WordPress page id. That covers each page's FAQ (snippet 10063's
+    industry-faq.php, operator-content.php, comparison.php and connected.php, and
+    the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
+    for word) and, after it, the question-phrased Key facts headings that
+    ai-hygiene.php adds to the home, feature and industry pages (`section:
+    "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
+    no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
+    `site-questions-import.json` in functions/ from the live pages (`--check` compares
+    it with the site). The import is the only writer of published entries that is
+    not refused for equal questions: the duplicate report shows what it found.
+  - **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+    `absentQuestions` (source visibility) and new buyer questions (source
+    search-query) with `upsert_site_question`, as proposed.
+  - **The section:** a header with the total, then the **Duplicate report**:
+    Same question on more than one page (each question with every page answering
+    it), Near-duplicates (each pair with its pages and the overlap), No owner page
+    (approved or published questions with no owner page path or WordPress page
+    id), and Flagged as near-duplicates (only when there are any). Then **By
+    page**, one fold per owner page (home first, then by path, with the WordPress
+    page id), listing its questions in order with status and source. A question
+    opens to its answer (links clickable, slugs, last updated and by whom).
+    Folded by default except Same question on more than one page. Read-only: no
+    controls write.
+  - **MCP tools:** `list_site_questions`, `get_site_question`,
+    `upsert_site_question`, `retire_site_question`, `get_duplicate_report`
+    (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
+  - No explanatory copy: help is in the info tooltips.
+  - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
+    `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
+    `test/site-questions-sync.test.mjs` and the "Question bank" click-through
+    scenario).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
+    place questions change, and the console pushes each change to
+    personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
+    **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
+    and an edit found in WordPress is overwritten from the bank.
+    - **Push on change:** an approved or published entry is created or updated;
+      a retired one is unpublished (a draft, never deleted). Only entries whose
+      owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
+      admin-only `set_site_question_page_sync` once the page's FAQ section is the
+      loop grid; default off) are pushed; the rest are console-only. A proposed
+      entry never leaves the console. An entry that was pushed and then leaves a
+      synced page is unpublished.
+    - **Idempotent and checked:** each push reads the entry back and compares
+      title, content (the console's answer as WordPress's `faq_answer_html()`
+      writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
+      pushed once more, then the entry is "sync failed" with the reason. An
+      unchanged entry is not pushed again. Failed pushes that were not refusals
+      are retried (pending ones too) at most every 2 minutes, up to 3 times after
+      the first failure. **One push per entry at a time:** before writing to
+      WordPress a run claims a 3-minute lease on the entry's `siteQuestionSync`
+      record in a Firestore transaction; a second run that finds it held pushes
+      nothing for that entry and marks it `requeue`, and the holder then leaves
+      it pending so the next retry pushes the newer text (two racing upserts
+      would otherwise create two ph_faq posts with one bank id). **Only current
+      text is pushed:** a run loads the bank at its start, so after claiming an
+      entry it re-reads that entry and pushes nothing when it changed since
+      (the record goes back to synced if another run already pushed the current
+      text, else pending); after a push it re-reads it again, and an entry
+      edited during the push is left pending, never synced, so the retry sweep
+      sends the newer text. **One bank id,
+      one ph_faq entry:** if a run (a push's read-back, or any run that lists the
+      entry, the daily drift check included) finds a second published ph_faq
+      entry with the same bank id, it keeps one (the one on the owner page, then
+      the lowest post id) and unpublishes the others by post id, logged
+      "Unpublished".
+    - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
+      asks the site to clear the page's Elementor cache and purge the edge cache
+      for the page, `?format=md` and `/llms.txt`, then the three are fetched with
+      a cache-busting query. **The site does not have that route yet** (it
+      belongs to the PH Website project's `faq-entries.php`); until it does, each
+      push records `cacheRefresh: "unavailable"` and the week-long edge cache on
+      `?format=md` can show the old text.
+    - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
+      has no scheduler jobs), every ph_faq entry is compared with the bank: text
+      that differs is overwritten, and an entry with no bank id, or one the bank
+      does not hold, is unpublished, not deleted. Each change is logged.
+    - **Duplicate check before push:** an entry whose question is approved or
+      published on another page, or that has no owner page, is refused before
+      anything is sent (WordPress's own 409 is recorded the same way). Neither is
+      retried.
+    - **Credentials:** the ph-mcp application password in Settings →
+      Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
+      encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
+      `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
+      checks WordPress signs it in as ph-mcp, and every run checks it again;
+      never the account owner's own account. The board held no such credential
+      before this ticket (the ph-mcp password lived only in the Claude build
+      environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
+      pushed entries stay pending with "WordPress credential not set".
+    - **On the page:** a Sync column per question (Synced, Pending, Sync failed
+      with the reason under it, Console only), "Last synced <time> Sydney" on an
+      opened question, "Last sync <time> Sydney" in the header (Sydney time,
+      AEDT/AEST), "· synced to the website" on a synced page's fold, and a
+      **Sync log** fold (newest 30: pushed, unpublished, overwritten, refused,
+      failed, with what changed). Still read-only.
+    - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
+      `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
+      syncedAt, attemptedAt, attempts, cacheRefresh, leaseBy, leaseUntil,
+      requeue}`, `siteQuestionSyncLog/{id}`
+      `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
+      `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
+      lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
+      writes them (`firestore.rules`).
+    - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
+      change and writes nothing), `get_sync_status` and
+      `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
