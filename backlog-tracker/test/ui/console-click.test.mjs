@@ -4644,9 +4644,8 @@ const scenarios = [
   {
     // T0b8wsoUHxdQnsJwr4Hm: Conversion Funnel › Question bank. The imported questions per owner page in the page's
     // order with status and source; the duplicate report lists a question answered on more than one page and a
-    // near-duplicate pair; a question opens to its answer; read-only (no controls write). fAppe7i1v2DIeG6vL5iS: each
-    // question's sync state to WordPress, the last sync time in Sydney time and the sync log.
-    name: "Conversion Funnel: Question bank - questions per page in order, duplicate report, answer on expand, sync state, read-only",
+    // near-duplicate pair; a question opens to its answer; read-only (no controls write).
+    name: "Conversion Funnel: Question bank - questions per page in order, duplicate report, answer on expand, read-only",
     seed: () => seed({
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
       siteQuestions: {
@@ -4659,14 +4658,6 @@ const scenarios = [
         "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
         "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
       },
-      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
-      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
-      siteQuestionSync: {
-        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
-        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
-      },
-      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
-      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
     }),
     async run(c) {
       await c.boardReady();
@@ -4701,18 +4692,6 @@ const scenarios = [
       assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select, #funnel-qb [data-editor-only]").count(), 0, "read-only");
       assert.strictEqual(await c.page.locator("#funnel-qb p:visible").count(), 0, "no explanatory copy");
       assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestions/")), "the page writes nothing");
-      // fAppe7i1v2DIeG6vL5iS: each question's sync state, the last sync time in Sydney time, and the sync log.
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]')).trim(), "Synced");
-      assert.match(await c.page.getAttribute('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]', "title"), /^Last synced 16 Dec 2026, 3:12 pm Sydney$/);
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"]'), /Last synced 16 Dec 2026, 3:12 pm Sydney/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync]')).trim(), "Sync failed");
-      assert.match(await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync-reason]'), /Refused by the duplicate check/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-sync]')).trim(), "Pending");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-sync]')).trim(), "Console only");
-      await c.click('#funnel-qb [data-qb-fold="synclog"]', "open the sync log");
-      assert.match(await c.text('#funnel-qb [data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
-      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select").count(), 0, "still read-only");
     },
   },
   {

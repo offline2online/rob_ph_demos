@@ -40,10 +40,6 @@ const PROVIDERS = {
   // Documentation page "Personalisation Hub Core Platform Architecture" in step
   // with architectural_diagram.drawio.
   githubdiagrams: { label: "GitHub read-only token — architecture diagrams (offline2online/diagrams)", env: "DIAGRAMS_GITHUB_TOKEN", min: 20, max: 255 },
-  // Not a Media Studio key: the question bank's one-way sync to personalisationhub.com
-  // (site-questions-sync.js) signs in with it. Only the ph-mcp user is accepted, its site is fixed,
-  // and it is never handed out by /v1/runtime (runtime: false): only the sync's own functions read it.
-  phwordpress: { label: "PH website sync — ph-mcp on personalisationhub.com (application password)", env: "PH_WP_MCP_AUTH", min: 8, max: 300, runtime: false },
 };
 const COLLECTION = "mediaProviderKeys";
 const AUDIT = "mediaKeyAudit";
@@ -111,9 +107,8 @@ function validateValue(provider, value) {
   const spec = PROVIDERS[provider];
   const v = String(value || "").trim();
   if (v.length < spec.min || v.length > spec.max) return `that doesn't look like a ${spec.label} key (${spec.min}–${spec.max} characters)`;
-  if (/\s/.test(v) && provider !== "wordpress" && provider !== "phwordpress") return "keys don't contain spaces — check what was pasted";
+  if (/\s/.test(v) && provider !== "wordpress") return "keys don't contain spaces — check what was pasted";
   if (provider === "wordpress" && !/^[^:\s]+:.+$/.test(v)) return "expected <wordpress-username>:<application password>";
-  if (provider === "phwordpress" && !/^ph-mcp:.+$/.test(v)) return "expected ph-mcp:<application password> (the sync signs in only as ph-mcp)";
   return null;
 }
 
@@ -209,15 +204,6 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
         if (!r.ok) return { ok: false, message: `Unexpected answer from GitHub (HTTP ${r.status})` };
         return { ok: true, message: "Token can read offline2online/diagrams; the architecture page syncs within 10 minutes" };
       }
-      if (provider === "phwordpress") {
-        const r = await fetchImpl("https://personalisationhub.com/wp-json/wp/v2/users/me?context=edit", { headers: { Authorization: `Basic ${wpBasic(value)}` } });
-        if (!r.ok) return { ok: false, message: `personalisationhub.com refused it (HTTP ${r.status})` };
-        const me = await r.json();
-        const who = String(me.slug || me.username || "");
-        if (who !== "ph-mcp") return { ok: false, message: `Signed in as ${who || "another user"}, not ph-mcp: the sync will not use it` };
-        const canSync = !me.capabilities || me.capabilities.ph_faq_sync !== false;
-        return { ok: true, message: canSync ? "Signed in as ph-mcp; the question bank sync can push FAQ entries" : "Signed in as ph-mcp, but it does not hold ph_faq_sync yet (the FAQ entries snippet grants it on load)" };
-      }
       if (provider === "wordpress") {
         if (!doc.siteUrl) return { ok: false, message: "No site URL saved" };
         const r = await fetchImpl(`${doc.siteUrl}/wp-json/wp/v2/users/me?context=edit`, { headers: { Authorization: `Basic ${wpBasic(value)}` } });
@@ -255,7 +241,7 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
       const problems = [];
       for (const [id, spec] of Object.entries(PROVIDERS)) {
         const d = docs[id];
-        if (!d || !d.box || spec.runtime === false) continue;
+        if (!d || !d.box) continue;
         try {
           env[spec.env] = decrypt(key, id, d.box);
           if (id === "wordpress" && d.siteUrl) env.WP_SITE_URL = d.siteUrl;

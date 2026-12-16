@@ -461,10 +461,6 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-qb .qb-page { white-space: nowrap; }
 .funnel-qb .qb-answer { font-size: 14px; line-height: 1.5; color: var(--text); max-width: 72ch; }
 .funnel-qb .qb-answer a { color: var(--primary, #169bc2); }
-/* Question bank sync to WordPress (ticket fAppe7i1v2DIeG6vL5iS): a failed push reads as a problem; the rest stay grey. */
-.funnel-qb .vis-pill[data-qb-sync="failed"] { background: var(--danger-tint, rgba(255, 59, 48, .12)); color: var(--danger); }
-.funnel-qb [data-qb-sync-cell] .vis-pill { margin-left: 0; }
-.funnel-qb .qb-sync-reason { display: block; margin-top: 2px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 .vis-h2h { margin-bottom: var(--ap-s2); }
 .vis-h2h .vis-hist { padding-top: 0; }
 .vis-h2h-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }

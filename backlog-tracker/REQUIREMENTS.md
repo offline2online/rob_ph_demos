@@ -7922,9 +7922,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   tests `test/site-questions.test.mjs` and the "Question bank" click-through
   scenario).** The console holds the master copy of every question answered on
   personalisationhub.com. Questions come from what people actually search.
-  WordPress only displays what the bank holds (pushed there by the one-way sync
-  below), and questions are never edited in WordPress. A section under Search &
-  AI visibility.
+  WordPress only displays what the bank holds (pushing it there is a separate
+  ticket, "one-way sync of the question bank to WordPress"), and questions are
+  never edited in WordPress. A section under Search & AI visibility.
   - **The one-owner-page rule:** each question has exactly one owner page, so
     pages stop competing with each other for the same search. A new or changed
     entry whose normalised question equals one already approved or published is
@@ -8005,67 +8005,6 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `upsert_site_question`, `retire_site_question`, `get_duplicate_report`
     (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
   - No explanatory copy: help is in the info tooltips.
-  - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
-    `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
-    `test/site-questions-sync.test.mjs` and the "Question bank" click-through
-    scenario).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
-    place questions change, and the console pushes each change to
-    personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
-    **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
-    and an edit found in WordPress is overwritten from the bank.
-    - **Push on change:** an approved or published entry is created or updated;
-      a retired one is unpublished (a draft, never deleted). Only entries whose
-      owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
-      admin-only `set_site_question_page_sync` once the page's FAQ section is the
-      loop grid; default off) are pushed; the rest are console-only. A proposed
-      entry never leaves the console. An entry that was pushed and then leaves a
-      synced page is unpublished.
-    - **Idempotent and checked:** each push reads the entry back and compares
-      title, content (the console's answer as WordPress's `faq_answer_html()`
-      writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
-      pushed once more, then the entry is "sync failed" with the reason. An
-      unchanged entry is not pushed again. Failed pushes that were not refusals
-      are retried (pending ones too) at most every 2 minutes, up to 3 times.
-    - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
-      asks the site to clear the page's Elementor cache and purge the edge cache
-      for the page, `?format=md` and `/llms.txt`, then the three are fetched with
-      a cache-busting query. **The site does not have that route yet** (it
-      belongs to the PH Website project's `faq-entries.php`); until it does, each
-      push records `cacheRefresh: "unavailable"` and the week-long edge cache on
-      `?format=md` can show the old text.
-    - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
-      has no scheduler jobs), every ph_faq entry is compared with the bank: text
-      that differs is overwritten, and an entry with no bank id, or one the bank
-      does not hold, is unpublished, not deleted. Each change is logged.
-    - **Duplicate check before push:** an entry whose question is approved or
-      published on another page, or that has no owner page, is refused before
-      anything is sent (WordPress's own 409 is recorded the same way). Neither is
-      retried.
-    - **Credentials:** the ph-mcp application password in Settings →
-      Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
-      encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
-      `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
-      checks WordPress signs it in as ph-mcp, and every run checks it again;
-      never the account owner's own account. The board held no such credential
-      before this ticket (the ph-mcp password lived only in the Claude build
-      environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
-      pushed entries stay pending with "WordPress credential not set".
-    - **On the page:** a Sync column per question (Synced, Pending, Sync failed
-      with the reason under it, Console only), "Last synced <time> Sydney" on an
-      opened question, "Last sync <time> Sydney" in the header (Sydney time,
-      AEDT/AEST), "· synced to the website" on a synced page's fold, and a
-      **Sync log** fold (newest 30: pushed, unpublished, overwritten, refused,
-      failed, with what changed). Still read-only.
-    - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
-      `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
-      syncedAt, attemptedAt, attempts, cacheRefresh}`, `siteQuestionSyncLog/{id}`
-      `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
-      `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
-      lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
-      writes them (`firestore.rules`).
-    - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
-      change and writes nothing), `get_sync_status` and
-      `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
