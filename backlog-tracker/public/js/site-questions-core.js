@@ -17,7 +17,7 @@
 //     "search-query" (ref: the search as typed in the Monday rankings check) or "existing-page"
 //     (ref: the page it was imported from)}, slugs (the industry or topic slugs it serves),
 //     parentId (the owner question it narrows, for a variant; else null), section ("faq" or
-//     "key-facts" for what the import read; else ""), flag ({nearDuplicates: [{id, similarity}]}
+//     "key-facts" for what the import read; else ""), flag ({nearDuplicates: [{id, similarity, contained?}]}
 //     when the last write found one, else null), createdAt, updatedAt, createdByEmail,
 //     updatedByEmail}.
 //
@@ -25,9 +25,14 @@
 // - One owner page per question: a create, or an update that changes the question or the
 //   status, is refused when its normalised question equals that of another approved or
 //   published entry (normalised: case, punctuation, s/z spelling, stop words, plurals).
-// - Near-duplicates (Jaccard similarity of the normalised word sets at or above
-//   NEAR_DUPLICATE_THRESHOLD, both with at least MIN_TOKENS words) are saved, flagged, for a
-//   person to mark as a variant (parentId) or reword.
+//   Contractions read as their full words (what's = what is, don't = do not), a possessive keeps
+//   its noun (a visitor's = visitor), and a hyphenated word reads as one word (omni-channel =
+//   omnichannel; click-and-collect = click and collect), so the key ignores word breaks.
+// - Near-duplicates are saved, flagged, for a person to mark as a variant (parentId) or reword:
+//   Jaccard similarity of the normalised word sets at or above NEAR_DUPLICATE_THRESHOLD when both
+//   have at least MIN_TOKENS words; when either is shorter (but has at least MIN_SHORT_TOKENS),
+//   every word of the shorter one appearing in the other, which has at most MAX_EXTRA_WORDS more
+//   ("contained"; a short question naming only the product is not compared this way).
 // - A variant has its own owner page (not its parent's), links to its parent's owner page in
 //   its answer, and does not repeat its parent's question.
 // - A new entry always starts as proposed (the weekly rankings run's questions included);
@@ -43,6 +48,12 @@ export const SOURCE_LABELS = { visibility: "Visibility question", "search-query"
 export const SECTIONS = ["faq", "key-facts", ""];
 export const NEAR_DUPLICATE_THRESHOLD = 0.6;
 export const MIN_TOKENS = 3;
+export const MIN_SHORT_TOKENS = 2;
+// A short question is compared by containment only with a question at most this many words
+// longer, and only when it has a word besides the product's own name: "Who is Personalisation
+// Hub for?" names nothing but the product, so it would contain half the bank.
+export const MAX_EXTRA_WORDS = 2;
+export const PRODUCT_NAME_WORDS = "Personalisation Hub".toLowerCase().split(" ");
 export const SQ_LIMITS = { question: 300, answer: 4000, path: 200, slugs: 12, slug: 60, ref: 300, order: 999 };
 const LIVE = ["approved", "published"];
 const PATH_RE = /^\/(?:[a-z0-9][a-z0-9-]*\/)*$/;
@@ -50,7 +61,7 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const LINK_RE = /\[([^\[\]]+)\]\(([^()\s]+)\)/g;
 
 // Words that carry no meaning for "is this the same question".
-export const STOP_WORDS = new Set(("a an and are as at be been but by can could did do does doing for from had has have how i if in into is it its "
+export const STOP_WORDS = new Set(("a am an and are as at be been but by can could did do does doing for from had has have how i if in into is it its "
   + "me my of on or our should so than that the their them then there these they this those to was we were what when where which who whom "
   + "why will with would you your yours us").split(" "));
 
@@ -66,26 +77,62 @@ function stem(w) {
   if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is")) return w.slice(0, -1);
   return w;
 }
-// The question as a list of meaningful words, in order.
-export function questionTokens(text) {
-  return str(text).toLowerCase()
-    .replace(/[’']/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .split(" ")
-    .filter(Boolean)
-    .map(sToZ)
-    .filter((w) => !STOP_WORDS.has(w))
-    .map(stem);
+// Contractions spelt out before the stop words go: what's -> what is, don't -> do not. A
+// possessive ('s, or a trailing ' after a plural) drops to its noun: a visitor's -> visitor.
+function expandContractions(t) {
+  return t.replace(/[’‘`]/g, "'")
+    .replace(/\bwon't\b/g, "will not").replace(/\bcan't\b/g, "can not").replace(/\bshan't\b/g, "shall not")
+    .replace(/n't\b/g, " not")
+    .replace(/'re\b/g, " are").replace(/'ve\b/g, " have").replace(/'ll\b/g, " will").replace(/'d\b/g, " would").replace(/'m\b/g, " am")
+    .replace(/'s\b/g, "")
+    .replace(/'/g, "");
 }
-// Two questions are the same when their keys are equal.
-export const questionKey = (text) => questionTokens(text).join(" ");
-// Jaccard similarity of the two word sets, 0..1; 0 when either has fewer than MIN_TOKENS words.
+const meaningful = (w) => w && !STOP_WORDS.has(w);
+// One word, normalised: s/z, then its plural; "" when it is a stop word (before or after the
+// plural goes, so "whats" typed without its apostrophe still drops).
+function normWord(w) {
+  const z = sToZ(w);
+  if (!meaningful(z)) return "";
+  const s = stem(z);
+  return meaningful(s) ? s : "";
+}
+// The question as a list of meaningful words, in order. A hyphenated word is one word, made of
+// its meaningful parts: omni-channel -> omnichannel, click-and-collect -> clickcollect.
+export function questionTokens(text) {
+  return expandContractions(str(text).toLowerCase())
+    .replace(/([a-z0-9])-+(?=[a-z0-9])/g, "$1\u0001")
+    .replace(/[^a-z0-9\u0001]+/g, " ")
+    .split(" ")
+    .map((w) => w.split("\u0001").map(normWord).join(""))
+    .filter(Boolean);
+}
+// Two questions are the same when their keys are equal. The words are joined with no break, so
+// "omni channel", "omni-channel" and "omnichannel" (and "click and collect", "click-and-collect")
+// give the same key.
+export const questionKey = (text) => questionTokens(text).join("");
+// Jaccard similarity of the two word sets, 0..1 (0 when either has no words).
 export function similarity(a, b) {
   const x = new Set(questionTokens(a)), y = new Set(questionTokens(b));
-  if (x.size < MIN_TOKENS || y.size < MIN_TOKENS) return 0;
+  if (!x.size || !y.size) return 0;
   let both = 0;
   for (const w of x) if (y.has(w)) both++;
   return Math.round((both / (x.size + y.size - both)) * 100) / 100;
+}
+// Is b a near-duplicate of a? -> {near, similarity, contained}. Both with MIN_TOKENS or more
+// words: similarity at or above NEAR_DUPLICATE_THRESHOLD. Either shorter (a short question such as
+// "What is omnichannel personalisation?" has two): every word of the shorter one is in the other,
+// which has at most MAX_EXTRA_WORDS more, so "What does omnichannel personalisation mean for
+// retailers?" is caught; a one-word question, or one naming only the product, is too broad. Equal questions are not near-duplicates (they are refused or reported
+// as the same question).
+export function nearDuplicate(a, b) {
+  const x = new Set(questionTokens(a)), y = new Set(questionTokens(b));
+  const sim = similarity(a, b);
+  if (!x.size || !y.size || questionKey(a) === questionKey(b)) return { near: false, similarity: sim, contained: false };
+  if (x.size >= MIN_TOKENS && y.size >= MIN_TOKENS) return { near: sim >= NEAR_DUPLICATE_THRESHOLD, similarity: sim, contained: false };
+  const [small, big] = x.size <= y.size ? [x, y] : [y, x];
+  const contained = small.size >= MIN_SHORT_TOKENS && big.size - small.size <= MAX_EXTRA_WORDS
+    && [...small].some((w) => !PRODUCT_NAME_WORDS.includes(w)) && [...small].every((w) => big.has(w));
+  return { near: contained, similarity: sim, contained };
 }
 
 // The links in an answer, [{text, href}].
@@ -121,7 +168,7 @@ export function normaliseEntry(id, d) {
   const x = d || {};
   const source = x.source && typeof x.source === "object" ? { kind: SOURCE_KINDS.includes(x.source.kind) ? x.source.kind : "existing-page", ref: str(x.source.ref) } : { kind: "existing-page", ref: "" };
   const flag = x.flag && Array.isArray(x.flag.nearDuplicates) && x.flag.nearDuplicates.length
-    ? { nearDuplicates: x.flag.nearDuplicates.map((n) => ({ id: str(n.id), similarity: Number(n.similarity) || 0 })) } : null;
+    ? { nearDuplicates: x.flag.nearDuplicates.map((n) => (n.contained ? { id: str(n.id), similarity: Number(n.similarity) || 0, contained: true } : { id: str(n.id), similarity: Number(n.similarity) || 0 })) } : null;
   return {
     id,
     question: str(x.question),
@@ -160,16 +207,15 @@ export function nearDuplicatesOf(e, all) {
   for (const o of all) {
     if (o.id === e.id || o.status === "retired") continue;
     if (o.id === e.parentId || o.parentId === e.id) continue;
-    if (questionKey(o.question) === questionKey(e.question)) continue; // equal, not near
-    const s = similarity(e.question, o.question);
-    if (s >= NEAR_DUPLICATE_THRESHOLD) out.push({ id: o.id, similarity: s });
+    const n = nearDuplicate(e.question, o.question);
+    if (n.near) out.push(n.contained ? { id: o.id, similarity: n.similarity, contained: true } : { id: o.id, similarity: n.similarity });
   }
   return out.sort((a, b) => b.similarity - a.similarity || a.id.localeCompare(b.id));
 }
 
 // Validate a create or update. `input` is the MCP tool's arguments; `existing` the stored entry
 // for an update (normalised) or null; `all` every stored entry (normalised).
-// -> {errors: [], fields: {...the entry to write}, nearDuplicates: [{id, similarity}]}
+// -> {errors: [], fields: {...the entry to write}, nearDuplicates: [{id, similarity, contained?}]}
 export function entryFromInput(input, existing, all) {
   const a = input || {};
   const errors = [];
@@ -260,7 +306,7 @@ export function entryFromInput(input, existing, all) {
 
 // The site-wide duplicate report over every entry (normalised).
 // -> {samePage: [...], sameQuestion: [{key, question, pages: [{id, path, pageId, status}]}],
-//     nearDuplicates: [{a: {...}, b: {...}, similarity}], noPage: [{id, question, status}],
+//     nearDuplicates: [{a: {...}, b: {...}, similarity, contained}], noPage: [{id, question, status}],
 //     flagged: [{id, question, path, nearDuplicates}], counts: {...}}
 export function duplicateReport(all) {
   const live = all.filter((e) => e.status !== "retired");
@@ -283,8 +329,8 @@ export function duplicateReport(all) {
     for (let j = i + 1; j < reps.length; j++) {
       const x = reps[i], y = reps[j];
       if (x.parentId === y.id || y.parentId === x.id) continue;
-      const s = similarity(x.question, y.question);
-      if (s >= NEAR_DUPLICATE_THRESHOLD) nearDuplicates.push({ similarity: s, a: view(x), b: view(y), aPages: byKey.get(questionKey(x.question)).map(view), bPages: byKey.get(questionKey(y.question)).map(view) });
+      const n = nearDuplicate(x.question, y.question);
+      if (n.near) nearDuplicates.push({ similarity: n.similarity, contained: n.contained, a: view(x), b: view(y), aPages: byKey.get(questionKey(x.question)).map(view), bPages: byKey.get(questionKey(y.question)).map(view) });
     }
   }
   nearDuplicates.sort((p, q) => q.similarity - p.similarity || p.a.question.localeCompare(q.a.question));

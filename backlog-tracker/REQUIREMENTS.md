@@ -7930,13 +7930,26 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     entry whose normalised question equals one already approved or published is
     refused and nothing is written. Normalised means case, punctuation, s/z
     spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
-    plurals are ignored (`questionKey`). On a change, this is checked when the
-    question, the status or the parent changes.
+    plurals are ignored (`questionKey`). Contractions read as their full words
+    (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
+    "what is" and so on; don't as "do not"), so "What's omnichannel
+    personalisation?" is refused as equal to "What is omnichannel
+    personalisation?". A possessive keeps its noun (a visitor's position,
+    shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
+    do not count: omni-channel, omni channel and omnichannel are the same, as are
+    click-and-collect and click and collect. On a change, this is checked when
+    the question, the status or the parent changes.
   - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
     (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
     person to mark as a variant or reword. The measure is the Jaccard similarity
-    of the two normalised word sets, and only applies when each has at least
-    three words.
+    of the two normalised word sets when each has at least three words
+    (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
+    personalisation?") is compared by containment instead: a question holding
+    every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
+    near-duplicate marked `contained` and shown as "contains", so "What does
+    omnichannel personalisation mean for retailers?" is flagged against it. A
+    one-word question, or one naming nothing but the product ("Who is
+    Personalisation Hub for?"), is too broad to compare this way.
   - **The variant rule:** an entry can be a narrower variant of an owner
     question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
     grocery page as a variant of the owner question on /personalisation/. A
@@ -7962,7 +7975,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     question.
   - **Import of what the site prints today:** the first call to any Question bank
     tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
-    create-only), every question the site printed on 16 Dec 2026: 340 on 23
+    each entry written with create(), never set(), so two first calls at once, or
+    an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
     pages, as published, with source "existing page", in each page's own order,
     with its WordPress page id. That covers each page's FAQ (snippet 10063's
     industry-faq.php, operator-content.php, comparison.php and connected.php, and

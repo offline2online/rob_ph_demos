@@ -927,13 +927,15 @@ these tools are the only writers.
 - `get_site_question` (viewer; `id`): one entry, plus its variants.
 - `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
   - **One owner page per question**: a question whose normalised text (case,
-    punctuation, s/z spelling, stop words and plurals ignored) equals another
+    punctuation, s/z spelling, contractions such as what's, hyphens, stop words and
+    plurals ignored) equals another
     approved or published question is refused and nothing is written. Update that
     one, or word yours as a narrower variant of it. On a change this is checked when
     the question, the status or the parent changes.
   - **Near-duplicates**: a question sharing 60% or more of its words with another
     (Jaccard similarity of the normalised word sets, each with three words or more;
-    `NEAR_DUPLICATE_THRESHOLD`) is saved with `flag.nearDuplicates` for a person to
+    `NEAR_DUPLICATE_THRESHOLD`), or holding every word of a two-word question with at
+    most two more (`contained: true`), is saved with `flag.nearDuplicates` for a person to
     mark it as a variant (`parentId`) or reword it.
   - **The variant rule**: a variant (`parentId`) has its own owner page (not its
     parent's), its answer links to its parent's owner page (`[text](/parent-path/)`),

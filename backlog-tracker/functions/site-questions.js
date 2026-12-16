@@ -15,8 +15,9 @@
 // Each tool first runs the import (ensureSiteQuestionsImport) once, under the marker
 // consoleConfig/siteQuestionsImport: every question the site printed on 16 Dec 2026
 // (site-questions-import.json, made by scripts/site-questions-import.mjs), as published, source
-// "existing page", in each page's own order. Fixed ids, create-only, so an entry a person
-// changed or retired is never put back. The import is the only writer of published entries
+// "existing page", in each page's own order. Fixed ids, each written with create() (never set()),
+// so an entry a person changed or retired is never put back or overwritten, even by two first
+// calls racing. The import is the only writer of published entries
 // that skips the equal-question refusal: the duplicate report shows what it found.
 const { FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
@@ -28,26 +29,38 @@ const COLLECTION = "siteQuestions";
 const MARKERS = "consoleConfig";
 const MARKER = "siteQuestionsImport";
 const SEED = "seed"; // createdByEmail / updatedByEmail of what the import wrote
-const BATCH = 400;
+const BATCH = 50; // creates in flight at once
+
+// Firestore's ALREADY_EXISTS (gRPC code 6), as the Admin SDK reports a create on an existing id.
+const alreadyExists = (err) => Boolean(err) && (err.code === 6 || err.code === "already-exists" || /ALREADY_EXISTS|already exists/i.test(String(err.message || "")));
 
 async function ensureSiteQuestionsImport(store = db()) {
   const marker = await store.collection(MARKERS).doc(MARKER).get();
   if (marker.exists) return { imported: false };
   const have = new Set((await store.collection(COLLECTION).get()).docs.map((d) => d.id));
   const todo = IMPORT.entries.filter((e) => !have.has(e.id));
+  // Each entry is created, never set: if two first calls run at once, or an upsert changed an
+  // entry in between, the second create fails with ALREADY_EXISTS and leaves the stored entry as
+  // it is. (A batch would fail whole on one such entry, so the creates go one by one.)
+  let created = 0;
   for (let i = 0; i < todo.length; i += BATCH) {
-    const batch = store.batch();
-    for (const e of todo.slice(i, i + BATCH)) {
+    const done = await Promise.all(todo.slice(i, i + BATCH).map(async (e) => {
       const { id, ...fields } = e;
-      batch.set(store.collection(COLLECTION).doc(id), {
-        ...fields, status: "published", source: { kind: "existing-page", ref: e.ownerPath }, parentId: null, flag: null,
-        createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: SEED, updatedByEmail: SEED,
-      });
-    }
-    await batch.commit();
+      try {
+        await store.collection(COLLECTION).doc(id).create({
+          ...fields, status: "published", source: { kind: "existing-page", ref: e.ownerPath }, parentId: null, flag: null,
+          createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdByEmail: SEED, updatedByEmail: SEED,
+        });
+        return 1;
+      } catch (err) {
+        if (alreadyExists(err)) return 0;
+        throw err;
+      }
+    }));
+    created += done.reduce((a, b) => a + b, 0);
   }
-  await store.collection(MARKERS).doc(MARKER).set({ importedAt: FieldValue.serverTimestamp(), readAt: IMPORT.readAt, entries: IMPORT.entries.length, created: todo.length });
-  return { imported: true, created: todo.length };
+  await store.collection(MARKERS).doc(MARKER).set({ importedAt: FieldValue.serverTimestamp(), readAt: IMPORT.readAt, entries: IMPORT.entries.length, created });
+  return { imported: true, created };
 }
 
 async function loadAll(store = db()) {
@@ -94,7 +107,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "upsert_site_question",
-      description: `Add a question to the bank (no id) or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...).`,
+      description: `Add a question to the bank (no id) or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...).`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -157,7 +170,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "get_duplicate_report",
-      description: `The question bank's site-wide duplicate report: sameQuestion (every question answered on more than one page, with each page: path, WordPress page id, entry id and status), nearDuplicates (pairs of questions with ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more word overlap, each with the pages answering either), noPage (approved or published questions with no owner page path or WordPress page id), flagged (entries a write flagged as near-duplicates, for a person to mark as a variant or reword) and counts. Retired entries are left out.`,
+      description: `The question bank's site-wide duplicate report: sameQuestion (every question answered on more than one page, with each page: path, WordPress page id, entry id and status), nearDuplicates (pairs of questions with ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more word overlap, or where every word of a short question of fewer than ${core.MIN_TOKENS} words is in the other (contained: true), each with the pages answering either), noPage (approved or published questions with no owner page path or WordPress page id), flagged (entries a write flagged as near-duplicates, for a person to mark as a variant or reword) and counts. Retired entries are left out.`,
       scope: "board.read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async run() {

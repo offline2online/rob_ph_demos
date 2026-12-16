@@ -32,6 +32,7 @@ function fakeDb() {
     get: async () => ({ id, exists: Boolean(col(c)[id]), data: () => col(c)[id] }),
     set: async (d) => { col(c)[id] = JSON.parse(JSON.stringify(d)); },
     update: async (d) => { if (!col(c)[id]) throw new Error(`no document ${c}/${id}`); col(c)[id] = { ...col(c)[id], ...JSON.parse(JSON.stringify(d)) }; },
+    create: async (d) => { if (col(c)[id]) throw Object.assign(new Error(`6 ALREADY_EXISTS: Document already exists: ${c}/${id}`), { code: 6 }); col(c)[id] = JSON.parse(JSON.stringify(d)); },
   });
   let writes = 0;
   return {
@@ -39,7 +40,7 @@ function fakeDb() {
     get writes() { return writes; },
     collection: (c) => ({
       get: async () => { const docs = Object.keys(col(c)).map((id) => ({ id, data: () => col(c)[id] })); return { docs, forEach: (f) => docs.forEach(f) }; },
-      doc: (id) => { const r = ref(c, id); return { ...r, set: async (d) => { writes++; return r.set(d); }, update: async (d) => { writes++; return r.update(d); } }; },
+      doc: (id) => { const r = ref(c, id); return { ...r, set: async (d) => { writes++; return r.set(d); }, update: async (d) => { writes++; return r.update(d); }, create: async (d) => { writes++; return r.create(d); } }; },
     }),
     batch: () => { const ops = []; return { set: (r, d) => ops.push(() => r.set(d)), commit: async () => { for (const o of ops) await o(); } }; },
   };
@@ -65,7 +66,8 @@ await test("the normalised question ignores case, punctuation, s/z spelling, sto
   assert.strictEqual(core.questionKey("what's omni-channel personalisation"), core.questionKey("whats omni channel personalisation"));
   assert.strictEqual(core.questionKey("How do supermarkets personalize their screens?"), core.questionKey("How does a supermarket personalise the screen"));
   assert.notStrictEqual(core.questionKey("What is in-store personalisation?"), k);
-  assert.strictEqual(core.similarity("What data does it use?", "What data does Personalisation Hub use?"), 0, "too few words to compare");
+  assert.strictEqual(core.nearDuplicate("Who is Personalisation Hub for?", "Where does Personalisation Hub run?").near, false, "a question naming only the product is too broad to compare");
+  assert.strictEqual(core.nearDuplicate("Pricing?", "What is the pricing for grocery?").near, false, "a one-word question is too broad to compare");
   assert.ok(core.similarity("What is an in-store retail media platform?", "What is an in-store retail media platform for grocery retailers?") >= core.NEAR_DUPLICATE_THRESHOLD);
 });
 
@@ -124,7 +126,8 @@ await test("the duplicate report on the import shows the overlap across home, /p
   const paths = g.pages.map((p) => p.path);
   for (const p of ["/", "/personalisation/", "/ai-agents/"]) assert.ok(paths.includes(p), `${p} answers it`);
   assert.ok(r.sameQuestion.some((x) => x.pages.length === 2), "a page pair answering the same question");
-  assert.ok(r.nearDuplicates.length > 0 && r.nearDuplicates.every((x) => x.similarity >= core.NEAR_DUPLICATE_THRESHOLD));
+  assert.ok(r.nearDuplicates.length > 0 && r.nearDuplicates.every((x) => x.similarity >= core.NEAR_DUPLICATE_THRESHOLD || x.contained));
+  assert.ok(r.nearDuplicates.some((x) => x.contained && [x.a.question, x.b.question].includes("What is omnichannel personalisation?")), "a short owner question is compared too");
   assert.deepStrictEqual(r.noPage, []);
   assert.strictEqual(r.counts.questions, IMPORT.entries.length);
 });
@@ -201,6 +204,58 @@ await test("retire_site_question retires once, frees the question, and keeps the
   assert.strictEqual(again.created, true, "a retired question no longer owns its words");
   assert.match(errText(await call("upsert_site_question", { id: "personalisation-01", answer: "x" })), /retired/);
   assert.ok(audits.some(([name]) => name === "retire_site_question"));
+});
+
+await test("contractions read as their full words; a possessive keeps its noun; a hyphenated word is one word", () => {
+  const k = core.questionKey("What is omnichannel personalisation?");
+  for (const q of ["What's omnichannel personalisation?", "What’s omnichannel personalisation?", "Whats omnichannel personalisation", "What is omni-channel personalisation?", "What is omni channel personalisation?"]) assert.strictEqual(core.questionKey(q), k, q);
+  assert.strictEqual(core.questionKey("Who's it for?"), core.questionKey("Who is it for?"));
+  assert.strictEqual(core.questionKey("How's it installed?"), core.questionKey("How is it installed?"));
+  assert.strictEqual(core.questionKey("Where's the data kept?"), core.questionKey("Where is the data kept?"));
+  assert.strictEqual(core.questionKey("That's the price?"), core.questionKey("That is the price?"));
+  assert.strictEqual(core.questionKey("There's a free trial?"), core.questionKey("There is a free trial?"));
+  assert.strictEqual(core.questionKey("It's self-hosted?"), core.questionKey("It is self hosted?"));
+  assert.strictEqual(core.questionKey("Why doesn't it need an app?"), core.questionKey("Why does it not need an app?"));
+  assert.strictEqual(core.questionKey("Can't I use my own screens?"), core.questionKey("Can I not use my own screens?"));
+  assert.strictEqual(core.questionKey("What's the difference between a retail media platform and digital signage software?"), core.questionKey("What is the difference between a retail media platform and digital signage software?"));
+  assert.deepStrictEqual(core.questionTokens("How is a visitor's position used?"), ["visitor", "position", "used"], "a possessive keeps its noun");
+  assert.deepStrictEqual(core.questionTokens("Can we use shoppers' loyalty data?"), ["use", "shopper", "loyalty", "data"]);
+  assert.strictEqual(core.questionKey("Does it support click-and-collect?"), core.questionKey("Does it support click and collect?"));
+  assert.notStrictEqual(core.questionKey("What is in-store personalisation?"), k);
+});
+
+await test("a contraction of a published question is refused and writes nothing (test step 3)", async () => {
+  stubDb = fakeDb();
+  await ensureSiteQuestionsImport();
+  const before = stubDb.writes;
+  for (const question of ["What's omnichannel personalisation?", "What’s omni-channel personalization"]) {
+    const r = await call("upsert_site_question", { question, answer: "A copy.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: question } });
+    assert.ok(r.isError, `${question} refused`);
+    assert.match(errText(r), /personalisation-01/);
+  }
+  assert.strictEqual(stubDb.writes, before, "nothing written");
+});
+
+await test("a longer question holding every word of a short owner question is saved as proposed and flagged", async () => {
+  stubDb = fakeDb();
+  await ensureSiteQuestionsImport();
+  const near = body(await call("upsert_site_question", { question: "What does omnichannel personalisation mean for retailers?", answer: "A short answer.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "omnichannel personalisation meaning" } }));
+  assert.strictEqual(near.status, "proposed");
+  assert.strictEqual(near.flagged, true);
+  const hit = near.nearDuplicates.find((x) => x.id === "personalisation-01");
+  assert.ok(hit && hit.contained === true, "flagged as a near-duplicate of personalisation-01");
+  assert.ok(stubDb.state.siteQuestions[near.id].flag.nearDuplicates.some((x) => x.id === "personalisation-01"));
+  const far = body(await call("upsert_site_question", { question: "Who is Personalisation Hub for in petrol stations?", answer: "A short answer.", ownerPath: "/industries/convenience/", source: { kind: "search-query", ref: "petrol station screens" } }));
+  assert.ok(!(far.nearDuplicates || []).some((x) => x.question === "Who is Personalisation Hub for?"), "a question naming only the product is not a near-duplicate of everything");
+});
+
+await test("the import creates, never overwrites: an entry written before the marker is kept", async () => {
+  stubDb = fakeDb();
+  await stubDb.collection("siteQuestions").doc("home-01").set({ question: "Changed by an upsert first.", answer: "x", status: "proposed" });
+  const [a, b] = await Promise.all([ensureSiteQuestionsImport(), ensureSiteQuestionsImport()]);
+  assert.strictEqual(stubDb.state.siteQuestions["home-01"].question, "Changed by an upsert first.");
+  assert.ok(a.created + b.created <= IMPORT.entries.length - 1, "no entry created twice");
+  assert.strictEqual(Object.keys(stubDb.state.siteQuestions).length, IMPORT.entries.length);
 });
 
 await test("the report lists an approved question with no page id, and the page lists pages in order", () => {

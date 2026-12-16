@@ -4656,6 +4656,7 @@ const scenarios = [
         "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
         "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
         "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
       },
     }),
     async run(c) {
@@ -4663,11 +4664,15 @@ const scenarios = [
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       await c.visible("#funnel-qb [data-qb-report]", "the duplicate report");
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-vis").compareDocumentPosition(document.getElementById("funnel-qb")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under Search & AI visibility");
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-total]")).trim(), "7 questions on 5 pages");
+      assert.strictEqual((await c.text("#funnel-qb [data-qb-total]")).trim(), "8 questions on 5 pages");
       const same = await c.page.$$eval('#funnel-qb [data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
       assert.strictEqual(same, "/,/ai-agents/,/personalisation/", "one question answered on home, /ai-agents/ and /personalisation/");
       await c.click('#funnel-qb [data-qb-fold="near"]', "open Near-duplicates");
       await c.visible('#funnel-qb [data-qb-near="retail-media-01|grocery-01"], #funnel-qb [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
+      // A two-word owner question is compared too: a longer question holding all its words is shown as "contains".
+      const contains = '#funnel-qb [data-qb-near="personalisation-02|q-short"], #funnel-qb [data-qb-near="q-short|personalisation-02"]';
+      await c.visible(contains, "the short question's near-duplicate");
+      assert.match(await c.page.locator(contains).locator("td").last().innerText(), /^50%, contains$/);
       assert.strictEqual((await c.text('#funnel-qb [data-qb-part="nopage"] .vis-none')).trim(), "None");
       // By page: home first, then by path; a page opens to its questions in order.
       const pages = await c.page.$$eval("#funnel-qb [data-qb-pg]", (els) => els.map((e) => e.dataset.qbPg).join());

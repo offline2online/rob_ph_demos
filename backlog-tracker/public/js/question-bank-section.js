@@ -14,6 +14,8 @@ import {
 } from "./site-questions-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+// A near-duplicate's overlap: "67%", or "50%, contains" when a short question's words are all in the other.
+const overlapText = (n) => `${Math.round((Number(n.similarity) || 0) * 100)}%${n.contained ? ", contains" : ""}`;
 const tip = (text) => `<span class="material-symbols-outlined funnel-info" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 // "Updated 16 Dec 2026 by sam@ph.example" (the one-off import reads "by the import").
@@ -21,7 +23,7 @@ const updatedText = (e) => (e.updatedAt || e.updatedByEmail ? `Updated${e.update
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const HELP = "Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. The website only displays what is here. Questions are added and changed by agents over MCP: a new one starts as proposed, including the questions the weekly rankings check finds.";
-const REPORT_HELP = `Questions answered on more than one page, pairs that are ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more the same words, approved or published questions with no owner page, and questions flagged as near-duplicates when they were saved. Case, punctuation, s/z spelling and small words are ignored.`;
+const REPORT_HELP = `Questions answered on more than one page, pairs that are ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more the same words (or a short question contained in a longer one), approved or published questions with no owner page, and questions flagged as near-duplicates when they were saved. Case, punctuation, s/z spelling, contractions, hyphens and small words are ignored.`;
 const PAGES_HELP = "Each owner page's questions in the order the page shows them, with status and source. Open a question for its answer.";
 
 // An answer with its [text](/path/) links as links.
@@ -91,11 +93,11 @@ export function mountQuestionBankSection({ db, $ }) {
         ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="Same question on more than one page"><thead><tr><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Pages</th></tr></thead><tbody>`
           + r.sameQuestion.map((g) => `<tr data-qb-same="${esc(g.key)}"><th scope="row" class="funnel-ind-name-col">${esc(g.question)}</th><td>${pagesCell(g.pages)}</td></tr>`).join("") + `</tbody></table></div>`
         : `<span class="vis-none">None</span>`) + `</div></div>`);
-    const near = foldHead("near", "Near-duplicates", r.nearDuplicates.length, `Pairs of questions that share ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more of their words. Mark one as a variant of the other, or reword it.`);
+    const near = foldHead("near", "Near-duplicates", r.nearDuplicates.length, `Pairs of questions that share ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more of their words, or where every word of a short question is in the other ("contains"). Mark one as a variant of the other, or reword it.`);
     parts.push(`<div class="qb-part" data-qb-part="near">${near.html}<div id="${near.bodyId}"${near.isOpen ? "" : " hidden"}>`
       + (r.nearDuplicates.length
         ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="Near-duplicates"><thead><tr><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Pages</th><th scope="col">Similar question</th><th scope="col">Pages</th><th scope="col">Overlap</th></tr></thead><tbody>`
-          + r.nearDuplicates.map((n) => `<tr data-qb-near="${esc(`${n.a.id}|${n.b.id}`)}"><th scope="row" class="funnel-ind-name-col">${esc(n.a.question)}</th><td>${pagesCell(n.aPages)}</td><td>${esc(n.b.question)}</td><td>${pagesCell(n.bPages)}</td><td>${esc(`${Math.round(n.similarity * 100)}%`)}</td></tr>`).join("") + `</tbody></table></div>`
+          + r.nearDuplicates.map((n) => `<tr data-qb-near="${esc(`${n.a.id}|${n.b.id}`)}"><th scope="row" class="funnel-ind-name-col">${esc(n.a.question)}</th><td>${pagesCell(n.aPages)}</td><td>${esc(n.b.question)}</td><td>${pagesCell(n.bPages)}</td><td>${esc(overlapText(n))}</td></tr>`).join("") + `</tbody></table></div>`
         : `<span class="vis-none">None</span>`) + `</div></div>`);
     const none = foldHead("nopage", "No owner page", r.noPage.length, "Approved or published questions with no owner page path or WordPress page id.");
     parts.push(`<div class="qb-part" data-qb-part="nopage">${none.html}<div id="${none.bodyId}"${none.isOpen ? "" : " hidden"}>`
@@ -105,7 +107,7 @@ export function mountQuestionBankSection({ db, $ }) {
       const byId = new Map(entries.map((e) => [e.id, e]));
       const fl = foldHead("flagged", "Flagged as near-duplicates", r.flagged.length, "Saved with a near-duplicate. Mark it as a variant or reword it.");
       parts.push(`<div class="qb-part" data-qb-part="flagged">${fl.html}<div id="${fl.bodyId}"${fl.isOpen ? "" : " hidden"}><ul class="vis-hist">`
-        + r.flagged.map((e) => `<li data-qb-flagged="${esc(e.id)}"><b>${esc(e.question)}</b><span class="vis-hist-more">${esc(e.nearDuplicates.map((n) => `${(byId.get(n.id) || {}).question || n.id} (${Math.round(n.similarity * 100)}%)`).join("; "))}</span></li>`).join("")
+        + r.flagged.map((e) => `<li data-qb-flagged="${esc(e.id)}"><b>${esc(e.question)}</b><span class="vis-hist-more">${esc(e.nearDuplicates.map((n) => `${(byId.get(n.id) || {}).question || n.id} (${overlapText(n)})`).join("; "))}</span></li>`).join("")
         + `</ul></div></div>`);
     }
     return `<div class="qb-report" data-qb-report><h4 class="funnel-ai-sub" id="funnel-qb-report-title">Duplicate report${tip(REPORT_HELP)}</h4>${parts.join("")}</div>`;
