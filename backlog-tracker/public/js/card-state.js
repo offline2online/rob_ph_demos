@@ -106,6 +106,7 @@ export const TRAIN_STUCK_THRESHOLDS = {
   "tests-red-no-culprit": 2 * HOUR,
   "revert-blocked": 2 * HOUR,
   "locked-unapproved": 12 * HOUR,
+  "deploy-refused": 1 * HOUR,
 };
 export const TRAIN_STUCK_LABELS = {
   "conflict": "Deploy stopped on a merge conflict",
@@ -113,7 +114,36 @@ export const TRAIN_STUCK_LABELS = {
   "tests-red-no-culprit": "Train tests failing and no ticket is pinned as the cause",
   "revert-blocked": "A revert off the branch is blocked by a later ticket",
   "locked-unapproved": "Release locked with a ticket still not approved",
+  "deploy-refused": "Deploy to Main was refused and nobody has acted on why",
 };
+
+// Why the last Deploy to Main of this train was refused, or null (17 Dec
+// 2026). Two marks say so: an Approved ticket on the train flagged blocked
+// (the Deploy session flags every ticket it could not apply), or the
+// project's deployRoutine reported "error" after the train's last approval.
+// Before this the card and the train kept saying "Approved · ready for
+// Deploy to Main" while the session's refusal sat only in a card note, so
+// the PH Website train looked stuck with no reason twice on 16 Dec.
+export function deployRefusal(project, items) {
+  const p = project || {};
+  const train = (items || []).filter((i) => i && onTrain(i) && i.status === "ready-to-publish");
+  if (!train.length) return null;
+  const flagged = train.find((i) => i.blocked && i.blocked.reason);
+  if (flagged) return { note: String(flagged.blocked.note || ""), since: toMillis(flagged.blocked.setAt) || toMillis(p.deployNotifyRequestedAt) || 0 };
+  const r = p.deployRoutine || {};
+  if (r.status !== "error") return null;
+  const finished = toMillis(r.finishedAt) || toMillis(r.firedAt);
+  const lastApproval = Math.max(0, ...train.map((i) => toMillis(i.approvedAt) || toMillis(i.statusEnteredAt)));
+  if (!finished || finished < lastApproval) return null;
+  return { note: String(r.errorMessage || ""), since: finished };
+}
+
+// The first sentence of a refusal, short enough for one status line.
+export function refusalLine(note) {
+  const text = String(note || "").replace(/\s+/g, " ").trim().replace(/^(Deploy refused|WordPress side (?:NOT|not) applied)[:.]?\s*/i, "");
+  const clean = (text.split(/(?<=\.)\s(?=[A-Z])/)[0] || "").replace(/\.$/, "");
+  return clean.length > 140 ? clean.slice(0, 137) + "…" : clean;
+}
 
 export function toMillis(v) {
   if (!v) return 0;
@@ -222,7 +252,13 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
       return result("deploying", `Deploying${age(heldSince)}`, "automation", heldSince, now);
     }
     if (ts === "conflict") return result("deploy-conflict", "Deploy blocked · merge conflict", "decision", toMillis(p.trainStuckSince) || entered, now, { action: "deploy" });
-    const gate = deployGate(p, ctx.projectItems || projectItemsFrom(ctx, p.id), ctx);
+    const projectItems = ctx.projectItems || projectItemsFrom(ctx, p.id);
+    const refused = it.blocked && it.blocked.reason ? { note: String(it.blocked.note || ""), since: toMillis(it.blocked.setAt) || entered } : deployRefusal(p, projectItems);
+    if (refused) {
+      const why = refusalLine(refused.note);
+      return result("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(refused.since)}`, "decision", refused.since || entered, now, { threshold: "backlog-blocked", action: "open" });
+    }
+    const gate = deployGate(p, projectItems, ctx);
     if (gate && gate.kind === "testing") return result("approved-waiting", `Approved · waits for ${gate.title} to be approved`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "revert") return result("approved-waiting", `Approved · waits for the revert of ${gate.title}`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "tests-red") return result("approved-tests-red", `Approved · train tests failing${age(entered)}`, "decision", entered, now, { threshold: "ready-to-publish" });
@@ -384,6 +420,7 @@ export function trainStuckReason(project, items) {
   const red = p.trainHold === "tests-red" || Object.keys(p.trainTestsRed || {}).length > 0;
   if (red && !redCulprit(p, list)) return "tests-red-no-culprit";
   if (list.some((i) => (i.status || "backlog") === "backlog" && i.revertRequested && Array.isArray(i.revertBlockedBy) && i.revertBlockedBy.length)) return "revert-blocked";
+  if (deployRefusal(p, list)) return "deploy-refused";
   if (p.trainLocked) {
     const train = list.filter(onTrain);
     if (train.some((i) => i.status === "ready-to-publish") && train.some((i) => i.status === "ready-for-testing")) return "locked-unapproved";
@@ -444,6 +481,10 @@ export function trainState(project, items, now = Date.now(), ctx = {}) {
   const gate = deployGate(p, list, ctx);
   if (reason === "locked-unapproved") return out("locked-unapproved", `Release locked · ${gate && gate.title ? `${gate.title} not approved yet` : "a ticket not approved yet"}${age(since)}`, "tester", since, "test");
   if (gate && gate.line) return out("waiting", gate.line, gate.kind === "tests-red" ? "decision" : (gate.kind === "queued" ? "another project" : "tester"), 0, gate.kind === "testing" ? "test" : "open");
+  if (reason === "deploy-refused") {
+    const why = refusalLine((deployRefusal(p, list) || {}).note);
+    return out("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(since)}`, "decision", since, "open");
+  }
   if (train.every((i) => i.status === "ready-to-publish")) return out("approved", `Approved · ${train.length} ticket${train.length === 1 ? "" : "s"} ready for Deploy to Main`, "approver", 0, "deploy");
   return out("testing", `${train.length} ticket${train.length === 1 ? "" : "s"} on the train · testing`, "tester", 0, "test");
 }

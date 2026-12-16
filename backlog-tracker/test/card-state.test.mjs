@@ -199,6 +199,7 @@ const STUCK_CASES = {
   "tests-red-no-culprit": [{ id: "p1", trainStatus: "deploying", trainHold: "tests-red", trainTestsRed: { w: {} } }, [train("ready-to-publish")]],
   "locked-unapproved": [{ id: "p1", trainLocked: true }, [train("ready-to-publish"), train("ready-for-testing")]],
   "revert-blocked": [{ id: "p1" }, [{ id: "r", projectId: "p1", status: "backlog", revertRequested: true, revertBlockedBy: ["Later"] }]],
+  "deploy-refused": [{ id: "p1", trainLocked: true }, [train("ready-to-publish", { blocked: { reason: "waiting-on-input", note: "WordPress side not applied. Hero check fails on 4 pages.", setBy: "claude" } })]],
 };
 for (const [name, m] of [["esm", esm], ["cjs", cjs]]) {
   test(`${name}: trainStuckSince set and cleared for each of the five stuck states, one escalation per spell`, () => {
@@ -239,6 +240,39 @@ test("a red train with a pinned culprit is not 'no culprit'; a change of reason 
   const p = { id: "p1", trainStatus: "conflict", trainStuckSince: iso(5 * H), trainStuckReason: "awaiting-human-merge", trainStuckEscalatedAt: iso(H) };
   assert.strictEqual(esm.trainStuckPatch(p, [], NOW).trainStuckReason, "conflict");
   assert.strictEqual(esm.trainStuckPatch(p, [], NOW).trainStuckEscalatedAt, null);
+});
+
+// ── A refused Deploy to Main (17 Dec 2026) ───────────────────────────────
+// 16 Dec: the Deploy session refused the PH Website train twice; both times
+// the cards and the train still said "Approved · ready for Deploy to Main".
+test("a refused Deploy to Main shows on the card and the train, never as ready", () => {
+  const note = "WordPress side not applied. Deploy stopped before any write to personalisationhub.com: 4 pages already fail the hero check. Decide one of: …";
+  const p = { id: "p1", trainLocked: true, deployNotifyRequestedAt: iso(H) };
+  const flagged = [train("ready-to-publish", { id: "a", blocked: { reason: "waiting-on-input", note, setBy: "claude", setAt: iso(H / 2) } }), train("ready-to-publish", { id: "b" })];
+  for (const m of [esm, cjs]) {
+    for (const it of flagged) {
+      const c = m.cardState(it, p, NOW, { projectItems: flagged });
+      assert.strictEqual(c.state, "deploy-refused", it.id);
+      assert.strictEqual(c.waitingOn, "decision");
+      assert.ok(/^Deploy refused · Deploy stopped before any write/.test(c.line), c.line);
+      assert.ok(!/ready for Deploy to Main/.test(c.line));
+    }
+    const t = m.trainState({ ...p, trainStuckReason: "deploy-refused", trainStuckSince: iso(H / 2) }, flagged, NOW);
+    assert.strictEqual(t.state, "deploy-refused");
+    assert.strictEqual(t.waitingOn, "decision");
+    assert.ok(/^Deploy refused · /.test(t.line), t.line);
+    // A routine error after the last approval, with no flag on the cards.
+    const plain = [train("ready-to-publish", { approvedAt: iso(3 * H) })];
+    const errored = { id: "p1", deployRoutine: { status: "error", finishedAt: iso(H), errorMessage: "Deploy refused: the train is unchanged (head 713eaafa). More." } };
+    assert.strictEqual(m.trainStuckReason(errored, plain), "deploy-refused");
+    assert.strictEqual(m.cardState(plain[0], errored, NOW, { projectItems: plain }).line, "Deploy refused · the train is unchanged (head 713eaafa) · 1 h");
+    // An error from before the latest approval is history, not a refusal.
+    const older = { id: "p1", deployRoutine: { status: "error", finishedAt: iso(5 * H) } };
+    assert.strictEqual(m.trainStuckReason(older, plain), null);
+    assert.strictEqual(m.cardState(plain[0], older, NOW, { projectItems: plain }).state, "approved");
+    // A finished deploy is no refusal.
+    assert.strictEqual(m.trainStuckReason({ id: "p1", deployRoutine: { status: "done", finishedAt: iso(H) } }, plain), null);
+  }
 });
 
 // ── Deploy gate (header reason) ──────────────────────────────────────────
