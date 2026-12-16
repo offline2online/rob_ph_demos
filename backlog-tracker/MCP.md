@@ -913,9 +913,9 @@ included; nothing is written, not even to `mcpAuditLog`.
 `public/js/site-questions-core.js`). The console holds the master copy of every
 question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
 Question bank. **Each question has exactly one owner page**, so pages stop competing
-for the same search; WordPress only displays what the bank holds (the one-way sync is
-a separate ticket) and questions are never edited in WordPress. The page is read-only:
-these tools are the only writers.
+for the same search; WordPress only displays what the bank holds (the one-way sync
+below pushes it there) and questions are never edited in WordPress. The page is
+read-only: these tools are the only writers.
 
 - `list_site_questions` (viewer; optional `page`, `status`, `slug`, `includeRetired`):
   `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
@@ -964,6 +964,56 @@ these tools are the only writers.
   source "existing page" (`site-questions-import.json` in functions/, made by
   `scripts/site-questions-import.mjs`). Only the import writes published entries
   directly, and it is not refused for equal questions: the duplicate report shows them.
+
+#### The one-way sync to WordPress
+
+(16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS; `functions/site-questions-sync.js`, rules in
+`public/js/site-questions-core.js`.) The bank is the only place a question changes. Each
+change is pushed to personalisationhub.com's ph_faq post type (REST `ph-faq/v1`,
+`ph-website/snippets/ph-industry-enhancements/faq-entries.php`) as the **ph-mcp** user,
+keyed by ph_bank_id = the entry's id: created if missing, updated if present,
+unpublished (a draft, never deleted) when retired. Nothing is read back into the bank,
+and an edit made in WordPress is overwritten.
+
+- **What is pushed**: approved and published entries whose owner page is **synced**
+  (`siteQuestionPages/{wpPageId}.synced`, set with `set_site_question_page_sync` once
+  that page's FAQ section is the ph_faq loop grid). Proposed entries, entries with no
+  WordPress page id and entries on pages that are not synced are **console-only**; an
+  entry that was pushed and then leaves a synced page is unpublished.
+- **Checked**: each push reads the entry back and compares title, content, owner page,
+  order and status. A mismatch is pushed once more; still different, the entry is
+  **sync failed** with the reason. A failed push that was not a refusal is retried
+  automatically (up to 3 times) on the next retry sweep. One push per entry at a
+  time (a lease); extra posts with one bank id are unpublished.
+- **Duplicate check first**: an entry whose question is approved or published on
+  another page in the bank, or that has no owner page, is refused before anything is
+  sent; WordPress's own duplicate refusal (409) is recorded the same way. Neither is
+  retried.
+- **Caches**: after a page's pushes the sync calls `POST ph-faq/v1/refresh
+  {owner_page_id}` (recorded as `unavailable` until the site has that route) and
+  fetches the page, its `?format=md` twin and `/llms.txt` with a cache-busting query.
+- **When it runs** (no scheduler job): at once when an entry is written; when a page's
+  synced flag changes; a retry of pending and failed entries at most every 2 minutes,
+  on the backlog automation's pipeline writes; and the **daily drift check** on the
+  hourly `aceToGa4` call, which overwrites every ph_faq entry that differs from the bank
+  and unpublishes entries with no bank id (or one the bank does not hold).
+- **Credential**: Settings → Integrations & MCP → "PH website sync — ph-mcp on
+  personalisationhub.com" (`mediaProviderKeys/phwordpress`, encrypted under
+  `MEDIA_KEYS_ENC_KEY`, never handed out by `/mediaKeys/v1/runtime`). Only
+  `ph-mcp:<application password>` is accepted, and every run checks WordPress signs it
+  in as ph-mcp. Until an admin saves it, pushed entries stay **pending** with the
+  reason "WordPress credential not set".
+- `sync_site_questions` (editor; `pageId`, or `all: true`; optional `dryRun`): pushes
+  one page's entries, or every page plus the drift check, now. `dryRun: true` lists
+  what would change (`actions`: kind upsert, unpublish, refuse; id, pageId, reason,
+  changes) and writes nothing.
+- `get_sync_status` (viewer; optional `pageId`, `logLimit`): each entry's `sync`
+  (`synced`, `pending`, `failed` with `reason`, `console-only`) and last sync time in
+  UTC and Sydney time, the synced pages, the last run and last drift check, `counts`,
+  and the sync log (`siteQuestionSyncLog`: pushed, unpublished, overwritten after an
+  edit in WordPress, refused, failed; with what changed).
+- `set_site_question_page_sync` (admin; `pageId`, `synced`, optional `path`): marks a
+  page synced or not. Turning it on pushes the page's entries at once.
 
 ## How it appears in a client
 
