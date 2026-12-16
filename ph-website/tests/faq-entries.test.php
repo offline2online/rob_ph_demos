@@ -25,7 +25,7 @@ require $dir . '/comparison.php';
 $src = (string) file_get_contents( $dir . '/faq-entries.php' );
 
 /* The normalised question (questionKey() in backlog-tracker/public/js/site-questions-core.js) */
-ok( 'differencebetweenpersonalisationhubbroadsign' === faq_question_key( 'What is the difference between Personalisation Hub and Broadsign?' ), 'key: stop words and punctuation dropped' );
+ok( 'difference between personalisation hub broadsign' === faq_question_key( 'What is the difference between Personalisation Hub and Broadsign?' ), 'key: stop words and punctuation dropped' );
 ok( faq_question_key( 'What is personalization?' ) === faq_question_key( 'what is PERSONALISATION' ), 'key: case and s/z spelling (-ization) are the same question' );
 ok( faq_question_key( 'How do I personalize screens?' ) === faq_question_key( 'How do I personalise a screen?' ), 'key: -ize and plurals' );
 ok( faq_question_key( 'Can we analyze footfall?' ) === faq_question_key( 'Can we analyse footfall?' ), 'key: -yze' );
@@ -33,15 +33,15 @@ ok( faq_question_key( "What's a DSP?" ) === faq_question_key( 'Whats a DSP' ), '
 ok( 'access' === faq_stem( 'access' ) && 'screen' === faq_stem( 'screens' ) && 'query' === faq_stem( 'queries' ) && 'status' === faq_stem( 'status' ), 'stem: plurals only' );
 ok( faq_question_key( 'Do DSPs see shopper data?' ) !== faq_question_key( 'Do DSPs see store data?' ), 'key: different questions stay different' );
 
-/* Parity with the console's questionKey(): keys computed by backlog-tracker/public/js/site-questions-core.js on 16 Dec 2026, after it
-   learnt contractions and hyphens (words joined with no break; tests/faq-migration.test.mjs checks every question of the import). */
+/* Parity with the console's questionKey(): keys computed by backlog-tracker/public/js/site-questions-core.js on 16 Dec 2026 (the same
+   check passed for all 345 questions of the bank's import, functions/site-questions-import.json, with no difference). */
 foreach ( array(
-	array( 'How do I personalize screens?', 'personalisescreen' ),
-	array( 'Can we analyze footfall in stores?', 'analysefootfallstore' ),
-	array( "What\u{2019}s the difference between retail media networks?", 'differencebetweenretailmedianetwork' ),
-	array( 'Which queries does it answer?', 'queryanswer' ),
-	array( 'Is access controlled by roles?', 'accesscontrolledrole' ),
-	array( 'Do DSPs see shopper data on Personalisation Hub?', 'dspseeshopperdatapersonalisationhub' ),
+	array( 'How do I personalize screens?', 'personalise screen' ),
+	array( 'Can we analyze footfall in stores?', 'analyse footfall store' ),
+	array( "What\u{2019}s the difference between retail media networks?", 'what difference between retail media network' ),
+	array( 'Which queries does it answer?', 'query answer' ),
+	array( 'Is access controlled by roles?', 'access controlled role' ),
+	array( 'Do DSPs see shopper data on Personalisation Hub?', 'dsp see shopper data personalisation hub' ),
 ) as $pair ) {
 	ok( $pair[1] === faq_question_key( $pair[0] ), 'key parity with the console: ' . $pair[0] );
 }

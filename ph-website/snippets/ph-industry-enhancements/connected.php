@@ -183,8 +183,7 @@ function cx_twin( $updated = '' ) {
 		$md .= '- **' . $i[0] . '**: ' . $i[2] . ' See [' . $i[3] . '](' . cx_abs( $i[1] ) . ").\n";
 	}
 	$md .= "\n## " . $c['faq_h2'] . "\n\n";
-	$p = cx_faq_moved() ? cx_page() : null; // the question bank's entries once the page moved its FAQ (faq-entries.php)
-	foreach ( $p ? faq_entries_qa_md( (int) $p->ID ) : $c['faq'] as $qa ) {
+	foreach ( $c['faq'] as $qa ) {
 		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n";
 	}
 	return $md . 'Try it: [' . $c['cta'][0] . '](' . $c['cta'][1] . ")\n";
@@ -334,12 +333,6 @@ function cx_menu_link_atts( $atts, $item ) {
 /* ------------------------------------------------------------------ WordPress glue */
 
 /** The published, public, top-level page on the slug (not noindex), or null. Reads posts only; never makes one. */
-/** True when the page moved its FAQ to the question bank's loop (faq-entries.php faq_moved(), ticket he4yefXIPcFldnVaUng7). */
-function cx_faq_moved() {
-	$p = function_exists( __NAMESPACE__ . '\\faq_moved' ) ? cx_page() : null;
-	return $p ? faq_moved( (int) $p->ID ) : false;
-}
-
 function cx_page() {
 	static $done = false, $page = null;
 	if ( $done ) {
@@ -377,9 +370,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_CX_TEST' ) && ! function_
 	}
 	add_action( 'wp_head', function () {
 		if ( cx_is_page() ) {
-			if ( ! cx_faq_moved() ) { // a moved page's one FAQPage comes from its FAQ entries (faq-entries.php)
-				echo '<script type="application/ld+json">' . cx_faq_ld_json() . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
-			}
+			echo '<script type="application/ld+json">' . cx_faq_ld_json() . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
 			echo '<link rel="alternate" type="text/markdown" href="' . esc_url( CX_URL . '?format=md' ) . '">' . "\n";
 		}
 	}, 21 );
