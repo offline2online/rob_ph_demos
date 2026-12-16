@@ -28,8 +28,11 @@
 //   --band "<css selector>"                                   also a PNG of each matching band (repeatable), e.g. "#ph-ind-howto"
 //   --json <file>                                             write the results as JSON (one row per page and viewport)
 //   --baseline <file>                                         a --json file from before the change: fail (exit 1) only on a check that
-//                                                             passed in the baseline and fails now, plus every page in --strict
-//   --strict retail-media,grocery                             pages that must pass outright (the ticket's own pages)
+//                                                             passed in the baseline and fails now, plus every page in --strict / --fixes
+//   --strict retail-media,grocery                             the train's own pages: must pass outright, except a check that page already
+//                                                             failed in the baseline (listed as PRE-EXISTING, never a fail: the deploy
+//                                                             did not cause it, 17 Dec 2026)
+//   --fixes store-sites                                       pages whose hero a ticket sets out to fix: must pass outright, no exceptions
 //   --dry-run                                                 list the pages and checks, touch nothing
 // Exit codes: 0 pass, 1 layout fail, 2 could not check (a page did not answer 200, redirected, showed a login page, or Playwright /
 // Chromium is not available). Exit 2 is never a pass: the session sets the ticket BLOCKED.
@@ -168,7 +171,7 @@ export async function checkLoaded(page, viewport) {
 }
 
 function parseArgs(argv) {
-  const a = { site: "https://personalisationhub.com", pages: null, urls: [], cookieEnv: null, shots: null, bands: [], json: null, baseline: null, strict: [], dryRun: false };
+  const a = { site: "https://personalisationhub.com", pages: null, urls: [], cookieEnv: null, shots: null, bands: [], json: null, baseline: null, strict: [], fixes: [], dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i], v = () => { if (i + 1 >= argv.length) throw new Error(k + " needs a value"); return argv[++i]; };
     if (k === "--site") a.site = v().replace(/\/+$/, "");
@@ -180,23 +183,40 @@ function parseArgs(argv) {
     else if (k === "--json") a.json = v();
     else if (k === "--baseline") a.baseline = v();
     else if (k === "--strict") a.strict = v().split(",").map((s) => s.trim()).filter(Boolean);
+    else if (k === "--fixes") a.fixes = v().split(",").map((s) => s.trim()).filter(Boolean);
     else if (k === "--dry-run") a.dryRun = true;
     else throw new Error("unknown option " + k);
   }
   return a;
 }
 
-/** Applies a baseline: a failure counts only when that page, viewport and check passed in the baseline (or the page is --strict). */
-export function regressions(rows, baseline, strict) {
+/**
+ * Applies a baseline. A failure counts when that page, viewport and check passed in the baseline, when the page has no baseline row
+ * (a new page), or when the page is in `fixes` (a ticket that sets out to fix its hero must make it pass outright).
+ * A --strict page (the train's own pages) gets no other leeway, with one exception (17 Dec 2026): a check that same page and viewport
+ * already failed in the baseline is PRE-EXISTING, not a regression. The deploy did not cause it, so it cannot fail the deploy; it is
+ * listed so the deploy session files a ticket for it. Before this, four feature pages whose hero failed before the FAQ migration touched
+ * them (only their FAQ section) made every Deploy to Main of the PH Website train refuse, with nothing on the board saying why.
+ */
+export function compareWithBaseline(rows, baseline, strict = [], fixes = []) {
   const was = new Map();
   for (const r of baseline || []) was.set(r.label + "|" + r.viewport, new Set((r.failures || []).map((f) => f.check)));
-  const out = [];
+  const failing = [], preExisting = [];
   for (const r of rows) {
     if (r.error) continue;
     const before = was.get(r.label + "|" + r.viewport);
-    for (const f of r.failures) if (strict.includes(r.label) || !before || !before.has(f.check)) out.push({ label: r.label, viewport: r.viewport, ...f });
+    for (const f of r.failures) {
+      const row = { label: r.label, viewport: r.viewport, ...f };
+      if (fixes.includes(r.label) || !before || !before.has(f.check)) failing.push(row);
+      else if (strict.includes(r.label)) preExisting.push(row);
+    }
   }
-  return out;
+  return { failing, preExisting };
+}
+
+/** The failures that fail the check (see compareWithBaseline). */
+export function regressions(rows, baseline, strict = [], fixes = []) {
+  return compareWithBaseline(rows, baseline, strict, fixes).failing;
 }
 
 export async function main(argv) {
@@ -274,9 +294,14 @@ export async function main(argv) {
   if (a.baseline) {
     let base;
     try { base = JSON.parse(fs.readFileSync(a.baseline, "utf8")); } catch (e) { console.error("hero-layout: COULD NOT CHECK: baseline " + a.baseline + " unreadable"); return 2; }
-    failing = regressions(rows, base, a.strict);
-    console.log("hero-layout: compared with " + a.baseline + ": " + failing.length + " regression(s)" + (a.strict.length ? " (strict: " + a.strict.join(", ") + ")" : ""));
+    const cmp = compareWithBaseline(rows, base, a.strict, a.fixes);
+    failing = cmp.failing;
+    console.log("hero-layout: compared with " + a.baseline + ": " + failing.length + " regression(s)" + (a.strict.length ? " (strict: " + a.strict.join(", ") + ")" : "") + (a.fixes.length ? " (fixes: " + a.fixes.join(", ") + ")" : ""));
     for (const f of failing) console.log("  REGRESSION " + f.label + " " + f.viewport + " " + f.check + ": " + f.detail);
+    if (cmp.preExisting.length) {
+      console.log("hero-layout: " + cmp.preExisting.length + " PRE-EXISTING failure(s) on --strict pages: they failed the same check before this deploy, so they do not fail it. File one Backlog ticket for them:");
+      for (const f of cmp.preExisting) console.log("  PRE-EXISTING " + f.label + " " + f.viewport + " " + f.check + ": " + f.detail);
+    }
   } else {
     failing = rows.filter((r) => !r.error && r.failures.length);
   }

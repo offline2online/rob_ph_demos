@@ -1642,10 +1642,22 @@ own `readyToDeploy` is information, not permission.
    - **Rendered layout check, after the last ticket is applied** and the edge
      cache refreshed: `node ph-website/tests/hero-layout.mjs --baseline
      <scratch>/hero-before.json --strict <labels of the pages the train's
-     tickets change>` (labels as `--dry-run` prints them). Exit 0 is part of
-     every ticket's live check; say it in each `wordpressStep.summary`. Exit 1
-     (a check that passed before fails now, or a ticket's own page fails at
-     all) is a failed live check: restore as below. Exit 2 is never a pass:
+     tickets change>` (labels as `--dry-run` prints them), adding `--fixes
+     <labels>` for any page whose hero a ticket sets out to fix. Exit 0 is part
+     of every ticket's live check; say it in each `wordpressStep.summary`.
+     Exit 1 (a check that passed before fails now, a new page fails, or a
+     `--fixes` page fails at all) is a failed live check: restore as below.
+     **A page that already failed the hero check in the baseline never
+     blocks the deploy (17 Dec 2026)**: the CLI lists it as PRE-EXISTING, not
+     a regression, because this train did not cause it. Never refuse, stop or
+     flag `waiting-on-input` over a PRE-EXISTING line, and never ask a person
+     to choose between fixing those pages and changing this rule: go on with
+     the deploy, then file ONE Backlog ticket (type bug, the project's own
+     projectId) titled "Hero layout fails on <pages>", quoting the CLI's
+     PRE-EXISTING lines, unless an open ticket already covers those pages
+     (search first), and name it in the deploy note. On 16 Dec 2026 a
+     session refused the PH Website train over four such pages and left the
+     tickets Approved with no visible reason. Exit 2 is never a pass:
      restore, record `wordpressStep` `{status: "failed", error: <the CLI's
      error line>}` and flag the tickets `waiting-on-input` (`kind:
      "wordpress-step"`), so nothing merges. Text checks alone never pass a

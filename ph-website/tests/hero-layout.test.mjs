@@ -6,7 +6,7 @@
 // 2. Injection guard: every industry-faq.php entry's hero, filled by the real industry-answers.php (tests/hero-layout-fill.php), with
 //    every named container and with none, passes, so a snippet that prints into a hero turns the train red.
 // 3. The CLI (hero-layout.mjs) against a local server: exit 0 on a clean page, 1 on a broken one, 2 on a 404, a redirect or a login
-//    page (never a pass), --baseline counts only regressions, --strict pages must pass outright, --shots writes PNGs, --cookie-env sends
+//    page (never a pass), --baseline counts only regressions, --strict pages must pass outright except a check they already failed (PRE-EXISTING), --fixes pages with no exception, --shots writes PNGs, --cookie-env sends
 //    cookies to the page's own host, --dry-run lists the 18 pages.
 // 4. Pointer line links: enhance.css followed by the kit's link style; the links keep the line's size, weight and case, underlined.
 // Skips (exit 0) when Playwright or php is not available.
@@ -18,7 +18,7 @@ import http from "http";
 import assert from "assert";
 import { spawnSync, spawn } from "child_process";
 import { fileURLToPath } from "url";
-import { checkHero, heroPages, regressions, unusable } from "./hero-layout.mjs";
+import { checkHero, compareWithBaseline, heroPages, regressions, unusable } from "./hero-layout.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -153,7 +153,9 @@ try {
     r = await cli(["--url", "clean=" + base + "/clean/", "--url", "stray=" + base + "/stray/", "--baseline", json]);
     ok(r.code === 0 && /0 regression/.test(r.out), "CLI: --baseline passes when nothing got worse: " + r.out);
     r = await cli(["--url", "clean=" + base + "/clean/", "--url", "stray=" + base + "/stray/", "--baseline", json, "--strict", "stray"]);
-    ok(r.code === 1 && /REGRESSION stray/.test(r.out), "CLI: a --strict page must pass outright: " + r.out);
+    ok(r.code === 0 && /PRE-EXISTING stray 1280x800 between/.test(r.out) && !/REGRESSION/.test(r.out), "CLI: a --strict page's check that already failed in the baseline is PRE-EXISTING, never a fail: " + r.out);
+    r = await cli(["--url", "clean=" + base + "/clean/", "--url", "stray=" + base + "/stray/", "--baseline", json, "--fixes", "stray"]);
+    ok(r.code === 1 && /REGRESSION stray/.test(r.out), "CLI: a --fixes page must pass outright: " + r.out);
     const passedBefore = rows.map((x) => ({ ...x, failures: [] }));
     fs.writeFileSync(path.join(tmp, "clean-before.json"), JSON.stringify(passedBefore));
     r = await cli(["--url", "clean=" + base + "/clean/", "--url", "stray=" + base + "/stray/", "--baseline", path.join(tmp, "clean-before.json")]);
@@ -203,6 +205,14 @@ try {
   ok(unusable(200, "https://x/a/", "https://x/a/", "<html></html>") === "" && /302/.test(unusable(302, "a", "a", "")) && /redirected/.test(unusable(200, "https://x/?p=1&preview=true", "https://x/wp-login.php", "")), "unusable(): 200 on the same URL only");
   ok(regressions([{ label: "a", viewport: "1280x800", failures: [{ check: "between", detail: "" }] }], [{ label: "a", viewport: "1280x800", failures: [{ check: "between" }] }], []).length === 0
     && regressions([{ label: "a", viewport: "1280x800", failures: [{ check: "between", detail: "" }] }], [{ label: "a", viewport: "1280x800", failures: [] }], []).length === 1, "regressions(): only a check that passed in the baseline counts");
+  {
+    const now = [{ label: "a", viewport: "1280x800", failures: [{ check: "between", detail: "" }, { check: "h1-lines", detail: "" }] }];
+    const was = [{ label: "a", viewport: "1280x800", failures: [{ check: "between" }] }];
+    const c = compareWithBaseline(now, was, ["a"], []);
+    ok(c.failing.length === 1 && c.failing[0].check === "h1-lines" && c.preExisting.length === 1 && c.preExisting[0].check === "between", "compareWithBaseline(): on a --strict page a check that failed before is pre-existing, a new one fails");
+    ok(compareWithBaseline(now, was, [], ["a"]).failing.length === 2, "compareWithBaseline(): a --fixes page fails on every check, old or new");
+    ok(compareWithBaseline(now, [], ["a"], []).failing.length === 2, "compareWithBaseline(): a --strict page with no baseline row (a new page) must pass outright");
+  }
   console.log(`hero-layout: all ${checks} checks passed`);
 } catch (e) {
   console.error("hero-layout: FAIL: " + e.message);

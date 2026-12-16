@@ -8207,13 +8207,15 @@ function trainSweepPlan(items, liveCommits) {
 // train with an unapproved ticket) — which makes onTrainStuckEscalated post
 // one message — and clears all three when it ends. card-state.js →
 // trainStuckPatch decides; this only reads and writes.
-const TRAIN_STUCK_PROJECT_FIELDS = ["name", "releaseGroupId", "trainStatus", "trainHold", "trainLocked", "trainReady", "trainTestsRed", "trainStuckSince", "trainStuckReason", "trainStuckEscalatedAt"];
-const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId"];
+const TRAIN_STUCK_PROJECT_FIELDS = ["name", "releaseGroupId", "trainStatus", "trainHold", "trainLocked", "trainReady", "trainTestsRed", "trainStuckSince", "trainStuckReason", "trainStuckEscalatedAt", "deployRoutine", "deployNotifyRequestedAt"];
+// blocked / approvedAt / statusEnteredAt: a refused Deploy to Main (card-state.js deployRefusal, 17 Dec 2026).
+const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId", "blocked", "approvedAt", "statusEnteredAt"];
 async function sweepStuckTrains(now = Date.now()) {
   const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(TRAIN_STUCK_PROJECT_FIELDS) });
   for (const project of projects) {
     const watched = project.trainLocked || project.trainStatus === "conflict" || project.trainStatus === "awaiting-human-merge"
-      || project.trainHold === "tests-red" || Object.keys(project.trainTestsRed || {}).length || project.trainStuckSince || project.trainStuckReason;
+      || project.trainHold === "tests-red" || Object.keys(project.trainTestsRed || {}).length || project.trainStuckSince || project.trainStuckReason
+      || (project.deployRoutine && project.deployRoutine.status === "error");
     // A project with no train state at all is never stuck, except by a
     // blocked revert, which needs its cards: read them only for projects
     // that could be stuck, plus any with a pending revert (below).
