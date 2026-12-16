@@ -60,6 +60,8 @@ const releaseGroups = require("./release-groups");
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
 // The workspace for a key made for the whole organisation ("unset" otherwise); see lead-enrich.js workspaceHeaders.
 const ANTHROPIC_WORKSPACE_ID = defineSecret("ANTHROPIC_WORKSPACE_ID");
+// Decrypts the question bank sync's ph-mcp key (media-keys.js "phwordpress"); already set for mediaKeys.
+const MEDIA_KEYS_ENC_KEY = defineSecret("MEDIA_KEYS_ENC_KEY");
 const { getFirestore, FieldValue, FieldPath } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 // The MCP Apps views behind the two "board" tools (see that file's header).
@@ -6026,7 +6028,17 @@ TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
 TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
-TOOLS.push(...siteQuestions.siteQuestionTools({ textResult, toolError, audit }));
+// sync_site_questions / get_sync_status / set_site_question_page_sync: the one-way sync to WordPress
+// (functions/site-questions-sync.js), signed in as ph-mcp with the "phwordpress" key (MEDIA_KEYS_ENC_KEY).
+let siteQuestionSyncEngine = null;
+function getSiteQuestionSyncEngine() {
+  if (!siteQuestionSyncEngine) {
+    const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
+    siteQuestionSyncEngine = createSiteQuestionSync({ db: db(), getBasic: () => basicFromKeys(db(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => siteQuestions.loadAll(db()), loadEntry: (id) => siteQuestions.loadOne(id, db()) });
+  }
+  return siteQuestionSyncEngine;
+}
+TOOLS.push(...siteQuestions.siteQuestionTools({ textResult, toolError, audit, getSync: getSiteQuestionSyncEngine }));
 // PH Agent Context (functions/context): search_console / get_topic_context
 // over one index of everything above, the Support Inbox and run history as
 // read tools. Read-only; each caller gets the sources their role may read.
@@ -6156,14 +6168,14 @@ const PROMPTS = [
 
 const SERVER_INSTRUCTIONS = [
   "PH Agent Console: Personalisation Hub's backlog board and help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins also release.",
-  "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items act on tickets. Waiting on people: get_ready_for_testing_board, get_approved_for_deployment_board.",
-  "To take over a project: its start-here document (startHereDocId from list_projects), then the documents it lists, or the project_handover prompt.",
-  "Docs: read list_project_documents, get_project_document, get_project_docs (all); write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole document (read it first, send all; max 20,000 characters); list_doc_revisions / get_doc_revision recover old versions.",
+  "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit tickets. Awaiting people: get_ready_for_testing_board, get_approved_for_deployment_board.",
+  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or the project_handover prompt.",
+  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole document (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover versions.",
   REPO_WINS,
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
-  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead is admin only. Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question.",
+  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead admin only. Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, sync_site_questions, set_site_question_page_sync.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
   "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
 ].join(" ");
@@ -6526,7 +6538,7 @@ function routePath(req) {
 // sign-in queued behind them. minInstances stays 0: sign-in no longer waits
 // on this function (see public/js/auth-gate.js), so a cold start only ever
 // delays an agent's first call.
-exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB", cpu: 1, concurrency: 40, maxInstances: 20, secrets: [ANTHROPIC_API_KEY, ANTHROPIC_WORKSPACE_ID] }, async (req, res) => {
+exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB", cpu: 1, concurrency: 40, maxInstances: 20, secrets: [ANTHROPIC_API_KEY, ANTHROPIC_WORKSPACE_ID, MEDIA_KEYS_ENC_KEY] }, async (req, res) => {
   cors(req, res);
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
