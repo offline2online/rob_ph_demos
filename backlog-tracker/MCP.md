@@ -1656,20 +1656,20 @@ weekly check's results, shown on Promote › Conversion Funnel.
   search from, or null).
 - `get_visibility_summary` (viewer; optional `industry`): per industry,
   `ranked` (questions with personalisationhub.com in the top 10 on any surface,
-  of the questions whose search results were checked), `named` and `cited` (AI
-  answers naming Personalisation Hub / citing personalisationhub.com, of the
-  answers checked), each `{n, of, share, date, prevShare, prevDate, change}`
-  (change in percentage points against the previous run that checked that
-  metric; null with none), the weekly `trend`, `namedInstead` (vendors with
+  of those whose search results were checked), `named` and `cited` (AI
+  answers naming Personalisation Hub / citing personalisationhub.com, of those
+  checked), each `{n, of, share, date, prevShare, prevDate, change}`
+  (change in points against the previous run that checked it; null
+  if none), the weekly `trend`, `namedInstead` (vendors with
   counts), `absentQuestions` (active questions where the site is neither in the
   top 10, named nor cited on any surface's latest result, for the weekly blog
   routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
   Broadsign and onQ Digital): `{latestRun, surfaces: [{surface,
   answers, brandNamed, brandChecked, broadsignNamed, onqNamed, competitors:
   {broadsign, onq}, alsoNamed: {criteo}, criteoNamed}], history: [{runDate,
-  surfaces}]}` (history oldest first). `brandNamed` is the answers naming
-  Personalisation Hub, of `brandChecked` (the answers where that was checked;
-  null when none was, as on `web-search`); `broadsignNamed` is the answers whose
+  surfaces}]}` (history oldest first). `brandNamed`: answers naming
+  Personalisation Hub, of `brandChecked` (answers where that was checked; null
+  if none was, as on `web-search`); `broadsignNamed`: answers whose
   `otherVendors` include "Broadsign" (any case), of `answers`; `onqNamed` the
   same for onQ Digital (aliases in `COMPETITORS`). Criteo is tracked
   as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
@@ -1679,6 +1679,8 @@ weekly check's results, shown on Promote › Conversion Funnel.
   the first run that checked it). `work`: the search and AI tickets you can see
   (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,
   column, liveDate, groups}`, live first; quote it in the weekly rankings report.
+  `liveDate`: the UTC day of `mergedAt`, else of entering Deployed
+  (`statusEnteredAt`). With `industry`: its tickets and site-wide ones.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`

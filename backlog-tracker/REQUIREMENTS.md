@@ -7848,7 +7848,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     tag field, so the title prefix is the marker). Per ticket: the title (a link
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
-    and the day it went live (`mergedAt`, UTC). An archived ticket is listed only
+    and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
+    entered Deployed, `statusEnteredAt`). An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
     of every group the title names, or of every group for site-wide work
@@ -7887,8 +7888,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also
     carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
     QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
-    list above (only the tickets the caller may see: all for an admin, their own
-    for a member). All three tools take the topic set slugs
+    list above (only the tickets the caller may see, `canSeeTicket`: all for an
+    admin; for anyone else the tickets they own and those routed to them for
+    sign-off or deployment, as "Project membership and per-user visibility"
+    says), with the same `liveDate` fallback. With `industry` set, `work` holds
+    only the tickets naming that industry or topic set plus the site-wide ones
+    (`workForGroup`), as under the page's Industry filter. All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
