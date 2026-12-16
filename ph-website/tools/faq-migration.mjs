@@ -422,8 +422,19 @@ export function listData(loopItemId) {
   return [{ ...s, id: IDS.list, settings: { ...s.settings, css_classes: 'ph-faq-list ph-faq-loop' }, elements: [{ ...grid, id: IDS.listGrid }] }];
 }
 
-const embed = (templateId, id = IDS.embed) => ({ id, elType: 'widget', widgetType: 'template', settings: { template_id: String(templateId) }, elements: [] });
-const heading = (title) => ({ id: IDS.heading, elType: 'widget', widgetType: 'heading', settings: { title, header_size: 'h2' }, elements: [] });
+/**
+ * The element ids pageEdit() writes on one page: its own on every page (17 Dec 2026). With one id shared by every page, the 23:32
+ * deploy's /run-your-own-rmn/ printed the five questions of the page moved just before it (/ai-agents/) from the shared list
+ * template: rendered output reused by element id across pages. Every mount page (the RMN page and the nine industry pages) puts the
+ * embed inside an Elementor V4 (atomic e-flexbox) container; the appended pages, which passed, do not. Page-own ids, and no element
+ * cache on the embed and its heading, so no page can be handed another page's FAQ whatever caches by id.
+ */
+export function idsFor(pageId) {
+  const n = Number(pageId) || 0;
+  return { embed: `f0b21${n}`, heading: `f0b22${n}`, wrap: `f0b23${n}` };
+}
+const embed = (templateId, id = IDS.embed) => ({ id, elType: 'widget', widgetType: 'template', settings: { template_id: String(templateId), _element_cache: 'no' }, elements: [] });
+const heading = (title, id = IDS.heading) => ({ id, elType: 'widget', widgetType: 'heading', settings: { title, header_size: 'h2', _element_cache: 'no' }, elements: [] });
 
 /**
  * One page's FAQ replaced by the loop, in the same place. `t` = { section, list } template ids. Returns { data, changes, problems }.
@@ -433,9 +444,10 @@ export function pageEdit(pg, data, t) {
   const out = JSON.parse(JSON.stringify(data));
   const changes = [];
   const problems = [];
+  const own = idsFor(pg.pageId);
   let done = false;
   walk(out, (e) => {
-    if (e.id === IDS.embed || e.id === PILOT_IDS.embed) done = true;
+    if (e.id === IDS.embed || e.id === own.embed || e.id === PILOT_IDS.embed) done = true;
   });
   if (done) return { data: out, changes, problems };
   if (pg.shape === 'cmp') {
@@ -450,7 +462,7 @@ export function pageEdit(pg, data, t) {
     if (h !== at - 1 || (els[h].settings || {}).title !== 'Questions') problems.push(`the "Questions" heading ${pg.headingId} is not straight before the FAQ widget`);
     if (!/class="ph-cmp-faq"/.test((els[at].settings || {}).html || '')) problems.push(`widget ${pg.widgetId} is not the page's FAQ`);
     if (problems.length) return { data: out, changes, problems };
-    els.splice(h, 2, embed(t.section));
+    els.splice(h, 2, embed(t.section, own.embed));
     changes.push(`replace heading ${pg.headingId} and FAQ widget ${pg.widgetId} with the "${SECTION_TITLE}" template (${t.section})`);
   } else if (pg.shape === 'mount') {
     let m = null;
@@ -464,7 +476,7 @@ export function pageEdit(pg, data, t) {
     // The container keeps its place and style; its CSS ID becomes ph-faq so the snippet has nothing left to fill.
     m.settings._cssid = typeof m.settings._cssid === 'object' ? { ...m.settings._cssid, value: 'ph-faq' } : 'ph-faq';
     m.editor_settings = { ...(m.editor_settings || {}), title: 'FAQ (the question bank, PH FAQ list)' };
-    m.elements = [...(pg.heading ? [heading(pg.heading)] : []), embed(t.list)];
+    m.elements = [...(pg.heading ? [heading(pg.heading, own.heading)] : []), embed(t.list, own.embed)];
     changes.push(`container ${m.id} (${pg.mount}) -> ${pg.heading ? `h2 "${pg.heading}" and ` : ''}the "${LIST_TITLE}" template (${t.list})`);
   } else if (pg.shape === 'handbuilt') {
     let c = null;
@@ -475,13 +487,13 @@ export function pageEdit(pg, data, t) {
     const h = c.elements.findIndex((e) => e.id === pg.headingId);
     if (h !== 0) return problems.push(`the FAQ heading ${pg.headingId} is not first in ${pg.container}`), { data: out, changes, problems };
     const removed = c.elements.slice(1).map((e) => e.id);
-    c.elements = [c.elements[0], embed(t.list)];
+    c.elements = [c.elements[0], embed(t.list, own.embed)];
     changes.push(`container ${pg.container}: keep heading ${pg.headingId}, replace its ${removed.length} hand-built questions (${removed.join(', ')}) with the "${LIST_TITLE}" template (${t.list})`);
   } else if (pg.shape === 'appended') {
     out.push({
-      id: IDS.wrap, elType: 'container', isInner: false,
+      id: own.wrap, elType: 'container', isInner: false,
       settings: { content_width: 'boxed', flex_direction: 'column', css_classes: 'ph-faq-appended', _element_id: 'questions', padding: { unit: 'px', top: '40', right: '20', bottom: '40', left: '20', isLinked: false } },
-      elements: [heading(pg.heading), embed(t.list)],
+      elements: [heading(pg.heading, own.heading), embed(t.list, own.embed)],
     });
     changes.push(`append a container (#questions) with h2 "${pg.heading}" and the "${LIST_TITLE}" template (${t.list}) at the end, where the agent endpoint printed the FAQ`);
   } else problems.push(`unknown shape ${pg.shape}`);
@@ -500,7 +512,7 @@ export function previewData(pg, data, list) {
   if (r.problems.length) return r;
   const html = staticLoopHtml(list);
   walk(r.data, (e) => {
-    if (e.widgetType === 'template' && e.id === IDS.embed) {
+    if (e.widgetType === 'template' && e.id === idsFor(pg.pageId).embed) {
       e.widgetType = 'html';
       e.id = IDS.preview;
       e.settings = { html: (pg.shape === 'cmp' ? '<h2 class="elementor-heading-title">Questions</h2>' : '') + html };

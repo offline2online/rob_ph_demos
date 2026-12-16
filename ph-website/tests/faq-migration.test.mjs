@@ -10,7 +10,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  PAGES, SCHEDULED, DECISIONS, RESOLVED, IDS, LIST_TITLE, plan, checkPlan, source, bankWrites, logMarkdown, LOG_FILE, questionKey, nearDuplicate,
+  PAGES, SCHEDULED, DECISIONS, RESOLVED, IDS, idsFor, LIST_TITLE, plan, checkPlan, source, bankWrites, logMarkdown, LOG_FILE, questionKey, nearDuplicate,
   helpCentreLinks, pageEdit, previewData, staticLoopHtml, listData, checkMovedPage, checkTwin, pageOf,
 } from "../tools/faq-migration.mjs";
 import { QUERY_ID, entryHtml } from "../tools/faq-entries.mjs";
@@ -134,6 +134,8 @@ const mount = pageEdit(pageOf(10034), shapes["10034"], T);
 const m = all(mount.data).find((e) => e.id === "6d21436");
 ok(mount.problems.length === 0 && m.settings._cssid.value === "ph-faq" && m.elements.length === 1 && m.elements[0].settings.template_id === "222", "banking: the ph-ind-faq container holds the list template, its CSS ID no longer ph-ind-faq");
 ok(!JSON.stringify(mount.data).includes('"ph-ind-faq"'), "banking: nothing left for industry-answers.php to fill");
+ok(m.elements[0].id === idsFor(10034).embed && m.elements[0].settings._element_cache === "no", "banking: the embed has the page's own id and no element cache");
+ok(pageEdit(pageOf(10034), mount.data, T).changes.length === 0, "banking: a second apply finds its own embed and changes nothing");
 ok(all(mount.data).some((e) => e.id === "56288846"), "banking: the page's own FAQ heading kept");
 const rmn = pageEdit(pageOf(10785), shapes["10785"], T);
 const r0 = rmn.data[0];
@@ -142,7 +144,7 @@ const hb = pageEdit(pageOf(11056), shapes["11056"], T);
 ok(hb.problems.length === 0 && hb.data[0].elements.length === 2 && hb.data[0].elements[0].id === "bde2822" && hb.data[0].elements[1].settings.template_id === "222", "connected: heading kept, ten hand-built questions replaced by the list");
 const ap = pageEdit(pageOf(3566), shapes["3566"], T);
 const last = ap.data[ap.data.length - 1];
-ok(ap.problems.length === 0 && last.id === IDS.wrap && last.settings._element_id === "questions" && last.elements[0].settings.title === "Omnichannel personalisation questions" && last.elements[1].settings.template_id === "222", "personalisation: the FAQ heading and the list appended at the end");
+ok(ap.problems.length === 0 && last.id === idsFor(3566).wrap && last.settings._element_id === "questions" && last.elements[0].settings.title === "Omnichannel personalisation questions" && last.elements[1].settings.template_id === "222", "personalisation: the FAQ heading and the list appended at the end");
 ok(pageEdit(pageOf(10034), [], T).problems.length === 1, "a page without its mount is a problem, not a guess");
 // The list template: the section's Loop Grid with no heading, no pagination.
 const list = listData(9);
@@ -165,6 +167,12 @@ ok(checkMovedPage(good, two).length === 0, "a moved page with the loop and one F
 ok(checkMovedPage(good.replace("</head>", `<script type="application/ld+json">${JSON.stringify(ld)}</script></head>`), two).some((x) => /2 FAQPage/.test(x)), "two FAQPage blocks fail");
 ok(checkMovedPage(good + '<section class="ph-ind-faq"></section>', two).some((x) => /old FAQ/.test(x)), "an old FAQ block left fails");
 ok(checkMovedPage(good + '<div class="e-load-more-anchor"></div>', two).some((x) => /client-side/.test(x)), "load more fails");
+// 17 Dec 2026, the fourth refused deploy: /run-your-own-rmn/ printed /ai-agents/'s questions. Every page's edit uses its own ids.
+{
+  const ids = new Set();
+  for (const pg of PAGES) { const x = idsFor(pg.pageId); for (const v of Object.values(x)) { ok(!ids.has(v), "idsFor: unique across pages: " + v); ids.add(v); } }
+  ok(idsFor(10785).embed !== idsFor(6254).embed && idsFor(10785).embed !== IDS.embed, "idsFor: the RMN page and /ai-agents/ do not share an embed id");
+}
 // 17 Dec 2026, the third refused deploy: two false positives on the home page.
 ok(checkMovedPage(good + '<div class="elementor-image-carousel-wrapper elementor-pagination-position-outside"></div>', two).length === 0, "a carousel's elementor-pagination-position-outside is not the loop's pagination: " + checkMovedPage(good + '<div class="elementor-pagination-position-outside"></div>', two).join("; "));
 ok(checkMovedPage(good + '<nav class="elementor-pagination" aria-label="Pagination"></nav>', two).some((x) => /elementor-pagination/.test(x)), "the loop's own pagination still fails");
