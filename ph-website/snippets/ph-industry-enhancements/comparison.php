@@ -34,6 +34,9 @@
  * optional slug defaulting to the Broadsign page, whose output is unchanged. Each live page gets its own FAQPage, twin, agent-endpoint
  * page and robots.txt path, and its own line in the one "## Comparisons" section of /llms.txt. The Broadsign twin says "Also compare:
  * onQ Digital" once the onQ page is live (the Elementor page carries the same line). The onQ page names no other vendor.
+ * Third page, 16 Dec 2026 (ticket frq5ya8Ktd702T5BArS9): "Personalisation Hub vs Fusion Signage for in-store retail media",
+ * /fusion-signage-alternative/, text in cmp_fusion_content(). The Broadsign and onQ pages say "Also compare: ... Fusion Signage" once it
+ * is live (the ticket asks for that link from both); the Fusion Signage page itself names no vendor other than Fusion Signage.
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -58,6 +61,13 @@ const CMP_ONQ_PATH    = '/onq-digital-alternative/';
 const CMP_ONQ_URL     = 'https://personalisationhub.com/onq-digital-alternative/';
 const CMP_ONQ_CHECKED = '16 December 2026';
 const CMP_ONQ         = 'https://onqdigitalgroup.com.au';
+
+/* The third comparison page (16 Dec 2026, ticket frq5ya8Ktd702T5BArS9): Personalisation Hub vs Fusion Signage. */
+const CMP_FUSION_SLUG    = 'fusion-signage-alternative';
+const CMP_FUSION_PATH    = '/fusion-signage-alternative/';
+const CMP_FUSION_URL     = 'https://personalisationhub.com/fusion-signage-alternative/';
+const CMP_FUSION_CHECKED = '16 December 2026';
+const CMP_FUSION         = 'https://fusionsignage.com.au';
 
 /** The page's text (Elementor carries the same words). Broadsign sources are paths on CMP_BS; PH sources are repo paths or Help Centre articles. */
 function cmp_content() {
@@ -358,7 +368,174 @@ function cmp_onq_content() {
 }
 
 /**
- * The comparison pages, keyed by slug (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ added onQ Digital). Each entry: its path and URL,
+ * The Fusion Signage page's text, /fusion-signage-alternative/ (16 Dec 2026, ticket frq5ya8Ktd702T5BArS9), the same shape as
+ * cmp_onq_content() with the competitor's side under 'vs' / 'vs_src' (paths on fusionsignage.com.au). Every Fusion Signage statement is
+ * one of the facts listed in the ticket, read by Rob from Fusion Signage's own pages on 15 and 16 Dec 2026 and quoted as given, or
+ * "Not stated on Fusion Signage's site" where the ticket says so; nothing else about Fusion Signage is said (no dollar prices, no client,
+ * screen or player maker or integration named: its hardware list is "common media players and smart screens", as the ticket says).
+ * fusionsignage.com.au could not be reached from the build session (CONNECT 403), so nothing was added from it. Every PH statement is
+ * one already verified on /broadsign-alternative/ (cmp_content()), /onq-digital-alternative/ (cmp_onq_content()) or in industry-faq.php.
+ * Angle: Fusion Signage is a signage CMS for scheduling store content; Personalisation Hub runs a retail media network. Media revenue
+ * first, the joint incremental sales opportunity the clear second layer. Rules (tests/comparison.test.php): no vendor other than Fusion
+ * Signage and Personalisation Hub named; "personalisation" with an S; no city or country in PH's own lines ("Australia" only in Fusion
+ * Signage's own claim, in "When Fusion Signage may suit better").
+ */
+function cmp_fusion_content() {
+	$base  = cmp_content();
+	$onq   = cmp_onq_content();
+	$find  = function ( $rows, $topic ) {
+		foreach ( $rows as $r ) {
+			if ( $topic === $r['topic'] ) {
+				return $r;
+			}
+		}
+		return array( 'ph' => '', 'ph_src' => array() );
+	};
+	$bs    = function ( $topic ) use ( $base, $find ) {
+		return $find( $base['rows'], $topic );
+	};
+	$oq    = function ( $topic ) use ( $onq, $find ) {
+		return $find( $onq['rows'], $topic );
+	};
+	$faq_ld = 'snippets/ph-industry-enhancements/industry-faq.php';
+	$ns     = 'Not stated on Fusion Signage\'s site.';
+	return array(
+		'title'       => 'Personalisation Hub vs Fusion Signage for in-store retail media',
+		'meta'        => 'Personalisation Hub and Fusion Signage compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, AI and audience analytics, hardware, pricing and free trial.',
+		'h1'          => 'Personalisation Hub vs Fusion Signage for in-store retail media',
+		'opening'     => array(
+			$onq['opening'][0],
+			$onq['opening'][1],
+			'Fusion Signage is a cloud-based digital signage CMS for designing, scheduling and managing content across screens.',
+		),
+		'opening_vs_src' => array( '/', '/features' ),
+		'ph_suits_h2' => 'When Personalisation Hub suits better',
+		'ph_suits'    => array(
+			array( 'text' => 'You want to sell your screen inventory to brands as your own retail media network, keeping some slots for your own campaigns and selling the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction.', 'ph_src' => $bs( 'Ways to sell slots' )['ph_src'] ),
+			array( 'text' => 'You want advertisers to book campaigns themselves through self-service under your brand, with your name, logo and domain on the platform.', 'ph_src' => array_merge( $bs( 'Advertiser self-service' )['ph_src'], $base['ph_suits'][1]['ph_src'] ) ),
+			$onq['ph_suits'][3],
+			$base['ph_suits'][2],
+			$base['ph_suits'][0],
+		),
+		'table_h2'    => 'Side by side',
+		'cols'        => array( 'Personalisation Hub', 'Fusion Signage' ),
+		'rows'        => array(
+			array(
+				'topic'  => 'Personalisation at the screen',
+				'ph'     => $bs( 'Personalisation at the screen' )['ph'],
+				'ph_src' => $bs( 'Personalisation at the screen' )['ph_src'],
+				'vs'     => 'Scheduling and dayparting, which "updates content based on the time of day". Audience-based personalisation: ' . $ns,
+				'vs_src' => array( '/features' ),
+			),
+			array(
+				'topic'  => 'Retail media and advertiser self-service',
+				'ph'     => $bs( 'Advertiser self-service' )['ph'],
+				'ph_src' => $bs( 'Advertiser self-service' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => array( '/', '/features', '/solutions/retail' ),
+			),
+			array(
+				'topic'  => 'Programmatic demand',
+				'ph'     => $bs( 'How DSPs connect' )['ph'],
+				'ph_src' => $bs( 'How DSPs connect' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => array( '/', '/features', '/solutions/retail' ),
+			),
+			array(
+				'topic'  => 'Sales attribution',
+				'ph'     => $bs( 'Sales attribution' )['ph'],
+				'ph_src' => $bs( 'Sales attribution' )['ph_src'],
+				'vs'     => $ns . ' Reports are included in its Pro tier, and it lists BI and POS integrations.',
+				'vs_src' => array( '/', '/features' ),
+			),
+			array(
+				'topic'  => 'Shopper data and hosting',
+				'ph'     => $oq( 'Shopper data and hosting' )['ph'],
+				'ph_src' => $oq( 'Shopper data and hosting' )['ph_src'],
+				'vs'     => 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: ' . $ns,
+				'vs_src' => array( '/features', '/' ),
+			),
+			array(
+				'topic'  => 'White label',
+				'ph'     => $bs( 'White label' )['ph'],
+				'ph_src' => $bs( 'White label' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => array( '/', '/features', '/solutions/retail' ),
+			),
+			array(
+				'topic'  => 'AI and audience analytics',
+				'ph'     => $oq( 'Audience analytics' )['ph'],
+				'ph_src' => $oq( 'Audience analytics' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => array( '/solutions/retail' ),
+			),
+			array(
+				'topic'  => 'Hardware',
+				'ph'     => $oq( 'Hardware and installation' )['ph'],
+				'ph_src' => $oq( 'Hardware and installation' )['ph_src'],
+				'vs'     => 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.',
+				'vs_src' => array( '/features' ),
+			),
+			array(
+				'topic'  => 'Pricing and billing',
+				'ph'     => $bs( 'Pricing and billing' )['ph'],
+				'ph_src' => $bs( 'Pricing and billing' )['ph_src'],
+				'vs'     => 'Licences are "generally per screen or media player", with prices listed on its site.',
+				'vs_src' => array( '/' ),
+			),
+			array(
+				'topic'  => 'Free trial',
+				'ph'     => $bs( 'Free trial' )['ph'],
+				'ph_src' => $bs( 'Free trial' )['ph_src'],
+				'vs'     => 'A 21-day free trial, with no credit card required.',
+				'vs_src' => array( '/solutions/retail' ),
+			),
+		),
+		'suits_h2'    => 'When Fusion Signage may suit better',
+		'suits'       => array(
+			array( 'text' => 'You only need to schedule your own store content, with no advertising sales.', 'vs_src' => array( '/features' ) ),
+			array( 'text' => 'You want a simple self-serve signage CMS with published per-screen pricing.', 'vs_src' => array( '/' ) ),
+			array( 'text' => 'You want a supplier with local support in Australia: Fusion Signage describes itself as Australian.', 'vs_src' => array( '/' ) ),
+		),
+		'faq_h2'      => 'Questions',
+		'faq'         => array(
+			array(
+				'What is the difference between Personalisation Hub and Fusion Signage?',
+				'Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Fusion Signage is a cloud-based digital signage CMS for designing, scheduling and managing content across screens. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer\'s own sales in a closed loop.',
+			),
+			array(
+				'Is there an alternative to Fusion Signage for retail media?',
+				$onq['faq'][1][1],
+			),
+			array(
+				'Can I sell ads on my store screens with a digital signage CMS?',
+				'Yes. With Personalisation Hub, each screen\'s rotation is split into slots: you keep some for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction. Brands and suppliers sign in, choose stores, screens and dates, upload their creative and book campaigns themselves, and nothing plays until you approve it.',
+			),
+			array(
+				'Can I keep my existing screens?',
+				$onq['faq'][2][1],
+			),
+			$onq['faq'][4],
+			array(
+				'Which is better for a retailer launching its own retail media network?',
+				'Personalisation Hub suits a retailer that wants to own its network: run it in its own AWS account under its own brand, sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them. Fusion Signage may suit a retailer that only needs to schedule its own store content.',
+			),
+		),
+		'faq_src'     => array(
+			'Is there an alternative to Fusion Signage for retail media?' => $onq['faq_src']['Is there an alternative to onQ CMS for retail media?'],
+			'Can I sell ads on my store screens with a digital signage CMS?' => array( $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", "How do brands and suppliers buy screen time in our stores?")', 'cmp_content() rows "Ways to sell slots", "Advertiser self-service", "Approvals"' ),
+			'Can I keep my existing screens?' => $onq['faq_src']['Can I run retail media on my existing screens without replacing hardware?'],
+			'Does Personalisation Hub include sales attribution?' => $onq['faq_src']['Does Personalisation Hub include sales attribution?'],
+			'Which is better for a retailer launching its own retail media network?' => $onq['faq_src']['Which is better for a retailer launching its own retail media network?'],
+		),
+		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
+		'llms'        => 'how Personalisation Hub and Fusion Signage compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, retail media and advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, AI and audience analytics, hardware, pricing and billing, free trial), when Fusion Signage may suit better, and six questions.',
+	);
+}
+
+/**
+ * The comparison pages, keyed by slug (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ added onQ Digital; ticket frq5ya8Ktd702T5BArS9 added
+ * Fusion Signage). Each entry: its path and URL,
  * the competitor's name and site, the date its facts were checked, the line printed under the table, the content function, and
  * 'also': other comparison pages it links to ("Also compare: ...") once they are live. Every cmp_* function below takes an optional
  * slug, defaulting to the Broadsign page, so the Broadsign page's output is unchanged.
@@ -373,7 +550,7 @@ function cmp_pages() {
 			'checked' => CMP_CHECKED,
 			'note'    => 'Broadsign details are from broadsign.com, checked ' . CMP_CHECKED . '.',
 			'content' => __NAMESPACE__ . '\\cmp_content',
-			'also'    => array( CMP_ONQ_SLUG => 'onQ Digital' ),
+			'also'    => array( CMP_ONQ_SLUG => 'onQ Digital', CMP_FUSION_SLUG => 'Fusion Signage' ),
 		),
 		CMP_ONQ_SLUG => array(
 			'path'    => CMP_ONQ_PATH,
@@ -383,6 +560,16 @@ function cmp_pages() {
 			'checked' => CMP_ONQ_CHECKED,
 			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au.',
 			'content' => __NAMESPACE__ . '\\cmp_onq_content',
+			'also'    => array( CMP_FUSION_SLUG => 'Fusion Signage' ),
+		),
+		CMP_FUSION_SLUG => array(
+			'path'    => CMP_FUSION_PATH,
+			'url'     => CMP_FUSION_URL,
+			'vendor'  => 'Fusion Signage',
+			'site'    => CMP_FUSION,
+			'checked' => CMP_FUSION_CHECKED,
+			'note'    => 'Fusion Signage facts checked ' . CMP_FUSION_CHECKED . ' on fusionsignage.com.au.',
+			'content' => __NAMESPACE__ . '\\cmp_fusion_content',
 			'also'    => array(),
 		),
 	);
