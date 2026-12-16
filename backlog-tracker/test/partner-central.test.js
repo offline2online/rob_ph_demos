@@ -190,8 +190,64 @@ check("GET /v1/ace is open to editors but not signed-out callers, pages the list
   assert.strictEqual(r.statusCode, 200);
   assert.strictEqual(r.body.opportunities.length, 1);
   assert.strictEqual(r.body.opportunities[0].awsSeller.name, "Ann Lee");
-  assert.deepStrictEqual(calls.filter((c) => c.url.includes("selling")).map((c) => c.init.headers["x-amz-target"].split(".")[1]), ["ListOpportunities", "GetOpportunity"]);
+  assert.deepStrictEqual(calls.filter((c) => c.url.includes("selling")).map((c) => c.init.headers["x-amz-target"].split(".")[1]), ["ListOpportunities", "GetOpportunity", "GetAwsOpportunitySummary"]);
   assert.strictEqual((await call(api, "POST", "/v1/opportunities", { token: "ed@x.example", body: {} })).statusCode, 403, "writes stay admin only");
+});
+
+// Ticket GvgDrSDkux0HJKTSNu14: the Score column was empty for every row because the score
+// was read from GetOpportunity, which has none. AWS's 0-100 Opportunity Quality Score is on
+// GetAwsOpportunitySummary as Insights.OpportunityQuality.Score.
+check("the ACE score is AWS's Opportunity Quality Score from GetAwsOpportunitySummary", async () => {
+  const noScore = { ...DETAIL }; delete noScore.AwsOpportunityInsights;
+  const r = normaliseOpportunity(SUMMARY, noScore, { Insights: { OpportunityQuality: { Score: 64, Trend: "Improving" }, EngagementScore: "High" } });
+  assert.deepStrictEqual({ s: r.score, src: r.scoreSource, t: r.scoreTrend }, { s: 64, src: "aws", t: "Improving" });
+  const none = normaliseOpportunity(SUMMARY, noScore, { Insights: { OpportunityQuality: null } });
+  assert.deepStrictEqual({ s: none.score, src: none.scoreSource }, { s: null, src: null });
+  assert.strictEqual(OPERATIONS.GetAwsOpportunitySummary.service, "selling");
+  const { api, calls } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetOpportunity") return { status: 200, body: noScore };
+    if (op === "GetAwsOpportunitySummary") return { status: 200, body: { RelatedOpportunityId: "O1", Insights: { OpportunityQuality: { Score: 64 } } } };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY] } };
+  } });
+  const rows = (await call(api, "GET", "/v1/ace", { token: "ed@x.example" })).body.opportunities;
+  assert.strictEqual(rows[0].score, 64);
+  assert.strictEqual(rows[0].scoreSource, "aws");
+  const sum = JSON.parse(calls.find((c) => c.init.headers && c.init.headers["x-amz-target"] === "AWSPartnerCentralSelling.GetAwsOpportunitySummary").init.body);
+  assert.deepStrictEqual(sum, { Catalog: "Sandbox", RelatedOpportunityIdentifier: "O1" });
+  assert.strictEqual((await call(api, "GET", "/v1/ace/O1", { token: "ed@x.example" })).body.opportunity.score, 64, "one opportunity read carries the score too");
+});
+
+check("an unscored draft falls back to the agent's predicted score; ResourceNotFound does not mark the connection errored", async () => {
+  const noScore = { ...DETAIL }; delete noScore.AwsOpportunityInsights;
+  const { api, db } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetOpportunity") return { status: 200, body: { ...noScore, Id: JSON.parse(init.body).Identifier } };
+    if (op === "GetAwsOpportunitySummary") return { status: 404, body: { __type: "ResourceNotFoundException", message: "not found" } };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY, { ...SUMMARY, Id: "O2" }] } };
+  } });
+  await db.collection("leadAce").doc("lead1").set({ opportunityId: "O1", predictedScore: 66 });
+  await db.collection("leadAce").doc("lead2").set({ opportunityId: "O3", predictedScore: 140 });
+  const r = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(r.statusCode, 200);
+  const byId = Object.fromEntries(r.body.opportunities.map((o) => [o.id, o]));
+  assert.deepStrictEqual({ s: byId.O1.score, src: byId.O1.scoreSource }, { s: 66, src: "predicted" });
+  assert.deepStrictEqual({ s: byId.O2.score, src: byId.O2.scoreSource }, { s: null, src: null }, "no AWS score and no prediction: not scored");
+  const st = (await call(api, "GET", "/v1/status")).body;
+  assert.notStrictEqual(st.state, "error");
+  assert.strictEqual(st.lastError, null, "a summary AWS does not hold yet is not a connection error");
+});
+
+check("a summary refused for another reason (AccessDenied) is still recorded on the connection", async () => {
+  const { api } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetAwsOpportunitySummary") return { status: 403, body: { __type: "AccessDeniedException", message: "no access" } };
+    if (op === "GetOpportunity") return { status: 200, body: DETAIL };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY] } };
+  } });
+  const r = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(r.statusCode, 200);
+  assert.match((await call(api, "GET", "/v1/status")).body.lastError || "", /AccessDeniedException/);
 });
 
 check("a detail call that fails leaves the row with what the list gave", async () => {

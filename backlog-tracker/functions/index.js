@@ -2979,6 +2979,8 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // The architecture page's draw.io sync (drawio-doc.js), in case the
     // pipeline trigger above has been quiet.
     try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }
+    // Question bank → WordPress: the daily drift check (site-questions-sync.js), once a day.
+    try { const out = await getSiteQuestionSync().driftIfDue(); if (!out.skipped) logger.info("question bank drift check", out); } catch (err) { logger.error("question bank drift check failed", { error: String((err && err.message) || err) }); }
   }
   return aceGa4Job.handle(req, res);
 });
@@ -3025,6 +3027,50 @@ exports.syncDocMirrorsOnPipelineRun = onDocumentWritten({ document: "systemStatu
   } catch (err) {
     logger.error("doc mirror sync failed", { error: String((err && err.message) || err) });
   }
+});
+
+// Question bank → personalisationhub.com, one way (site-questions-sync.js, ticket
+// fAppe7i1v2DIeG6vL5iS). A bank entry's write pushes it at once; a page's synced flag pushes its
+// entries; the backlog automation's systemStatus/pipeline write (every few minutes) retries what is
+// pending or failed; the hourly aceToGa4 call runs the daily drift check. No scheduler job. The
+// ph-mcp credential is the "phwordpress" key in Settings → Integrations & MCP (media-keys.js),
+// decrypted under MEDIA_KEYS_ENC_KEY. A failure is recorded on the entry, never thrown.
+let siteQuestionSync = null;
+function getSiteQuestionSync() {
+  if (!siteQuestionSync) {
+    const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
+    const { loadAll, loadOne } = require("./site-questions");
+    siteQuestionSync = createSiteQuestionSync({ db: getFirestore(), getBasic: () => basicFromKeys(getFirestore(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => loadAll(getFirestore()), loadEntry: (id) => loadOne(id, getFirestore()), logger });
+  }
+  return siteQuestionSync;
+}
+const SQ_SYNC_OPTS = { secrets: [MEDIA_KEYS_ENC_KEY], timeoutSeconds: 300, maxInstances: 3 };
+exports.onSiteQuestionWritten = onDocumentWritten({ document: "siteQuestions/{questionId}", ...SQ_SYNC_OPTS }, async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  // Only what WordPress shows: question, answer, owner page, order, status, parent.
+  const keys = ["question", "answer", "ownerPageId", "order", "status", "parentId"];
+  if (before && keys.every((k) => JSON.stringify(before[k] ?? null) === JSON.stringify(after[k] ?? null))) return;
+  // Cheap exit for the console-only majority: neither its old nor its new page is synced, and it was never pushed.
+  const db = getFirestore();
+  const pageIds = [...new Set([before && before.ownerPageId, after.ownerPageId].filter((n) => Number.isInteger(n) && n > 0))];
+  const pageSnaps = await Promise.all(pageIds.map((id) => db.collection("siteQuestionPages").doc(String(id)).get()));
+  const rec = await db.collection("siteQuestionSync").doc(event.params.questionId).get();
+  if (!pageSnaps.some((p) => p.exists && (p.data() || {}).synced === true) && !(rec.exists && (rec.data() || {}).wpPostId)) return;
+  try {
+    const out = await getSiteQuestionSync().run({ entryId: event.params.questionId, by: "change" });
+    if (out.error || (out.counts && out.counts.failed)) logger.warn("question bank push", { id: event.params.questionId, counts: out.counts, error: out.error || null });
+  } catch (err) { logger.error("question bank push failed", { id: event.params.questionId, error: String((err && err.message) || err) }); }
+});
+exports.onSiteQuestionPageWritten = onDocumentWritten({ document: "siteQuestionPages/{pageId}", ...SQ_SYNC_OPTS }, async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (Boolean(before && before.synced) === Boolean(after && after.synced)) return;
+  try { await getSiteQuestionSync().run({ pageId: Number(event.params.pageId), by: "page-synced" }); } catch (err) { logger.error("question bank page sync failed", { pageId: event.params.pageId, error: String((err && err.message) || err) }); }
+});
+exports.retrySiteQuestionSyncOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", ...SQ_SYNC_OPTS, maxInstances: 1 }, async () => {
+  try { const out = await getSiteQuestionSync().retryIfDue(); if (!out.skipped && out.entries) logger.info("question bank retry", out); } catch (err) { logger.error("question bank retry failed", { error: String((err && err.message) || err) }); }
 });
 
 const { createAccountMappingCheck } = require("./account-mapping");

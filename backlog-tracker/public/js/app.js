@@ -40,7 +40,7 @@ import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { previewLinksHTML } from "./preview-links.js";
-import { promotePageFromHash, promoteHash, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
+import { promotePageFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
 import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
 import { createDocsList } from "./docs-grid.js";
@@ -12796,6 +12796,9 @@ document.getElementById("promote-partner-select").addEventListener("change", (e)
 document.getElementById("promote-market-select").addEventListener("change", (e) => openPromotePage("brand-guidelines", "", e.target.value));
 function openPromotePage(key = PROMOTE_PAGES[0].key, partnerSlug = "", marketSlug = "") {
   if (!pageAllowed(key === "prospects" || key === "conversion-funnel" || key === "license-manager" ? key : "promote")) return;
+  // Read before closeAllSubPages, which clears the hash: a Conversion Funnel sub-route (a Search & AI
+  // visibility tab, CmyZ9LwO1iig8O16FmhS) is kept as it is.
+  const funnelSubRoute = key === "conversion-funnel" && isFunnelSubRoute(window.location.hash) ? window.location.hash : "";
   closeAllSubPages();
   ensureLazy("projectDocs");
   document.getElementById("projects-root").hidden = true;
@@ -12808,7 +12811,7 @@ function openPromotePage(key = PROMOTE_PAGES[0].key, partnerSlug = "", marketSlu
   } else {
     promotePage.hidden = false;
   }
-  setRouteHash(promotePartnerSlug ? partnerHash(promotePartnerSlug) : promoteMarketSlug ? marketHash(promoteMarketSlug) : promoteHash(key));
+  setRouteHash(promotePartnerSlug ? partnerHash(promotePartnerSlug) : promoteMarketSlug ? marketHash(promoteMarketSlug) : funnelSubRoute || promoteHash(key));
   if (promotePartnerSlug || promoteMarketSlug) window.scrollTo(0, 0);
   updateTopbarTitle();
   renderPromotePage();
@@ -14726,7 +14729,7 @@ function updateTopbarTitle() {
   // "#faq-management?filter=needs-review" is still the FAQ Management
   // route — strip the query before the ROUTE_TITLES lookup.
   const route = window.location.hash.split("?")[0];
-  const label = ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : undefined);
+  const label = ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : isFunnelSubRoute(route) ? ROUTE_TITLES["#promote/conversion-funnel"] : undefined);
   document.title = label ? `${label} — PH Agent Console` : "PH Agent Console";
   if (navShell) navShell.syncActive();
 }
