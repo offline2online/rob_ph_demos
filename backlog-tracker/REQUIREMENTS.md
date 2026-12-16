@@ -8108,6 +8108,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
       entry with the same bank id, it keeps one (the one on the owner page, then
       the lowest post id) and unpublishes the others by post id, logged
       "Unpublished".
+    - **What starts a run (Cloud Functions in `functions/index.js`; no
+      scheduler job):** `onSiteQuestionWritten`, on a write of
+      `siteQuestions/{questionId}` that changes the question, answer, owner
+      page, order, status or parent, pushes that one entry (skipped when
+      neither its old nor its new owner page is synced and it was never
+      pushed); `onSiteQuestionPageWritten`, on a write of
+      `siteQuestionPages/{pageId}` that turns `synced` on or off, runs the sync
+      for that page; `retrySiteQuestionSyncOnPipelineRun`, on every write of
+      `systemStatus/pipeline` (each backlog automation run, the same document
+      `syncDocMirrorsOnPipelineRun` listens on), runs the retry sweep
+      (`retryIfDue`), which does nothing if it last ran under 2 minutes ago
+      (`consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check
+      runs on the hourly `aceToGa4` call.
     - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
       asks the site to clear the page's Elementor cache and purge the edge cache
       for the page, `?format=md` and `/llms.txt`, then the three are fetched with
