@@ -122,13 +122,13 @@
     "files": [
       {
         "name": "ai-hygiene.php",
-        "bytes": 13985,
-        "sha256": "79e2b4c21e1fb880d57f0fa00571ddcf822ee5bd5f24a2a1a7d471fde5b770d3"
+        "bytes": 14164,
+        "sha256": "f2aaba5a19ae7ade4960ec1d55b49f6d576e089858f2601b26c9a7d9ec33e7fe"
       },
       {
         "name": "ai-surface.php",
-        "bytes": 19062,
-        "sha256": "8a53129d3dca745e1ab86801b69012282886dd28bbeba523ecc38c69d81eea20"
+        "bytes": 19422,
+        "sha256": "f23faa66e62f909d9aac08b1f9050fc682d1f6c14a2cea5819d0e6dd3333149e"
       },
       {
         "name": "calc-webmcp.js",
@@ -152,8 +152,8 @@
       },
       {
         "name": "connected.php",
-        "bytes": 23086,
-        "sha256": "f9c665cf99eac75b3edcfb15956697590702788122993214473c12cd78e4ffe1"
+        "bytes": 23635,
+        "sha256": "e81d1aa96f2138471e82dae638ec490396edaf5e76bb1eef936e24e6a4e09e71"
       },
       {
         "name": "cta.css",
@@ -182,8 +182,8 @@
       },
       {
         "name": "faq-entries.php",
-        "bytes": 37621,
-        "sha256": "16018e42c8cab7321561d7001d3a6fb774f05c85563f5e4061510ddef9c20e82"
+        "bytes": 40762,
+        "sha256": "ab9fcd667f5bd7f6228cbee5bf0e5f11e5cf5d025f3b8ea483ad5aa85f4f40d2"
       },
       {
         "name": "footer.css",
@@ -207,8 +207,8 @@
       },
       {
         "name": "industry-answers.php",
-        "bytes": 30751,
-        "sha256": "d8524c1d1a2f6af897d003ad44c97b733290c1e45fd0e84a7d6603b4ddde3828"
+        "bytes": 31259,
+        "sha256": "613a612c35eeb487d5f61d00db00c6ad87d6ac79565797a98775e1697debb68d"
       },
       {
         "name": "industry-faq.php",
@@ -262,8 +262,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 8745,
-        "sha256": "f13eb20ae2706cf450fa452376a99c35a2b87233d9f6e597b60a81e823fd848f"
+        "bytes": 9097,
+        "sha256": "d9b8516265d848e2f4bd6cc85e3368c631a64ce6d1f879bb94627037cf1d992e"
       },
       {
         "name": "md.php",
@@ -292,8 +292,8 @@
       },
       {
         "name": "operator.php",
-        "bytes": 47995,
-        "sha256": "b30f9d77877f7ca9d36612cfc88c4c46b4703d7baa129648d1b91ff0d9ce575a"
+        "bytes": 48620,
+        "sha256": "bcafcfdaef156d2b1cb9cf8bade4f619f3d8b70ea98d9501ab30e30c0975f97d"
       },
       {
         "name": "pharmacy-lead.php",
@@ -511,8 +511,8 @@
       },
       {
         "name": "faq.php",
-        "bytes": 4543,
-        "sha256": "cbbad87c486b0cb7047eed88a22ea61e222da04b1e056d3064b387d9000f46bd",
+        "bytes": 5086,
+        "sha256": "4de8a1af945a901b5bda71614711f50b98438ee9ee2e7338717810f50aaf721a",
         "liveBytes": 4542,
         "liveSha256": "54b2bab0283dbcade215ec9e2ed35edeb5fe598d3db7291c5db10a1d3705dc85"
       },
@@ -525,8 +525,8 @@
       },
       {
         "name": "lib.php",
-        "bytes": 20130,
-        "sha256": "1099f09db2c10753f04a36abb693bde2824c3d070d65c1c39cee69089e3502e6",
+        "bytes": 20429,
+        "sha256": "4ae5112665d6c9b9c4565f491287f5a067a12fa31e54ebdeaa5ff1d3e2cf2817",
         "liveBytes": 20129,
         "liveSha256": "1cc26f3232edbf6c0120d4c46342f97003ea67cd12a9f2258239086858407e5f"
       },

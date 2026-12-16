@@ -143,6 +143,12 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 { for (const [bin, f] of [["php", "faq-entries.test.php"], ["node", "faq-entries.test.mjs"]]) {
     const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
     process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
+// 16 Dec 2026 (he4yefXIPcFldnVaUng7): FAQ migration: the plan (one owner page per question, zero exact duplicates, every near-duplicate a
+// variant or resolved, the migration log), the four Elementor edits and the preview, the live check's rules; and every FAQ printer
+// stepping aside for a moved page, the Key facts statement headings and the console's normalised question in faq-entries.php.
+{ for (const [bin, f] of [["php", "faq-migration.test.php"], ["node", "faq-migration.test.mjs"]]) {
+    const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
+    process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
 // 12 Dec 2026: PH Quiet Versions (no WordPress/Elementor version in pages or feeds; readme.html and license.txt deleted).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "quiet-versions.test.php")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }

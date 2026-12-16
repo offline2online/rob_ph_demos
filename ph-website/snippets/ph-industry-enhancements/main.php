@@ -96,7 +96,10 @@ add_action( 'wp_head', function () {
 		// The retail media page carries its own SoftwareApplication (ind_retail_software_json(), industry-answers.php).
 		// Fuel & Convenience, Grocery and Retail Media: the WebPage's dateModified is the page's modified time, as its end-of-page "Last updated".
 		$mod = (string) get_post_modified_time( 'c', true, get_queried_object() );
-		echo '<script type="application/ld+json">' . ind_webpage_modified_json( ind_retail_software_json( ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ), $key ), $key, $mod ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		$json = ind_webpage_modified_json( ind_retail_software_json( ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ), $key ), $key, $mod );
+		// A page that moved its FAQ to the question bank (faq-entries.php) prints its one FAQPage from the entries: none here.
+		$json = function_exists( __NAMESPACE__ . '\\ind_page_moved' ) && ind_page_moved( $key ) ? faq_ld_without_faqpage( $json ) : $json;
+		echo '<script type="application/ld+json">' . $json . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
 		do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	}
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( add_query_arg( 'format', 'md', page_url( $key ) ) ) . '">' . "\n";
