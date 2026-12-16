@@ -275,6 +275,23 @@ test("a refused Deploy to Main shows on the card and the train, never as ready",
   }
 });
 
+test("a Deploy session at work shows as Deploying, not as ready", () => {
+  const items = [train("ready-to-publish", { approvedAt: iso(3 * H) })];
+  const p = { id: "p1", trainLocked: true, deployRoutine: { status: "in-progress", firedAt: iso(H / 2), heartbeatAt: iso(60000) } };
+  for (const m of [esm, cjs]) {
+    const c = m.cardState(items[0], p, NOW, { projectItems: items });
+    assert.strictEqual(c.state, "deploying");
+    assert.strictEqual(c.waitingOn, "automation");
+    assert.strictEqual(c.line, "Deploying · Deploy session applying the site · 30 min");
+    const t = m.trainState(p, items, NOW);
+    assert.strictEqual(t.state, "deploying");
+    assert.strictEqual(t.line, "Deploying · Deploy session applying the site · 30 min");
+    // A run from before the last approval is not this train's.
+    const old = { ...p, deployRoutine: { status: "in-progress", firedAt: iso(5 * H) } };
+    assert.strictEqual(m.cardState(items[0], old, NOW, { projectItems: items }).state, "approved");
+  }
+});
+
 // ── Deploy gate (header reason) ──────────────────────────────────────────
 test("deployGate names why Deploy to Main is missing, with the next action", () => {
   const approved = train("ready-to-publish");
