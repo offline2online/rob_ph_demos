@@ -37,6 +37,9 @@
  * Third page, 16 Dec 2026 (ticket frq5ya8Ktd702T5BArS9): "Personalisation Hub vs Fusion Signage for in-store retail media",
  * /fusion-signage-alternative/, text in cmp_fusion_content(). The Broadsign and onQ pages say "Also compare: ... Fusion Signage" once it
  * is live (the ticket asks for that link from both); the Fusion Signage page itself names no vendor other than Fusion Signage.
+ * Fourth page, 16 Dec 2026 (ticket reep4SA9HAgo7TDEqigX): "Personalisation Hub vs Engagis for in-store retail media",
+ * /engagis-alternative/, text in cmp_engagis_content(). The Broadsign and onQ pages say "Also compare: ... Engagis" once it is live (last
+ * in each list); the Engagis page itself names no vendor other than Engagis (its own product name Impress Plus is described as such).
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -68,6 +71,13 @@ const CMP_FUSION_PATH    = '/fusion-signage-alternative/';
 const CMP_FUSION_URL     = 'https://personalisationhub.com/fusion-signage-alternative/';
 const CMP_FUSION_CHECKED = '16 December 2026';
 const CMP_FUSION         = 'https://fusionsignage.com.au';
+
+/* The fourth comparison page (16 Dec 2026, ticket reep4SA9HAgo7TDEqigX): Personalisation Hub vs Engagis. */
+const CMP_ENG_SLUG    = 'engagis-alternative';
+const CMP_ENG_PATH    = '/engagis-alternative/';
+const CMP_ENG_URL     = 'https://personalisationhub.com/engagis-alternative/';
+const CMP_ENG_CHECKED = '16 December 2026';
+const CMP_ENG         = 'https://engagis.com';
 
 /** The page's text (Elementor carries the same words). Broadsign sources are paths on CMP_BS; PH sources are repo paths or Help Centre articles. */
 function cmp_content() {
@@ -534,8 +544,184 @@ function cmp_fusion_content() {
 }
 
 /**
+ * The Engagis page's text, /engagis-alternative/ (16 Dec 2026, ticket reep4SA9HAgo7TDEqigX), the same shape as cmp_onq_content() with
+ * the competitor's side under 'vs' / 'vs_src'. Every Engagis statement is one of the facts listed in the ticket, read by Rob on
+ * engagis.com on 16 Dec 2026 and quoted as given, or "Not stated on Engagis's site" where the ticket says so; nothing else about Engagis
+ * is said (no client, figure or product name other than its own Impress Plus). engagis.com could not be reached from the build session
+ * (CONNECT 403), so its sources are kept as the ticket names the pages ('vs_src': the Media Management & Content Services page, the
+ * In-Store Retail Media Screens guide, the site navigation), not as guessed URLs. Every PH statement is one already verified on
+ * /broadsign-alternative/ (cmp_content()) or /onq-digital-alternative/ (cmp_onq_content()), or built only from those sentences.
+ * Angle: Engagis is a managed signage service on its own platform; Personalisation Hub is software a retailer runs itself to operate its
+ * own retail media network. Media revenue first, the joint incremental sales opportunity the clear second layer. Rules
+ * (tests/comparison.test.php): no vendor other than Engagis and Personalisation Hub named; "personalisation" with an S; no city or
+ * country in PH's own lines.
+ */
+function cmp_engagis_content() {
+	$base  = cmp_content();
+	$onq   = cmp_onq_content();
+	$find  = function ( $rows, $topic ) {
+		foreach ( $rows as $r ) {
+			if ( $topic === $r['topic'] ) {
+				return $r;
+			}
+		}
+		return array( 'ph' => '', 'ph_src' => array() );
+	};
+	$bs    = function ( $topic ) use ( $base, $find ) {
+		return $find( $base['rows'], $topic );
+	};
+	$oq    = function ( $topic ) use ( $onq, $find ) {
+		return $find( $onq['rows'], $topic );
+	};
+	$faq_ld = 'snippets/ph-industry-enhancements/industry-faq.php';
+	$ns     = 'Not stated on Engagis\'s site.';
+	$mm     = 'Media Management & Content Services page';
+	$guide  = 'In-Store Retail Media Screens guide';
+	$nav    = 'site navigation';
+	$all    = array( $mm, $guide, $nav );
+	return array(
+		'title'       => 'Personalisation Hub vs Engagis for in-store retail media',
+		'meta'        => 'Personalisation Hub and Engagis compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, how the network is run, platform, hardware and installation, pricing and free trial.',
+		'h1'          => 'Personalisation Hub vs Engagis for in-store retail media',
+		'opening'     => array(
+			$onq['opening'][0],
+			$onq['opening'][1],
+			'Engagis provides managed digital signage and audiovisual services on its own Impress Plus platform.',
+		),
+		'opening_vs_src' => array( $mm, $nav ),
+		'ph_suits_h2' => 'When Personalisation Hub suits better',
+		'ph_suits'    => array(
+			array( 'text' => 'You want to run your retail media network yourself, in your own cloud: the platform runs in your own AWS account, under your own brand, and nothing plays until you approve it.', 'ph_src' => array_merge( $bs( 'Hosting' )['ph_src'], $bs( 'Approvals' )['ph_src'] ) ),
+			array( 'text' => 'You want advertisers to book campaigns themselves through self-service under your brand, with your name, logo and domain on the platform.', 'ph_src' => array_merge( $bs( 'Advertiser self-service' )['ph_src'], $base['ph_suits'][1]['ph_src'] ) ),
+			array( 'text' => 'You want programmatic demand alongside your direct deals: keep some slots for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction.', 'ph_src' => array_merge( $bs( 'Ways to sell slots' )['ph_src'], $bs( 'How DSPs connect' )['ph_src'] ) ),
+			$base['ph_suits'][2],
+			array( 'text' => 'You want to keep the screens you already have and choose your own installer: the player is a progressive web app that runs on any digital signage hardware.', 'ph_src' => $onq['ph_suits'][4]['ph_src'] ),
+		),
+		'table_h2'    => 'Side by side',
+		'cols'        => array( 'Personalisation Hub', 'Engagis' ),
+		'rows'        => array(
+			array(
+				'topic'  => 'Personalisation at the screen',
+				'ph'     => $bs( 'Personalisation at the screen' )['ph'],
+				'ph_src' => $bs( 'Personalisation at the screen' )['ph_src'],
+				'vs'     => '"Localised / personalised variants at scale" by location, state, division or offer eligibility, and "what\'s shown can change based on context", such as time of day and store location.',
+				'vs_src' => array( $mm, $guide ),
+			),
+			array(
+				'topic'  => 'Advertiser self-service',
+				'ph'     => $bs( 'Advertiser self-service' )['ph'],
+				'ph_src' => $bs( 'Advertiser self-service' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+			array(
+				'topic'  => 'Programmatic demand',
+				'ph'     => $bs( 'How DSPs connect' )['ph'],
+				'ph_src' => $bs( 'How DSPs connect' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+			array(
+				'topic'  => 'Sales attribution',
+				'ph'     => $bs( 'Sales attribution' )['ph'],
+				'ph_src' => $bs( 'Sales attribution' )['ph_src'],
+				'vs'     => 'Proof-of-play, campaign delivery, reach, frequency and network utilisation reporting. Closed-loop sales measurement: ' . $ns,
+				'vs_src' => array( $mm ),
+			),
+			array(
+				'topic'  => 'Shopper data and hosting',
+				'ph'     => $oq( 'Shopper data and hosting' )['ph'],
+				'ph_src' => $oq( 'Shopper data and hosting' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+			array(
+				'topic'  => 'White label',
+				'ph'     => $bs( 'White label' )['ph'],
+				'ph_src' => $bs( 'White label' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+			array(
+				'topic'  => 'How the network is run',
+				'ph'     => 'The retailer runs its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account. Nothing plays until the retailer approves it.',
+				'ph_src' => array_merge( array( 'cmp_content() opening, first sentence' ), $bs( 'Approvals' )['ph_src'] ),
+				'vs'     => 'Engagis runs it as a managed service: "We act as your dedicated digital signage content team", with in-house content production and playback monitoring.',
+				'vs_src' => array( $mm ),
+			),
+			array(
+				'topic'  => 'Platform',
+				'ph'     => 'Personalisation Hub, self-hosted in the retailer\'s own AWS account (VPC), with your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking.',
+				'ph_src' => array_merge( $bs( 'Hosting' )['ph_src'], $base['ph_suits'][4]['ph_src'] ),
+				'vs'     => 'Its own Impress Plus Digital Signage Platform.',
+				'vs_src' => array( $mm ),
+			),
+			array(
+				'topic'  => 'Hardware and installation',
+				'ph'     => $oq( 'Hardware and installation' )['ph'],
+				'ph_src' => $oq( 'Hardware and installation' )['ph_src'],
+				'vs'     => 'Its site navigation lists LCD, LED, e-paper and touch screens or kiosks, implementation, rollout and support.',
+				'vs_src' => array( $nav ),
+			),
+			array(
+				'topic'  => 'Pricing and billing',
+				'ph'     => $bs( 'Pricing and billing' )['ph'],
+				'ph_src' => $bs( 'Pricing and billing' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+			array(
+				'topic'  => 'Free trial',
+				'ph'     => $bs( 'Free trial' )['ph'],
+				'ph_src' => $bs( 'Free trial' )['ph_src'],
+				'vs'     => $ns,
+				'vs_src' => $all,
+			),
+		),
+		'suits_h2'    => 'When Engagis may suit better',
+		'suits'       => array(
+			array( 'text' => 'You want a fully managed service, including content production and playback monitoring.', 'vs_src' => array( $mm ) ),
+			array( 'text' => 'You want one supplier for hardware, installation and ongoing support.', 'vs_src' => array( $nav ) ),
+		),
+		'faq_h2'      => 'Questions',
+		'faq'         => array(
+			array(
+				'What is the difference between Personalisation Hub and Engagis?',
+				'Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Engagis provides managed digital signage and audiovisual services on its own Impress Plus platform. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer\'s own sales in a closed loop.',
+			),
+			array(
+				'Is there an alternative to Engagis for retail media?',
+				$onq['faq'][1][1],
+			),
+			array(
+				'Should a retailer run its retail media network in-house or through a managed service?',
+				'It depends on who should own the network. Run in-house with Personalisation Hub, the platform sits in the retailer\'s own AWS account under its own brand: the retailer approves every campaign, sells slots through self-service, direct deals and DSPs, and measures results against its own sales. A managed service suits a retailer that wants a supplier to produce its content and monitor playback.',
+			),
+			array(
+				'Can I keep my existing screens?',
+				$onq['faq'][2][1],
+			),
+			$onq['faq'][4],
+			array(
+				'Which is better for a retailer launching its own retail media network?',
+				'Personalisation Hub suits a retailer that wants to own its network: run it in its own AWS account under its own brand, sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them. Engagis may suit a retailer that wants a fully managed service, from content production to hardware and installation.',
+			),
+		),
+		'faq_src'     => array(
+			'Is there an alternative to Engagis for retail media?' => $onq['faq_src']['Is there an alternative to onQ CMS for retail media?'],
+			'Should a retailer run its retail media network in-house or through a managed service?' => array( 'cmp_content() opening and rows "Hosting", "Approvals", "Ways to sell slots", "Advertiser self-service", "Sales attribution"', $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", closed-loop measurement)' ),
+			'Can I keep my existing screens?' => $onq['faq_src']['Can I run retail media on my existing screens without replacing hardware?'],
+			'Does Personalisation Hub include sales attribution?' => $onq['faq_src']['Does Personalisation Hub include sales attribution?'],
+			'Which is better for a retailer launching its own retail media network?' => $onq['faq_src']['Which is better for a retailer launching its own retail media network?'],
+		),
+		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
+		'llms'        => 'how Personalisation Hub and Engagis compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, how the network is run, platform, hardware and installation, pricing and billing, free trial), when Engagis may suit better, and six questions.',
+	);
+}
+
+/**
  * The comparison pages, keyed by slug (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ added onQ Digital; ticket frq5ya8Ktd702T5BArS9 added
- * Fusion Signage). Each entry: its path and URL,
+ * Fusion Signage; ticket reep4SA9HAgo7TDEqigX added Engagis). Each entry: its path and URL,
  * the competitor's name and site, the date its facts were checked, the line printed under the table, the content function, and
  * 'also': other comparison pages it links to ("Also compare: ...") once they are live. Every cmp_* function below takes an optional
  * slug, defaulting to the Broadsign page, so the Broadsign page's output is unchanged.
@@ -550,7 +736,7 @@ function cmp_pages() {
 			'checked' => CMP_CHECKED,
 			'note'    => 'Broadsign details are from broadsign.com, checked ' . CMP_CHECKED . '.',
 			'content' => __NAMESPACE__ . '\\cmp_content',
-			'also'    => array( CMP_ONQ_SLUG => 'onQ Digital', CMP_FUSION_SLUG => 'Fusion Signage' ),
+			'also'    => array( CMP_ONQ_SLUG => 'onQ Digital', CMP_FUSION_SLUG => 'Fusion Signage', CMP_ENG_SLUG => 'Engagis' ),
 		),
 		CMP_ONQ_SLUG => array(
 			'path'    => CMP_ONQ_PATH,
@@ -560,7 +746,7 @@ function cmp_pages() {
 			'checked' => CMP_ONQ_CHECKED,
 			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au.',
 			'content' => __NAMESPACE__ . '\\cmp_onq_content',
-			'also'    => array( CMP_FUSION_SLUG => 'Fusion Signage' ),
+			'also'    => array( CMP_FUSION_SLUG => 'Fusion Signage', CMP_ENG_SLUG => 'Engagis' ),
 		),
 		CMP_FUSION_SLUG => array(
 			'path'    => CMP_FUSION_PATH,
@@ -570,6 +756,16 @@ function cmp_pages() {
 			'checked' => CMP_FUSION_CHECKED,
 			'note'    => 'Fusion Signage facts checked ' . CMP_FUSION_CHECKED . ' on fusionsignage.com.au.',
 			'content' => __NAMESPACE__ . '\\cmp_fusion_content',
+			'also'    => array(),
+		),
+		CMP_ENG_SLUG => array(
+			'path'    => CMP_ENG_PATH,
+			'url'     => CMP_ENG_URL,
+			'vendor'  => 'Engagis',
+			'site'    => CMP_ENG,
+			'checked' => CMP_ENG_CHECKED,
+			'note'    => 'Engagis facts checked ' . CMP_ENG_CHECKED . ' on engagis.com.',
+			'content' => __NAMESPACE__ . '\\cmp_engagis_content',
 			'also'    => array(),
 		),
 	);
