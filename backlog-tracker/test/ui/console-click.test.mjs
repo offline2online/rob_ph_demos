@@ -4642,6 +4642,54 @@ const scenarios = [
     },
   },
   {
+    // T0b8wsoUHxdQnsJwr4Hm: Conversion Funnel › Question bank. The imported questions per owner page in the page's
+    // order with status and source; the duplicate report lists a question answered on more than one page and a
+    // near-duplicate pair; a question opens to its answer; read-only (no controls write).
+    name: "Conversion Funnel: Question bank - questions per page in order, duplicate report, answer on expand, read-only",
+    seed: () => seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
+      siteQuestions: {
+        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
+        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
+        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
+        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+      },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-qb [data-qb-report]", "the duplicate report");
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-vis").compareDocumentPosition(document.getElementById("funnel-qb")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under Search & AI visibility");
+      assert.strictEqual((await c.text("#funnel-qb [data-qb-total]")).trim(), "7 questions on 5 pages");
+      const same = await c.page.$$eval('#funnel-qb [data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
+      assert.strictEqual(same, "/,/ai-agents/,/personalisation/", "one question answered on home, /ai-agents/ and /personalisation/");
+      await c.click('#funnel-qb [data-qb-fold="near"]', "open Near-duplicates");
+      await c.visible('#funnel-qb [data-qb-near="retail-media-01|grocery-01"], #funnel-qb [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
+      assert.strictEqual((await c.text('#funnel-qb [data-qb-part="nopage"] .vis-none')).trim(), "None");
+      // By page: home first, then by path; a page opens to its questions in order.
+      const pages = await c.page.$$eval("#funnel-qb [data-qb-pg]", (els) => els.map((e) => e.dataset.qbPg).join());
+      assert.strictEqual(pages, "/,/ai-agents/,/industries/grocery/,/industries/retail-media/,/personalisation/");
+      await c.click('#funnel-qb [data-qb-fold="page:/personalisation/"]', "open /personalisation/");
+      const ids = await c.page.$$eval('#funnel-qb [data-qb-pg="/personalisation/"] [data-qb-question]', (els) => els.map((e) => e.dataset.qbQuestion).join());
+      assert.strictEqual(ids, "personalisation-01,personalisation-02", "in the page's order");
+      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-status]')).trim(), "Published");
+      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-source]')).trim(), "Existing page");
+      await c.click('#funnel-qb [data-qb-fold="page:/industries/grocery/"]', "open the grocery page");
+      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-status]')).trim(), "Proposed");
+      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-source]')).trim(), "Visibility question: grocery-07");
+      await c.click('#funnel-qb [data-qb-fold="page:/"]', "open the home page");
+      await c.click('#funnel-qb [data-qb-expand="home-01"]', "open a question");
+      await c.visible('#funnel-qb [data-qb-answer="home-01"]', "its answer");
+      assert.strictEqual(await c.page.getAttribute('#funnel-qb [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/", "a link in the answer");
+      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select, #funnel-qb [data-editor-only]").count(), 0, "read-only");
+      assert.strictEqual(await c.page.locator("#funnel-qb p:visible").count(), 0, "no explanatory copy");
+      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestions/")), "the page writes nothing");
+    },
+  },
+  {
     // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV: per group, "PH vs Broadsign": the share of AI
     // answers naming Personalisation Hub and Broadsign (the only competitor) per run as two lines, and the latest run
     // per surface (Broadsign from otherVendors, any case; PH "Not checked" where the surface never checks naming).

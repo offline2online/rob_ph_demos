@@ -7896,6 +7896,82 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (`workForGroup`), as under the page's Industry filter. All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
+- **Question bank (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm;
+  `public/js/question-bank-section.js`, rules in `site-questions-core.js` with
+  the generated copy `functions/site-questions-core.js` made by
+  `test/site-questions-core-copy.mjs`, MCP tools in `functions/site-questions.js`,
+  tests `test/site-questions.test.mjs` and the "Question bank" click-through
+  scenario).** The console holds the master copy of every question answered on
+  personalisationhub.com. Questions come from what people actually search.
+  WordPress only displays what the bank holds (pushing it there is a separate
+  ticket, "one-way sync of the question bank to WordPress"), and questions are
+  never edited in WordPress. A section under Search & AI visibility.
+  - **The one-owner-page rule:** each question has exactly one owner page, so
+    pages stop competing with each other for the same search. A new or changed
+    entry whose normalised question equals one already approved or published is
+    refused and nothing is written. Normalised means case, punctuation, s/z
+    spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
+    plurals are ignored (`questionKey`). On a change, this is checked when the
+    question, the status or the parent changes.
+  - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
+    (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
+    person to mark as a variant or reword. The measure is the Jaccard similarity
+    of the two normalised word sets, and only applies when each has at least
+    three words.
+  - **The variant rule:** an entry can be a narrower variant of an owner
+    question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
+    grocery page as a variant of the owner question on /personalisation/. A
+    variant has its own owner page (never its parent's), its answer links to the
+    parent's owner page, and it does not repeat the parent's question text. An
+    owner question with live variants cannot be retired.
+  - **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
+    text up to 4,000 characters, no HTML; links written [text](/path/) or
+    [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
+    (WordPress page id or null), order (1-999 on that page), status (proposed,
+    approved, published, retired), source {kind: visibility (ref: a visibility
+    question id) | search-query (ref: the search from the Monday rankings check)
+    | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+    serves), parentId, section ("faq" or "key-facts" for imported questions, else
+    ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
+    read it. Only the MCP tools write it (admin SDK), and firestore.rules refuses
+    client writes, so the rules above are always enforced on the server.
+  - **Status:** a new entry is always proposed, including the weekly rankings
+    run's questions (never straight to published). A change moves status
+    forward only: proposed, then approved, then published. An approved or
+    published entry needs an owner page path. `retire_site_question` retires an
+    entry, which is final: the entry stays in the bank but no longer owns its
+    question.
+  - **Import of what the site prints today:** the first call to any Question bank
+    tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
+    create-only), every question the site printed on 16 Dec 2026: 340 on 23
+    pages, as published, with source "existing page", in each page's own order,
+    with its WordPress page id. That covers each page's FAQ (snippet 10063's
+    industry-faq.php, operator-content.php, comparison.php and connected.php, and
+    the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
+    for word) and, after it, the question-phrased Key facts headings that
+    ai-hygiene.php adds to the home, feature and industry pages (`section:
+    "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
+    no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
+    `site-questions-import.json` in functions/ from the live pages (`--check` compares
+    it with the site). The import is the only writer of published entries that is
+    not refused for equal questions: the duplicate report shows what it found.
+  - **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+    `absentQuestions` (source visibility) and new buyer questions (source
+    search-query) with `upsert_site_question`, as proposed.
+  - **The section:** a header with the total, then the **Duplicate report**:
+    Same question on more than one page (each question with every page answering
+    it), Near-duplicates (each pair with its pages and the overlap), No owner page
+    (approved or published questions with no owner page path or WordPress page
+    id), and Flagged as near-duplicates (only when there are any). Then **By
+    page**, one fold per owner page (home first, then by path, with the WordPress
+    page id), listing its questions in order with status and source. A question
+    opens to its answer (links clickable, slugs, last updated and by whom).
+    Folded by default except Same question on more than one page. Read-only: no
+    controls write.
+  - **MCP tools:** `list_site_questions`, `get_site_question`,
+    `upsert_site_question`, `retire_site_question`, `get_duplicate_report`
+    (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
+  - No explanatory copy: help is in the info tooltips.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),

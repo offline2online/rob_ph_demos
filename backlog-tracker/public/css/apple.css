@@ -456,6 +456,11 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-hist b { font-weight: 600; }
 .vis-hist-more { color: var(--text-muted); overflow-wrap: anywhere; }
 .vis-none { font-size: 14px; color: var(--text-muted); }
+/* Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the same parts as Search & AI visibility. */
+.funnel-qb .qb-part, .funnel-qb .qb-pg { margin-top: var(--ap-s1); }
+.funnel-qb .qb-page { white-space: nowrap; }
+.funnel-qb .qb-answer { font-size: 14px; line-height: 1.5; color: var(--text); max-width: 72ch; }
+.funnel-qb .qb-answer a { color: var(--primary, #169bc2); }
 .vis-h2h { margin-bottom: var(--ap-s2); }
 .vis-h2h .vis-hist { padding-top: 0; }
 .vis-h2h-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }

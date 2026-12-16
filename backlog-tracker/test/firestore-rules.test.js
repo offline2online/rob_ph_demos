@@ -575,6 +575,11 @@ async function main() {
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
   await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
   await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
+  // T0b8wsoUHxdQnsJwr4Hm: the Question bank is read by members and written only by its MCP tools.
+  await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
+  await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
+  await check("An editor cannot write a question bank entry (upsert_site_question only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestions/q1"), { question: "Do we need new screens?", answer: "No.", status: "published" }));
+  await check("An editor cannot retire a question bank entry on the page (retire_site_question only)", "deny", () => updateDoc(doc(as(MEMBER), "siteQuestions/home-01"), { status: "retired" }));
   await check("A member may read a licence", "allow", () => getDoc(doc(as(MEMBER), "licences/agmt-1")));
   await check("A viewer may read a licence", "allow", () => getDoc(doc(as(VIEWER), "licences/agmt-1")));
   await check("A stranger cannot read a licence", "deny", () => getDoc(doc(as(STRANGER), "licences/agmt-1")));

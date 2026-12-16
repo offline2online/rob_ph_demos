@@ -907,6 +907,62 @@ which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
 
+### Question bank over MCP
+
+(16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
+`public/js/site-questions-core.js`). The console holds the master copy of every
+question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
+Question bank. **Each question has exactly one owner page**, so pages stop competing
+for the same search; WordPress only displays what the bank holds (the one-way sync is
+a separate ticket) and questions are never edited in WordPress. The page is read-only:
+these tools are the only writers.
+
+- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `includeRetired`):
+  `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
+  ref}, slugs, parentId, section, flag, updatedAt, updatedByEmail}`. With `page` (a
+  path such as `/personalisation/`, `/` for home, or a full personalisationhub.com URL)
+  it returns that page's questions in the page's order. `answer` is plain text with
+  links written `[text](/path/)`; `links` lists them. Retired entries are left out
+  unless `includeRetired`.
+- `get_site_question` (viewer; `id`): one entry, plus its variants.
+- `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
+  - **One owner page per question**: a question whose normalised text (case,
+    punctuation, s/z spelling, stop words and plurals ignored) equals another
+    approved or published question is refused and nothing is written. Update that
+    one, or word yours as a narrower variant of it. On a change this is checked when
+    the question, the status or the parent changes.
+  - **Near-duplicates**: a question sharing 60% or more of its words with another
+    (Jaccard similarity of the normalised word sets, each with three words or more;
+    `NEAR_DUPLICATE_THRESHOLD`) is saved with `flag.nearDuplicates` for a person to
+    mark it as a variant (`parentId`) or reword it.
+  - **The variant rule**: a variant (`parentId`) has its own owner page (not its
+    parent's), its answer links to its parent's owner page (`[text](/parent-path/)`),
+    and it does not repeat its parent's question.
+  - **Status**: a new question is always `proposed`, whatever its source; a change
+    moves it forward only (`proposed`, `approved`, `published`), and an approved or
+    published question needs `ownerPath`. `source` is set on create and never
+    changes: `{kind: "visibility", ref: <visibility question id>}`,
+    `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
+- `retire_site_question` (editor; `id`, optional `reason`): retires an entry. It stays
+  in the bank but no longer owns its question. Final; a question with live variants
+  cannot be retired first.
+- `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
+  one page, with each page's path, WordPress page id, entry id and status),
+  `nearDuplicates` (pairs at or above the threshold, with the pages answering each),
+  `noPage` (approved or published questions with no owner page path or WordPress page
+  id), `flagged` and `counts`.
+- **Fed by search**: the weekly rankings run adds each of `get_visibility_summary`'s
+  `absentQuestions` that the bank does not already answer, with `upsert_site_question`
+  and `source {kind: "visibility", ref: <its id>}`, and each new buyer question it found
+  with `source {kind: "search-query", ref: <the search>}`. They go in as proposed, never
+  straight to published; a refusal means the bank already answers that question.
+- **The import**: the first call to any of these tools imports, once (marker
+  `consoleConfig/siteQuestionsImport`), every question the site printed on 16 Dec 2026:
+  each page's FAQ and its Key facts questions, in the page's order, as published with
+  source "existing page" (`site-questions-import.json` in functions/, made by
+  `scripts/site-questions-import.mjs`). Only the import writes published entries
+  directly, and it is not refused for equal questions: the duplicate report shows them.
+
 ## How it appears in a client
 
 `initialize` answers with the server's identity, so a client shows the

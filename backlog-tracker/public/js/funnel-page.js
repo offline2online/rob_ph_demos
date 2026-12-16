@@ -24,6 +24,8 @@
 // Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1): under By industry, per industry
 // whether the site ranks and AI answers name Personalisation Hub for buyer questions,
 // following the page's Industry filter (visibility-section.js, rules in visibility-core.js).
+// Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): under it, every question the website answers, one
+// owner page each, with the duplicate report (question-bank-section.js, rules in site-questions-core.js).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
@@ -35,6 +37,7 @@ import {
   buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
 import { mountVisibilitySection } from "./visibility-section.js";
+import { mountQuestionBankSection } from "./question-bank-section.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
@@ -53,6 +56,7 @@ const tip = (text, cls = "") => `<span class="material-symbols-outlined funnel-i
 
 export function mountFunnelPage({ db, apiHeaders }) {
   const visibility = mountVisibilitySection({ db, $ });
+  const questionBank = mountQuestionBankSection({ db, $ });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
   let filter = { ...EMPTY_FILTER, ...presetRange("30d"), compare: false };
@@ -78,6 +82,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       (err) => console.warn("backlog-tracker: funnel ingest status", err)));
     loadAce();
     visibility.start();
+    questionBank.start();
   }
   async function loadAce() {
     try {
@@ -600,8 +605,9 @@ export function mountFunnelPage({ db, apiHeaders }) {
     list.hidden = f.empty;
     list.innerHTML = f.empty ? "" : f.stages.map((s, i) => stageHtml(s, i, !!f.prevRange, iv.pcExport)).join("");
     visibility.render(filter.industry);
+    questionBank.render();
   }
 
-  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; visibility.stop(); if (built) { closeSheet(); closePops(); } }
+  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; visibility.stop(); questionBank.stop(); if (built) { closeSheet(); closePops(); } }
   return { start, stop, render: () => { build(); render(); } };
 }
