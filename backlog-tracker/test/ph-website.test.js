@@ -111,6 +111,11 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 15 Dec 2026 (owfhEJZ3iaLuz7HInaWQ): the Elementor edits that link four pages to /connected-retail-experiences/ (pure functions, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "connected-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 15 Dec 2026 (Ln0LKfIbrUTiRubxMAtq): the in-store retail media statistics page: the weekly source check against a stub web (real
+// data files nothing; a broken URL or changed quote in a test copy files one ticket in the dry run), the quarterly rule, the data build,
+// the workflow file to install and the Elementor link lines (no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "stats-check.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (HUjKekXDdgYX69DEh6wy): the industry pages' signage H2s, FAQ mounts, connected band and Home's white label links
 // (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "industry-search-pages.test.mjs")], { encoding: "utf8" });
@@ -126,6 +131,11 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 15 Dec 2026 (CzF19shxuN94GBbYNMQj): the rebuilt omnichannel personalisation page: its Elementor sections (one H1, heading order, copy
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "omnichannel-page.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 15 Dec 2026 (F2Rd7ntQMbU0D6hcW53e): the production check itself (tests/e2e-live.mjs): its leak rule (a public plugin asset link is
+// not a leak), its calculator count (nine industries; the Run Your Own RMN line is allowed) and its handling of the edge (a Cloudflare
+// 429 or challenge page is tried again, then COULD NOT CHECK and exit 2, never FAIL). A fixture server on 127.0.0.1, no network.
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "e2e-live.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 12 Dec 2026: PH Quiet Versions (no WordPress/Elementor version in pages or feeds; readme.html and license.txt deleted).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "quiet-versions.test.php")], { encoding: "utf8" });

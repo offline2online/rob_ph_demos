@@ -42,7 +42,7 @@ Inline SVG animated with CSS (5 to 7 KB each, no video, no image file, no librar
 
 ## Preview draft
 
-Draft 11108, "Personalisation (preview CzF19shxuN94GBbYNMQj)": `https://personalisationhub.com/?page_id=11108&preview=true`, signed in to WordPress. Made by `node ph-website/tools/omnichannel-page.mjs preview --ticket CzF19shxuN94GBbYNMQj`. The live page stays as it is until the ticket is deployed. (The ticket's page 11063 was an earlier ticket's draft of the same page and is in the bin.)
+Draft 11108, "Personalisation (preview CzF19shxuN94GBbYNMQj)", is in the trash: the ticket was deployed on 15 Dec 2026 (Deploy to Main clicked 19:25 UTC, page 3566 written at 19:36 to 19:37 UTC from train head 046afd71) and the Deploy session then moved the draft to the trash, so its preview address (`?page_id=11108&preview=true`) no longer opens. The live page, /personalisation/, is now the rebuilt page. The draft was made by `node ph-website/tools/omnichannel-page.mjs preview --ticket CzF19shxuN94GBbYNMQj`; the same command makes a new one. (The ticket's page 11063 was an earlier ticket's draft of the same page and is in the bin.)
 
 ## Test steps
 
@@ -62,3 +62,5 @@ For the deploy session (personalisationhub.com WordPress MCP as `ph-mcp`; never 
 3. Clear the Elementor cache (`elementor-clear-cache`), then refresh the edge cache for /personalisation/, /personalisation/?format=md, /llms.txt and /llms-full.txt.
 4. Run the test steps above in a private window, play the walkthrough once (with `?ph_test=1`, and delete the test lead), and run `node ph-website/tests/hero-layout.mjs --baseline <before.json> --strict personalisation`.
 5. Delete preview draft 11108 (never the live page). Regenerate `MANIFEST.json` from the deploy snapshot.
+
+Done on 15 Dec 2026: steps 1 to 3 and the checks of step 4 by the Deploy session (the walkthrough was not played through its lead form), draft 11108 moved to the trash, and `MANIFEST.json` records `llms.php` (8,461 bytes) and `lib.php` (20,129 bytes live). See `README.md` → "Omnichannel personalisation page rebuilt on the industry page pattern".

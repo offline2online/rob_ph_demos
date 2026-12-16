@@ -715,6 +715,12 @@ ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
 /* Comparison page, Personalisation Hub vs Broadsign (14 Dec 2026): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
 ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
+/* Comparison page, Personalisation Hub vs onQ Digital (16 Dec 2026, 0vOCmpLtu9QR53amxrhZ): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/onq-comparison-pages.test.mjs' ) . ' 2>&1', $onq_out, $onq_rc );
+ok( 0 === $onq_rc, 'onq-comparison-pages.test.mjs: ' . implode( ' ', $onq_out ) );
+/* Comparison page, Personalisation Hub vs Fusion Signage (16 Dec 2026, frq5ya8Ktd702T5BArS9): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/fusion-comparison-pages.test.mjs' ) . ' 2>&1', $fus_out, $fus_rc );
+ok( 0 === $fus_rc, 'fusion-comparison-pages.test.mjs: ' . implode( ' ', $fus_out ) );
 
 /* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
@@ -735,6 +741,10 @@ ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
 /* The rebuilt omnichannel personalisation page's markdown twin (15 Dec 2026, CzF19shxuN94GBbYNMQj): own process */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omnichannel-page.test.php' ) . ' 2>&1', $omni_out, $omni_rc );
 ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );
+
+/* In-store retail media statistics page (15 Dec 2026, Ln0LKfIbrUTiRubxMAtq): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/stats.test.php' ) . ' 2>&1', $sts_out, $sts_rc );
+ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
 
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
