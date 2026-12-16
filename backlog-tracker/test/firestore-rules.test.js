@@ -580,11 +580,6 @@ async function main() {
   await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
   await check("An editor cannot write a question bank entry (upsert_site_question only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestions/q1"), { question: "Do we need new screens?", answer: "No.", status: "published" }));
   await check("An editor cannot retire a question bank entry on the page (retire_site_question only)", "deny", () => updateDoc(doc(as(MEMBER), "siteQuestions/home-01"), { status: "retired" }));
-  // fAppe7i1v2DIeG6vL5iS: the sync's pages, records and log are read by members and written only by the server.
-  await check("A viewer may read a question bank sync record", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionSync/home-01")));
-  await check("A stranger cannot read the question bank sync log", "deny", () => getDoc(doc(as(STRANGER), "siteQuestionSyncLog/l1")));
-  await check("An editor cannot mark a page synced (set_site_question_page_sync only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestionPages/10927"), { synced: true }));
-  await check("An editor cannot write a sync record", "deny", () => setDoc(doc(as(MEMBER), "siteQuestionSync/home-01"), { state: "synced" }));
   await check("A member may read a licence", "allow", () => getDoc(doc(as(MEMBER), "licences/agmt-1")));
   await check("A viewer may read a licence", "allow", () => getDoc(doc(as(VIEWER), "licences/agmt-1")));
   await check("A stranger cannot read a licence", "deny", () => getDoc(doc(as(STRANGER), "licences/agmt-1")));

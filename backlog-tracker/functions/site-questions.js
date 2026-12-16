@@ -2,7 +2,7 @@
 // Promote › Conversion Funnel › Question bank, the MCP side (ticket T0b8wsoUHxdQnsJwr4Hm; the
 // page is public/js/question-bank-section.js). The console holds the master copy of every
 // question answered on personalisationhub.com, each with exactly one owner page; WordPress only
-// displays it (the one-way sync is site-questions-sync.js, with three tools at the top). Five tools:
+// displays it (the one-way sync is a separate ticket). Five tools:
 //   list_site_questions (viewer): filter by page (path), status, slug; a page's questions in order.
 //   get_site_question (viewer): one entry.
 //   upsert_site_question (editor): create (always proposed) or update; refuses a question equal
@@ -73,77 +73,8 @@ const newId = () => `q-${Date.now().toString(36)}${crypto.randomBytes(3).toStrin
 const STATUS_ARG = { type: "string", enum: core.STATUSES };
 const PAGE_ARG = { type: "string", description: "A personalisationhub.com path, e.g. \"/personalisation/\" or \"/industries/grocery/\" (\"/\" is the home page); a full https://personalisationhub.com URL is read as its path." };
 
-// The one-way sync to WordPress (site-questions-sync.js, ticket fAppe7i1v2DIeG6vL5iS): three more tools.
-//   sync_site_questions (editor): push one page's entries, or all, now; dryRun lists what would
-//     change on WordPress and writes nothing (needs the ph-mcp credential to read WordPress).
-//   get_sync_status (viewer): each entry's sync state (synced, pending, failed, console-only), the
-//     last sync time in Sydney time, synced pages, and the sync log.
-//   set_site_question_page_sync (admin): mark a WordPress page synced (its FAQ section is the
-//     ph_faq loop grid) or not; only a synced page's entries are pushed.
-// h.getSync() returns the engine; mcp-server.js builds it with the MEDIA_KEYS_ENC_KEY secret.
-function siteQuestionSyncTools(h) {
-  const { textResult, toolError, audit, getSync } = h;
-  const PAGE_ID = { type: "integer", minimum: 1, description: "The owner page's WordPress page id (ownerPageId)." };
-  return [
-    {
-      name: "sync_site_questions",
-      description: "Push the question bank to personalisationhub.com now (one way: WordPress's ph_faq entries are overwritten from the bank, never read back into it). Give pageId for one page's entries, or all: true for every synced page plus the drift check (ph_faq entries edited in WordPress are overwritten; entries with no bank id are unpublished, not deleted). Only entries owned by a synced page are pushed (set_site_question_page_sync); approved and published entries are published, retired ones unpublished, proposed ones never leave the console. An entry that fails the bank's site-wide duplicate check is refused and nothing is written for it. dryRun: true lists what would change and writes nothing. Each action: kind (upsert, unpublish, refuse, skip, console-only), id, pageId, reason, changes; and outcome when not a dry run.",
-      scope: "board.write",
-      inputSchema: {
-        type: "object",
-        properties: { pageId: PAGE_ID, all: { type: "boolean", description: "Every page, and the drift check." }, dryRun: { type: "boolean", description: "List what would change; write nothing (default false)." } },
-        additionalProperties: false,
-      },
-      async run(args, session) {
-        const a = args || {};
-        if (!a.pageId && a.all !== true) return toolError("Nothing was done. Give pageId (one page) or all: true.");
-        if (a.pageId && a.all === true) return toolError("Nothing was done. Give pageId or all: true, not both.");
-        await ensureSiteQuestionsImport();
-        const out = await getSync().run(a.all === true ? { drift: true, dryRun: a.dryRun === true, by: session.email } : { pageId: a.pageId, dryRun: a.dryRun === true, by: session.email });
-        if (!a.dryRun) await audit(session, "sync_site_questions", { pageId: a.pageId || null, all: a.all === true, counts: out.counts, error: out.error || null });
-        const changing = out.actions.filter((x) => x.kind !== "console-only" && x.kind !== "skip");
-        return textResult({ dryRun: out.dryRun, scope: out.scope, error: out.error || null, counts: out.counts, actions: changing, unchanged: out.actions.length - changing.length, cacheRefresh: out.cacheRefresh || null });
-      },
-    },
-    {
-      name: "get_sync_status",
-      description: "The question bank's sync to personalisationhub.com: each entry's sync state (synced, pending, failed with the reason, console-only) and last sync time (UTC and Sydney time), the synced pages, the last run and the last daily drift check, and the sync log (what was pushed, unpublished, overwritten after an edit in WordPress, refused or failed). pageId limits the entries to one page.",
-      scope: "board.read",
-      inputSchema: { type: "object", properties: { pageId: PAGE_ID, logLimit: { type: "integer", minimum: 1, maximum: 200, description: "Log entries, newest first (default 50)." } }, additionalProperties: false },
-      async run(args) {
-        const a = args || {};
-        await ensureSiteQuestionsImport();
-        return textResult(await getSync().status({ pageId: a.pageId || null, limit: a.logLimit || 50 }));
-      },
-    },
-    {
-      name: "set_site_question_page_sync",
-      description: "Mark a personalisationhub.com page as synced (its FAQ section is the ph_faq loop grid, so the bank's entries for it are pushed) or not (its entries stay console-only, and any it had on WordPress are unpublished). Admin only. Turning it on pushes the page's approved and published entries at once.",
-      scope: "board.write",
-      role: "admin",
-      inputSchema: {
-        type: "object",
-        properties: { pageId: PAGE_ID, synced: { type: "boolean" }, path: { type: "string", description: "The page's path, e.g. \"/broadsign-alternative/\" (default: its entries' ownerPath)." } },
-        required: ["pageId", "synced"], additionalProperties: false,
-      },
-      async run(args, session) {
-        const a = args || {};
-        await ensureSiteQuestionsImport();
-        const all = await loadAll();
-        const owned = all.filter((e) => e.ownerPageId === a.pageId && e.status !== "retired");
-        const path = a.path ? core.sitePath(a.path) : (owned[0] || {}).ownerPath || "";
-        if (a.path && !path) return toolError(`Nothing was written. "${a.path}" is not a personalisationhub.com path.`);
-        await db().collection("siteQuestionPages").doc(String(a.pageId)).set({ synced: a.synced === true, path, setBy: session.email, setAt: FieldValue.serverTimestamp() }, { merge: true });
-        await audit(session, "set_site_question_page_sync", { pageId: a.pageId, synced: a.synced === true });
-        return textResult({ pageId: a.pageId, path, synced: a.synced === true, entries: owned.length });
-      },
-    },
-  ];
-}
-
 function siteQuestionTools(h) {
   const { textResult, toolError, audit } = h;
-  const syncTools = h.getSync ? siteQuestionSyncTools(h) : [];
   return [
     {
       name: "list_site_questions",
@@ -247,7 +178,6 @@ function siteQuestionTools(h) {
         return textResult(core.duplicateReport(await loadAll()));
       },
     },
-    ...syncTools,
   ];
 }
 

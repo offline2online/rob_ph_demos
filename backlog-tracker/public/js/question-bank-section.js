@@ -2,18 +2,15 @@
 // every question answered on personalisationhub.com, each with exactly one owner page. Read-only
 // here: the questions are written by the MCP tools (upsert_site_question, retire_site_question;
 // functions/site-questions.js), which enforce the one-owner-page and variant rules, and
-// firestore.rules refuses client writes. WordPress only displays what the bank holds: the
-// one-way sync (functions/site-questions-sync.js, ticket fAppe7i1v2DIeG6vL5iS) pushes each change
-// as the ph-mcp user; each question shows its sync state (synced, pending, failed, console-only),
-// the header the last sync time in Sydney time, and the sync log what changed on WordPress.
+// firestore.rules refuses client writes. WordPress only displays what the bank holds; the sync
+// is a separate ticket.
 // Two parts: the duplicate report (questions answered on more than one page, near-duplicate
 // pairs, approved or published questions with no owner page, flagged entries) and, per owner
 // page, its questions in the page's order with status and source; a question opens to its answer.
 // Rules in site-questions-core.js. No explanatory copy: help is in the info tooltips.
-import { collection, doc, limit, onSnapshot, orderBy, query } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+import { collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   normaliseEntry, duplicateReport, pagesOf, pageLabel, sourceText, STATUS_LABELS, NEAR_DUPLICATE_THRESHOLD,
-  syncedPageIds, syncStateOf, sydneyTime, SYNC_LABELS,
 } from "./site-questions-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -27,12 +24,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const HELP = "Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. The website only displays what is here. Questions are added and changed by agents over MCP: a new one starts as proposed, including the questions the weekly rankings check finds.";
 const REPORT_HELP = `Questions answered on more than one page, pairs that are ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more the same words (or a short question contained in a longer one), approved or published questions with no owner page, and questions flagged as near-duplicates when they were saved. Case, punctuation, s/z spelling, contractions, hyphens and small words are ignored.`;
-const PAGES_HELP = "Each owner page's questions in the order the page shows them, with status, source and sync. Open a question for its answer.";
-const SYNC_HELP = "Questions change only here. Each change is pushed to the website's FAQ entries for pages whose FAQ section is synced; an edit made in WordPress is overwritten. Synced: the website matches. Pending: waiting to be pushed. Sync failed: not pushed, with the reason. Console only: not on a synced page, or not approved yet.";
-const LOG_HELP = "What the sync changed on the website, newest first: pushed, unpublished, overwritten after an edit in WordPress, refused by the duplicate check, or failed.";
-const LOG_KINDS = { push: "Pushed", unpublish: "Unpublished", drift: "Overwritten", refused: "Refused", failed: "Failed" };
-const LOG_SHOWN = 30;
-const iso = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : typeof v === "string" ? v : null);
+const PAGES_HELP = "Each owner page's questions in the order the page shows them, with status and source. Open a question for its answer.";
 
 // An answer with its [text](/path/) links as links.
 function answerHtml(answer) {
@@ -49,7 +41,6 @@ function answerHtml(answer) {
 
 export function mountQuestionBankSection({ db, $ }) {
   let entries = [], loaded = false, unsub = null, bound = false;
-  let records = {}, syncPages = [], syncState = {}, syncLog = [], unsubSync = [];
   const open = new Set(); // expanded question ids
   const fold = new Set(["same"]); // open parts: "same", "near", "nopage", "flagged", and "page:<path>"
 
@@ -57,15 +48,8 @@ export function mountQuestionBankSection({ db, $ }) {
     if (unsub) return;
     unsub = onSnapshot(collection(db, "siteQuestions"), (snap) => { entries = snap.docs.map((d) => normaliseEntry(d.id, d.data())); loaded = true; draw(); },
       (err) => console.warn("backlog-tracker: question bank", err));
-    const warn = (err) => console.warn("backlog-tracker: question bank sync", err);
-    unsubSync = [
-      onSnapshot(collection(db, "siteQuestionSync"), (snap) => { records = {}; for (const d of snap.docs) records[d.id] = d.data() || {}; draw(); }, warn),
-      onSnapshot(collection(db, "siteQuestionPages"), (snap) => { syncPages = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); draw(); }, warn),
-      onSnapshot(doc(db, "consoleConfig", "siteQuestionSync"), (snap) => { syncState = (snap && typeof snap.data === "function" && snap.data()) || {}; draw(); }, warn),
-      onSnapshot(query(collection(db, "siteQuestionSyncLog"), orderBy("at", "desc"), limit(LOG_SHOWN)), (snap) => { syncLog = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); draw(); }, warn),
-    ];
   }
-  function stop() { if (unsub) unsub(); unsub = null; for (const u of unsubSync) u(); unsubSync = []; }
+  function stop() { if (unsub) unsub(); unsub = null; }
 
   function bind() {
     if (bound) return;
@@ -129,38 +113,13 @@ export function mountQuestionBankSection({ db, $ }) {
     return `<div class="qb-report" data-qb-report><h4 class="funnel-ai-sub" id="funnel-qb-report-title">Duplicate report${tip(REPORT_HELP)}</h4>${parts.join("")}</div>`;
   }
 
-  // The Sync cell: the state as a pill; a failure says why underneath.
-  function syncCell(e, synced) {
-    const s = syncStateOf(e, records[e.id], synced);
-    const title = s.state === "synced" && s.syncedAt ? `Last synced ${sydneyTime(iso(s.syncedAt))}` : s.reason;
-    return `<td data-qb-sync-cell><span class="vis-pill" data-qb-sync="${esc(s.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(SYNC_LABELS[s.state])}</span>`
-      + (s.state === "failed" && s.reason ? `<span class="qb-sync-reason" data-qb-sync-reason>${esc(s.reason)}</span>` : "") + `</td>`;
-  }
-  function syncedText(e, synced) {
-    const s = syncStateOf(e, records[e.id], synced);
-    return s.syncedAt ? `Last synced ${sydneyTime(iso(s.syncedAt))}` : "";
-  }
-
-  function logHtml() {
-    const key = "synclog";
-    const head = foldHead(key, "Sync log", syncLog.length, LOG_HELP);
-    const body = syncLog.length
-      ? `<ul class="vis-hist">${syncLog.map((l) => {
-        const q = (entries.find((e) => e.id === l.entryId) || {}).question || l.bankId || (l.wpPostId ? `WordPress entry ${l.wpPostId}` : "");
-        const more = [sydneyTime(iso(l.at)), l.reason, ...(Array.isArray(l.changes) ? l.changes : [])].filter(Boolean).join(" · ");
-        return `<li data-qb-log="${esc(l.kind || "")}"><b>${esc(LOG_KINDS[l.kind] || l.kind || "")}: ${esc(q)}</b><span class="vis-hist-more">${esc(more)}</span></li>`;
-      }).join("")}</ul>`
-      : `<span class="vis-none">Nothing synced yet</span>`;
-    return `<div class="qb-part" data-qb-part="synclog">${head.html}<div id="${head.bodyId}"${head.isOpen ? "" : " hidden"}>${body}</div></div>`;
-  }
-
-  function pageHtml(p, byId, synced) {
+  function pageHtml(p, byId) {
     const key = `page:${p.path}`;
-    const label = `${pageLabel(p.path) || "No page"}${p.pageId ? ` · page ${p.pageId}` : ""}${p.pageId && synced.has(p.pageId) ? " · synced to the website" : ""}`;
+    const label = `${pageLabel(p.path) || "No page"}${p.pageId ? ` · page ${p.pageId}` : ""}`;
     const head = foldHead(key, label, p.entries.length, "");
     let body = "";
     if (head.isOpen) {
-      body = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="${esc(`Questions on ${pageLabel(p.path) || "no page"}`)}"><thead><tr><th scope="col">#</th><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Sync</th></tr></thead><tbody>`
+      body = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="${esc(`Questions on ${pageLabel(p.path) || "no page"}`)}"><thead><tr><th scope="col">#</th><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Status</th><th scope="col">Source</th></tr></thead><tbody>`
         + p.entries.map((e) => {
           const expanded = open.has(e.id);
           const parent = e.parentId ? byId.get(e.parentId) : null;
@@ -168,10 +127,10 @@ export function mountQuestionBankSection({ db, $ }) {
             + (parent ? `<span class="vis-pill" data-qb-variant="${esc(parent.id)}" title="${esc(`Variant of: ${parent.question} (${pageLabel(parent.ownerPath)})`)}">Variant</span>` : "")
             + (e.flag ? `<span class="vis-pill" data-qb-flag title="${esc("Near-duplicate: mark as a variant or reword")}">Near-duplicate</span>` : "");
           const q = `<button type="button" class="vis-q" data-qb-expand="${esc(e.id)}" aria-expanded="${expanded ? "true" : "false"}"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "chevron_right"}</span><span class="vis-q-text">${esc(e.question)}</span></button>${pills}`;
-          const row = `<tr data-qb-question="${esc(e.id)}"><td data-qb-order>${esc(String(e.order))}</td><th scope="row" class="funnel-ind-name-col">${q}</th><td data-qb-status="${esc(e.status)}">${esc(STATUS_LABELS[e.status])}</td><td data-qb-source="${esc(e.source.kind)}">${esc(sourceText(e.source))}</td>${syncCell(e, synced)}</tr>`;
+          const row = `<tr data-qb-question="${esc(e.id)}"><td data-qb-order>${esc(String(e.order))}</td><th scope="row" class="funnel-ind-name-col">${q}</th><td data-qb-status="${esc(e.status)}">${esc(STATUS_LABELS[e.status])}</td><td data-qb-source="${esc(e.source.kind)}">${esc(sourceText(e.source))}</td></tr>`;
           const more = expanded
-            ? `<tr class="vis-hist-row" data-qb-answer="${esc(e.id)}"><td></td><td colspan="4"><div class="qb-answer">${answerHtml(e.answer)}</div>`
-              + `<span class="vis-hist-more">${esc([e.slugs.length ? e.slugs.join(", ") : "", updatedText(e), syncedText(e, synced)].filter(Boolean).join(" · "))}</span>`
+            ? `<tr class="vis-hist-row" data-qb-answer="${esc(e.id)}"><td></td><td colspan="3"><div class="qb-answer">${answerHtml(e.answer)}</div>`
+              + `<span class="vis-hist-more">${esc([e.slugs.length ? e.slugs.join(", ") : "", updatedText(e)].filter(Boolean).join(" · "))}</span>`
               + `</td></tr>`
             : "";
           return row + more;
@@ -185,18 +144,14 @@ export function mountQuestionBankSection({ db, $ }) {
     const live = entries.filter((e) => e.status !== "retired");
     const pages = pagesOf(entries);
     const count = loaded && live.length ? `<span class="vis-of" data-qb-total>${esc(`${plural(live.length, "question")} on ${plural(pages.filter((p) => p.path).length, "page")}`)}</span>` : "";
-    const lastRun = iso(syncState.lastRunAt);
-    const syncNote = loaded && live.length ? `<span class="vis-of" data-qb-last-sync>${esc(lastRun ? `Last sync ${sydneyTime(lastRun)}` : "Not synced yet")}</span>${tip(SYNC_HELP)}` : "";
-    const head = `<div class="funnel-ai-head vis-head"><h3 id="funnel-qb-title">Question bank</h3>${tip(HELP)}${count}${syncNote}</div>`;
+    const head = `<div class="funnel-ai-head vis-head"><h3 id="funnel-qb-title">Question bank</h3>${tip(HELP)}${count}</div>`;
     let body;
     if (!loaded) body = "";
     else if (!live.length) body = `<span class="vis-none" data-qb-state="empty">No questions yet</span>`;
     else {
       const byId = new Map(entries.map((e) => [e.id, e]));
-      const synced = syncedPageIds(syncPages);
       body = reportHtml(duplicateReport(entries))
-        + `<div class="qb-pages" data-qb-pages><h4 class="funnel-ai-sub" id="funnel-qb-pages-title">By page${tip(PAGES_HELP)}</h4>${pages.map((p) => pageHtml(p, byId, synced)).join("")}</div>`
-        + `<div class="qb-sync" data-qb-sync-log>${logHtml()}</div>`;
+        + `<div class="qb-pages" data-qb-pages><h4 class="funnel-ai-sub" id="funnel-qb-pages-title">By page${tip(PAGES_HELP)}</h4>${pages.map((p) => pageHtml(p, byId)).join("")}</div>`;
     }
     $("funnel-qb-body").innerHTML = head + body;
   }
