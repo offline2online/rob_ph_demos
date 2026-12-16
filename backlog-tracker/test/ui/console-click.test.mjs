@@ -4552,90 +4552,140 @@ const scenarios = [
     },
   },
   {
-    // iPMrZNcvSd43glBLa1e1: Conversion Funnel › Search & AI visibility. Per industry: ranked / named / cited shares
-    // with the change against the previous run, the weekly trend, Named instead and the questions (history on
-    // expand); the page's Industry filter narrows it; an editor adds and deactivates questions under "⋯".
-    name: "Conversion Funnel: Search & AI visibility - per-industry shares and change, trend, named instead, drill-down, industry filter, add and deactivate a question",
+    // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the three focus groups only,
+    // one tab each (Retail media first and selected); a tab holds only its group: scorecard, head-to-head, trend, Named
+    // instead, the questions (absent or not checked by default, all on a toggle) and its work. The selected tab is in the
+    // URL and survives a reload; the page's Industry filter selects a focus group's tab and is otherwise ignored; an
+    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the tabs
+    // scroll sideways and the page does not.
+    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, question gaps and all, add and deactivate a question",
     seed: () => seed({
-      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 } },
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 }, t3: { date: "2026-11-02", source: "ga4-industry-users", industry: "Retail media", users: 30 } },
       visibilityQuestions: {
-        "convenience-01": { industry: "convenience", text: "What software can a convenience store chain use to personalise offers in store?", active: true, order: 1 },
         "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
+        "retail-media-05": { industry: "retail-media", text: "Should a retailer build, buy or join a retail media network?", active: true, order: 5 },
+        "omnichannel-personalisation-01": { industry: "omnichannel-personalisation", text: "Omnichannel personalization platform for retail", active: true, order: 1 },
+        "retail-digital-signage-01": { industry: "retail-digital-signage", text: "Retail digital signage software", active: true, order: 1 },
         "grocery-01": { industry: "grocery", text: "What is an in-store personalisation platform for supermarkets?", active: true, order: 1 },
-        "grocery-02": { industry: "grocery", text: "How can supermarkets use loyalty data on in-store screens?", active: true, order: 2 },
+        "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: false, order: 1 },
       },
       visibilityChecks: {
-        "2026-12-12_web-search_convenience-01": { runDate: "2026-12-12", surface: "web-search", questionId: "convenience-01", industry: "convenience", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: ["personalisationhub.com"] },
-        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
-        "2026-12-12_web-search_grocery-02": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-02", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
-        "2026-12-12_google-ai-overview_grocery-01": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "grocery-01", industry: "grocery", siteRank: null, named: false, cited: false, otherVendors: ["VendorA"], citedSources: ["trade.example"], notes: "Baseline" },
-        "2026-12-19_web-search_grocery-01": { runDate: "2026-12-19", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: 7, named: null, cited: null, otherVendors: [], citedSources: [] },
-        "2026-12-19_web-search_grocery-02": { runDate: "2026-12-19", surface: "web-search", questionId: "grocery-02", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: null, named: false, cited: false, otherVendors: ["Salesforce", "Broadsign"], citedSources: [] },
+        "2026-12-15_web-search_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "web-search", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_retail-digital-signage-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "retail-digital-signage-01", industry: "retail-digital-signage", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Yodeck", "Criteo"], citedSources: [] },
+        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: 7, named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_connected-experiences-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
       },
     }),
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      await c.visible('#funnel-vis [data-vis-ind="grocery"]', "the Grocery block");
-      const inds = () => c.page.$$eval("#funnel-vis [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
-      assert.strictEqual(await inds(), "retail-media,convenience,grocery", "one block per industry with questions: Retail Media first, then Fuel & Convenience, then Grocery (CijQ5fl92AcNG140iE9x)");
+      await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-ind").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under By industry");
-      const metric = (ind, m) => c.page.$eval(`#funnel-vis [data-vis-ind="${ind}"] [data-vis-metric="${m}"] .funnel-card-value`, (el) => el.textContent.trim());
-      assert.strictEqual(await metric("grocery", "ranked"), "50%", "1 of 2 grocery questions in the top 10");
-      assert.match(await c.text('#funnel-vis [data-vis-ind="grocery"] [data-vis-metric="ranked"] .funnel-delta'), /\+50\.0 pts/, "the change against the previous run");
-      assert.strictEqual(await metric("grocery", "named"), "0%");
-      assert.strictEqual(await metric("convenience", "ranked"), "0%");
-      assert.strictEqual(await metric("convenience", "named"), "–", "no AI answer checked yet");
-      assert.strictEqual(await metric("retail-media", "named"), "100%", "Retail Media named in its one AI answer");
-      await c.visible('#funnel-vis [data-vis-ind="grocery"] .vis-chart', "the weekly trend chart");
-      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-ind="grocery"] .vis-chart polyline[data-line="ranked"]').count(), 1);
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-ind="grocery"] [data-vis-vendor]', "data-vis-vendor"), "VendorA", "Named instead");
-      // Drill-down: the latest result per surface; the history on expand.
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="grocery-01"] [data-vis-cell="web-search"]')).trim(), "#7");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="grocery-01"] [data-vis-cell="google-ai-overview"]')).trim(), "Not named, not cited");
-      await c.click('#funnel-vis [data-vis-expand="grocery-01"]', "expand a question");
-      await c.visible('#funnel-vis [data-vis-history="grocery-01"]', "its history");
-      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-history="grocery-01"] li').count(), 3, "every run on every surface");
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-expand="grocery-01"]', "aria-expanded"), "true");
-      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
-      // The page's Industry filter narrows the section.
+      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.textContent.trim()}=${e.getAttribute("aria-selected")}`));
+      assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false"], "three tabs, Retail media selected");
+      const panel = () => c.page.$$eval("#funnel-vis [role=tabpanel] [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
+      assert.strictEqual(await panel(), "retail-media", "only Retail media's panel");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media"], "the scorecard is the open tab's only");
+      const said = () => c.page.$eval("#funnel-vis-body", (el) => el.innerText);
+      assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
+      const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
+      assert.strictEqual(await tile("named"), "100%", "Retail media named in its one AI answer");
+      assert.strictEqual(await tile("ranked"), "–", "no search checked yet");
+      // Questions: absent or not checked by default; All questions on the toggle.
+      const qids = () => c.page.$$eval("#funnel-vis [data-vis-question]", (els) => els.map((e) => e.dataset.visQuestion).join());
+      assert.strictEqual(await qids(), "retail-media-05", "only the question not checked yet (04 is named and cited)");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-qview="gaps"]')).trim(), "Absent or not checked (1)");
+      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
+      await until(async () => (await qids()) === "retail-media-04,retail-media-05", "every Retail media question", 3000);
+      await c.click('#funnel-vis [data-vis-expand="retail-media-04"]', "expand a question");
+      await c.visible('#funnel-vis [data-vis-history="retail-media-04"]', "its history");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="retail-media-04"] [data-vis-cell="google-ai-overview"]')).trim(), "Named, cited");
+      // Omni-channel personalisation: no competitors set, so PH's own named and cited counts, "Competitors not set" in the tooltip.
+      await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
+      await until(async () => (await panel()) === "omnichannel-personalisation", "its panel", 3000);
+      assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/omnichannel-personalisation", "the tab is in the URL");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "aria-selected"), "true");
+      const op = '#funnel-vis [data-vis-h2h="omnichannel-personalisation"]';
+      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "none");
+      assert.match(await c.page.getAttribute(`${op} .funnel-ai-sub .funnel-info`, "title"), /^Competitors not set\./);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub"], "PH's line only");
+      assert.deepStrictEqual(await c.page.$$eval(`${op} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1"]);
+      assert.strictEqual(await c.page.locator(`${op} [data-vis-also]`).count(), 0, "no Also named line");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-vendor]", (els) => els.map((e) => e.dataset.visVendor)), ["Broadsign", "Salesforce"], "Named instead");
+      assert.strictEqual(await qids(), "omnichannel-personalisation-01", "absent: in no top 10, not named, not cited");
+      // Digital signage for retail: Broadsign, onQ Digital, Fusion Signage and Engagis; Criteo is not tracked here.
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      await until(async () => (await panel()) === "retail-digital-signage", "its panel", 3000);
+      const ds = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${ds} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      assert.strictEqual((await c.text(`${ds} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]`)).trim(), "1 of 1");
+      assert.strictEqual(await c.page.locator(`${ds} [data-vis-also]`).count(), 0, "Criteo only on Retail media");
+      // Arrow keys move between tabs.
+      await c.page.focus('#funnel-vis [data-vis-tab="retail-digital-signage"]');
+      await c.page.keyboard.press("ArrowLeft");
+      await until(async () => (await panel()) === "omnichannel-personalisation", "ArrowLeft to select the previous tab", 3000);
+      await c.page.keyboard.press("ArrowRight");
+      await until(async () => (await panel()) === "retail-digital-signage", "ArrowRight to select the next tab", 3000);
+      // A reload opens the same tab.
+      await c.page.reload({ waitUntil: "domcontentloaded" });
+      await c.visible('#funnel-vis [data-vis-ind="retail-digital-signage"]', "the same tab after a reload");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected"), "true");
+      assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/retail-digital-signage", "the URL is kept");
+      // On a phone the tabs scroll sideways and the page does not.
+      if (c.width <= 640) {
+        assert.strictEqual(await c.page.$eval("#funnel-vis .vis-tabs", (el) => getComputedStyle(el).overflowX), "auto", "the tab bar scrolls sideways");
+        assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      }
+      // An editor adds a question: the focus groups only, the open tab by default.
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "retail-digital-signage", "the open tab is the default");
+      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.map((o) => `${o.value}=${o.textContent}`).join()), "retail-media=Retail media,omnichannel-personalisation=Omni-channel personalisation,retail-digital-signage=Digital signage for retail", "the three focus groups only");
+      await c.page.fill("#funnel-vis-form-text", "Digital signage for pharmacies");
+      await c.click("#funnel-vis-form-save", "Save");
+      const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the new question's write", 5000);
+      assert.deepStrictEqual([added.data.industry, added.data.active, added.data.location], ["retail-digital-signage", true, null]);
+      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
+      await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "the question's three-dots menu");
+      await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
+      await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/retail-digital-signage-01" && w.data && w.data.active === false), "the deactivate write", 5000);
+      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
+      await c.visible('#funnel-vis [data-vis-question="retail-digital-signage-01"] .vis-pill', "the Inactive pill");
+      // The page's Industry filter: Retail media selects its tab; Grocery leaves the tabs as they are.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      await c.page.selectOption("#funnel-industry", "Retail media");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => (await panel()) === "retail-media", "the Retail media tab", 5000);
       await c.page.click("#funnel-filter-btn");
       await c.visible("#funnel-sheet", "the Filter sheet");
       await c.page.selectOption("#funnel-industry", "Grocery");
       await c.page.click("#funnel-sheet-done");
-      await until(async () => (await inds()) === "grocery", "the section to narrow to Grocery", 5000);
-      // An editor adds a question (defaulting to the filtered industry) and deactivates one.
-      await c.click("#funnel-vis-add", "Add question");
-      await c.visible("#funnel-vis-form", "the question form");
-      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "grocery", "the filtered industry is the default");
-      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.slice(0, 3).map((o) => o.value).join()), "retail-media,convenience,grocery", "the industry list starts with Retail Media");
-      await c.page.fill("#funnel-vis-form-text", "Can supermarket screens show deli queue times?");
-      await c.click("#funnel-vis-form-save", "Save");
-      const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Can supermarket screens show deli queue times?"), "the new question's write", 5000);
-      assert.strictEqual(added.data.industry, "grocery");
-      assert.strictEqual(added.data.active, true);
-      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
-      await c.click('#funnel-vis [data-vis-menu="grocery-02"]', "the question's three-dots menu");
-      await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
-      await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/grocery-02" && w.data && w.data.active === false), "the deactivate write", 5000);
-      await c.visible('#funnel-vis [data-vis-question="grocery-02"] .vis-pill', "the Inactive pill");
+      await until(async () => (await c.page.$eval("#funnel-industry", (el) => el.value)) === "Grocery", "the filter to apply", 5000);
+      assert.strictEqual(await panel(), "retail-media", "a filter outside the focus leaves the tabs alone");
+      assert.strictEqual((await tabs()).length, 3);
+      assert.ok(!/grocery|supermarket/i.test(await said()), "and shows no Grocery");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },
   {
     // iPMrZNcvSd43glBLa1e1: a viewer sees the visibility section but neither Add question nor the questions' "⋯" menus.
     name: "Conversion Funnel: Search & AI visibility - a viewer reads it but cannot edit questions",
     seed: () => ({ ...seed({
-      visibilityQuestions: { "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 } },
-      visibilityChecks: { "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+      visibilityQuestions: { "retail-media-01": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 1 } },
+      visibilityChecks: { "2026-12-12_web-search_retail-media-01": { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-01", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
     }), user: { email: "viewer@ph.example", role: "viewer" } }),
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      await c.visible('#funnel-vis [data-vis-question="grocery-01"]', "the question row");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-01"]', "the question row");
       assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
-      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="grocery-01"]').isVisible(), false, "no three-dots menu for a viewer");
-      assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-metric="ranked"] .funnel-card-value', (el) => el.textContent.trim()), "0%");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="retail-media-01"]').isVisible(), false, "no three-dots menu for a viewer");
+      assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-tile-metric="ranked"] .vis-tile-share', (el) => el.textContent.trim()), "0%");
       // QYFI58W1pVdzP0lvK08R: the work list reads every ticket, which only an admin may.
       assert.strictEqual((await c.text('#funnel-vis [data-vis-work-state="unavailable"]')).trim(), "Shown to admins");
       assert.strictEqual(await c.page.locator("#funnel-vis [data-vis-work-item]").count(), 0);
@@ -4695,16 +4745,14 @@ const scenarios = [
     },
   },
   {
-    // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV: per group, "PH vs Broadsign": the share of AI
-    // answers naming Personalisation Hub and Broadsign (the only competitor) per run as two lines, and the latest run
-    // per surface (Broadsign from otherVendors, any case; PH "Not checked" where the surface never checks naming).
-    // Criteo is not a competitor: no line, legend entry or column, only a separate quieter "Also named: Criteo n of m"
-    // line per surface with an info tooltip. Open on Retail Media, folded on every other group.
-    // pSj52cjm5d0YOBMvfnPN: onQ Digital is a second competitor (a line, a legend entry and a column; "onQ Digital Group"
-    // counts, "OnQ Solutions" does not), and a question's location shows beside its text and is set in the form.
-    // 07c07bsHKzUuJM4b1Cyn: Fusion Signage and Engagis are the third and fourth competitors (a line each, drawn unlike
-    // Broadsign's and onQ's, a legend entry and a column; "Fusion" alone does not count, "Impress Plus" counts as
-    // Engagis); the heading reads "PH vs competitors" and the legend names the four.
+    // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn,
+    // CmyZ9LwO1iig8O16FmhS: on the Retail media tab, "PH vs competitors" (always open): the share of AI answers naming
+    // Personalisation Hub and each of Retail media's competitors (Broadsign, onQ Digital, Fusion Signage, Engagis) per run,
+    // each line drawn differently, and the latest run per surface with PH's named and cited counts ("Not checked" where
+    // the surface never checks them). "onQ Digital Group" counts as onQ Digital, "OnQ Solutions" does not; "Fusion" alone
+    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry or column, only a
+    // separate quieter "Also named: Criteo n of m" line per surface with an info tooltip. A question's location shows
+    // beside its text and is set in the form.
     name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign, onQ Digital, Fusion Signage and Engagis by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
     seed: () => seed({
       visibilityQuestions: {
@@ -4715,16 +4763,12 @@ const scenarios = [
         "retail-media-14": { industry: "retail-media", text: "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?", active: true, order: 14 },
         "retail-media-23": { industry: "retail-media", text: "onQ Digital alternatives", active: true, order: 23, location: "Australia" },
         "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
-        "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: true, order: 1 },
-        "connected-experiences-04": { industry: "connected-experiences", text: "Let shoppers control in-store screens from their phone", active: true, order: 4 },
       },
       visibilityChecks: {
-        "2026-12-15_google-ai-overview_connected-experiences-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
-        "2026-12-15_web-search_connected-experiences-01": { runDate: "2026-12-15", surface: "web-search", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
         "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
         "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo", "Fusion"], citedSources: [] },
-        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC", "OnQ Solutions", "Fusion Signage", "Impress Plus"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: false, otherVendors: ["VendorC", "OnQ Solutions", "Fusion Signage", "Impress Plus"], citedSources: [] },
         "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad", "onQ Digital Group"], citedSources: [] },
         "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
         "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Engagis"], citedSources: [] },
@@ -4736,9 +4780,9 @@ const scenarios = [
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
       await c.visible(h2h, "the PH vs competitors block");
-      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-metrics")), "it sits under the Retail Media summary");
-      assert.strictEqual((await c.text(`${h2h} .funnel-ai-sub [data-vis-fold]`)).replace(/chevron_right|expand_more/, "").trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
-      assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-fold]`, "aria-expanded"), "true", "open on Retail Media");
+      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-score-wrap")), "it sits under Retail media's scorecard");
+      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
+      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-fold]`).count(), 0, "always open, no fold");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
       assert.match(await c.page.getAttribute(`${h2h} .funnel-ai-sub .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
       for (const l of ["ph", "broadsign", "onq", "fusion", "engagis"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
@@ -4754,12 +4798,12 @@ const scenarios = [
       const dash = (l) => c.page.$eval(`${h2h} .vis-chart polyline[data-line="${l}"]`, (el) => getComputedStyle(el).strokeDasharray);
       const dashes = await Promise.all(["ph", "broadsign", "onq", "fusion", "engagis"].map(dash));
       assert.strictEqual(new Set(dashes).size, 5, `every line is drawn differently: ${dashes.join(" | ")}`);
-      assert.notStrictEqual(await c.page.$eval(`${h2h} .vis-chart polyline[data-line="onq"]`, (el) => getComputedStyle(el).strokeDasharray), await c.page.$eval(`${h2h} .vis-chart polyline[data-line="broadsign"]`, (el) => getComputedStyle(el).strokeDasharray), "the two competitor lines are drawn differently");
       const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
-      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("google-ai-overview", "onq"), await cell("google-ai-overview", "fusion"), await cell("google-ai-overview", "engagis")], ["1 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
-      assert.deepStrictEqual([await cell("web-search", "ph"), await cell("web-search", "broadsign"), await cell("web-search", "onq"), await cell("web-search", "fusion"), await cell("web-search", "engagis")], ["Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
+      const cells = (s) => Promise.all(["ph", "ph-cited", "broadsign", "onq", "fusion", "engagis"].map((k) => cell(s, k)));
+      assert.deepStrictEqual(await cells("google-ai-overview"), ["1 of 3", "0 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
+      assert.deepStrictEqual(await cells("web-search"), ["Not checked", "Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
       assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
       // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
       const also = `${h2h} [data-vis-also="criteo"]`;
       await c.visible(also, "the Also named line");
@@ -4774,43 +4818,19 @@ const scenarios = [
       const said = await c.page.$eval("#funnel-vis-body", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
       assert.ok(!/(\bvs\b|versus|competitor|rival|head-to-head)[^\n]{0,40}criteo|criteo[^\n]{0,40}(\bvs\b|versus|competitor|rival|head-to-head)/i.test(said), "Criteo is never beside vs, competitor, rival or head-to-head");
       assert.ok(!/\(competitor\)|\(also named\)|rival/i.test(said), "no vendor label carries a competitor or also-named suffix");
-      // Every other group has the block, folded; opened, a group with no AI answer reads "Not checked yet".
-      const gro = '#funnel-vis [data-vis-h2h="grocery"]';
-      assert.strictEqual(await c.page.getAttribute(`${gro} [data-vis-fold]`, "aria-expanded"), "false", "folded on Grocery");
-      assert.strictEqual(await c.page.locator(`${gro} .vis-h2h-body`).isHidden(), true);
-      await c.click(`${gro} [data-vis-fold]`, "open Grocery's block");
-      await until(async () => (await c.page.getAttribute(`${gro} [data-vis-fold]`, "aria-expanded")) === "true", "Grocery's block to open", 3000);
-      assert.strictEqual((await c.text(`${gro} .vis-h2h-body`)).trim(), "Not checked yet");
-      // 5IDmxJcEnQfQpBQBCDhF: a topic set is a block like an industry's, after the industries, with its own
-      // figures, vendors and questions; an unchecked question reads "–"; the question form offers the topics.
-      assert.strictEqual(await c.page.$$eval("#funnel-vis [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join()), "retail-media,grocery,connected-experiences", "the topic set comes after the industries");
-      const topic = '#funnel-vis [data-vis-ind="connected-experiences"]';
-      assert.strictEqual((await c.text(`${topic} .vis-ind-name`)).trim(), "Connected experiences");
-      assert.strictEqual(await c.page.$eval(`${topic} [data-vis-metric="named"] .funnel-card-value`, (el) => el.textContent.trim()), "0%", "not named in its one AI answer");
-      assert.match(await c.text(`${topic} [data-vis-metric="ranked"] .vis-of`), /0 of 1 · 15 Dec 2026/);
-      assert.strictEqual(await c.page.getAttribute(`${topic} [data-vis-vendor]`, "data-vis-vendor"), "VendorT", "Named instead");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="connected-experiences-01"] [data-vis-cell="web-search"]')).trim(), "Not in top 10");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="connected-experiences-04"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "left unchecked");
-      assert.strictEqual(await c.page.getAttribute(`${topic} [data-vis-fold]`, "aria-expanded"), "false", "a topic set has the block too, folded");
-      await c.click("#funnel-vis-add", "Add question");
-      await c.visible("#funnel-vis-form", "the question form");
-      assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
-      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.slice(-3).map((o) => `${o.value}=${o.textContent}`).join()), "omnichannel-personalisation=Omni-channel personalisation,connected-experiences=Connected experiences,retail-digital-signage=Digital signage for retail", "the topic sets follow the industries");
-      await c.page.selectOption("#funnel-vis-form-industry", "retail-digital-signage");
-      await c.page.fill("#funnel-vis-form-text", "Digital signage for pharmacies");
-      await c.click("#funnel-vis-form-save", "Save");
-      const topicQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the topic question's write", 5000);
-      assert.strictEqual(topicQ.data.industry, "retail-digital-signage");
-      assert.strictEqual(topicQ.data.location, null, "no location unless one is given");
-      // pSj52cjm5d0YOBMvfnPN: the location shows beside the question text, and the form sets it.
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="grocery"]').count(), 0, "Grocery is not shown");
+      // pSj52cjm5d0YOBMvfnPN: the location shows beside the question text (questions not checked yet are listed by default).
       const loc = '#funnel-vis [data-vis-question="retail-media-23"] [data-vis-location]';
       await c.visible(loc, "the location beside the question");
       assert.strictEqual((await c.text(loc)).trim(), "Australia");
       assert.strictEqual(await c.page.getAttribute(loc, "title"), "Searched from Australia");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-location]').count(), 0, "a question with no location shows none");
-      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
+      await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
+      // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "not checked yet on any surface");
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
       assert.strictEqual(await c.page.inputValue("#funnel-vis-form-location"), "", "a new question starts with no location");
       await c.page.selectOption("#funnel-vis-form-industry", "retail-media");
       await c.page.fill("#funnel-vis-form-text", "onQ CMS alternatives for retail media");
@@ -4818,26 +4838,22 @@ const scenarios = [
       await c.click("#funnel-vis-form-save", "Save");
       const locQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "onQ CMS alternatives for retail media"), "the located question's write", 5000);
       assert.strictEqual(locQ.data.location, "Australia");
-      await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
-      // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
-      await c.visible('#funnel-vis [data-vis-question="retail-media-14"]', "evaluation question 14 is listed");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "not checked yet on any surface");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },
   {
-    // QYFI58W1pVdzP0lvK08R: the Search & AI scorecard (one tile per group, Retail media first, then the topic sets, then
-    // the industries: latest share with the change against the baseline and the previous run, and the questions not
-    // checked yet), the work status list (tickets titled "Search & AI:" or "SEO", read by an admin) and its live dates
-    // as markers on the trend charts, and "Baseline only" on a group with one run.
+    // QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS: in each tab the group's scorecard (latest share with the change against
+    // the baseline and the previous run, and the questions not checked yet), its search and AI work (tickets titled
+    // "Search & AI:" or "SEO" naming it or no area, read by an admin) and their live dates as markers on its trend chart,
+    // and "Baseline only" on a group with one run.
     name: "Conversion Funnel: Search & AI visibility - scorecard against baseline, work status with live dates on the trend, baseline only",
     seed: () => withWork({ ...seed({
       visibilityQuestions: {
         "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
         "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
         "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
-        "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: true, order: 1 },
-        "connected-experiences-04": { industry: "connected-experiences", text: "Let shoppers control in-store screens from their phone", active: true, order: 4 },
+        "omnichannel-personalisation-01": { industry: "omnichannel-personalisation", text: "Omnichannel personalization platform for retail", active: true, order: 1 },
+        "omnichannel-personalisation-04": { industry: "omnichannel-personalisation", text: "Software to connect online and in-store customer experience", active: true, order: 4 },
       },
       visibilityChecks: {
         "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Criteo"], citedSources: [] },
@@ -4851,19 +4867,19 @@ const scenarios = [
         "2026-12-15_google-ai-overview_retail-media-04": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: [] },
         "2026-12-15_web-search_retail-media-02": { runDate: "2026-12-15", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
         "2026-12-15_web-search_retail-media-04": { runDate: "2026-12-15", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: 4, named: null, cited: null, otherVendors: [], citedSources: [] },
-        "2026-12-15_google-ai-overview_connected-experiences-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
-        "2026-12-15_web-search_connected-experiences-01": { runDate: "2026-12-15", surface: "web-search", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
+        "2026-12-15_web-search_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "web-search", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
       },
     }), user: { email: "admin@ph.example", role: "admin" } }),
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media tile");
-      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media", "connected-experiences", "grocery"], "Retail media, then the topic sets, then the industries");
-      assert.ok(await c.page.evaluate(() => { const t = document.querySelector("#funnel-vis .vis-score"); const b = document.querySelector("#funnel-vis [data-vis-ind]"); return !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), "the scorecard sits at the top of the section");
+      await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media scorecard");
+      assert.ok(await c.page.evaluate(() => { const t = document.querySelector("#funnel-vis [role=tablist]"); const b = document.querySelector("#funnel-vis .vis-score-wrap"); return !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), "the scorecard sits at the top of the tab, under the tab bar");
       const tile = (slug, m, col) => c.text(`#funnel-vis [data-vis-tile="${slug}"] [data-vis-tile-metric="${m}"] ${col}`).then((t) => t.trim());
       // Retail media, Named: 50% at the 12 Dec baseline and on 13 Dec, 0% on 15 Dec.
       assert.strictEqual(await tile("retail-media", "named", ".vis-tile-share"), "0%");
+      assert.strictEqual(await tile("retail-media", "named", ".vis-tile-of"), "0 of 2");
       assert.match(await tile("retail-media", "named", '[data-vis-vs="baseline"]'), /−50\.0 pts/);
       assert.match(await tile("retail-media", "named", '[data-vis-vs="previous"]'), /−50\.0 pts/);
       assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="named"] [data-vis-vs="baseline"]', (el) => el.classList.contains("down")), "coloured down");
@@ -4871,20 +4887,13 @@ const scenarios = [
       // In top 10: 0 of 2 at the baseline, 1 of 2 on 15 Dec.
       assert.strictEqual(await tile("retail-media", "ranked", ".vis-tile-share"), "50%");
       assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="ranked"] [data-vis-vs="baseline"]', (el) => el.classList.contains("up")), "coloured up");
-      // A topic set at its baseline: no change yet.
-      assert.strictEqual(await tile("connected-experiences", "named", '[data-vis-vs="baseline"]'), "Baseline");
-      assert.strictEqual(await tile("connected-experiences", "named", '[data-vis-vs="previous"]'), "–");
-      // Not checked yet: links to the group's question list.
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-unchecked="connected-experiences"]')).trim(), "1 not checked yet");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-unchecked="retail-media"]').count(), 0, "every Retail media question was checked");
-      await c.click('#funnel-vis [data-vis-unchecked="connected-experiences"]', "the not checked yet count");
-      await until(async () => c.page.evaluate(() => document.activeElement && document.activeElement.id === "funnel-vis-q-connected-experiences"), "the question list to take focus", 3000);
-      // Work status: live first with the day it went live; an archived ticket that never went live is left out.
+      // Work status for Retail media: tickets naming it, live first with the day it went live; an archived ticket that
+      // never went live is left out, and one naming only signage and connected wording is on another tab.
       await c.visible("#funnel-vis [data-vis-work-item]", "the work list");
-      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), ["sw1", "sw3", "sw2"]);
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), ["sw1", "sw3"]);
       const work = (id, k) => c.text(`#funnel-vis [data-vis-work-item="${id}"] [data-vis-work-${k}]`).then((t) => t.trim());
       assert.deepStrictEqual([await work("sw1", "column"), await work("sw1", "live")], ["Deployed", "14 Dec 2026"]);
-      assert.deepStrictEqual([await work("sw2", "column"), await work("sw2", "live")], ["Backlog", "–"]);
       assert.deepStrictEqual([await work("sw3", "column"), await work("sw3", "live")], ["Approved", "–"]);
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-work-item="sw1"] a', "href"), "#item-sw1");
       // The live date is a marker on Retail media's trend, after the 13 Dec run and before the 15 Dec one.
@@ -4896,15 +4905,29 @@ const scenarios = [
       const [x13, x14, x15] = [await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark] line`), await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-15"]`)];
       assert.ok(x13 < x14 && x14 < x15, "on a time axis");
       assert.strictEqual(await c.page.locator(`${trend} [data-vis-baseline-only]`).count(), 0);
-      // One run: a single point per line and "Baseline only".
-      const ce = '#funnel-vis [data-vis-trend="connected-experiences"]';
-      assert.strictEqual((await c.text(`${ce} [data-vis-baseline-only]`)).trim(), "Baseline only");
-      assert.strictEqual(await c.page.locator(`${ce} circle[data-line="named"]`).count(), 1);
-      assert.strictEqual(await c.page.locator(`${ce} [data-vis-mark]`).count(), 0, "no work names it");
       // Retail media's PH and Broadsign lines across the 12, 13 and 15 Dec runs; Criteo only in the Also named line.
       assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] circle[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="retail-media"] [data-line="criteo"]').count(), 0);
       assert.match((await c.text('#funnel-vis [data-vis-h2h="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
+      // Omni-channel personalisation at its baseline: no change yet, one run, one question not checked.
+      await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
+      await c.visible('#funnel-vis [data-vis-tile="omnichannel-personalisation"]', "its scorecard");
+      assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="baseline"]'), "Baseline");
+      assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="previous"]'), "–");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]')).trim(), "1 not checked yet");
+      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
+      await c.click('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]', "the not checked yet count");
+      await until(async () => c.page.evaluate(() => document.activeElement && document.activeElement.id === "funnel-vis-q-omnichannel-personalisation"), "the question list to take focus", 3000);
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true", "back on the absent or not checked questions");
+      const op = '#funnel-vis [data-vis-trend="omnichannel-personalisation"]';
+      assert.strictEqual((await c.text(`${op} [data-vis-baseline-only]`)).trim(), "Baseline only");
+      assert.strictEqual(await c.page.locator(`${op} circle[data-line="named"]`).count(), 1);
+      assert.strictEqual(await c.page.locator(`${op} [data-vis-mark]`).count(), 0, "no work names it");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), [], "no work names Omni-channel personalisation");
+      // Digital signage for retail: the ticket naming signage.
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      await c.visible('#funnel-vis [data-vis-work-item="sw2"]', "its work");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-tile="retail-digital-signage"] [data-vis-unchecked-none]')).trim(), "No questions yet");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },

@@ -1704,55 +1704,57 @@ and a turn reads through the MCP server's own read tools as that member:
 ## Search & AI visibility over MCP
 
 (12 Dec 2026; `functions/visibility.js`, rules in
-`public/js/visibility-core.js`). Buyer questions per website industry
-(`retail-media`, `convenience`, `grocery` first, then the other six; the
-tools' `industry` enum lists them), then the topic sets (same field), and the
-weekly check's results, shown on Promote › Conversion Funnel.
+`public/js/visibility-core.js`). Buyer questions per website industry and topic
+set (one `industry` field; the enum lists every slug) and the weekly check's
+results, shown on Promote › Conversion Funnel.
+
+**The focus is three groups** (ticket CmyZ9LwO1iig8O16FmhS), one tab each on
+the page. Every `convenience`, `grocery` and `connected-experiences` question is
+**inactive, not deleted** (rows and history kept), so the weekly run skips them.
+**Competitors are per group** (`GROUP_VENDORS`):
+
+| Group | Competitors | Also named (not a competitor) |
+|---|---|---|
+| `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
+| `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
+| `omnichannel-personalisation` | none set yet (PH's own counts only) | none |
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
-  `{id, industry, industryName, text, active, location}` (the country to
-  search from, or null).
-- `get_visibility_summary` (viewer; optional `industry`): per industry,
-  `ranked` (questions with personalisationhub.com in the top 10 on any surface,
-  of those whose search results were checked), `named` and `cited` (AI
-  answers naming Personalisation Hub / citing personalisationhub.com, of those
-  checked), each `{n, of, share, date, prevShare, prevDate, change}`
-  (change in points against the previous run that checked it; null
-  if none), the weekly `trend`, `namedInstead` (vendors with
-  counts), `absentQuestions` (active questions where the site is neither in the
-  top 10, named nor cited on any surface's latest result, for the weekly blog
-  routine's content gaps), `uncheckedQuestions`, and `headToHead` (PH against
-  Broadsign, onQ Digital, Fusion Signage, Engagis): `{latestRun, surfaces:
-  [{surface, answers, brandNamed, brandChecked, <key>Named per competitor,
-  competitors: {broadsign, onq, fusion, engagis}, alsoNamed: {criteo},
-  criteoNamed}], history: [{runDate, surfaces}]}` (oldest first). `brandNamed`:
-  answers naming PH, of `brandChecked` (null if none checked, as on
-  `web-search`); a competitor's count: answers whose `otherVendors` hold one of
-  its `COMPETITORS` aliases (a bare "Fusion" is not Fusion Signage). Criteo is tracked
-  as also named, not a competitor: `alsoNamed.criteo` counts "Criteo",
-  "CitrusAd", "PromoteIQ" the same way. `criteoNamed` repeats it, read-only,
-  for one release. AI answer surfaces first.
-  Each metric also has `baselineShare`, `baselineDate`, `baselineChange` (against
-  the first run that checked it). `work`: the search and AI tickets you can see
-  (titles starting "Search & AI:" or "SEO"), `{id, title, projectId, status,
-  column, liveDate, groups}`, live first; quote it in the weekly rankings report.
-  `liveDate`: the UTC day of `mergedAt`, else of entering Deployed
-  (`statusEnteredAt`). With `industry`: its tickets and site-wide ones.
+  `{id, industry, industryName, text, active, location}` (country to search
+  from, or null). Active only by default: the focus groups' questions.
+- `get_visibility_summary` (viewer; optional `industry`; none = the three focus
+  groups, any other by slug). Per group: `competitors`, `alsoNamed` (`[{key,
+  name}]`); `ranked` (questions in the top 10 on any surface, of those checked),
+  `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
+  those checked), each `{n, of, share, date, prevShare, prevDate, change,
+  baselineShare, baselineDate, baselineChange}` (points against the previous
+  run / the first run that checked it); `trend`; `namedInstead`;
+  `absentQuestions` (active, nowhere in the top 10, named or cited: the weekly
+  blog routine's content gaps); `uncheckedQuestions`; `headToHead`
+  `{latestRun, surfaces: [{surface, answers, brandNamed, brandChecked,
+  brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
+  count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
+  recomputed from `otherVendors`; PH counts null where not checked, as on
+  `web-search`; `competitors` only the group's own, `{}` for Omni-channel
+  personalisation; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
+  `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
+  and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
+  projectId, status, column, liveDate, groups}`, live first (`liveDate`: UTC day
+  of `mergedAt`, else of entering Deployed); for `industry`, its own and
+  site-wide; with none, the focus groups' and site-wide. Quote it in the weekly
+  rankings report.
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
-  up to 500 rows. `surface` is `google-web`, `google-ai-overview`, `web-search`
-  or any other lower-case slug (`perplexity`, `chatgpt`); `siteRank` is 1-10,
-  `"none"` (not in the top 10) or null (the surface has no ranking); `named` /
-  `cited` true, false or null (not checked); `citedSources` are reduced to
-  domains. An unknown question id, an invalid surface, industry, rank or date,
-  or an industry that is not the question's own refuses the whole call. A row's
-  id is `runDate_surface_questionId`, so re-sending a run replaces its rows and
-  never counts them twice.
-- Each tool first runs the seed steps, each once under its own marker
-  (62 active questions on a fresh database; the steps and the 12 and 15 Dec 2026
-  baselines are in REQUIREMENTS.md → Conversion Funnel → "Search & AI
-  visibility"). A question a person edited or deactivated, and any run but the
-  seed's own rows, is left as it is. Questions are edited on the page.
+  up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
+  any lower-case slug; `siteRank` 1-10, `"none"` or null (no ranking); `named` /
+  `cited` true, false or null; `citedSources` become domains. Any invalid id,
+  surface, industry, rank or date refuses the whole call. Row id
+  `runDate_surface_questionId`: re-sending a run replaces its rows.
+- Each tool first runs the seed steps, each once under its own marker (42
+  active questions on a fresh database, the focus groups' only; steps and
+  baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
+  A person's edits and runs are left as they are. Questions are edited on the page.
 - **Objection tags on the Retail Media evaluation questions** (ticket
   CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
   retailer should choose between a self-hosted retail media platform (in its own

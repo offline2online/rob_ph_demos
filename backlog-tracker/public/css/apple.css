@@ -426,6 +426,16 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-head .vis-add { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; font-weight: 500; cursor: pointer; }
 .vis-head .vis-add .material-symbols-outlined { font-size: 20px; }
 .vis-ind + .vis-ind { margin-top: var(--ap-s2); padding-top: var(--ap-s2); border-top: .5px solid var(--ap-divider); }
+/* CmyZ9LwO1iig8O16FmhS: one tab per focus group (.pd-tabs scrolls sideways on a phone), the
+   group's scorecard tile at the top of its tab, and the questions' Absent or not checked / All toggle. */
+.vis-tabs { margin: 0 0 var(--ap-s2); }
+.vis-tabs .pd-tab { flex: 0 0 auto; }
+.vis-panel .vis-score-wrap { margin-bottom: var(--ap-s2); }
+.vis-panel .vis-tile { max-width: 560px; }
+.vis-tile-of { color: var(--text-muted); font-weight: 400 !important; }
+.vis-qview { margin: 0 0 var(--ap-s1); max-width: 100%; overflow-x: auto; }
+.vis-qview > button { white-space: nowrap; cursor: pointer; font: inherit; font-size: 13px; min-height: 44px; }
+.vis-questions + .vis-work { margin-top: var(--ap-s2); }
 .vis-ind-name { margin: 0 0 var(--ap-s1); font-size: 15px; font-weight: 600; }
 .vis-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ap-s1); margin-bottom: var(--ap-s2); }
 .vis-metric .funnel-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }

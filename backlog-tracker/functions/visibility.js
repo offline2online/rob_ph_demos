@@ -2,18 +2,21 @@
 // Promote › Conversion Funnel › Search & AI visibility, the MCP side (ticket
 // iPMrZNcvSd43glBLa1e1; the page is public/js/visibility-section.js). Three tools:
 //   list_visibility_questions (viewer): the question sets per industry and topic set.
-//   get_visibility_summary (viewer): per industry or topic set, the share of questions where
+//   get_visibility_summary (viewer): per focus group (retail-media, omnichannel-personalisation,
+//     retail-digital-signage, ticket CmyZ9LwO1iig8O16FmhS; another group only when asked for
+//     by its slug), the share of questions where
 //     personalisationhub.com ranks in the top 10, the share of AI answers naming
 //     and citing Personalisation Hub, each with the change against the previous
 //     run, the weekly trend, the vendors named instead, and the active questions
 //     where the site is absent (content gaps for the weekly blog routine), and
-//     per surface the PH vs competitor counts (headToHead: brandNamed, broadsignNamed, onqNamed,
-//     fusionNamed, engagisNamed and the competitors map {broadsign, onq, fusion, engagis}:
-//     COMPETITORS in visibility-core.js, onQ Digital added by ticket pSj52cjm5d0YOBMvfnPN,
-//     Fusion Signage and Engagis by ticket 07c07bsHKzUuJM4b1Cyn) and, apart
-//     from them, the vendors tracked as "also named" (alsoNamed {criteo}: ALSO_NAMED;
-//     Criteo is not a competitor; criteoNamed repeats alsoNamed.criteo for one release,
-//     ticket 38mva3bjPKMWj7lIuTKV); each metric also carries baselineShare,
+//     per surface the PH vs competitor counts (headToHead: brandNamed, brandCited, and the
+//     competitors map {key: count} for that group's own competitors only: GROUP_VENDORS in
+//     visibility-core.js, per group since ticket CmyZ9LwO1iig8O16FmhS; Retail media and Digital
+//     signage for retail: Broadsign, onQ Digital, Fusion Signage, Engagis; Omni-channel
+//     personalisation: none yet) and, apart from them, the group's vendors tracked as "also
+//     named" (alsoNamed {criteo} on Retail media only; Criteo is not a competitor);
+//     broadsignNamed, onqNamed and criteoNamed are kept for one release whatever the
+//     group's lists; each metric also carries baselineShare,
 //     baselineDate and baselineChange (against the first run that checked it), and the
 //     summary carries `work`: the search and AI work tickets (titles starting "Search &
 //     AI:" or "SEO") with their column and live date (ticket QYFI58W1pVdzP0lvK08R).
@@ -35,7 +38,10 @@
 // platform questions retail-media-23 to 29, four with the location "Australia", with no
 // rows (ticket pSj52cjm5d0YOBMvfnPN); and the four Fusion Signage, Engagis and retail media
 // signage questions retail-media-30 to 33, three with the location "Australia", with no
-// rows (ticket 07c07bsHKzUuJM4b1Cyn). A question's optional location is the country the
+// rows (ticket 07c07bsHKzUuJM4b1Cyn); and the focus step (ticket CmyZ9LwO1iig8O16FmhS):
+// every question of convenience, grocery and connected-experiences (VIS_RETIRED_GROUPS) set
+// inactive, so the weekly rankings run stops checking them; nothing is deleted and their
+// rows and history stay stored. A question's optional location is the country the
 // weekly rankings run sets Google to; list_visibility_questions returns it. Fixed
 // ids, create-only, so an edited or deactivated question is never put back; the
 // swap and the correction change only what the seed itself wrote, so a person's
@@ -133,6 +139,19 @@ const SEED_STEPS = [
       for (const q of core.FUSION_ENGAGIS_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
+  { marker: "visibilitySeedFocusGroups", meta: { focusGroups: core.VIS_FOCUS_GROUPS, retiredGroups: core.VIS_RETIRED_GROUPS },
+    apply(store, have, batch) {
+      const out = { deactivated: 0 };
+      // Every active question of a group dropped from the focus, whoever wrote it; deactivated, never
+      // deleted, so its rows and history stay (ticket CmyZ9LwO1iig8O16FmhS).
+      for (const [id, d] of have.questions) {
+        if (d && d.active !== false && core.VIS_RETIRED_GROUPS.includes(d.industry)) {
+          batch.update(store.collection(QUESTIONS).doc(id), { active: false, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: SEED });
+          out.deactivated++;
+        }
+      }
+      return out;
+    } },
 ];
 
 async function ensureVisibilitySeed(store = db()) {
@@ -175,7 +194,11 @@ async function loadWork(session, store = db()) {
 }
 
 const GROUPS_TEXT = `a website industry (${core.VIS_INDUSTRIES.join(", ")}) or a topic set (${core.VIS_TOPICS.join(", ")})`;
-const INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for every industry and topic set.` };
+const FOCUS_TEXT = `the three focus groups (${core.VIS_FOCUS_GROUPS.join(", ")})`;
+const INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for every one.` };
+const SUMMARY_INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for ${FOCUS_TEXT}.` };
+// "retail-media: Broadsign, onQ Digital, Fusion Signage, Engagis; omnichannel-personalisation: none set yet; ...".
+const COMPETITORS_TEXT = core.VIS_FOCUS_GROUPS.map((g) => `${g}: ${core.competitorsFor(g).map((k) => k.name).join(", ") || "none set yet"}`).join("; ");
 
 function visibilityTools(h) {
   const { textResult, toolError, audit } = h;
@@ -183,7 +206,7 @@ function visibilityTools(h) {
   return [
     {
       name: "list_visibility_questions",
-      description: `The buyer questions tracked for search and AI visibility (Promote › Conversion Funnel › Search & AI visibility), per website industry and per topic set (a topic set is a tracked group that is not a website industry; its slug goes in the same industry field): id, industry, text, active, location. location is the country to run the search from (e.g. "Australia": check that question on Google set to that country and record its rows the same way), or null for none (Google with no location). industry takes ${GROUPS_TEXT}. record_visibility_check takes these ids.`,
+      description: `The buyer questions tracked for search and AI visibility (Promote › Conversion Funnel › Search & AI visibility), per website industry and per topic set (a topic set is a tracked group that is not a website industry; its slug goes in the same industry field): id, industry, text, active, location. The focus is ${FOCUS_TEXT}: by default (active questions only) only their questions are listed, since every convenience, grocery and connected-experiences question is inactive (not deleted; includeInactive lists them with their history kept). location is the country to run the search from (e.g. "Australia": check that question on Google set to that country and record its rows the same way), or null for none (Google with no location). industry takes ${GROUPS_TEXT}. record_visibility_check takes these ids.`,
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -197,16 +220,16 @@ function visibilityTools(h) {
         await ensureVisibilitySeed();
         const { questions } = await loadAll();
         const out = questions.filter((q) => (!a.industry || q.industry === a.industry) && (a.includeInactive || q.active))
-          .sort((x, y) => core.VIS_GROUPS.indexOf(x.industry) - core.VIS_GROUPS.indexOf(y.industry) || x.order - y.order || x.text.localeCompare(y.text))
+          .sort((x, y) => core.SCORECARD_ORDER.indexOf(x.industry) - core.SCORECARD_ORDER.indexOf(y.industry) || x.order - y.order || x.text.localeCompare(y.text))
           .map((q) => ({ id: q.id, industry: q.industry, industryName: core.industryLabel(q.industry), text: q.text, active: q.active, location: q.location || null }));
         return textResult({ count: out.length, surfaces: core.KNOWN_SURFACES, questions: out });
       },
     },
     {
       name: "get_visibility_summary",
-      description: `Search and AI visibility per website industry and per topic set (industry takes ${GROUPS_TEXT}; with none, the industries are followed by the topic sets): the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet (uncheckedQuestions), each with its location (null for none), for picking content gaps; and headToHead, PH against the tracked competitors (${core.COMPETITORS.map((k) => k.name).join(", ")}) per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, ${core.COMPETITORS.map((k) => `${k.key}Named (answers whose otherVendors include ${k.aliases.join(", ")}, of answers)`).join(", ")}, competitors: {${core.COMPETITORS.map((k) => k.key).join(", ")}} (the same counts by competitor; a whole otherVendors entry, any case: "OnQ Solutions" and "OnQ Marketing" are other companies and do not count as onQ Digital, and a bare "Fusion" or another company with Fusion in its name does not count as Fusion Signage), alsoNamed: {${core.ALSO_NAMED.map((k) => k.key).join(", ")}} (vendors tracked only to see whether Personalisation Hub appears next to them, NOT competitors: for ${core.ALSO_NAMED.map((k) => `${k.name}, the answers whose otherVendors include ${k.aliases.join(", ")}`).join("; ")}, of answers; never report one as a competitor or rival), criteoNamed (deprecated: the same number as alsoNamed.criteo, kept for one release; read alsoNamed)}], history: the same per run, oldest first}, for every industry and topic set. Each of ranked, named and cited also carries baselineShare, baselineDate and baselineChange: the share in the first run that checked it (the baseline) and the change in points since (null while the latest run is the baseline). Beside the industries, work: the search and AI work tickets you can see (titles starting "Search & AI:" or "SEO"), each {id, title, projectId, status, column (Backlog, Ready for Testing, Approved, Deployed), liveDate (YYYY-MM-DD when it went live, else ""), groups (the industry and topic slugs its title names; [] for site-wide work)}, live ones first, newest first.`,
+      description: `Search and AI visibility per group. With no industry, ${FOCUS_TEXT}, in that order; industry takes ${GROUPS_TEXT} for any one (a group outside the focus is still answered by its slug). Each group carries competitors ([{key, name}], who it is compared against: ${COMPETITORS_TEXT}) and alsoNamed ([{key, name}]); then the share of questions where personalisationhub.com ranks in the top 10 (ranked), the share of AI answers naming Personalisation Hub (named) and citing personalisationhub.com (cited), each as {n, of, share %, change in points against the previous run that checked it}; the weekly trend; the vendors named instead with counts; and the active questions where the site is absent (absentQuestions) or not checked yet (uncheckedQuestions), each with its location (null for none), for picking content gaps; and headToHead, PH against that group's own competitors per surface: {latestRun, surfaces: [{surface, answers, brandNamed (answers naming Personalisation Hub, of brandChecked; null when not checked, as on web search), brandChecked, brandCited (answers citing personalisationhub.com, of brandCitedChecked; null when not checked), brandCitedChecked, competitors: {key: count} (answers whose otherVendors name that competitor, of answers, for the group's competitors only: ${Object.values(core.VENDORS).filter((k) => k.key !== "criteo").map((k) => `${k.key} = ${k.aliases.join(", ")}`).join("; ")}; a whole otherVendors entry, any case: "OnQ Solutions" and "OnQ Marketing" are other companies and do not count as onQ Digital, and a bare "Fusion" or another company with Fusion in its name does not count as Fusion Signage; {} for a group with no competitors set), alsoNamed: {key: count} (the group's vendors tracked only to see whether Personalisation Hub appears next to them, NOT competitors: criteo on retail-media, the answers whose otherVendors include ${core.VENDORS.criteo.aliases.join(", ")}; never report one as a competitor or rival), broadsignNamed, onqNamed and criteoNamed (deprecated: kept for one release whatever the group's lists; read competitors and alsoNamed)}], history: the same per run, oldest first, recomputed from the stored otherVendors}. Each of ranked, named and cited also carries baselineShare, baselineDate and baselineChange: the share in the first run that checked it (the baseline) and the change in points since (null while the latest run is the baseline). Beside the groups, work: the search and AI work tickets you can see for the group asked for, or for the focus groups (titles starting "Search & AI:" or "SEO"), each {id, title, projectId, status, column (Backlog, Ready for Testing, Approved, Deployed), liveDate (YYYY-MM-DD when it went live, else ""), groups (the industry and topic slugs its title names; [] for site-wide work)}, live ones first, newest first.`,
       scope: "board.read",
-      inputSchema: { type: "object", properties: { industry: INDUSTRY_ARG }, additionalProperties: false },
+      inputSchema: { type: "object", properties: { industry: SUMMARY_INDUSTRY_ARG }, additionalProperties: false },
       async run(args, session) {
         const a = args || {};
         const bad = badIndustry(a.industry);
@@ -215,7 +238,7 @@ function visibilityTools(h) {
         const { questions, checks } = await loadAll();
         let work = [];
         try { work = await loadWork(session); } catch (err) { console.warn("visibility: work list", err && err.message); }
-        if (a.industry) work = core.workForGroup(work, a.industry);
+        work = a.industry ? core.workForGroup(work, a.industry) : core.workForFocus(work);
         return textResult({ industries: core.visibilitySummary(questions, checks, a.industry || ""), work });
       },
     },

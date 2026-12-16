@@ -7621,6 +7621,34 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   set, whether personalisationhub.com ranks in search and whether AI answers
   name Personalisation Hub for the questions buyers in that industry or on that
   topic ask, week by week, under By industry.
+  - **Three focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
+    Rob: "our only focus is optimizing for those three").** The section shows
+    only Retail media (`retail-media`), Omni-channel personalisation
+    (`omnichannel-personalisation`) and Digital signage for retail
+    (`retail-digital-signage`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
+    Under the heading, a tab bar (the console's `.pd-tabs` underline tabs,
+    teal ink; it scrolls sideways on a phone, the page does not): Retail media |
+    Omni-channel personalisation | Digital signage for retail, Retail media
+    selected by default; arrow keys, Home and End move between tabs. The
+    selected tab is kept in the URL, `#promote/conversion-funnel/visibility/<slug>`
+    (replaced, not pushed), so it can be linked and survives a reload; a link
+    naming any other slug opens Retail media and the URL is corrected
+    (`visTabFromHash`; `promote-section.js` → `isFunnelSubRoute` keeps the route
+    when the page opens). A tab holds only its group, in this order: its
+    scorecard, its head-to-head, its weekly trend beside Named instead, its
+    questions and its search and AI work. The page's Industry filter selects
+    the Retail media tab when set to Retail media (the only focus group that is
+    a website industry); any other industry leaves the tabs as they are, and a
+    tab in the URL wins over a filter that has not changed. Connected
+    experiences, Fuel & convenience, Grocery and every other industry are not
+    shown anywhere in the section. **Their data is kept:** the
+    `visibilitySeedFocusGroups` step (run once, under its marker in
+    `consoleConfig`) sets every question of `convenience`, `grocery` and
+    `connected-experiences` (`VIS_RETIRED_GROUPS`) inactive, whoever wrote it, so
+    the weekly rankings run stops checking them; nothing is deleted, their rows
+    and history stay stored, `list_visibility_questions` with `includeInactive`
+    lists them as inactive, and `get_visibility_summary` still answers each by
+    its slug. A question reactivated afterwards stays active.
   - **Topic sets (15 Dec 2026, ticket 5IDmxJcEnQfQpBQBCDhF):** three tracked
     groups that are not website industries: `omnichannel-personalisation`
     (Omni-channel personalisation), `connected-experiences` (Connected
@@ -7630,9 +7658,10 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     everywhere: its slug is stored in the same `industry` field of a question
     and a check row, and it has its own questions, runs, shares, trend, Named
     instead, absent and unchecked questions and head-to-head counts. The
-    industry slugs are unchanged. Topic sets are listed after the industries,
-    in the section, the question form and the MCP tools. The page's Industry
-    filter lists website industries only, so a filtered page shows no topic set.
+    industry slugs are unchanged. Lists (the MCP tools, `SCORECARD_ORDER`) put
+    the focus groups first, then the other topic sets, then the other
+    industries. Two topic sets are focus groups; `connected-experiences` is not,
+    and its questions are inactive (above).
   - **Data:** `visibilityQuestions/{id}` `{industry (site slug or topic set slug), text (1-300
     characters), active, order, location? (ticket pSj52cjm5d0YOBMvfnPN: the
     country the search is run from, e.g. "Australia", 1-60 characters; absent or
@@ -7747,6 +7776,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        alternatives" (Australia), `-32` "Digital signage CMS for retail media"
        (no location), `-33` "Managed digital signage for retail media networks"
        (Australia). Create-only.
+    10. `visibilitySeedFocusGroups` (ticket CmyZ9LwO1iig8O16FmhS): sets every
+       question of `convenience`, `grocery` and `connected-experiences` inactive
+       (`active: false`, `updatedByEmail` "seed"), whoever wrote it; writes and
+       deletes no row. After it, a fresh database has 42 active questions (33
+       Retail Media, 4 Omni-channel personalisation, 5 Digital signage for
+       retail); the counts below are before it.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -7784,11 +7819,23 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     in the question form's optional **Location** field; `list_visibility_questions`
     returns it (null for none), as do the summary's `absentQuestions` and
     `uncheckedQuestions`. Rows are recorded the same way whatever the location.
-  - **Tracked vendors (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
-    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN and 07c07bsHKzUuJM4b1Cyn):** two fixed lists in
-    `visibility-core.js` (`{key, name, aliases}`; add a line to the one a vendor
-    belongs in). **`COMPETITORS` holds Broadsign, onQ Digital, Fusion Signage and
-    Engagis: they are the four tracked competitors** (Rob, 16 Dec 2026: onQ
+  - **Tracked vendors, per group (tickets 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF,
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
+    CmyZ9LwO1iig8O16FmhS):** every vendor is defined once in `VENDORS`
+    (`{key, name, aliases}`), and `GROUP_VENDORS` in `visibility-core.js` is the
+    one place that says, per focus group, who it is compared against
+    (`competitors`) and who is only counted as also named (`alsoNamed`):
+    - Retail media: competitors Broadsign, onQ Digital, Fusion Signage, Engagis;
+      also named Criteo.
+    - Digital signage for retail: competitors Broadsign, onQ Digital, Fusion
+      Signage, Engagis; nothing also named.
+    - Omni-channel personalisation: no competitors set yet; nothing also named.
+      Adding vendor keys to its `competitors` turns its head-to-head on, history
+      included, with no other change.
+    A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
+    `ALSO_NAMED` remain as Retail media's lists for callers that read them.
+    **Broadsign, onQ Digital, Fusion Signage and
+    Engagis are the four tracked competitors** (Rob, 16 Dec 2026: onQ
     Digital publishes head-to-head pages against Fusion Signage and Engagis;
     Vistar Media is not tracked). For onQ Digital (onQ Digital Group,
     onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
@@ -7811,29 +7858,36 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `-20` and the others) and every recorded row are unchanged. PH's count is the rows with `named` true, of the rows
     where `named` was checked ("Not checked" when none were, as on `web-search`); a
     vendor's is the rows whose `otherVendors` name it, of every row on that surface.
-    The summary computes these counts per surface, for the latest run and every
-    run, for every industry and topic set (`headToHead`): `competitors
-    {broadsign, onq, fusion, engagis}` (and `broadsignNamed`, `onqNamed`,
-    `fusionNamed`, `engagisNamed`) and, apart from them, `alsoNamed {criteo}`.
-    The counts are recomputed from the stored `otherVendors`, so runs recorded
-    before onQ Digital, Fusion Signage and Engagis were tracked have their
-    counts too (0 so far).
-  - **PH vs competitors (every group; tickets QYFI58W1pVdzP0lvK08R,
-    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN and 07c07bsHKzUuJM4b1Cyn):** under
-    each group's metric cards, a block headed "PH vs competitors" (with two
-    competitors it read "PH vs Broadsign and onQ Digital"; the four names wrap at
-    phone width, so the legend, the tooltip and the table name them) that folds: open on Retail media, folded on every
-    other group (the chevron button opens it). Per run, oldest first, one line
+    PH's cited count is the rows with `cited` true, of the rows where `cited` was
+    checked. The summary computes these counts per surface, for the latest run
+    and every run, per group (`headToHead`): `brandNamed`, `brandCited`,
+    `competitors {key: count}` for that group's competitors only and, apart from
+    them, `alsoNamed {key: count}` for its also-named vendors only (`{}` when the
+    group has none); `broadsignNamed`, `onqNamed` and `criteoNamed` are kept for
+    one release whatever the group's lists (`DEPRECATED_NAMED_FIELDS`). The
+    counts are recomputed from the stored `otherVendors`, so a list edited later
+    applies to every run already recorded.
+  - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
+    38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
+    CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
+    competitors" (with one or two competitors it names them, "PH vs Broadsign
+    and onQ Digital"; four names wrap at phone width, so the legend, the tooltip
+    and the table name them), always open. It compares PH with that group's own
+    competitors. Per run, oldest first, one line
     each for the share of AI answers (rows where `named` was checked) naming
-    Personalisation Hub, Broadsign, onQ Digital, Fusion Signage and Engagis
-    (`vendorShareRuns`), on a time axis, with a legend of those five (Broadsign
+    Personalisation Hub and each of the group's competitors, on Retail media and
+    Digital signage for retail Broadsign, onQ Digital, Fusion Signage and Engagis
+    (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
     dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
     Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
-    by stroke); then a small table of the latest run per surface (Answers,
-    Personalisation Hub, Broadsign, onQ Digital, Fusion Signage, Engagis, each "n
-    of m"; it scrolls sideways at phone width). The scorecard
-    tile is unchanged. **Criteo is not
-    in the chart, the legend or the table.** Under the table, a separate
+    by stroke); then a small table of the latest run per surface (Answers, PH
+    named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
+    the surface never checks it; it scrolls sideways at phone width). A group
+    with no competitors set (Omni-channel personalisation) shows the same block
+    with PH's line and PH's named and cited counts only, and its heading's
+    tooltip starts "Competitors not set" (no copy under the chart); its Named
+    instead table is beside the trend as on every tab. **Criteo is not
+    in the chart, the legend or the table**, and is counted on Retail media only. Under the table on Retail media, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
     the latest run (the surface's name after each count when there is more than
     one), with an info tooltip: "Tracked to see whether Personalisation Hub
@@ -7842,26 +7896,32 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page; it is in the summary's `history`. No label carries a "(competitor)"
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
-  - **Scorecard (ticket QYFI58W1pVdzP0lvK08R):** at the top of the section, one
-    tile per group shown, Retail media first, then the topic sets (Omni-channel
-    personalisation, Connected experiences, Digital signage for retail), then the
-    other website industries (`SCORECARD_ORDER`). Each tile: In top 10, Named in
-    AI answers and Cited in AI answers, with the latest share, the change in
+  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at the
+    top of each tab, the group's tile (the cross-group row of tiles and the
+    per-group metric cards were replaced by it: the tabs are the groups). The
+    tile: In top 10, Named in AI answers and Cited in AI answers, with the
+    latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
     and red down ("–" with nothing to compare); the baseline date; and the active
-    questions with no run as "n not checked yet", a button that goes to the
-    group's question list ("All checked" when none). The group name goes to the
-    group's block. The groups' own blocks keep their order (industries, then
-    topic sets).
+    questions with no run as "n not checked yet", a button that shows the
+    group's absent or not checked questions and moves focus to them ("All
+    checked" when none, "No questions yet" with none).
+  - **Questions (per tab; CmyZ9LwO1iig8O16FmhS):** by default the group's
+    absent or not checked questions: active questions whose latest result on
+    every surface is no top 10, not named and not cited, or that no run has
+    checked yet. A two-button toggle, "Absent or not checked (n)" | "All
+    questions (n)", shows every question of the group (inactive ones with their
+    Inactive pill), each with its "⋯" menu and its history on expand.
   - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
     chart plots every run from the baseline on a time axis (the runs are the
     weekly checks), the three shares as lines, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
-  - **Search & AI work (ticket QYFI58W1pVdzP0lvK08R):** under the scorecard, the
-    agent tickets doing search and AI work, picked by the "seo-geo" marker: a
+  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at
+    the foot of each tab, the agent tickets doing search and AI work for that
+    group (titles naming it, and site-wide ones: `workForGroup`), picked by the "seo-geo" marker: a
     title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
     tag field, so the title prefix is the marker). Per ticket: the title (a link
     to the card), the industries and topics its title names ("All" when none:
@@ -7874,8 +7934,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (`workMarkers`). The page reads the tickets with one title range query per
     prefix (`WORK_TITLE_PREFIXES`), which `firestore.rules` allows only to an
     admin (who reads every ticket); for anyone else the list reads "Shown to
-    admins" and no markers are drawn. Under the Industry filter, the tickets for
-    that industry and the site-wide ones.
+    admins" and no markers are drawn.
   - **Objection tags (Retail Media evaluation questions; ticket
     CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
     `retail-media-18` says in its `notes` which objections the answer raised
@@ -7887,24 +7946,26 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
     visibility over MCP" is the guidance the weekly check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
-  - **Editing:** editors get **Add question** (industry or topic, defaulting to the
-    filtered industry, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
+  - **Editing:** editors get **Add question** (the three focus groups only,
+    defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
     accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question stays listed with
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
-    MCP". The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps, and per industry and topic set
-    `headToHead`: the same counts per surface for the latest run and every run:
-    PH and the competitors (`brandNamed`, `broadsignNamed`, `onqNamed`,
-    `fusionNamed`, `engagisNamed`, `competitors: {broadsign, onq, fusion,
-    engagis}`: Broadsign, onQ Digital, Fusion Signage and Engagis are the four
-    tracked competitors) and, apart from
-    them, `alsoNamed: {criteo}` (Criteo is tracked as also named, not a
-    competitor). `criteoNamed` repeats `alsoNamed.criteo` for one release and is
-    then removed (`DEPRECATED_NAMED_ALIASES`); read `alsoNamed`. Each of `ranked`, `named` and `cited` also
+    MCP". With no `industry`, `get_visibility_summary` returns the three focus
+    groups only, in tab order (any other group when asked for by its slug), and
+    `list_visibility_questions` (active questions, its default) lists only their
+    questions. The summary lists the active questions where the site is absent, for
+    the weekly blog routine's content gaps, and per group `competitors` and
+    `alsoNamed` (`[{key, name}]`, from `GROUP_VENDORS`) and `headToHead`: the
+    same counts per surface for the latest run and every run: PH (`brandNamed`,
+    `brandCited`) and that group's competitors (`competitors: {key: count}`)
+    and, apart from them, its also-named vendors (`alsoNamed: {key: count}`;
+    Criteo on Retail media, tracked as also named, not a competitor).
+    `broadsignNamed`, `onqNamed` and `criteoNamed` are kept for one release
+    (`DEPRECATED_NAMED_FIELDS`); read `competitors` and `alsoNamed`. Each of `ranked`, `named` and `cited` also
     carries `baselineShare`, `baselineDate` and `baselineChange` (ticket
     QYFI58W1pVdzP0lvK08R), and the summary carries `work`, the search and AI work
     list above (only the tickets the caller may see, `canSeeTicket`: all for an
@@ -7912,7 +7973,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     sign-off or deployment, as "Project membership and per-user visibility"
     says), with the same `liveDate` fallback. With `industry` set, `work` holds
     only the tickets naming that industry or topic set plus the site-wide ones
-    (`workForGroup`), as under the page's Industry filter. All three tools take the topic set slugs
+    (`workForGroup`), as on that group's tab; with none, the tickets naming a
+    focus group plus the site-wide ones (`workForFocus`). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
 - **Question bank (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm;
