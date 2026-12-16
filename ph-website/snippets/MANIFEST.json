@@ -181,11 +181,6 @@
         "sha256": "370214487c243c6e3ea1e95ecd90d57070ca851521e15c78b339b4034b55c6c0"
       },
       {
-        "name": "faq-entries.php",
-        "bytes": 37023,
-        "sha256": "53eb47e9b078ad846341a58750808bc19fedb35350c8962835efb1c650aaf18d"
-      },
-      {
         "name": "footer.css",
         "bytes": 2587,
         "sha256": "07dec9d95f9942b6d628fbebe70bcaeac712348b9dc94bbd5bbfa47d8f3ee186"
