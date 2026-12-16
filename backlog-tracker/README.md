@@ -2202,7 +2202,8 @@ uploading to the media library. `functions/media-keys.js` (function
 
 - **Encrypted before storage**: AES-256-GCM with a fresh IV per write and the
   provider id as additional authenticated data, under `MEDIA_KEYS_ENC_KEY`.
-  Ciphertexts live in `mediaProviderKeys/{gemini|ltx|wordpress}` and every
+  Ciphertexts live in `mediaProviderKeys/{provider}`, one document per entry
+  in `PROVIDERS` (see "Which keys" below), and every
   set, test, delete and runtime read is logged in `mediaKeyAudit`. Both
   collections are closed to every client by `firestore.rules`, and the
   rules tests assert it.
@@ -2212,9 +2213,23 @@ uploading to the media library. `functions/media-keys.js` (function
   stored key with its provider without generating anything: Gemini lists
   models, LTX is sent an empty job that it rejects, and WordPress reads
   `users/me`. Saving a key runs the test straight away.
+- **Which keys** (`PROVIDERS` in `functions/media-keys.js`; the last three
+  are not Media Studio keys but are stored, tested and audited the same way):
+
+  | Provider id | Key | Env-var name | From `/v1/runtime` |
+  |---|---|---|---|
+  | `gemini` | Google Gemini — Nano Banana Pro and Veo 3.1 | `GEMINI_API_KEY` | yes |
+  | `ltx` | LTX 2.5 (Lightricks) | `LTX_API_KEY` | yes |
+  | `wordpress` | WordPress media library (application password, with its site URL) | `WP_AUTH` (+ `WP_SITE_URL`) | yes |
+  | `builtwith` | BuiltWith — the tech-stack lookup for Promote › Leads (`functions/lead-enrich.js`) | `BUILTWITH_API_KEY` | yes |
+  | `githubdiagrams` | GitHub read-only token for `offline2online/diagrams` (`drawio-doc.js`, the architecture Documentation page) | `DIAGRAMS_GITHUB_TOKEN` | yes |
+  | `phwordpress` | `ph-mcp` on personalisationhub.com (application password) — the question bank's one-way sync (`functions/site-questions-sync.js`); only `ph-mcp:<password>` is accepted and **Test** checks it signs in as `ph-mcp` | `PH_WP_MCP_AUTH` | **no** (`runtime: false`) |
+
 - **Read back only by the automation**: `GET /mediaKeys/v1/runtime` with
   `X-Board-Key: <BOARD_API_KEY>` returns the decrypted keys under their
-  environment-variable names. This is what `media-studio/src/console-keys.js`
+  environment-variable names — every key above except those marked
+  `runtime: false` (today `phwordpress`), which the route skips: only the
+  functions that use them read them, server-side. This is what `media-studio/src/console-keys.js`
   calls, so `.github/workflows/media-studio.yml` needs no provider secrets of
   its own. Ten wrong keys from one address lock that address out for ten
   minutes.
