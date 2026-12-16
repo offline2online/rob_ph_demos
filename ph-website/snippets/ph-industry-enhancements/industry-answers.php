@@ -443,7 +443,7 @@ function ind_answers_fill( $content, $key, $iso = '', $date = '', ?array $all = 
 	if ( ! empty( $e['one_h1'] ) ) {
 		$content = ind_one_h1( $content );
 	}
-	if ( ! empty( $e['faq'] ) && false === strpos( $content, 'data-phind="faq"' ) ) {
+	if ( ! empty( $e['faq'] ) && false === strpos( $content, 'data-phind="faq"' ) && ! ind_page_moved( $key ) ) {
 		$filled  = ind_fill_mount( $content, IND_ANSWERS_FAQ_MOUNT, ind_faq_html( $key, $all ) );
 		$content = null === $filled ? $content : $filled;
 	}
@@ -529,6 +529,15 @@ function ind_twin_with_answers( $md, $key, ?array $all = null ) {
 /* ------------------------------------------------------------------ WordPress glue */
 
 /** The published industry page for $key, or null. */
+/**
+ * True when the industry page has moved its FAQ to the question bank's loop (faq-entries.php faq_moved(), ticket he4yefXIPcFldnVaUng7):
+ * then this file prints no FAQ, its FAQPage leaves the head graph and the twin's FAQ is read from the entries. False in the tests.
+ */
+function ind_page_moved( $key ) {
+	$p = function_exists( __NAMESPACE__ . '\\faq_moved' ) ? ind_answers_post( $key ) : null;
+	return $p ? faq_moved( (int) $p->ID ) : false;
+}
+
 function ind_answers_post( $key ) {
 	if ( ! function_exists( 'get_page_by_path' ) ) {
 		return null;
@@ -544,7 +553,7 @@ function ind_faq_live( $key ) {
 		return $cache[ $key ];
 	}
 	$live = false;
-	if ( ind_answers( $key ) && function_exists( 'get_post_meta' ) ) {
+	if ( ind_answers( $key ) && function_exists( 'get_post_meta' ) && ! ind_page_moved( $key ) ) {
 		$p    = ind_answers_post( $key );
 		$live = $p ? ind_faq_mounted_in( get_post_meta( $p->ID, '_elementor_data', true ) ) : false;
 	}

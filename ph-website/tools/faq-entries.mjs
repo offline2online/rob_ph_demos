@@ -299,7 +299,7 @@ export function checkMarkdown(md, faq, what) {
 
 /* ------------------------------------------------------------------ WordPress REST (as ph-mcp) */
 
-async function wp(method, p, body) {
+export async function wp(method, p, body) {
   const auth = process.env.PH_WP_MCP_AUTH;
   if (!auth) throw Object.assign(new Error('PH_WP_MCP_AUTH is not set'), { cannot: true });
   for (let i = 0; ; i++) {
@@ -319,7 +319,7 @@ async function wp(method, p, body) {
   }
 }
 
-async function fetchText(url) {
+export async function fetchText(url) {
   for (let i = 0; ; i++) {
     const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) ph-website-tools', 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
     const text = await r.text();
@@ -332,7 +332,7 @@ async function fetchText(url) {
 }
 
 /** Elementor's cache (its CSS and element cache), cleared through the ph-wordpress MCP as ph-mcp (backlog-tracker/scripts/ph-wp-mcp.js). */
-function clearElementorCache() {
+export function clearElementorCache() {
   try {
     execFileSync('node', [path.join(here, '..', '..', 'backlog-tracker', 'scripts', 'ph-wp-mcp.js'), 'call', 'elementor-clear-cache', '{}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
     console.log('  cleared the Elementor cache (elementor-clear-cache)');
@@ -344,7 +344,7 @@ function clearElementorCache() {
 }
 
 /** The page as a visitor would get it now, past the edge and page caches: a fresh ?nc= buster and no-cache request headers. */
-const freshUrl = (url) => `${url}${url.includes('?') ? '&' : '?'}nc=${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+export const freshUrl = (url) => `${url}${url.includes('?') ? '&' : '?'}nc=${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
 const readPage = (id) => wp('GET', `/wp/v2/pages/${id}?context=edit`);
 const dataOf = (doc) => JSON.parse(doc.meta._elementor_data || '[]');

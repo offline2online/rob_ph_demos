@@ -22,8 +22,20 @@ function faq_pages() {
 	return is_array( $d ) ? $d : array();
 }
 
-/** The block for one page id, or null. */
+/**
+ * True when the page moved its FAQ to the question bank's loop (PH Industry Enhancements faq-entries.php, ticket he4yefXIPcFldnVaUng7):
+ * an Elementor Loop Grid of its ph_faq entries, which print the page's one FAQPage too. False when that snippet is not loaded (tests).
+ */
+function faq_moved( $id ) {
+	$f = '\\AngieSnippets\\PhIndustryEnhancements_10063\\faq_moved';
+	return function_exists( $f ) && $f( (int) $id );
+}
+
+/** The block for one page id, or null (also once the page moved: no block, no FAQPage, no styles from here). */
 function faq_for( $id ) {
+	if ( faq_moved( $id ) ) {
+		return null;
+	}
 	$all = faq_pages();
 	return isset( $all[ (int) $id ] ) ? $all[ (int) $id ] : null;
 }

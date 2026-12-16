@@ -68,24 +68,41 @@ function faq_stem( $w ) {
 	return $w;
 }
 
-/** The normalised question: two questions are the same when their keys are equal (questionKey() in site-questions-core.js). */
-function faq_question_key( $text ) {
-	$t     = strtolower( (string) $text );
-	$t     = str_replace( array( "\u{2019}", "'" ), '', $t );
-	$t     = preg_replace( '/[^a-z0-9]+/', ' ', $t );
-	$stop  = faq_stop_words();
-	$words = array();
-	foreach ( preg_split( '/ +/', trim( $t ) ) as $w ) {
-		if ( '' === $w ) {
-			continue;
-		}
-		$w = faq_s_to_z( $w );
-		if ( isset( $stop[ $w ] ) ) {
-			continue;
-		}
-		$words[] = faq_stem( $w );
+/** One word, normalised as the console does (normWord()): s/z, then its plural; '' when it is a stop word before or after. */
+function faq_norm_word( $w ) {
+	$stop = faq_stop_words();
+	$z    = faq_s_to_z( $w );
+	if ( '' === $z || isset( $stop[ $z ] ) ) {
+		return '';
 	}
-	return implode( ' ', $words );
+	$s = faq_stem( $z );
+	return isset( $stop[ $s ] ) ? '' : $s;
+}
+
+/**
+ * The normalised question: two questions are the same when their keys are equal (questionKey() in site-questions-core.js, which
+ * this follows step for step). Contractions are spelt out before the stop words go (what's -> what is, don't -> do not; a possessive
+ * drops to its noun), a hyphenated word is one word made of its meaningful parts (omni-channel -> omnichannel), and the words are
+ * joined with no break, so "omni channel" and "omnichannel" are one question. Kept equal to the console's by
+ * tests/faq-migration.test.mjs on every question of the bank's import (16 Dec 2026, ticket he4yefXIPcFldnVaUng7: the console had
+ * learnt contractions and hyphens since this was written, and "What's in it for the venues?" keyed differently on the two sides).
+ */
+function faq_question_key( $text ) {
+	$t = strtolower( (string) $text );
+	$t = str_replace( array( "\u{2019}", "\u{2018}", '`' ), "'", $t );
+	$t = preg_replace( array( "/\\bwon't\\b/", "/\\bcan't\\b/", "/\\bshan't\\b/", "/n't\\b/", "/'re\\b/", "/'ve\\b/", "/'ll\\b/", "/'d\\b/", "/'m\\b/", "/'s\\b/", "/'/" ),
+		array( 'will not', 'can not', 'shall not', ' not', ' are', ' have', ' will', ' would', ' am', '', '' ), $t );
+	$t     = preg_replace( '/([a-z0-9])-+(?=[a-z0-9])/', "$1\x01", $t );
+	$t     = preg_replace( '/[^a-z0-9\x01]+/', ' ', $t );
+	$words = array();
+	foreach ( explode( ' ', $t ) as $w ) {
+		$parts = array_map( __NAMESPACE__ . '\\faq_norm_word', explode( "\x01", $w ) );
+		$one   = implode( '', $parts );
+		if ( '' !== $one ) {
+			$words[] = $one;
+		}
+	}
+	return implode( '', $words );
 }
 
 /** HTML-escape (the WordPress functions are not loaded in tests). */
@@ -243,6 +260,49 @@ function faq_ld_node( $url, $qa ) {
 		$items[] = array( '@type' => 'Question', 'name' => $one[0], 'acceptedAnswer' => array( '@type' => 'Answer', 'text' => $one[1] ) );
 	}
 	return array( '@context' => 'https://schema.org', '@type' => 'FAQPage', '@id' => $url . '#faq', 'url' => $url, 'inLanguage' => 'en-GB', 'isPartOf' => array( '@id' => $url . '#webpage' ), 'mainEntity' => $items );
+}
+
+/**
+ * FAQ migration (16 Dec 2026, ticket he4yefXIPcFldnVaUng7): every other FAQ printer on the site (industry-answers.php and ld.php,
+ * operator.php, connected.php, comparison.php, the PH Agent Endpoint) asks this before printing a page's FAQ, its FAQPage or its twin's
+ * questions, so exactly one source prints at every moment: its own until the page moves, the ph_faq entries after. False where the
+ * WordPress glue below is not loaded (the tests, or before this snippet deploys).
+ */
+function faq_moved( $page_id ) {
+	return function_exists( __NAMESPACE__ . '\\faq_entries_page_moved' ) && faq_entries_page_moved( (int) $page_id );
+}
+
+/** A JSON-LD string without its FAQPage nodes (a top-level node, or one in an @graph); unchanged when it has none or is not JSON. */
+function faq_ld_without_faqpage( $json ) {
+	$g = json_decode( (string) $json, true );
+	if ( ! is_array( $g ) ) {
+		return $json;
+	}
+	$is = function ( $n ) {
+		$t = is_array( $n ) ? ( $n['@type'] ?? '' ) : '';
+		return 'FAQPage' === $t || ( is_array( $t ) && in_array( 'FAQPage', $t, true ) );
+	};
+	if ( $is( $g ) ) {
+		return '';
+	}
+	if ( ! isset( $g['@graph'] ) || ! is_array( $g['@graph'] ) ) {
+		return $json;
+	}
+	$kept = array_values( array_filter( $g['@graph'], function ( $n ) use ( $is ) { return ! $is( $n ); } ) );
+	if ( count( $kept ) === count( $g['@graph'] ) ) {
+		return $json;
+	}
+	$g['@graph'] = $kept;
+	return (string) json_encode( $g, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
+}
+
+/** A twin's FAQ section from [[question, answer markdown], ...]: "## <heading>", then "### <question>" and the answer for each. */
+function faq_twin_md( $heading, $qa ) {
+	$md = '## ' . $heading . "\n\n";
+	foreach ( (array) $qa as $e ) {
+		$md .= '### ' . $e[0] . "\n\n" . $e[1] . "\n\n";
+	}
+	return $md;
 }
 
 /** The FAQPage as one JSON string, safe inside a <script> tag. */
