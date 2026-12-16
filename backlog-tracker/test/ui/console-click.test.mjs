@@ -3149,7 +3149,7 @@ const scenarios = [
           past: { O1: past("O1"), O2: past("O2") },
           mail: document.querySelector('#ace-grid .ag-row[row-id="O1"] .ace-mail').getAttribute("href"),
           noMail: !document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] .ace-mail'),
-          noAssigned: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] .ace-none').textContent,
+          noAssigned: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] [col-id="seller"] .ace-none').textContent,
           leadBtn: !!document.querySelector('#ace-grid .ag-row[row-id="O1"] button.ace-lead'),
           noLead: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] [col-id="lead"] .ace-none').textContent,
           pinned: !!document.querySelector('#ace-grid .ag-pinned-right-cols-container .ag-row[row-id="O1"] button.ace-manage'),
@@ -3254,12 +3254,17 @@ const scenarios = [
   },
   {
     name: "Promote: Leads - ACE grid shows Score when a row has one, and paginates above 50 rows",
-    seed: () => ({ ...seed({}), aceOpportunities: Array.from({ length: 60 }, (_, i) => ({ id: `P${i}`, name: `Opp ${i}`, customer: `Cust ${i}`, stage: "Prospect", reviewStatus: "Approved", score: i === 0 ? 77 : null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "" })) }),
+    seed: () => ({ ...seed({}), aceOpportunities: Array.from({ length: 60 }, (_, i) => ({ id: `P${i}`, name: `Opp ${i}`, customer: `Cust ${i}`, stage: "Prospect", reviewStatus: "Approved", score: i === 0 ? 77 : i === 1 ? 55 : null, scoreSource: i === 0 ? "aws" : i === 1 ? "predicted" : null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "" })) }),
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
       await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 50, "the first page of 50 rows", 8000);
       assert.ok(await c.page.locator('#ace-grid .ag-header-cell[col-id="aceScore"]').count(), "Score shows when a row has a score");
+      // Ticket GvgDrSDkux0HJKTSNu14: AWS's score as a number, the agent's prediction labelled, no score said plainly.
+      const scoreCell = (id) => c.page.textContent(`#ace-grid .ag-row[row-id="${id}"] [col-id="aceScore"]`).then((t) => t.replace(/\s+/g, " ").trim());
+      assert.strictEqual(await scoreCell("P0"), "77");
+      assert.match(await scoreCell("P1"), /^55\s*Predicted$/, "a predicted score is labelled");
+      assert.strictEqual(await scoreCell("P2"), "Not scored");
       assert.ok(await c.page.locator("#ace-grid .ag-paging-panel").isVisible(), "pagination above 50 rows");
       assert.match((await c.text("#ace-count")).replace(/\s+/g, " ").trim(), /^60\b/);
     },

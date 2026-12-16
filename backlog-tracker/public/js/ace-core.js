@@ -130,10 +130,20 @@ export function validateForm(values, { creating = false } = {}) {
   return errors;
 }
 
+// A row's score: AWS's Opportunity Quality Score (scoreSource "aws", or unset on
+// older rows), else the Partner Central agent's predicted score for the draft
+// (scoreSource "predicted"), else none. { value: number|null, predicted: bool }.
+export function aceScore(row) {
+  const s = row && row.score;
+  const n = s != null && s !== "" ? Number(s) : NaN;
+  if (!Number.isFinite(n)) return { value: null, predicted: false };
+  return { value: n, predicted: row.scoreSource === "predicted" };
+}
+
 // "Saved to AWS ACE", with the score AWS now holds.
 export function savedMessage(row, verb = "Saved to AWS ACE") {
-  const s = row && row.score;
-  return `${verb}. ${s != null && s !== "" ? `Score ${s}.` : "Score not available yet."}`;
+  const s = aceScore(row);
+  return `${verb}. ${s.value == null ? "Score not available yet." : s.predicted ? `Predicted score ${s.value}; AWS has not scored it yet.` : `Score ${s.value}.`}`;
 }
 
 // Documents stay in the console (the Selling API cannot attach files).

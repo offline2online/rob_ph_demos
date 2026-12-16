@@ -3242,6 +3242,9 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .ace-lead { padding: 0; font: inherit; background: none; border: 0; color: var(--primary-text); cursor: pointer; }
 .ace-lead:hover { text-decoration: underline; }
 .ace-none { color: var(--ace-muted); }
+/* Score cell: the agent's predicted score, before AWS has scored the opportunity. */
+.ace-score.is-predicted { display: inline-flex; align-items: baseline; gap: 6px; }
+.ace-score-tag { font-size: 12px; }
 /* Not .um-manage: permissions.js hides that class for anyone without User Management edit rights. */
 .ace-manage { background: none; border: 0; cursor: pointer; border-radius: 6px; padding: 4px; color: var(--text); display: inline-flex; }
 .ace-manage:hover { background: var(--primary-tint); }

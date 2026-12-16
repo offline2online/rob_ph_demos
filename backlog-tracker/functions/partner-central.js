@@ -72,6 +72,9 @@ const CONFIG_DOC = ["partnerCentralState", "config"]; // server-only, so the LIV
 const OPERATIONS = {
   ListOpportunities: { service: "selling" },
   GetOpportunity: { service: "selling" },
+  // Read-only: AWS's own view of an opportunity. Its Insights.OpportunityQuality.Score
+  // (0-100) is the ACE table's Score; GetOpportunity carries no score at all.
+  GetAwsOpportunitySummary: { service: "selling" },
   CreateOpportunity: { service: "selling" },
   UpdateOpportunity: { service: "selling" },
   CreateBenefitApplication: { service: "benefits", draftOnly: true },
@@ -149,13 +152,20 @@ function expectedMonthly(project) {
   return any ? { amount: Math.round(amount * 100) / 100, currency: currency || "USD" } : null;
 }
 
-function normaliseOpportunity(summary, detail) {
+// The score (ticket GvgDrSDkux0HJKTSNu14): AWS returns the 0-100 Opportunity Quality
+// Score only from GetAwsOpportunitySummary, as Insights.OpportunityQuality.Score ("null if
+// not yet scored"); GetOpportunity has none, which is why the column was always empty.
+// `awsSummary` is that reply (null when AWS has no summary yet, e.g. an unsubmitted draft).
+function normaliseOpportunity(summary, detail, awsSummary) {
   const o = { ...(summary || {}), ...(detail || {}) };
   const life = o.LifeCycle || o.Lifecycle || {};
   const team = Array.isArray(o.AwsTeam) ? o.AwsTeam : Array.isArray(o.AwsSalesTeam) ? o.AwsSalesTeam : [];
   const rep = team.find((m) => m && m.Email) || team[0] || null;
   const insights = o.AwsOpportunityInsights || o.Insights || {};
-  const score = Number(first(insights.Score, insights.OpportunityScore, o.OpportunityScore));
+  const awsInsights = (awsSummary && awsSummary.Insights) || {};
+  const quality = awsInsights.OpportunityQuality || {};
+  const score = Number(first(quality.Score, insights.OpportunityQuality && insights.OpportunityQuality.Score, insights.Score, insights.OpportunityScore, o.OpportunityScore));
+  const hasScore = Number.isFinite(score);
   const id = text(o.Id || o.Identifier, 64);
   const customer = text(first(o.Customer && o.Customer.Account && o.Customer.Account.CompanyName, o.CustomerName), 160);
   return {
@@ -164,7 +174,11 @@ function normaliseOpportunity(summary, detail) {
     customer,
     stage: text(life.Stage, 60),
     reviewStatus: text(life.ReviewStatus, 60),
-    score: Number.isFinite(score) ? score : null,
+    score: hasScore ? score : null,
+    // "aws" when Partner Central scored it; the table may fill an unscored row with the
+    // agent's predicted score ("predicted", withPredictedScores). null: no score at all.
+    scoreSource: hasScore ? "aws" : null,
+    scoreTrend: hasScore ? text(quality.Trend, 40) || null : null,
     expectedMonthly: expectedMonthly(o.Project),
     targetCloseDate: text(life.TargetCloseDate, 10) || null,
     nextSteps: text(life.NextSteps, 2000),
@@ -488,7 +502,9 @@ function createPartnerCentralApi({
 
   // The single door to AWS. Refuses anything not in OPERATIONS. `sandbox: true`
   // forces the Sandbox catalogue whatever the live setting (test leads).
-  async function callAws(operation, payload, { by, config, sandbox = false } = {}) {
+  // `quietTypes`: AWS error types that are an expected answer for this call (a
+  // summary AWS does not hold yet), audited but not recorded as the connection's error.
+  async function callAws(operation, payload, { by, config, sandbox = false, quietTypes = [] } = {}) {
     const spec = OPERATIONS[operation];
     const loaded = config || (await loadConfig());
     const cfg = sandbox ? { ...loaded, catalog: "Sandbox" } : loaded;
@@ -527,7 +543,7 @@ function createPartnerCentralApi({
     }
     const ok = !error;
     await audit({ operation, catalog: cfg.catalog, roleArn: cfg.roleArn, by: by || null, ok, httpStatus, awsType, error, ms: now().getTime() - started.getTime(), target: payload && (payload.Identifier || null) });
-    await recordState(ok
+    if (ok || !quietTypes.includes(awsType)) await recordState(ok
       ? { lastSuccessAt: now(), lastSuccessOperation: operation, lastSuccessCatalog: cfg.catalog, lastError: null }
       : { lastErrorAt: now(), lastError: error, lastErrorOperation: operation });
     if (!ok) throw Object.assign(new Error(error), { status: 502, awsStatus: httpStatus, awsType });
@@ -570,8 +586,39 @@ function createPartnerCentralApi({
     };
   }
 
-  // Normalised ACE rows: the list, then each opportunity's detail (which
-  // carries the AWS team and score), a few at a time. A detail that fails
+  // AWS's summary of one opportunity (its score), or null when AWS holds none
+  // yet: an opportunity not yet submitted answers ResourceNotFound, which is
+  // normal and must not mark the connection as errored. Any other failure
+  // (AccessDenied, throttling) is recorded like every other call.
+  async function getAwsSummary(identifier, ctx) {
+    try {
+      return await callAws("GetAwsOpportunitySummary", { RelatedOpportunityIdentifier: identifier }, { ...(ctx || {}), quietTypes: ["ResourceNotFoundException"] });
+    } catch { return null; }
+  }
+
+  // Rows AWS has not scored take the Partner Central agent's predicted quality
+  // score from the lead's ACE draft (leadAce/{leadId}.predictedScore, 0-100,
+  // functions/ace-draft.js), marked scoreSource "predicted". One read of
+  // leadAce, joined by opportunityId; a failed read leaves the rows unscored.
+  async function withPredictedScores(rows) {
+    if (!rows.some((r) => r && r.score === null)) return rows;
+    let predicted = new Map();
+    try {
+      const snap = await db.collection("leadAce").get();
+      for (const d of snap.docs) {
+        const v = d.data() || {};
+        const n = v.predictedScore;
+        if (v.opportunityId && typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100) predicted.set(String(v.opportunityId), n);
+      }
+    } catch (err) {
+      logger.warn("partnerCentral predicted scores unavailable", { error: String((err && err.message) || err).slice(0, 200) });
+      predicted = new Map();
+    }
+    return rows.map((r) => (r && r.score === null && predicted.has(r.id) ? { ...r, score: predicted.get(r.id), scoreSource: "predicted" } : r));
+  }
+
+  // Normalised ACE rows: the list, then each opportunity's detail (the AWS
+  // team) and AWS summary (the score), a few at a time. A detail that fails
   // leaves that row with what the list gave. Cached for a minute.
   let aceCache = null;
   async function aceOpportunities(ctx) {
@@ -592,11 +639,12 @@ function createPartnerCentralApi({
         const i = cursor++;
         let detail = null;
         try { detail = await getOpportunity(picked[i].Id, ctx); } catch { detail = null; }
-        rows[i] = normaliseOpportunity(picked[i], detail);
+        const awsSummary = picked[i].Id ? await getAwsSummary(picked[i].Id, ctx) : null;
+        rows[i] = normaliseOpportunity(picked[i], detail, awsSummary);
       }
     }));
     const cfg = await loadConfig();
-    const out = { catalog: cfg.catalog, truncated: summaries.length > picked.length || !!next, opportunities: rows.filter((r) => r.id), fetchedAt: now().toISOString() };
+    const out = { catalog: cfg.catalog, truncated: summaries.length > picked.length || !!next, opportunities: await withPredictedScores(rows.filter((r) => r.id)), fetchedAt: now().toISOString() };
     aceCache = { at: now().getTime(), out };
     return out;
   }
@@ -604,7 +652,8 @@ function createPartnerCentralApi({
   // One opportunity, normalised, straight from AWS (never the cache).
   async function aceOne(id, ctx) {
     const detail = await getOpportunity(id, ctx);
-    return normaliseOpportunity(null, { Id: id, ...detail });
+    const awsSummary = await getAwsSummary(id, ctx);
+    return (await withPredictedScores([normaliseOpportunity(null, { Id: id, ...detail }, awsSummary)]))[0];
   }
   async function aceCreate(input, ctx) {
     const { values, errors } = sanitiseAceInput(input, { creating: true });
@@ -975,7 +1024,7 @@ function createPartnerCentralApi({
   // The role's short-lived credentials, for the S3 export reader (pc-export.js). Never sent to a browser.
   const awsCredentials = async () => assumeRole((await loadConfig()).roleArn);
 
-  return { handle, status, loadConfig, authorise: requireAdmin, licences, licenceTerms, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, aceCreate, aceUpdate, aceOne, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
+  return { handle, status, loadConfig, authorise: requireAdmin, licences, licenceTerms, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, aceCreate, aceUpdate, aceOne, getAwsSummary, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
 }
 
 module.exports = { createPartnerCentralApi, buildFundingPrompt, parseFundingReply, isSubmitLike, fundingProgramKey, FUNDING, FUNDING_PROGRAMS, FUNDING_STAGES, FUNDING_SCHEMA_VERSION, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, AGENT_SESSIONS, sanitiseAceInput, buildUpdate, buildCreate, EDITABLE, describeNetworkError, normaliseOpportunity, signRequest, OPERATIONS, SERVICES, CATALOGS, AUDIT, DEFAULT_ROLE_ARN };

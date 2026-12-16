@@ -3,7 +3,7 @@
 //   const d = mountAceDetail({ backdrop, apiHeaders, canEdit, onSaved });  d.open(row);  d.openNew();
 // Saves go through /partnerCentral/v1/ace (functions/partner-central.js), which writes to AWS ACE and
 // answers with the refreshed row, so the score in the table is AWS's own.
-import { ACE_STAGES, formValues, changedValues, validateForm, savedMessage, formatDateTime, partnerCentralHref, ACE_DOC_ACCEPT, checkDocument } from "./ace-core.js";
+import { ACE_STAGES, formValues, changedValues, validateForm, savedMessage, aceScore, formatDateTime, partnerCentralHref, ACE_DOC_ACCEPT, checkDocument } from "./ace-core.js";
 import { listAceDocs, uploadAceDoc, removeAceDoc } from "./ace-docs.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -67,7 +67,7 @@ export function mountAceDetail({ backdrop, apiHeaders, canEdit = () => true, onS
   function facts() {
     const r = row || {};
     const bits = creating ? [] : [
-      ["Review status", r.reviewStatus || "–"], ["Score", r.score != null && r.score !== "" ? r.score : "–"],
+      ["Review status", r.reviewStatus || "–"], ["Score", ((s) => (s.value == null ? "Not scored yet" : s.predicted ? `${s.value} (predicted)` : String(s.value)))(aceScore(r))],
       ["Created", formatDateTime(r.createdDate) || "–"], ["Last updated", formatDateTime(r.lastModifiedDate) || "–"],
       ["AWS account manager", (r.awsSeller && r.awsSeller.name) || "Not assigned"],
     ];
