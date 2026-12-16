@@ -15,9 +15,12 @@
 // "Search & AI:" or "SEO", with their column and live date; read by admins, who may read
 // every ticket); per group, the trend over every run from the baseline, with the baseline
 // and each live date marked, and "PH vs Broadsign": the share of AI answers naming
-// Personalisation Hub and Broadsign (the only competitor) per run, folded away except for
-// Retail media, with a separate quieter "Also named: Criteo n of m" line under it
-// (ticket 38mva3bjPKMWj7lIuTKV: Criteo is tracked, never shown as a competitor).
+// Personalisation Hub and each competitor per run, folded away except for Retail media,
+// with a separate quieter "Also named: Criteo n of m" line under it (ticket
+// 38mva3bjPKMWj7lIuTKV: Criteo is tracked, never shown as a competitor). Ticket
+// pSj52cjm5d0YOBMvfnPN added onQ Digital as a second competitor ("PH vs Broadsign and onQ
+// Digital": a line and a column) and a question's optional location (the country the
+// search is run from), shown beside its text and set in the question form.
 import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
@@ -84,6 +87,7 @@ export function mountVisibilitySection({ db, $ }) {
     const slugFromFilter = VIS_GROUPS.find((s) => industryLabel(s) === industry) || "";
     sel.value = q ? q.industry : slugFromFilter || VIS_GROUPS[0];
     $("funnel-vis-form-text").value = q ? q.text : "";
+    $("funnel-vis-form-location").value = q && q.location ? q.location : "";
     $("funnel-vis-form-title").textContent = q ? "Edit question" : "Add question";
     $("funnel-vis-form-error").textContent = "";
     $("funnel-vis-form").hidden = false;
@@ -98,16 +102,16 @@ export function mountVisibilitySection({ db, $ }) {
   }
   async function saveForm() {
     if (!editing) return;
-    const r = questionFromInput({ industry: $("funnel-vis-form-industry").value, text: $("funnel-vis-form-text").value });
+    const r = questionFromInput({ industry: $("funnel-vis-form-industry").value, text: $("funnel-vis-form-text").value, location: $("funnel-vis-form-location").value });
     if (r.errors.length) { $("funnel-vis-form-error").textContent = r.errors.join(" "); return; }
     const save = $("funnel-vis-form-save");
     save.disabled = true;
     try {
       if (editing.id) {
-        await updateDoc(doc(db, "visibilityQuestions", editing.id), { industry: r.fields.industry, text: r.fields.text, updatedAt: serverTimestamp(), updatedByEmail: me() });
+        await updateDoc(doc(db, "visibilityQuestions", editing.id), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, updatedAt: serverTimestamp(), updatedByEmail: me() });
       } else {
         const order = 1 + Math.max(0, ...questions.filter((q) => q.industry === r.fields.industry && q.order < 999).map((q) => q.order));
-        await addDoc(collection(db, "visibilityQuestions"), { industry: r.fields.industry, text: r.fields.text, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: me(), updatedByEmail: me() });
+        await addDoc(collection(db, "visibilityQuestions"), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: me(), updatedByEmail: me() });
       }
       closeForm(true);
     } catch (err) {
@@ -260,7 +264,7 @@ export function mountVisibilitySection({ db, $ }) {
       + chartFrame(v.name, label, baseLine + markersSvg(marks, axis.x) + lines + dots, axis.from, axis.to, true) + `</div>`;
   }
   // PH vs Broadsign (tickets QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV): per run, the share of
-  // AI answers naming Personalisation Hub and each competitor (COMPETITORS: Broadsign only), and
+  // AI answers naming Personalisation Hub and each competitor (COMPETITORS: Broadsign, onQ Digital), and
   // a small table of the latest run per surface. Folded away except Retail media. The vendors
   // in ALSO_NAMED (Criteo) are never a line, a legend entry or a column here: each gets one
   // quieter line under the table, its latest count per surface (alsoNamedHtml).
@@ -326,6 +330,7 @@ export function mountVisibilitySection({ db, $ }) {
       const cells = surfaces.map((s) => { const r = latest.get(s); return `<td data-vis-cell="${esc(s)}"${r && r.notes ? ` title="${esc(r.notes)}"` : ""}>${esc(r ? resultText(r) : "–")}</td>`; }).join("");
       const name = `<button type="button" class="vis-q" data-vis-expand="${esc(q.id)}" aria-expanded="${expanded ? "true" : "false"}"${q.history.length ? "" : " disabled"}>`
         + `<span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "chevron_right"}</span><span class="vis-q-text">${esc(q.text)}</span></button>`
+        + (q.location ? `<span class="vis-pill" data-vis-location="${esc(q.location)}" title="${esc(`Searched from ${q.location}`)}">${esc(q.location)}</span>` : "")
         + (q.active ? "" : `<span class="vis-pill">Inactive</span>`);
       const more = questions.some((x) => x.id === q.id)
         ? `<td class="funnel-ind-act-col" data-editor-only><button type="button" class="funnel-ind-more" data-vis-menu="${esc(q.id)}" aria-haspopup="menu" aria-expanded="${menu === q.id ? "true" : "false"}" aria-controls="funnel-vis-pop" aria-label="Question actions"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button></td>`

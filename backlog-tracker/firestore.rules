@@ -96,14 +96,16 @@ service cloud.firestore {
     // the read-only role an admin picks when someone (or someone's agent)
     // should see the board without being able to move anything on it.
     // A Search & AI visibility question: one of the nine website industries or the three topic sets
-    // (VIS_GROUPS in public/js/visibility-core.js), 1-300 characters of text.
+    // (VIS_GROUPS in public/js/visibility-core.js), 1-300 characters of text, and an optional
+    // location (the country the search is run from; null or absent for none, up to 60 characters).
     function isVisibilityQuestion(d) {
-      return d.keys().hasOnly(["industry", "text", "active", "order", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+      return d.keys().hasOnly(["industry", "text", "active", "order", "location", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
         && d.industry in ["banking", "convenience", "fashion", "grocery", "hospitality", "pharmacy", "qsr", "retail-media", "telco",
                          "omnichannel-personalisation", "connected-experiences", "retail-digital-signage"]
         && d.text is string && d.text.size() > 0 && d.text.size() <= 300
         && d.active is bool
-        && (!("order" in d) || d.order is number);
+        && (!("order" in d) || d.order is number)
+        && (!("location" in d) || d.location == null || (d.location is string && d.location.size() > 0 && d.location.size() <= 60));
     }
     function isEditor() {
       return isOwnerAccount() || isAutomationAccount()
