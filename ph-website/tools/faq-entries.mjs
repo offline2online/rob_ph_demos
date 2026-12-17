@@ -265,9 +265,12 @@ export function checkPageSource(html, faq) {
     if (!text.includes(plain(q).trim())) problems.push(`question not in the page source: ${q}`);
     if (!text.includes(plain(a).trim())) problems.push(`answer not in the page source: ${q}`);
   }
+  // Order: as the loop printed them when the loop is there (loopQuestions()); the page text only for a page without the loop.
+  const looped = loopQuestions(html);
+  const seq = looped.length ? looped : null;
   let last = -1;
   for (const [q] of faq) {
-    const i = text.indexOf(plain(q).trim());
+    const i = seq ? seq.indexOf(plain(q).trim()) : text.indexOf(plain(q).trim());
     if (i !== -1 && i < last) problems.push(`question out of order: ${q}`);
     if (i !== -1) last = i;
   }
@@ -284,6 +287,19 @@ export function checkPageSource(html, faq) {
  * apart, so this reads the markup: a .ph-faq-loop container, one details.ph-faq-entry per entry, no old .ph-cmp-faq block, and no
  * Elementor "nothing found" message. Returns problems; `stale` is true when the page still shows the old widget (a cached copy).
  */
+/**
+ * The questions the FAQ loop printed, in order: each details.ph-faq-entry's summary as plain text. The order and presence checks read
+ * these, not the whole page's text (17 Dec 2026: on /run-your-own-rmn/ "How do I start my own retail media network?" is also the
+ * heading of a section above the FAQ, so the first copy in the page text was taken for the FAQ's and the order check failed; the same
+ * question-also-in-the-body pattern is on /, /industries/retail-media/, /industries/convenience/ and /industries/grocery/).
+ */
+export function loopQuestions(html) {
+  const body = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
+  const out = [];
+  for (const m of body.matchAll(/<details[^>]*class=["'][^"']*\bph-faq-entry\b[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>/gi)) out.push(plain(m[1]).trim());
+  return out;
+}
+
 export function checkLoopMarkup(html, n) {
   const body = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
   const hasClass = (c) => new RegExp(`class=["'][^"']*\\b${c}\\b`).test(body);

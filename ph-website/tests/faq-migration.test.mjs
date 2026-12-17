@@ -164,6 +164,12 @@ const two = [{ question: "First?", answer: "One." }, { question: "Second?", answ
 const ld = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: two.map((e) => ({ "@type": "Question", name: e.question, acceptedAnswer: { "@type": "Answer", text: e.answer } })) };
 const good = `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><div class="ph-faq-loop">${entryHtml("First?", "<p>One.</p>", 1)}${entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 2)}</div></body></html>`;
 ok(checkMovedPage(good, two).length === 0, "a moved page with the loop and one FAQPage passes: " + checkMovedPage(good, two).join("; "));
+// 17 Dec 2026, the fifth refused deploy: a question that is also a heading above the FAQ (/run-your-own-rmn/).
+const bodyFirst = good.replace("<body>", "<body><h2>Second?</h2><p>The page's own section.</p>");
+ok(checkMovedPage(bodyFirst, two).length === 0, "a question also used as a heading above the loop is not 'out of order': " + checkMovedPage(bodyFirst, two).join("; "));
+const swapped = good.replace(entryHtml("First?", "<p>One.</p>", 1) + entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 2), entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 1) + entryHtml("First?", "<p>One.</p>", 2));
+ok(checkMovedPage(swapped, two).some((x) => /out of order: First\?|out of order: Second\?/.test(x)), "the loop's own order is still checked");
+ok(checkMovedPage(good.replace(entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 2), "") + "<h3>Second?</h3>", two).some((x) => /not in the FAQ loop: Second/.test(x)), "a question only outside the loop is missing from the loop");
 ok(checkMovedPage(good.replace("</head>", `<script type="application/ld+json">${JSON.stringify(ld)}</script></head>`), two).some((x) => /2 FAQPage/.test(x)), "two FAQPage blocks fail");
 ok(checkMovedPage(good + '<section class="ph-ind-faq"></section>', two).some((x) => /old FAQ/.test(x)), "an old FAQ block left fails");
 ok(checkMovedPage(good + '<div class="e-load-more-anchor"></div>', two).some((x) => /client-side/.test(x)), "load more fails");

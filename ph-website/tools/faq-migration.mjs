@@ -42,7 +42,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, esc, entryHtml, loopCss, sectionData, faqPages, plain,
+  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, esc, entryHtml, loopCss, sectionData, faqPages, plain,
   checkLoopMarkup, wp, fetchText, freshUrl, clearElementorCache,
 } from './faq-entries.mjs';
 
@@ -525,11 +525,12 @@ export function previewData(pg, data, list) {
 export function checkMovedPage(html, list) {
   const qa = list.map((e) => [e.question, plain(e.answer.replace(/\[([^\[\]]+)\]\(([^()\s]+)\)/g, '$1')).trim()]);
   const problems = [...checkLoopMarkup(html, list.length).problems];
-  const text = plain(html);
+  // Presence and order inside the loop only (loopQuestions()): a question may also be a heading elsewhere on the page.
+  const looped = loopQuestions(html);
   let last = -1;
   for (const [q] of qa) {
-    const i = text.indexOf(plain(q).trim());
-    if (i === -1) problems.push(`question not in the page: ${q}`);
+    const i = looped.indexOf(plain(q).trim());
+    if (i === -1) problems.push(`question not in the FAQ loop: ${q}`);
     else if (i < last) problems.push(`question out of order: ${q}`);
     else last = i;
   }
