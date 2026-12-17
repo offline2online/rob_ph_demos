@@ -3202,6 +3202,8 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .ace-head .ace-count { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
 .ace-flag { display: inline-block; padding: 0 8px; line-height: 20px; font-size: 12px; border-radius: 10px; background: var(--surface-2, #f0f0f0); color: var(--ace-muted); }
 .ace-refresh { display: inline-flex; align-items: center; gap: 4px; }
+.ace-synced { color: var(--ace-muted); font-size: 13px; white-space: nowrap; }
+.ace-synced:empty { display: none; }
 .ace-refresh .material-symbols-outlined { font-size: 18px; }
 .ace-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px; border: 1px solid #ff4d4f; border-radius: 6px; background: rgba(255, 77, 79, .08); color: var(--text); font-size: 14px; }
 .ace-alert[hidden] { display: none; }

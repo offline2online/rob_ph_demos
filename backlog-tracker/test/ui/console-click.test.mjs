@@ -3253,6 +3253,65 @@ const scenarios = [
     },
   },
   {
+    // Ticket tF7Dwyj3Tx5NVX3Rlfje: the table reads the synced copy of AWS Partner Central.
+    name: "Promote: Leads - ACE table shows the synced stage, when it last synced, the server's lead match, and Sync now",
+    seed: () => ({ ...seed({ leads: {
+      la: { company: { name: "Acme Retail", website: "", industry: "", countries: ["UK"], storeCount: 5 }, contacts: [], stage: "demo", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+      lb: { company: { name: "Acme Retail", website: "", industry: "", countries: ["UK"], storeCount: 2 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+    } }), aceSync: { lastSyncedAt: "2026-12-17T08:00:00Z" }, aceOpportunities: [
+      { id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Approved", score: 70, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: { id: "lb", name: "Acme Retail" }, leadMatch: "opportunity-id", leadCandidates: [] },
+      { id: "O2", name: "Kiosks", customer: "Acme Retail", stage: "Technical Validation", reviewStatus: "Submitted", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "ambiguous", leadCandidates: [{ id: "la", name: "Acme Retail" }, { id: "lb", name: "Acme Retail" }] },
+      { id: "O3", name: "Totems", customer: "Gamma", stage: "Closed Lost", reviewStatus: "Approved", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "none", leadCandidates: [] },
+    ] }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 3, "three ACE rows", 8000);
+      const cell = (id, col) => c.page.locator(`#ace-grid .ag-row[row-id="${id}"] [col-id="${col}"]`).first();
+      assert.strictEqual((await cell("O1", "stage").innerText()).trim(), "Qualified");
+      assert.strictEqual((await cell("O2", "stage").innerText()).trim(), "Technical Validation");
+      assert.strictEqual((await cell("O3", "stage").innerText()).trim(), "Closed Lost");
+      assert.strictEqual((await cell("O1", "reviewStatus").innerText()).trim(), "Approved");
+      // When it last synced, in the header, beside a Sync now button.
+      assert.match((await c.text("#ace-synced")).trim(), /^Last synced 17 Dec 2026, \d{2}:\d{2}$/);
+      assert.strictEqual((await c.text("#ace-refresh")).replace(/\s+/g, " ").trim(), "refresh Sync now");
+      // The lead is the one the server matched (lb, by opportunity id), not the first lead with that name.
+      const leadBtn = cell("O1", "lead").locator("button.ace-lead");
+      assert.strictEqual(await leadBtn.getAttribute("data-lead-id"), "lb");
+      assert.strictEqual(await leadBtn.getAttribute("title"), "Linked by the ACE opportunity id");
+      assert.strictEqual((await cell("O2", "lead").innerText()).trim(), "Check lead", "two leads could match: none is picked");
+      assert.match(await cell("O2", "lead").locator(".ace-none").getAttribute("title"), /More than one lead could be this customer/);
+      assert.strictEqual((await cell("O3", "lead").innerText()).trim(), "No lead");
+      // Sync now posts to the sync route once and shows the new time.
+      const before = (await c.text("#ace-synced")).trim();
+      await c.page.click("#ace-refresh");
+      await until(async () => c.aceWrites.some((w) => w.method === "POST" && w.path === "/partnerCentral/v1/ace/refresh"), "Sync now to call the sync route", 4000);
+      await until(async () => { const now = (await c.text("#ace-synced")).trim(); return /^Last synced/.test(now) && now !== before; }, "the last-synced time to move on", 4000);
+      assert.ok(await c.page.locator("#ace-alert").isHidden(), "no alert after a good sync");
+      assert.strictEqual(await c.page.locator("#ace-refresh").isDisabled(), false, "the button is enabled again");
+      await c.page.setViewportSize({ width: 390, height: 800 });
+      const over = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `no horizontal page overflow at 390px with the last-synced line (${over})`);
+    },
+  },
+  {
+    name: "Promote: Leads - ACE sync failure keeps the last synced rows and says so, with Retry",
+    seed: () => ({ ...seed({}), aceSync: { lastSyncedAt: "2026-12-17T08:00:00Z", syncError: "AccessDeniedException: not linked." }, aceSyncFails: "AccessDeniedException: not linked.", aceOpportunities: [
+      { id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Approved", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "none", leadCandidates: [] },
+    ] }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 1, "the last synced row", 8000);
+      await c.visible("#ace-alert", "the sync failure shows");
+      assert.strictEqual((await c.text("#ace-alert-text")).trim(), "Couldn't sync with AWS Partner Central: AccessDeniedException: not linked. Showing the opportunities as last synced.");
+      assert.match((await c.text("#ace-synced")).trim(), /^Last synced 17 Dec 2026/);
+      await c.page.click("#ace-retry");
+      await until(async () => c.aceWrites.filter((w) => w.path === "/partnerCentral/v1/ace/refresh").length === 1, "Retry to sync again", 4000);
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 1, "the row still there", 4000);
+    },
+  },
+  {
     name: "Promote: Leads - ACE grid shows Score when a row has one, and paginates above 50 rows",
     seed: () => ({ ...seed({}), aceOpportunities: Array.from({ length: 60 }, (_, i) => ({ id: `P${i}`, name: `Opp ${i}`, customer: `Cust ${i}`, stage: "Prospect", reviewStatus: "Approved", score: i === 0 ? 77 : i === 1 ? 55 : null, scoreSource: i === 0 ? "aws" : i === 1 ? "predicted" : null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "" })) }),
     async run(c) {

@@ -193,6 +193,7 @@ mis-edited collection can never lock everyone out.
 ## What the agent can and can't do
 
 **Can — read:** `whoami`, `get_pipeline_health`, `list_projects`, `list_backlog_items`,
+`list_ace_opportunities`, `get_ace_opportunity` (AWS ACE opportunities, see "AWS ACE opportunities over MCP"),
 `get_backlog_item`, `get_ready_for_testing_board`,
 `get_approved_for_deployment_board`, `get_project_docs`,
 `list_project_documents`, `get_project_document`,
@@ -297,6 +298,15 @@ it). Anyone else is refused. Recorded in the audit log.
 **`kanban_remove_attachment`** (`key`, `path` or `name`): removes the entry from `attachments[]`, deletes the Storage object, takes its inline `<img>` and caption out of the description, and lowers `attachmentCount`. A shared `name` is refused with the paths. Needs `board.write`; logged in the activity and `mcpAuditLog`.
 
 The small-file tool `kanban_attach_file`, screenshots the board takes itself and the rest follow below.
+
+### AWS ACE opportunities over MCP
+
+Two read tools return the AWS ACE opportunities on Promote › Leads from the console's synced copy of AWS Partner Central (17 Dec 2026). Read scope, no role, like `list_leads`; both are in `run_script`.
+
+- `list_ace_opportunities`: per opportunity `id`, `title`, `customer`, `stage` (Prospect to Launched, or Closed Lost), `reviewStatus`, `score`, `businessProblem`, `nextSteps`, `expectedMonthlyRevenue`, `targetCloseDate`, `awsProducts`, `solutions`, `marketplaceOffers` (identifiers as AWS returns them), `awsAccountTeam`, `collaborationChannel`, `lead` and `leadMatch` (`opportunity-id`, `aws-account-id`, `website`, `company-name`, `ambiguous`, `none`), `listed`, `lastSyncedAt`. Optional filters: `stage`, `reviewStatus`, `customer`, `q`, `leadId`, `includeUnlisted`; `limit` (50, max 200), `offset`. The answer also has `catalog`, `lastSyncedAt`, `syncError`, `total`, `byStage`.
+- `get_ace_opportunity` (`opportunityId`, or a `customer` naming one): that entry plus the customer's details and contacts, the partner team, `aws` (AWS's side), every expected-spend line, software revenue, marketing, review comments and the next-steps history.
+
+A call answers from the copy (synced hourly, on a Leads page load after 15 minutes, and by Sync now); `refresh: true` syncs from AWS first, and a copy missing or over two hours old syncs by itself. If the latest sync failed, `syncError` says why and the entries are the last good sync's. `collaborationChannel.status` is `unknown` unless AWS reports one: the Partner Central API does not expose it. No tool creates or edits an opportunity. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
 
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
@@ -1399,6 +1409,7 @@ script can call these existing read tools and nothing else:
 - Support Inbox: `list_support_threads`, `get_support_thread`
 - Run history: `list_aidan_runs`, `list_script_runs`, `list_search_runs`
 - Leads: `list_leads`, `get_lead`
+- AWS ACE opportunities: `list_ace_opportunities`, `get_ace_opportunity`
 - Staff Kanban and releases: `kanban_list_people`, `kanban_get_staff_names`, `kanban_list_tasks`, `kanban_get_task`, `kanban_search_tickets`, `kanban_release_report`
 - Prospects: `list_prospects`
 - Skills library: `list_skills`, `get_skill`, `list_skill_misses`

@@ -27,11 +27,39 @@ export function summarise(rows) {
 
 const norm = (s) => String(s || "").toLowerCase().replace(/\b(ltd|limited|plc|inc|llc|gmbh|corp|corporation|co|the)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 
-// The lead whose company is this opportunity's customer, or null.
+// The lead this opportunity belongs to, or null. The server matches each row
+// when it syncs (functions/partner-central.js → matchLeads: the opportunity id
+// recorded on the lead, then the AWS account id, the website, the company
+// name) and sends `lead` and `leadMatch`; that answer is used as it is, so a
+// lead linked to another opportunity is never picked by its name. Only a row
+// with no `leadMatch` (an older answer) falls back to the company name.
 export function matchLead(row, leads) {
+  const list = leads || [];
+  if (row && row.leadMatch) return row.lead ? list.find((l) => l && l.id === row.lead.id) || null : null;
+  const linked = row && row.id ? list.find((l) => l && l.aceOpportunityId && l.aceOpportunityId === row.id) : null;
+  if (linked) return linked;
   const target = norm(row && row.customer);
   if (!target) return null;
-  return (leads || []).find((l) => l && l.company && norm(l.company.name) === target) || null;
+  return list.find((l) => l && l.company && !l.aceOpportunityId && norm(l.company.name) === target) || null;
+}
+
+// How a row's lead was matched, for the Lead cell's tooltip.
+const MATCH_LABELS = { "opportunity-id": "Linked by the ACE opportunity id", "aws-account-id": "Matched by the AWS account id", website: "Matched by the website", "company-name": "Matched by the company name" };
+export function leadMatchNote(row) {
+  const m = row && row.leadMatch;
+  if (m === "ambiguous") {
+    const names = (row.leadCandidates || []).map((c) => c && c.name).filter(Boolean);
+    return `More than one lead could be this customer${names.length ? `: ${names.join(", ")}` : ""}. Link the right lead to this opportunity.`;
+  }
+  if (m && MATCH_LABELS[m]) return MATCH_LABELS[m];
+  return m === "none" ? "No lead matches this opportunity" : "No lead with this company name";
+}
+
+// "Last synced 17 Dec 2026, 09:40" in the viewer's own time, or "Not synced yet".
+export function syncedLabel(meta) {
+  const t = Date.parse(String((meta && meta.lastSyncedAt) || ""));
+  if (!Number.isFinite(t)) return "Not synced yet";
+  return `Last synced ${new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 }
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;

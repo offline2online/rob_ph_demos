@@ -2971,6 +2971,10 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
   // run on the next hourly call, so the request stays inside ace-ga4.yml's
   // 320 s curl limit.
   if (req.method === "POST" && keyMatches(req.get("x-board-key"), BOARD_API_KEY.value())) {
+    // The ACE opportunities' scheduled sync (partner-central.js → syncAce): the stored copy the Leads
+    // table and the MCP read tools use is refreshed from AWS here once an hour. First, so the jobs
+    // below read current stages. It never throws; a failure is recorded on partnerCentralState/aceSync.
+    try { const out = await getPartnerCentralApi().syncAceIfDue({ by: "hourly" }); if (!out.skipped) logger.info("ACE opportunities synced", out); } catch (err) { logger.error("ACE sync failed", { error: String((err && err.message) || err) }); }
     try { await getFunnelIngestJob().runIfDue(); } catch (err) { logger.error("funnelIngest (due run) failed", { error: String((err && err.message) || err) }); }
     // Prospects (TAM): the daily AWS Partner Account Mapping re-sync check
     // (account-mapping.js). It counts the records due a re-sync onto

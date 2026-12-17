@@ -2,7 +2,7 @@
 // look as Prospects (TAM)). Pure view: leads-page.js owns loading and the lead drawer.
 //   const g = mountAceGrid({ host, pop, onOpenLead, onOpen });  g.setRows(rows, leads);  g.setLoading(true);
 import { loadAgGrid } from "./docs-grid.js";
-import { matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, formatDateTime, reviewTone, isPastDate, aceScore, ACE_STAGES, ACE_REVIEW_STATUSES } from "./ace-core.js";
+import { matchLead, leadMatchNote, mailtoFor, partnerCentralHref, formatMonthly, formatDate, formatDateTime, reviewTone, isPastDate, aceScore, ACE_STAGES, ACE_REVIEW_STATUSES } from "./ace-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const PAGE = 50;
@@ -126,8 +126,8 @@ export function mountAceGrid({ host, pop, onOpenLead, onOpen = () => {} }) {
     };
     const leadCell = (p) => {
       const l = matchLead(p.data, leads);
-      if (!l) { const s = el("span", "ace-none", "No lead"); s.title = "No lead with this company name"; return s; }
-      const b = el("button", "ace-lead", "Lead card"); b.type = "button"; b.dataset.leadId = l.id;
+      if (!l) { const s = el("span", "ace-none", p.data.leadMatch === "ambiguous" ? "Check lead" : "No lead"); s.title = leadMatchNote(p.data); if (p.data.leadMatch) s.dataset.leadMatch = p.data.leadMatch; return s; }
+      const b = el("button", "ace-lead", "Lead card"); b.type = "button"; b.dataset.leadId = l.id; b.title = leadMatchNote(p.data); if (p.data.leadMatch) b.dataset.leadMatch = p.data.leadMatch;
       b.addEventListener("click", (e) => { e.stopPropagation(); onOpenLead(l.id); });
       return b;
     };
