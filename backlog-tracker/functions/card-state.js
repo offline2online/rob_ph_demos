@@ -140,6 +140,23 @@ function deployRefusal(project, items) {
   return { note: String(r.errorMessage || ""), since: finished };
 }
 
+// A Deploy session working on this train right now (deployRoutine
+// "in-progress", fired after the train's last approval), or null. Until 17
+// Dec 2026 the cards said "Approved · ready for Deploy to Main" for the whole
+// 10 to 30 minutes a PH Website Deploy session applies the site, which reads
+// as stuck and invites a second click.
+function deployRunning(project, items) {
+  const p = project || {};
+  const r = p.deployRoutine || {};
+  if (r.status !== "in-progress") return null;
+  const train = (items || []).filter((i) => i && onTrain(i) && i.status === "ready-to-publish");
+  if (!train.length) return null;
+  const fired = toMillis(r.firedAt);
+  const lastApproval = Math.max(0, ...train.map((i) => toMillis(i.approvedAt) || toMillis(i.statusEnteredAt)));
+  if (!fired || fired < lastApproval) return null;
+  return { since: fired, heartbeat: toMillis(r.heartbeatAt) || 0 };
+}
+
 // The first sentence of a refusal, short enough for one status line.
 function refusalLine(note) {
   const text = String(note || "").replace(/\s+/g, " ").trim().replace(/^(Deploy refused|WordPress side (?:NOT|not) applied)[:.]?\s*/i, "");
@@ -260,6 +277,8 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
       const why = refusalLine(refused.note);
       return result("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(refused.since)}`, "decision", refused.since || entered, now, { threshold: "backlog-blocked", action: "open" });
     }
+    const running = deployRunning(p, projectItems);
+    if (running) return result("deploying", `Deploying · Deploy session applying the site${age(running.since)}`, "automation", running.since, now);
     const gate = deployGate(p, projectItems, ctx);
     if (gate && gate.kind === "testing") return result("approved-waiting", `Approved · waits for ${gate.title} to be approved`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "revert") return result("approved-waiting", `Approved · waits for the revert of ${gate.title}`, "another ticket", entered, now, { threshold: "ready-to-publish" });
@@ -483,6 +502,8 @@ function trainState(project, items, now = Date.now(), ctx = {}) {
   const gate = deployGate(p, list, ctx);
   if (reason === "locked-unapproved") return out("locked-unapproved", `Release locked · ${gate && gate.title ? `${gate.title} not approved yet` : "a ticket not approved yet"}${age(since)}`, "tester", since, "test");
   if (gate && gate.line) return out("waiting", gate.line, gate.kind === "tests-red" ? "decision" : (gate.kind === "queued" ? "another project" : "tester"), 0, gate.kind === "testing" ? "test" : "open");
+  const running = deployRunning(p, list);
+  if (running && reason !== "deploy-refused") return out("deploying", `Deploying · Deploy session applying the site${age(running.since)}`, "automation", running.since);
   if (reason === "deploy-refused") {
     const why = refusalLine((deployRefusal(p, list) || {}).note);
     return out("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(since)}`, "decision", since, "open");
@@ -555,4 +576,4 @@ function statusEnteredPatch(before, after, nowIso) {
   return { statusEnteredAt: nowIso };
 }
 
-module.exports = { AUTO_ANSWER_LIMITS, selfAnswering, autoTriesUsed, personQuestion, PARK_OPTION, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, waitingOnMe, statusEnteredPatch, deployRefusal, refusalLine };
+module.exports = { AUTO_ANSWER_LIMITS, selfAnswering, autoTriesUsed, personQuestion, PARK_OPTION, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine };

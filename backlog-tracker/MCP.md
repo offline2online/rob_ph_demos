@@ -507,6 +507,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
 | | `record_visibility_check` (Search & AI visibility: one run's rows) | `list_visibility_questions`, `get_visibility_summary` | | | |
+| | `upsert_site_question`, `retire_site_question`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose.** `create_backlog_item` and
@@ -548,6 +549,8 @@ one `{id, title, status, statusLabel}` per dependency (`status` is
 `"deleted"` for a ticket that no longer exists). `list_backlog_items` adds
 `dependsOn` only to a ticket that has dependencies. How the order is used is in
 [`REQUIREMENTS.md` → "Build order"](REQUIREMENTS.md#build-order-14-nov-2026-ticket-ze8h8cfaezob0etsrjsh).
+
+### Write tools: your own Routine, agent tickets, owner scoping and approvals
 
 **Setting up your own personal Notify Claude Routine** (so board clicks you
 make fire a session under your own Claude account instead of the one
