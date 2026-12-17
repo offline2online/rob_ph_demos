@@ -137,11 +137,26 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 429 or challenge page is tried again, then COULD NOT CHECK and exit 2, never FAIL). A fixture server on 127.0.0.1, no network.
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "e2e-live.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 16 Dec 2026 (jBmGSHtgmj2i3j9IpTKR): FAQ entries: the ph_faq post type's rules (normalised question equal to the console's, the
+// duplicate test on case and s/z spelling, the answer as HTML/text/markdown, read-only rights, no public URL or sitemap, comparison.php
+// stepping aside for a moved page) and the Elementor side (the pilot's six entries, the Loop Item and section, the deploy check's rules).
+{ for (const [bin, f] of [["php", "faq-entries.test.php"], ["node", "faq-entries.test.mjs"]]) {
+    const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
+    process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
+// 16 Dec 2026 (he4yefXIPcFldnVaUng7): FAQ migration: the plan (one owner page per question, zero exact duplicates, every near-duplicate a
+// variant or resolved, the migration log), the four Elementor edits and the preview, the live check's rules; and every FAQ printer
+// stepping aside for a moved page, the Key facts statement headings and the console's normalised question in faq-entries.php.
+{ for (const [bin, f] of [["php", "faq-migration.test.php"], ["node", "faq-migration.test.mjs"]]) {
+    const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
+    process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
 // 12 Dec 2026: PH Quiet Versions (no WordPress/Elementor version in pages or feeds; readme.html and license.txt deleted).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "quiet-versions.test.php")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 12 Dec 2026: PH Admin 2FA (two-factor sign-in compulsory for administrators).
 { const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "admin-2fa.test.php")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 17 Dec 2026: faq-bank-push.mjs, the question bank pushed with the Deploy session's own ph-mcp login (fake ph-faq/v1).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "faq-bank-push.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 14 Dec 2026 (rNOqtnZaCZHwubKVORvu): the rendered hero layout check in Chromium (fixture heroes, and every industry-faq.php entry's hero
 // filled by industry-answers.php, so a snippet that prints into a hero turns the train red; about 20 s). Runs in build sessions too.

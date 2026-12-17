@@ -501,7 +501,8 @@ function operator_twin( $updated = '' ) {
 		}
 	}
 	$md .= "\nHow it's calculated: " . OPERATOR_HOW_CALC . "\n\n**" . OPERATOR_CALC_JOINT[0] . '** ' . OPERATOR_CALC_JOINT[1] . "\n\nOn the page, a browser agent can run the calculator with the WebMCP tool `estimate_rmn_earnings` (its `audience` is \"operator\" or \"retailer\").\n\n## FAQ\n\n";
-	foreach ( operator_faq() as $qa ) {
+	$moved = operator_faq_moved() ? faq_entries_qa_md( operator_page_id() ) : null; // the question bank's entries once the page moved
+	foreach ( null === $moved ? operator_faq() : $moved as $qa ) {
 		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n" . ( empty( $qa[2] ) ? '' : '[' . OPERATOR_FAQ_CTA[0] . '](' . OPERATOR_URL . OPERATOR_FAQ_CTA[1] . ")\n\n" );
 	}
 	$md .= "## Interactive product tour\n\n" . OPERATOR_TOUR_H . ': ' . OPERATOR_TOUR_P . ' Unlock it on the page (' . OPERATOR_URL . '#tour) with your full name, email, where you plan to operate, your background and your agreement to be contacted; our team will also follow up with more on the opportunity.' . "\n"
@@ -758,6 +759,11 @@ function operator_enqueue() {
 	wp_add_inline_script( 'ph-operator-10063', 'window.PH_OPERATOR = ' . wp_json_encode( array( 'endpoint' => '/wp-json/ph-site/v1/operator-lead', 'tour' => OPERATOR_TOUR_PATH ) ) . ';', 'before' );
 }
 
+/** True when the Run Your Own RMN page moved its FAQ to the question bank's loop (faq-entries.php faq_moved()); false in the tests. */
+function operator_faq_moved() {
+	return function_exists( __NAMESPACE__ . '\\faq_moved' ) && function_exists( 'get_page_by_path' ) && operator_page_id() > 0 && faq_moved( operator_page_id() );
+}
+
 /* ---------- Mount containers ---------- */
 
 /** A block's HTML by name ('calculator', 'faq', 'tour', 'request'), or '' for any other name. */
@@ -765,8 +771,8 @@ function operator_block_html( $name ) {
 	if ( 'calculator' === $name ) {
 		return operator_calculator_html();
 	}
-	if ( 'faq' === $name ) {
-		return operator_faq_html();
+	if ( 'faq' === $name ) { // nothing once the page moved its FAQ to the question bank (faq-entries.php, ticket he4yefXIPcFldnVaUng7)
+		return operator_faq_moved() ? '' : operator_faq_html();
 	}
 	if ( 'request' === $name ) {
 		return operator_request_html();

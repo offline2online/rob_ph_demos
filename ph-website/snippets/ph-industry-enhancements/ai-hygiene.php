@@ -133,20 +133,25 @@ function ai_date_shown_elsewhere( $html ) {
 	return $e && ! empty( $e['updated_end'] );
 }
 
-/** Question headings for each fact label. */
+/**
+ * The heading for each fact label: a statement, never a question (16 Dec 2026, ticket he4yefXIPcFldnVaUng7). The block used to ask
+ * the same seven questions on up to 19 pages ("How can I try Personalisation Hub?"), which made every page compete for one search and
+ * kept the question bank's duplicate report from reaching zero. Questions now live only in each page's FAQ, from the question bank
+ * (one owner page each); the facts keep their text, under these headings.
+ */
 function ai_question( $label, $name ) {
-	$q = [
-		'Best for'    => 'Who is Personalisation Hub for' . ( $name ? ' in ' . $name : '' ) . '?',
-		'Industries'  => 'Which industries does Personalisation Hub serve?',
-		'Outcomes'    => 'What results does Personalisation Hub help ' . ( $name ? $name . ' businesses ' : 'businesses ' ) . 'improve?',
-		'Touchpoints' => 'Which screens and channels can Personalisation Hub personalise?',
-		'Data used'   => 'What data does Personalisation Hub use?',
-		'Deployment'  => 'Where does Personalisation Hub run?',
-		'Devices'     => 'Which devices does Personalisation Hub work with?',
-		'Installation time' => 'How long does Personalisation Hub take to install?',
-		'Try it'      => 'How can I try Personalisation Hub?',
+	$h = [
+		'Best for'    => 'Who it is for' . ( $name ? ' in ' . $name : '' ),
+		'Industries'  => 'Industries served',
+		'Outcomes'    => 'Results it improves' . ( $name ? ' for ' . $name . ' businesses' : '' ),
+		'Touchpoints' => 'Screens and channels it personalises',
+		'Data used'   => 'Data it uses',
+		'Deployment'  => 'Where it runs',
+		'Devices'     => 'Devices it works with',
+		'Installation time' => 'Installation time',
+		'Try it'      => 'How to try it',
 	];
-	return $q[ $label ] ?? $label . '?';
+	return $h[ $label ] ?? $label;
 }
 
 function ai_related( $type, $key ) {
