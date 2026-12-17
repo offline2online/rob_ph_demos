@@ -32,6 +32,7 @@ const FAQ_TAX      = 'ph_faq_page';
 const FAQ_CAP      = 'ph_faq_sync';
 const FAQ_VIEW_CAP = 'edit_pages';
 const FAQ_QUERY_ID = 'ph_faq_page';
+const FAQ_ELEMENT_CACHE_KEY = '_elementor_element_cache';
 const FAQ_SYNC_USER = 'ph-mcp';
 const FAQ_CONSOLE_NOTE = 'Edit this question in the PH Agent Console. FAQ entries are written only by the console\'s sync; changes made here are refused.';
 const FAQ_LIMITS   = array( 'question' => 300, 'answer' => 4000, 'order' => 999, 'bank_id' => 64 );
@@ -358,6 +359,32 @@ function faq_elementor_template_ids( $elementor_data ) {
 	};
 	$walk( json_decode( (string) $elementor_data, true ) );
 	return array_values( array_unique( array_filter( $ids ) ) );
+}
+
+/**
+ * True when Elementor must neither read nor store its element cache (post meta FAQ_ELEMENT_CACHE_KEY) for this document: a document
+ * whose own Elementor data holds the FAQ loop (the section and list templates), or one that embeds such a template. 17 Dec 2026, the
+ * 00:36 deploy: Elementor's element cache stores a document's rendered output in that document's own meta, so the shared list
+ * template's cache was filled by whichever page rendered first after a cache clear (the home page) and every other page printed the
+ * home page's five questions, though the Loop Grid itself is marked _element_cache "no". $data_of returns a post's _elementor_data.
+ */
+function faq_element_cache_blocked( $meta_key, $post_id, $data_of ) {
+	if ( FAQ_ELEMENT_CACHE_KEY !== $meta_key || (int) $post_id < 1 ) {
+		return false;
+	}
+	$data = (string) $data_of( (int) $post_id );
+	if ( '' === $data ) {
+		return false;
+	}
+	if ( faq_elementor_has_loop( $data ) ) {
+		return true;
+	}
+	foreach ( faq_elementor_template_ids( $data ) as $tid ) {
+		if ( faq_elementor_has_loop( (string) $data_of( $tid ) ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -880,6 +907,27 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 			$query->set( $k, $v );
 		}
 	}, 99 );
+
+	/* ---- no Elementor element cache on the FAQ templates or the pages that embed them (faq_element_cache_blocked()) ---- */
+	$faq_cache_blocked = function ( $meta_key, $post_id ) {
+		static $memo = array();
+		if ( FAQ_ELEMENT_CACHE_KEY !== $meta_key ) {
+			return false;
+		}
+		$post_id = (int) $post_id;
+		if ( ! isset( $memo[ $post_id ] ) ) {
+			$memo[ $post_id ] = faq_element_cache_blocked( $meta_key, $post_id, function ( $id ) { return get_post_meta( (int) $id, '_elementor_data', true ); } );
+		}
+		return $memo[ $post_id ];
+	};
+	add_filter( 'get_post_metadata', function ( $value, $post_id, $meta_key, $single ) use ( $faq_cache_blocked ) {
+		return $faq_cache_blocked( $meta_key, $post_id ) ? ( $single ? '' : array() ) : $value;
+	}, 10, 4 );
+	foreach ( array( 'add_post_metadata', 'update_post_metadata' ) as $faq_hook ) {
+		add_filter( $faq_hook, function ( $check, $post_id, $meta_key ) use ( $faq_cache_blocked ) {
+			return $faq_cache_blocked( $meta_key, $post_id ) ? true : $check;
+		}, 10, 3 );
+	}
 
 	/* ---- the one FAQPage on a moved page ---- */
 

@@ -658,6 +658,7 @@ async function main(argv) {
     if (!dir) throw new Error('apply needs --snapshots <dir>');
     fs.mkdirSync(dir, { recursive: true });
     const t = await ensureList();
+    let prev = null;
     for (const pg of pages) {
       const want = listFor(p, pg.pageId);
       const have = (await wp('GET', `/ph-faq/v1/entries?owner_page_id=${pg.pageId}`)).filter((e) => e.status === 'publish');
@@ -674,13 +675,16 @@ async function main(argv) {
       r.changes.forEach((c) => console.log(`  ${pg.path}: ${c}`));
       if (r.changes.length) await wp('POST', `/wp/v2/pages/${pg.pageId}`, { meta: { _elementor_data: JSON.stringify(r.data) } });
       clearElementorCache();
-      const rc = await checkLive(p, [pg]);
+      // This page rendered first after the cache clear; the page moved before it must still print its own entries, not this
+      // page's (17 Dec 2026: a shared template's cache gave every page the first-rendered page's questions, unseen page by page).
+      const rc = await checkLive(p, prev ? [pg, prev] : [pg]);
       if (rc !== 0) {
         console.log(`  ${pg.path}: check failed: restoring the page from its snapshot`);
         await wp('POST', `/wp/v2/pages/${pg.pageId}`, { meta: { _elementor_data: page.meta._elementor_data } });
         clearElementorCache();
         return 1;
       }
+      prev = pg;
     }
     return 0;
   }

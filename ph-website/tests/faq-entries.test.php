@@ -130,6 +130,20 @@ ok( false !== strpos( $src, "'answer_md'      => faq_answer_md(" ), 'sync view: 
 ok( 1 === preg_match( "/function faq_find\\( \\\$bank_id \\) \\{\\s*\\\$q = get_posts\\( array\\( [^;]*'trash'/", $src ), 'sync: a re-sent bank id reuses its trashed entry, never a second one' );
 /* The 16 Dec 2026 20:08 deploy: the loop listed every entry by date and each item printed nothing */
 $tq = faq_entries_query_args( 10927 )['tax_query'];
+/* No Elementor element cache on the FAQ templates or the pages that embed them (17 Dec 2026, every page printed home's five). */
+$cache_docs = array(
+	11603 => '[{"id":"f0b0011","elType":"container","elements":[{"id":"f0b0013","elType":"widget","widgetType":"loop-grid","settings":{"post_query_query_id":"ph_faq_page"},"elements":[]}]}]',
+	3566  => '[{"id":"a","elType":"container","elements":[{"id":"f0b213566","elType":"widget","widgetType":"template","settings":{"template_id":"11603"},"elements":[]}]}]',
+	2330  => '[{"id":"h","elType":"widget","widgetType":"heading","settings":{"title":"Header"},"elements":[]}]',
+	4000  => '[{"id":"t","elType":"widget","widgetType":"template","settings":{"template_id":"2330"},"elements":[]}]',
+);
+$cache_of = function ( $id ) use ( $cache_docs ) { return $cache_docs[ $id ] ?? ''; };
+ok( faq_element_cache_blocked( '_elementor_element_cache', 11603, $cache_of ), 'element cache: blocked on the FAQ list template itself' );
+ok( faq_element_cache_blocked( '_elementor_element_cache', 3566, $cache_of ), 'element cache: blocked on a page that embeds the FAQ template' );
+ok( ! faq_element_cache_blocked( '_elementor_element_cache', 2330, $cache_of ) && ! faq_element_cache_blocked( '_elementor_element_cache', 4000, $cache_of ), 'element cache: other documents and templates keep theirs' );
+ok( ! faq_element_cache_blocked( '_elementor_data', 11603, $cache_of ) && ! faq_element_cache_blocked( '_elementor_element_cache', 0, $cache_of ), 'element cache: other meta keys and no post untouched' );
+ok( false !== strpos( $src, "add_filter( 'get_post_metadata'" ) && false !== strpos( $src, "'add_post_metadata', 'update_post_metadata'" ), 'element cache: neither read nor stored (meta filters registered)' );
+
 ok( faq_needs_page_args( 'ph_faq', array(), false, false, false, false ), 'page args: a front-end ph_faq query with no page tag gets the page args (the Loop Grid without the hook)' );
 ok( faq_needs_page_args( array( 'ph_faq' ), null, false, false, false, false ), 'page args: post_type as a one-item array too' );
 ok( ! faq_needs_page_args( 'ph_faq', $tq, false, false, false, false ), 'page args: a query already filtered to a page is left alone' );
