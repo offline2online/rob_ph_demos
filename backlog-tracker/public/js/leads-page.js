@@ -43,7 +43,7 @@ import {
   leadScore, partnerCentralStatusText, HOT_LEAD_SCORE, outreachWindowText, pcContactIncomplete,
 } from "./leads-core.js";
 import { normaliseProspect, planInbound, awsContactFrom, mergeContact, isAwsProspect, companyKey, AWS_PROSPECT_ID } from "./prospects-core.js";
-import { kpis, formatMonthly } from "./ace-core.js";
+import { kpis, formatMonthly, syncedLabel } from "./ace-core.js";
 import { mountAceGrid } from "./ace-grid.js";
 import { mountAceDetail } from "./ace-detail.js";
 import { normaliseDetail, compactSummary, mailto, companyDocId, COMPANY_COLLECTION, AWS_ROLES, withAwsPerson, detailForSave, awsTeamWithAce, awsRoleLabel } from "./prospect-detail-core.js";
@@ -1148,12 +1148,17 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
   const aceAlert = (msg) => {
     $("ace-alert-text").textContent = msg; $("ace-alert").hidden = !msg;
   };
-  async function loadAce() {
+  // The table reads the console's synced copy of AWS Partner Central (the server syncs first when the
+  // copy is over 15 minutes old). `sync: true` is the Sync now button: sync from AWS, then the same answer.
+  async function loadAce({ sync = false } = {}) {
     aceAlert("");
-    $("ace-count").textContent = "Loading…";
+    $("ace-count").textContent = sync ? "Syncing…" : "Loading…";
+    $("ace-refresh").disabled = true;
     if (aceRows) grid().setLoading(true);
     try {
-      const resp = await fetch("/partnerCentral/v1/ace", { method: "GET", headers: await apiHeaders() });
+      const resp = sync
+        ? await fetch("/partnerCentral/v1/ace/refresh", { method: "POST", headers: await apiHeaders(), body: "{}" })
+        : await fetch("/partnerCentral/v1/ace", { method: "GET", headers: await apiHeaders() });
       const body = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(resp.status === 403 ? (body.error || "Only editors and admins can see the ACE opportunities.") : (body.error || `HTTP ${resp.status}`));
       aceRows = Array.isArray(body.opportunities) ? body.opportunities : [];
@@ -1163,8 +1168,9 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
       aceRows = null;
       for (const id of ["ace-kpis", "ace-grid", "ace-empty"]) $(id).hidden = true;
       $("ace-count").textContent = "";
+      $("ace-synced").textContent = "";
       aceAlert(`Couldn't load the ACE opportunities: ${err && err.message ? err.message : err}`);
-    } finally { if (aceGrid) aceGrid.setLoading(false); }
+    } finally { if (aceGrid) aceGrid.setLoading(false); $("ace-refresh").disabled = false; }
   }
   function kpiCard(icon, label, value, tone) {
     return `<div class="ace-kpi" data-kpi="${tone}"><span class="ace-kpi-icon" aria-hidden="true"><span class="material-symbols-outlined">${icon}</span></span><div class="ace-kpi-text"><div class="ace-kpi-label">${esc(label)}</div><div class="ace-kpi-value">${value}</div></div></div>`;
@@ -1173,7 +1179,10 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
     if (!aceRows) return;
     const rows = aceRows;
     const n = rows.length;
-    $("ace-count").innerHTML = `${n}${meta.catalog === "Sandbox" ? ' <span class="ace-flag">Sandbox</span>' : ""}${meta.truncated ? ' <span class="ace-flag">first 100 shown</span>' : ""}`;
+    $("ace-count").innerHTML = `${n}${meta.catalog === "Sandbox" ? ' <span class="ace-flag">Sandbox</span>' : ""}${meta.truncated ? ' <span class="ace-flag">first 300 shown</span>' : ""}`;
+    // When the copy was last synced from AWS; a failed sync says so beside the rows of the last good one.
+    $("ace-synced").textContent = syncedLabel(meta);
+    aceAlert(meta.syncError ? `Couldn't sync with AWS Partner Central: ${meta.syncError} Showing the opportunities as last synced.` : "");
     $("ace-empty").hidden = n > 0;
     for (const id of ["ace-kpis", "ace-grid"]) $(id).hidden = n === 0;
     if (n) {
@@ -1183,9 +1192,10 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
     }
     grid().setRows(rows, leads);
   }
-  $("ace-refresh").addEventListener("click", () => loadAce());
+  $("ace-refresh").addEventListener("click", () => loadAce({ sync: true }));
   $("ace-new").addEventListener("click", (e) => aceDetail().openNew(e.currentTarget));
-  $("ace-retry").addEventListener("click", () => loadAce());
+  // Retry: sync again when rows are showing (the sync failed); a load that failed outright is loaded again.
+  $("ace-retry").addEventListener("click", () => loadAce({ sync: !!aceRows }));
 
   return { start, stop, render, stageLabel, roleLabel, open: openLead, openSummary };
 }

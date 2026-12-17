@@ -1,6 +1,6 @@
 // Promote › Leads ACE table rules: public/js/ace-core.js.   node ace.test.mjs
 import assert from "node:assert/strict";
-import { summarise, matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, aceScore, checkDocument, docDisplayName, formatDateTime } from "../public/js/ace-core.js";
+import { summarise, matchLead, leadMatchNote, syncedLabel, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, aceScore, checkDocument, docDisplayName, formatDateTime, detailView } from "../public/js/ace-core.js";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
@@ -96,6 +96,52 @@ t("documents: PDF, Office, image and zip up to 50 MB only", () => {
   assert.equal(checkDocument({ name: "a.pdf", size: 0 }).ok, false);
   assert.equal(docDisplayName("1762500000000-plan.pdf"), "plan.pdf");
   assert.equal(formatDateTime("2026-10-01T09:00:00Z"), "1 Oct 2026");
+});
+
+t("the detail dialog's read view: what needs attention first, four figures, full text", () => {
+  const now = new Date("2026-12-17T00:00:00Z");
+  const v = detailView({ id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Action Required", score: 55, scoreSource: "predicted", expectedMonthly: { amount: 1200, currency: "USD" }, targetCloseDate: "2026-12-01", nextSteps: "Send quote", description: "Line one\nLine two", website: "acme.example", createdDate: "2026-10-01T09:00:00Z", awsSeller: { name: "Ann Lee" } }, now);
+  assert.equal(v.customer, "Acme Retail");
+  assert.equal(v.title, "Menu boards");
+  assert.equal(v.reviewTone, "bad");
+  assert.deepEqual(v.attention.map((a) => a.tone), ["bad", "warn"]);
+  assert.match(v.attention[1].text, /1 Dec 2026/);
+  assert.deepEqual(v.figures.map((f) => f.label), ["Monthly AWS revenue", "Expected delivery", "Score", "AWS account manager"]);
+  assert.equal(v.figures[0].value, "US$1,200");
+  assert.equal(v.figures[1].tone, "past");
+  assert.equal(v.figures[2].value, "55"); assert.equal(v.figures[2].sub, "Predicted");
+  assert.equal(v.figures[3].value, "Ann Lee");
+  assert.equal(v.problem, "Line one\nLine two", "line breaks are kept");
+  assert.equal(v.details[0].href, "https://acme.example/");
+  assert.equal(v.details.at(-1).value, "O1");
+  const empty = detailView({ id: "O2", name: "", reviewStatus: "Approved", website: "javascript:alert(1)" }, now);
+  assert.equal(empty.title, "O2");
+  assert.deepEqual(empty.attention, []);
+  assert.deepEqual(empty.figures.map((f) => f.empty), [true, true, true, true]);
+  assert.equal(empty.problem, ""); assert.equal(empty.nextSteps, "");
+  assert.equal(empty.details[0].href, "", "only http(s) links");
+});
+
+// Ticket tF7Dwyj3Tx5NVX3Rlfje: the server matches each row to its lead; the table uses that answer.
+t("a row the server matched opens that lead, never another lead with the same company name", () => {
+  const leads = [{ id: "L1", company: { name: "Acme Retail" } }, { id: "L2", company: { name: "Acme Retail" } }];
+  assert.equal(matchLead({ id: "O1", customer: "Acme Retail", lead: { id: "L2", name: "Acme Retail" }, leadMatch: "opportunity-id" }, leads).id, "L2");
+  assert.equal(matchLead({ id: "O2", customer: "Acme Retail", lead: null, leadMatch: "none" }, leads), null, "the server said no lead: the name is not tried again");
+  assert.equal(matchLead({ id: "O3", customer: "Acme Retail", lead: null, leadMatch: "ambiguous" }, leads), null);
+  assert.equal(matchLead({ id: "O4", customer: "Acme Retail", lead: { id: "gone" }, leadMatch: "company-name" }, leads), null, "a lead that is no longer on the board is not linked");
+  // An older answer with no leadMatch: the id on the lead first, and a lead linked elsewhere is not name-matched.
+  const linked = [{ id: "L1", company: { name: "Acme Retail" }, aceOpportunityId: "O9" }, { id: "L2", company: { name: "Other" }, aceOpportunityId: "O5" }];
+  assert.equal(matchLead({ id: "O5", customer: "Acme Retail" }, linked).id, "L2");
+  assert.equal(matchLead({ id: "O6", customer: "Acme Retail" }, linked), null);
+});
+t("the Lead cell says how the lead was matched, and the header when the table was last synced", () => {
+  assert.equal(leadMatchNote({ leadMatch: "opportunity-id" }), "Linked by the ACE opportunity id");
+  assert.equal(leadMatchNote({ leadMatch: "aws-account-id" }), "Matched by the AWS account id");
+  assert.match(leadMatchNote({ leadMatch: "ambiguous", leadCandidates: [{ id: "a", name: "Twin" }, { id: "b", name: "Twin Inc" }] }), /More than one lead could be this customer: Twin, Twin Inc\./);
+  assert.equal(leadMatchNote({ leadMatch: "none" }), "No lead matches this opportunity");
+  assert.equal(leadMatchNote({}), "No lead with this company name");
+  assert.equal(syncedLabel({}), "Not synced yet");
+  assert.match(syncedLabel({ lastSyncedAt: "2026-12-17T09:40:00Z" }), /^Last synced \d{1,2} Dec 2026, \d{2}:\d{2}$/);
 });
 
 console.log(`ace: ${n} passed`);

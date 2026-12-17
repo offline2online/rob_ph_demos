@@ -6023,6 +6023,8 @@ TOOLS.push(...kanban.kanbanTools({ textResult, toolError, audit, checkInterface,
 TOOLS.push(...kanbanAgent.agentTools({ textResult, toolError, audit, helpers: kanbanHelpers }));
 // Promote › Leads: read the pipeline, move one company between stages (functions/leads.js).
 TOOLS.push(...leads.leadsTools({ textResult, toolError, audit }));
+// Promote › Leads → AWS ACE opportunities: read the synced copy of AWS Partner Central, stage and every detail (functions/ace-tools.js).
+TOOLS.push(...require("./ace-tools").aceTools({ textResult, toolError, audit }));
 // Promote › Prospects (TAM): read the database, add and enrich companies (functions/prospects.js).
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).

@@ -111,6 +111,7 @@ export async function startHarness() {
     const routineWrites = [];
     let routineBound = !!(seed.routineBinding && seed.routineBinding.hasRoutineBinding);
     const aceStore = (seed.aceOpportunities || []).map((o) => ({ ...o }));
+    const aceSync0 = { lastSyncedAt: "2026-12-17T08:00:00Z", ...(seed.aceSync || {}) };
     // Hot Lead → ACE opportunity draft (functions/ace-draft.js): seed.leadAce[leadId] is what
     // GET /partnerCentral/v1/leads/{id}/ace answers; seed.aceSyncPending is the queued stage changes.
     const leadAce = JSON.parse(JSON.stringify(seed.leadAce || {}));
@@ -186,6 +187,16 @@ export async function startHarness() {
           aceStore.unshift(opp);
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: opp.id, opportunity: opp }) });
         }
+        // The synced copy (functions/partner-central.js → syncAce). seed.aceSync is its status
+        // ({ lastSyncedAt, syncError }); Sync now (POST /v1/ace/refresh) stamps a new lastSyncedAt
+        // unless seed.aceSyncFails, and is recorded in aceWrites.
+        const aceList = () => ({ catalog: "Sandbox", truncated: false, opportunities: aceStore, lastSyncedAt: aceSync0.lastSyncedAt || null, syncError: aceSync0.syncError || null });
+        if (url.pathname === "/partnerCentral/v1/ace/refresh" && route.request().method() === "POST") {
+          aceWrites.push({ method: "POST", path: url.pathname, body: {} });
+          if (seed.aceStatus && seed.aceStatus !== 200) return route.fulfill({ status: seed.aceStatus, contentType: "application/json", body: JSON.stringify({ error: seed.aceError || "Server error" }) });
+          if (seed.aceSyncFails) aceSync0.syncError = seed.aceSyncFails; else { aceSync0.lastSyncedAt = "2026-12-17T09:40:00Z"; aceSync0.syncError = null; }
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aceList()) });
+        }
         const aceOne = /^\/partnerCentral\/v1\/ace\/([^/]+)$/.exec(url.pathname);
         if (aceOne) {
           const opp = aceStore.find((o) => o.id === decodeURIComponent(aceOne[1]));
@@ -199,7 +210,7 @@ export async function startHarness() {
         }
         if (url.pathname === "/partnerCentral/v1/ace") {
           if (seed.aceStatus && seed.aceStatus !== 200) return route.fulfill({ status: seed.aceStatus, contentType: "application/json", body: JSON.stringify({ error: seed.aceError || "Server error" }) });
-          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ catalog: "Sandbox", truncated: false, opportunities: aceStore }) });
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aceList()) });
         }
         // Hot Lead → ACE opportunity draft: the lead summary's read (not recorded), Draft (a create held
         // for approval, predicted score 64) and Sync ACE stages (one call); writes go in pcAgentCalls.

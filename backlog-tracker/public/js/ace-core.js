@@ -27,11 +27,39 @@ export function summarise(rows) {
 
 const norm = (s) => String(s || "").toLowerCase().replace(/\b(ltd|limited|plc|inc|llc|gmbh|corp|corporation|co|the)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 
-// The lead whose company is this opportunity's customer, or null.
+// The lead this opportunity belongs to, or null. The server matches each row
+// when it syncs (functions/partner-central.js → matchLeads: the opportunity id
+// recorded on the lead, then the AWS account id, the website, the company
+// name) and sends `lead` and `leadMatch`; that answer is used as it is, so a
+// lead linked to another opportunity is never picked by its name. Only a row
+// with no `leadMatch` (an older answer) falls back to the company name.
 export function matchLead(row, leads) {
+  const list = leads || [];
+  if (row && row.leadMatch) return row.lead ? list.find((l) => l && l.id === row.lead.id) || null : null;
+  const linked = row && row.id ? list.find((l) => l && l.aceOpportunityId && l.aceOpportunityId === row.id) : null;
+  if (linked) return linked;
   const target = norm(row && row.customer);
   if (!target) return null;
-  return (leads || []).find((l) => l && l.company && norm(l.company.name) === target) || null;
+  return list.find((l) => l && l.company && !l.aceOpportunityId && norm(l.company.name) === target) || null;
+}
+
+// How a row's lead was matched, for the Lead cell's tooltip.
+const MATCH_LABELS = { "opportunity-id": "Linked by the ACE opportunity id", "aws-account-id": "Matched by the AWS account id", website: "Matched by the website", "company-name": "Matched by the company name" };
+export function leadMatchNote(row) {
+  const m = row && row.leadMatch;
+  if (m === "ambiguous") {
+    const names = (row.leadCandidates || []).map((c) => c && c.name).filter(Boolean);
+    return `More than one lead could be this customer${names.length ? `: ${names.join(", ")}` : ""}. Link the right lead to this opportunity.`;
+  }
+  if (m && MATCH_LABELS[m]) return MATCH_LABELS[m];
+  return m === "none" ? "No lead matches this opportunity" : "No lead with this company name";
+}
+
+// "Last synced 17 Dec 2026, 09:40" in the viewer's own time, or "Not synced yet".
+export function syncedLabel(meta) {
+  const t = Date.parse(String((meta && meta.lastSyncedAt) || ""));
+  if (!Number.isFinite(t)) return "Not synced yet";
+  return `Last synced ${new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 }
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
@@ -174,4 +202,51 @@ export const docDisplayName = (stored) => String(stored || "").replace(/^\d{10,}
 export function formatDateTime(iso) {
   const t = Date.parse(String(iso || ""));
   return Number.isFinite(t) ? formatDate(new Date(t).toISOString()) : "";
+}
+
+// ── The detail dialog's read view (ace-detail.js; ticket Tc1vOuWir0wc3V9HQkO0) ──
+// What an opened opportunity shows, in reading order: customer, title, ACE stage and review
+// status; anything that needs attention first; four key figures; the customer business problem
+// and next steps in full; then the quieter details. Plain values only: the dialog escapes them.
+const webHref = (s) => {
+  const v = String(s || "").trim();
+  if (!v) return "";
+  const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+  try { const u = new URL(url); return u.protocol === "http:" || u.protocol === "https:" ? u.href : ""; } catch { return ""; }
+};
+export function detailView(row, now = new Date()) {
+  const r = row || {};
+  const text = (v) => String(v == null ? "" : v).trim();
+  const tone = reviewTone(r.reviewStatus);
+  const s = aceScore(r);
+  const monthly = formatMonthly(r.expectedMonthly);
+  const delivery = formatDate(r.targetCloseDate);
+  const past = isPastDate(r.targetCloseDate, now);
+  const seller = r.awsSeller && text(r.awsSeller.name);
+  const attention = [];
+  if (tone === "bad") attention.push({ tone: "bad", text: `AWS review: ${text(r.reviewStatus)}. Open it in Partner Central to see what AWS needs.` });
+  if (past) attention.push({ tone: "warn", text: `The expected delivery date (${delivery}) has passed.` });
+  const website = text(r.website);
+  return {
+    customer: text(r.customer),
+    title: text(r.name) || text(r.id) || "Opportunity",
+    stage: text(r.stage),
+    reviewStatus: text(r.reviewStatus) || "No review status",
+    reviewTone: tone,
+    attention,
+    figures: [
+      { label: "Monthly AWS revenue", value: monthly || "Not set", empty: !monthly },
+      { label: "Expected delivery", value: delivery || "Not set", empty: !delivery, tone: past ? "past" : "" },
+      { label: "Score", value: s.value == null ? "Not scored" : String(s.value), empty: s.value == null, sub: s.predicted ? "Predicted" : "" },
+      { label: "AWS account manager", value: seller || "Not assigned", empty: !seller },
+    ],
+    problem: text(r.description),
+    nextSteps: text(r.nextSteps),
+    details: [
+      website ? { label: "Customer website", value: website, href: webHref(website) } : null,
+      { label: "Created", value: formatDateTime(r.createdDate) || "–" },
+      { label: "Last updated", value: formatDateTime(r.lastModifiedDate) || "–" },
+      r.id ? { label: "Opportunity ID", value: text(r.id) } : null,
+    ].filter(Boolean),
+  };
 }

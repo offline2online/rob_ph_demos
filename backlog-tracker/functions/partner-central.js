@@ -29,7 +29,10 @@
 //   GET   /v1/audit                        last 50 calls
 //   POST  /v1/config   {catalog, confirm}  switch catalogue (AWS needs confirm:"LIVE")
 //   GET   /v1/opportunities                list
-//   GET   /v1/ace                          normalised rows for Promote › Leads (editors too)
+//   GET   /v1/ace                          the synced ACE opportunities for Promote › Leads (editors too):
+//                                          the stored copy (aceOpportunities), synced from AWS first when
+//                                          the last sync is older than 15 minutes
+//   POST  /v1/ace/refresh                  sync from AWS now, then the same answer (editors; "Sync now")
 //   GET   /v1/ace/{id}  POST /v1/ace  PATCH /v1/ace/{id}   one opportunity, create, update (editors; the
 //                                          console's detail dialog; update is read-merge-write)
 //   POST  /v1/opportunities                create
@@ -66,6 +69,14 @@ const ROLE_RANK = { viewer: 1, editor: 2, admin: 3 };
 const AUDIT = "partnerCentralAudit";
 const STATE_DOC = ["partnerCentralState", "status"];
 const CONFIG_DOC = ["partnerCentralState", "config"]; // server-only, so the LIVE confirmation cannot be bypassed from a browser
+// The synced copy of the ACE opportunities (server-only, like partnerCentralState): one document per
+// opportunity and catalogue, and the sync's own status. See syncAce below.
+const ACE_STORE = "aceOpportunities";
+const ACE_SYNC_DOC = ["partnerCentralState", "aceSync"];
+const ACE_FRESH_MS = 15 * 60 * 1000; // a table load older than this syncs first
+const ACE_HOURLY_MS = 50 * 60 * 1000; // the hourly call syncs when the copy is older than this
+const ACE_LEASE_MS = 5 * 60 * 1000; // one sync at a time across instances; a crashed run frees itself
+const ACE_MAX_PAGES = 6; const ACE_MAX = 300;
 
 // The complete set of AWS operations this module may send. Adding one is a
 // code change that shows up in review — there is deliberately no "submit".
@@ -159,7 +170,9 @@ function expectedMonthly(project) {
 function normaliseOpportunity(summary, detail, awsSummary) {
   const o = { ...(summary || {}), ...(detail || {}) };
   const life = o.LifeCycle || o.Lifecycle || {};
-  const team = Array.isArray(o.AwsTeam) ? o.AwsTeam : Array.isArray(o.AwsSalesTeam) ? o.AwsSalesTeam : [];
+  // The AWS account team is on GetAwsOpportunitySummary (OpportunityTeam); older shapes carried it on the opportunity.
+  const awsTeamRaw = awsSummary && Array.isArray(awsSummary.OpportunityTeam) && awsSummary.OpportunityTeam.length ? awsSummary.OpportunityTeam : null;
+  const team = awsTeamRaw || (Array.isArray(o.AwsTeam) ? o.AwsTeam : Array.isArray(o.AwsSalesTeam) ? o.AwsSalesTeam : []);
   const rep = team.find((m) => m && m.Email) || team[0] || null;
   const insights = o.AwsOpportunityInsights || o.Insights || {};
   const awsInsights = (awsSummary && awsSummary.Insights) || {};
@@ -191,6 +204,165 @@ function normaliseOpportunity(summary, detail, awsSummary) {
     awsSeller: rep ? { name: text([rep.FirstName, rep.LastName].filter(Boolean).join(" ") || rep.Email, 120), email: text(rep.Email, 200), title: text(rep.BusinessTitle, 120) } : null,
     partnerCentralUrl: id ? `${PC_OPPORTUNITY_URL}${encodeURIComponent(id)}` : null,
   };
+}
+
+// ── The whole opportunity, for the synced copy and the MCP read tools ─────
+// (ticket tF7Dwyj3Tx5NVX3Rlfje). normaliseOpportunity above is the table row;
+// this adds everything else GetOpportunity and GetAwsOpportunitySummary
+// return, flattened and bounded, so an agent can read an opportunity in full.
+// Field names follow the published Selling API model and are read
+// defensively: a part AWS does not send is an empty list or null, never a guess.
+const list = (v, max = 40, len = 200) => (Array.isArray(v) ? v.map((x) => text(x, len)).filter(Boolean).slice(0, max) : []);
+const person = (m) => {
+  if (!m || typeof m !== "object") return null;
+  const name = text([m.FirstName, m.LastName].filter(Boolean).join(" "), 120);
+  const out = { name: name || text(m.Email, 200), email: text(m.Email, 200), title: text(m.BusinessTitle, 120), phone: text(m.Phone, 40) };
+  return out.name || out.email ? out : null;
+};
+const people = (v, max = 20) => (Array.isArray(v) ? v.map(person).filter(Boolean).slice(0, max) : []);
+const COLLABORATION_NOTE = "Not available from the AWS Partner Central API as of this sync. Check the opportunity's Collaboration Channels tab in Partner Central.";
+// AWS's API has no documented field for an opportunity's collaboration (Slack)
+// channel. If a reply ever carries one, report it; otherwise say plainly that
+// the API did not report it. Never inferred.
+function collaborationChannel(...sources) {
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (!/collaboration|slack/i.test(k) || v === null || v === undefined || v === "") continue;
+      if (typeof v === "object" && !Array.isArray(v)) {
+        const status = text(first(v.Status, v.State, v.ChannelStatus), 60);
+        return { status: status || "reported", name: text(first(v.Name, v.ChannelName), 120) || null, url: text(first(v.Url, v.ChannelUrl), 300) || null, note: null };
+      }
+      return { status: text(Array.isArray(v) ? (v.length ? "reported" : "none") : v, 60), name: null, url: null, note: null };
+    }
+  }
+  return { status: "unknown", name: null, url: null, note: COLLABORATION_NOTE };
+}
+
+function opportunityDetails(summary, detail, awsSummary) {
+  const o = { ...(summary || {}), ...(detail || {}) };
+  const aws = awsSummary && typeof awsSummary === "object" ? awsSummary : {};
+  const life = o.LifeCycle || o.Lifecycle || {};
+  const project = o.Project || {};
+  const account = (o.Customer && o.Customer.Account) || {};
+  const addr = account.Address || {};
+  const rel = o.RelatedEntityIdentifiers || {};
+  const awsRel = aws.RelatedEntityIds || aws.RelatedEntityIdentifiers || {};
+  const uniq = (...ls) => [...new Set(ls.flat())];
+  const sw = o.SoftwareRevenue && typeof o.SoftwareRevenue === "object" ? o.SoftwareRevenue : null;
+  const mk = o.Marketing && typeof o.Marketing === "object" && Object.keys(o.Marketing).length ? o.Marketing : null;
+  const insights = aws.Insights || {};
+  const awsLife = aws.LifeCycle || {};
+  const spend = (Array.isArray(project.ExpectedCustomerSpend) ? project.ExpectedCustomerSpend : []).slice(0, 10).map((s) => {
+    const n = Number(s && s.Amount);
+    return { amount: Number.isFinite(n) ? n : null, currency: text(s && s.CurrencyCode, 3) || null, frequency: text(s && s.Frequency, 20) || null, targetCompany: text(s && s.TargetCompany, 160) || null };
+  });
+  const history = (Array.isArray(life.NextStepsHistory) ? life.NextStepsHistory : []).slice(-20).map((h) => ({ at: text(h && h.Time, 30) || null, text: text(h && h.Value, 2000) }));
+  const awsTeam = people(first(Array.isArray(aws.OpportunityTeam) && aws.OpportunityTeam.length ? aws.OpportunityTeam : null, o.AwsTeam, o.AwsSalesTeam));
+  const hasAws = Object.keys(aws).length > 0;
+  return {
+    arn: text(o.Arn, 300) || null,
+    partnerOpportunityIdentifier: text(o.PartnerOpportunityIdentifier, 120) || null,
+    opportunityType: text(o.OpportunityType, 60) || null,
+    origin: text(first(aws.Origin, o.Origin), 60) || null,
+    primaryNeedsFromAws: list(o.PrimaryNeedsFromAws),
+    closedLostReason: text(life.ClosedLostReason, 120) || null,
+    reviewStatusReason: text(life.ReviewStatusReason, 200) || null,
+    reviewComments: text(life.ReviewComments, 2000) || null,
+    nextStepsHistory: history,
+    customerUseCase: text(project.CustomerUseCase, 200) || null,
+    deliveryModels: list(project.DeliveryModels),
+    salesActivities: list(project.SalesActivities),
+    apnPrograms: list(project.ApnPrograms),
+    competitor: text(project.CompetitorName, 120) || null,
+    otherCompetitors: text(project.OtherCompetitorNames, 300) || null,
+    otherSolutionDescription: text(project.OtherSolutionDescription, 500) || null,
+    additionalComments: text(project.AdditionalComments, 2000) || null,
+    relatedOpportunityIdentifier: text(project.RelatedOpportunityIdentifier, 64) || null,
+    expectedSpend: spend,
+    customerCountry: text(addr.CountryCode, 3) || null,
+    customerCity: text(addr.City, 120) || null,
+    customerRegion: text(addr.StateOrRegion, 120) || null,
+    customerPostalCode: text(addr.PostalCode, 20) || null,
+    customerDuns: text(account.Duns, 12) || null,
+    customerContacts: people(o.Customer && o.Customer.Contacts),
+    // Identifiers exactly as AWS returns them (product and solution ids, Marketplace offer ids).
+    awsProducts: uniq(list(rel.AwsProducts), list(awsRel.AwsProducts)),
+    solutions: uniq(list(rel.Solutions), list(awsRel.Solutions)),
+    marketplaceOffers: list(rel.AwsMarketplaceOffers),
+    marketplaceOfferSets: list(rel.AwsMarketplaceOfferSets),
+    softwareRevenue: sw ? {
+      deliveryModel: text(sw.DeliveryModel, 60) || null, effectiveDate: text(sw.EffectiveDate, 10) || null, expirationDate: text(sw.ExpirationDate, 10) || null,
+      amount: sw.Value && Number.isFinite(Number(sw.Value.Amount)) ? Number(sw.Value.Amount) : null, currency: text(sw.Value && sw.Value.CurrencyCode, 3) || null,
+    } : null,
+    marketing: mk ? { source: text(mk.Source, 60) || null, campaignName: text(mk.CampaignName, 200) || null, channels: list(mk.Channels), useCases: list(mk.UseCases), awsFundingUsed: text(mk.AwsFundingUsed, 10) || null } : null,
+    partnerTeam: people(o.OpportunityTeam),
+    awsTeam,
+    // What AWS holds on its side of the opportunity; null until AWS has a summary (an unsubmitted draft has none).
+    aws: hasAws ? {
+      involvementType: text(aws.InvolvementType, 60) || null,
+      involvementTypeChangeReason: text(aws.InvolvementTypeChangeReason, 120) || null,
+      visibility: text(aws.Visibility, 40) || null,
+      stage: text(awsLife.Stage, 60) || null,
+      nextSteps: text(awsLife.NextSteps, 2000) || null,
+      targetCloseDate: text(awsLife.TargetCloseDate, 10) || null,
+      closedLostReason: text(awsLife.ClosedLostReason, 120) || null,
+      engagementScore: text(insights.EngagementScore, 40) || null,
+      nextBestActions: text(insights.NextBestActions, 2000) || null,
+    } : null,
+    collaborationChannel: collaborationChannel(o, life, aws, insights),
+  };
+}
+
+// ── Which lead is this opportunity's? ─────────────────────────────────────
+// First hit wins: the opportunity id recorded on the lead (leads.aceOpportunityId,
+// or the lead's ACE draft, leadAce.opportunityId), then the customer's 12-digit
+// AWS account id, then the website's domain, then the company name. A lead
+// linked to one opportunity by id is never matched to another by a weaker
+// rule, and a weaker rule that finds more than one lead picks none: the row
+// says "ambiguous" and names the candidates. Pure.
+const FREE_MAIL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com"]);
+const TWO_PART_TLD = /\.(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
+function matchDomain(u) {
+  const s = String(u || "").trim().toLowerCase();
+  if (!s) return "";
+  let host = "";
+  try { host = new URL(/^https?:\/\//.test(s) ? s : `https://${s}`).hostname.replace(/^www\./, ""); } catch { return ""; }
+  const parts = host.split(".").filter(Boolean);
+  if (parts.length < 2) return "";
+  const dom = parts.slice(TWO_PART_TLD.test(host) ? -3 : -2).join(".");
+  return FREE_MAIL.has(dom) ? "" : dom;
+}
+const matchName = (n) => String(n || "").toLowerCase().replace(/\b(ltd|limited|plc|inc|llc|gmbh|pty|corp|corporation|co|group|the)\b\.?/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+const leadLabel = (l) => text((l.company && l.company.name) || l.id, 160);
+
+// rows: normalised opportunities; leads: [{id, company, aceOpportunityId, ...}];
+// drafts: [{leadId, opportunityId}] (leadAce). Returns id → { lead, leadMatch, leadCandidates }.
+function matchLeads(rows, leads, drafts) {
+  const pool = (Array.isArray(leads) ? leads : []).filter((l) => l && l.id && l.test !== true && !l.archivedAt && l.archived !== true && (l.leadType || "company") === "company");
+  const byId = new Map(pool.map((l) => [l.id, l]));
+  const linked = new Map(); // opportunity id → lead, by an explicit id link
+  const linkedLeads = new Set();
+  const link = (oppId, lead) => { const k = String(oppId || ""); if (!k || !lead) return; if (!linked.has(k)) linked.set(k, lead); linkedLeads.add(lead.id); };
+  for (const l of pool) link(l.aceOpportunityId, l);
+  for (const d of Array.isArray(drafts) ? drafts : []) if (d && d.opportunityId) link(d.opportunityId, byId.get(d.leadId));
+  const free = pool.filter((l) => !linkedLeads.has(l.id));
+  const out = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || !r.id) continue;
+    const hit = (lead, by) => ({ lead: { id: lead.id, name: leadLabel(lead) }, leadMatch: by, leadCandidates: [] });
+    if (linked.has(r.id)) { out.set(r.id, hit(linked.get(r.id), "opportunity-id")); continue; }
+    const tiers = [
+      ["aws-account-id", /^\d{12}$/.test(String(r.awsAccountId || "")) ? free.filter((l) => String((l.company && l.company.awsAccountId) || "") === r.awsAccountId) : []],
+      ["website", matchDomain(r.website) ? free.filter((l) => matchDomain(l.company && l.company.website) === matchDomain(r.website)) : []],
+      ["company-name", matchName(r.customer) ? free.filter((l) => matchName(l.company && l.company.name) === matchName(r.customer)) : []],
+    ];
+    const tier = tiers.find(([, c]) => c.length);
+    if (!tier) out.set(r.id, { lead: null, leadMatch: "none", leadCandidates: [] });
+    else if (tier[1].length === 1) out.set(r.id, hit(tier[1][0], tier[0]));
+    else out.set(r.id, { lead: null, leadMatch: "ambiguous", leadCandidates: tier[1].slice(0, 10).map((l) => ({ id: l.id, name: leadLabel(l) })) });
+  }
+  return out;
 }
 
 // ── Editing ACE opportunities from the console ───────────────────────────
@@ -617,49 +789,170 @@ function createPartnerCentralApi({
     return rows.map((r) => (r && r.score === null && predicted.has(r.id) ? { ...r, score: predicted.get(r.id), scoreSource: "predicted" } : r));
   }
 
-  // Normalised ACE rows: the list, then each opportunity's detail (the AWS
-  // team) and AWS summary (the score), a few at a time. A detail that fails
-  // leaves that row with what the list gave. Cached for a minute.
-  let aceCache = null;
-  async function aceOpportunities(ctx) {
-    if (aceCache && now().getTime() - aceCache.at < 60000) return aceCache.out;
+  // ── The synced copy of the ACE opportunities (ticket tF7Dwyj3Tx5NVX3Rlfje) ──
+  // syncAce reads every opportunity from AWS (the list, then each one's detail
+  // and AWS summary, a few at a time) and stores it whole in
+  // aceOpportunities/{catalog}_{id} (server-only): the table row, every other
+  // detail (opportunityDetails), its matched lead and when it was synced. The
+  // Leads table, the hourly jobs and the MCP read tools all read that copy.
+  // The status is partnerCentralState/aceSync: last attempt, last success and
+  // last error are kept apart, so a failed sync shows as a failure beside the
+  // rows of the last good one. An opportunity AWS stops listing is kept and
+  // marked listed: false, never deleted. One opportunity whose detail fails
+  // keeps what the list gave and does not stop the run.
+  const storeId = (catalog, id) => `${catalog}_${id}`;
+  const aceStore = () => db.collection(ACE_STORE);
+  let aceSyncing = null; // this instance's run in flight; the lease below covers other instances
+
+  async function loadLeadsForMatch() {
+    try {
+      const [ls, ds] = await Promise.all([db.collection("leads").get(), db.collection("leadAce").get()]);
+      return {
+        leads: ls.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })),
+        drafts: ds.docs.map((d) => ({ leadId: d.id, opportunityId: (d.data() || {}).opportunityId || null })),
+      };
+    } catch (err) {
+      logger.warn("partnerCentral could not read the leads to match", { error: String((err && err.message) || err).slice(0, 200) });
+      return { leads: [], drafts: [] };
+    }
+  }
+
+  async function runAceSync(ctx, cfg) {
+    const started = now();
     const summaries = [];
     let next;
-    for (let page = 0; page < 4; page++) {
-      const out = await listOpportunities({ MaxResults: 50, ...(next ? { NextToken: next } : {}) }, ctx);
+    for (let page = 0; page < ACE_MAX_PAGES; page++) {
+      const out = await listOpportunities({ MaxResults: 50, ...(next ? { NextToken: next } : {}) }, { ...ctx, config: cfg });
       summaries.push(...(out.OpportunitySummaries || []));
       next = out.NextToken;
       if (!next) break;
     }
-    const picked = summaries.slice(0, 100);
-    const rows = new Array(picked.length);
-    let cursor = 0;
+    const picked = summaries.filter((x) => x && x.Id).slice(0, ACE_MAX);
+    const truncated = summaries.length > picked.length || !!next;
+    const docs = new Array(picked.length);
+    let cursor = 0; let detailErrors = 0;
     await Promise.all(Array.from({ length: Math.min(5, picked.length) }, async () => {
       while (cursor < picked.length) {
         const i = cursor++;
-        let detail = null;
-        try { detail = await getOpportunity(picked[i].Id, ctx); } catch { detail = null; }
-        const awsSummary = picked[i].Id ? await getAwsSummary(picked[i].Id, ctx) : null;
-        rows[i] = normaliseOpportunity(picked[i], detail, awsSummary);
+        let detail = null; let detailError = null;
+        try { detail = await getOpportunity(picked[i].Id, { ...ctx, config: cfg }); } catch (err) { detail = null; detailError = String((err && err.message) || err).slice(0, 200); detailErrors++; }
+        const awsSummary = await getAwsSummary(picked[i].Id, { ...ctx, config: cfg });
+        docs[i] = { ...normaliseOpportunity(picked[i], detail, awsSummary), ...(detail ? opportunityDetails(picked[i], detail, awsSummary) : {}), detailError };
       }
     }));
-    const cfg = await loadConfig();
-    const out = { catalog: cfg.catalog, truncated: summaries.length > picked.length || !!next, opportunities: await withPredictedScores(rows.filter((r) => r.id)), fetchedAt: now().toISOString() };
-    aceCache = { at: now().getTime(), out };
-    return out;
+    const { leads, drafts } = await loadLeadsForMatch();
+    const matches = matchLeads(docs, leads, drafts);
+    const at = now();
+    const seen = new Set();
+    for (const d of docs) {
+      seen.add(storeId(cfg.catalog, d.id));
+      const m = matches.get(d.id) || { lead: null, leadMatch: "none", leadCandidates: [] };
+      // merge: a row whose detail failed this time keeps the details of the last good sync.
+      await aceStore().doc(storeId(cfg.catalog, d.id)).set({ ...d, ...m, catalog: cfg.catalog, listed: true, unlistedAt: null, syncedAt: at }, { merge: true });
+    }
+    // Only a complete list can say an opportunity is gone.
+    let unlisted = 0;
+    if (!truncated) {
+      const all = await aceStore().get();
+      for (const d of all.docs) {
+        const v = d.data() || {};
+        if (v.catalog !== cfg.catalog || seen.has(d.id) || v.listed === false) continue;
+        await aceStore().doc(d.id).set({ listed: false, unlistedAt: at }, { merge: true });
+        unlisted++;
+      }
+    }
+    return { count: docs.length, truncated, detailErrors, unlisted, durationMs: now().getTime() - started.getTime() };
   }
 
-  // One opportunity, normalised, straight from AWS (never the cache).
+  // Sync now unless another run holds the lease. Never throws: the outcome is
+  // on partnerCentralState/aceSync and in the returned { ok, skipped?, error? }.
+  async function syncAce(ctx = {}) {
+    if (aceSyncing) return aceSyncing;
+    aceSyncing = (async () => {
+      const cfg = await loadConfig();
+      const at = now();
+      const prev = await ref(ACE_SYNC_DOC).get();
+      const p = prev.exists ? prev.data() || {} : {};
+      const lease = Date.parse(iso(p.runningUntil) || "");
+      if (Number.isFinite(lease) && lease > at.getTime()) return { ok: false, skipped: "another sync is running" };
+      await ref(ACE_SYNC_DOC).set({ lastAttemptAt: at, lastAttemptBy: (ctx && ctx.by) || null, runningUntil: new Date(at.getTime() + ACE_LEASE_MS) }, { merge: true });
+      try {
+        const out = await runAceSync(ctx, cfg);
+        await ref(ACE_SYNC_DOC).set({ runningUntil: null, lastSuccessAt: now(), lastSuccessBy: (ctx && ctx.by) || null, lastError: null, lastErrorAt: null, catalog: cfg.catalog, ...out }, { merge: true });
+        return { ok: true, catalog: cfg.catalog, ...out };
+      } catch (err) {
+        const error = String((err && err.message) || err).slice(0, 300);
+        await ref(ACE_SYNC_DOC).set({ runningUntil: null, lastError: error, lastErrorAt: now() }, { merge: true }).catch(() => {});
+        return { ok: false, error, status: err && err.status };
+      }
+    })();
+    try { return await aceSyncing; } finally { aceSyncing = null; }
+  }
+
+  async function aceSyncStatus(cfg) {
+    const snap = await ref(ACE_SYNC_DOC).get();
+    const d = snap.exists ? snap.data() || {} : {};
+    const sameCatalog = !d.catalog || d.catalog === cfg.catalog;
+    return {
+      lastSyncedAt: sameCatalog ? iso(d.lastSuccessAt) : null, lastAttemptAt: iso(d.lastAttemptAt),
+      syncError: d.lastError || null, syncErrorAt: iso(d.lastErrorAt), truncated: sameCatalog && d.truncated === true,
+    };
+  }
+  const storedView = (d) => { const { syncedAt, unlistedAt, ...rest } = d || {}; return { ...rest, syncedAt: iso(syncedAt), unlistedAt: iso(unlistedAt) }; };
+  async function storedAce(cfg, { includeUnlisted = false } = {}) {
+    const snap = await aceStore().get();
+    return snap.docs.map((d) => d.data() || {}).filter((v) => v.catalog === cfg.catalog && v.id && (includeUnlisted || v.listed !== false)).map(storedView)
+      .sort((a, b) => String(b.lastModifiedDate || "").localeCompare(String(a.lastModifiedDate || "")) || String(a.id).localeCompare(String(b.id)));
+  }
+
+  // The synced opportunities. Syncs first when the copy is older than
+  // ACE_FRESH_MS (or `force`), so the table and the hourly jobs read AWS's
+  // current stages. A failed sync still answers with the last good copy and
+  // says so (syncError); with no copy at all the failure is thrown, as before.
+  async function aceOpportunities(ctx, { force = false, maxAgeMs = ACE_FRESH_MS } = {}) {
+    const cfg = await loadConfig();
+    let st = await aceSyncStatus(cfg);
+    const age = st.lastSyncedAt ? now().getTime() - Date.parse(st.lastSyncedAt) : Infinity;
+    let run = null;
+    if (force || !(age < maxAgeMs)) { run = await syncAce(ctx); st = await aceSyncStatus(cfg); }
+    const rows = await storedAce(cfg);
+    if (run && run.ok === false && run.error && !st.lastSyncedAt) throw Object.assign(new Error(run.error), { status: run.status || 502 });
+    return {
+      catalog: cfg.catalog, truncated: st.truncated, opportunities: await withPredictedScores(rows),
+      fetchedAt: st.lastSyncedAt || now().toISOString(), lastSyncedAt: st.lastSyncedAt, lastAttemptAt: st.lastAttemptAt,
+      // A good sync clears the stored error, so one that is still there is the latest attempt's.
+      syncError: st.syncError,
+      syncSkipped: run && run.skipped ? run.skipped : null,
+    };
+  }
+  // The hourly call (index.js → aceToGa4): sync when the copy is older than 50 minutes.
+  const syncAceIfDue = async (ctx = { by: "hourly" }) => {
+    const st = await aceSyncStatus(await loadConfig());
+    if (st.lastSyncedAt && now().getTime() - Date.parse(st.lastSyncedAt) < ACE_HOURLY_MS) return { skipped: "not due" };
+    return syncAce(ctx);
+  };
+
+  // One opportunity in full, straight from AWS, and the stored copy brought up to date with it.
   async function aceOne(id, ctx) {
+    const cfg = await loadConfig();
     const detail = await getOpportunity(id, ctx);
     const awsSummary = await getAwsSummary(id, ctx);
-    return (await withPredictedScores([normaliseOpportunity(null, { Id: id, ...detail }, awsSummary)]))[0];
+    const full = { Id: id, ...detail };
+    const row = { ...normaliseOpportunity(null, full, awsSummary), ...opportunityDetails(null, full, awsSummary), detailError: null };
+    try {
+      const { leads, drafts } = await loadLeadsForMatch();
+      const m = matchLeads([row], leads, drafts).get(row.id) || { lead: null, leadMatch: "none", leadCandidates: [] };
+      Object.assign(row, m);
+      await aceStore().doc(storeId(cfg.catalog, id)).set({ ...row, catalog: cfg.catalog, listed: true, unlistedAt: null, syncedAt: now() }, { merge: true });
+    } catch (err) {
+      logger.warn("partnerCentral could not store the opportunity", { error: String((err && err.message) || err).slice(0, 200) });
+    }
+    return (await withPredictedScores([{ ...row, catalog: cfg.catalog, listed: true, syncedAt: now().toISOString() }]))[0];
   }
   async function aceCreate(input, ctx) {
     const { values, errors } = sanitiseAceInput(input, { creating: true });
     if (errors.length) throw Object.assign(new Error(errors.join("; ")), { status: 400 });
     const out = await createOpportunity(buildCreate(values), ctx);
-    aceCache = null;
     const id = text(out && (out.Id || out.Identifier), 64);
     if (!id) throw Object.assign(new Error("AWS created the opportunity but did not return its id"), { status: 502 });
     return { id, opportunity: await aceOne(id, ctx).catch(() => normaliseOpportunity(null, { Id: id, Project: { Title: values.name }, Customer: { Account: { CompanyName: values.customer } }, LifeCycle: { Stage: "Prospect" } })) };
@@ -670,8 +963,14 @@ function createPartnerCentralApi({
     if (!Object.keys(values).length) throw Object.assign(new Error("nothing to change"), { status: 400 });
     const cur = await getOpportunity(id, ctx);
     await updateOpportunity(id, buildUpdate(id, cur, values), ctx);
-    aceCache = null; // so the score and dates on the next table read are AWS's own
-    return { opportunity: await aceOne(id, ctx) };
+    return { opportunity: await aceOne(id, ctx) }; // re-read, so the score, dates and the stored copy are AWS's own
+  }
+
+  // For the MCP read tools (functions/ace-tools.js): the stored copy with its sync status, no AWS call.
+  async function aceRead({ includeUnlisted = false } = {}) {
+    const cfg = await loadConfig();
+    const st = await aceSyncStatus(cfg);
+    return { catalog: cfg.catalog, ...st, opportunities: await withPredictedScores(await storedAce(cfg, { includeUnlisted })) };
   }
 
   // ── Partner Central agent (the AWS-hosted MCP server) ──
@@ -989,6 +1288,7 @@ function createPartnerCentralApi({
         return send(res, 200, { ok: true, catalog });
       }
       if (path === "/v1/ace" && req.method === "GET") return send(res, 200, await aceOpportunities(ctx));
+      if (path === "/v1/ace/refresh" && req.method === "POST") return send(res, 200, await aceOpportunities(ctx, { force: true }));
       if (path === "/v1/ace" && req.method === "POST") return send(res, 200, await aceCreate(body, ctx));
       const a = /^\/v1\/ace\/([A-Za-z0-9._-]{1,64})$/.exec(path);
       if (a && req.method === "GET") return send(res, 200, { opportunity: await aceOne(a[1], ctx) });
@@ -1024,7 +1324,7 @@ function createPartnerCentralApi({
   // The role's short-lived credentials, for the S3 export reader (pc-export.js). Never sent to a browser.
   const awsCredentials = async () => assumeRole((await loadConfig()).roleArn);
 
-  return { handle, status, loadConfig, authorise: requireAdmin, licences, licenceTerms, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, aceCreate, aceUpdate, aceOne, getAwsSummary, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
+  return { handle, status, loadConfig, authorise: requireAdmin, licences, licenceTerms, awsCredentials, fundingCheck, fundingRefresh, fundingPocApproved, agentMessage, agentRefresh, agentDecide, agentOverview, callAgent, aceOpportunities, syncAce, syncAceIfDue, aceRead, aceCreate, aceUpdate, aceOne, getAwsSummary, callAws, listOpportunities, getOpportunity, createOpportunity, updateOpportunity, createBenefitDraft };
 }
 
-module.exports = { createPartnerCentralApi, buildFundingPrompt, parseFundingReply, isSubmitLike, fundingProgramKey, FUNDING, FUNDING_PROGRAMS, FUNDING_STAGES, FUNDING_SCHEMA_VERSION, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, AGENT_SESSIONS, sanitiseAceInput, buildUpdate, buildCreate, EDITABLE, describeNetworkError, normaliseOpportunity, signRequest, OPERATIONS, SERVICES, CATALOGS, AUDIT, DEFAULT_ROLE_ARN };
+module.exports = { createPartnerCentralApi, STAGES, buildFundingPrompt, parseFundingReply, isSubmitLike, fundingProgramKey, FUNDING, FUNDING_PROGRAMS, FUNDING_STAGES, FUNDING_SCHEMA_VERSION, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, AGENT_SESSIONS, sanitiseAceInput, buildUpdate, buildCreate, EDITABLE, describeNetworkError, normaliseOpportunity, opportunityDetails, matchLeads, matchDomain, collaborationChannel, ACE_STORE, ACE_SYNC_DOC, ACE_FRESH_MS, signRequest, OPERATIONS, SERVICES, CATALOGS, AUDIT, DEFAULT_ROLE_ARN };
