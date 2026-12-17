@@ -45,6 +45,9 @@
  * WordPress page that goes live at 12:01am on 1 January 2027, Sydney time; until then it has no FAQPage, twin, /llms.txt line (first
  * in "## Comparisons" once live), agent-endpoint page or robots.txt line, and the "See all retail media platforms compared" link on
  * the retail media page and the comparison pages (an empty Elementor mount, id CMP_GUIDE_MOUNT) and in their twins stays empty.
+ * FAQ entries, 16 Dec 2026 (ticket jBmGSHtgmj2i3j9IpTKR): a page whose Elementor FAQ is the FAQ loop (faq-entries.php) and that has published
+ * ph_faq entries has "moved": its FAQPage comes from the entries and its twin's questions too (cmp_faq_moved(), cmp_faq_md()). The
+ * /broadsign-alternative/ pilot moves first, with the same six questions as 'faq' below (bank ids broadsign-alternative-01..06).
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -1054,7 +1057,7 @@ function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array(), $guide = fa
 		$md .= '- ' . $s['text'] . "\n";
 	}
 	$md .= "\n## " . $c['faq_h2'] . "\n\n";
-	foreach ( $c['faq'] as $qa ) {
+	foreach ( cmp_faq_md( $slug ) as $qa ) {
 		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n";
 	}
 	if ( $also ) {
@@ -1332,6 +1335,24 @@ function cmp_current_slug() {
 	return null;
 }
 
+/**
+ * FAQ entries (faq-entries.php, ticket jBmGSHtgmj2i3j9IpTKR): true once the live page shows the FAQ loop and has published ph_faq
+ * entries. Then its one FAQPage is printed from the entries (faq-entries.php), not from 'faq' above, and its twin and /llms-full.txt
+ * read the entries too. The /broadsign-alternative/ pilot moves first; until a page moves, nothing here changes.
+ */
+function cmp_faq_moved( $slug = CMP_SLUG ) {
+	$p = cmp_page( $slug );
+	return $p && function_exists( __NAMESPACE__ . '\\faq_entries_page_moved' ) && faq_entries_page_moved( (int) $p->ID );
+}
+
+/** The page's questions for the twin, [[question, answer markdown], ...]: the entries once the page has moved, else 'faq'. */
+function cmp_faq_md( $slug = CMP_SLUG ) {
+	if ( cmp_faq_moved( $slug ) ) {
+		return faq_entries_qa_md( (int) cmp_page( $slug )->ID );
+	}
+	return cmp_get( $slug )['faq'];
+}
+
 if ( function_exists( 'add_action' ) && ! defined( 'PH_CMP_TEST' ) && ! function_exists( __NAMESPACE__ . '\\cmp_hooked' ) ) {
 	function cmp_hooked() {
 		return true;
@@ -1339,7 +1360,9 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_CMP_TEST' ) && ! function
 	add_action( 'wp_head', function () {
 		$slug = cmp_current_slug();
 		if ( null !== $slug ) {
-			echo '<script type="application/ld+json">' . cmp_faq_ld_json( $slug ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
+			if ( ! cmp_faq_moved( $slug ) ) { // a moved page's one FAQPage comes from its FAQ entries (faq-entries.php)
+				echo '<script type="application/ld+json">' . cmp_faq_ld_json( $slug ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded
+			}
 			echo '<link rel="alternate" type="text/markdown" href="' . esc_url( cmp_def( $slug )['url'] . '?format=md' ) . '">' . "\n";
 		}
 		if ( cmp_guide_is_page() ) {

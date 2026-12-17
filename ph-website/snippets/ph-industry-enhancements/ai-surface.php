@@ -253,7 +253,10 @@ function industry_twin( $key, $updated = null ) {
 	}
 	$md = ai_enrich_twin( $key, $all[ $key ] );
 	$md = function_exists( __NAMESPACE__ . '\\ind_twin_with_answers' ) ? ind_twin_with_answers( $md, $key ) : $md;
-	if ( function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ) {
+	$moved = function_exists( __NAMESPACE__ . '\\ind_page_moved' ) && ind_page_moved( $key ) ? ind_answers_post( $key ) : null;
+	if ( $moved ) { // FAQ migration (ticket he4yefXIPcFldnVaUng7): the moved page's questions, from its ph_faq entries (faq-entries.php).
+		$md = ai_twin_set_faq( $md, faq_twin_md( 'FAQ', faq_entries_qa_md( (int) $moved->ID ) ) );
+	} elseif ( function_exists( __NAMESPACE__ . '\\ind_faq_live' ) && ind_faq_live( $key ) ) {
 		$md = ind_twin_with_faq( $md, $key );
 	} else {
 		$faq = ai_ld_faq_md( $key );

@@ -336,6 +336,13 @@ function md_block( \DOMNode $n, array &$lines, $depth = 0 ) {
 				$lines[] = str_repeat( '#', (int) $m[1] ) . ' ' . str_replace( "\n", ' ', $txt );
 				$lines[] = '';
 			}
+		} elseif ( $t === 'summary' ) {
+			// A <details> question (the FAQ loop's entries, faq-entries.php): "### <question>", the answer follows as paragraphs.
+			$txt = md_clean( md_inline( $c ) );
+			if ( $txt !== '' ) {
+				$lines[] = '### ' . str_replace( "\n", ' ', $txt );
+				$lines[] = '';
+			}
 		} elseif ( $t === 'p' ) {
 			$txt = md_clean( md_inline( $c ) );
 			if ( $txt !== '' ) {
