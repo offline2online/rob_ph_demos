@@ -42,7 +42,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, esc, entryHtml, loopCss, sectionData, faqPages, plain,
+  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, READS, esc, entryHtml, loopCss, sectionData, faqPages, plain,
   checkLoopMarkup, wp, fetchText, freshUrl, clearElementorCache,
 } from './faq-entries.mjs';
 
@@ -578,9 +578,13 @@ async function checkLive(p, pages) {
   let fails = 0;
   for (const pg of pages) {
     const list = listFor(p, pg.pageId);
-    const r = await fetchText(freshUrl(SITE + pg.path));
-    if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), 2;
-    const probs = checkMovedPage(r.text, list);
+    // READS reads: the first render after a cache clear is uncached, later ones come from Elementor's caches (17 Dec 2026 01:17).
+    const probs = [];
+    for (let k = 1; k <= READS && !probs.length; k++) {
+      const r = await fetchText(freshUrl(SITE + pg.path));
+      if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), 2;
+      probs.push(...checkMovedPage(r.text, list).map((x) => (k > 1 ? `read ${k}: ${x}` : x)));
+    }
     const md = await fetchText(freshUrl(SITE + pg.path) + '&format=md');
     if (md.status === 200) probs.push(...checkTwin(md.text, list));
     else probs.push(`twin: HTTP ${md.status}`);

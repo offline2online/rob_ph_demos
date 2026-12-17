@@ -363,7 +363,8 @@ function faq_elementor_template_ids( $elementor_data ) {
 
 /**
  * True when Elementor must neither read nor store its element cache (post meta FAQ_ELEMENT_CACHE_KEY) for this document: a document
- * whose own Elementor data holds the FAQ loop (the section and list templates), or one that embeds such a template. 17 Dec 2026, the
+ * whose own Elementor data holds the FAQ loop (the section and list templates) or [ph_faq_entry] (the Loop Item), or one that embeds
+ * such a template. 17 Dec 2026, the
  * 00:36 deploy: Elementor's element cache stores a document's rendered output in that document's own meta, so the shared list
  * template's cache was filled by whichever page rendered first after a cache clear (the home page) and every other page printed the
  * home page's five questions, though the Loop Grid itself is marked _element_cache "no". $data_of returns a post's _elementor_data.
@@ -376,7 +377,9 @@ function faq_element_cache_blocked( $meta_key, $post_id, $data_of ) {
 	if ( '' === $data ) {
 		return false;
 	}
-	if ( faq_elementor_has_loop( $data ) ) {
+	// The Loop Item template too (it holds [ph_faq_entry]): 17 Dec 2026 01:17, from the second render every item printed the loop's
+	// last entry, so the item's cached output was printed with the shortcode run after the loop. The first, uncached render is right.
+	if ( faq_elementor_has_loop( $data ) || false !== strpos( $data, 'ph_faq_entry' ) ) {
 		return true;
 	}
 	foreach ( faq_elementor_template_ids( $data ) as $tid ) {

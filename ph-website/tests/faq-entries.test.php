@@ -134,11 +134,13 @@ $tq = faq_entries_query_args( 10927 )['tax_query'];
 $cache_docs = array(
 	11603 => '[{"id":"f0b0011","elType":"container","elements":[{"id":"f0b0013","elType":"widget","widgetType":"loop-grid","settings":{"post_query_query_id":"ph_faq_page"},"elements":[]}]}]',
 	3566  => '[{"id":"a","elType":"container","elements":[{"id":"f0b213566","elType":"widget","widgetType":"template","settings":{"template_id":"11603"},"elements":[]}]}]',
+	11601 => '[{"id":"f0a0001","elType":"container","elements":[{"id":"f0a0002","elType":"widget","widgetType":"shortcode","settings":{"shortcode":"[ph_faq_entry]"},"elements":[]}]}]',
 	2330  => '[{"id":"h","elType":"widget","widgetType":"heading","settings":{"title":"Header"},"elements":[]}]',
 	4000  => '[{"id":"t","elType":"widget","widgetType":"template","settings":{"template_id":"2330"},"elements":[]}]',
 );
 $cache_of = function ( $id ) use ( $cache_docs ) { return $cache_docs[ $id ] ?? ''; };
 ok( faq_element_cache_blocked( '_elementor_element_cache', 11603, $cache_of ), 'element cache: blocked on the FAQ list template itself' );
+ok( faq_element_cache_blocked( '_elementor_element_cache', 11601, $cache_of ), 'element cache: blocked on the Loop Item template ([ph_faq_entry]), whose cached copy printed the last entry for every item' );
 ok( faq_element_cache_blocked( '_elementor_element_cache', 3566, $cache_of ), 'element cache: blocked on a page that embeds the FAQ template' );
 ok( ! faq_element_cache_blocked( '_elementor_element_cache', 2330, $cache_of ) && ! faq_element_cache_blocked( '_elementor_element_cache', 4000, $cache_of ), 'element cache: other documents and templates keep theirs' );
 ok( ! faq_element_cache_blocked( '_elementor_data', 11603, $cache_of ) && ! faq_element_cache_blocked( '_elementor_element_cache', 0, $cache_of ), 'element cache: other meta keys and no post untouched' );

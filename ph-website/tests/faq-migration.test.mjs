@@ -164,6 +164,9 @@ const two = [{ question: "First?", answer: "One." }, { question: "Second?", answ
 const ld = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: two.map((e) => ({ "@type": "Question", name: e.question, acceptedAnswer: { "@type": "Answer", text: e.answer } })) };
 const good = `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><div class="ph-faq-loop">${entryHtml("First?", "<p>One.</p>", 1)}${entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 2)}</div></body></html>`;
 ok(checkMovedPage(good, two).length === 0, "a moved page with the loop and one FAQPage passes: " + checkMovedPage(good, two).join("; "));
+// 17 Dec 2026 01:17, the seventh refused deploy: every item printed the loop's last entry (from the second render).
+const sameTwice = good.replace(entryHtml("First?", "<p>One.</p>", 1), entryHtml("Second?", '<p>Two <a href="/y/">x</a>.</p>', 2));
+ok(checkMovedPage(sameTwice, two).some((x) => /more than once/.test(x)), "the same entry printed twice fails: " + checkMovedPage(sameTwice, two).join("; "));
 // 17 Dec 2026, the fifth refused deploy: a question that is also a heading above the FAQ (/run-your-own-rmn/).
 const bodyFirst = good.replace("<body>", "<body><h2>Second?</h2><p>The page's own section.</p>");
 ok(checkMovedPage(bodyFirst, two).length === 0, "a question also used as a heading above the loop is not 'out of order': " + checkMovedPage(bodyFirst, two).join("; "));

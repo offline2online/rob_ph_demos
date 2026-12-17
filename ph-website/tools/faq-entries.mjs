@@ -127,7 +127,7 @@ export function loopItemData() {
       id: IDS.item,
       elType: 'container',
       settings: { content_width: 'full', padding: { unit: 'px', top: '0', right: '0', bottom: '0', left: '0', isLinked: true }, css_classes: 'ph-faq-item' },
-      elements: [{ id: IDS.itemQ, elType: 'widget', widgetType: 'shortcode', settings: { shortcode: '[ph_faq_entry]' }, elements: [] }],
+      elements: [{ id: IDS.itemQ, elType: 'widget', widgetType: 'shortcode', settings: { shortcode: '[ph_faq_entry]', _element_cache: 'no' }, elements: [] }],
       isInner: false,
     },
   ];
@@ -300,6 +300,9 @@ export function loopQuestions(html) {
   return out;
 }
 
+/** How many times a live check reads each page: renders after the first come from Elementor's caches. */
+export const READS = 3;
+
 export function checkLoopMarkup(html, n) {
   const body = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
   const hasClass = (c) => new RegExp(`class=["'][^"']*\\b${c}\\b`).test(body);
@@ -310,6 +313,13 @@ export function checkLoopMarkup(html, n) {
   if (/e-loop-nothing-found-message/.test(body)) problems.push('the Loop Grid printed its "nothing found" message');
   const got = (body.match(/<details[^>]*class=["'][^"']*\bph-faq-entry\b/g) || []).length;
   if (got !== n) problems.push(`${got} details.ph-faq-entry in the page (${n} expected)`);
+  // Every item its own entry (17 Dec 2026 01:17: from the second render every item printed the loop's last entry, six faq-6 anchors).
+  const anchors = [...body.matchAll(/<details[^>]*\bid=["'](faq-\d+)["']/g)].map((m) => m[1]);
+  const dupA = [...new Set(anchors.filter((a, i) => anchors.indexOf(a) !== i))];
+  if (dupA.length) problems.push(`the same entry printed more than once (anchors ${dupA.join(', ')})`);
+  const qs = loopQuestions(html);
+  const dupQ = [...new Set(qs.filter((q, i) => qs.indexOf(q) !== i))];
+  if (dupQ.length) problems.push(`the same question printed more than once in the loop: ${dupQ.join(' | ')}`);
   return { problems, stale };
 }
 
@@ -425,6 +435,14 @@ async function check(urls) {
     page = await fetchText(freshUrl(PILOT_URL));
     if (page.status !== 200) return console.log(`COULD NOT CHECK ${PILOT_URL}: HTTP ${page.status}`), 2;
     loop = checkLoopMarkup(page.text, faq.length);
+  }
+  // Read twice more: a cached render must print the same (the first, uncached render was right while later ones were not).
+  for (let k = 2; k <= READS && !loop.problems.length; k++) {
+    const again = await fetchText(freshUrl(PILOT_URL));
+    if (again.status !== 200) return console.log(`COULD NOT CHECK ${PILOT_URL}: HTTP ${again.status}`), 2;
+    const l2 = checkLoopMarkup(again.text, faq.length);
+    const p2 = checkPageSource(again.text, faq);
+    if (l2.problems.length || p2.length) loop = { ...loop, problems: [...l2.problems, ...p2].map((x) => `read ${k}: ${x}`) };
   }
   loop.problems.length ? loop.problems.forEach(fail) : console.log(`OK   ${PILOT_URL}: the FAQ loop prints ${faq.length} details.ph-faq-entry, no old FAQ widget, no "nothing found"`);
   const p = checkPageSource(page.text, faq);
