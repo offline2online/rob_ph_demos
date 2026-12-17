@@ -1,6 +1,6 @@
 // Promote › Leads ACE table rules: public/js/ace-core.js.   node ace.test.mjs
 import assert from "node:assert/strict";
-import { summarise, matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, aceScore, checkDocument, docDisplayName, formatDateTime } from "../public/js/ace-core.js";
+import { summarise, matchLead, mailtoFor, partnerCentralHref, formatMonthly, formatDate, kpis, reviewTone, isPastDate, formValues, changedValues, validateForm, savedMessage, aceScore, checkDocument, docDisplayName, formatDateTime, detailView } from "../public/js/ace-core.js";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
@@ -96,6 +96,30 @@ t("documents: PDF, Office, image and zip up to 50 MB only", () => {
   assert.equal(checkDocument({ name: "a.pdf", size: 0 }).ok, false);
   assert.equal(docDisplayName("1762500000000-plan.pdf"), "plan.pdf");
   assert.equal(formatDateTime("2026-10-01T09:00:00Z"), "1 Oct 2026");
+});
+
+t("the detail dialog's read view: what needs attention first, four figures, full text", () => {
+  const now = new Date("2026-12-17T00:00:00Z");
+  const v = detailView({ id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Action Required", score: 55, scoreSource: "predicted", expectedMonthly: { amount: 1200, currency: "USD" }, targetCloseDate: "2026-12-01", nextSteps: "Send quote", description: "Line one\nLine two", website: "acme.example", createdDate: "2026-10-01T09:00:00Z", awsSeller: { name: "Ann Lee" } }, now);
+  assert.equal(v.customer, "Acme Retail");
+  assert.equal(v.title, "Menu boards");
+  assert.equal(v.reviewTone, "bad");
+  assert.deepEqual(v.attention.map((a) => a.tone), ["bad", "warn"]);
+  assert.match(v.attention[1].text, /1 Dec 2026/);
+  assert.deepEqual(v.figures.map((f) => f.label), ["Monthly AWS revenue", "Expected delivery", "Score", "AWS account manager"]);
+  assert.equal(v.figures[0].value, "US$1,200");
+  assert.equal(v.figures[1].tone, "past");
+  assert.equal(v.figures[2].value, "55"); assert.equal(v.figures[2].sub, "Predicted");
+  assert.equal(v.figures[3].value, "Ann Lee");
+  assert.equal(v.problem, "Line one\nLine two", "line breaks are kept");
+  assert.equal(v.details[0].href, "https://acme.example/");
+  assert.equal(v.details.at(-1).value, "O1");
+  const empty = detailView({ id: "O2", name: "", reviewStatus: "Approved", website: "javascript:alert(1)" }, now);
+  assert.equal(empty.title, "O2");
+  assert.deepEqual(empty.attention, []);
+  assert.deepEqual(empty.figures.map((f) => f.empty), [true, true, true, true]);
+  assert.equal(empty.problem, ""); assert.equal(empty.nextSteps, "");
+  assert.equal(empty.details[0].href, "", "only http(s) links");
 });
 
 console.log(`ace: ${n} passed`);

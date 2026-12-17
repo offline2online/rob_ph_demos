@@ -3283,17 +3283,40 @@ const scenarios = [
       assert.strictEqual(await cell("O1", "created"), "1 Oct 2026");
       assert.strictEqual(await cell("O1", "updated"), "5 Nov 2026");
 
-      // Click the opportunity: an in-console dialog with the data editable; no navigation away.
+      // Click the opportunity: an in-console dialog that opens read-first (ticket Tc1vOuWir0wc3V9HQkO0):
+      // customer and title, stage and review status, the key figures and the full text, no form fields.
       await c.page.click('#ace-grid .ag-row[row-id="O1"] button.ace-open');
       await c.visible("#ace-backdrop .ace-dialog", "the detail dialog");
-      await until(async () => (await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]')) === "Send quote", "the dialog to load the full details", 4000);
+      await until(async () => (await c.text("#ace-dlg-next")).trim() === "Send quote", "the dialog to load the full details", 4000);
+      assert.strictEqual((await c.text("#ace-dlg-customer")).trim(), "Acme Retail");
+      assert.strictEqual((await c.text("#ace-dlg-title")).trim(), "Menu boards");
+      assert.strictEqual((await c.text("#ace-dlg-problem")).trim(), "Stale menus");
+      assert.match((await c.text("#ace-dlg-badges")).replace(/\s+/g, " "), /Qualified.*Approved/);
+      const figures = (await c.text("#ace-dlg-figures")).replace(/\s+/g, " ");
+      assert.match(figures, /Monthly AWS revenue US\$1,200/); assert.match(figures, /Expected delivery 31 Dec 2099/); assert.match(figures, /Score 60/);
+      assert.ok(await c.page.locator("#ace-dlg-attention").isHidden(), "nothing needs attention on an approved, in-date opportunity");
+      assert.ok(await c.page.locator("#ace-dlg-form").isHidden(), "the form stays out of the way until Edit");
+      assert.ok(await c.page.locator("#ace-dlg-save").isHidden(), "no Save in the read view");
+      // Edit: the same dialog switches to the form, filled with the opportunity.
+      await c.page.click("#ace-dlg-edit");
+      await c.visible("#ace-dlg-form", "the edit form");
+      assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]'), "Send quote");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="customer"]'), "Acme Retail");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="monthlyAmount"]'), "1200");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="targetCloseDate"]'), "2099-12-31");
+      // Cancel puts the values back and returns to the read view.
+      await c.page.fill('#ace-backdrop [data-f="nextSteps"]', "Scrap this");
+      await c.page.click("#ace-dlg-cancel");
+      await c.visible("#ace-dlg-view", "the read view after Cancel");
+      assert.strictEqual((await c.text("#ace-dlg-next")).trim(), "Send quote");
+      await c.page.click("#ace-dlg-edit");
+      assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]'), "Send quote", "Cancel discarded the edit");
       await c.page.fill('#ace-backdrop [data-f="nextSteps"]', "Book the pilot");
       await c.page.click("#ace-dlg-save");
       await until(async () => (await c.text("#ace-dlg-status")).startsWith("Saved to AWS ACE"), "Saved to AWS ACE", 4000);
       assert.match(await c.text("#ace-dlg-status"), /Score 70/);
+      await c.visible("#ace-dlg-view", "the read view after saving");
+      assert.strictEqual((await c.text("#ace-dlg-next")).trim(), "Book the pilot");
       assert.deepStrictEqual(c.aceWrites[c.aceWrites.length - 1], { method: "PATCH", path: "/partnerCentral/v1/ace/O1", body: { nextSteps: "Book the pilot" } }, "only the changed field is sent");
       assert.strictEqual(await cell("O1", "aceScore"), "70", "the table row shows the refreshed score");
 

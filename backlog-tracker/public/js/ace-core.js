@@ -175,3 +175,50 @@ export function formatDateTime(iso) {
   const t = Date.parse(String(iso || ""));
   return Number.isFinite(t) ? formatDate(new Date(t).toISOString()) : "";
 }
+
+// ── The detail dialog's read view (ace-detail.js; ticket Tc1vOuWir0wc3V9HQkO0) ──
+// What an opened opportunity shows, in reading order: customer, title, ACE stage and review
+// status; anything that needs attention first; four key figures; the customer business problem
+// and next steps in full; then the quieter details. Plain values only: the dialog escapes them.
+const webHref = (s) => {
+  const v = String(s || "").trim();
+  if (!v) return "";
+  const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+  try { const u = new URL(url); return u.protocol === "http:" || u.protocol === "https:" ? u.href : ""; } catch { return ""; }
+};
+export function detailView(row, now = new Date()) {
+  const r = row || {};
+  const text = (v) => String(v == null ? "" : v).trim();
+  const tone = reviewTone(r.reviewStatus);
+  const s = aceScore(r);
+  const monthly = formatMonthly(r.expectedMonthly);
+  const delivery = formatDate(r.targetCloseDate);
+  const past = isPastDate(r.targetCloseDate, now);
+  const seller = r.awsSeller && text(r.awsSeller.name);
+  const attention = [];
+  if (tone === "bad") attention.push({ tone: "bad", text: `AWS review: ${text(r.reviewStatus)}. Open it in Partner Central to see what AWS needs.` });
+  if (past) attention.push({ tone: "warn", text: `The expected delivery date (${delivery}) has passed.` });
+  const website = text(r.website);
+  return {
+    customer: text(r.customer),
+    title: text(r.name) || text(r.id) || "Opportunity",
+    stage: text(r.stage),
+    reviewStatus: text(r.reviewStatus) || "No review status",
+    reviewTone: tone,
+    attention,
+    figures: [
+      { label: "Monthly AWS revenue", value: monthly || "Not set", empty: !monthly },
+      { label: "Expected delivery", value: delivery || "Not set", empty: !delivery, tone: past ? "past" : "" },
+      { label: "Score", value: s.value == null ? "Not scored" : String(s.value), empty: s.value == null, sub: s.predicted ? "Predicted" : "" },
+      { label: "AWS account manager", value: seller || "Not assigned", empty: !seller },
+    ],
+    problem: text(r.description),
+    nextSteps: text(r.nextSteps),
+    details: [
+      website ? { label: "Customer website", value: website, href: webHref(website) } : null,
+      { label: "Created", value: formatDateTime(r.createdDate) || "–" },
+      { label: "Last updated", value: formatDateTime(r.lastModifiedDate) || "–" },
+      r.id ? { label: "Opportunity ID", value: text(r.id) } : null,
+    ].filter(Boolean),
+  };
+}
