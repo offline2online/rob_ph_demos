@@ -128,23 +128,23 @@
     {
       "key": "mcp-md-2h",
       "path": "backlog-tracker/MCP.md",
-      "name": "2 — Console MCP guide (4/9): ticket history, agent instructions, test and link state, MCP Apps",
+      "name": "2 — Console MCP guide (4/9): ticket history, MCP Apps, write tools, build order",
       "prefix": "> Copy of `backlog-tracker/MCP.md` (part 4 of 9) from the rob_ph_demos repo, which wins. Rewritten from the file after each merge to main; edit the file, not this copy.\n\n",
       "slices": [
         {
           "start": "### Ticket history, agent instructions, test and link state",
-          "end": "### Write tools"
+          "end": "### Write tools: your own Routine, agent tickets, owner scoping and approvals"
         }
       ]
     },
     {
       "key": "mcp-md-2b",
       "path": "backlog-tracker/MCP.md",
-      "name": "2 — Console MCP guide (5/9): write tools, build order, your own Notify Claude Routine",
+      "name": "2 — Console MCP guide (5/9): your own Routine, agent tickets, owner scoping",
       "prefix": "> Copy of `backlog-tracker/MCP.md` (part 5 of 9) from the rob_ph_demos repo, which wins. Rewritten from the file after each merge to main; edit the file, not this copy.\n\n",
       "slices": [
         {
-          "start": "### Write tools",
+          "start": "### Write tools: your own Routine, agent tickets, owner scoping and approvals",
           "end": "### Write tools: skills library, help centre, copied documents and limits"
         }
       ]

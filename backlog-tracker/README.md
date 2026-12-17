@@ -2202,7 +2202,8 @@ uploading to the media library. `functions/media-keys.js` (function
 
 - **Encrypted before storage**: AES-256-GCM with a fresh IV per write and the
   provider id as additional authenticated data, under `MEDIA_KEYS_ENC_KEY`.
-  Ciphertexts live in `mediaProviderKeys/{gemini|ltx|wordpress}` and every
+  Ciphertexts live in `mediaProviderKeys/{provider}`, one document per entry
+  in `PROVIDERS` (see "Which keys" below), and every
   set, test, delete and runtime read is logged in `mediaKeyAudit`. Both
   collections are closed to every client by `firestore.rules`, and the
   rules tests assert it.
@@ -2212,9 +2213,23 @@ uploading to the media library. `functions/media-keys.js` (function
   stored key with its provider without generating anything: Gemini lists
   models, LTX is sent an empty job that it rejects, and WordPress reads
   `users/me`. Saving a key runs the test straight away.
+- **Which keys** (`PROVIDERS` in `functions/media-keys.js`; the last three
+  are not Media Studio keys but are stored, tested and audited the same way):
+
+  | Provider id | Key | Env-var name | From `/v1/runtime` |
+  |---|---|---|---|
+  | `gemini` | Google Gemini — Nano Banana Pro and Veo 3.1 | `GEMINI_API_KEY` | yes |
+  | `ltx` | LTX 2.5 (Lightricks) | `LTX_API_KEY` | yes |
+  | `wordpress` | WordPress media library (application password, with its site URL) | `WP_AUTH` (+ `WP_SITE_URL`) | yes |
+  | `builtwith` | BuiltWith — the tech-stack lookup for Promote › Leads (`functions/lead-enrich.js`) | `BUILTWITH_API_KEY` | yes |
+  | `githubdiagrams` | GitHub read-only token for `offline2online/diagrams` (`drawio-doc.js`, the architecture Documentation page) | `DIAGRAMS_GITHUB_TOKEN` | yes |
+  | `phwordpress` | `ph-mcp` on personalisationhub.com (application password) — the question bank's one-way sync (`functions/site-questions-sync.js`); only `ph-mcp:<password>` is accepted and **Test** checks it signs in as `ph-mcp` | `PH_WP_MCP_AUTH` | **no** (`runtime: false`) |
+
 - **Read back only by the automation**: `GET /mediaKeys/v1/runtime` with
   `X-Board-Key: <BOARD_API_KEY>` returns the decrypted keys under their
-  environment-variable names. This is what `media-studio/src/console-keys.js`
+  environment-variable names — every key above except those marked
+  `runtime: false` (today `phwordpress`), which the route skips: only the
+  functions that use them read them, server-side. This is what `media-studio/src/console-keys.js`
   calls, so `.github/workflows/media-studio.yml` needs no provider secrets of
   its own. Ten wrong keys from one address lock that address out for ten
   minutes.
@@ -3412,6 +3427,7 @@ management" scenario in `test/ui/console-click.test.mjs`.
 - `functions/ai-sources.js` — the AI assistants channel's one maintained host list (`AI_SOURCE_HOSTS`, `isAiSource`, 11 Dec 2026): read by the funnel ingest; `public/js/funnel-core.js` carries the same list for lead channels and `test/funnel.test.mjs` checks they match. See REQUIREMENTS.md → "The AI assistants channel".
 - `functions/agent-traffic-ingest.js` — AI agent and crawler requests from personalisationhub.com (HTTP function `agentTrafficIngest`, `POST /agentTrafficIngest/v1/submit` with the `LEAD_INGEST_KEY` as `X-Lead-Key`, 11 Dec 2026): each day's aggregates replace that day's `funnelDaily` `ai-agents` rows; status in `consoleConfig/funnelIngest.sources["ai-agents"]`. Feeds the Conversion Funnel's AI agent requests card and Human vs AI section, never the funnel. See REQUIREMENTS.md → "Human vs AI traffic".
 - `functions/pc-export.js` — the Partner Central S3 data export importer (24 Nov 2026): the funnel ingest's `pc-export` source reads the newest export run from the PH-owned bucket set in `consoleConfig/funnelIngest.pcExportBucket` (+ `pcExportPrefix`, `pcExportRegion`), with the Partner Central role's own short-lived credentials (no key; `s3:ListBucket`/`s3:GetObject` on that bucket only, `deploy/aws/partner-central-role.yaml` → `ExportBucketName`). Columns are read by header aliases (`HEADER_ALIASES`); each opportunity's attributed revenue, Marketplace revenue and funding used become `pc-export` rows in `funnelDaily`, joined on the ACE opportunity id and then the company to Prospects (TAM) and Leads, with any Demand Center campaign. They feed the funnel's Revenue stage. Until a bucket is set the Revenue row reads "Not set up yet". Set-up steps: `deploy/aws/README.md` → "Partner Central data export". Test: `node test/funnel-ingest.test.js`.
+- `functions/site-questions-sync.js` — the Question bank's one-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS), started by three Firestore triggers in `functions/index.js` (no scheduler job): `onSiteQuestionWritten` on `siteQuestions/{questionId}` (a write that changes the question, answer, owner page, order, status or parent of an entry on a synced page, or one already pushed, pushes that entry); `onSiteQuestionPageWritten` on `siteQuestionPages/{pageId}` (turning a page's `synced` on or off runs the sync for that page); and `retrySiteQuestionSyncOnPipelineRun` on `systemStatus/pipeline` (each backlog automation run, the same document `syncDocMirrorsOnPipelineRun` listens on: the retry sweep `retryIfDue`, at most every 2 minutes, `consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check (`driftIfDue`) runs on the hourly `aceToGa4` call. See REQUIREMENTS.md → Question bank → One-way sync to WordPress.
 
 ## PH Agent Context (19 Nov 2026)
 

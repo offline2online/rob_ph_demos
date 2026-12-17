@@ -45,8 +45,8 @@ Every copy, by the exact name the console lists it under:
 - 2 — Console MCP guide (1/9): connect an agent, add a member · `backlog-tracker/MCP.md`
 - 2 — Console MCP guide (2/9): what the agent can and can't do (read tools, Staff Kanban basics) · `backlog-tracker/MCP.md`
 - 2 — Console MCP guide (3/9): Staff Kanban criteria, attachments, bulk upload, API contracts · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (4/9): ticket history, agent instructions, test and link state, MCP Apps · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (5/9): write tools, build order, your own Notify Claude Routine · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (4/9): ticket history, MCP Apps, write tools, build order · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (5/9): your own Routine, agent tickets, owner scoping · `backlog-tracker/MCP.md`
 - 2 — Console MCP guide (6/9): skills library, help centre, copied documents, what the agent can't do · `backlog-tracker/MCP.md`
 - 2 — Console MCP guide (7/9): client view, auth, files, deploy, tests, freeze, help articles · `backlog-tracker/MCP.md`
 - 2 — Console MCP guide (8/9): leads, Routine setup, Code Mode · `backlog-tracker/MCP.md`
