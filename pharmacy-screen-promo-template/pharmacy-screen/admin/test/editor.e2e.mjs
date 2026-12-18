@@ -58,7 +58,14 @@ async function open(token = 'dev-admin', { viewport = { width: 1400, height: 100
   if (token === 'dev-admin') {
     await toEditor(page);
     firstTab = await page.$eval('#dpTabs [aria-selected="true"]', (b) => b.dataset.dp).catch(() => null);
-    if (!stay && firstTab === 'seed-promotion-sale') await page.click('#dpTabs button:has-text("Morning")');
+    if (!stay && firstTab === 'seed-promotion-sale') {
+      await page.click('#dpTabs button:has-text("Morning")');
+      // The preview (timeline, total, playback duration) follows the tab on its next animation frame. Until then it
+      // still shows Sales Promos: a test reading it straight away took the sale's 10s as Morning's length (the
+      // "Copy experience URL" test, whenever own() had nothing left to do). Wait until the timeline is Morning's
+      // and the total beside it counts the same scenes.
+      await page.waitForFunction(() => { const b = document.querySelectorAll('#tl button'), m = document.getElementById('tlTime').textContent.match(/(\d+) scenes/); return b.length > 0 && /^Greeting/.test(b[0].title) && !!m && +m[1] === b.length; });
+    }
   }
   return { ctx, page, errors, firstTab };
 }

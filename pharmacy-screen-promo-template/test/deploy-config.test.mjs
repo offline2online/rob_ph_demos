@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { hasGit } from "../scripts/release.mjs";
 import { createRequire } from "node:module";
-import { ROOT, buildPlan, readTargets, urls, parseArgs, stage, stagePublic, adminConfigJs, writeAdminConfig, CODEBASES, RULES_SOURCE, STAGE_DIR, ADMIN_WEB_APP, REGION, CLEANUP_POLICY_ARGS, functionsDeployOutcome, checkApi, EXPORTS_LIFECYCLE, APIS } from "../scripts/deploy.mjs";
+import { ROOT, buildPlan, readTargets, urls, parseArgs, stage, stagePublic, adminConfigJs, writeAdminConfig, CODEBASES, RULES_SOURCE, STAGE_DIR, ADMIN_WEB_APP, REGION, CLEANUP_POLICY_ARGS, functionsDeployOutcome, checkApi, EXPORTS_LIFECYCLE, APIS, DEPLOY_ACCESS, CI_ACCOUNT, functionKinds, deployAccessNeeds, deployAccessVerdict } from "../scripts/deploy.mjs";
 
 const csp = createRequire(import.meta.url)("../aws/infra/csp.js");
 
@@ -339,6 +339,46 @@ test("README records the screen, admin and API URLs", () => {
   for (const want of [u.admin, u.api, "https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html"]) {
     assert.ok(readme.includes(want), `README names ${want}`);
   }
+});
+
+// 26 Nov 2026 (the first queue function) and 5 Dec 2026 (the first scheduled one): the merge went through, then the
+// deploy failed on a role the CI account had never needed, with the functions updated and Hosting not published.
+test("deploy access: every kind of function in the sources is known, and the deploy asks before it changes anything", () => {
+  const kinds = functionKinds();
+  assert.ok(kinds.includes("https") && kinds.includes("tasks") && kinds.includes("scheduler"), kinds.join(","));
+  assert.deepEqual(deployAccessNeeds(kinds).unknown, [], "a new kind of function: add it to DEPLOY_ACCESS in scripts/deploy.mjs with the role the Firebase CLI needs, and have the owner grant it, in this ticket");
+  for (const p of [buildPlan(readTargets()), buildPlan({ ...readTargets(), skipSetup: true })]) {
+    const at = p.findIndex((x) => x.task === "checkDeployAccess");
+    assert.ok(at > 0 && p[at].phase === "deploy");
+    assert.ok(p.slice(0, at).every((x) => x.phase !== "deploy"), "nothing is deployed before the access check");
+    assert.ok(p.slice(at + 1).some((x) => x.judge === "functionsDeploy"));
+  }
+  // The owner's setup grants the CI account the roles; CI (--skip-setup) never changes IAM.
+  assert.equal(buildPlan(readTargets()).find((x) => x.task === "grantDeployAccess").phase, "setup");
+  assert.ok(!buildPlan({ ...readTargets(), skipSetup: true }).some((x) => x.task === "grantDeployAccess"));
+  assert.ok(APIS.includes("cloudresourcemanager.googleapis.com"));
+});
+
+test("deploy access verdict: held, missing (names the role and the owner's command), unknown kind, and unable to ask", () => {
+  const kinds = ["https", "scheduler", "tasks"];
+  const all = deployAccessNeeds(kinds).permissions;
+  assert.equal(deployAccessVerdict(kinds, all, { project: "p" }).state, "ok");
+  assert.equal(deployAccessVerdict(["https"], [], { project: "p" }).state, "ok", "HTTPS functions need nothing more");
+  // 5 Dec 2026: Cloud Tasks had been granted, Cloud Scheduler had not.
+  const dec5 = deployAccessVerdict(kinds, DEPLOY_ACCESS.tasks.permissions, { project: "rob-ph-demos", account: `${CI_ACCOUNT}@rob-ph-demos.iam.gserviceaccount.com` });
+  assert.equal(dec5.state, "missing");
+  assert.deepEqual(dec5.lacking.map((n) => n.role), ["roles/cloudscheduler.admin"]);
+  assert.match(dec5.message, /cloudscheduler\.jobs\.update/);
+  assert.match(dec5.message, /gcloud projects add-iam-policy-binding rob-ph-demos --member=serviceAccount:pharmacy-screen-ci@rob-ph-demos\.iam\.gserviceaccount\.com --role=roles\/cloudscheduler\.admin/);
+  assert.doesNotMatch(dec5.message, /cloudtasks\.admin/);
+  assert.match(dec5.message, /Nothing was deployed/);
+  // A kind nobody has declared stops the deploy (and this suite) whatever the account holds.
+  const fresh = deployAccessVerdict([...kinds, "firestore"], all, { project: "p" });
+  assert.equal(fresh.state, "missing");
+  assert.match(fresh.message, /firebase-functions\/v2\/firestore/);
+  // The API being off, or the call failing, never blocks a deploy that worked before this check existed.
+  assert.equal(deployAccessVerdict(kinds, null, { project: "p" }).state, "unknown");
+  assert.deepEqual(parseArgs(["--check-access"]), { project: undefined, skipSetup: false, dryRun: false, help: false, checkAccess: true });
 });
 
 test("CI workflow template deploys from main, with setup skipped, and matches the installed copy", () => {

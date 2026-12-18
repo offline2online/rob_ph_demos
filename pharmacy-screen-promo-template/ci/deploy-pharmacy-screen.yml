@@ -12,6 +12,9 @@
 #   2. add the repository secret FIREBASE_SERVICE_ACCOUNT_ROB_PH_DEMOS, a JSON
 #      key for a rob-ph-demos service account with Firebase Admin, Cloud
 #      Functions Admin, Service Account User and Cloud Build Editor roles.
+#      A queue function also needs Cloud Tasks Admin and a scheduled function Cloud
+#      Scheduler Admin: the deploy checks before it changes anything
+#      (docs/DEPLOYMENT.md → "What the CI account may do").
 # One-time infrastructure (KMS key, bucket, Hosting site) is set up by the
 # first `npm run deploy` run by the project owner; CI skips it (--skip-setup).
 name: Deploy Pharmacy Screen (rob-ph-demos)
