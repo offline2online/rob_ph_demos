@@ -225,6 +225,42 @@ foreach ( array( '/industries/retail-media/', '/white-label-retail-media-platfor
 ok( false !== strpos( $body, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $body, 'https://calendly.com/rob-offline2online/30min' ), 'post: standard Try Free with AWS and demo CTA' );
 ok( ! preg_match( '/the only platform|personaliz|australia|sydney|\$\{(?![A-Za-z]+\})/i', $body ), 'post: no "the only platform", no z spelling, no Sydney or Australia positioning' );
 
+/* Week 2, rewritten (uTHt578cqPVqGVHvaLL0): the endemic retail media post */
+$ef = dirname( __DIR__ ) . '/posts/endemic-retail-media.md';
+$et = is_file( $ef ) ? file_get_contents( $ef ) : '';
+ok( '' !== $et, 'posts/endemic-retail-media.md exists' );
+$eb = substr( $et, (int) strpos( $et, "\n---\n" ) + 5 );
+$ew = str_word_count( preg_replace( '/\]\([^)]*\)/', ']', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $eb ) ) );
+ok( $ew >= 600 && $ew <= 900, "endemic post: 600 to 900 words, a short read ($ew)" );
+ok( false !== strpos( $et, '**Slug**: `endemic-retail-media`' ) && false !== strpos( $et, '**Category**: Retail Media' ), 'endemic post: slug and Retail Media category' );
+ok( false !== strpos( $eb, '](https://personalisationhub.com/release-5-0-keep-your-data/)' ), 'endemic post: links to the Release 5.0 post' );
+ok( false !== stripos( $eb, 'endemic** advertisers sell in your store' ) && false !== stripos( $eb, 'non-endemic** advertisers don' ), 'endemic post: explains endemic and non-endemic the first time' );
+ok( false !== strpos( $eb, 'nappy aisle' ) && false !== strpos( $eb, 'home loan' ), 'endemic post: built around the home loan in the nappy aisle' );
+foreach ( array( 'sunscreen', 'loyalty', 'Computer vision', 'AI agent', 'edge AI', 'own AWS account' ) as $w ) {
+	ok( false !== strpos( $eb, $w ), "endemic post: mentions $w" );
+}
+ok( false !== strpos( $eb, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $eb, 'https://calendly.com/rob-offline2online/30min' ), 'endemic post: standard Try Free with AWS and demo CTA' );
+ok( ! preg_match( '/the only platform|personaliz|australia|sydney|[\x{2013}\x{2014}]/iu', $eb ), 'endemic post: no "the only platform", no z spelling, no long dashes, no Sydney or Australia positioning' );
+// Every figure in a sentence carries an inline source link in that sentence.
+$figs = 0;
+$unsourced = array();
+foreach ( preg_split( '/(?<=[.!?])\s+/', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $eb ) ) as $sent ) {
+	if ( preg_match( '/\d+%/', $sent ) ) {
+		$figs++;
+		if ( ! preg_match( '/\]\(https:\/\/(www\.)?(iab\.com|fmi\.org)\//', $sent ) ) {
+			$unsourced[] = $sent;
+		}
+	}
+}
+ok( $figs >= 3 && ! $unsourced, 'endemic post: every percentage has its source linked in the same sentence (' . $figs . ' figures' . ( $unsourced ? '; unsourced: ' . implode( ' | ', $unsourced ) : '' ) . ')' );
+ok( array() === retire_on_publish( 'publish', 'draft', 'endemic-retail-media' ) && array() === retire_on_publish( 'publish', 'future', 'endemic-retail-media' ) && null === post_move_target( '/endemic-retail-media/' ), 'endemic post: publishing it retires no post and redirects nothing (not in POST_MOVES)' );
+ok( false !== strpos( $pt, 'held (Rob, 21 Dec 2026' ), 'build, buy or join: marked held for a later week' );
+// The preview a tester opens must not 404 when they are signed out (failed testing, 20 Dec 2026): it goes through wp-login.php.
+$rm  = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
+$sec = (string) substr( $rm, (int) strpos( $rm, '## Retail media week 2, rewritten' ) );
+$sec = (string) substr( $sec, 0, (int) strpos( $sec, "\n## ", 5 ) );
+ok( false !== strpos( $sec, 'https://personalisationhub.com/wp-login.php?redirect_to=https%3A%2F%2Fpersonalisationhub.com%2F%3Fp%3D11653%26preview%3Dtrue' ) && ! preg_match( '/\(https:\/\/personalisationhub\.com\/\?p=11653&preview=true\)/', $sec ), 'endemic post: README gives the preview as the sign-in link, not the bare draft preview that 404s when signed out' );
+
 if ( ! empty( $standalone ) ) {
 	fwrite( STDOUT, $fails ? "ph-blog-abilities: $fails of $n FAILED\n" : "ph-blog-abilities: all $n checks passed\n" );
 	exit( $fails ? 1 : 0 );
