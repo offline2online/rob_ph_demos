@@ -3,7 +3,7 @@
 Social pack for the week 2 blog post, "Build, buy or join: how a retailer should start a retail media network"
 (`ph-website/posts/build-buy-or-join-retail-media-network.md`,
 https://personalisationhub.com/build-buy-or-join-retail-media-network/, going live 7:00am Tue 22 Dec 2026 Sydney).
-Made from the template in `ph-website/social/release-5-0/`. **Held with its post (21 Dec 2026, ticket uTHt578cqPVqGVHvaLL0)**: the post moves to a later week, so this pack goes out that week; week 2 is now the endemic retail media post, `social/week-2-endemic-retail-media/`. Its approval ticket PH-446 was closed as superseded, and the post and this copy need a fresh approval for their new week. Nothing here is posted anywhere by an agent: Rob
+Made from the template in `ph-website/social/release-5-0/`. Nothing here is posted anywhere by an agent: Rob
 approves the copy and the video, then posts on LinkedIn himself after the blog post is live.
 
 ## What is here
