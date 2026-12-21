@@ -154,7 +154,9 @@ URL: `store` and/or `device` (UDID, personalised mode), `menu` (types),
   default template under 3 featured items.
 - Page rotation with progress; tile layouts (category, name, descriptions,
   pricing, note, location badge, nutrition, attributes); targeted images and
-  video; offer / location / sold-out / category badges; account-wide price
+  video (the hero shows the product's image until its video can play, and
+  instead of it when the video fails to load; a failed URL is retried after
+  10 minutes); offer / location / sold-out / category badges; account-wide price
   display settings; heartbeat to `mbactivity`.
 
 ## 7. Price resolution — the rules every surface must agree on
