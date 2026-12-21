@@ -4,7 +4,7 @@
    "In-store retail media statistics page").
 
      node ph-website/tools/stats-check.mjs                      # check every live figure, write the report, dry run
-     node ph-website/tools/stats-check.mjs --file               # ... and file one PH Website ticket if anything changed (needs BOARD_API_KEY)
+     node ph-website/tools/stats-check.mjs --file               # ... and file one PH Website ticket if anything changed (needs BOARD_API_KEY or BOARD_ACCESS_TOKEN)
      node ph-website/tools/stats-check.mjs --data <copy.json>   # check a test copy of the data instead
      node ph-website/tools/stats-check.mjs --out <report.json>  # where the dated JSON report goes (default: stats-report-<date>.json in the cwd)
      node ph-website/tools/stats-check.mjs --today 2027-01-04   # pretend it is that day (the quarterly rule)
@@ -16,9 +16,11 @@
    optional editionCheck finds a newer edition of the same report. It never edits the data file or the site. With findings and --file
    it files ONE Backlog ticket on the PH Website project listing them all (or comments on the open one an earlier run filed, if it is
    still open); with no findings it files nothing. On the first Monday of January, April, July and October it also files the
-   quarterly full-review ticket (once per quarter). Without --file, or without BOARD_API_KEY, it prints the ticket(s) it would file.
+   quarterly full-review ticket (once per quarter). Without --file, or without a board credential, it prints the ticket(s) it would file.
 
-   Exit codes: 0 no findings, 1 findings, 2 could not run (bad data file, usage). */
+   It runs every week by itself: backlog-tracker/scripts/stats-check-sweep.js, called by the backlog automation, holds the schedule.
+
+   Exit codes: 0 no findings, 1 findings, 2 could not run (bad data file, usage, no pdftotext). */
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -113,6 +115,10 @@ function pdfToText(buf) {
     const f = join(dir, 'source.pdf')
     writeFileSync(f, buf)
     return execFileSync('pdftotext', ['-q', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  } catch (e) {
+    // No pdftotext is this machine's problem, not a dead source: the run stops (exit 2) instead of reporting every PDF.
+    if (e.code === 'ENOENT') throw Object.assign(new Error('pdftotext is not installed (poppler-utils), so PDF sources cannot be read'), { cannotRun: true })
+    throw e
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -133,8 +139,38 @@ export async function fetchSource(url, { timeoutMs = 45000, fetchImpl = fetch } 
     if (res.ok) text = isPdf ? pdfToText(buf) : htmlToText(buf.toString('utf8'))
     return { ok: res.ok, status: res.status, finalUrl: res.url || url, text, pdf: isPdf }
   } catch (e) {
+    if (e?.cannotRun) throw e
     return { ok: false, status: 0, finalUrl: url, text: '', error: String(e?.cause?.code || e?.name || e?.message || e) }
   }
+}
+
+/* fetchSource for one run: each URL is opened once however many figures cite it, and a source that did not answer, or answered 429 or
+   5xx, is tried once more before it counts as failed. */
+export function sourceReader({ fetchImpl, retryMs = 5000 } = {}) {
+  const seen = new Map()
+  const read = async (url) => {
+    const r = await fetchSource(url, { fetchImpl })
+    if (r.ok || !(r.status === 0 || r.status === 429 || r.status >= 500)) return r
+    await new Promise((done) => setTimeout(done, retryMs))
+    return fetchSource(url, { fetchImpl })
+  }
+  return (url) => {
+    if (!seen.has(url)) seen.set(url, read(url))
+    return seen.get(url)
+  }
+}
+
+/* The number now standing where the stored value stood, read from the closest sentence ('' when it cannot be told). */
+export function newValueFrom(candidate, f) {
+  const nums = (s) => normalise(s).match(/\d+(?:\.\d+)?/g) || []
+  const old = nums(String(f.value))[0]
+  const was = nums(f.quote)
+  const is = nums(candidate || '')
+  if (!old || is.includes(old)) return ''
+  const at = was.indexOf(old)
+  if (at >= 0 && was.length === is.length) return is[at]
+  const fresh = is.filter((x) => !was.includes(x))
+  return fresh.length === 1 ? fresh[0] : ''
 }
 
 /* ------------------------------------------------------------------ the data */
@@ -179,8 +215,8 @@ export function loadData(path = DATA_PATH) {
 /* ------------------------------------------------------------------ the check */
 
 /* One figure: { id, url, status, findings: [{ kind, detail, candidate? }] }. */
-export async function checkFigure(f, { fetchImpl } = {}) {
-  const r = await fetchSource(f.sourceUrl, { fetchImpl })
+export async function checkFigure(f, { fetchImpl, read = sourceReader({ fetchImpl }) } = {}) {
+  const r = await read(f.sourceUrl)
   const findings = []
   if (!r.ok) {
     findings.push({ kind: 'dead-link', detail: r.status ? `the source answered HTTP ${r.status}` : `the source did not answer (${r.error || 'no response'})` })
@@ -192,7 +228,7 @@ export async function checkFigure(f, { fetchImpl } = {}) {
     if (!valueFound(r.text, f.value)) findings.push({ kind: 'value-changed', detail: `the value "${f.value}" is no longer in the source` })
   }
   if (f.editionCheck && f.editionCheck.url && f.editionCheck.pattern) {
-    const e = await fetchSource(f.editionCheck.url, { fetchImpl })
+    const e = await read(f.editionCheck.url)
     if (e.ok) {
       const re = new RegExp(f.editionCheck.pattern, 'gi')
       let newest = Number(f.editionCheck.edition || f.year)
@@ -207,14 +243,15 @@ export async function checkFigure(f, { fetchImpl } = {}) {
   return { id: f.id, url: f.sourceUrl, httpStatus: r.status, finalUrl: r.finalUrl, findings }
 }
 
-export async function runCheck(data, { fetchImpl, concurrency = 4 } = {}) {
+export async function runCheck(data, { fetchImpl, concurrency = 4, retryMs } = {}) {
+  const read = sourceReader({ fetchImpl, retryMs })
   const live = data.figures.filter((f) => f.status === 'live')
   const results = new Array(live.length)
   let next = 0
   await Promise.all(Array.from({ length: Math.min(concurrency, live.length) }, async () => {
     while (next < live.length) {
       const i = next++
-      results[i] = await checkFigure(live[i], { fetchImpl })
+      results[i] = await checkFigure(live[i], { read })
     }
   }))
   return results
@@ -244,6 +281,8 @@ export function findingsTicket(data, results, day) {
     lines.push(`- **${f.id}** (${f.publisher}, ${f.year}): "${f.sentence}"`)
     lines.push(`  Source: ${f.sourceUrl}`)
     lines.push(`  Stored quote: "${f.quote}"`)
+    const seen = newValueFrom(r.findings.find((x) => x.kind === 'quote-changed')?.candidate, f)
+    lines.push(`  Old value: ${f.value} (${f.unit}). New value: ${seen ? `${seen}, read from the closest sentence now in the source (confirm it there)` : 'not read automatically; take it from the source'}.`)
     for (const x of r.findings) {
       lines.push(`  Finding (${x.kind}): ${x.detail}.`)
       if (x.candidate) lines.push(`  Proposed: ${x.kind === 'newer-edition' ? `check the newer edition at ${x.candidate} and replace the figure with its number, sentence and quote` : `"${x.candidate}" (closest sentence now in the source; confirm the number before using it)`}.`)
@@ -268,14 +307,19 @@ export function quarterlyTicket(data, day) {
 const str = (v) => ({ stringValue: String(v) })
 const now = () => ({ timestampValue: new Date().toISOString() })
 
-export async function connectBoard(key = process.env.BOARD_API_KEY) {
-  if (!key) return null
+async function signIn(key) {
   const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_KEY}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'board-automation@backlog-tracker-e4ed2.firebaseapp.com', password: key, returnSecureToken: true }),
   })
   if (!res.ok) throw new Error(`Board sign-in failed (HTTP ${res.status})`)
-  const headers = { Authorization: `Bearer ${(await res.json()).idToken}`, 'Content-Type': 'application/json' }
+  return (await res.json()).idToken
+}
+
+/* BOARD_ACCESS_TOKEN (the backlog automation's own Firestore token) is used as it is; else BOARD_API_KEY signs in. */
+export async function connectBoard(key = process.env.BOARD_API_KEY, token = process.env.BOARD_ACCESS_TOKEN) {
+  if (!key && !token) return null
+  const headers = { Authorization: `Bearer ${token || (await signIn(key))}`, 'Content-Type': 'application/json' }
   return {
     /* Open tickets on the PH Website project whose title starts with prefix. */
     async openTickets(prefix) {
@@ -311,7 +355,7 @@ function arg(args, name) {
   return i >= 0 ? args[i + 1] : undefined
 }
 
-export async function main(args = process.argv.slice(2), { fetchImpl, board: boardIn, log = console.log } = {}) {
+export async function main(args = process.argv.slice(2), { fetchImpl, retryMs, board: boardIn, log = console.log } = {}) {
   if (args[0] === '--verify') {
     const [url, quote, value] = args.slice(1)
     if (!url) { log('usage: stats-check.mjs --verify <url> "<quote>" [value]'); return 2 }
@@ -329,19 +373,20 @@ export async function main(args = process.argv.slice(2), { fetchImpl, board: boa
   const problems = validateData(data)
   if (problems.length) { log(`The data file is not well formed:\n- ${problems.join('\n- ')}`); return 2 }
 
-  const results = await runCheck(data, { fetchImpl })
+  const results = await runCheck(data, { fetchImpl, retryMs })
   const ticket = findingsTicket(data, results, day)
   const quarterly = args.includes('--quarterly') || isQuarterlyDay(day) ? quarterlyTicket(data, day) : null
   const report = { checkedAt: new Date().toISOString(), day, data: dataPath.replace(`${ROOT}/`, ''), live: results.length,
-    withFindings: results.filter((r) => r.findings.length).length, results, ticket: ticket ? { title: ticket.title } : null, quarterly: quarterly ? { title: quarterly.title } : null }
+    withFindings: results.filter((r) => r.findings.length).length, results, ticket: ticket ? { title: ticket.title } : null, quarterly: quarterly ? { title: quarterly.title } : null, actions: [] }
   const out = resolve(arg(args, '--out') || `stats-report-${day}.json`)
-  writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`)
+  const save = () => writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`)
+  save()
 
   for (const r of results) log(`${r.findings.length ? 'CHANGED' : 'ok     '}  ${r.id}  HTTP ${r.httpStatus}${r.findings.map((x) => `  [${x.kind}] ${x.detail}`).join('')}`)
   log(`${results.length} live figures checked, ${report.withFindings} with findings. Report: ${out}`)
 
   const board = file ? (boardIn !== undefined ? boardIn : await connectBoard()) : null
-  if (file && !board) log('BOARD_API_KEY is not set: dry run.')
+  if (file && !board) log('Neither BOARD_API_KEY nor BOARD_ACCESS_TOKEN is set: dry run.')
   const dry = !board
   let filed = 0
   if (!ticket) log('Nothing changed: no ticket filed.')
@@ -350,21 +395,25 @@ export async function main(args = process.argv.slice(2), { fetchImpl, board: boa
     if (open.length) {
       log(`${dry ? 'WOULD COMMENT' : 'COMMENTED'} on open ticket ${open[0].id}: ${ticket.title}`)
       if (!dry) await board.addComment(open[0].id, `The weekly source check on ${day} found these again:\n\n${ticket.desc.split('## Test steps')[0].replace(/^## Outcome\n/, '')}`)
+      if (!dry) report.actions.push(`commented on open ticket ${open[0].id}`)
     } else {
       const id = dry ? '(dry run)' : await board.createTicket(ticket)
-      if (!dry) filed++
+      if (!dry) { filed++; report.actions.push(`filed ticket ${id}`) }
       log(`${dry ? 'WOULD FILE' : 'FILED'} ${id}: ${ticket.title}\n${dry ? ticket.desc : ''}`)
     }
   }
   if (quarterly) {
     const open = board ? await board.openTickets(`${QUARTERLY_PREFIX} ${quarterOf(day)}`) : []
-    if (open.length) log(`Quarterly review for ${quarterOf(day)} already filed: ${open[0].id}`)
-    else {
+    if (open.length) {
+      log(`Quarterly review for ${quarterOf(day)} already filed: ${open[0].id}`)
+      if (!dry) report.actions.push(`quarterly review already filed as ${open[0].id}`)
+    } else {
       const id = dry ? '(dry run)' : await board.createTicket(quarterly)
-      if (!dry) filed++
+      if (!dry) { filed++; report.actions.push(`filed the quarterly review ${id}`) }
       log(`${dry ? 'WOULD FILE' : 'FILED'} ${id}: ${quarterly.title}`)
     }
   }
+  save()
   log(`TICKETS_FILED=${filed}`)
   return report.withFindings ? 1 : 0
 }
