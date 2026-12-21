@@ -1861,6 +1861,36 @@ let _dbgMatchCount = null;   // "N of M" string updated during render()
 // deduped or torn down — across renders instead of being forgotten the
 // moment the render that started it ends.
 let _nextHeroPreload = null;
+
+// Video URLs that failed to load (404, expired link, unplayable file), with
+// when. _pickHeroSrc skips them and shows the product's image instead, so a
+// dead video isn't requested again on every rotation. Each is retried after
+// a while: the failure may only have been a network drop, and a board runs
+// for days without a reload.
+const VIDEO_RETRY_MS = 10 * 60 * 1000;
+const _failedVideos = new Map(); // src → time of failure
+function _videoFailed(src) {
+  const at = _failedVideos.get(src);
+  if (at === undefined) return false;
+  if (Date.now() - at < VIDEO_RETRY_MS) return true;
+  _failedVideos.delete(src);
+  return false;
+}
+// Called from the hero <video>'s inline onerror (see _mediaTag), hence on
+// window: this script is a module. Swaps in the product image the video was
+// already carrying as its poster, or the placeholder if it has none.
+window._onHeroVideoError = function (video, placeholderClass, placeholderEmoji) {
+  _failedVideos.set(video.getAttribute('src'), Date.now());
+  const placeholder = Object.assign(document.createElement('div'), { className: placeholderClass, textContent: placeholderEmoji });
+  const imageSrc = video.getAttribute('poster');
+  if (!imageSrc) { video.replaceWith(placeholder); return; }
+  const img = document.createElement('img');
+  img.alt = video.getAttribute('aria-label') || '';
+  img.onerror = () => img.replaceWith(placeholder);
+  img.src = imageSrc;
+  video.replaceWith(img);
+};
+
 function _preloadNextHeroVideo(src, isVideo) {
   if (!isVideo || !src || /^data:/.test(src)) { // data URIs need no head start
     if (_nextHeroPreload) { _nextHeroPreload.remove(); _nextHeroPreload = null; }
@@ -1873,6 +1903,7 @@ function _preloadNextHeroVideo(src, isVideo) {
   v.muted = true;
   v.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';
   v.dataset.src = src;
+  v.onerror = () => _failedVideos.set(src, Date.now());
   v.src = src;
   document.body.appendChild(v);
   _nextHeroPreload = v;
@@ -2880,17 +2911,24 @@ function _renderUnsafe() {
   // asset (image or video) still wins first, same as every other panel;
   // failing that, the default video takes priority over the default image
   // here specifically, which is the whole point of having both.
+  // A video also carries `fallbackSrc`, the image this panel would show if
+  // there were no video; a video already known to be dead returns that image.
   function _pickHeroSrc(item) {
     const rich = item.imagesRich;
+    const heroImage = () => _srcAt(item, _pickTargetedAssetIndex(item, false), true)
+      || _srcAt(item, _defaultImageIndex(item), true);
+    const video = src => _videoFailed(src)
+      ? { src: heroImage(), isVideo: false }
+      : { src, isVideo: true, fallbackSrc: heroImage() };
     const targetedIdx = _pickTargetedAssetIndex(item, true);
     if (targetedIdx !== -1) {
       const picked = _srcAt(item, targetedIdx, true);
-      if (picked) return { src: picked, isVideo: !!(Array.isArray(rich) && rich[targetedIdx] && rich[targetedIdx].type === 'video') };
+      if (picked) return rich[targetedIdx].type === 'video' ? video(picked) : { src: picked, isVideo: false };
     }
     const videoIdx = _defaultVideoIndex(item);
     if (videoIdx !== -1) {
       const picked = _srcAt(item, videoIdx, true);
-      if (picked) return { src: picked, isVideo: true };
+      if (picked) return video(picked);
     }
     return { src: _srcAt(item, _defaultImageIndex(item), true), isVideo: false };
   }
@@ -2920,11 +2958,14 @@ function _renderUnsafe() {
   // degrades to that site's own placeholder instead of a dead player.
   // `isVideo`, when passed explicitly (the hero panel), overrides the
   // src-sniffing fallback described in _isVideoSrc's comment above.
-  function _mediaTag(src, alt, placeholderClass, placeholderEmoji, isVideo) {
+  // `fallbackSrc` is the product image a video shows until it can play, and
+  // is replaced by if it fails to load.
+  function _mediaTag(src, alt, placeholderClass, placeholderEmoji, isVideo, fallbackSrc) {
     const onerror = `this.replaceWith(Object.assign(document.createElement('div'),{className:'${placeholderClass}',textContent:'${placeholderEmoji}'}))`;
     const video = isVideo !== undefined ? isVideo : _isVideoSrc(src);
     if (video) {
-      return `<video src="${esc(src)}" preload="auto" autoplay muted loop playsinline disablepictureinpicture onerror="${onerror}"></video>`;
+      const poster = fallbackSrc ? ` poster="${esc(fallbackSrc)}"` : '';
+      return `<video src="${esc(src)}"${poster} aria-label="${esc(alt)}" preload="auto" autoplay muted loop playsinline disablepictureinpicture onerror="_onHeroVideoError(this,'${placeholderClass}','${placeholderEmoji}')"></video>`;
     }
     return `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" onerror="${onerror}">`;
   }
@@ -3209,7 +3250,7 @@ function _renderUnsafe() {
       // The one place a default video is used at all — see _pickHeroSrc.
       const heroSrc = _pickHeroSrc(heroItem);
       const heroImgHtml = heroSrc.src
-        ? _mediaTag(heroSrc.src, heroItem.name, 'promo-hero-placeholder', '🏷️', heroSrc.isVideo)
+        ? _mediaTag(heroSrc.src, heroItem.name, 'promo-hero-placeholder', '🏷️', heroSrc.isVideo, heroSrc.fallbackSrc)
         : `<div class="promo-hero-placeholder">🏷️</div>`;
       // Tile Layout (hq-admin.html ▸ Settings ▸ Offer Boards ▸ this template's
       // Tile Layout editor) takes over entirely once a brand has configured
