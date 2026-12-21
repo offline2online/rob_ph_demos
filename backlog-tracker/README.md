@@ -290,10 +290,11 @@ safe and moving:
 - **Heartbeats and build attempts** (14 Nov 2026) — a session also sends
   `buildSession.heartbeatAt` / `.phase` / `.attemptId` when it starts, at
   each phase change and at least every 10 minutes; the locked card shows
-  "Testing · heard from 3 min ago" (warning colour after 10 minutes). No
-  first heartbeat in 10 minutes, or none for 20, and the session is started
-  again once; a beating session is never restarted, and after 3 hours it is
-  flagged for a person. Each fire carries a `buildAttemptId` the card
+  "Testing · heard from 3 min ago" (warning colour after 6 minutes). No
+  first heartbeat in 6 minutes, or none for 20, and the session is started
+  again at once on the next best model (21 Dec 2026, never parked as
+  waiting-on-input; see "Advisor pre-flight" below); a beating session is
+  never restarted, and after 3 hours it is flagged for a person. Each fire carries a `buildAttemptId` the card
   stores, and a patch handed back under an older one is refused, so a ticket
   is not built twice. A session runs `npm run test:fast` (plus
   `npm run test:fast-ui` for a `public/` change) and leaves the long suites
@@ -319,6 +320,21 @@ safe and moving:
   reviewed on Claude Fable 5.2 only, flagged "Not built: needs Fable" when no
   Fable run is available (`REQUIREMENTS.md` → "Fable 5.2 for video and
   animation").
+- **Advisor pre-flight: a model never blocks a ticket** (21 Dec 2026) —
+  `functions/build-preflight.js` picks each build's model before the
+  Routine fires and records it on the card (`preflight`, a "[pre-flight]"
+  note): video and animation work → Fable 5.2 always, a person's choice
+  kept, else cost versus quality (Standard for copy, content and small
+  fixes, Advanced for complex or multi-file code). The session's first step
+  is an advisor review that refines Test steps, Dependencies and Spec
+  reference (never the Outcome). A session with no heartbeat in 6 minutes is
+  re-routed to the next best model (`modelFallback`); an Advanced ticket
+  with no Opus is built on another model and lands with a note. Fable work
+  never falls back: it stays queued for Fable, retried every few minutes,
+  with one notice (`startNotice`) on the card and in Needs attention. The
+  "not built: needs Opus/Fable" flags above are gone; old ones are cleared
+  by `sweepModelWaits`. See `REQUIREMENTS.md` → "Advisor pre-flight at the
+  build trigger".
 - **Model, skills and tools chosen per ticket** (16 Nov 2026, "Flow 8/9") —
   `public/js/model-suggest.js` (generated CommonJS copy
   `functions/model-suggest.js`, `scripts/gen-model-suggest-cjs.sh`) suggests
@@ -334,6 +350,19 @@ safe and moving:
 
 Tests: `test/notify-fanout.test.js`, `test/parallel-builds.test.js`.
 `ROUTINE_INSTRUCTIONS.md` → "Parallel builds" is the session side.
+
+### Scheduled builds — Sydney time for everyone (21 Dec 2026)
+
+A Backlog ticket can be given a start time instead of a click: Edit item →
+**Start the build at (Sydney time)**, or `scheduledBuildAt` on the MCP
+`create_backlog_item` / `update_backlog_item` tools. Every time is Sydney time
+(AEST/AEDT) on the board, over MCP and in notes (`public/js/schedule-time.js`),
+so people and agents mean the same moment. The backlog automation's
+`sweepScheduledBuilds` starts it at or shortly after that time (its own cadence;
+there is no Cloud Scheduler) as the pipeline's own build request, so an agent
+ticket fires on its owner's Routine; only the owner can schedule an agent
+ticket. A flagged ticket or a closing release holds it until that clears (up to
+24 hours). Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
 ### The deployment train — one branch and one PR per project
 

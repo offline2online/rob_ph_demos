@@ -23,6 +23,9 @@ const { createHelpApi } = require("./help-search");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
 const { advancePackageQueue } = require("./package-queue");
 const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseModelRequirement } = require("./model-requirement");
+// Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): the model each build fires on is
+// picked here, before the session starts, and recorded on the card.
+const buildPreflight = require("./build-preflight");
 const modelSuggest = require("./model-suggest");
 const skillBindings = require("./skill-bindings");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk): a flagged ticket's
@@ -369,15 +372,15 @@ function newBuildAttemptId() {
 // ROUTINE_INSTRUCTIONS.md (which is long enough for it to be missed).
 function heartbeatHint(itemId, buildAttemptId) {
   if (!buildAttemptId) return "";
-  return `\n\nHEARTBEAT — build attempt ${buildAttemptId}. PATCH backlogItems/${itemId} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading", "building", "testing" or "packaging") and buildSession.attemptId "${buildAttemptId}" — an updateMask of exactly those three field paths — as your first action, at each phase change, and at least every 10 minutes while a long command runs (start the command in the background and beat while you wait). No first heartbeat within 10 minutes, or none for 20, and this session is treated as dead and the ticket is started again; a session that keeps beating is never restarted. Immediately before packaging, read the card again: if its buildAttemptId is no longer "${buildAttemptId}", or it has gained a deployCommit since you started, another session has this ticket — do NOT set patchReady and do NOT write buildSession (not even status "done": the record is that session's now); append what you found as a note and stop. Otherwise send patchAttemptId "${buildAttemptId}" in the same PATCH as patchFiles (a patch from a superseded attempt is refused). ROUTINE_INSTRUCTIONS.md → "Heartbeat and build attempt".`;
+  return `\n\nHEARTBEAT — build attempt ${buildAttemptId}. PATCH backlogItems/${itemId} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading", "building", "testing" or "packaging") and buildSession.attemptId "${buildAttemptId}" — an updateMask of exactly those three field paths — as your first action, at each phase change, and at least every 10 minutes while a long command runs (start the command in the background and beat while you wait). No first heartbeat within 6 minutes, or none for 20, and this session is treated as dead and the ticket is started again (re-routed to the next best model); a session that keeps beating is never restarted. Immediately before packaging, read the card again: if its buildAttemptId is no longer "${buildAttemptId}", or it has gained a deployCommit since you started, another session has this ticket — do NOT set patchReady and do NOT write buildSession (not even status "done": the record is that session's now); append what you found as a note and stop. Otherwise send patchAttemptId "${buildAttemptId}" in the same PATCH as patchFiles (a patch from a superseded attempt is refused). ROUTINE_INSTRUCTIONS.md → "Heartbeat and build attempt".`;
 }
 
-function perItemFireText({ item, siblings, projectId, projectName, prefix = "", suffix = "", buildAttemptId = null, builtOn = [], requiredConnectors = [] }) {
+function perItemFireText({ item, siblings, projectId, projectName, prefix = "", suffix = "", buildAttemptId = null, builtOn = [], requiredConnectors = [], plan = null }) {
   const others = siblings.filter((s) => s.id !== item.id);
   const siblingBlock = others.length
     ? `\n\nThis ticket is ONE of ${siblings.length} sent together; each of the others is being built right now by its own parallel session, so do not build, edit or re-title them here:\n${others.map((s) => `- ${s.id}: ${s.title}`).join("\n")}\nIf this ticket genuinely cannot be built until one of them has landed (it needs code that ticket adds), do not leave it in Backlog with only a note: set dependsOnItemIds to those ids and blocked to {reason: "waiting-on-dependency", note: "Waiting for: <ticket titles>"} (plain English, no ticket ids; never use waiting-on-input for a dependency, it is not a question and shows an Answer button) — the automation clears the flag and starts this ticket again by itself the moment they reach Ready for Testing. Read ROUTINE_INSTRUCTIONS.md → "Parallel builds" before packaging.`
     : "";
-  return `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${itemNotesBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item)}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
+  return `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${itemNotesBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
 }
 
 // The rule builds skip most: three of six Retail Media Insights builds on
@@ -467,7 +470,7 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
   };
 }
 
-async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
+async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], planFor = null, fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
   const results = new Array(items.length);
   let next = 0;
   let throttled = false;
@@ -486,7 +489,9 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
       const skills = skillsForItem ? skillsForItem(item) : [];
-      const text = perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors });
+      // The advisor pre-flight's pick: the model this build fires on and why.
+      const plan = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
+      const text = perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
       // An owner-tagged ticket fires through its owner's own binding
       // (functions/owner-firing.js); everything else through fireUrl/token.
       const creds = (credentialsFor && credentialsFor(item)) || { fireUrl, token };
@@ -494,7 +499,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
         const r = await fireRoutine(creds.fireUrl, creds.token, text, fetchImpl);
         if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
         if (r.status === 429) throttled = true;
-        results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.sessionId ? { buildAttemptId, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(item.model) } : {}) };
+        results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.sessionId ? { buildAttemptId, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
@@ -707,11 +712,18 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // fireUrl/token; a ticket with no usable credentials is not sent. An
     // Advanced ticket bound for the shared Routine goes to the Advanced (Opus)
     // Routine when one is set (advancedRoutineFor).
-    const advancedCreds = items.some((i) => requiresAdvancedModel(i)) ? await advancedRoutineCredentials(db) : null;
+    // The advisor pre-flight picks each ticket's model before anything fires
+    // (functions/build-preflight.js): Fable for video and animation, a
+    // person's choice kept, else cost versus quality, and a live fallback
+    // after a session that never started. The Routine follows that pick.
+    const plans = new Map(items.map((i) => [i.id, buildPreflight.preflightPlan(i)]));
+    const planFor = (item) => plans.get(item.id) || buildPreflight.preflightPlan(item);
+    const asPlanned = (item) => ({ ...item, model: planFor(item).model });
+    const advancedCreds = items.some((i) => requiresAdvancedModel(asPlanned(i))) ? await advancedRoutineCredentials(db) : null;
     const credentialsFor = (item) => {
       const owner = ownerFiring.ticketOwner(item);
       if (owner) return credsByOwner[owner];
-      return advancedRoutineFor(item, fireUrl && token ? { fireUrl, token, via: sharedCredVia } : null, advancedCreds);
+      return advancedRoutineFor(asPlanned(item), fireUrl && token ? { fireUrl, token, via: sharedCredVia } : null, advancedCreds);
     };
     const withoutCreds = items.filter((i) => !credentialsFor(i));
     if (withoutCreds.length && withoutCreds.length < items.length) {
@@ -753,7 +765,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       const fired = await fireBuildSessionsPerItem({
         items, fireUrl, token, credentialsFor, projectId: event.params.projectId, projectName,
         prefix: projectPromptBlock, suffix: boardAccessBlock(), builtOnById,
-        skillsForItem, requiredConnectors: after.requiredConnectors,
+        skillsForItem, requiredConnectors: after.requiredConnectors, planFor,
       });
       const carried = ((previous && previous.sessions) || []).filter((x) => x && inFlight.includes(x.itemId));
       const sessions = [...carried, ...fired.map((f) => ({ itemId: f.itemId, sessionId: f.sessionId, sessionUrl: f.sessionUrl, error: f.error }))];
@@ -769,7 +781,13 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           // Only a fire that started a session replaces the card's current
           // attempt: after a failed fire the earlier session is still the one
           // whose patch may land.
-          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}) }, { merge: true });
+          // The pre-flight's pick goes on the card with the fire: the model
+          // chosen and why (backlogItems.preflight, and one note).
+          const preflight = f.sessionId && f.preflight ? {
+            preflight: f.preflight,
+            notes: FieldValue.arrayUnion({ author: "backlog-automation", text: buildPreflight.preflightNote(f.preflight), at: new Date() }),
+          } : {};
+          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...preflight }, { merge: true });
         } catch (err) {
           logger.error("Couldn't record the fire outcome on the card", { projectId: event.params.projectId, itemId: f.itemId, error: err instanceof Error ? err.message : String(err) });
         }

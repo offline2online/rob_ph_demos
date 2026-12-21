@@ -3373,6 +3373,10 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
    a card, the info link beside a control the viewer may not use (it links to
    Settings → My Claude Routine), and that settings page. */
 .owner-badge { color: #0958d9; background: #e6f4ff; border-color: #91caff; }
+/* Scheduled build (k7mrKaRaW5T22u1jhZoG): primary tint, like the PH active state. */
+.schedule-badge { color: #169bc2; background: rgba(22, 155, 194, 0.10); border-color: rgba(22, 155, 194, 0.35); }
+.ei-schedule-row { display: flex; gap: 8px; align-items: center; }
+.ei-schedule-row input[type="datetime-local"] { flex: 1; min-width: 0; }
 /* Contract-change review (ZmEWDC40NYOiojehfPjk): the console's warning pill. */
 .contract-review-flag { color: #ad6800; background: #fffbe6; border-color: #ffe58f; }
 .owner-fire-gate { display: inline-flex; align-items: center; gap: 4px; }

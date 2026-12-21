@@ -250,6 +250,8 @@ copy `public/js/release-groups.js`).
   autoReview?: { commit: string, requestedAt: timestamp }, // the landed commit an automatic review was requested for (one per commit). Pipeline field
   toolsRetries?: number,        // the one automatic retry of a tools-unavailable ticket, after the project got its own Routine. Pipeline field
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
+  scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
+  scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
     commit: string, files: string[], summary: string, flaggedAt: string   // ISO
@@ -1261,16 +1263,26 @@ and "A second build session" notes on 14. The rules, all in
   `ROUTINE_INSTRUCTIONS.md` → "Heartbeat and build attempt". Only the
   automation/Routine identity may write these fields (`firestore.rules`,
   `itemPipelineFields`).
-- **Silence is measured from the heartbeat.** No first heartbeat within 10
-  minutes of `lastFire.at` (`FIRST_HEARTBEAT_MS`): started again, with one
-  note. A heartbeat and then none for 20 minutes (`HEARTBEAT_SILENT_MS`):
+- **Silence is measured from the heartbeat.** No first heartbeat within 6
+  minutes of `lastFire.at` (`FIRST_HEARTBEAT_MS`; 10 until 21 Dec 2026):
+  started again at once, re-routed to the next best model, with one note
+  (see "Advisor pre-flight at the build trigger" below). A heartbeat and then none for 20 minutes (`HEARTBEAT_SILENT_MS`):
   one note, "Build session went quiet 20 minutes ago during <phase>; starting
   it again", then started again. A session that is beating is never
   restarted, however long it runs, up to 3 hours from its fire
   (`BUILD_CEILING_MS`); at the ceiling the card is flagged waiting on a
   person (`blocked.reason: "waiting-on-input"`) and nothing is restarted.
-  The retry cap is unchanged: one restart (`BUILD_SESSION_RETRIES`), then the
-  card is marked errored and flagged.
+  **Never parked for silence (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** A silent
+  session is no longer restarted once on the same model and then marked
+  errored and flagged waiting-on-input ("never-ran", "nothing to answer"):
+  `sweepSilentBuildSessions` asks `silenceReroute`
+  (`functions/build-preflight.js`) and starts it again at once on the next
+  best model (Advanced ↔ Standard), recording `modelFallback` and a note.
+  When both have been tried it keeps trying every few minutes and posts one
+  `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
+  request that never started is handled the same way after 10 minutes
+  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. Only the
+  3-hour ceiling above still flags a person.
 - **A fire from before heartbeats** (no `lastFire.buildAttemptId`) was never
   told to beat and keeps the old rule: restarted after 90 minutes of no report.
 - **No duplicate builds.** Each fire that starts a session gets a
@@ -1292,10 +1304,10 @@ and "A second build session" notes on 14. The rules, all in
   up to the same 3-hour ceiling.
 - **The card.** While building, the "Sent to Claude — locked" line adds the
   phase and the age of the last heartbeat ("Testing · heard from 3 min ago");
-  after 10 minutes without one that line turns to the warning colour
+  after 6 minutes without one that line turns to the warning colour
   (`--warning`). A card whose session is beating stays locked past 75
   minutes. The project header's "Build didn't report back N" chip counts
-  heartbeat-silent sessions (no first heartbeat in 10 minutes, or none for
+  heartbeat-silent sessions (no first heartbeat in 6 minutes, or none for
   20) as well as the tickets of a stalled record.
 - **Build sessions run the affected tests; the train runs everything.** A
   session runs the suites for the paths it changed plus the fast offline
@@ -4828,6 +4840,15 @@ release-report/count support for `elementor` projects.
 
 ## Per-ticket model requirement
 
+**A model never blocks a ticket (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** Rob:
+"The requested model should never, ever block a ticket from progressing."
+Where the bullets below say a ticket is skipped, flagged `model-unavailable`
+or refused for want of Opus, "Advisor pre-flight at the build trigger"
+replaces it: an Advanced ticket is built on Opus when one is available and
+otherwise on the next best model, and its patch lands with a note. Only video
+and animation work keeps a strict model (Fable 5.2), and even that waits in
+the queue rather than being flagged.
+
 Ticket t1CU2q6LlxGd5pFB9vwG (13 Nov 2026). Some tickets (permission
 boundaries, credentials, firing authorisation) must be built and reviewed on
 the most capable Claude model. Two tickets said so in a free-text
@@ -4900,6 +4921,75 @@ field.
 - `builtByModel` and `reviewedByModel` are pipeline fields
   (`itemPipelineFields()` in `firestore.rules`): only the automation user
   writes them.
+
+### Advisor pre-flight at the build trigger (21 Dec 2026)
+
+Ticket n32FIBVwZb5OyPXxHDdp. On 20 Dec 2026 an urgent PH Website ticket
+(uTHt578cqPVqGVHvaLL0, marked Advanced) was fired at 7:23am Sydney; that
+session and its restart never sent a heartbeat, so the silent-session sweep
+marked it errored and flagged it waiting-on-input ("never-ran", "nothing to
+answer"), and the rebuild sweep did the same 30 minutes later. No
+`model-unavailable` flag was set: the cause was a session that never started
+working, made worse by self-heal parking the ticket instead of trying another
+model. It moved only when a person set it to Standard. A Routine's model is
+fixed where it is created, so the model choice and the fallback live in the
+board code that fires the Routines, before a session starts
+(`functions/build-preflight.js`), plus `ROUTINE_INSTRUCTIONS.md`.
+
+- **Model pick, before the fire** (`preflightPlan`, called for every ticket
+  in `notifyOnProjectReadyForReview` — a Ready for Dev click, `send_to_build`
+  and every automatic start): video and animation work → Fable 5.2, whatever
+  `model` says (`isVideoWork` reads the title and Outcome: animation,
+  LinkedIn, website and promotional campaign videos, or "video"/"animation"
+  next to a verb of making one); else a live fallback (`modelFallback`, for 6
+  hours) → its model; else a person's choice (`explicitModel`) → kept; else
+  cost versus quality from the classifier (`suggestModel`): Advanced for
+  complex or multi-file code, Standard for copy, content and small fixes. The
+  Routine follows the pick (the Advanced (Opus) Routine for Advanced), and the
+  fire text's model block is the picked model's.
+- **On the card**: `backlogItems.preflight` `{model, source, reason, video,
+  fallbackFrom, buildAttemptId, at}` (`source`: `video-rule`, `fallback`,
+  `person`, `pre-flight`) and one note per fire, "[pre-flight] Model for this
+  build: … Why: …". `lastFire.model` is the picked model.
+- **Review and refine, the session's first step**: every build fire carries
+  `=== ADVISOR PRE-FLIGHT ===` (`preflightBlock`). The session asks the Fable
+  advisor (or reviews itself when Fable is unavailable) for a short review
+  against the Requirements, README, the board and current events, refines
+  only Test steps, Dependencies and Spec reference, and posts one
+  "[pre-flight]" note (review summary, refinements, model and why). It never
+  changes the Outcome or scope: a suggested Outcome change is one note to the
+  reporter, never a flag, and the build goes ahead on the Outcome as written.
+  Assumed (21 Dec 2026): the review runs in the session, with the advisor,
+  rather than as a Claude API call from the Cloud Function, so an API outage
+  or limit can never hold a fire; the pick itself is deterministic.
+- **Availability fallback** (`silenceReroute`): no first heartbeat within 6
+  minutes, or a session that goes quiet → started again at once on the next
+  best model (Advanced → Standard, Standard → Advanced), with
+  `modelFallback {from, to, at, reason, tried}` and a "Re-routed to …" note.
+  Both tried → tried again every few minutes from the ticket's own pick, with
+  one `startNotice {kind: "no-model", text, at}`. Never `waiting-on-input`.
+- **An Advanced ticket on a non-Opus session** with no Opus subagent is built
+  on that session's model; `builtByModel` stays truthful and the patch lands
+  with "Built on …, not Claude Opus" (`advancedFallbackNote`).
+  `modelGuardRefusal` no longer refuses an Advanced patch.
+- **Fable rule (Rob)**: video and animation work is built on Fable 5.2 only
+  and never falls back. A session with no Fable does not build and does not
+  flag; it reports `buildSession.status: "error"` with `errorMessage`
+  starting `fable-unavailable`, and `sweepModelWaits` queues it for Fable
+  again 3 minutes later (`fableWaitPlan`). A silent Fable session is queued
+  for Fable again too. Rob gets one `startNotice {kind: "fable-wait"}` per
+  waiting spell. A non-Fable patch for it is not landed and is queued for
+  Fable again (`modelGuardRefusal` → `requeue`). Other tickets, including a
+  post the video belongs to, never wait on it (a dependency on a video ticket
+  is the only way to make them wait, and the pre-flight never adds one).
+- **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
+  tried again by itself" or "Build not started on any model · tried again by
+  itself", `cardState` state `start-notice`, waiting on `decision` with no
+  Answer button) and so in Needs attention, until a session for the ticket
+  sends a heartbeat.
+- **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
+  and queued by `sweepModelWaits`, with a note.
+- Tests: `test/build-preflight.test.js`.
 
 ### Fable 5.2 for video and animation (14 Dec 2026)
 
@@ -5175,6 +5265,56 @@ never the shared project token, and never on someone else's click.
   `npm run test:routine-binding`; `firestore-rules.test.js` (`ownerEmail` and
   `notifyAutomationAt` are not a browser's); the console-click scenario
   "agent tickets: owner-only Ready for Dev, set up My Claude Routine".
+
+## Scheduled builds in Sydney time
+
+Ticket k7mrKaRaW5T22u1jhZoG (21 Dec 2026): "schedule tickets to occur at a
+specific date and time … always Sydney time, synchronised with the agents so
+everyone is using the same time zone … set a trigger time for any of the agent
+tickets; that ticket gets triggered at that moment."
+
+- **One time zone.** Every scheduled time is read, written and shown in
+  **Sydney time** (`Australia/Sydney`, AEST/AEDT), whatever the viewer's own
+  clock: the board, the MCP server (so every agent) and the automation's notes
+  all use `public/js/schedule-time.js` (`functions/schedule-time.js` is its
+  generated CommonJS copy, `scripts/gen-schedule-time-cjs.sh`). The instant is
+  stored as a Firestore timestamp, `backlogItems.scheduledBuildAt`, with
+  `scheduledBuildBy`. A wall time that does not exist or happens twice at a
+  daylight-saving change is refused, never guessed.
+- **Board.** Edit item → **Start the build at (Sydney time)** (a date-and-time
+  field and Clear) on a Backlog ticket. The card shows a chip "Starts Tue 22 Dec
+  2026, 9:00 am AEDT" (or "Due …, starting shortly" once due). The time must be
+  in the future and within a year.
+- **MCP.** `create_backlog_item` and `update_backlog_item` take
+  `scheduledBuildAt`: a Sydney wall time with no offset (`2026-12-22T09:00`) or
+  an ISO 8601 instant with an offset; `""` clears it (update). Reads return
+  `scheduledBuildAt` (UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and
+  `scheduledBuildBy`; `whoami` returns `timeZone` and `nowSydney`.
+- **Who.** Anyone who may edit an ordinary ticket may schedule it. An agent
+  ticket (`ownerEmail`) is scheduled only by its owner, as only they can start
+  it (Ready for Dev): the board disables the field for anyone else, the MCP
+  tools refuse, `firestore.rules` (`scheduleByOk`) lets a browser write only
+  its own address as `scheduledBuildBy`, and the automation drops (with a note)
+  an agent ticket's schedule set by anyone but its owner. Claiming or releasing
+  an agent ticket over MCP clears a schedule someone else set.
+- **Firing.** `sweepScheduledBuilds` in `scripts/run-backlog-automation.js`
+  (every run, before `flushBuildRequests`) starts each due Backlog ticket with
+  `queueBuildRequest`: the pipeline's own build request
+  (`notifyAutomationAt`), so an agent ticket fires on its owner's own Routine
+  and an ordinary one as an automatic rebuild does. It clears the schedule in
+  the same write and notes "Started on schedule: set for … by …". This project
+  has no Cloud Scheduler, so the build starts **at or shortly after** the time
+  (the job's cadence, every 2 minutes nominally, up to ~12), never before.
+- **Held, dropped, expired** (`scheduleDuePlan`). A due ticket that is
+  flagged (`blocked`) or whose release is closing (`trainLocked`) keeps its
+  schedule and starts when that clears, with one note. A ticket already built
+  (`patchReady`), already being built, or no longer in Backlog has its schedule
+  cleared with a note and nothing started; so has one still held 24 hours after
+  it fell due ("expired").
+- **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
+  conversions and DST refusals, the rules above, the sweep against an
+  in-memory Firestore, and the wiring; `firestore-rules.test.js`
+  (`scheduledBuildBy` is the caller's own).
 
 ## Project membership and per-user visibility
 

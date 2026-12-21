@@ -576,6 +576,44 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!schema.includes("builtByModel") && !schema.includes("reviewedByModel"));
   });
 
+  await test("scheduledBuildAt: Sydney time on create and update, read back, owner-only for an agent ticket, cleared with \"\"", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const me = JSON.parse((await call("whoami", {})).content[0].text);
+    assert.strictEqual(me.timeZone, "Australia/Sydney");
+    assert.match(me.nowSydney, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+1[01]:00$/);
+    const st = require("../functions/schedule-time.js");
+    const soon = st.toSydneyInputValue(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    let r = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that starts on a timer.", scheduledBuildAt: soon });
+    assert.ok(!r.isError, JSON.stringify(r));
+    const made = JSON.parse(r.content[0].text);
+    const want = st.sydneyWallToInstant(soon).ms;
+    assert.strictEqual(made.scheduledBuildAt, new Date(want).toISOString(), "a wall time with no offset is Sydney time");
+    assert.match(made.scheduledBuildLabel, /AE[DS]T$/);
+    const stored = env.store.col("backlogItems").get(made.itemId);
+    assert.strictEqual(st.toMs(stored.scheduledBuildAt), want);
+    assert.strictEqual(stored.scheduledBuildBy, me.email);
+    const detail = JSON.parse((await call("get_backlog_item", { itemId: made.itemId })).content[0].text);
+    assert.strictEqual(detail.scheduledBuildAt, new Date(want).toISOString());
+    assert.strictEqual(detail.scheduledBuildAtSydney, st.sydneyIso(want));
+    // In the past, at a daylight-saving gap, or garbage: refused, nothing written.
+    for (const bad of ["2020-01-01T09:00", "2026-10-04T02:30", "next tuesday"]) {
+      r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: bad });
+      assert.strictEqual(r.isError, true, bad);
+    }
+    assert.strictEqual(st.toMs(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt), want, "a refused value changes nothing");
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: new Date(want + 3600000).toISOString() });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(st.toMs(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt), want + 3600000, "an ISO instant with an offset is taken as is");
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt, null);
+    // Someone else's agent ticket: refused (owner scoping says whose it is).
+    env.store.col("backlogItems").get(made.itemId).ownerEmail = "someone.else@ph.example";
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(r.isError, true);
+    assert.match(r.content[0].text, /someone\.else@ph\.example/);
+    delete env.store.col("backlogItems").get(made.itemId).ownerEmail;
+  });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
     for (const id of ["bk1", "bk2", "bk3", "bk4"]) col.set(id, { projectId: "proj1", title: `Junk ${id}`, desc: "x", type: "feature", category: "HQ Admin", status: "backlog" });

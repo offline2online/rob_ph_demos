@@ -1,0 +1,11 @@
+#!/bin/sh
+# Regenerates functions/schedule-time.js (CommonJS) from public/js/schedule-time.js.
+# test/schedule-time.test.mjs fails when the two drift.
+cd "$(dirname "$0")/.." || exit 1
+{
+  echo '"use strict";'
+  echo '// GENERATED from public/js/schedule-time.js by scripts/gen-schedule-time-cjs.sh — edit that file, then run this script.'
+  sed 's/^export //' public/js/schedule-time.js
+  echo
+  echo 'module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText };'
+} > functions/schedule-time.js

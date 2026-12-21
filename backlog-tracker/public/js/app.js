@@ -38,6 +38,7 @@ import { initNavShell } from "./nav-shell.js";
 import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
+import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText } from "./schedule-time.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { previewLinksHTML } from "./preview-links.js";
 import { promotePageFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
@@ -1160,13 +1161,18 @@ function cardHTML(item) {
   // "Advanced · Opus (auto: touches security rules)" when the classifier
   // chose it, "(raised after 2 failed rounds)" after an escalation (Flow 8/9).
   const modelChip = modelChipText(item);
+  // Scheduled build (k7mrKaRaW5T22u1jhZoG): "Starts Tue 22 Dec 2026, 9:00 am AEDT".
+  const scheduleText = isBacklog ? scheduleChipText(item) : "";
+  const scheduleBadge = scheduleText
+    ? `<span class="review-flag schedule-badge" title="${escapeHTML(`The build starts by itself at or shortly after this time (${SCHEDULE_TZ_LABEL}), as if Ready for Dev were clicked then${item.scheduledBuildBy ? `. Scheduled by ${item.scheduledBuildBy}` : ""}. Change or clear it in Edit item.`)}"><span class="material-symbols-outlined">schedule</span>${escapeHTML(scheduleText)}</span>`
+    : "";
   const modelWhy = item.modelEscalatedAt ? " Raised automatically after 2 failed rounds."
     : (item.modelAuto && item.modelSuggested && Array.isArray(item.modelSuggested.reasons) && item.modelSuggested.reasons.length
       ? ` Chosen automatically: ${item.modelSuggested.reasons.map((r) => r.text).join(", ")}.` : "");
   const modelBadge = modelChip
     ? (item.model === "fable"
-      ? `<span class="review-flag model-badge model-badge-fable" title="${escapeHTML(`Fable 5.2: built and reviewed on Claude Fable 5.2 only, for video and animation work.${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">movie</span>${escapeHTML(modelChip)}</span>`
-      : `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus only.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`)
+      ? `<span class="review-flag model-badge model-badge-fable" title="${escapeHTML(`Fable 5.2: video and animation work, built and reviewed on Claude Fable 5.2 only; it waits for a Fable run rather than moving to another model.${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">movie</span>${escapeHTML(modelChip)}</span>`
+      : `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus when one is available; if it does not start, the build moves to the next best model and the card says so.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`)
     : "";
   // Blocked flag: this ticket can't be built until Rob decides something or
   // supplies input. Notify Claude / the build routine skip it; the one-line
@@ -1294,7 +1300,7 @@ function cardHTML(item) {
       ${previewLinksBlock}
       ${cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -1875,7 +1881,7 @@ function anyMillis(v) {
 // no attempt id and is judged by the old 75-minute rule alone.
 const BUILD_HEARTBEAT_WARN_MS = 10 * 60 * 1000;
 const BUILD_HEARTBEAT_SILENT_MS = 20 * 60 * 1000;
-const BUILD_FIRST_HEARTBEAT_MS = 10 * 60 * 1000;
+const BUILD_FIRST_HEARTBEAT_MS = 6 * 60 * 1000; // functions/notify-routine.js → FIRST_HEARTBEAT_MS
 const BUILD_CEILING_MS = 3 * 60 * 60 * 1000;
 // → null, or { ageMs, phase, warn } for the current attempt's last heartbeat.
 function buildHeartbeat(item, now = Date.now()) {
@@ -4755,6 +4761,12 @@ async function updateItemDetails(id, changed) {
   // Build order: the "Builds after" picker. Who set the list is recorded by
   // the intake trigger (dependsOnSource), never by a browser.
   if ("dependsOnItemIds" in changed) patch.dependsOnItemIds = changed.dependsOnItemIds.slice(0, 20);
+  // Scheduled build: who set it is the signed-in person (firestore.rules
+  // refuses anyone else's address); null clears both.
+  if ("scheduledBuildAt" in changed) {
+    patch.scheduledBuildAt = changed.scheduledBuildAt || null;
+    patch.scheduledBuildBy = changed.scheduledBuildAt ? ((auth.currentUser && auth.currentUser.email) || "").toLowerCase() || null : null;
+  }
   if (!Object.keys(patch).length) return;
   patch.updatedAt = serverTimestamp();
   await updateDoc(doc(db, "backlogItems", id), patch);
@@ -6068,6 +6080,7 @@ function openEditItemModal(id) {
   const eiModelLine = modelLogLine(item);
   eiModelLog.textContent = eiModelLine ? `${eiModelLine}.` : "";
   eiModelLog.hidden = !eiModelLine;
+  setEiSchedule(item);
   eiNoDeployCheckbox.checked = !!item.noDeploymentRequired;
   // Approval routing: the flag is set in Backlog; afterwards an admin's.
   eiPoTestCheckbox.checked = item.needsProductOwnerTest === true;
@@ -6085,6 +6098,35 @@ function openEditItemModal(id) {
   eiBackdrop.hidden = false;
   eiTitleInput.focus();
 }
+// Scheduled build (k7mrKaRaW5T22u1jhZoG): the date and time are always Sydney
+// time, whatever the viewer's own clock says, so a person and an agent mean
+// the same moment. Only a Backlog ticket can be scheduled, and an agent
+// ticket only by its owner (firestore.rules and the automation agree).
+const eiScheduleInput = document.getElementById("ei-schedule-input");
+const eiScheduleClear = document.getElementById("ei-schedule-clear");
+const eiScheduleHint = document.getElementById("ei-schedule-hint");
+function setEiSchedule(item) {
+  const ms = scheduleMs(item.scheduledBuildAt);
+  const value = Number.isFinite(ms) ? toSydneyInputValue(ms) : "";
+  eiLoadedSnapshot.scheduledBuildAt = value;
+  eiScheduleInput.value = value;
+  const me = (auth.currentUser && auth.currentUser.email) || "";
+  const can = (item.status || "backlog") === "backlog" && scheduleOwnerOk(item, me);
+  eiScheduleInput.disabled = !can;
+  eiScheduleClear.disabled = !can || !value;
+  eiScheduleHint.textContent = (item.status || "backlog") !== "backlog"
+    ? "Only a Backlog ticket can be scheduled."
+    : !can
+      ? `Only ${ticketOwner(item)} can schedule this agent ticket, as only they can start it.`
+      : Number.isFinite(ms)
+        ? `Starts at or shortly after ${formatSydney(ms)}${item.scheduledBuildBy ? ` (set by ${item.scheduledBuildBy})` : ""}.`
+        : `Leave empty to start it with Ready for Dev as usual. The time is ${SCHEDULE_TZ_LABEL} (AEST/AEDT) for everyone.`;
+}
+eiScheduleClear.addEventListener("click", () => {
+  eiScheduleInput.value = "";
+  eiScheduleClear.disabled = true;
+});
+eiScheduleInput.addEventListener("input", () => { eiScheduleClear.disabled = !eiScheduleInput.value; });
 function closeEditItemModal() {
   eiDictation.halt();
   // Closing mid-recording doesn't lose the recording — createAttachmentController
@@ -6124,6 +6166,14 @@ document.getElementById("ei-save").addEventListener("click", async () => {
     if (!eiLoadedSnapshot || eiLoadedSnapshot[k] !== v) changed[k] = v;
   }
   if (!eiLoadedSnapshot || eiLoadedSnapshot.dependsOnItemIds !== eiDeps.join(",")) changed.dependsOnItemIds = eiDeps.slice();
+  if (!eiScheduleInput.disabled && eiLoadedSnapshot && eiLoadedSnapshot.scheduledBuildAt !== eiScheduleInput.value) {
+    if (!eiScheduleInput.value) changed.scheduledBuildAt = null;
+    else {
+      const r = validateNewSchedule(eiScheduleInput.value);
+      if (r.error) { await showAlert(r.error); return; }
+      changed.scheduledBuildAt = new Date(r.ms);
+    }
+  }
   eiSaving = true;
   const saveBtn = document.getElementById("ei-save");
   saveBtn.disabled = true;

@@ -97,18 +97,18 @@ async function test(name, fn) {
 }
 
 (async () => {
-  await test("the windows: first heartbeat 10 min, silence 20 min, ceiling 3 h; four phases", async () => {
-    assert.strictEqual(FIRST_HEARTBEAT_MS, 10 * 60 * 1000);
+  await test("the windows: first heartbeat 6 min, silence 20 min, ceiling 3 h; four phases", async () => {
+    assert.strictEqual(FIRST_HEARTBEAT_MS, 6 * 60 * 1000, "a few minutes (21 Dec 2026, n32FIBVwZb5OyPXxHDdp)");
     assert.strictEqual(HEARTBEAT_SILENT_MS, 20 * 60 * 1000);
     assert.strictEqual(BUILD_CEILING_MS, 3 * 60 * 60 * 1000);
     assert.deepStrictEqual(BUILD_PHASES, ["reading", "building", "testing", "packaging"]);
   });
 
-  await test("no first heartbeat within 10 minutes of the fire → one restart, then escalate", async () => {
-    assert.strictEqual(silentBuildSession(building(9), NOW), null, "still inside the first 10 minutes");
-    const next = silentBuildSession(building(11), NOW);
+  await test("no first heartbeat within 6 minutes of the fire → restart (the sweep re-routes it either way)", async () => {
+    assert.strictEqual(silentBuildSession(building(5), NOW), null, "still inside the first 6 minutes");
+    const next = silentBuildSession(building(7), NOW);
     assert.deepStrictEqual({ action: next.action, kind: next.kind }, { action: "retry", kind: "no-first-heartbeat" });
-    assert.match(silentBuildNote(building(11), next), /sent no first heartbeat within 10 minutes; starting it again/);
+    assert.match(silentBuildNote(building(7), next), /sent no first heartbeat within 6 minutes; starting it again/);
     const again = silentBuildSession(building(11, { buildSessionRetries: 1 }), NOW);
     assert.strictEqual(again.action, "escalate", "the retry cap is unchanged: one restart");
     assert.strictEqual(auto.BUILD_SESSION_RETRIES, 1);
@@ -168,9 +168,11 @@ async function test(name, fn) {
   await test("the sweep: a quiet session gets ONE note with the phase and is started again", async () => {
     reset([building(60, { buildSession: beat(25, "testing"), notes: [] })], { name: "P" });
     await auto.sweepSilentBuildSessions(NOW);
-    assert.deepStrictEqual(notes("t1"), ["Build session went quiet 25 minutes ago during testing; starting it again."]);
+    assert.strictEqual(notes("t1").length, 1);
+    assert.match(notes("t1")[0], /^Build session went quiet 25 minutes ago during testing; starting it again\. Re-routed to /);
     assert.strictEqual(card("t1").buildSessionRetries, 1);
     assert.ok(!card("t1").blocked, "a restart, not a flag");
+    assert.ok(card("t1").modelFallback, "re-routed to the next best model");
   });
 
   await test("the sweep: a beating session is never restarted, however long it runs under the ceiling", async () => {
@@ -190,12 +192,13 @@ async function test(name, fn) {
     assert.strictEqual(card("t1").buildSession.attemptId, ATTEMPT, "the running session's record is left alone");
   });
 
-  await test("the sweep: a second silence marks the card errored and flags it", async () => {
+  await test("the sweep: a second silence is never parked (21 Dec 2026): started again on the next model, no flag", async () => {
     reset([building(40, { buildSession: beat(30, "packaging"), buildSessionRetries: 1, notes: [] })], { name: "P" });
     await auto.sweepSilentBuildSessions(NOW);
-    assert.strictEqual(card("t1").buildSession.status, "error");
-    assert.strictEqual(card("t1").blocked.reason, "waiting-on-input");
-    assert.strictEqual(card("t1").buildSessionRetries, 0);
+    assert.ok(!card("t1").blocked, "never waiting-on-input for silence");
+    assert.notStrictEqual(card("t1").buildSession.status, "error");
+    assert.strictEqual(card("t1").buildSessionRetries, 2);
+    assert.ok(card("t1").modelFallback);
   });
 
   await test("the project record stays open for a beating session past 75 minutes, and stalls for a silent one", async () => {

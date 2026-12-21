@@ -21,6 +21,8 @@ import { retryCase } from "./flaky.mjs";
 const WIDTHS = [1440, 1280, 1180, 820, 390];
 const t = (ms) => ({ $ts: ms });
 const T0 = 1_760_000_000_000;
+// Scheduled builds: a start time two days ahead, on the minute.
+const SCHEDULE_AT = Math.ceil((Date.now() + 2 * 24 * 60 * 60 * 1000) / 60000) * 60000;
 // License Manager: a trial that ends in 3 days, so its "Trial ends" date is amber.
 const LICENCE_TRIAL_END = new Date(Date.now() + 3 * 86400000).toISOString();
 
@@ -1620,6 +1622,47 @@ const scenarios = [
       assert.ok(w, JSON.stringify(writes));
       assert.strictEqual(w.data.model, "standard");
       assert.ok(!("title" in w.data) && !("category" in w.data), "only the changed field is written");
+    },
+  },
+  {
+    // Scheduled builds (k7mrKaRaW5T22u1jhZoG): Sydney time on the card and in Edit item;
+    // only an agent ticket's owner can schedule it.
+    name: "scheduled build: the card shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
+    seed: () => {
+      const s = only("b1");
+      s.docs.backlogItems.b1.scheduledBuildAt = t(SCHEDULE_AT);
+      s.docs.backlogItems.b1.scheduledBuildBy = "editor@ph.example";
+      s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "Someone else's", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const at = SCHEDULE_AT;
+      await c.boardReady();
+      const chip = '.card[data-id="b1"] .schedule-badge';
+      await c.visible(chip, "the scheduled chip");
+      assert.match(await c.page.textContent(chip), /^\s*schedule\s*Starts \w{3} \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} (am|pm) AE[DS]T/);
+      assert.ok((await c.page.textContent(chip)).includes(st.formatSydney(at)), "the chip shows the Sydney time");
+      assert.match(await c.page.getAttribute(chip, "title"), /Sydney time/);
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
+      const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
+      const wall = st.toSydneyInputValue(next);
+      await c.page.fill("#ei-schedule-input", wall);
+      await c.click("#ei-save", "Save changes");
+      const writes = await c.waitWrites(1);
+      const w = writes.find((x) => x.path === "backlogItems/b1");
+      assert.ok(w, JSON.stringify(writes));
+      const ms = await c.page.evaluate(() => { const v = globalThis.__fbStub.col("backlogItems").get("b1").scheduledBuildAt; return v instanceof Date ? v.getTime() : (v && typeof v.toMillis === "function" ? v.toMillis() : null); });
+      assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
+      assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
+      assert.ok(!("title" in w.data), "only the changed fields are written");
+      await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
+      await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
     },
   },
   {
