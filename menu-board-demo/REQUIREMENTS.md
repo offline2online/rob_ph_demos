@@ -159,6 +159,31 @@ URL: `store` and/or `device` (UDID, personalised mode), `menu` (types),
   10 minutes); offer / location / sold-out / category badges; account-wide price
   display settings; heartbeat to `mbactivity`.
 
+### Bright panels look
+
+A template can set `boardLook: "panels"` (HQ Admin ▸ Offer Boards ▸ Board
+Look; Classic Menu Board and Local Feature Highlight only). Unset = the
+standard look, unchanged.
+
+- **Menu board**: one category per screen, rotating. A title band
+  (`panelCopy[]`: `{category, title, tagline}`), a lead deal with an oversized
+  price, then the other products split by hairlines. Three products show as a
+  lead plus two columns; seven as a lead plus 3 × 2. The capacity is 1 + the
+  template's columns × rows; more products run on to another screen.
+- **The lead** is the in-stock item with the lowest Featured priority, else the
+  first on offer, else the first. A sold-out item never leads.
+- **Local offer**: one featured item per screen: photo, price, name and the
+  offer description as the headline, sized to fit.
+- "Show on Menu Board" becomes the round sticker. Accent Colour sets the big
+  price, Category Bar Colour the sticker. `panelFootnote` is the small print.
+- Product photos are trimmed to the food on screen, so different amounts of
+  white space don't make products look different sizes.
+- Portrait puts the lead across the top, the others in two columns.
+
+When a brand has several templates of one type, the board shows the one whose
+Item Types best fit `?menu=` (7-Eleven: `specials`, `breakfast`, all-day).
+`?screen=N` pins a screen, including while the menu is still loading.
+
 ## 7. Price resolution — the rules every surface must agree on
 
 1. **RRP** is HQ's `price`, unless the store has its own `price` override.

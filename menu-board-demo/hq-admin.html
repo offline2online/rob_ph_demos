@@ -1341,6 +1341,23 @@
               <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">Seconds each screen stays up before rotating to the next (default: 5)</span>
             </div>
 
+            <!-- Board Look — Classic Menu Board and Local Feature Highlight only -->
+            <div class="form-group" id="tplBoardLookGroup" style="display:none;">
+              <label>Board Look</label>
+              <select id="tplBoardLook" onchange="_syncBoardLook()">
+                <option value="">Standard</option>
+                <option value="panels">Bright panels</option>
+              </select>
+              <p class="form-help">Bright panels shows one category per screen: a coloured title band, one lead deal with an oversized price, and the rest on white. On Local Feature Highlight it shows one offer per screen. Accent Colour sets the big price, Category Bar Colour the round deal sticker.</p>
+            </div>
+            <div class="form-group" id="tplPanelCopyGroup" style="display:none;">
+              <label>Screen Titles</label>
+              <textarea id="tplPanelCopy" rows="5" style="font-family:inherit;" placeholder="Pizza | pizza meal deals | baked fresh 24/7"></textarea>
+              <p class="form-help">One line per category: Category | Title | Tagline. A category without a line uses its own name.</p>
+              <label style="margin-top:10px;">Small Print</label>
+              <input type="text" id="tplPanelFootnote" maxlength="200">
+            </div>
+
             <!-- Category Filter — shown only for templates with categoryFilter:true (e.g. Classic Menu Board) -->
             <div class="form-group" id="tplGridCatsGroup" style="display:none;">
               <label>Categories to Present in Grid</label>
@@ -5457,6 +5474,7 @@ function openNewTemplateEditor() {
       setValue('tplPersonalGreeting', d.personalGreeting || 'true');
       setValue('tplDayOrder', d.dayOrder || 'current');
       if (document.getElementById('tplHeroSize'))            setValue('tplHeroSize', d.heroSize || 'balanced');
+      _loadBoardLook({});
       document.getElementById('tplRotationSeconds').value = d.rotationSeconds || 5;
     }
     // Apply brand colour palette if available
@@ -5588,6 +5606,8 @@ function applyTemplateSchema(templateId) {
     const el = document.getElementById(id);
     if (el) el.style.display = isHeroBoard ? '' : 'none';
   });
+  document.getElementById('tplBoardLookGroup').style.display = BOARD_LOOK_TYPES.includes(templateId) ? '' : 'none';
+  _syncBoardLook();
   if (isHeroBoard) _updateTplFeaturedCount();
   if (isHeroBoard) renderTileLayoutEditor();
   // Category badge colour — relevant when category badges are shown, which
@@ -5625,6 +5645,36 @@ function applyTemplateSchema(templateId) {
       el = el.nextElementSibling;
     }
   }
+}
+
+// Board Look ("Bright panels") — drawn by menu-board.html from the template's
+// boardLook / panelCopy / panelFootnote.
+const BOARD_LOOK_TYPES = ['classic-menu-board', 'feature-hero-board'];
+
+function _syncBoardLook() {
+  const type = document.getElementById('tplEditId').dataset.templateType;
+  const on = document.getElementById('tplBoardLook').value === 'panels';
+  // Titles and small print belong to the category screens, not single offers.
+  document.getElementById('tplPanelCopyGroup').style.display = on && type === 'classic-menu-board' ? '' : 'none';
+}
+
+function _loadBoardLook(tpl) {
+  document.getElementById('tplBoardLook').value = tpl.boardLook || '';
+  document.getElementById('tplPanelCopy').value = (tpl.panelCopy || [])
+    .map(c => [c.category, c.title, c.tagline].map(v => v || '').join(' | ')).join('\n');
+  document.getElementById('tplPanelFootnote').value = tpl.panelFootnote || '';
+  _syncBoardLook();
+}
+
+function _readBoardLook() {
+  return {
+    boardLook: document.getElementById('tplBoardLook').value,
+    panelCopy: document.getElementById('tplPanelCopy').value.split('\n')
+      .map(line => line.split('|').map(v => v.trim()))
+      .filter(([category]) => category)
+      .map(([category, title = '', tagline = '']) => ({ category, title, tagline })),
+    panelFootnote: document.getElementById('tplPanelFootnote').value.trim(),
+  };
 }
 
 function openEditTemplateEditor(tplId) {
@@ -5682,6 +5732,7 @@ function openEditTemplateEditor(tplId) {
   if (tpl.templateType === 'languages-on-shift') { loadLosFields(tpl); pushLosPreview(); }
   if (document.getElementById('tplHeroSize'))           document.getElementById('tplHeroSize').value           = tpl.heroSize || 'balanced';
   document.getElementById('tplRotationSeconds').value   = tpl.rotationSeconds || 5;
+  _loadBoardLook(tpl);
   _showTplEditor();
 }
 
@@ -5942,6 +5993,7 @@ function saveTemplate() {
     rotationSeconds: parseInt(document.getElementById('tplRotationSeconds')?.value) || 5,
   };
 
+  if (BOARD_LOOK_TYPES.includes(tplData.templateType)) Object.assign(tplData, _readBoardLook());
   if (document.getElementById('tplEditId').dataset.templateType === 'languages-on-shift') {
     Object.assign(tplData, collectLosFields());
   }
@@ -6398,6 +6450,7 @@ window.openNewTemplateEditor  = openNewTemplateEditor;
 window.openEditTemplateEditor = openEditTemplateEditor;
 window.closeTplEditor         = closeTplEditor;
 window.saveTemplate           = saveTemplate;
+window._syncBoardLook         = _syncBoardLook;
 window.confirmDeleteTemplate  = confirmDeleteTemplate;
 window.copyOfferBoardUrl      = copyOfferBoardUrl;
 window._copyBrandTplUrl       = _copyBrandTplUrl;

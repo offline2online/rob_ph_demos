@@ -3,6 +3,7 @@
 
 Photos: images/7-eleven/*.webp, 7-Eleven's own product photography (sources.json lists each URL).
 Boards: 7eleven-boards.json — the KFC brand's six Offer Board templates in 7-Eleven's colours.
+Backgrounds and price lettering are cut away where a photo came from an offer banner; the food itself is never redrawn.
 Prices are for demos. 7-Eleven prices by store and publishes no national list: SOURCED holds
 the SKUs whose price came from a 7-Eleven release or press review; the rest are typical US prices.
 Featured items also have a <photo>-hero.webp with clear space for the hero panel's text (imagesLarge).
@@ -16,20 +17,20 @@ BRAND_ID = "mxshm2hyedsie1"   # the 7-ELEVEN brand already in menuboard/brands
 
 FOOD, DRINK, DEAL, BRK = ["lunch", "dinner"], ["drinks"], ["specials"], ["breakfast"]
 SOURCED = {"7E-GRL-001", "7E-GRL-002", "7E-GRL-003", "7E-SAN-001", "7E-SAN-006", "7E-DEA-001",
-           "7E-DEA-002", "7E-DEA-003", "7E-DEA-004"}
+           "7E-DEA-003", "7E-DEA-004", "7E-BDL-001"}
 
 # category -> SKU prefix, menu types, [(name, price, photo, short description, extras)]
 MENU = [
  ("Pizza", "PIZ", FOOD, [
   ("Large Pepperoni Pizza", 8.99, "pizza-pepperoni", "Whole pizza loaded with thick-sliced pepperoni and melted mozzarella.",
-   dict(featured=1, offerPrice=6.99, note="LIMITED TIME!", ingredients=["Pizza Crust", "Tomato Sauce", "Mozzarella", "Pepperoni"])),
+   dict(featured=2, offerPrice=6.99, note="BIG DEAL", headline="Baked fresh 24/7", ingredients=["Pizza Crust", "Tomato Sauce", "Mozzarella", "Pepperoni"])),
   ("Large Cheese Pizza", 8.49, "pizza-cheese", "Whole pizza topped with 100% real mozzarella.", dict(ingredients=["Pizza Crust", "Tomato Sauce", "Mozzarella"])),
   ("Large Extreme Meat Pizza", 9.99, "pizza-extreme-meat", "Sausage, ham, bacon, beef and Canadian bacon on one pizza.",
    dict(ingredients=["Pizza Crust", "Tomato Sauce", "Mozzarella", "Sausage", "Ham", "Bacon", "Beef", "Canadian Bacon"])),
  ]),
  ("Wings & Chicken", "WNG", FOOD, [
   ("Buffalo Bone-In Wings, 5 pc", 6.49, "wings-buffalo", "Five bone-in wings tossed in tangy Buffalo sauce.",
-   dict(featured=2, offerPrice=5.00, note="5 FOR $5", ingredients=["Chicken Wings", "Buffalo Sauce"])),
+   dict(featured=3, offerPrice=5.00, note="BIG DEAL", headline="Get saucy", ingredients=["Chicken Wings", "Buffalo Sauce"])),
   ("Spicy Breaded Bone-In Wings, 5 pc", 6.49, "wings-spicy-breaded", "Five crunchy bone-in wings in a spicy breading.", dict(ingredients=["Chicken Wings", "Spicy Breading"])),
   ("Roasted Bone-In Wings, 5 pc", 6.49, "wings-roasted", "Five oven-roasted, seasoned bone-in wings.", dict(ingredients=["Chicken Wings", "Seasoning"])),
   ("Spicy Sweet Chili Wings, 5 pc", 6.49, "wings-spicy-sweet-chili", "Five bone-in wings glazed in sweet and spicy chili sauce.", dict(ingredients=["Chicken Wings", "Sweet Chili Sauce"])),
@@ -38,13 +39,13 @@ MENU = [
  ]),
  ("Big Bite & Grill", "GRL", FOOD, [
   ("Big Bite Hot Dog", 2.49, "big-bite", "The all-beef 7-Eleven classic, topped your way at the condiment bar.",
-   dict(featured=3, ingredients=["Beef Hot Dog", "Bun"])),
+   dict(featured=4, headline="Top it your way", ingredients=["Beef Hot Dog", "Bun"])),
   ("Beef Mini Tacos, 8 pc", 3.00, "mini-tacos", "Crispy corn tortillas folded over seasoned beef.", dict(ingredients=["Corn Tortilla", "Seasoned Beef"])),
   ("Potato Wedges", 2.49, "potato-wedges", "Seasoned, crispy potato wedges, made for dipping.", dict(ingredients=["Potato", "Seasoning"])),
  ]),
  ("Sandwiches & Salads", "SAN", FOOD, [
   ("Spicy Chicken Sandwich", 4.99, "spicy-chicken-sandwich", "Crunchy all-white chicken breast fillet with cayenne seasoning.",
-   dict(featured=4, ingredients=["Chicken Breast", "Cayenne Breading", "Pickles", "Bun"])),
+   dict(featured=5, headline="Bring the heat", ingredients=["Chicken Breast", "Cayenne Breading", "Pickles", "Bun"])),
   ("Italian Sub, 6 in", 5.99, "italian-sub", "Italian-style deli meats and cheese on a six-inch roll.", dict(ingredients=["Deli Meats", "Cheese", "Sub Roll"])),
   ("Turkey & Cheese Sub, 6 in", 5.99, "turkey-cheese-sub", "Sliced turkey and cheese on a six-inch roll.", dict(ingredients=["Turkey", "Cheese", "Sub Roll"])),
   ("Chicken Salad Sandwich", 4.79, "chicken-salad-sandwich", "Creamy white-meat chicken salad on soft bread.", dict(ingredients=["Chicken", "Celery", "Mayonnaise", "Bread"])),
@@ -59,9 +60,9 @@ MENU = [
   ("Sausage, Egg & Cheese Croissant", 4.29, "sausage-egg-cheese-croissant", "Sausage, egg and melted cheese on a warm, buttery croissant.", dict(ingredients=["Sausage", "Egg", "Cheese", "Croissant"])),
   ("Sausage, Egg & Cheese Waffle Sandwich", 4.29, "waffle-sandwich", "Sausage, egg and cheese between pearl-sugar Belgian waffles.", dict(ingredients=["Sausage", "Egg", "Cheese", "Belgian Waffle"])),
   ("Sausage, Egg & Cheese Muffin", 3.99, "sausage-english-muffin", "Sausage, egg and cheese on a toasted English muffin.", dict(ingredients=["Sausage", "Egg", "Cheese", "English Muffin"])),
-  ("Sausage Biscuit", 3.29, "sausage-biscuit", "Savory sausage on a soft, flaky biscuit.", dict(ingredients=["Sausage", "Biscuit"])),
+  ("Sausage Biscuit", 3.29, "sausage-biscuit", "Savory sausage on a soft, flaky biscuit.", dict(note="BIG DEAL", ingredients=["Sausage", "Biscuit"])),
   ("Maple Sausage, Egg & Cheese Taquito", 2.19, "maple-sausage-taquito", "Maple sausage, egg and cheese rolled and grilled.", dict(ingredients=["Maple Sausage", "Egg", "Cheese", "Tortilla"])),
-  ("Mini Spicy Breakfast Empanadas", 2.99, "breakfast-empanadas", "Bite-size pastries with a spicy breakfast filling.", {}),
+  ("Mini Spicy Breakfast Empanadas", 2.99, "breakfast-empanadas", "Bite-size pastries with a spicy breakfast filling.", dict(note="BIG DEAL")),
  ]),
  ("Bakery", "BAK", BRK + FOOD, [
   ("Fresh Donut", 1.49, "glazed-donut", "Glazed or chocolate iced, delivered fresh daily.", {}),
@@ -85,7 +86,7 @@ MENU = [
   ("Reese's Peanut Butter Cups King Size", 3.29, "reeses-king", "Milk chocolate cups filled with peanut butter.", {}),
  ]),
  ("Slurpee", "SLP", DRINK, [
-  ("Cherry Slurpee", 2.19, "slurpee-cherry", "The classic: frozen, bright red cherry.", dict(featured=5)),
+  ("Cherry Slurpee", 2.19, "slurpee-cherry", "The classic: frozen, bright red cherry.", dict(featured=6, headline="Sip the classic")),
   ("Blue Raspberry Slurpee", 2.19, "slurpee-blue-raspberry", "Sweet, tangy blue raspberry.", {}),
   ("Coca-Cola Slurpee", 2.19, "slurpee-coca-cola", "Coca-Cola taste, frozen.", {}),
   ("Mango Lemonade Slurpee", 2.19, "slurpee-mango-lemonade", "Ripe mango with a lemonade tang.", {}),
@@ -104,10 +105,14 @@ MENU = [
   ("7-Select Purified Water", 1.49, "water", "Chilled bottled purified water.", {}),
  ]),
  ("Meal Deals", "DEA", DEAL, [
-  ("2 for $5 Pizza Slices", 5.00, "deal-pizza-slices", "Mix and match any two slices: cheese, pepperoni or meat.", {}),
-  ("2 for $3.50 Roller Grill", 3.50, "deal-roller-grill", "Mix and match any two roller grill favorites.", {}),
-  ("5 pc Wings for $5", 5.00, "wings-spicy-breaded", "Five bone-in wings in your choice of flavor.", {}),
-  ("$6.99 Large Pizza Delivery", 6.99, "deal-pizza-delivery", "Any whole large pizza, delivered with 7NOW.", {}),
+  ("Any 2 Pizza Slices", 5.00, "deal-pizza-slices", "Mix and match any two slices: cheese, pepperoni or meat.", dict(featured=7, note="BIG DEAL", headline="Mix and match")),
+  None,   # a withdrawn deal: the gap keeps later SKUs and ids unchanged
+  ("5 pc Bone-In Wings", 5.00, "wings-spicy-breaded", "Five bone-in wings in your choice of flavor.", {}),
+  ("Large Pizza, Delivered", 6.99, "pizza-pepperoni", "Any whole large pizza, delivered with 7NOW.", {}),
+ ]),
+ ("Breakfast", "BDL", BRK, [
+  ("Coffee & Fresh Bakery", 3.00, "deal-coffee-bakery", "Any large coffee with any fresh bakery item.",
+   dict(featured=1, note="YEAH, IT'S A BIG DEAL", headline="The perfect pair")),
  ]),
 ]
 
@@ -126,7 +131,7 @@ def item(n, cat, code, types, seq, name, price, photo, desc, x):
         "category": cat, "subCategory": "", "menuTypes": types,
         "description": desc, "shortDescription": desc, "longDescription": desc, "descriptionLanguages": ["en"],
         "price": price, "rrp": f"{price:.2f}", "currency": "$", "currencyLocked": True, "taxClass": "",
-        "offerPrice": offer, "offerFrom": "", "offerUntil": "", "offerDescription": "Limited-time offer" if offer else "",
+        "offerPrice": offer, "offerFrom": "", "offerUntil": "", "offerDescription": x.get("headline") or ("Limited-time offer" if offer else ""),
         "offerRecurrence": None, "showOnMenuBoard": x.get("note", ""), "offers": [],
         "menuBoardNote": "", "menuBoardNoteTemplateId": "default",
         "featured": bool(x.get("featured")), "featurePriority": x.get("featured", ""), "featuredFrom": "", "featuredUntil": "",
@@ -145,10 +150,12 @@ def item(n, cat, code, types, seq, name, price, photo, desc, x):
 
 
 def build():
-    items = []
+    items, n = [], 0
     for cat, code, types, rows in MENU:
         for seq, row in enumerate(rows, 1):
-            items.append(item(len(items) + 1, cat, code, types, seq, *row))
+            n += 1
+            if row:
+                items.append(item(n, cat, code, types, seq, *row))
     brand = json.loads((ROOT / "7eleven-boards.json").read_text())
     brand["logo"] = data_uri(ROOT / "images/7-eleven/brand/logo-tile.png")   # square, so it fills the boards' logo slots and reads on green
     brand["icon"] = data_uri(ROOT / "images/7-eleven/brand/icon.png")
@@ -156,7 +163,7 @@ def build():
         "@context": "https://gs1.org/voc/", "@type": "ItemList", "schemaVersion": "1.0",
         "description": "7-Eleven US menu import — GS1 VOC compliant. Demo prices in USD ($).",
         "types": [],   # uses the menu types already registered (breakfast, lunch, dinner, drinks, specials)
-        "items": items, "categories": [m[0] for m in MENU], "exportedAt": NOW, "brands": [brand],
+        "items": items, "categories": list(dict.fromkeys(m[0] for m in MENU)), "exportedAt": NOW, "brands": [brand],
     }
 
 
