@@ -4594,8 +4594,8 @@ function openEditBrandModal(id) {
 
   // Distribution — window.editingStores is the brand's pre-existing flat
   // store-code list (retail-admin.html still enforces this for real, see
-  // its own brand-visibility filter), preserved untouched on save even
-  // though this modal no longer edits it directly; window.editingDistributionTargeting
+  // its own brand-visibility filter), kept on save while the brand stays
+  // Targeted and cleared by choosing All Stores; window.editingDistributionTargeting
   // is the new rule-based targeting, additive and authoring-only so far.
   const stores = Array.isArray(brand.stores) ? brand.stores : [];
   window.editingStores = [...stores];
@@ -4967,10 +4967,10 @@ function saveBrand() {
   if (!name) { toast('Brand name is required.', 'error'); return; }
 
   // distributionTargeting is the new rule-based Distribution control;
-  // the legacy flat `stores` list is deliberately left untouched here —
-  // this modal no longer edits it (see bLegacyStoresNote), but
-  // retail-admin.html still enforces it for real, so a save must never
-  // silently wipe it out from under an existing brand.
+  // the legacy flat `stores` list can't be edited here (see
+  // bLegacyStoresNote) but retail-admin.html and order.html still enforce
+  // it, so a targeted brand keeps it. Choosing All Stores clears it:
+  // otherwise the old codes win and the setting springs back to Targeted.
   const targetedMode = document.getElementById('bStoreMode').value === 'targeted';
   const distributionTargeting = targetedMode ? [...window.editingDistributionTargeting] : [];
   const allowStorePricing = document.getElementById('bAllowStorePricing').checked;
@@ -4982,7 +4982,7 @@ function saveBrand() {
     const idx = brands.findIndex(b => b.id === id);
     if (idx === -1) return;
     // colors/display/showClock etc. are now managed exclusively via templates; preserve existing brand values via spread
-    brands[idx] = { ...brands[idx], name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', distributionTargeting, allowStorePricing, templates: _editingBrandTemplates, colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, updatedAt: now };
+    brands[idx] = { ...brands[idx], stores: targetedMode ? (brands[idx].stores || []) : [], name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', distributionTargeting, allowStorePricing, templates: _editingBrandTemplates, colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, updatedAt: now };
     toast('Brand updated', 'success');
   } else {
     brands.push({ id: genId(), name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', colors: { ...DEFAULT_COLORS }, display: { portrait: { ...DEFAULT_DISPLAY.portrait }, landscape: { ...DEFAULT_DISPLAY.landscape }, hideOutOfStock: false }, showClock: true, timeFormat: 'british', showHeader: true, campaignMode: 'override', stores: [], distributionTargeting, allowStorePricing, templates: [], colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, createdAt: now, updatedAt: now });

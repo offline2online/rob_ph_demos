@@ -5261,9 +5261,7 @@
       "id": "mxshm2hyedsie1",
       "logoRight": "",
       "allowStorePricing": true,
-      "stores": [
-        "7E-001"
-      ],
+      "stores": [],
       "distributionTargeting": [],
       "colourPalette": [
         "#ed2525",
