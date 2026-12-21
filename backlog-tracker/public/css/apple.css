@@ -477,13 +477,6 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 /* Question bank sync to WordPress (ticket fAppe7i1v2DIeG6vL5iS): a failed push reads as a problem; the rest stay grey. */
 .funnel-qb .vis-pill[data-qb-sync="failed"] { background: var(--danger-tint, rgba(255, 59, 48, .12)); color: var(--danger); }
 .funnel-qb [data-qb-sync-cell] .vis-pill { margin-left: 0; }
-/* Question bank fact check (ticket 5ZkQWpBtUpTQusW0MyrT): a failed check reads as a problem; the rest stay grey. */
-.funnel-qb .vis-pill[data-qb-check="failed"] { background: var(--danger-tint, rgba(255, 59, 48, .12)); color: var(--danger); }
-.funnel-qb [data-qb-check-cell] .vis-pill { margin: 0 4px 0 0; }
-.funnel-qb .qb-check-note { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); }
-.funnel-qb .qb-detail { margin-top: var(--ap-s1); max-width: 72ch; font-size: 13px; overflow-wrap: anywhere; }
-.funnel-qb .qb-detail > b { display: block; font-weight: 600; }
-.funnel-qb .qb-detail a { color: var(--primary, #169bc2); }
 .funnel-qb .qb-sync-reason { display: block; margin-top: 2px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 .vis-h2h { margin-bottom: var(--ap-s2); }
 .vis-h2h .vis-hist { padding-top: 0; }

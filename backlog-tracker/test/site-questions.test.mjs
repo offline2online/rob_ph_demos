@@ -18,9 +18,8 @@ Module._load = function (request, ...rest) {
   if (request === "firebase-admin/firestore") return { FieldValue: { serverTimestamp: () => "SERVER_TS" }, getFirestore: () => stubDb };
   return origLoad.call(this, request, ...rest);
 };
-const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, historyOf } = require("../functions/site-questions.js");
+const { siteQuestionTools, ensureSiteQuestionsImport } = require("../functions/site-questions.js");
 const IMPORT = require("../functions/site-questions-import.json");
-const FACT = require("../functions/site-questions-factcheck.json");
 
 let n = 0;
 async function test(name, fn) { await fn(); n++; console.log(`  ok  ${name}`); }
@@ -35,19 +34,12 @@ function fakeDb() {
     update: async (d) => { if (!col(c)[id]) throw new Error(`no document ${c}/${id}`); col(c)[id] = { ...col(c)[id], ...JSON.parse(JSON.stringify(d)) }; },
     create: async (d) => { if (col(c)[id]) throw Object.assign(new Error(`6 ALREADY_EXISTS: Document already exists: ${c}/${id}`), { code: 6 }); col(c)[id] = JSON.parse(JSON.stringify(d)); },
   });
-  let writes = 0, txChain = Promise.resolve();
-  const read = (c, keep = () => true) => { const docs = Object.keys(col(c)).filter((id) => keep(col(c)[id])).map((id) => ({ id, data: () => col(c)[id] })); return { docs, forEach: (f) => docs.forEach(f) }; };
+  let writes = 0;
   return {
     state,
-    runTransaction: (fn) => { // one at a time; the writes land together, once fn returns
-      const run = txChain.then(async () => { const ops = []; const out = await fn({ get: (r) => r.get(), set: (r, d) => ops.push(() => r.set(d)), update: (r, d) => ops.push(() => r.update(d)) }); for (const o of ops) await o(); return out; });
-      txChain = run.catch(() => {});
-      return run;
-    },
     get writes() { return writes; },
     collection: (c) => ({
-      get: async () => read(c),
-      where: (f, _op, v) => ({ get: async () => read(c, (d) => d[f] === v) }),
+      get: async () => { const docs = Object.keys(col(c)).map((id) => ({ id, data: () => col(c)[id] })); return { docs, forEach: (f) => docs.forEach(f) }; },
       doc: (id) => { const r = ref(c, id); return { ...r, set: async (d) => { writes++; return r.set(d); }, update: async (d) => { writes++; return r.update(d); }, create: async (d) => { writes++; return r.create(d); } }; },
     }),
     batch: () => { const ops = []; return { set: (r, d) => ops.push(() => r.set(d)), commit: async () => { for (const o of ops) await o(); } }; },
@@ -63,15 +55,6 @@ const editor = { email: "sam@ph.example", role: "editor", scopes: ["board.read",
 const body = (r) => JSON.parse(r.content[0].text);
 const errText = (r) => (r.isError ? r.content[0].text : "");
 const call = async (name, args) => tools[name].run(args, editor);
-// A writer's run, and the fact check of what an entry holds now by another run.
-const BY = { why: "Win the visibility question", runId: "write-1", model: "claude-sonnet-5-6" };
-const HELP = "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/";
-const SRC = { sources: [{ kind: "help-article", url: HELP }] };
-const review = async (id, over = {}) => {
-  const q = body(await call("get_site_question", { id }));
-  const urls = ((q.waiting || q).sources || []).map((s) => ({ url: s.url, supports: true }));
-  return call("record_site_question_review", { id, hash: q.hash, result: "pass", reason: "Each claim is in the source.", model: "claude-opus-5-6", runId: "check-1", sourceChecks: urls, ...over });
-};
 
 await test("functions/site-questions-core.js is the generated copy of public/js/site-questions-core.js", () => {
   execFileSync(process.execPath, [path.join(here, "site-questions-core-copy.mjs")], { stdio: "pipe" });
@@ -151,14 +134,14 @@ await test("the duplicate report on the import shows the overlap across home, /p
 
 await test("an equal question is refused and writes nothing; a near-duplicate is saved as proposed and flagged (test step 3)", async () => {
   stubDb = fakeDb();
-  await ensureReady();
+  await ensureSiteQuestionsImport();
   const before = stubDb.writes;
-  const same = await call("upsert_site_question", { ...BY, question: "WHAT IS OMNICHANNEL PERSONALIZATION", answer: "A copy.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "omnichannel personalization" } });
+  const same = await call("upsert_site_question", { question: "WHAT IS OMNICHANNEL PERSONALIZATION", answer: "A copy.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "omnichannel personalization" } });
   assert.ok(same.isError);
   assert.match(errText(same), /Nothing was written/);
   assert.match(errText(same), /personalisation-01/);
   assert.strictEqual(stubDb.writes, before, "nothing written");
-  const near = body(await call("upsert_site_question", { ...BY, question: "What is an in-store retail media platform for pharmacies?", answer: "A short answer.", ownerPath: "/industries/pharmacy/", source: { kind: "search-query", ref: "in-store retail media platform pharmacy" } }));
+  const near = body(await call("upsert_site_question", { question: "What is an in-store retail media platform for pharmacies?", answer: "A short answer.", ownerPath: "/industries/pharmacy/", source: { kind: "search-query", ref: "in-store retail media platform pharmacy" } }));
   assert.strictEqual(near.status, "proposed");
   assert.strictEqual(near.flagged, true);
   assert.ok(near.nearDuplicates.some((x) => x.question === "What is an in-store retail media platform?"));
@@ -172,38 +155,36 @@ await test("an equal question is refused and writes nothing; a near-duplicate is
 
 await test("a new question is always proposed; status only moves forward; approval needs an owner page", async () => {
   stubDb = fakeDb();
-  const pub = await call("upsert_site_question", { ...BY, question: "Can screens show bus times?", answer: "Yes.", status: "published", source: { kind: "visibility", ref: "grocery-03" } });
+  const pub = await call("upsert_site_question", { question: "Can screens show bus times?", answer: "Yes.", status: "published", source: { kind: "visibility", ref: "grocery-03" } });
   assert.match(errText(pub), /always starts as proposed/);
-  const noSrc = await call("upsert_site_question", { ...BY, question: "Can screens show bus times?", answer: "Yes." });
+  const noSrc = await call("upsert_site_question", { question: "Can screens show bus times?", answer: "Yes." });
   assert.match(errText(noSrc), /source is required/);
-  const made = body(await call("upsert_site_question", { ...BY, question: "Can screens show bus times?", answer: "Yes.", source: { kind: "visibility", ref: "grocery-03" } }));
+  const made = body(await call("upsert_site_question", { question: "Can screens show bus times?", answer: "Yes.", source: { kind: "visibility", ref: "grocery-03" } }));
   assert.strictEqual(made.status, "proposed");
   assert.match(errText(await call("upsert_site_question", { id: made.id, status: "approved" })), /needs an owner page/);
-  const ok = body(await call("upsert_site_question", { id: made.id, status: "approved", ownerPath: "/industries/grocery/", ownerPageId: 9986, ...SRC, ...BY }));
-  assert.deepStrictEqual([ok.status, ok.live, ok.check], ["proposed", false, "needs-review"], "asked for, not given before the fact check");
-  const passed = body(await review(made.id));
-  assert.deepStrictEqual([passed.status, passed.live, passed.published], ["approved", true, true]);
+  const ok = body(await call("upsert_site_question", { id: made.id, status: "approved", ownerPath: "/industries/grocery/", ownerPageId: 9986 }));
+  assert.strictEqual(ok.status, "approved");
   assert.ok(ok.order > IMPORT.entries.filter((e) => e.ownerPath === "/industries/grocery/").length, "after the page's last question");
   assert.match(errText(await call("upsert_site_question", { id: made.id, status: "proposed" })), /forward only/);
   assert.match(errText(await call("upsert_site_question", { id: made.id, source: { kind: "search-query", ref: "x" } })), /cannot be changed/);
-  assert.match(errText(await call("upsert_site_question", { ...BY, question: "Bad <b>html</b>?", answer: "<p>x</p>", source: { kind: "existing-page" } })), /plain text/);
-  assert.match(errText(await call("upsert_site_question", { ...BY, id: "nope", answer: "x" })), /No question "nope"/);
+  assert.match(errText(await call("upsert_site_question", { question: "Bad <b>html</b>?", answer: "<p>x</p>", source: { kind: "existing-page" } })), /plain text/);
+  assert.match(errText(await call("upsert_site_question", { id: "nope", answer: "x" })), /No question "nope"/);
 });
 
 await test("a variant must link to its parent's owner page, have its own page and not repeat the question (test step 4)", async () => {
   stubDb = fakeDb();
   const parentId = "personalisation-01"; // What is omnichannel personalisation? on /personalisation/
   const base = { question: "What is omnichannel personalisation for grocery?", ownerPath: "/industries/grocery/", ownerPageId: 9986, parentId, source: { kind: "search-query", ref: "omnichannel personalisation grocery" } };
-  await ensureReady();
+  await ensureSiteQuestionsImport();
   const before = stubDb.writes;
-  const noLink = await call("upsert_site_question", { ...BY, ...base, answer: "It joins the grocer's app, website and store screens." });
+  const noLink = await call("upsert_site_question", { ...base, answer: "It joins the grocer's app, website and store screens." });
   assert.match(errText(noLink), /must link to its parent's owner page, \/personalisation\//);
-  const samePage = await call("upsert_site_question", { ...BY, ...base, ownerPath: "/personalisation/", answer: "See [omnichannel personalisation](/personalisation/)." });
+  const samePage = await call("upsert_site_question", { ...base, ownerPath: "/personalisation/", answer: "See [omnichannel personalisation](/personalisation/)." });
   assert.match(errText(samePage), /its own owner page/);
-  const repeat = await call("upsert_site_question", { ...BY, ...base, question: "What is Omnichannel Personalization", answer: "See [omnichannel personalisation](/personalisation/)." });
+  const repeat = await call("upsert_site_question", { ...base, question: "What is Omnichannel Personalization", answer: "See [omnichannel personalisation](/personalisation/)." });
   assert.match(errText(repeat), /must not repeat its parent's question/);
   assert.strictEqual(stubDb.writes, before, "nothing written");
-  const ok = body(await call("upsert_site_question", { ...BY, ...base, answer: "It joins a grocer's app, website and store screens. See [omnichannel personalisation](/personalisation/)." }));
+  const ok = body(await call("upsert_site_question", { ...base, answer: "It joins a grocer's app, website and store screens. See [omnichannel personalisation](/personalisation/)." }));
   assert.strictEqual(ok.created, true);
   const got = body(await call("get_site_question", { id: parentId }));
   assert.deepStrictEqual(got.variants.map((v) => v.id), [ok.id]);
@@ -212,23 +193,16 @@ await test("a variant must link to its parent's owner page, have its own page an
 
 await test("retire_site_question retires once, frees the question, and keeps the entry", async () => {
   stubDb = fakeDb();
-  await ensureReady();
-  assert.match(errText(await call("retire_site_question", { id: "personalisation-01" })), /reason and runId/);
-  const bare = body(await call("retire_site_question", { id: "personalisation-01", reason: "moving to a variant", runId: "write-1" }));
-  assert.deepStrictEqual([bare.check, bare.live], ["held", true], "with no source on record it waits for Rob");
-  await call("upsert_site_question", { id: "personalisation-01", withdraw: true });
-  stubDb.state.siteQuestions["personalisation-01"].sources = SRC.sources;
-  const asked = body(await call("retire_site_question", { id: "personalisation-01", reason: "moving to a variant", runId: "write-1" }));
-  assert.deepStrictEqual([asked.status, asked.live, asked.changed, asked.was, asked.check], ["published", true, true, "published", "needs-review"], "still on the website until its fact check");
-  const r = body(await review("personalisation-01"));
-  assert.deepStrictEqual([r.status, r.published], ["retired", true]);
+  await ensureSiteQuestionsImport();
+  const r = body(await call("retire_site_question", { id: "personalisation-01", reason: "moving to a variant" }));
+  assert.deepStrictEqual([r.status, r.changed, r.was], ["retired", true, "published"]);
   assert.strictEqual(stubDb.state.siteQuestions["personalisation-01"].status, "retired");
   assert.strictEqual(body(await call("retire_site_question", { id: "personalisation-01" })).changed, false);
   assert.ok(!body(await call("list_site_questions", { page: "/personalisation/" })).questions.some((q) => q.id === "personalisation-01"));
   assert.ok(body(await call("list_site_questions", { page: "/personalisation/", includeRetired: true })).questions.some((q) => q.id === "personalisation-01"));
-  const again = body(await call("upsert_site_question", { ...BY, question: "What is omnichannel personalisation?", answer: "Again.", ownerPath: "/", source: { kind: "existing-page" } }));
+  const again = body(await call("upsert_site_question", { question: "What is omnichannel personalisation?", answer: "Again.", ownerPath: "/", source: { kind: "existing-page" } }));
   assert.strictEqual(again.created, true, "a retired question no longer owns its words");
-  assert.match(errText(await call("upsert_site_question", { ...BY, id: "personalisation-01", answer: "x" })), /retired/);
+  assert.match(errText(await call("upsert_site_question", { id: "personalisation-01", answer: "x" })), /retired/);
   assert.ok(audits.some(([name]) => name === "retire_site_question"));
 });
 
@@ -252,10 +226,10 @@ await test("contractions read as their full words; a possessive keeps its noun; 
 
 await test("a contraction of a published question is refused and writes nothing (test step 3)", async () => {
   stubDb = fakeDb();
-  await ensureReady();
+  await ensureSiteQuestionsImport();
   const before = stubDb.writes;
   for (const question of ["What's omnichannel personalisation?", "What’s omni-channel personalization"]) {
-    const r = await call("upsert_site_question", { ...BY, question, answer: "A copy.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: question } });
+    const r = await call("upsert_site_question", { question, answer: "A copy.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: question } });
     assert.ok(r.isError, `${question} refused`);
     assert.match(errText(r), /personalisation-01/);
   }
@@ -264,14 +238,14 @@ await test("a contraction of a published question is refused and writes nothing 
 
 await test("a longer question holding every word of a short owner question is saved as proposed and flagged", async () => {
   stubDb = fakeDb();
-  await ensureReady();
-  const near = body(await call("upsert_site_question", { ...BY, question: "What does omnichannel personalisation mean for retailers?", answer: "A short answer.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "omnichannel personalisation meaning" } }));
+  await ensureSiteQuestionsImport();
+  const near = body(await call("upsert_site_question", { question: "What does omnichannel personalisation mean for retailers?", answer: "A short answer.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "omnichannel personalisation meaning" } }));
   assert.strictEqual(near.status, "proposed");
   assert.strictEqual(near.flagged, true);
   const hit = near.nearDuplicates.find((x) => x.id === "personalisation-01");
   assert.ok(hit && hit.contained === true, "flagged as a near-duplicate of personalisation-01");
   assert.ok(stubDb.state.siteQuestions[near.id].flag.nearDuplicates.some((x) => x.id === "personalisation-01"));
-  const far = body(await call("upsert_site_question", { ...BY, question: "Who is Personalisation Hub for in petrol stations?", answer: "A short answer.", ownerPath: "/industries/convenience/", source: { kind: "search-query", ref: "petrol station screens" } }));
+  const far = body(await call("upsert_site_question", { question: "Who is Personalisation Hub for in petrol stations?", answer: "A short answer.", ownerPath: "/industries/convenience/", source: { kind: "search-query", ref: "petrol station screens" } }));
   assert.ok(!(far.nearDuplicates || []).some((x) => x.question === "Who is Personalisation Hub for?"), "a question naming only the product is not a near-duplicate of everything");
 });
 
@@ -292,157 +266,6 @@ await test("the report lists an approved question with no page id, and the page 
   ];
   assert.deepStrictEqual(core.duplicateReport(list).noPage.map((e) => e.id), ["a"]);
   assert.deepStrictEqual(core.pagesOf(list).map((p) => [p.path, p.entries.map((e) => e.id).join()]), [["/", "c"], ["/x/", "b,a"]]);
-});
-
-// ── The fact check gate (ticket 5ZkQWpBtUpTQusW0MyrT) ──
-const LIVE_ID = "personalisation-01";
-const stored = (id) => stubDb.state.siteQuestions[id];
-const fresh = async () => { stubDb = fakeDb(); await ensureReady(); };
-
-await test("the backfill keeps every live question live, tags industries, and records the first fact check of the text it checked (test step 7)", async () => {
-  stubDb = fakeDb();
-  await ensureSiteQuestionsImport();
-  const before = JSON.parse(JSON.stringify(stubDb.state.siteQuestions));
-  await Promise.all([ensureReady(), ensureReady()]);
-  const after = stubDb.state.siteQuestions;
-  assert.deepStrictEqual(Object.keys(after), Object.keys(before));
-  for (const id of Object.keys(before)) {
-    for (const k of ["question", "answer", "status", "ownerPath", "order"]) assert.deepStrictEqual(after[id][k], before[id][k], `${id} ${k}`);
-    const e = core.normaliseEntry(id, after[id]);
-    assert.strictEqual(core.approvalRefusal(e), "", `${id} may still be pushed`);
-    assert.ok(core.isQuestionIndustry(after[id].industry), id);
-  }
-  assert.strictEqual(after["industries-grocery-01"].industry, "grocery");
-  assert.strictEqual(after["home-01"].industry, "all-industries");
-  const marker = stubDb.state.consoleConfig.siteQuestionsFactCheck;
-  assert.strictEqual(marker.legacy, IMPORT.entries.length);
-  assert.ok(marker.checked > 0, "some imported texts are the ones that were checked");
-  assert.strictEqual(Object.keys(stubDb.state.siteQuestionHistory).length, marker.checked, "one history record each, though two ran at once");
-  // Text the first fact check did not see is not given its result.
-  stubDb = fakeDb();
-  await ensureSiteQuestionsImport();
-  const [id] = Object.entries(FACT.entries).find(([k, s]) => (before[k] || {}).question === s.question && s.answerHash === core.textHash({ answer: before[k].answer }));
-  stored(id).answer = "Different.";
-  await ensureReady();
-  assert.deepStrictEqual([stored(id).review, core.marksOf(core.normaliseEntry(id, stored(id))).slice(0, 2)], [undefined, ["unchecked", "no-source"]]);
-});
-
-await test("the first fact check follows the gate's own rules for every question it covers", () => {
-  for (const [id, s] of Object.entries(FACT.entries)) {
-    assert.ok(core.REVIEW_RESULTS.includes(s.result) && s.reason, id);
-    assert.deepStrictEqual(core.cleanSources(s.sources), { errors: [], sources: s.sources }, id);
-    const good = new Set(s.sourceChecks.filter((c) => c.supports).map((c) => c.url));
-    assert.ok(s.sources.every((x) => good.has(x.url)), id);
-    if (s.result === "pass") assert.ok(s.sources.length, id);
-  }
-});
-
-await test("a reworded answer keeps the live one until the top model passes it in another run (test step 1)", async () => {
-  await fresh();
-  const was = stored(LIVE_ID).answer;
-  assert.match(errText(await call("upsert_site_question", { id: LIVE_ID, answer: "New." })), /why .* and runId/);
-  const up = body(await call("upsert_site_question", { id: LIVE_ID, answer: "One experience on every channel.", ...SRC, ...BY }));
-  assert.deepStrictEqual([up.live, up.waiting, up.check], [true, true, "needs-review"]);
-  assert.strictEqual(stored(LIVE_ID).answer, was);
-  assert.ok(body(await call("list_site_questions", { check: "needs-review" })).questions.some((q) => q.id === LIVE_ID), "in the reviewer's queue");
-  assert.match(errText(await review(LIVE_ID, { runId: "write-1" })), /separate run/);
-  assert.match(errText(await review(LIVE_ID, { model: "claude-sonnet-5-6" })), /not the top Claude model/);
-  assert.match(errText(await review(LIVE_ID, { sourceChecks: [] })), /every source opened/);
-  assert.match(errText(await review(LIVE_ID, { hash: "0" })), /text has changed/);
-  assert.strictEqual(stored(LIVE_ID).answer, was, "no refused review publishes");
-  const ok = body(await review(LIVE_ID));
-  assert.deepStrictEqual([ok.published, ok.waiting, ok.marks], [true, false, []]);
-  assert.strictEqual(stored(LIVE_ID).answer, "One experience on every channel.");
-  assert.deepStrictEqual([stored(LIVE_ID).approval.kind, stored(LIVE_ID).approval.model, stored(LIVE_ID).pending], ["review", "claude-opus-5-6", null]);
-});
-
-await test("an edit after the pass needs a new review; only the exact text reviewed counts (test step 2)", async () => {
-  await fresh();
-  const id = body(await call("upsert_site_question", { question: "Can screens show bus times?", answer: "Yes.", ownerPath: "/industries/grocery/", source: { kind: "visibility", ref: "grocery-03" }, ...SRC, ...BY })).id;
-  assert.strictEqual(body(await review(id)).check, "clear");
-  assert.strictEqual(stored(id).status, "proposed", "a pass alone does not publish what nobody asked to publish");
-  await call("upsert_site_question", { id, answer: "Yes, from any feed.", ...BY });
-  const asked = body(await call("upsert_site_question", { id, status: "published" }));
-  assert.deepStrictEqual([asked.status, asked.check], ["proposed", "needs-review"], "the pass was for the old text");
-  assert.strictEqual(body(await review(id)).status, "published");
-  // Changing only a source is a change too: the check was of the text against its sources.
-  const src = body(await call("upsert_site_question", { id, sources: [], ...BY }));
-  assert.deepStrictEqual([src.check, stored(id).sources.length], ["held", 1]);
-  // Order and tags are not facts: they apply at once.
-  const moved = body(await call("upsert_site_question", { id, slugs: ["grocery"], industry: "grocery" }));
-  assert.strictEqual(moved.waiting, true);
-  assert.strictEqual(stored(id).industry, "grocery");
-  assert.strictEqual(body(await call("upsert_site_question", { id, withdraw: true })).waiting, false);
-  assert.strictEqual(body(await call("upsert_site_question", { id, order: 7 })).waiting, false);
-  assert.strictEqual(stored(id).order, 7);
-});
-
-await test("no source, or a competitor's name, is held whatever the review says; the owner decides on the exact text (test steps 3 to 5)", async () => {
-  await fresh();
-  const base = { ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "x" }, ...BY };
-  const bare = body(await call("upsert_site_question", { ...base, question: "Can screens show tide times?", answer: "Yes." })).id;
-  assert.strictEqual(body(await call("upsert_site_question", { id: bare, status: "published" })).check, "held");
-  assert.match(errText(await review(bare)), /at least one source/);
-  const ref = body(await review(bare, { result: "needs-rob" }));
-  assert.deepStrictEqual([ref.published, ref.check, stored(bare).status], [false, "held", "proposed"]);
-  // A Help Centre link in the answer counts only when the reviewer confirms it.
-  const link = body(await call("upsert_site_question", { ...base, question: "Can screens show moon phases?", answer: `Yes. See [the guide](${HELP}).` })).id;
-  assert.ok(core.matchesCheck(core.normaliseEntry(link, stored(link)), "no-source"));
-  assert.strictEqual(body(await review(link, { sourceChecks: [{ url: HELP, supports: true }] })).check, "clear");
-  // A competitor's name, in the text or a link, and one only the reviewer spotted.
-  const was = stored(LIVE_ID).answer;
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Unlike BroadSign, it is one experience.", ...SRC, ...BY }));
-  const held = body(await review(LIVE_ID));
-  assert.deepStrictEqual([held.published, held.check, held.holds], [false, "held", [{ kind: "competitor", names: ["Broadsign"] }]]);
-  assert.strictEqual(stored(LIVE_ID).answer, was, "the live answer is unchanged");
-  assert.deepStrictEqual(["Fusion", "OnQ Solutions", "Broadsigns"].map((t) => core.competitorsIn(t)), [[], [], []]);
-  assert.deepStrictEqual(core.competitorsIn("[x](/onq-digital-alternative/) and impress plus"), ["onQ Digital", "Engagis"]);
-  const hash = stored(LIVE_ID).pending.hash;
-  assert.match((await decideQuestion({ id: LIVE_ID, hash: "0", decision: "approved" }, "rob@ph.example")).error, /changed since/);
-  assert.match((await decideQuestion({ id: LIVE_ID, hash, decision: "rejected" }, "rob@ph.example")).error, /needs a comment/);
-  const yes = await decideQuestion({ id: LIVE_ID, hash, decision: "approved", comment: "Fine." }, "rob@ph.example");
-  assert.strictEqual(yes.published, true);
-  assert.strictEqual(stored(LIVE_ID).answer, "Unlike BroadSign, it is one experience.");
-  assert.strictEqual(stored(LIVE_ID).approval.kind, "owner");
-  // Changed afterwards: held again. Sent back: with the comment. A fail: never approvable.
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Unlike Broadsign, it is one.", ...BY }));
-  const second = body(await review(LIVE_ID));
-  assert.strictEqual(second.check, "held");
-  assert.strictEqual((await decideQuestion({ id: LIVE_ID, hash: second.hash, decision: "rejected", comment: "Leave them out." }, "rob@ph.example")).outcome.check, "rejected");
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Broadsign is worse.", ...BY }));
-  const bad = body(await review(LIVE_ID, { result: "fail", reason: "Not in the source." }));
-  assert.strictEqual(bad.check, "failed");
-  assert.match((await decideQuestion({ id: LIVE_ID, hash: bad.hash, decision: "approved" }, "rob@ph.example")).error, /nothing held/);
-  assert.ok(!Object.keys(tools).some((t) => /decide|approve/.test(t)), "no MCP tool approves a held question");
-});
-
-await test("a question's history shows before, after, who, why, the review and the decision (test step 6)", async () => {
-  await fresh();
-  const was = stored(LIVE_ID).answer;
-  await call("upsert_site_question", { id: LIVE_ID, answer: "Broadsign aside, one experience.", ...SRC, ...BY });
-  const r = body(await review(LIVE_ID));
-  await decideQuestion({ id: LIVE_ID, hash: r.hash, decision: "approved", comment: "OK" }, "rob@ph.example");
-  const h = (await historyOf(LIVE_ID)).filter((x) => x.by !== "seed");
-  assert.deepStrictEqual(h.map((x) => x.event), ["published", "decided", "reviewed", "change-proposed"], "newest first");
-  const [pub, dec, rev, ask] = h;
-  assert.deepStrictEqual([ask.before.answer, ask.after.answer, ask.why, ask.by, ask.agent], [was, "Broadsign aside, one experience.", BY.why, editor.email, { runId: "write-1", model: "claude-sonnet-5-6" }]);
-  assert.deepStrictEqual([rev.review.result, rev.review.model, rev.agent.runId], ["pass", "claude-opus-5-6", "check-1"]);
-  assert.deepStrictEqual([dec.decision.decision, dec.by], ["approved", "rob@ph.example"]);
-  assert.deepStrictEqual([pub.before.answer, pub.after.answer, pub.review.result], [was, "Broadsign aside, one experience.", "pass"]);
-  assert.strictEqual(body(await call("get_site_question", { id: LIVE_ID })).history[0].event, "published");
-});
-
-await test("a waiting change cannot publish a question another entry took meanwhile", async () => {
-  await fresh();
-  const mk = async (ownerPath) => body(await call("upsert_site_question", { question: `Can screens show tram times on ${ownerPath}?`, answer: "Yes.", ownerPath, source: { kind: "search-query", ref: "x" }, ...SRC, ...BY })).id;
-  const a = await mk("/industries/grocery/"), b = await mk("/industries/qsr/");
-  for (const id of [a, b]) await call("upsert_site_question", { id, status: "published" });
-  assert.match(errText(await call("upsert_site_question", { id: b, question: "Can screens show tram times on /industries/grocery/?", ...BY })), /same question/, "another entry's waiting question counts");
-  stored(b).question = stored(a).question; // as if both had been written at once
-  assert.strictEqual(body(await review(a)).published, true);
-  const late = body(await review(b));
-  assert.strictEqual(late.published, false);
-  assert.match(late.next, /already asks the same question/);
 });
 
 console.log(`site-questions: ${n} tests passed`);

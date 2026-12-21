@@ -1040,11 +1040,6 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
-    // Each question's change history: before, after, who, why, the fact check and the owner's decision.
-    match /siteQuestionHistory/{eventId} {
-      allow read: if isBoardReader();
-      allow write: if false;
-    }
     // The question bank's one-way sync to WordPress (functions/site-questions-sync.js): which pages are
     // synced, each entry's last push, and the sync log. Written only by the server (the sync and the
     // MCP tools); members read them on the Question bank page.

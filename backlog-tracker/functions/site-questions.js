@@ -2,30 +2,15 @@
 // Promote › Conversion Funnel › Question bank, the MCP side (ticket T0b8wsoUHxdQnsJwr4Hm; the
 // page is public/js/question-bank-section.js). The console holds the master copy of every
 // question answered on personalisationhub.com, each with exactly one owner page; WordPress only
-// displays it (the one-way sync is site-questions-sync.js, with three tools at the top). Six tools:
+// displays it (the one-way sync is site-questions-sync.js, with three tools at the top). Five tools:
 //   list_site_questions (viewer): filter by page (path), status, slug; a page's questions in order.
 //   get_site_question (viewer): one entry.
 //   upsert_site_question (editor): create (always proposed) or update; refuses a question equal
 //     to another approved or published one and a variant that breaks the variant rule; saves a
 //     near-duplicate flagged. Writes nothing when it refuses.
 //   retire_site_question (editor): retires an entry (final; it stays in the bank).
-//   record_site_question_review (editor): the fact check of an entry's exact text, by the top model
-//     in a run other than the writer's.
 //   get_duplicate_report (viewer): every question answered on more than one page, near-duplicate
 //     pairs, approved or published questions with no owner page, and flagged entries.
-// The fact check gate (ticket 5ZkQWpBtUpTQusW0MyrT; rules under "The fact check gate" in
-// site-questions-core.js) is in the functions below, not in the tools, so the console's own editing
-// goes through it too: saveQuestion, retireQuestion, reviewQuestion, decideQuestion. Each reads and
-// writes the entry in one transaction with its siteQuestionHistory records. A change to a live
-// question waits in `pending` and the live text stays; publishIfClear moves it over once its exact
-// text has a pass and nothing holds it. decideQuestion (the owner's approve or reject of a held
-// change) is NOT an MCP tool: an agent signs in as its member, so the owner's own agents could
-// approve what they wrote. It is reached with a console sign-in only (POST /mcp/site-questions/decide).
-// The model and run a reviewer gives are what it declares: the server refuses the writer's own run
-// and a lesser model, and keeps both on record, but cannot prove them.
-// ensureGateBackfill (marker consoleConfig/siteQuestionsFactCheck, run once by every reader of the
-// bank) records what was live before the gate as approved ("legacy"), tags each entry's industry and
-// applies the first fact check (site-questions-factcheck.json) to every entry whose text it checked.
 // The rules are in site-questions-core.js, a generated copy of the page's module.
 // Each tool first runs the import (ensureSiteQuestionsImport) once, under the marker
 // consoleConfig/siteQuestionsImport: every question the site printed on 16 Dec 2026
@@ -37,17 +22,12 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const core = require("./site-questions-core");
-const { isOpusModelId, isFableModelId } = require("./model-suggest");
-const { VIS_INDUSTRIES } = require("./visibility-core");
 const IMPORT = require("./site-questions-import.json");
-const FACT_CHECK = require("./site-questions-factcheck.json");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const COLLECTION = "siteQuestions";
 const MARKERS = "consoleConfig";
 const MARKER = "siteQuestionsImport";
-const HISTORY = "siteQuestionHistory";
-const GATE_MARKER = "siteQuestionsFactCheck";
 const SEED = "seed"; // createdByEmail / updatedByEmail of what the import wrote
 const BATCH = 50; // creates in flight at once
 
@@ -83,220 +63,6 @@ async function ensureSiteQuestionsImport(store = db()) {
   return { imported: true, created };
 }
 
-// Advanced tier or above: Claude Opus, or Fable.
-const isTopModel = (id) => isOpusModelId(id) || isFableModelId(id);
-
-// Read one entry, let `fn(entry)` say what to write, and write it with its history in one transaction,
-// so a review never lands on text that changed under it. fn -> {error} | {set, events, ...result}.
-async function mutate(store, id, fn) {
-  const ref = store.collection(COLLECTION).doc(id);
-  return store.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) return { error: `No question "${id}" in the question bank.` };
-    const out = fn(core.normaliseEntry(id, snap.data()));
-    if (out.error) return out;
-    if (out.set) tx.update(ref, out.set);
-    addEvents(tx, store, id, out.events);
-    return out;
-  });
-}
-// Events of one write get times a millisecond apart, so the history keeps their order.
-function addEvents(tx, store, id, events) {
-  const base = Date.now();
-  (events || []).forEach((ev, i) => tx.set(store.collection(HISTORY).doc(`${id}~${(base + i).toString(36)}${crypto.randomBytes(3).toString("hex")}`), {
-    entryId: id, at: new Date(base + i), event: ev.event, before: ev.before || null, after: ev.after || null, why: ev.why || "", by: ev.by || "",
-    agent: ev.agent || null, review: ev.review || null, decision: ev.decision || null, hash: ev.hash || "",
-  }));
-}
-
-// What was live before the gate stays live: each approved, published or retired entry's text is
-// recorded as approved ("legacy"). Its sources and first fact check come from the seed when the text
-// is still the one that was checked. Runs once; a second run at the same time finds each entry done.
-async function ensureGateBackfill(store = db()) {
-  const marker = store.collection(MARKERS).doc(GATE_MARKER);
-  if ((await marker.get()).exists) return { done: false };
-  const docs = (await store.collection(COLLECTION).get()).docs;
-  let legacy = 0, checked = 0;
-  for (let i = 0; i < docs.length; i += BATCH) {
-    await Promise.all(docs.slice(i, i + BATCH).map((d) => mutate(store, d.id, (e) => {
-      const raw = d.data() || {};
-      const set = raw.industry ? {} : { industry: e.industry };
-      // Done already (by a run at the same time): counted, not written again.
-      if (e.approval && e.approval.kind === "legacy") { legacy++; if (e.review && e.review.runId === FACT_CHECK.runId) checked++; }
-      if (e.approval || e.status === "proposed") return { set: Object.keys(set).length ? set : null };
-      const s = e.status === "retired" ? null : FACT_CHECK.entries[e.id];
-      const fresh = s && s.question === e.question && s.answerHash === core.textHash({ answer: e.answer });
-      if (fresh) set.sources = s.sources;
-      const hash = core.textHash({ ...e, ...set });
-      set.approval = { hash, kind: "legacy", model: "", at: new Date().toISOString() };
-      legacy++;
-      const events = [];
-      if (fresh) {
-        checked++;
-        set.review = { hash, result: s.result, reason: s.reason, model: FACT_CHECK.model, runId: FACT_CHECK.runId, by: SEED, checkedAt: FACT_CHECK.checkedAt, sourceChecks: s.sourceChecks, competitors: s.competitors };
-        events.push({ event: "reviewed", why: "First fact check of what was already on the website.", after: { sources: s.sources }, by: SEED, agent: { runId: FACT_CHECK.runId, model: FACT_CHECK.model }, review: set.review, hash });
-      }
-      return { set, events };
-    })));
-  }
-  await marker.set({ doneAt: FieldValue.serverTimestamp(), entries: docs.length, legacy, checked });
-  return { done: true, legacy, checked };
-}
-// The import, then the backfill: every reader of the bank goes through here.
-async function ensureReady(store = db()) {
-  await ensureSiteQuestionsImport(store);
-  await ensureGateBackfill(store);
-}
-
-const stampOf = (by) => ({ updatedAt: FieldValue.serverTimestamp(), updatedByEmail: by });
-const need = (v, max) => String(v == null ? "" : v).trim().slice(0, max);
-// The writer: why, and which run of which model. Every change of facts has both on record.
-function authorFrom(a, by) {
-  const author = { runId: need(a.runId, core.GATE_LIMITS.runId), model: need(a.model, core.GATE_LIMITS.model), by, at: new Date().toISOString(), why: need(a.why, core.GATE_LIMITS.why) };
-  const missing = [...(author.why ? [] : ["why (what this change is for, e.g. the visibility question it aims to win)"]), ...(author.runId ? [] : ["runId (an id for this run: the fact check must come from another)"])];
-  return { author, missing };
-}
-const agentOf = (x) => (x && (x.runId || x.model) ? { runId: x.runId, model: x.model } : null);
-
-// `e` with what `set` stores, then published over the live version when it is clear.
-// -> {set, events, entry, blockers}. Publishing is the only way a change reaches the top level of a live entry.
-function publishIfClear(e, set, all, by) {
-  const stored = JSON.parse(JSON.stringify(set));
-  const now = core.normaliseEntry(e.id, { ...e, ...stored });
-  if (!now.pending || core.gateOf(now).state !== "clear") return { set, events: [], entry: now, blockers: [] };
-  const blockers = core.publishBlockers(now, all);
-  if (blockers.length) return { set, events: [], entry: now, blockers };
-  const p = core.planPublish(now, new Date().toISOString());
-  const entry = core.normaliseEntry(e.id, { ...now, ...p.set });
-  const author = core.authorOf(now);
-  return { set: { ...set, ...p.set }, events: [{ event: entry.status === "retired" ? "retired" : "published", before: p.before, after: p.after, why: author ? author.why : "", by, agent: agentOf(author), review: p.set.review, decision: p.set.decision, hash: p.set.approval.hash }], entry, blockers: [] };
-}
-// What a write tells its caller: where the change stands and what happens next.
-function outcomeOf(e, blockers = []) {
-  const waiting = core.isWaiting(e), g = waiting ? core.gateOf(e) : null;
-  const next = !waiting ? "" : blockers.length ? `Not published: ${blockers.join("; ")}.`
-    : g.state === "needs-review" ? "Waits for a fact check by the top model in another run (record_site_question_review with this hash)."
-      : g.state === "held" ? `Held for Rob: ${g.holds.map((h) => (h.kind === "competitor" ? `names ${h.names.join(", ")}` : h.kind === "no-source" ? "has no source" : "the reviewer referred it")).join("; ")}.${g.review ? "" : " It still needs its fact check first."}`
-        : g.state === "failed" ? `The fact check failed: ${g.review.reason} Fix it and save it again.`
-          : g.state === "rejected" ? `Sent back: ${g.decision.comment} Fix it and save it again.`
-            : "Passed its fact check. Set status to publish it.";
-  return { status: e.status, live: core.PUSHED_STATUSES.includes(e.status), waiting, check: g ? g.state : "", hash: g ? g.hash : core.textHash(e), holds: g ? g.holds : [], next };
-}
-
-// Add or change a question. -> {error} | {id, created, entry, nearDuplicates, outcome}
-async function saveQuestion(args, by, store = db()) {
-  const a = args || {};
-  const all = await loadAll(store);
-  const known = a.id ? all.find((x) => x.id === String(a.id)) : null;
-  if (a.id && !known) return { error: `No question "${a.id}" in the question bank.` };
-  const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, ...input } = a;
-  const { author, missing } = authorFrom(a, by);
-  if (!known) {
-    if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page, ref}." };
-    const r = core.entryFromInput(input, null, all);
-    if (r.errors.length) return { error: r.errors.join(" ") };
-    if (missing.length) return { error: `A new question needs ${missing.join(" and ")}.` };
-    const id = newId();
-    const p = core.planUpsert(null, r.fields, r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null, author);
-    await store.runTransaction(async (tx) => {
-      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, createdAt: FieldValue.serverTimestamp(), createdByEmail: by, ...stampOf(by) });
-      addEvents(tx, store, id, [{ event: "created", after: p.after, why: author.why, by, agent: agentOf(author), hash: core.textHash(r.fields) }]);
-    });
-    const entry = core.normaliseEntry(id, JSON.parse(JSON.stringify(p.set)));
-    return { id, created: true, entry, nearDuplicates: r.nearDuplicates, all, outcome: outcomeOf(entry) };
-  }
-  const out = await mutate(store, known.id, (e) => {
-    const rest = all.map((o) => (o.id === e.id ? e : o));
-    if (a.withdraw === true) {
-      if (Object.keys(input).length) return { error: "withdraw: true drops the waiting change; give nothing else with it." };
-      if (!e.pending) return { error: `${e.id} has no waiting change.` };
-      const c = core.candidateOf(e);
-      return { set: { pending: null, ...stampOf(by) }, events: [{ event: "withdrawn", before: e.pending.retire ? { status: "retired" } : e.pending.changes, why: author.why, by, agent: agentOf(author), hash: core.textHash(c) }], entry: { ...e, pending: null }, near: [], blockers: [] };
-    }
-    // The change is made to the text as it will be: over a waiting rewording, but not over a waiting retirement.
-    const base = e.pending && e.pending.retire ? e : core.candidateOf(e);
-    const r = core.entryFromInput(input, base, rest);
-    if (r.errors.length) return { error: r.errors.join(" ") };
-    const flag = r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null;
-    const p = core.planUpsert(e, r.fields, flag, author);
-    if (p.textChanged && missing.length) return { error: `A changed question, answer or source needs ${missing.join(" and ")}.` };
-    const pub = publishIfClear(e, p.set, rest, by);
-    const changed = Object.keys(p.after).length ? [{ event: pub.entry.pending && core.PUSHED_STATUSES.includes(e.status) ? "change-proposed" : "changed", before: p.before, after: p.after, why: author.why, by, agent: agentOf(author), hash: core.textHash(r.fields) }] : [];
-    return { set: { ...pub.set, ...stampOf(by) }, events: [...changed, ...pub.events], entry: pub.entry, near: r.nearDuplicates, blockers: pub.blockers };
-  });
-  if (out.error) return out;
-  return { id: known.id, created: false, entry: out.entry, nearDuplicates: out.near, all, outcome: outcomeOf(out.entry, out.blockers) };
-}
-
-// Retire a question: at once when it was never live, else once the retirement passes its fact check.
-async function retireQuestion(args, by, store = db()) {
-  const a = args || {};
-  const all = await loadAll(store);
-  const known = all.find((x) => x.id === String(a.id || ""));
-  if (!known) return { error: `No question "${a.id}" in the question bank.` };
-  const { author, missing } = authorFrom({ ...a, why: a.reason }, by);
-  const out = await mutate(store, known.id, (e) => {
-    if (e.status === "retired" || (e.pending && e.pending.retire)) return { entry: e, changed: false };
-    const kids = all.filter((x) => x.parentId === e.id && x.status !== "retired");
-    if (kids.length) return { error: `${e.id} has live variants (${kids.map((x) => x.id).join(", ")}): retire them or give them another parent first.` };
-    if (e.status === "proposed") {
-      const set = { status: "retired", flag: null, pending: null, approval: { hash: core.textHash({ ...e, status: "retired" }), kind: "not-live", model: "", at: new Date().toISOString() } };
-      return { set: { ...set, ...stampOf(by) }, events: [{ event: "retired", before: { status: e.status }, after: { status: "retired" }, why: author.why, by, agent: agentOf(author), hash: set.approval.hash }], entry: { ...e, ...set }, changed: true };
-    }
-    if (missing.length) return { error: `Retiring a live question needs ${missing.join(" and ").replace("why (what this change is for, e.g. the visibility question it aims to win)", "reason")}.` };
-    const hash = core.textHash({ ...e, status: "retired" });
-    const pending = { changes: {}, retire: true, author, hash, flag: null, review: null, decision: null };
-    return { set: { pending, ...stampOf(by) }, events: [{ event: "retire-requested", before: { status: e.status }, after: { status: "retired" }, why: author.why, by, agent: agentOf(author), hash }], entry: { ...e, pending }, changed: true };
-  });
-  if (out.error) return out;
-  return { id: known.id, was: known.status, changed: out.changed, entry: out.entry, outcome: outcomeOf(out.entry) };
-}
-
-// Record a fact check of an entry's exact text (the waiting change, else the text it has), and
-// publish the change when that clears it. -> {error} | {id, published, outcome, review}
-async function reviewQuestion(args, by, store = db()) {
-  const a = args || {};
-  const all = await loadAll(store);
-  const out = await mutate(store, String(a.id || ""), (e) => {
-    const r = core.reviewFromInput(a, e, { isTopModel });
-    if (r.errors.length) return { error: r.errors.join(" ") };
-    const review = { ...r.review, by, checkedAt: new Date().toISOString() };
-    const onChange = e.pending && core.textHash(e) !== review.hash;
-    const pub = publishIfClear(e, onChange ? { pending: { ...e.pending, review } } : { review }, all.map((o) => (o.id === e.id ? e : o)), by);
-    return { set: { ...pub.set, ...(pub.events.length ? stampOf(by) : {}) }, events: [{ event: "reviewed", by, agent: agentOf(review), review, hash: review.hash }, ...pub.events], entry: pub.entry, published: pub.events.length > 0, blockers: pub.blockers, review };
-  });
-  if (out.error) return out;
-  return { id: out.entry.id, published: out.published, entry: out.entry, review: out.review, marks: out.entry.status === "retired" ? [] : core.marksOf(out.entry), outcome: outcomeOf(out.entry, out.blockers) };
-}
-
-// The owner's decision on a held change, bound to the exact text shown. Console sign-in only.
-async function decideQuestion(args, by, store = db()) {
-  const a = args || {};
-  const decision = String(a.decision || ""), comment = need(a.comment, core.GATE_LIMITS.comment);
-  if (!["approved", "rejected"].includes(decision)) return { error: "decision is approved or rejected." };
-  if (decision === "rejected" && !comment) return { error: "A rejected change needs a comment for the agent." };
-  const all = await loadAll(store);
-  const out = await mutate(store, String(a.id || ""), (e) => {
-    const g = core.isWaiting(e) ? core.gateOf(e) : null;
-    if (!g || g.state !== "held") return { error: `${e.id} has nothing held for a decision.` };
-    if (String(a.hash || "") !== g.hash) return { error: "The text has changed since it was shown: read it again." };
-    if (decision === "approved" && !g.readyForDecision) return { error: "It has not been fact checked yet." };
-    const d = { hash: g.hash, decision, comment, by, at: new Date().toISOString() };
-    const onChange = e.pending && core.textHash(e) !== g.hash;
-    const pub = publishIfClear(e, onChange ? { pending: { ...e.pending, decision: d } } : { decision: d }, all.map((o) => (o.id === e.id ? e : o)), by);
-    return { set: { ...pub.set, ...(pub.events.length ? stampOf(by) : {}) }, events: [{ event: "decided", by, decision: d, review: g.review, hash: g.hash }, ...pub.events], entry: pub.entry, published: pub.events.length > 0, blockers: pub.blockers };
-  });
-  if (out.error) return out;
-  return { id: out.entry.id, published: out.published, entry: out.entry, outcome: outcomeOf(out.entry, out.blockers) };
-}
-
-const isoAt = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : v instanceof Date ? v.toISOString() : typeof v === "string" ? v : null);
-// An entry's change history, newest first.
-async function historyOf(id, store = db()) {
-  const snap = await store.collection(HISTORY).where("entryId", "==", id).get();
-  return snap.docs.map((d) => { const { entryId: _e, ...h } = d.data() || {}; return { ...h, at: isoAt(h.at) }; }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-}
-
 async function loadAll(store = db()) {
   const snap = await store.collection(COLLECTION).get();
   return snap.docs.map((d) => core.normaliseEntry(d.id, d.data()));
@@ -311,9 +77,6 @@ async function loadOne(id, store = db()) {
 const newId = () => `q-${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`;
 
 const STATUS_ARG = { type: "string", enum: core.STATUSES };
-const INDUSTRY_ARG = [core.ALL_INDUSTRIES, ...VIS_INDUSTRIES];
-const RUN_ARG = { type: "string", maxLength: core.GATE_LIMITS.runId, description: "An id for this run (e.g. your session id). The fact check must come from another run." };
-const MODEL_ARG = { type: "string", maxLength: core.GATE_LIMITS.model, description: "The exact id of the model making this call, e.g. claude-opus-5-6." };
 const PAGE_ARG = { type: "string", description: "A personalisationhub.com path, e.g. \"/personalisation/\" or \"/industries/grocery/\" (\"/\" is the home page); a full https://personalisationhub.com URL is read as its path." };
 
 // The one-way sync to WordPress (site-questions-sync.js, ticket fAppe7i1v2DIeG6vL5iS): three more tools.
@@ -341,7 +104,7 @@ function siteQuestionSyncTools(h) {
         const a = args || {};
         if (!a.pageId && a.all !== true) return toolError("Nothing was done. Give pageId (one page) or all: true.");
         if (a.pageId && a.all === true) return toolError("Nothing was done. Give pageId or all: true, not both.");
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         const out = await getSync().run(a.all === true ? { drift: true, dryRun: a.dryRun === true, by: session.email } : { pageId: a.pageId, dryRun: a.dryRun === true, by: session.email });
         if (!a.dryRun) await audit(session, "sync_site_questions", { pageId: a.pageId || null, all: a.all === true, counts: out.counts, error: out.error || null });
         const changing = out.actions.filter((x) => x.kind !== "console-only" && x.kind !== "skip");
@@ -355,7 +118,7 @@ function siteQuestionSyncTools(h) {
       inputSchema: { type: "object", properties: { pageId: PAGE_ID, logLimit: { type: "integer", minimum: 1, maximum: 200, description: "Log entries, newest first (default 50)." } }, additionalProperties: false },
       async run(args) {
         const a = args || {};
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         return textResult(await getSync().status({ pageId: a.pageId || null, limit: a.logLimit || 50 }));
       },
     },
@@ -371,7 +134,7 @@ function siteQuestionSyncTools(h) {
       },
       async run(args, session) {
         const a = args || {};
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         const all = await loadAll();
         const owned = all.filter((e) => e.ownerPageId === a.pageId && e.status !== "retired");
         const path = a.path ? core.sitePath(a.path) : (owned[0] || {}).ownerPath || "";
@@ -390,15 +153,15 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The question bank (Promote › Conversion Funnel › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The question bank (Promote › Conversion Funnel › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) and slug (an industry or topic slug the question serves). Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
-        properties: { page: PAGE_ARG, status: STATUS_ARG, slug: { type: "string" }, industry: { type: "string", enum: INDUSTRY_ARG }, check: { type: "string", enum: core.CHECK_FILTERS }, includeRetired: { type: "boolean", description: "Also list retired entries (default false)." } },
+        properties: { page: PAGE_ARG, status: STATUS_ARG, slug: { type: "string" }, includeRetired: { type: "boolean", description: "Also list retired entries (default false)." } },
         additionalProperties: false,
       },
       async run(args) {
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         const all = await loadAll();
         const out = core.filterEntries(all, args || {}).map(core.entryView);
         return textResult({ count: out.length, questions: out });
@@ -406,20 +169,20 @@ function siteQuestionTools(h) {
     },
     {
       name: "get_site_question",
-      description: "One question bank entry by id (see list_site_questions), with its variants' ids, the entries it was flagged as a near-duplicate of, hash (of the text a fact check would cover now) and its change history, newest first: event, before, after, why, by, agent {runId, model}, review, decision.",
+      description: "One question bank entry by id (see list_site_questions), with its variants' ids and the entries it was flagged as a near-duplicate of.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       async run(args) {
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         const all = await loadAll();
         const e = all.find((x) => x.id === String((args || {}).id || ""));
         if (!e) return toolError(`No question "${(args || {}).id}" in the question bank.`);
-        return textResult({ ...core.entryView(e), hash: core.textHash(core.candidateOf(e)), history: await historyOf(e.id), variants: core.sortEntries(all.filter((x) => x.parentId === e.id)).map((x) => ({ id: x.id, question: x.question, ownerPath: x.ownerPath, status: x.status })) });
+        return textResult({ ...core.entryView(e), variants: core.sortEntries(all.filter((x) => x.parentId === e.id)).map((x) => ({ id: x.id, question: x.question, ownerPath: x.ownerPath, status: x.status })) });
       },
     },
     {
       name: "upsert_site_question",
-      description: `Add a question to the bank (no id) or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...). Nothing is published on your word: a new question, or a changed question, answer or source, needs why and runId, and is published only after the top Claude model passes that exact text in another run (record_site_question_review). Until then a live question keeps its live version. A change that names a competitor or has no source is held for Rob even after a pass, so give sources. A status you ask for before the pass is applied when it clears. The answer says where the change stands (check, hash, next). withdraw: true drops a waiting change.`,
+      description: `Add a question to the bank (no id) or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...).`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -436,19 +199,6 @@ function siteQuestionTools(h) {
             properties: { kind: { type: "string", enum: core.SOURCE_KINDS }, ref: { type: "string", description: "The visibility question id, or the search query; for existing-page, the page." } },
             required: ["kind"], additionalProperties: false,
           },
-          sources: {
-            type: "array", maxItems: core.GATE_LIMITS.sources, description: "What the answer's facts rest on (not where the question came from: that is source). Replaces the whole list.",
-            items: {
-              type: "object",
-              properties: { kind: { type: "string", enum: core.SOURCE_TYPES, description: "help-article: a personalisationhub.com/support-centre/ page." }, url: { type: "string" }, title: { type: "string" }, publisher: { type: "string", description: "Required for external." } },
-              required: ["kind", "url"], additionalProperties: false,
-            },
-          },
-          industry: { type: "string", enum: INDUSTRY_ARG, description: "Default: its industry page's, or the one industry in slugs, else all-industries." },
-          why: { type: "string", maxLength: core.GATE_LIMITS.why, description: "What this change is for, e.g. the visibility question it aims to win. Kept in the history." },
-          runId: RUN_ARG,
-          model: MODEL_ARG,
-          withdraw: { type: "boolean", description: "With id only: drop this question's waiting change and keep the live version." },
           slugs: { type: "array", items: { type: "string" }, maxItems: core.SQ_LIMITS.slugs, description: "The industry or topic slugs it serves, e.g. grocery, omnichannel-personalisation." },
           parentId: { type: ["string", "null"], description: "For a variant: the id of the owner question it narrows." },
         },
@@ -456,53 +206,41 @@ function siteQuestionTools(h) {
       },
       async run(args, session) {
         const a = args || {};
-        await ensureReady();
-        const r = await saveQuestion(a, session.email);
-        if (r.error) return toolError(`Nothing was written. ${r.error}`);
-        await audit(session, "upsert_site_question", { id: r.id, created: r.created, status: r.entry.status, check: r.outcome.check, runId: need(a.runId, core.GATE_LIMITS.runId), flagged: r.nearDuplicates.length > 0 });
-        const c = core.candidateOf(r.entry);
-        return textResult({ id: r.id, created: r.created, ownerPath: c.ownerPath, order: c.order, industry: c.industry, ...r.outcome, flagged: r.nearDuplicates.length > 0, nearDuplicates: r.nearDuplicates.map((n) => ({ ...n, question: (r.all.find((x) => x.id === n.id) || {}).question || "" })) });
+        await ensureSiteQuestionsImport();
+        const all = await loadAll();
+        const existing = a.id ? all.find((x) => x.id === String(a.id)) : null;
+        if (a.id && !existing) return toolError(`Nothing was written. No question "${a.id}" in the question bank.`);
+        if (!existing && !Object.prototype.hasOwnProperty.call(a, "source")) return toolError("Nothing was written. source is required for a new question: {kind: visibility | search-query | existing-page, ref}.");
+        const { id: _id, ...input } = a;
+        const r = core.entryFromInput(input, existing, all);
+        if (r.errors.length) return toolError(`Nothing was written. ${r.errors.join(" ")}`);
+        const id = existing ? existing.id : newId();
+        const flag = r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null;
+        const ref = db().collection(COLLECTION).doc(id);
+        const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email };
+        if (existing) await ref.update({ ...r.fields, flag, ...stamp });
+        else await ref.set({ ...r.fields, flag, createdAt: FieldValue.serverTimestamp(), createdByEmail: session.email, ...stamp });
+        await audit(session, "upsert_site_question", { id, created: !existing, status: r.fields.status, flagged: Boolean(flag) });
+        return textResult({ id, created: !existing, status: r.fields.status, ownerPath: r.fields.ownerPath, order: r.fields.order, flagged: Boolean(flag), nearDuplicates: r.nearDuplicates.map((n) => ({ ...n, question: (all.find((x) => x.id === n.id) || {}).question || "" })) });
       },
     },
     {
       name: "retire_site_question",
-      description: "Retire a question bank entry: it stops counting for the one-owner-page rule and drops out of lists (list_site_questions includeRetired shows it), but stays in the bank. Final: to answer it again, add a new entry. A live question stays on the website until the top Claude model passes the retirement in another run (record_site_question_review), and is held for Rob when it names a competitor or has no source; one that was never published retires at once. A question with live variants cannot be retired until they are retired or given another parent.",
+      description: "Retire a question bank entry: it stops counting for the one-owner-page rule and drops out of lists (list_site_questions includeRetired shows it), but stays in the bank. Final: to answer it again, add a new entry. A question with live variants cannot be retired until they are retired or given another parent.",
       scope: "board.write",
-      inputSchema: { type: "object", properties: { id: { type: "string" }, reason: { type: "string", maxLength: core.GATE_LIMITS.why, description: "Why. Required for a live question; kept in the history." }, runId: RUN_ARG, model: MODEL_ARG }, required: ["id"], additionalProperties: false },
+      inputSchema: { type: "object", properties: { id: { type: "string" }, reason: { type: "string", description: "Optional, recorded in the audit log." } }, required: ["id"], additionalProperties: false },
       async run(args, session) {
         const a = args || {};
-        await ensureReady();
-        const r = await retireQuestion(a, session.email);
-        if (r.error) return toolError(`Nothing was written. ${r.error}`);
-        if (r.changed) await audit(session, "retire_site_question", { id: r.id, was: r.was, reason: need(a.reason, 300), check: r.outcome.check });
-        return textResult({ id: r.id, changed: r.changed, was: r.was, ...r.outcome });
-      },
-    },
-    {
-      name: "record_site_question_review",
-      description: "Record the fact check of one question's exact text, in a run that did not write it. The queue is list_site_questions {check: \"needs-review\"}. For each: open every source and check each claim in the answer against it (a Help Centre link in the answer counts as a source only if you list it in sourceChecks with supports: true); then record pass (every claim supported), fail (a claim is wrong or unsupported by its source: it goes back to the agent) or needs-rob (you cannot tell, or there is no source). For a retirement, pass means it is right to take the question off the website. Send the hash you were given: if the text has changed the call is refused. Refused too: a model below Claude Opus, the run that wrote the text, and a pass without a supporting source. A pass publishes the waiting change at once unless it is held for Rob (names a competitor, has no source). On a live question with no waiting change the result only marks it; nothing is taken off the website.",
-      scope: "board.write",
-      inputSchema: {
-        type: "object",
-        properties: {
-          id: { type: "string" },
-          hash: { type: "string", description: "The hash of the text you checked: waiting.hash, or hash from get_site_question." },
-          result: { type: "string", enum: core.REVIEW_RESULTS },
-          reason: { type: "string", maxLength: core.GATE_LIMITS.reason, description: "One or two sentences; for fail or needs-rob, name the claim." },
-          model: MODEL_ARG,
-          runId: { ...RUN_ARG, description: "An id for this review run; never the run that wrote the text." },
-          sourceChecks: { type: "array", maxItems: core.GATE_LIMITS.checks, items: { type: "object", properties: { url: { type: "string" }, supports: { type: "boolean" }, note: { type: "string", maxLength: core.GATE_LIMITS.note } }, required: ["url", "supports"], additionalProperties: false } },
-          competitors: { type: "array", maxItems: core.GATE_LIMITS.competitors, items: { type: "string" }, description: "Any competitor the question or answer names that is not tracked yet." },
-        },
-        required: ["id", "hash", "result", "reason", "model", "runId"], additionalProperties: false,
-      },
-      async run(args, session) {
-        const a = args || {};
-        await ensureReady();
-        const r = await reviewQuestion(a, session.email);
-        if (r.error) return toolError(`Nothing was written. ${r.error}`);
-        await audit(session, "record_site_question_review", { id: r.id, result: r.review.result, model: r.review.model, runId: r.review.runId, hash: r.review.hash, published: r.published });
-        return textResult({ id: r.id, result: r.review.result, published: r.published, marks: r.marks, ...r.outcome });
+        await ensureSiteQuestionsImport();
+        const all = await loadAll();
+        const e = all.find((x) => x.id === String(a.id || ""));
+        if (!e) return toolError(`Nothing was written. No question "${a.id}" in the question bank.`);
+        if (e.status === "retired") return textResult({ id: e.id, status: "retired", changed: false });
+        const kids = all.filter((x) => x.parentId === e.id && x.status !== "retired");
+        if (kids.length) return toolError(`Nothing was written. ${e.id} has live variants (${kids.map((x) => x.id).join(", ")}): retire them or give them another parent first.`);
+        await db().collection(COLLECTION).doc(e.id).update({ status: "retired", flag: null, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email });
+        await audit(session, "retire_site_question", { id: e.id, was: e.status, reason: String(a.reason || "").slice(0, 300) });
+        return textResult({ id: e.id, status: "retired", changed: true, was: e.status });
       },
     },
     {
@@ -511,7 +249,7 @@ function siteQuestionTools(h) {
       scope: "board.read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async run() {
-        await ensureReady();
+        await ensureSiteQuestionsImport();
         return textResult(core.duplicateReport(await loadAll()));
       },
     },
@@ -519,4 +257,4 @@ function siteQuestionTools(h) {
   ];
 }
 
-module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };
+module.exports = { siteQuestionTools, ensureSiteQuestionsImport, loadAll, loadOne, COLLECTION, MARKER };

@@ -517,7 +517,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
 | | `record_visibility_check` (Search & AI visibility: one run's rows) | `list_visibility_questions`, `get_visibility_summary` | | | |
-| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
+| | `upsert_site_question`, `retire_site_question`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose, and never a blocker.**
@@ -963,17 +963,14 @@ for the same search; WordPress only displays what the bank holds (the one-way sy
 below pushes it there) and questions are never edited in WordPress. The page is
 read-only: these tools are the only writers.
 
-- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
+- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `includeRetired`):
   `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
-  ref}, slugs, parentId, section, flag, industry, sources, review, marks, approval,
-  pending, waiting, updatedAt, updatedByEmail}` (the fact check fields are under "The fact
-  check gate" below). With `page` (a
+  ref}, slugs, parentId, section, flag, updatedAt, updatedByEmail}`. With `page` (a
   path such as `/personalisation/`, `/` for home, or a full personalisationhub.com URL)
   it returns that page's questions in the page's order. `answer` is plain text with
   links written `[text](/path/)`; `links` lists them. Retired entries are left out
   unless `includeRetired`.
-- `get_site_question` (viewer; `id`): one entry, plus its variants, `hash` (of the text a
-  fact check would cover now) and its change `history`, newest first.
+- `get_site_question` (viewer; `id`): one entry, plus its variants.
 - `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
   - **One owner page per question**: a question whose normalised text (case,
     punctuation, s/z spelling, contractions such as what's, hyphens, stop words and
@@ -994,13 +991,8 @@ read-only: these tools are the only writers.
     published question needs `ownerPath`. `source` is set on create and never
     changes: `{kind: "visibility", ref: <visibility question id>}`,
     `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
-  - **Facts**: a new question, or a changed question, answer or source, needs `why` and
-    `runId` (and take `model`), and waits for its fact check (below). `sources`
-    replaces the list; `industry` is an industry slug or `all-industries`.
-    `withdraw: true` drops a waiting change.
-- `retire_site_question` (editor; `id`, `reason`, `runId`): retires an entry. A live one
-  stays on the website until its retirement passes a fact check; one that was never
-  live retires at once. It stays in the bank but no longer owns its question. Final; a question with live variants
+- `retire_site_question` (editor; `id`, optional `reason`): retires an entry. It stays
+  in the bank but no longer owns its question. Final; a question with live variants
   cannot be retired first.
 - `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
   one page, with each page's path, WordPress page id, entry id and status),
@@ -1018,52 +1010,6 @@ read-only: these tools are the only writers.
   source "existing page" (`site-questions-import.json` in functions/, made by
   `scripts/site-questions-import.mjs`). Only the import writes published entries
   directly, and it is not refused for equal questions: the duplicate report shows them.
-
-#### The fact check gate
-
-(22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`,
-enforced in `functions/site-questions.js`.) Agents add, reword and retire questions on
-their own, but no change reaches the website until the top Claude model (Opus or above)
-has passed its exact text in a run other than the one that wrote it.
-
-- **Writing**: `upsert_site_question` and `retire_site_question` answer with `live`,
-  `waiting`, `check` (`needs-review`, `held`, `failed`, `rejected`, `clear`), `hash`,
-  `holds` and `next` (what happens now). A live question keeps its live version:
-  `question`, `answer`, `sources` and `status` are always the live ones, and `waiting`
-  holds the change. A `status` asked for before the pass is applied when the change clears.
-- **Sources**: `[{kind: "help-article" | "product-doc" | "external", url, title,
-  publisher}]`, at most 10, https only; `publisher` is required for `external`, and
-  `help-article` is a personalisationhub.com/support-centre/ page. They are the facts'
-  sources; `source` is where the question came from. A Help Centre link in the answer
-  counts as a source only when the reviewer lists it in `sourceChecks` as supporting it.
-- **Reviewing**: `list_site_questions {check: "needs-review"}` is the queue. For each,
-  open every source, check every claim, then `record_site_question_review` (editor; `id`,
-  `hash`, `result` `pass` | `fail` | `needs-rob`, `reason`, `model`, `runId`,
-  `sourceChecks: [{url, supports, note}]`, `competitors`: any it names that are not
-  tracked). Refused, with nothing written: a hash that is not the current text's, a model
-  below Opus, the run that wrote the text, and a pass with an unconfirmed source or none.
-  A pass publishes the waiting change at once unless it is held. For a retirement, a pass
-  means taking the question off is right.
-- **What the server can and cannot know**: `model` and `runId` are what the caller says.
-  The server refuses a wrong one and keeps both, with the caller's email, in the history
-  and the audit log. It cannot prove them.
-- **Held for Rob**, whatever the review says: the question or answer names a vendor
-  tracked in `visibility-core.js` (any alias, any group, also in a link) or one the
-  reviewer listed; or it has no source; or the reviewer answered `needs-rob`. **No MCP
-  tool approves a held change**: an agent signs in as its member, so it could approve its
-  own work. The account owner decides, signed in to the console:
-  `POST /mcp/site-questions/decide` (`X-Firebase-ID-Token`; `{id, hash, decision:
-  "approved" | "rejected", comment}`; a rejection needs a comment). An approval covers
-  that exact text, and never a failed check.
-- **After any edit** to the question, answer or sources, the check and the decision no
-  longer count. Owner page, order, slugs and industry are not facts: on their own they
-  apply at once.
-- **`marks`** say why a live question needs attention: `failed`, `needs-rob`,
-  `unchecked`, `no-source`, `competitor`. They never take a question off the website.
-- **The backfill** runs once (marker `consoleConfig/siteQuestionsFactCheck`): what was
-  live before the gate stays live (`approval.kind: "legacy"`), every entry gets an
-  industry, and the first fact check (`site-questions-factcheck.json` in functions/)
-  gives each text it checked its sources and result.
 
 #### The one-way sync to WordPress
 
@@ -1085,8 +1031,6 @@ and an edit made in WordPress is overwritten.
   **sync failed** with the reason. A failed push that was not a refusal is retried
   automatically (up to 3 times) on the next retry sweep. One push per entry at a
   time (a lease), current text only; extra posts with one bank id are unpublished.
-- **Fact checked text only**: text (or a retirement) without an approval for its exact
-  hash is refused and the website keeps what it has.
 - **Duplicate check first**: an entry whose question is approved or published on
   another page in the bank, or that has no owner page, is refused before anything is
   sent; WordPress's own duplicate refusal (409) is recorded the same way. Neither is

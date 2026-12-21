@@ -38,12 +38,8 @@
 // - A new entry always starts as proposed (the weekly rankings run's questions included);
 //   status only moves forward (proposed -> approved -> published), and an approved or published
 //   entry needs an owner page path. Retiring is its own tool and is final.
-// - Every new question, reworded question or answer, changed source and retirement is fact checked
-//   before it is published (ticket 5ZkQWpBtUpTQusW0MyrT): see "The fact check gate" below.
 // - Only the one-off import of what the site prints today writes published entries directly,
 //   and it is not refused for equal questions: the duplicate report shows them.
-
-import { VENDORS, VIS_INDUSTRY_NAMES, isIndustrySlug } from "./visibility-core.js";
 
 export const STATUSES = ["proposed", "approved", "published", "retired"];
 export const STATUS_LABELS = { proposed: "Proposed", approved: "Approved", published: "Published", retired: "Retired" };
@@ -63,45 +59,6 @@ const LIVE = ["approved", "published"];
 const PATH_RE = /^\/(?:[a-z0-9][a-z0-9-]*\/)*$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const LINK_RE = /\[([^\[\]]+)\]\(([^()\s]+)\)/g;
-
-// ── The fact check gate (ticket 5ZkQWpBtUpTQusW0MyrT) ────────────────────────────────────────────
-// Agents add, reword and retire questions on their own, but nothing they change reaches the website
-// until the top Claude model has checked it against its sources, in a run other than the writer's.
-// An entry also stores:
-//   industry: a website industry slug (visibility-core.js) or ALL_INDUSTRIES. Data only.
-//   sources: [{kind (SOURCE_TYPES), url, title, publisher}]: what the answer's facts rest on. Not
-//     `source`, which is where the question came from.
-//   approval {hash, kind: "review" | "owner" | "legacy" | "not-live", model, at}: why the top-level
-//     text may be on the website. hash is that text's (textHash); the sync pushes nothing whose
-//     hash differs. "legacy" is what was live before the gate, kept live whatever its check says.
-//   review {hash, result, reason, model, runId, by, checkedAt, sourceChecks, competitors} and
-//   decision {hash, decision, comment, by, at}: the last fact check of, and the owner's last decision
-//     on, the top-level text. Either counts only while its hash is the text's, so an edit voids it.
-//   author {runId, model, by, at, why}: who last wrote the top-level text (null for the import).
-//   pending: null, or the change that waits, over the live entry: {changes: {field: value},
-//     retire, author, hash, flag, review, decision}. The top-level fields stay the LIVE version, so
-//     every reader of them (the sync, the duplicate report, ph-website's faq-bank-push.mjs) keeps
-//     showing it. On a proposed entry, which is not live, text is edited in place and pending only
-//     holds the status asked for.
-// A change publishes when its exact text has a pass and nothing holds it. It is held for the owner,
-// whatever the check says, when it names a competitor or has no source; a check can also refer it
-// (needs-rob). A held change publishes when the owner approves that exact text; a failed one never.
-//   siteQuestionHistory/{id}: {entryId, at, event, before, after, why, by, agent, review, decision, hash}.
-export const ALL_INDUSTRIES = "all-industries";
-export const isQuestionIndustry = (v) => v === ALL_INDUSTRIES || isIndustrySlug(v);
-export const questionIndustryLabel = (v) => (v === ALL_INDUSTRIES ? "All industries" : VIS_INDUSTRY_NAMES[v] || str(v));
-export const SOURCE_TYPES = ["help-article", "product-doc", "external"];
-export const SOURCE_TYPE_LABELS = { "help-article": "Help article", "product-doc": "Product documentation", external: "External" };
-export const REVIEW_RESULTS = ["pass", "fail", "needs-rob"];
-export const GATE_LABELS = { clear: "Passed", "needs-review": "Not checked", held: "Held for Rob", failed: "Failed", rejected: "Sent back" };
-export const MARK_LABELS = { failed: "Failed", "needs-rob": "Needs Rob", "no-source": "No source", competitor: "Names a competitor", unchecked: "Not checked" };
-export const GATE_LIMITS = { sources: 10, url: 500, title: 200, publisher: 120, why: 500, reason: 1000, runId: 120, model: 80, checks: 20, note: 300, competitors: 10, comment: 1000 };
-const HELP_CENTRE_RE = /^https:\/\/(?:www\.)?personalisationhub\.com\/support-centre\/[^\s]+$/i;
-// Other companies whose name holds a tracked vendor's alias (visibility-core.js, VENDORS).
-const NOT_COMPETITORS = ["onq solutions", "onq marketing"];
-// The fields a waiting change can hold.
-const CHANGE_FIELDS = ["question", "answer", "sources", "ownerPath", "ownerPageId", "order", "parentId", "status"];
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // Words that carry no meaning for "is this the same question".
 export const STOP_WORDS = new Set(("a am an and are as at be been but by can could did do does doing for from had has have how i if in into is it its "
@@ -178,25 +135,6 @@ export function nearDuplicate(a, b) {
   return { near: contained, similarity: sim, contained };
 }
 
-// The tracked competitors a text names, by vendor name: any alias in visibility-core.js, for every
-// group, as whole words in any case, a hyphen read as a space (so a link to /broadsign-alternative/ counts).
-export function competitorsIn(text) {
-  let t = ` ${str(text).toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  for (const n of NOT_COMPETITORS) t = t.split(` ${n} `).join(" ");
-  return Object.values(VENDORS).filter((v) => v.aliases.some((a) => t.includes(` ${a.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `))).map((v) => v.name);
-}
-
-// What a fact check is of: the question, answer, sources and whether it is a retirement. 53 bits
-// (cyrb53), hex: any edit to them changes it. Order, owner page and tags are not facts.
-export function textHash(e) {
-  const s = JSON.stringify([str(e.question), str(e.answer), (e.sources || []).map((x) => [x.kind, x.url, x.publisher || ""]), e.status === "retired"]);
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, "0");
-}
-
 // The links in an answer, [{text, href}].
 export function answerLinks(answer) {
   return [...str(answer).matchAll(LINK_RE)].map((m) => ({ text: m[1], href: m[2] }));
@@ -225,57 +163,12 @@ function cleanSlugs(v) {
 }
 const ts = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : v && typeof v === "object" && v._seconds ? new Date(v._seconds * 1000).toISOString() : typeof v === "string" ? v : null);
 
-// The Help Centre articles an answer links to, as full addresses.
-export function helpLinks(answer) {
-  return [...new Set(answerLinks(answer).map((l) => (l.href.startsWith("/") ? `https://personalisationhub.com${l.href}` : l.href)).filter((u) => HELP_CENTRE_RE.test(u)))];
-}
-const httpsUrl = (v) => { try { const u = new URL(str(v).trim()); return u.protocol === "https:" && !u.username && !u.password && u.href.length <= GATE_LIMITS.url ? u.href : ""; } catch { return ""; } };
-// The sources argument -> {errors, sources}.
-export function cleanSources(v) {
-  const errors = [], sources = [];
-  if (!Array.isArray(v)) return { errors: ["sources is a list of {kind, url, title, publisher}."], sources };
-  if (v.length > GATE_LIMITS.sources) errors.push(`at most ${GATE_LIMITS.sources} sources.`);
-  for (const x of v) {
-    const kind = str(x && x.kind), url = httpsUrl(x && x.url);
-    const title = str(x && x.title).trim().slice(0, GATE_LIMITS.title), publisher = str(x && x.publisher).trim().slice(0, GATE_LIMITS.publisher);
-    if (!SOURCE_TYPES.includes(kind)) errors.push(`a source's kind is one of ${SOURCE_TYPES.join(", ")}.`);
-    else if (!url) errors.push(`source "${str(x && x.url).slice(0, 80)}" must be a full https:// address.`);
-    else if (kind === "help-article" && !HELP_CENTRE_RE.test(url)) errors.push(`help-article source ${url} is not a personalisationhub.com/support-centre/ page.`);
-    else if (kind === "external" && !publisher) errors.push(`external source ${url} needs its publisher.`);
-    else if (!sources.some((s) => s.url === url)) sources.push({ kind, url, title, publisher });
-  }
-  return { errors, sources };
-}
-// The industry tag for an entry that has none: its owner page's (/industries/<slug>/), else the one
-// industry slug it serves, else all industries.
-export function defaultIndustry(e) {
-  const m = /^\/industries\/([a-z-]+)\/$/.exec(str(e.ownerPath));
-  if (m && isIndustrySlug(m[1])) return m[1];
-  const own = cleanSlugs(e.slugs).filter(isIndustrySlug);
-  return own.length === 1 ? own[0] : ALL_INDUSTRIES;
-}
-const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
-const strList = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
-const readSources = (v) => (Array.isArray(v) ? v.filter((s) => s && s.url).map((s) => ({ kind: SOURCE_TYPES.includes(s.kind) ? s.kind : "external", url: str(s.url), title: str(s.title), publisher: str(s.publisher) })) : []);
-const readAuthor = (v) => (obj(v) ? { runId: str(v.runId), model: str(v.model), by: str(v.by), at: ts(v.at), why: str(v.why) } : null);
-const readReview = (v) => (obj(v) && REVIEW_RESULTS.includes(v.result) ? {
-  hash: str(v.hash), result: v.result, reason: str(v.reason), model: str(v.model), runId: str(v.runId), by: str(v.by), checkedAt: ts(v.checkedAt),
-  sourceChecks: (Array.isArray(v.sourceChecks) ? v.sourceChecks : []).map((c) => ({ url: str(c && c.url), supports: Boolean(c && c.supports === true), note: str(c && c.note) })), competitors: strList(v.competitors),
-} : null);
-const readDecision = (v) => (obj(v) && ["approved", "rejected"].includes(v.decision) ? { hash: str(v.hash), decision: v.decision, comment: str(v.comment), by: str(v.by), at: ts(v.at) } : null);
-const readFlag = (f) => (f && Array.isArray(f.nearDuplicates) && f.nearDuplicates.length
-  ? { nearDuplicates: f.nearDuplicates.map((n) => (n.contained ? { id: str(n.id), similarity: Number(n.similarity) || 0, contained: true } : { id: str(n.id), similarity: Number(n.similarity) || 0 })) } : null);
-function readPending(v) {
-  if (!obj(v)) return null;
-  const from = obj(v.changes) || {}, changes = {};
-  for (const k of CHANGE_FIELDS) if (from[k] !== undefined) changes[k] = k === "sources" ? readSources(from[k]) : from[k];
-  return { changes, retire: v.retire === true, author: readAuthor(v.author), hash: str(v.hash), flag: readFlag(v.flag), review: readReview(v.review), decision: readDecision(v.decision) };
-}
-
 // A stored entry, read defensively.
 export function normaliseEntry(id, d) {
   const x = d || {};
   const source = x.source && typeof x.source === "object" ? { kind: SOURCE_KINDS.includes(x.source.kind) ? x.source.kind : "existing-page", ref: str(x.source.ref) } : { kind: "existing-page", ref: "" };
+  const flag = x.flag && Array.isArray(x.flag.nearDuplicates) && x.flag.nearDuplicates.length
+    ? { nearDuplicates: x.flag.nearDuplicates.map((n) => (n.contained ? { id: str(n.id), similarity: Number(n.similarity) || 0, contained: true } : { id: str(n.id), similarity: Number(n.similarity) || 0 })) } : null;
   return {
     id,
     question: str(x.question),
@@ -288,178 +181,12 @@ export function normaliseEntry(id, d) {
     slugs: cleanSlugs(x.slugs),
     parentId: x.parentId ? str(x.parentId) : null,
     section: SECTIONS.includes(x.section) ? x.section : "",
-    flag: readFlag(x.flag),
-    industry: isQuestionIndustry(x.industry) ? x.industry : defaultIndustry(x),
-    sources: readSources(x.sources),
-    approval: obj(x.approval) && x.approval.hash ? { hash: str(x.approval.hash), kind: str(x.approval.kind), model: str(x.approval.model), at: ts(x.approval.at) } : null,
-    review: readReview(x.review),
-    decision: readDecision(x.decision),
-    author: readAuthor(x.author),
-    pending: readPending(x.pending),
+    flag,
     updatedAt: ts(x.updatedAt),
     updatedByEmail: str(x.updatedByEmail),
   };
 }
 
-// The entry as it would be once its waiting change is published (itself when nothing waits).
-export function candidateOf(e) {
-  if (!e.pending) return e;
-  return { ...e, ...e.pending.changes, ...(e.pending.retire ? { status: "retired" } : {}) };
-}
-// The fact check of, the owner's decision on, and the author of, the candidate's exact text.
-const forText = (e, field) => {
-  const h = textHash(candidateOf(e));
-  return [e.pending && e.pending[field], e[field]].find((r) => r && r.hash === h) || null;
-};
-export const reviewOf = (e) => forText(e, "review");
-export const decisionOf = (e) => forText(e, "decision");
-export const authorOf = (e) => (e.pending && e.pending.author) || e.author || null;
-
-// The sources a text has, given its check: its own, plus a Help Centre link in the answer the
-// reviewer confirmed supports it.
-export function countedSources(e, review) {
-  const ok = new Set(((review && review.sourceChecks) || []).filter((c) => c.supports).map((c) => c.url));
-  return [...e.sources.map((s) => s.url), ...helpLinks(e.answer).filter((u) => ok.has(u))];
-}
-// Why a text waits for the owner whatever its check says: [{kind: "competitor", names} | {kind: "no-source"}].
-export function holdReasons(e, review) {
-  const names = [...new Set([...competitorsIn(`${e.question} ${e.answer}`), ...((review && review.competitors) || [])])];
-  return [...(names.length ? [{ kind: "competitor", names }] : []), ...(countedSources(e, review).length ? [] : [{ kind: "no-source" }])];
-}
-// Where the candidate stands: {state, hash, review, decision, holds, readyForDecision}.
-//   clear: may publish. needs-review: no check of this exact text yet. failed, rejected: back to the
-//   agent. held: waits for the owner (readyForDecision once it has been checked).
-export function gateOf(e) {
-  const c = candidateOf(e), review = reviewOf(e), decision = decisionOf(e);
-  const holds = holdReasons(c, review);
-  if (review && review.result === "needs-rob") holds.push({ kind: "needs-rob" });
-  let state;
-  if (review && review.result === "fail") state = "failed";
-  else if (decision && decision.decision === "rejected") state = "rejected";
-  else if (holds.length) state = review && decision && decision.decision === "approved" ? "clear" : "held";
-  else state = review ? "clear" : "needs-review";
-  return { state, hash: textHash(c), review, decision, holds, readyForDecision: state === "held" && Boolean(review) };
-}
-// What the last check of the top-level text says about it, for a live question: [] when it passed
-// with a source and no competitor; else "failed", "needs-rob", "unchecked", "no-source", "competitor".
-// Marks never take a question off the website.
-export function marksOf(e) {
-  const review = e.review && e.review.hash === textHash(e) ? e.review : null;
-  const out = [];
-  if (!review) out.push("unchecked");
-  else if (review.result === "fail") out.push("failed");
-  else if (review.result === "needs-rob") out.push("needs-rob");
-  const holds = holdReasons(e, review).map((h) => h.kind);
-  return out.concat(["no-source", "competitor"].filter((k) => holds.includes(k)));
-}
-const isLive = (e) => LIVE.includes(e.status);
-// Does something wait to be published: a pending change, or a proposed entry?
-export const isWaiting = (e) => Boolean(e.pending) || e.status === "proposed";
-// Does the reviewer still have to check something here: the change that waits, or live text no one checked?
-export const needsReview = (e) => e.status !== "retired" && !reviewOf(e) && (isWaiting(e) || isLive(e));
-export const CHECK_FILTERS = ["needs-review", "held", "failed", "waiting", "passed", "no-source", "competitor"];
-export function matchesCheck(e, check) {
-  if (e.status === "retired") return false;
-  const gate = isWaiting(e) ? gateOf(e) : null, marks = marksOf(e);
-  if (check === "needs-review") return needsReview(e);
-  if (check === "waiting") return isWaiting(e);
-  if (check === "held") return Boolean(gate && gate.state === "held");
-  if (check === "failed") return gate ? ["failed", "rejected"].includes(gate.state) : marks.includes("failed");
-  if (check === "passed") return !marks.length;
-  return marks.includes(check) || Boolean(gate && gate.holds.some((h) => h.kind === check));
-}
-// Why the sync must not push (or unpublish) this entry's top-level text, or "".
-export function approvalRefusal(e) {
-  if (e.approval && e.approval.hash === textHash(e)) return "";
-  return e.status === "retired" ? "its retirement has no fact check" : "its text has no fact check";
-}
-
-// A reviewer's report -> {errors, review}. `isTopModel` says whether a model id is Advanced or above.
-export function reviewFromInput(input, e, { isTopModel }) {
-  const a = input || {}, errors = [];
-  const c = candidateOf(e), hash = textHash(c), author = authorOf(e);
-  const text = (k, max) => str(a[k]).trim().slice(0, max);
-  const model = text("model", GATE_LIMITS.model), runId = text("runId", GATE_LIMITS.runId), reason = text("reason", GATE_LIMITS.reason), result = str(a.result);
-  if (e.status === "retired") errors.push(`${e.id} is retired.`);
-  if (str(a.hash) !== hash) errors.push(`the text has changed since it was read (hash ${hash}, not ${str(a.hash) || "none"}): read it again and check the text it has now.`);
-  if (!REVIEW_RESULTS.includes(result)) errors.push(`result is one of ${REVIEW_RESULTS.join(", ")}.`);
-  if (!reason) errors.push("reason is required.");
-  if (!isTopModel(model)) errors.push(`model "${model}" is not the top Claude model (Advanced tier or above): the fact check runs on Claude Opus or above.`);
-  if (!runId) errors.push("runId is required: an id for this review run.");
-  else if (author && author.runId && author.runId === runId) errors.push(`run ${runId} wrote this text: the fact check runs in a separate run.`);
-  const links = helpLinks(c.answer), own = c.sources.map((s) => s.url), sourceChecks = [];
-  for (const x of Array.isArray(a.sourceChecks) ? a.sourceChecks : []) {
-    const url = httpsUrl(x && x.url);
-    if (!url) errors.push(`sourceChecks: "${str(x && x.url).slice(0, 80)}" is not a full https:// address.`);
-    else if (sourceChecks.length < GATE_LIMITS.checks && !sourceChecks.some((s) => s.url === url)) sourceChecks.push({ url, supports: x.supports === true, note: str(x.note).trim().slice(0, GATE_LIMITS.note) });
-  }
-  // A retirement passes when taking the question off is right; its sources may well not support the answer.
-  if (result === "pass" && c.status !== "retired") {
-    const good = new Set(sourceChecks.filter((x) => x.supports).map((x) => x.url));
-    const missing = own.filter((u) => !good.has(u));
-    if (missing.length) errors.push(`a pass needs every source opened and supporting the answer; not so for ${missing.join(", ")}.`);
-    if (!own.length && !links.some((u) => good.has(u))) errors.push("a pass needs at least one source that supports the answer: with none, the result is needs-rob or fail.");
-  }
-  const competitors = [...new Set(strList(a.competitors).map((n) => n.trim().slice(0, 80)).filter(Boolean))].slice(0, GATE_LIMITS.competitors);
-  return { errors, review: { hash, result, reason, model, runId, sourceChecks, competitors } };
-}
-
-// Can the candidate be published now, given the rest of the bank? Things may have moved since it was
-// written: another entry may own the question, a parent or a variant may have changed. -> [reasons]
-export function publishBlockers(e, all) {
-  const c = candidateOf(e), others = all.filter((o) => o.id !== e.id), out = [];
-  if (c.status === "retired") {
-    const kids = others.filter((o) => o.status !== "retired" && o.parentId === e.id);
-    if (kids.length) out.push(`it has live variants (${kids.map((o) => o.id).join(", ")})`);
-    return out;
-  }
-  if (!c.ownerPath) out.push("it has no owner page");
-  const twin = others.find((o) => isLive(o) && questionKey(o.question) === questionKey(c.question));
-  if (twin && !(isLive(e) && questionKey(e.question) === questionKey(c.question))) out.push(`${twin.id} already asks the same question on ${pageLabel(twin.ownerPath) || "no page"}`);
-  if (c.parentId) {
-    const parent = others.find((o) => o.id === c.parentId);
-    if (!parent || parent.status === "retired") out.push(`its parent ${c.parentId} is no longer in the bank`);
-    else if (parent.ownerPath && !linksTo(c.answer, parent.ownerPath)) out.push(`it does not link to its parent's page, ${parent.ownerPath}`);
-  }
-  return out;
-}
-
-// The write for an upsert: `fields` from entryFromInput over candidateOf(existing).
-// -> {set (fields to store), pending (bool), textChanged, before, after}. `author` {runId, model, by, at, why}.
-export function planUpsert(existing, fields, flag, author) {
-  const { source: _s, section: _sec, ...f } = fields;
-  if (!existing) return { set: { ...fields, flag, author, pending: null, approval: null, review: null, decision: null }, textChanged: true, before: null, after: f };
-  const old = existing.pending && existing.pending.retire ? existing : candidateOf(existing);
-  const textChanged = textHash(fields) !== textHash(old);
-  const direct = { slugs: fields.slugs, industry: fields.industry };
-  const diff = (from, to) => { const k = Object.keys(to).filter((n) => !same(from[n], to[n])); return { before: Object.fromEntries(k.map((n) => [n, from[n]])), after: Object.fromEntries(k.map((n) => [n, to[n]])) }; };
-  const ba = diff(old, f);
-  if (!isLive(existing)) {
-    const { status, ...text } = f;
-    const pending = status === "proposed" ? null : { changes: { status }, retire: false, author: null, hash: textHash(fields), flag: null, review: null, decision: null };
-    return { set: { ...text, flag, pending, ...(textChanged ? { author } : {}) }, textChanged, ...ba };
-  }
-  // A retirement keeps waiting unless this call changes the text (which replaces it).
-  if (existing.pending && existing.pending.retire && !textChanged) {
-    return { set: { ...f, flag }, textChanged, ...ba };
-  }
-  if (textHash(fields) === textHash(existing)) return { set: { ...f, flag, pending: null }, textChanged, ...ba };
-  const changes = {};
-  for (const k of CHANGE_FIELDS) if (!same(existing[k], f[k])) changes[k] = f[k];
-  const keep = !textChanged && existing.pending ? existing.pending : null;
-  return { set: { ...direct, pending: { changes, retire: false, author: keep ? keep.author : author, hash: textHash(fields), flag, review: keep ? keep.review : null, decision: keep ? keep.decision : null } }, textChanged, ...ba };
-}
-
-// The write that publishes a clear candidate over the live version. -> {set, before, after}
-export function planPublish(e, at) {
-  const c = candidateOf(e), g = gateOf(e), p = e.pending || { changes: {}, retire: false };
-  const next = { ...p.changes, ...(p.retire ? { status: "retired" } : {}) };
-  const keys = Object.keys(next).filter((k) => !same(e[k], next[k]));
-  return {
-    set: { ...next, flag: p.retire ? null : p.author ? p.flag : e.flag, pending: null, review: g.review, decision: g.decision, ...(p.author ? { author: p.author } : {}), approval: { hash: textHash(c), kind: g.decision ? "owner" : "review", model: g.review.model, at } },
-    before: Object.fromEntries(keys.map((k) => [k, e[k]])), after: Object.fromEntries(keys.map((k) => [k, next[k]])),
-  };
-}
 // Owner page order: home first, then by path; within a page, by order then question.
 export function sortEntries(list) {
   return list.slice().sort((a, b) => (a.ownerPath === b.ownerPath ? 0 : !a.ownerPath ? 1 : !b.ownerPath ? -1 : a.ownerPath === "/" ? -1 : b.ownerPath === "/" ? 1 : a.ownerPath < b.ownerPath ? -1 : 1)
@@ -471,7 +198,7 @@ export function filterEntries(list, f = {}) {
   const page = f.page ? sitePath(f.page) || str(f.page) : "";
   return sortEntries(list.filter((e) => (!page || e.ownerPath === page)
     && (f.status ? e.status === f.status : e.status !== "retired" || f.includeRetired)
-    && (!f.slug || e.slugs.includes(f.slug)) && (!f.industry || e.industry === f.industry) && (!f.check || matchesCheck(e, f.check))));
+    && (!f.slug || e.slugs.includes(f.slug))));
 }
 
 // Near-duplicates of `e` among `all` (not retired, not itself, not its parent or its variants).
@@ -493,7 +220,7 @@ export function entryFromInput(input, existing, all) {
   const a = input || {};
   const errors = [];
   const has = (k) => Object.prototype.hasOwnProperty.call(a, k) && a[k] !== undefined;
-  const base = existing || { question: "", answer: "", ownerPath: "", ownerPageId: null, order: null, status: "proposed", source: null, slugs: [], parentId: null, section: "", sources: [], industry: "" };
+  const base = existing || { question: "", answer: "", ownerPath: "", ownerPageId: null, order: null, status: "proposed", source: null, slugs: [], parentId: null, section: "" };
   const question = has("question") ? str(a.question).replace(/\s+/g, " ").trim() : base.question;
   const answer = has("answer") ? str(a.answer).replace(/\r\n?/g, "\n").trim() : base.answer;
   const ownerPath = has("ownerPath") ? (a.ownerPath === null || a.ownerPath === "" ? "" : sitePath(a.ownerPath) || `!${str(a.ownerPath)}`) : base.ownerPath;
@@ -517,12 +244,6 @@ export function entryFromInput(input, existing, all) {
   if (ownerPageId != null && !(Number.isInteger(ownerPageId) && ownerPageId > 0)) errors.push("ownerPageId is the WordPress page id: a positive whole number, or null.");
   if (slugs.length > SQ_LIMITS.slugs) errors.push(`at most ${SQ_LIMITS.slugs} slugs.`);
   for (const s of slugs) if (!SLUG_RE.test(s)) errors.push(`slug "${s}" is not a lower-case slug such as grocery or omnichannel-personalisation.`);
-
-  let sources = base.sources || [];
-  if (has("sources")) { const c = cleanSources(a.sources); errors.push(...c.errors); sources = c.sources; }
-  let industry = has("industry") ? str(a.industry) : base.industry;
-  if (!industry) industry = defaultIndustry({ ownerPath, slugs });
-  if (!isQuestionIndustry(industry)) errors.push(`industry is one of ${[ALL_INDUSTRIES, ...Object.keys(VIS_INDUSTRY_NAMES)].join(", ")}.`);
 
   // Source: set on create, never changed after.
   if (!existing) {
@@ -574,12 +295,11 @@ export function entryFromInput(input, existing, all) {
   const checkEqual = !existing || (has("question") && question !== existing.question) || status !== existing.status || (has("parentId") && parentId !== existing.parentId);
   if (question && checkEqual) {
     const key = questionKey(question);
-    // Another entry's live question, or the one its waiting change would give it.
-    const twin = others.map((o) => [o, candidateOf(o)].find((v) => LIVE.includes(v.status) && questionKey(v.question) === key)).find((o) => o && o.id !== parentId);
+    const twin = others.find((o) => LIVE.includes(o.status) && questionKey(o.question) === key && o.id !== parentId);
     if (twin) errors.push(`"${question}" is the same question as ${twin.id} ("${twin.question}", ${twin.status} on ${pageLabel(twin.ownerPath) || "no page"}). Each question has one owner page: update ${twin.id}, or word this one as a narrower variant (parentId ${twin.id}).`);
   }
 
-  const fields = { question, answer, ownerPath, ownerPageId: ownerPageId == null ? null : ownerPageId, order, status, source, slugs, parentId: parentId || null, section: existing ? existing.section : "", sources, industry };
+  const fields = { question, answer, ownerPath, ownerPageId: ownerPageId == null ? null : ownerPageId, order, status, source, slugs, parentId: parentId || null, section: existing ? existing.section : "" };
   const nearDuplicates = errors.length ? [] : nearDuplicatesOf({ id: existing ? existing.id : "", ...fields }, others);
   return { errors, fields, nearDuplicates };
 }
@@ -640,14 +360,8 @@ export function pagesOf(all, opts = {}) {
 export const entryView = (e) => ({
   id: e.id, question: e.question, answer: e.answer, links: answerLinks(e.answer), ownerPath: e.ownerPath, ownerPageId: e.ownerPageId,
   order: e.order, status: e.status, source: e.source, slugs: e.slugs, parentId: e.parentId, section: e.section,
-  flag: e.flag, industry: e.industry, sources: e.sources, approval: e.approval, review: e.review, decision: e.decision, author: e.author, marks: e.status === "retired" ? [] : marksOf(e),
-  pending: e.pending, waiting: isWaiting(e) ? waitingView(e) : null, updatedAt: e.updatedAt, updatedByEmail: e.updatedByEmail,
+  flag: e.flag, updatedAt: e.updatedAt, updatedByEmail: e.updatedByEmail,
 });
-// The change that waits, for the reviewer and the owner: the text to check, its hash and where it stands.
-function waitingView(e) {
-  const c = candidateOf(e), g = gateOf(e);
-  return { retire: c.status === "retired", question: c.question, answer: c.answer, sources: c.sources, ownerPath: c.ownerPath, status: c.status, hash: g.hash, state: g.state, holds: g.holds, readyForDecision: g.readyForDecision, review: g.review, decision: g.decision, author: authorOf(e) };
-}
 
 // ── One-way sync to WordPress (ticket fAppe7i1v2DIeG6vL5iS) ──────────────────────────────────────
 // The bank is the only place a question changes; the console pushes each change to the ph_faq
@@ -786,15 +500,11 @@ export function planSync(entries, remote, opts = {}) {
       continue;
     }
     if (intent === "unpublish" || intent === "unpublish-if-present") {
-      const held = view && view.status !== "draft" ? approvalRefusal(e) : "";
-      if (held) actions.push({ ...base, kind: "refuse", reason: `Not taken off the website: ${held}.` });
-      else if (view && view.status !== "draft") actions.push({ ...base, byPost: true, kind: "unpublish", reason: "retired", changes: [{ field: "status", bank: "draft", wordpress: view.status }] });
+      if (view && view.status !== "draft") actions.push({ ...base, byPost: true, kind: "unpublish", reason: "retired", changes: [{ field: "status", bank: "draft", wordpress: view.status }] });
       else if (intent === "unpublish") actions.push({ ...base, kind: "skip", reason: view ? "retired and already unpublished" : "retired and never pushed" });
       else actions.push({ ...base, kind: "console-only", reason: "retired" });
       continue;
     }
-    const unchecked = approvalRefusal(e);
-    if (unchecked) { actions.push({ ...base, kind: "refuse", reason: `Not pushed: ${unchecked}. The website keeps what it has.` }); continue; }
     const refusal = duplicateRefusal(e, report);
     if (refusal) { actions.push({ ...base, kind: "refuse", reason: `Refused by the duplicate check: ${refusal}.` }); continue; }
     const changes = compareRemote(e, view, "publish");

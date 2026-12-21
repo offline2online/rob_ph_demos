@@ -45,7 +45,6 @@ function fakeDb() {
       return snap(c, lim ? ids.slice(0, lim) : ids);
     },
   });
-  const where = (c, f, v) => ({ get: async () => snap(c, Object.keys(col(c)).filter((id) => col(c)[id][f] === v)) });
   // runTransaction: one at a time, as Firestore's contention retries make them look to each other.
   let txChain = Promise.resolve();
   const runTransaction = (fn) => {
@@ -55,7 +54,7 @@ function fakeDb() {
   };
   return {
     state, runTransaction,
-    collection: (c) => ({ where: (f, _op, v) => where(c, f, v), doc: (id) => ref(c, id), add: async (d) => { const id = `l${String(++auto).padStart(4, "0")}`; col(c)[id] = clone(d); return { id }; }, ...q(c) }),
+    collection: (c) => ({ doc: (id) => ref(c, id), add: async (d) => { const id = `l${String(++auto).padStart(4, "0")}`; col(c)[id] = clone(d); return { id }; }, ...q(c) }),
   };
 }
 
@@ -113,9 +112,6 @@ function fakeWp({ user = "ph-mcp", refreshRoute = false } = {}) {
   return wp;
 }
 
-// What the fact check gate records on text that may be on the website. The runs below load the bank
-// through it, so an entry a test writes counts as approved unless it carries an approval of its own.
-const approved = (e) => (e.approval ? e : { ...e, approval: { hash: core.textHash(e), kind: "review", model: "claude-opus-5-6", at: null } });
 const entry = (id, f) => ({ question: `Question ${id}?`, answer: `Answer for ${id}.`, ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "published", source: { kind: "existing-page", ref: "/broadsign-alternative/" }, slugs: [], parentId: null, flag: null, ...f });
 function setup({ entries, synced = [10927], basic = "cGgtbWNwOnB3", wpOpts } = {}) {
   stubDb = fakeDb();
@@ -124,7 +120,7 @@ function setup({ entries, synced = [10927], basic = "cGgtbWNwOnB3", wpOpts } = {
   stubDb.state.siteQuestionPages = Object.fromEntries(synced.map((id) => [String(id), { synced: true, path: "/broadsign-alternative/" }]));
   const wp = fakeWp(wpOpts);
   let clock = Date.parse("2026-12-16T04:00:00Z");
-  const sync = createSiteQuestionSync({ db: stubDb, getBasic: async () => basic, loadEntries: async () => (await loadAll(stubDb)).map(approved), fetch: (u, o) => wp.fetch(u, o), now: () => new Date(clock), logger: { info() {}, warn() {}, error() {} } });
+  const sync = createSiteQuestionSync({ db: stubDb, getBasic: async () => basic, loadEntries: () => loadAll(stubDb), fetch: (u, o) => wp.fetch(u, o), now: () => new Date(clock), logger: { info() {}, warn() {}, error() {} } });
   return { wp, sync, tick: (ms) => { clock += ms; }, rec: (id) => (stubDb.state.siteQuestionSync || {})[id], log: () => Object.values(stubDb.state.siteQuestionSyncLog || {}) };
 }
 
@@ -471,32 +467,6 @@ await test("a retire that was un-done before its unpublish ran leaves the entry 
   release();
   await runB;
   assert.strictEqual([...t.wp.posts.values()].find((v) => v.bank_id === "qa").status, "publish");
-});
-
-// ── The fact check gate (ticket 5ZkQWpBtUpTQusW0MyrT) ──
-await test("the sync refuses text with no pass for it, and a refused text or retirement never takes the live one down", async () => {
-  const t = setup({ entries: { qa: entry("qa"), qb: entry("qb", { order: 2 }) } });
-  await t.sync.run({ all: true });
-  const onSite = () => [...t.wp.posts.values()].map((v) => `${v.bank_id}:${v.status}:${v.answer_html}`).sort();
-  const before = onSite();
-  // Approved for other words than the ones it has, then a retirement no one checked.
-  const other = { hash: "0", kind: "review", model: "claude-opus-5-6" };
-  Object.assign(stubDb.state.siteQuestions.qa, { answer: "Unchecked words.", approval: other });
-  Object.assign(stubDb.state.siteQuestions.qb, { status: "retired", approval: other });
-  const out = await t.sync.run({ drift: true });
-  assert.deepStrictEqual(out.actions.map((a) => [a.id, a.kind, a.outcome]), [["qa", "refuse", "refused"], ["qb", "refuse", "refused"]]);
-  assert.match(t.rec("qa").reason, /no fact check/);
-  assert.deepStrictEqual(onSite(), before, "the website keeps what it had");
-});
-
-await test("a waiting change over a live question pushes nothing, and the drift check keeps the live version", async () => {
-  const t = setup({ entries: { qa: entry("qa") } });
-  await t.sync.run({ all: true });
-  stubDb.state.siteQuestions.qa.pending = { changes: { answer: "Waiting." }, retire: false, hash: "x" };
-  t.wp.edit("qa", { answer_html: "<p>Someone's edit</p>" });
-  const out = await t.sync.run({ drift: true });
-  assert.strictEqual(out.actions[0].outcome, "synced");
-  assert.strictEqual([...t.wp.posts.values()][0].answer_html, core.wpAnswerHtml("Answer for qa."));
 });
 
 console.log(`site-questions-sync: ${n} tests passed`);

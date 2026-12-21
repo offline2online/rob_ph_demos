@@ -4913,10 +4913,7 @@ const scenarios = [
     seed: () => seed({
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
       siteQuestions: {
-        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
-          // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
-          industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
-          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
         "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
         "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
         "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
@@ -4932,11 +4929,6 @@ const scenarios = [
         "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
       },
       consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
-      siteQuestionHistory: {
-        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
-        h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
-        h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
-      },
       siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
     }),
     async run(c) {
@@ -4969,18 +4961,6 @@ const scenarios = [
       await c.click('#funnel-qb [data-qb-expand="home-01"]', "open a question");
       await c.visible('#funnel-qb [data-qb-answer="home-01"]', "its answer");
       assert.strictEqual(await c.page.getAttribute('#funnel-qb [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/", "a link in the answer");
-      // 5ZkQWpBtUpTQusW0MyrT: the live answer stays while a change waits; its fact check state, sources, industry and history.
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-check]')).trim(), "Held for Rob");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-waiting]')).trim(), "Change waiting");
-      assert.match(await c.page.locator('#funnel-qb [data-qb-answer="home-01"] .qb-answer').first().innerText(), /^Your own customer data\./, "the live answer first");
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"] [data-qb-change]'), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"]'), /All industries[\s\S]*About Personalisation Hub/);
-      await c.visible('#funnel-qb [data-qb-answer="home-01"] [data-qb-history]', "its history");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-qb [data-qb-answer="home-01"] [data-qb-event]', (els) => els.map((e) => e.dataset.qbEvent)), ["reviewed", "change-proposed"], "newest first, this question's only");
-      assert.match(await c.text('#funnel-qb [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
-      assert.match(await c.text('#funnel-qb [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-check]')).trim(), "Held for Rob", "no source");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-check]', (els) => els.map((e) => e.textContent.trim())), ["Not checked", "No source"]);
       assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select, #funnel-qb [data-editor-only]").count(), 0, "read-only");
       assert.strictEqual(await c.page.locator("#funnel-qb p:visible").count(), 0, "no explanatory copy");
       assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestions/")), "the page writes nothing");

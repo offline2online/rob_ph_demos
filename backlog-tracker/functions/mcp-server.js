@@ -37,7 +37,6 @@
 //   POST /mcp/token               code+PKCE -> access/refresh token
 //   POST /mcp/revoke              token revocation (RFC 7009)
 //   POST /mcp                     the MCP endpoint itself (Streamable HTTP)
-//   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -6095,7 +6094,7 @@ let siteQuestionSyncEngine = null;
 function getSiteQuestionSyncEngine() {
   if (!siteQuestionSyncEngine) {
     const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
-    siteQuestionSyncEngine = createSiteQuestionSync({ db: db(), getBasic: () => basicFromKeys(db(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: async () => { await siteQuestions.ensureReady(db()); return siteQuestions.loadAll(db()); }, loadEntry: (id) => siteQuestions.loadOne(id, db()) });
+    siteQuestionSyncEngine = createSiteQuestionSync({ db: db(), getBasic: () => basicFromKeys(db(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => siteQuestions.loadAll(db()), loadEntry: (id) => siteQuestions.loadOne(id, db()) });
   }
   return siteQuestionSyncEngine;
 }
@@ -6228,17 +6227,17 @@ const PROMPTS = [
 ];
 
 const SERVER_INSTRUCTIONS = [
-  "PH Agent Console: Personalisation Hub's backlog board and help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
+  "PH Agent Console: Personalisation Hub's backlog board and help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins also release.",
   "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit tickets. Awaiting people: get_ready_for_testing_board, get_approved_for_deployment_board.",
-  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
-  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover versions.",
+  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or the project_handover prompt.",
+  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole document (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover versions.",
   REPO_WINS,
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
-  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead admin only. Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
+  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead admin only. Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, sync_site_questions, set_site_question_page_sync.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project / unfreeze_project.",
+  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6445,20 +6444,6 @@ async function handleClaimsSync(req, res) {
   res.status(200).json({ email: who.user.email, role: who.user.role, claimUpdated: changed });
 }
 
-// The owner's decision on a held question bank change (site-questions.js, decideQuestion): the
-// account owner signed in to the console, never an agent. {id, hash, decision, comment}.
-async function handleSiteQuestionDecision(req, res) {
-  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
-  if (rateLimited(req, "site-question-decide", 120)) return tooMany(res);
-  const who = await requireConsoleUser(req, "admin");
-  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
-  if (!(await isOwnerEmail(who.user.email))) { res.status(403).json({ error: "only the account owner decides on held questions" }); return; }
-  await siteQuestions.ensureReady(db());
-  const out = await siteQuestions.decideQuestion(req.body, who.user.email, db());
-  if (out.error) { res.status(409).json({ error: out.error }); return; }
-  res.status(200).json({ id: out.id, published: out.published, ...out.outcome });
-}
-
 // What an agent connection looks like from the console: one row per client
 // a person has connected, backed by their live refresh tokens.
 async function handleMyConnections(req, res) {
@@ -6618,7 +6603,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path === "/site-questions/decide" || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/kanban/") || path === "/aidan/chat") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -6638,7 +6623,6 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/authorize/complete": return await handleAuthorizeComplete(req, res);
       case "/token": return await handleToken(req, res);
       case "/revoke": return await handleRevoke(req, res);
-      case "/site-questions/decide": return await handleSiteQuestionDecision(req, res);
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);
       case "/me/routine-binding": return await handleMyRoutineBinding(req, res);

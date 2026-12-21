@@ -9,15 +9,11 @@
 // Two parts: the duplicate report (questions answered on more than one page, near-duplicate
 // pairs, approved or published questions with no owner page, flagged entries) and, per owner
 // page, its questions in the page's order with status and source; a question opens to its answer.
-// Each question also shows where it stands with the fact check (ticket 5ZkQWpBtUpTQusW0MyrT): the
-// Fact check column (a change that waits, else the marks on the live text) and, when opened, its
-// industry, sources, last check, waiting change and change history. The page approves nothing.
 // Rules in site-questions-core.js. No explanatory copy: help is in the info tooltips.
-import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+import { collection, doc, limit, onSnapshot, orderBy, query } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   normaliseEntry, duplicateReport, pagesOf, pageLabel, sourceText, STATUS_LABELS, NEAR_DUPLICATE_THRESHOLD,
   syncedPageIds, syncStateOf, sydneyTime, SYNC_LABELS,
-  candidateOf, gateOf, isWaiting, marksOf, questionIndustryLabel, GATE_LABELS, MARK_LABELS, SOURCE_TYPE_LABELS,
 } from "./site-questions-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -31,13 +27,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const HELP = "Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. The website only displays what is here. Questions are added and changed by agents over MCP: a new one starts as proposed, including the questions the weekly rankings check finds.";
 const REPORT_HELP = `Questions answered on more than one page, pairs that are ${Math.round(NEAR_DUPLICATE_THRESHOLD * 100)}% or more the same words (or a short question contained in a longer one), approved or published questions with no owner page, and questions flagged as near-duplicates when they were saved. Case, punctuation, s/z spelling, contractions, hyphens and small words are ignored.`;
-const PAGES_HELP = "Each owner page's questions in the order the page shows them, with status, source, fact check and sync. Fact check: every change is checked against its sources by the top Claude model before it is published. A change that names a competitor or has no source is held for Rob. While a change waits, the website keeps the live version. Open a question for its answer, sources and change history.";
+const PAGES_HELP = "Each owner page's questions in the order the page shows them, with status, source and sync. Open a question for its answer.";
 const SYNC_HELP = "Questions change only here. Each change is pushed to the website's FAQ entries for pages whose FAQ section is synced; an edit made in WordPress is overwritten. Synced: the website matches. Pending: waiting to be pushed. Sync failed: not pushed, with the reason. Console only: not on a synced page, or not approved yet.";
 const LOG_HELP = "What the sync changed on the website, newest first: pushed, unpublished, overwritten after an edit in WordPress, refused by the duplicate check, or failed.";
 const LOG_KINDS = { push: "Pushed", unpublish: "Unpublished", drift: "Overwritten", refused: "Refused", failed: "Failed" };
 const LOG_SHOWN = 30;
-const EVENT_LABELS = { created: "Added", changed: "Changed", "change-proposed": "Change asked for", "retire-requested": "Retirement asked for", reviewed: "Fact checked", published: "Published", retired: "Retired", decided: "Decided", withdrawn: "Change withdrawn" };
-const FIELD_LABELS = { question: "Question", answer: "Answer", sources: "Sources", status: "Status", ownerPath: "Page", ownerPageId: "Page id", order: "Order", parentId: "Variant of", slugs: "Slugs", industry: "Industry" };
 const iso = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : typeof v === "string" ? v : null);
 
 // An answer with its [text](/path/) links as links.
@@ -56,13 +50,12 @@ function answerHtml(answer) {
 export function mountQuestionBankSection({ db, $, steady }) {
   let entries = [], loaded = false, unsub = null, bound = false;
   let records = {}, syncPages = [], syncState = {}, syncLog = [], unsubSync = [];
-  const history = {}; // question id -> its history records, read when it is opened
   const open = new Set(); // expanded question ids
   const fold = new Set(["same"]); // open parts: "same", "near", "nopage", "flagged", and "page:<path>"
 
   function start() {
     if (unsub) return;
-    unsub = onSnapshot(collection(db, "siteQuestions"), (snap) => { entries = snap.docs.map((d) => normaliseEntry(d.id, d.data())); loaded = true; for (const id of open) readHistory(id); liveDraw(); },
+    unsub = onSnapshot(collection(db, "siteQuestions"), (snap) => { entries = snap.docs.map((d) => normaliseEntry(d.id, d.data())); loaded = true; liveDraw(); },
       (err) => console.warn("backlog-tracker: question bank", err));
     const warn = (err) => console.warn("backlog-tracker: question bank sync", err);
     unsubSync = [
@@ -91,7 +84,7 @@ export function mountQuestionBankSection({ db, $, steady }) {
       const exp = t.closest("[data-qb-expand]");
       if (exp) {
         const id = exp.dataset.qbExpand;
-        if (open.has(id)) open.delete(id); else { open.add(id); readHistory(id); }
+        if (open.has(id)) open.delete(id); else open.add(id);
         draw();
         const again = $("funnel-qb-body").querySelector(`[data-qb-expand="${CSS.escape(id)}"]`);
         if (again) again.focus();
@@ -143,43 +136,6 @@ export function mountQuestionBankSection({ db, $, steady }) {
     return `<td data-qb-sync-cell><span class="vis-pill" data-qb-sync="${esc(s.state)}"${title ? ` title="${esc(title)}"` : ""}>${esc(SYNC_LABELS[s.state])}</span>`
       + (s.state === "failed" && s.reason ? `<span class="qb-sync-reason" data-qb-sync-reason>${esc(s.reason)}</span>` : "") + `</td>`;
   }
-  // The Fact check cell: the change that waits, else what is marked on the live text, else Passed.
-  function checkCell(e) {
-    const states = e.status === "retired" ? [] : isWaiting(e) ? [[gateOf(e).state, GATE_LABELS[gateOf(e).state]]] : marksOf(e).map((m) => [m, MARK_LABELS[m]]);
-    const pills = (states.length ? states : [["clear", GATE_LABELS.clear]]).map(([k, label]) => `<span class="vis-pill" data-qb-check="${esc(k)}">${esc(label)}</span>`).join("");
-    return `<td data-qb-check-cell>${pills}${e.pending ? `<span class="qb-check-note" data-qb-waiting>${e.pending.retire ? "Retirement waiting" : "Change waiting"}</span>` : ""}</td>`;
-  }
-  const sourcesHtml = (list) => list.map((s) => `<li data-qb-src="${esc(s.kind)}"><a href="${esc(/^https:\/\//.test(s.url) ? s.url : "#")}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a><span class="vis-hist-more">${esc([SOURCE_TYPE_LABELS[s.kind], s.kind === "external" ? s.publisher : ""].filter(Boolean).join(" · "))}</span></li>`).join("");
-  const reviewText = (r) => [r.reason, r.model, r.checkedAt ? fmtDay(r.checkedAt) : ""].filter(Boolean).join(" · ");
-  const part = (label, html) => `<div class="qb-detail"><b>${esc(label)}</b>${html}</div>`;
-  const valueText = (k, v) => (v == null || v === "" ? "none" : k === "sources" ? (v.length ? v.map((s) => s.title || s.url).join(", ") : "none") : k === "status" ? STATUS_LABELS[v] || v : k === "industry" ? questionIndustryLabel(v) : Array.isArray(v) ? v.join(", ") || "none" : String(v));
-  // What an opened question shows under its answer.
-  function detailHtml(e) {
-    const out = [part("Industry", `<span>${esc(questionIndustryLabel(e.industry))}</span>`), part("Sources", e.sources.length ? `<ul class="vis-hist">${sourcesHtml(e.sources)}</ul>` : `<span class="vis-none">None</span>`)];
-    if (!e.pending && e.review && !marksOf(e).includes("unchecked")) out.push(part("Fact check", `<span data-qb-review>${esc(reviewText(e.review))}</span>`));
-    if (e.pending) {
-      const c = candidateOf(e), g = gateOf(e), p = e.pending;
-      const body = p.retire ? "" : (p.changes.question ? `<div class="qb-answer">${esc(c.question)}</div>` : "") + (p.changes.answer ? `<div class="qb-answer">${answerHtml(c.answer)}</div>` : "") + (p.changes.sources ? `<ul class="vis-hist">${sourcesHtml(c.sources)}</ul>` : "");
-      out.push(part(p.retire ? "Retirement waiting" : "Change waiting", `<div data-qb-change>${body}<span class="vis-hist-more">${esc([GATE_LABELS[g.state], ...g.holds.filter((h) => MARK_LABELS[h.kind]).map((h) => MARK_LABELS[h.kind]), p.author ? p.author.why : "", g.review ? reviewText(g.review) : "", g.decision ? g.decision.comment : ""].filter(Boolean).join(" · "))}</span></div>`));
-    }
-    const h = history[e.id];
-    if (h && h.length) {
-      out.push(part("History", `<ul class="vis-hist" data-qb-history>${h.map((x) => {
-        const fields = Object.keys({ ...(x.before || {}), ...(x.after || {}) }).filter((k) => FIELD_LABELS[k]);
-        const text = fields.map((k) => (x.before && k in x.before ? `${FIELD_LABELS[k]}: ${valueText(k, x.before[k])} → ${valueText(k, (x.after || {})[k])}` : `${FIELD_LABELS[k]}: ${valueText(k, x.after[k])}`));
-        const said = x.event === "reviewed" && x.review ? [`${{ pass: "Passed", fail: "Failed", "needs-rob": "Needs Rob" }[x.review.result] || ""}`, x.review.reason, x.review.model] : x.event === "decided" && x.decision ? [x.decision.decision === "approved" ? "Approved" : "Sent back", x.decision.comment] : [];
-        return `<li data-qb-event="${esc(x.event)}"><b>${esc(EVENT_LABELS[x.event] || x.event)}</b><span class="vis-hist-more">${esc([sydneyTime(iso(x.at)), x.by === "seed" ? "the import" : x.by, x.why, ...said, ...text].filter(Boolean).join(" · "))}</span></li>`;
-      }).join("")}</ul>`));
-    }
-    return out.join("");
-  }
-  // Read again each time a question is opened or changes while open.
-  function readHistory(id) {
-    getDocs(query(collection(db, "siteQuestionHistory"), where("entryId", "==", id))).then((snap) => {
-      history[id] = snap.docs.map((d) => d.data() || {}).sort((a, b) => String(iso(b.at)).localeCompare(String(iso(a.at))));
-      liveDraw();
-    }, (err) => console.warn("backlog-tracker: question bank history", err));
-  }
   function syncedText(e, synced) {
     const s = syncStateOf(e, records[e.id], synced);
     return s.syncedAt ? `Last synced ${sydneyTime(iso(s.syncedAt))}` : "";
@@ -204,7 +160,7 @@ export function mountQuestionBankSection({ db, $, steady }) {
     const head = foldHead(key, label, p.entries.length, "");
     let body = "";
     if (head.isOpen) {
-      body = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="${esc(`Questions on ${pageLabel(p.path) || "no page"}`)}"><thead><tr><th scope="col">#</th><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Fact check</th><th scope="col">Sync</th></tr></thead><tbody>`
+      body = `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table qb-table" aria-label="${esc(`Questions on ${pageLabel(p.path) || "no page"}`)}"><thead><tr><th scope="col">#</th><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Sync</th></tr></thead><tbody>`
         + p.entries.map((e) => {
           const expanded = open.has(e.id);
           const parent = e.parentId ? byId.get(e.parentId) : null;
@@ -212,9 +168,9 @@ export function mountQuestionBankSection({ db, $, steady }) {
             + (parent ? `<span class="vis-pill" data-qb-variant="${esc(parent.id)}" title="${esc(`Variant of: ${parent.question} (${pageLabel(parent.ownerPath)})`)}">Variant</span>` : "")
             + (e.flag ? `<span class="vis-pill" data-qb-flag title="${esc("Near-duplicate: mark as a variant or reword")}">Near-duplicate</span>` : "");
           const q = `<button type="button" class="vis-q" data-qb-expand="${esc(e.id)}" aria-expanded="${expanded ? "true" : "false"}"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "chevron_right"}</span><span class="vis-q-text">${esc(e.question)}</span></button>${pills}`;
-          const row = `<tr data-qb-question="${esc(e.id)}"><td data-qb-order>${esc(String(e.order))}</td><th scope="row" class="funnel-ind-name-col">${q}</th><td data-qb-status="${esc(e.status)}">${esc(STATUS_LABELS[e.status])}</td><td data-qb-source="${esc(e.source.kind)}">${esc(sourceText(e.source))}</td>${checkCell(e)}${syncCell(e, synced)}</tr>`;
+          const row = `<tr data-qb-question="${esc(e.id)}"><td data-qb-order>${esc(String(e.order))}</td><th scope="row" class="funnel-ind-name-col">${q}</th><td data-qb-status="${esc(e.status)}">${esc(STATUS_LABELS[e.status])}</td><td data-qb-source="${esc(e.source.kind)}">${esc(sourceText(e.source))}</td>${syncCell(e, synced)}</tr>`;
           const more = expanded
-            ? `<tr class="vis-hist-row" data-qb-answer="${esc(e.id)}"><td></td><td colspan="5"><div class="qb-answer">${answerHtml(e.answer)}</div>${detailHtml(e)}`
+            ? `<tr class="vis-hist-row" data-qb-answer="${esc(e.id)}"><td></td><td colspan="4"><div class="qb-answer">${answerHtml(e.answer)}</div>`
               + `<span class="vis-hist-more">${esc([e.slugs.length ? e.slugs.join(", ") : "", updatedText(e), syncedText(e, synced)].filter(Boolean).join(" · "))}</span>`
               + `</td></tr>`
             : "";
