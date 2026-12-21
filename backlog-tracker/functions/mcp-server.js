@@ -73,6 +73,8 @@ const approvalRouting = require("./approval-routing");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
+// Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
+const scheduleTime = require("./schedule-time");
 const kanbanCore = require("./kanban-core");
 const cardState = require("./card-state");
 const { MCP_APP_MIME, UI_META, BOARD_VIEWS, viewByUri, boardViewHTML } = require("./mcp-app-views.js");
@@ -1829,6 +1831,29 @@ function itemStateFields(id, d, project, itemsById, now = Date.now()) {
   return { state: st.state, stateLine: st.line, waitingOn: st.waitingOn, ageHours: Math.round((st.ageMs / 3600000) * 10) / 10, overdue: st.warn };
 }
 
+function scheduleOut(d) {
+  const ms = scheduleTime.toMs(d.scheduledBuildAt);
+  if (!Number.isFinite(ms)) return { scheduledBuildAt: null };
+  return {
+    scheduledBuildAt: new Date(ms).toISOString(),
+    scheduledBuildAtSydney: scheduleTime.sydneyIso(ms),
+    scheduledBuildLabel: scheduleTime.formatSydney(ms),
+    scheduledBuildBy: d.scheduledBuildBy || null,
+  };
+}
+
+// The scheduledBuildAt argument of create/update_backlog_item → fields, or {error}.
+// "" or null clears it (update only). Only a Backlog ticket, only in the
+// future, and only its owner for an agent ticket.
+function scheduleFields(value, item, session, now = Date.now()) {
+  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null } };
+  if ((item.status || "backlog") !== "backlog") return { error: "Only a Backlog ticket can be scheduled." };
+  if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can schedule its build, as only they can start it.` };
+  const r = scheduleTime.validateNewSchedule(value, now);
+  if (r.error) return { error: `scheduledBuildAt: ${r.error}` };
+  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+}
+
 function itemSummary(id, d, projects) {
   const project = projects && projects.get(d.projectId);
   return {
@@ -1865,6 +1890,9 @@ function itemSummary(id, d, projects) {
     // a shared ticket any editor's agent may change) and, when an upstream
     // ticket's build changed an interface contract, the review flag.
     ownerEmail: ownerFiring.ticketOwner(d),
+    // Scheduled build (k7mrKaRaW5T22u1jhZoG): when the build starts by itself,
+    // as UTC and as Sydney time (the one time zone the board and agents share).
+    ...scheduleOut(d),
     // Personal agent boards: the Staff Kanban epic it belongs to (PH-12), or null.
     epicKey: typeof d.epicKey === "string" && EPIC_KEY_RE.test(d.epicKey) ? d.epicKey : null,
     // Approval routing (5IrenAlxufZqgRYWz2Dn): whether the product owner
@@ -2494,6 +2522,10 @@ const TOOLS = [
         scopes: session.scopes,
         board: PUBLIC_ORIGIN,
         hasRoutineBinding,
+        // One time zone for everyone (k7mrKaRaW5T22u1jhZoG): the board and its
+        // agents read and write scheduled times in Sydney time.
+        timeZone: scheduleTime.SCHEDULE_TZ,
+        nowSydney: scheduleTime.sydneyIso(Date.now()),
         routineBindingNudge: hasRoutineBinding
           ? null
           : "You have no personal Notify Claude Routine binding yet — every board click you make still fires under the shared project token, and agent tickets you own can't be started at all. Set one up in the console (Settings → My Claude Routine) or call get_routine_setup_instructions.",
@@ -2905,6 +2937,7 @@ const TOOLS = [
         ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
+        scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note)." },
       },
       required: ["projectId", "desc"], additionalProperties: false,
     },
@@ -2929,6 +2962,11 @@ const TOOLS = [
       const epic = await checkEpicKey(args.epicKey);
       if (epic.error) return toolError(epic.error);
       const owned = ownsNewTicket(args, session);
+      let sched = null;
+      if (args.scheduledBuildAt != null && args.scheduledBuildAt !== "") {
+        sched = scheduleFields(args.scheduledBuildAt, { status: "backlog", ownerEmail: owned ? session.email : null }, session);
+        if (sched.error) return toolError(sched.error);
+      }
       // Build order: hand-set dependencies, plus whatever the Dependencies
       // section names (ticket ids, exact titles of open tickets here).
       let given = [];
@@ -2969,6 +3007,7 @@ const TOOLS = [
         // the caller's. Visibility only; firing still follows ownerEmail.
         boardOwnerEmail: session.email,
         ...(args.needsProductOwnerTest === true ? { needsProductOwnerTest: true } : {}),
+        ...(sched ? sched.fields : {}),
         status: "backlog",
         // Provenance the board can show and an admin can audit: filed by a
         // person's agent, on their behalf, not by the board automation.
@@ -2988,6 +3027,8 @@ const TOOLS = [
         ownerEmail: owned ? session.email : null,
         epicKey: epic.epicKey || null,
         needsProductOwnerTest: args.needsProductOwnerTest === true,
+        scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
+        ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
         dependsOn: await dependencyRefsFor(deps.ids),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
@@ -3013,6 +3054,7 @@ const TOOLS = [
         epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
+        scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note). \"\" clears the schedule." },
       },
       required: ["itemId"], additionalProperties: false,
     },
@@ -3023,7 +3065,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey", "needsProductOwnerTest"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3087,12 +3129,28 @@ const TOOLS = [
           fields.ownerEmail = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe, needsProductOwnerTest.");
+      let sched = null;
+      if (args.scheduledBuildAt !== undefined) {
+        const cur = snap.data() || {};
+        const owner = "ownerEmail" in fields ? fields.ownerEmail : cur.ownerEmail;
+        sched = scheduleFields(args.scheduledBuildAt, { ...cur, ownerEmail: owner }, session);
+        if (sched.error) return toolError(sched.error);
+        Object.assign(fields, sched.fields);
+      } else if ("ownerEmail" in fields) {
+        // A new owner drops a schedule someone else set: it would start the
+        // build on the new owner's Routine without them asking.
+        const cur = snap.data() || {};
+        if (scheduleTime.toMs(cur.scheduledBuildAt) && !scheduleTime.scheduleOwnerOk({ ownerEmail: fields.ownerEmail }, cur.scheduledBuildBy)) {
+          fields.scheduledBuildAt = null;
+          fields.scheduledBuildBy = null;
+        }
+      }
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
       await audit(session, "update_backlog_item", { itemId: ref.id, changed: Object.keys(fields).filter((k) => k !== "updatedAt" && k !== "updatedByEmail") });
-      return textResult({ updated: true, itemId: ref.id, changed: Object.keys(fields) });
+      return textResult({ updated: true, itemId: ref.id, changed: Object.keys(fields), ...(sched && sched.label ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}) });
     },
   },
   // Archive / delete Backlog tickets (Rob, 3 Nov 2026, ticket gXRKfJjDsXf3prrZnWiX):

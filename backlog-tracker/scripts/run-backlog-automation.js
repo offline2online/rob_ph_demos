@@ -74,6 +74,8 @@ const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
 const cardState = require("../functions/card-state");
+// Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
+const scheduleTime = require("../functions/schedule-time");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -1679,6 +1681,53 @@ async function sweepModelWaits(now = Date.now()) {
       console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — build requested`);
     } catch (err) {
       console.error(`[model-wait] ${item.id}: ${err.message}`);
+    }
+  }
+}
+
+// ── Scheduled builds (k7mrKaRaW5T22u1jhZoG, 21 Dec 2026) ──────────────────
+// A Backlog ticket with scheduledBuildAt (set on the board in Sydney time, or
+// over MCP) is started at or shortly after that instant, on the same path as
+// the automatic rebuilds above: queueBuildRequest → the pipeline's own build
+// request, so an agent ticket fires on its owner's Routine. There is no Cloud
+// Scheduler here, so "shortly after" is this job's cadence (every 2 minutes
+// nominally). The schedule is cleared in the same write that queues the
+// build, so an overlapping run cannot start it twice. A ticket that is
+// flagged, or whose release is closing, keeps its schedule and starts when
+// that clears (one keyed note); after 24 hours it is dropped with a note.
+// The rules are in functions/schedule-time.js (scheduleDuePlan).
+async function sweepScheduledBuilds(now = Date.now()) {
+  const scheduled = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "scheduledBuildAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
+  });
+  const projects = new Map();
+  for (const item of scheduled) {
+    try {
+      if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
+      const project = projects.get(item.projectId);
+      const bs = item.buildSession || {};
+      const building = !!(item.lastFire && item.lastFire.status === "started" && bs.status !== "done" && bs.status !== "error");
+      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building });
+      if (!plan) continue;
+      if (plan.action === "wait") {
+        const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
+        if (prev && prev.text === plan.reason) continue;
+        const notes = await appendNote(item, plan.reason, { key: "schedule-wait" });
+        await patchItem(item.id, { notes, updatedAt: new Date().toISOString() });
+        console.log(`[schedule] ${item.id}: due but held — ${plan.reason}`);
+        continue;
+      }
+      const notes = await appendNote(item, plan.reason);
+      await patchItem(item.id, { scheduledBuildAt: null, notes, updatedAt: new Date().toISOString() });
+      if (plan.action === "fire" && project) {
+        queueBuildRequest(project, item.id);
+        console.log(`[schedule] ${item.id}: started on schedule`);
+      } else {
+        console.log(`[schedule] ${item.id}: schedule cleared — ${plan.reason}`);
+      }
+    } catch (err) {
+      console.error(`[schedule] ${item.id}: ${err.message}`);
     }
   }
 }
@@ -9269,6 +9318,11 @@ async function main() {
     console.error(`[deferred-build] sweep failed: ${err.message}`);
   }
   try {
+    await sweepScheduledBuilds();
+  } catch (err) {
+    console.error(`[schedule] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepModelSuggestions();
   } catch (err) {
     console.error(`[model-suggest] sweep failed: ${err.message}`);
@@ -9534,6 +9588,7 @@ module.exports = {
   patchBaseFor, dependenciesLanded, buildRequestFields, migrationNumberClashes,
   // test/rebuild-requests.test.js — a requested rebuild either starts or the card says it didn't
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
+  sweepScheduledBuilds,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,

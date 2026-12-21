@@ -80,6 +80,7 @@
   <link rel="modulepreload" href="js/modal-polish.js">
   <link rel="modulepreload" href="js/model-suggest.js">
   <link rel="modulepreload" href="js/owner-fire.js">
+  <link rel="modulepreload" href="js/schedule-time.js">
   <link rel="modulepreload" href="js/permissions.js">
   <link rel="modulepreload" href="js/promote-plan.js">
   <link rel="modulepreload" href="js/promote-section.js">
@@ -749,6 +750,12 @@
         <p class="field-hint model-suggest" id="ei-model-suggest" aria-live="polite"></p>
         <p class="field-hint">Which Claude model builds this ticket. When the build starts, the advisor pre-flight picks the model and says why on the card: Auto weighs cost against quality (Standard for copy, content and small fixes, Advanced for complex or multi-file code); Standard or Advanced chosen here is kept. A model never holds a ticket up: if the chosen one doesn't start within a few minutes, the build moves to the next best model and the card says so. Video and animation work always builds on Fable 5.2, even when another model is set, and never moves to another model: it waits for a Fable run, is retried every few minutes, and you get one notice. Other tickets never wait on it.</p>
         <p class="field-hint model-log" id="ei-model-log" hidden></p>
+        <label class="field-label" for="ei-schedule-input">Start the build at (Sydney time)</label>
+        <div class="ei-schedule-row">
+          <input type="datetime-local" id="ei-schedule-input" aria-describedby="ei-schedule-hint">
+          <button type="button" class="btn-ghost" id="ei-schedule-clear">Clear</button>
+        </div>
+        <p class="field-hint" id="ei-schedule-hint" aria-live="polite"></p>
         <label class="field-label" for="ei-deps-search">Builds after</label>
         <div class="ei-deps-chips" id="ei-deps-chips"></div>
         <input type="text" id="ei-deps-value" hidden tabindex="-1" aria-hidden="true">

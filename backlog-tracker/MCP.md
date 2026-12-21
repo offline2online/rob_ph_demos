@@ -508,8 +508,8 @@ as text until Anthropic switches on its MCP Apps host.
 
 | Tickets | Documentation | Help centre | Skills library | Release (admin only) | Your own routine binding |
 | --- | --- | --- | --- | --- | --- |
-| `create_backlog_item` (always into the Backlog column; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
-| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
+| `create_backlog_item` (always into the Backlog column; optional `scheduledBuildAt` — see "Scheduled builds" below; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
+| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`, `scheduledBuildAt`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
 | `add_item_comment` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen, numbered artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
 | | `create_project_document` / `update_project_document` / `delete_project_document` | | `report_skill_miss` (tags a real gap, never edits the skill's own content) | | |
 | | `create_interface` / `update_interface` / `delete_interface` (an interface joins any two projects or concepts: pass `endpoints` `[{type, id}, {type, id}]`, or `projectIds` for two projects; `update_interface` can re-point with `endpoints`) | | | | |
@@ -778,6 +778,20 @@ logged to `mcpAuditLog` under the caller's email.**
 
 No MCP tool moves a card any other way, and `update_backlog_item` still has
 no `status`.
+
+### Scheduled builds (Sydney time)
+
+`create_backlog_item` and `update_backlog_item` take `scheduledBuildAt`: the
+build starts by itself at (or within a few minutes after) that time, as if
+Ready for Dev were clicked then. **Every time is Sydney time**
+(`Australia/Sydney`, AEST/AEDT), the one time zone the board and every agent
+share: send a Sydney wall time with no offset (`2026-12-22T09:00`) or an ISO
+8601 instant with an offset (`2026-12-21T22:00:00Z`); `""` clears it. A time
+that does not exist or happens twice at a daylight-saving change is refused.
+Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
+(UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and `scheduledBuildBy`;
+`whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
+schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
 ### Write tools: skills library, help centre, copied documents and limits
 

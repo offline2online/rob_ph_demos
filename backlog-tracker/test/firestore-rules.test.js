@@ -831,6 +831,13 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/iOwned"), Object.assign({}, ITEM, { status: "backlog", ownerEmail: "ada@ph.example" })));
   await check("The automation user can tag a ticket with an owner", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { ownerEmail: "sam@ph.example" }, { merge: true }));
+  // Scheduled builds (k7mrKaRaW5T22u1jhZoG): a person schedules as themselves only.
+  await check("A human editor can schedule a build as themselves (scheduledBuildBy)", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "sam@ph.example" }, { merge: true }));
+  await check("A human editor CANNOT schedule a build in someone else's name", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "ada@ph.example" }, { merge: true }));
+  await check("A human editor can clear a schedule", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: null, scheduledBuildBy: null }, { merge: true }));
   // Contract-change review (ZmEWDC40NYOiojehfPjk): the automation flags a
   // dependent; no browser can set, fake or dismiss the flag.
   await check("A human editor CANNOT set contractReview", "deny", () =>

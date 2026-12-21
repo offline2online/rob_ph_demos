@@ -250,6 +250,8 @@ copy `public/js/release-groups.js`).
   autoReview?: { commit: string, requestedAt: timestamp }, // the landed commit an automatic review was requested for (one per commit). Pipeline field
   toolsRetries?: number,        // the one automatic retry of a tools-unavailable ticket, after the project got its own Routine. Pipeline field
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
+  scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
+  scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
     commit: string, files: string[], summary: string, flaggedAt: string   // ISO
@@ -5263,6 +5265,56 @@ never the shared project token, and never on someone else's click.
   `npm run test:routine-binding`; `firestore-rules.test.js` (`ownerEmail` and
   `notifyAutomationAt` are not a browser's); the console-click scenario
   "agent tickets: owner-only Ready for Dev, set up My Claude Routine".
+
+## Scheduled builds in Sydney time
+
+Ticket k7mrKaRaW5T22u1jhZoG (21 Dec 2026): "schedule tickets to occur at a
+specific date and time … always Sydney time, synchronised with the agents so
+everyone is using the same time zone … set a trigger time for any of the agent
+tickets; that ticket gets triggered at that moment."
+
+- **One time zone.** Every scheduled time is read, written and shown in
+  **Sydney time** (`Australia/Sydney`, AEST/AEDT), whatever the viewer's own
+  clock: the board, the MCP server (so every agent) and the automation's notes
+  all use `public/js/schedule-time.js` (`functions/schedule-time.js` is its
+  generated CommonJS copy, `scripts/gen-schedule-time-cjs.sh`). The instant is
+  stored as a Firestore timestamp, `backlogItems.scheduledBuildAt`, with
+  `scheduledBuildBy`. A wall time that does not exist or happens twice at a
+  daylight-saving change is refused, never guessed.
+- **Board.** Edit item → **Start the build at (Sydney time)** (a date-and-time
+  field and Clear) on a Backlog ticket. The card shows a chip "Starts Tue 22 Dec
+  2026, 9:00 am AEDT" (or "Due …, starting shortly" once due). The time must be
+  in the future and within a year.
+- **MCP.** `create_backlog_item` and `update_backlog_item` take
+  `scheduledBuildAt`: a Sydney wall time with no offset (`2026-12-22T09:00`) or
+  an ISO 8601 instant with an offset; `""` clears it (update). Reads return
+  `scheduledBuildAt` (UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and
+  `scheduledBuildBy`; `whoami` returns `timeZone` and `nowSydney`.
+- **Who.** Anyone who may edit an ordinary ticket may schedule it. An agent
+  ticket (`ownerEmail`) is scheduled only by its owner, as only they can start
+  it (Ready for Dev): the board disables the field for anyone else, the MCP
+  tools refuse, `firestore.rules` (`scheduleByOk`) lets a browser write only
+  its own address as `scheduledBuildBy`, and the automation drops (with a note)
+  an agent ticket's schedule set by anyone but its owner. Claiming or releasing
+  an agent ticket over MCP clears a schedule someone else set.
+- **Firing.** `sweepScheduledBuilds` in `scripts/run-backlog-automation.js`
+  (every run, before `flushBuildRequests`) starts each due Backlog ticket with
+  `queueBuildRequest`: the pipeline's own build request
+  (`notifyAutomationAt`), so an agent ticket fires on its owner's own Routine
+  and an ordinary one as an automatic rebuild does. It clears the schedule in
+  the same write and notes "Started on schedule: set for … by …". This project
+  has no Cloud Scheduler, so the build starts **at or shortly after** the time
+  (the job's cadence, every 2 minutes nominally, up to ~12), never before.
+- **Held, dropped, expired** (`scheduleDuePlan`). A due ticket that is
+  flagged (`blocked`) or whose release is closing (`trainLocked`) keeps its
+  schedule and starts when that clears, with one note. A ticket already built
+  (`patchReady`), already being built, or no longer in Backlog has its schedule
+  cleared with a note and nothing started; so has one still held 24 hours after
+  it fell due ("expired").
+- **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
+  conversions and DST refusals, the rules above, the sweep against an
+  in-memory Firestore, and the wiring; `firestore-rules.test.js`
+  (`scheduledBuildBy` is the caller's own).
 
 ## Project membership and per-user visibility
 

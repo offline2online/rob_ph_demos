@@ -351,6 +351,19 @@ safe and moving:
 Tests: `test/notify-fanout.test.js`, `test/parallel-builds.test.js`.
 `ROUTINE_INSTRUCTIONS.md` → "Parallel builds" is the session side.
 
+### Scheduled builds — Sydney time for everyone (21 Dec 2026)
+
+A Backlog ticket can be given a start time instead of a click: Edit item →
+**Start the build at (Sydney time)**, or `scheduledBuildAt` on the MCP
+`create_backlog_item` / `update_backlog_item` tools. Every time is Sydney time
+(AEST/AEDT) on the board, over MCP and in notes (`public/js/schedule-time.js`),
+so people and agents mean the same moment. The backlog automation's
+`sweepScheduledBuilds` starts it at or shortly after that time (its own cadence;
+there is no Cloud Scheduler) as the pipeline's own build request, so an agent
+ticket fires on its owner's Routine; only the owner can schedule an agent
+ticket. A flagged ticket or a closing release holds it until that clears (up to
+24 hours). Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
+
 ### The deployment train — one branch and one PR per project
 
 **Late arrivals, the deploy queue and shared files (15 Nov 2026,
