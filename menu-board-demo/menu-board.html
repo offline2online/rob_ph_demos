@@ -890,6 +890,84 @@
     }
     #debugPanel button.env-btn:hover  { border-color: #888; color: #fff; }
     #debugPanel button.env-btn.active { background: #1a4a2a; border-color: #2ecc71; color: #2ecc71; }
+    /* ── BRIGHT PANELS LOOK (template.boardLook === 'panels') ─────────────
+       One category per screen: a lead deal with an oversized price on the
+       left, the rest on white, split by hairlines. Local Feature Highlight
+       uses the same look for one full-screen offer. --u is one hundredth of
+       the screen's design width, so every size scales with the display. */
+    .board.panels { --u: min(1vw, 1.778vh); background: var(--cream); color: var(--text); }
+    .board.panels.portrait { --u: min(1.7vw, 0.95vh); }
+    .pnl-head {
+      position: relative; flex: 0 0 calc(var(--u) * 9.6); overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--board-header-bg); color: var(--header-text);
+    }
+    .pnl-head svg { position: absolute; left: 0; top: 0; height: 100%; opacity: .45; }
+    .pnl-head .header-logo { position: absolute; left: calc(var(--u) * 2.4); height: 66%; max-width: 20%; object-fit: contain; }
+    .pnl-title { font: 400 calc(var(--u) * 7.4)/1 'Mouse Memoirs','Oswald',sans-serif; text-transform: lowercase; letter-spacing: .01em; }
+    .pnl-tag { position: absolute; right: calc(var(--u) * 2.6); font: 400 calc(var(--u) * 3)/1 'Mouse Memoirs','Oswald',sans-serif; text-transform: lowercase; opacity: .88; }
+    .board.panels.portrait .pnl-head { flex-basis: calc(var(--u) * 13); }
+    .board.panels.portrait .pnl-title { transform: translateY(-14%); }
+    .board.panels.portrait .pnl-tag { right: auto; bottom: calc(var(--u) * .9); font-size: calc(var(--u) * 2.4); }
+    .pnl-body { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 25% 1fr; padding: calc(var(--u) * 1.4) calc(var(--u) * 1.6) 0; }
+    .pnl-body.few { grid-template-columns: 31% 1fr; }
+    .pnl-body.solo { grid-template-columns: 1fr; }
+    .board.panels.portrait .pnl-body { grid-template-columns: 1fr; grid-template-rows: 33% 1fr; }
+    .board.panels.portrait .pnl-body.solo { grid-template-rows: 1fr; }
+    .pnl-grid { min-width: 0; min-height: 0; display: grid; }
+    .pnl-img { position: relative; flex: 1 1 0; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+    .pnl-img img, .pnl-img video { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+    .pnl-img .pnl-noimg { font-size: calc(var(--u) * 7); }
+    .pnl-sticker { position: absolute; z-index: 2; }
+    .pnl-cell .pnl-sticker { width: calc(var(--u) * 4.4); right: 4%; bottom: 0; }
+    .few .pnl-cell .pnl-sticker { width: calc(var(--u) * 6); }
+    .pnl-lead .pnl-sticker { width: calc(var(--u) * 6); right: 2%; top: 0; }
+    .pnl-lead { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 calc(var(--u) * 1.4) calc(var(--u) * 1); }
+    .pnl-big { display: flex; align-items: flex-start; font: 800 calc(var(--u) * 17)/.86 'Rokkitt','Oswald',serif; letter-spacing: -.04em; filter: drop-shadow(0 .03em .02em rgba(0,0,0,.12)); }
+    .pnl-big span { color: var(--accent); }
+    @supports (color: color-mix(in srgb, red, blue)) {
+      .pnl-big span { color: transparent; -webkit-background-clip: text; background-clip: text;
+        background-image: linear-gradient(115deg, color-mix(in srgb, var(--accent) 45%, #bfe9d8) 5%, color-mix(in srgb, var(--accent) 78%, #d8e34a) 48%, var(--accent) 88%); }
+    }
+    .pnl-big .sm { font-size: .42em; line-height: 1; margin: .1em .04em 0 0; }
+    .pnl-big .ct { font-size: .38em; line-height: 1; margin: .12em 0 0 .08em; letter-spacing: 0; }
+    .pnl-lead-name { font: 800 calc(var(--u) * 2.9)/1 'Rokkitt','Oswald',serif; text-transform: uppercase; color: var(--accent); margin-top: calc(var(--u) * .7); }
+    .pnl-lead-name i { font-style: normal; color: var(--cat-bar-bg); }
+    .pnl-was { font: 500 calc(var(--u) * 1.5)/1.2 'Inter',sans-serif; color: var(--item-desc); }
+    .pnl-lead-desc { font: 500 calc(var(--u) * 1.15)/1.25 'Inter',sans-serif; color: var(--item-desc); margin-top: calc(var(--u) * .4); }
+    .board.panels.portrait .pnl-body:not(.solo) .pnl-lead { display: grid; grid-template-columns: 42% 1fr; grid-template-rows: 1fr auto auto auto 1fr; align-items: center; justify-items: center; border-bottom: 1px solid #d9dcdf; }
+    .board.panels.portrait .pnl-body:not(.solo) .pnl-lead .pnl-img { grid-column: 2; grid-row: 1 / 6; height: 100%; }
+    .board.panels.portrait .pnl-body:not(.solo) .pnl-big { grid-row: 2; }
+    .board.panels.portrait .pnl-body:not(.solo) .pnl-lead-name { grid-row: 3; }
+    .board.panels.portrait .pnl-body:not(.solo) .pnl-lead-sub { grid-row: 4; }
+    .pnl-cell { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; text-align: center; padding: calc(var(--u) * .7) calc(var(--u) * 1.1); border-left: 1px solid #d9dcdf; border-top: 1px solid #d9dcdf; }
+    .pnl-cell.r1 { border-top: 0; }
+    .board.panels.portrait .pnl-cell.c1 { border-left: 0; }
+    .pnl-name { font: 300 calc(var(--u) * 2.15)/1.05 'Londrina Solid','Oswald',sans-serif; text-transform: uppercase; letter-spacing: .02em; color: var(--item-color); margin-top: calc(var(--u) * .5); }
+    .few .pnl-name { font-size: calc(var(--u) * 3); }
+    .pnl-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * .8); margin-top: calc(var(--u) * .45); font: 500 calc(var(--u) * 1.1)/1.2 'Inter',sans-serif; color: var(--item-desc); text-align: left; }
+    .pnl-row .d { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .pnl-row .p { flex: none; font-weight: 700; font-size: calc(var(--u) * 1.9); color: var(--price-color); }
+    .pnl-row .p s { font-weight: 500; font-size: .62em; color: var(--item-desc); margin-right: .35em; }
+    .few .pnl-row { font-size: calc(var(--u) * 1.4); }
+    .few .pnl-row .p { font-size: calc(var(--u) * 2.7); }
+    .pnl-cell .oos, .pnl-lead .oos { position: absolute; z-index: 3; left: 50%; top: 40%; transform: translate(-50%,-50%) rotate(-10deg); }
+    .pnl-cell.is-oos .pnl-img, .pnl-lead.is-oos .pnl-img { opacity: .35; }
+    .pnl-foot { flex: none; padding: calc(var(--u) * .5) calc(var(--u) * 2) calc(var(--u) * .7); font: 400 calc(var(--u) * .85)/1.3 'Inter',sans-serif; color: var(--item-desc); text-align: center; min-height: calc(var(--u) * 1.8); }
+    /* One offer, full screen, on white-painted boards */
+    .offer1 { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 50% 1fr; align-items: center; overflow: hidden; background: var(--cream); }
+    .offer1 .wood { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .offer1 .pnl-img { background: radial-gradient(closest-side at 56% 50%, var(--cream) 78%, transparent) no-repeat; height: 100%; min-height: 0; padding: calc(var(--u) * 3) 0 calc(var(--u) * 2) calc(var(--u) * 11); }
+    .offer1 > .pnl-sticker { left: calc(var(--u) * 2); top: calc(var(--u) * 2); width: calc(var(--u) * 13.5); }
+    .offer1-text { position: relative; z-index: 1; min-width: 0; padding: 0 calc(var(--u) * 3) 0 calc(var(--u) * 1.5); display: flex; flex-direction: column; align-items: center; text-align: center; text-transform: uppercase; font-family: 'Londrina Solid','Oswald',sans-serif; color: var(--item-color); }
+    .offer1-price, .offer1-head { font-family: 'Mouse Memoirs','Oswald',sans-serif; font-weight: 400; letter-spacing: .015em; text-shadow: .02em .02em 0 var(--cream), .045em .045em 0 #8d9097; }
+    .offer1-price { font-size: calc(var(--u) * 13 * var(--fit, 1)); line-height: 1; }
+    .offer1-was { font: 500 calc(var(--u) * 1.8)/1 'Inter',sans-serif; text-transform: none; color: var(--item-desc); margin-bottom: calc(var(--u) * .8); }
+    .offer1-name { width: 100%; margin: calc(var(--u) * .4) 0 calc(var(--u) * 1); padding: calc(var(--u) * 1) 0; border: solid var(--item-color); border-width: calc(var(--u) * .2) 0; font-weight: 300; font-size: calc(var(--u) * 4.4 * var(--fit, 1)); line-height: 1.05; }
+    .offer1-head { font-size: calc(var(--u) * 11.8 * var(--fit, 1)); line-height: .96; }
+    .offer1-head.sm { font-size: calc(var(--u) * 6 * var(--fit, 1)); line-height: 1.02; }
+    .board.panels.portrait .offer1 { grid-template-columns: 1fr; grid-template-rows: 48% 1fr; align-items: start; }
+    .board.panels.portrait .offer1 .pnl-img { padding: calc(var(--u) * 5) calc(var(--u) * 4) calc(var(--u) * 1); }
   </style>
 </head>
 <body>
@@ -1618,8 +1696,16 @@ function getActiveTemplate(brand) {
   const templates = brand.templates;
   if (!Array.isArray(templates) || !templates.length) return null;
   if (TEMPLATE_TYPE) {
-    const match = templates.find(t => t.templateType === TEMPLATE_TYPE);
-    if (match) return match;
+    // A brand can have several boards of one type (say, an all-day menu and a
+    // breakfast one). The one whose own Item Types fit ?menu= most closely
+    // wins; with a single board, or no better fit, it's the first as before.
+    const fit = t => {
+      const own = t.menuTypes || [];
+      const shared = own.filter(m => MENU_TYPES.includes(m)).length;
+      return shared / (new Set([...own, ...MENU_TYPES]).size || 1);
+    };
+    const sameType = templates.filter(t => t.templateType === TEMPLATE_TYPE);
+    if (sameType.length) return sameType.reduce((best, t) => fit(t) > fit(best) ? t : best);
   }
   return templates.find(t => t.isDefault) || templates[0];
 }
@@ -2580,6 +2666,179 @@ function _layoutHeroOverlapClearance() {
 document.fonts.ready.then(_layoutHeroOverlapClearance).catch(() => {});
 [300, 800, 1500, 3000].forEach(ms => setTimeout(_layoutHeroOverlapClearance, ms));
 
+// ── BRIGHT PANELS LOOK ───────────────────────────────────────────────────────
+// Chosen per template (HQ Admin ▸ Offer Boards ▸ Board Look). Styles are the
+// .pnl-* / .offer1 rules in the head; colours are the template's own.
+function _loadPanelFonts() {
+  if (document.getElementById('panel-fonts')) return;
+  const link = Object.assign(document.createElement('link'), { id: 'panel-fonts', rel: 'stylesheet',
+    href: 'https://fonts.googleapis.com/css2?family=Londrina+Solid:wght@300;400;900&family=Mouse+Memoirs&family=Rokkitt:wght@800&display=swap' });
+  document.head.appendChild(link);
+}
+
+// A round sticker of the item's "Show on Menu Board" note. A longer note
+// ("Yeah, it's a big deal") runs its opening words around the top edge.
+function stickerHtml(item) {
+  if (!shouldShowMenuNote(item)) return '';
+  const words = item.showOnMenuBoard.trim().toUpperCase().split(/\s+/);
+  const arc = words.length > 3 ? words.splice(0, words.length - 2).join(' ') : '';
+  const lines = words.length > 3 ? [words.join(' ')] : words;
+  const box = arc ? 58 : 66, lineH = box / Math.max(lines.length, 2);
+  const text = lines.map((line, k) => {
+    const size = Math.min(lineH * 1.12, 118 / Math.max(line.length, 1));
+    const y = (arc ? 60 : 50) + (k - (lines.length - 1) / 2) * lineH;
+    return `<text x="50" y="${y}" font-size="${size.toFixed(1)}" text-anchor="middle" dominant-baseline="central">${esc(line)}</text>`;
+  }).join('');
+  return `<svg class="pnl-sticker" viewBox="0 0 100 100" role="img" aria-label="${esc(item.showOnMenuBoard)}">
+    <circle cx="50" cy="50" r="50" fill="var(--cat-bar-bg)"/><circle cx="50" cy="50" r="46.5" fill="none" stroke="#fff" stroke-width="1"/>
+    <g fill="#fff" font-family="'Londrina Solid','Oswald',sans-serif" font-weight="900">${text}
+    ${arc ? `<path id="stickerArc" d="M14 50A36 36 0 0 1 86 50" fill="none"/><text font-size="10.5" letter-spacing=".6" text-anchor="middle"><textPath href="#stickerArc" startOffset="50%">${esc(arc)}</textPath></text>` : ''}</g></svg>`;
+}
+
+// {now, was} as plain strings — whole amounts drop their ".00" on the big prices.
+function panelPrice(item, currency) {
+  const money = n => currency + parseFloat(n || 0).toFixed(2).replace(/\.00$/, '');
+  return isOfferPriceDiscounted(item)
+    ? { now: money(item.offerPrice), was: money(item.price) }
+    : { now: money(item.price), was: '' };
+}
+
+function panelMediaHtml(item, src, mediaTag, sticker) {
+  return `<div class="pnl-img">${src.src ? mediaTag(src.src, item.name, 'pnl-noimg', '🍽️', src.isVideo, src.fallbackSrc) : '<div class="pnl-noimg">🍽️</div>'}${sticker || ''}</div>`;
+}
+
+const panelOosHtml = item => isOos(item.sku) ? `<div class="oos oos-stamp" style="${badgeStyleForTemplateId('soldOut')}"><div class="oos-stamp-text">SOLD OUT</div></div>` : '';
+
+// The item that leads its category's screen: the top Featured one, else the
+// first on offer, else the first. Something sold out never leads.
+function panelLead(items) {
+  const inStock = items.filter(i => !isOos(i.sku));
+  const pool = inStock.length ? inStock : items;
+  const rank = i => parseInt(i.featurePriority, 10) || Infinity;
+  const featured = pool.filter(i => i.featured).sort((a, b) => (rank(a) > rank(b)) - (rank(a) < rank(b)));
+  return featured[0] || pool.find(isOfferPriceDiscounted) || pool[0];
+}
+
+// One entry per screen: {category, items}, lead item first. A category with
+// more than `perScreen` items runs over several screens.
+function panelScreens(items, perScreen) {
+  const byCategory = new Map();
+  items.forEach(i => { const c = i.category || ''; byCategory.set(c, [...(byCategory.get(c) || []), i]); });
+  const screens = [];
+  byCategory.forEach((list, category) => {
+    const lead = panelLead(list);
+    const ordered = [lead, ...list.filter(i => i !== lead)];
+    for (let k = 0; k < ordered.length; k += perScreen) screens.push({ category, items: ordered.slice(k, k + perScreen) });
+  });
+  return screens;
+}
+
+function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
+  const copy = (tpl.panelCopy || []).find(c => (c.category || '').toLowerCase() === screen.category.toLowerCase()) || {};
+  const [lead, ...rest] = screen.items;
+  const portrait = ORIENTATION === 'portrait';
+  const maxCols = portrait ? 2 : 3;
+  const cols = rest.length === 4 ? 2 : Math.min(rest.length, maxCols);
+  const rows = Math.ceil(rest.length / (cols || 1));
+  const price = panelPrice(lead, currency);
+  const [whole, cents] = price.now.slice(currency.length).split('.');
+  const rings = [[18, 20, 26], [44, 34, 22], [30, 62, 30], [70, 74, 34], [96, 26, 24], [124, 60, 28]]
+    .map(([x, y, rad]) => `<circle cx="${x}" cy="${y}" r="${rad}"/>`).join('');
+  const nutrition = i => i.calories != null ? ` · ${esc(String(i.calories))} cal` : '';
+  const cells = rest.map((item, k) => {
+    const p = panelPrice(item, currency);
+    const cls = `pnl-cell${k < cols ? ' r1' : ''}${k % cols === 0 ? ' c1' : ''}${isOos(item.sku) ? ' is-oos' : ''}`;
+    const fullPrice = n => n.includes('.') ? n : n + '.00';
+    return `<div class="${cls}">${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item))}
+      <div class="pnl-name">${esc(item.name)}</div>${locationBadgeHtml(item)}
+      <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${fullPrice(p.was)}</s>` : ''}${fullPrice(p.now)}</span></div>${panelOosHtml(item)}</div>`;
+  }).join('');
+  return `
+    ${tpl.showHeader === false ? '' : `<div class="pnl-head"><svg viewBox="0 0 160 100" fill="none" stroke="currentColor" stroke-width=".7" aria-hidden="true">${rings}</svg>
+      ${logo ? `<img class="header-logo" src="${esc(logo)}" alt="">` : ''}
+      <div class="pnl-title">${esc(copy.title || screen.category || tpl.headerTitle || '')}</div>
+      ${copy.tagline ? `<div class="pnl-tag">${esc(copy.tagline)}</div>` : ''}</div>`}
+    <div class="pnl-body${rest.length ? (rows === 1 ? ' few' : '') : ' solo'}">
+      <div class="pnl-lead${isOos(lead.sku) ? ' is-oos' : ''}">
+        <div class="pnl-big"><span class="sm">${currency}</span><span>${esc(whole)}</span>${cents ? `<span class="ct">${esc(cents)}</span>` : ''}</div>
+        ${panelMediaHtml(lead, { src: imageFor(lead) }, mediaTag, stickerHtml(lead))}
+        <div class="pnl-lead-name">${esc(lead.name).replace(/ &amp; /g, ' <i>&amp;</i> ')}</div>
+        <div class="pnl-lead-sub">${price.was ? `<div class="pnl-was">was <s>${esc(price.was)}</s></div>` : ''}
+          <div class="pnl-lead-desc">${esc(lead.description || '')}${nutrition(lead)}</div>${locationBadgeHtml(lead)}</div>${panelOosHtml(lead)}
+      </div>
+      ${rest.length ? `<div class="pnl-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr))">${cells}</div>` : ''}
+    </div>
+    <div class="pnl-foot">${esc(tpl.panelFootnote || '')}</div>`;
+}
+
+// Painted planks: pale seams and a little grain, drawn so it needs no file.
+const PANEL_WOOD = `<svg class="wood" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"><defs>
+  <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".012 .55" numOctaves="4" seed="7"/><feColorMatrix values="0 0 0 0 .62  0 0 0 0 .65  0 0 0 0 .72  .55 0 0 0 -.19"/></filter></defs>
+  <rect width="160" height="90" fill="#eef0f6" fill-opacity=".75"/><rect width="160" height="90" filter="url(#grain)"/>
+  <path d="M0 22.6H160M0 45.2H160M0 67.6H160" stroke="#c3c8d6" stroke-width=".28"/><path d="M0 23H160M0 45.6H160M0 68H160" stroke="#fff" stroke-width=".3"/></svg>`;
+
+// Product photos carry different amounts of white around the food. Showing just
+// the part with something in it makes every product fill its space equally.
+// Measured once per photo; one that can't be read (another site's) is left as is.
+const _photoCrops = new Map();
+function _photoCrop(img) {
+  const key = img.src.length + img.src.slice(-120);
+  if (_photoCrops.has(key)) return _photoCrops.get(key);
+  let crop = '';
+  try {
+    const w = 120, h = Math.max(1, Math.round(120 * img.naturalHeight / img.naturalWidth));
+    const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = (y * w + x) * 4;
+      if (Math.min(px[k], px[k + 1], px[k + 2]) < 236) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    }
+    const side = (n, size) => Math.max(0, n - 2) / size * 100;
+    if (x1 >= x0) crop = `inset(${side(y0, h)}% ${side(w - 1 - x1, w)}% ${side(h - 1 - y1, h)}% ${side(x0, w)}%)`;
+  } catch { /* cross-origin photo */ }
+  _photoCrops.set(key, crop);
+  return crop;
+}
+
+let _refitOffer = null;
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => _refitOffer && _refitOffer());
+
+// Runs after the board is on the page: trims photos, fits the offer's lettering.
+function finishPanels(root) {
+  root.querySelectorAll('.pnl-img img').forEach(img => {
+    const trim = () => { if (img.naturalWidth) img.style.objectViewBox = _photoCrop(img); };
+    if (img.complete) trim(); else img.addEventListener('load', trim, { once: true });
+  });
+  _refitOffer = null;
+  const text = root.querySelector('.offer1-text');
+  if (!text) return;
+  const fit = () => {
+    const room = text.parentElement.clientHeight * (ORIENTATION === 'portrait' ? .5 : .94);
+    for (let f = 1; f >= .4; f -= .05) {
+      text.style.setProperty('--fit', f.toFixed(2));
+      if (text.offsetHeight <= room && text.scrollWidth <= text.clientWidth) break;
+    }
+  };
+  fit();
+  // The lettering's own fonts may still be on their way; size it again with them.
+  // (fonts.ready alone can resolve before their stylesheet has even arrived.)
+  _refitOffer = fit;
+}
+
+function singleOfferHtml(item, currency, src, mediaTag) {
+  const price = panelPrice(item, currency);
+  const headline = item.offerDescription || item.description || '';
+  const size = headline.length > 30 ? ' sm' : '';
+  return `<div class="offer1">${PANEL_WOOD}${stickerHtml(item)}
+    ${panelMediaHtml(item, src, mediaTag)}
+    <div class="offer1-text"><div class="offer1-price">${esc(price.now)}</div>
+      ${price.was ? `<div class="offer1-was">was <s>${esc(price.was)}</s></div>` : ''}
+      <div class="offer1-name">${esc(item.name).replace(/ &amp; /g, ' + ')}</div>
+      <div class="offer1-head${size}">${esc(headline).replace(/ (\S+)$/, '&nbsp;$1')}</div>${locationBadgeHtml(item)}</div></div>`;
+}
+
 function render() {
   try {
     _renderUnsafe();
@@ -2668,7 +2927,9 @@ function _renderUnsafe() {
 
   // Apply orientation class to boardRoot
   const boardRoot = document.getElementById('boardRoot');
-  boardRoot.className = 'board ' + ORIENTATION;
+  const isPanels = !!tpl && tpl.boardLook === 'panels';
+  boardRoot.className = 'board ' + ORIENTATION + (isPanels ? ' panels' : '');
+  if (isPanels) _loadPanelFonts();
 
   // Dynamic CSS element
   let dynStyle = document.getElementById('dynamic-grid-css');
@@ -2980,11 +3241,17 @@ function _renderUnsafe() {
   // shared rotation clock reflect what's actually rotating on screen.
   let totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
 
+  // A pinned screen (?screen=N) starts from N on every draw. The first draw can
+  // run before the items have loaded, when there is only one screen to clamp to.
+  if (SCREEN_LOCK) currentPage = SCREEN_LOCK;
   // Clamp currentPage — skipped for Feature Hero Spotlight, which recomputes
   // totalPages from its own hero-rotation + grid-overflow page count further
   // down and clamps there instead; clamping here first (against this flat-grid
   // totalPages, which is irrelevant to that layout) would stomp a valid
   // rotated/locked page back down to 1 before the hero branch ever sees it.
+  const panelPages = isPanels && effectiveTemplateType !== 'feature-hero-board'
+    ? panelScreens(campaignFiltered, 1 + COLS * ROWS) : null;
+  if (panelPages) totalPages = Math.max(1, panelPages.length);
   if (effectiveTemplateType !== 'feature-hero-board') {
     if (currentPage > totalPages) currentPage = totalPages;
     if (currentPage < 1) currentPage = 1;
@@ -2992,7 +3259,9 @@ function _renderUnsafe() {
 
   // Slice page
   const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pageItems = campaignFiltered.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageItems = panelPages
+    ? (panelPages[currentPage - 1] || { items: [] }).items
+    : campaignFiltered.slice(pageStart, pageStart + PAGE_SIZE);
 
   // ── STEP 3: Inject this page's grid track sizing ─────────────────────────────
   const gridRows = Math.max(1, Math.ceil(pageItems.length / COLS));
@@ -3033,7 +3302,7 @@ function _renderUnsafe() {
   const isPersonalisedHero = showPersonalised && effectiveTemplateType === 'feature-hero-board';
   const showClockInBar = showClock && !isPersonalisedHero;
   const headerHtml = `
-    ${showHeader ? `
+    ${showHeader && !isPanels ? `
     <div class="board-header">
       ${logoSlot(logoLeft, 'Left')}
       <div class="header-center">
@@ -3264,7 +3533,9 @@ function _renderUnsafe() {
       // brand's hero panel renders exactly as it always has.
       const heroCtx = { currency, titleClass: 'promo-hero-title', priceClass: 'promo-hero-price', descColClass: 'promo-hero-desc-col', descClass: 'promo-hero-desc' };
       let heroTopHtml, heroBottomHtml;
-      if (tpl && tpl.heroLayout) {
+      if (isPanels) {
+        heroTopHtml = heroBottomHtml = '';
+      } else if (tpl && tpl.heroLayout) {
         heroTopHtml = `<div class="promo-hero-top">${renderTileZone(tpl.heroLayout.top, heroItem, heroCtx)}</div>`;
         const heroBottomInner = renderTileZone(tpl.heroLayout.bottomLeft, heroItem, heroCtx) + renderTileZone(tpl.heroLayout.bottomRight, heroItem, heroCtx);
         heroBottomHtml = heroBottomInner ? `<div class="promo-hero-bottom">${heroBottomInner}</div>` : '';
@@ -3335,12 +3606,19 @@ function _renderUnsafe() {
           </div>`;
       }).join('');
 
-      bodyHtml = `
+      // The hero's large photo leaves room for overlaid text, which this look
+      // doesn't use — so it shows the standard photo, or the video if there is one.
+      const targetedPhoto = _pickTargetedAssetIndex(heroItem, false);
+      const offerSrc = heroSrc.isVideo ? heroSrc
+        : { src: _srcAt(heroItem, targetedPhoto !== -1 ? targetedPhoto : _defaultImageIndex(heroItem), false) };
+      bodyHtml = isPanels ? singleOfferHtml(heroItem, currency, offerSrc, _mediaTag) : `
         <div class="promo-board">
           <div class="promo-hero">${heroImgHtml}${heroTopHtml}${heroBottomHtml}</div>
           <div class="promo-list">${promoTilesHtml}</div>
         </div>`;
     }
+  } else if (panelPages) {
+    bodyHtml = panelScreenHtml(panelPages[currentPage - 1], tpl, currency, _pickImage, _mediaTag, _headerAsset);
   } else {
     // Standard flat grid — all items on this page
     const cells = pageItems.map(_itemCell).join('');
@@ -3359,7 +3637,7 @@ function _renderUnsafe() {
 
   // Feature Hero Spotlight has no footer — the promo tiles run edge to edge
   // to the bottom of the screen instead of leaving room for a status bar.
-  const footerHtml = effectiveTemplateType === 'feature-hero-board' ? '' : `
+  const footerHtml = (effectiveTemplateType === 'feature-hero-board' || isPanels) ? '' : `
     <div class="board-footer">
       <div class="footer-text">${brandName} — ${esc(meta.label)}</div>
       <div class="footer-page-info">${esc(pageInfoText)}</div>
@@ -3380,6 +3658,7 @@ function _renderUnsafe() {
 
   // ── INJECT ──────────────────────────────────────────────────────────────────
   boardRoot.innerHTML = headerHtml + bodyHtml + footerHtml + kcalDisclaimerHtml;
+  if (isPanels) finishPanels(boardRoot);
   _layoutHeroOverlapClearance();
 
   updateClock();

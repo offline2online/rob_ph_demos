@@ -32,19 +32,19 @@
   "timeFormat": "us",
   "templates": [
     {
-      "headerLogoType": "logo",
+      "headerLogoType": "none",
       "headerTitle": "",
-      "showStoreName": true,
+      "showStoreName": false,
       "iconPosition": "both",
       "heroCategory": "",
       "categoriesToPresent": [
+        "Meal Deals",
         "Pizza",
         "Wings & Chicken",
         "Big Bite & Grill",
         "Sandwiches & Salads",
         "Slurpee",
         "Big Gulp",
-        "Meal Deals",
         "Snacks & Candy",
         "Bakery",
         "Coffee & Cold Drinks",
@@ -53,15 +53,15 @@
       ],
       "id": "7e-tpl-1",
       "colors": {
-        "header": "#147351",
+        "header": "#45b649",
         "headerText": "#ffffff",
-        "catBar": "#147351",
-        "accent": "#ed2525",
-        "price": "#ed2525",
-        "body": "#f6f4ef",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
         "itemBg": "#ffffff",
-        "text": "#1a1a1a",
-        "description": "#555555",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
         "clockBg": "#ff8526",
         "clockText": "#1a1a1a"
       },
@@ -77,21 +77,204 @@
       "timeFormat": "us",
       "display": {
         "portrait": {
-          "rows": 5,
-          "maxItems": 15,
-          "cols": 3
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
         },
         "landscape": {
           "rows": 2,
           "cols": 3,
-          "maxItems": 15
+          "maxItems": 7
         },
         "hideOutOfStock": false
       },
       "showHeader": true,
       "templateType": "classic-menu-board",
-      "showClock": true,
-      "name": "Classic Menu Board"
+      "showClock": false,
+      "name": "All-Day Menu",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Meal Deals",
+          "title": "pizza meal deals",
+          "tagline": "baked fresh 24/7"
+        },
+        {
+          "category": "Pizza",
+          "title": "pizza",
+          "tagline": "baked fresh 24/7"
+        },
+        {
+          "category": "Wings & Chicken",
+          "title": "wings & chicken",
+          "tagline": "get saucy"
+        },
+        {
+          "category": "Big Bite & Grill",
+          "title": "big bite & grill",
+          "tagline": "hot off the grill"
+        },
+        {
+          "category": "Sandwiches & Salads",
+          "title": "sandwiches & salads",
+          "tagline": "fresh to go"
+        },
+        {
+          "category": "Slurpee",
+          "title": "slurpee",
+          "tagline": "brain freeze included"
+        },
+        {
+          "category": "Big Gulp",
+          "title": "big gulp",
+          "tagline": "big on refreshment"
+        },
+        {
+          "category": "Snacks & Candy",
+          "title": "snacks & candy",
+          "tagline": "grab a handful"
+        },
+        {
+          "category": "Bakery",
+          "title": "bakery",
+          "tagline": "baked for today"
+        },
+        {
+          "category": "Coffee & Cold Drinks",
+          "title": "coffee & cold drinks",
+          "tagline": "wake up your day"
+        },
+        {
+          "category": "Fresh Fruit",
+          "title": "fresh fruit",
+          "tagline": "grab something good"
+        },
+        {
+          "category": "Dips",
+          "title": "dips",
+          "tagline": "make it saucy"
+        }
+      ]
+    },
+    {
+      "headerLogoType": "none",
+      "headerTitle": "",
+      "showStoreName": false,
+      "iconPosition": "both",
+      "heroCategory": "",
+      "categoriesToPresent": [
+        "Meal Deals"
+      ],
+      "id": "7e-tpl-7",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "personalGreeting": true,
+      "isDefault": false,
+      "menuTypes": [
+        "specials"
+      ],
+      "headerCopy": "",
+      "campaignMode": "filter",
+      "timeFormat": "us",
+      "display": {
+        "portrait": {
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
+        },
+        "landscape": {
+          "rows": 2,
+          "cols": 3,
+          "maxItems": 7
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "templateType": "classic-menu-board",
+      "showClock": false,
+      "name": "Pizza Meal Deals",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Meal Deals",
+          "title": "pizza meal deals",
+          "tagline": "baked fresh 24/7"
+        }
+      ]
+    },
+    {
+      "headerLogoType": "none",
+      "headerTitle": "",
+      "showStoreName": false,
+      "iconPosition": "both",
+      "heroCategory": "",
+      "categoriesToPresent": [
+        "Breakfast"
+      ],
+      "id": "7e-tpl-8",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "personalGreeting": true,
+      "isDefault": false,
+      "menuTypes": [
+        "breakfast"
+      ],
+      "headerCopy": "",
+      "campaignMode": "filter",
+      "timeFormat": "us",
+      "display": {
+        "portrait": {
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
+        },
+        "landscape": {
+          "rows": 2,
+          "cols": 3,
+          "maxItems": 7
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "templateType": "classic-menu-board",
+      "showClock": false,
+      "name": "Breakfast Menu",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Breakfast",
+          "title": "breakfast",
+          "tagline": "kickstart your day"
+        }
+      ]
     },
     {
       "dayOrder": "current",
@@ -298,7 +481,7 @@
       "showHeader": false,
       "showClock": false,
       "iconPosition": "center",
-      "rotationSeconds": 6,
+      "rotationSeconds": 8,
       "headerTitle": "7-ELEVEN",
       "headerLogoType": "logo",
       "heroLayout": {
@@ -339,20 +522,21 @@
       "heroSecondaryLabel": "Also Available",
       "heroBadgeLabel": "LIMITED TIME",
       "colors": {
-        "header": "#147351",
+        "header": "#45b649",
         "headerText": "#ffffff",
-        "catBar": "#147351",
-        "accent": "#147351",
-        "price": "#ed2525",
-        "body": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
         "itemBg": "#ffffff",
-        "text": "#1a1a1a",
-        "description": "#555555",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
         "clockBg": "#ff8526",
         "clockText": "#1a1a1a"
       },
       "id": "7e-tpl-5",
-      "campaignMode": "override"
+      "campaignMode": "override",
+      "boardLook": "panels"
     },
     {
       "losEnterStyle": "fade",
