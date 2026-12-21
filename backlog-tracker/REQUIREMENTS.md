@@ -5065,24 +5065,39 @@ board code that fires the Routines, before a session starts
 
 Ticket YLtR6cSO9U9fwLHf3uXY. Other models make poor video, so every weekly
 blog animation or video ticket is built on Claude Fable 5.2. A third model
-value, `"fable"`, works exactly like Advanced with Fable in place of Opus.
+value, `"fable"`, asks for Fable as Advanced asks for Opus, but strictly: it
+never falls back to another model. Since 21 Dec 2026 the pre-flight also sends
+video and animation work to Fable by itself ("Advisor pre-flight at the build
+trigger" above).
 
 - **Field**: `backlogItems.model: "fable"` (`firestore.rules` accepts
   `standard`, `advanced`, `fable` or null). Set from New item / Edit item →
   Model ("Fable 5.2 — video and animation") or MCP `create_backlog_item` /
-  `update_backlog_item` (`model: "fable"`). It is only ever a person's choice:
-  the classifier never suggests it, never replaces it (`explicitModel`), and
-  Auto hands the card back to the suggestion.
+  `update_backlog_item` (`model: "fable"`). Only a person sets the field: the
+  classifier never suggests it, never replaces it (`explicitModel`), and Auto
+  hands the card back to the suggestion. The build does not depend on it:
+  `preflightPlan` (`functions/build-preflight.js`) detects video and animation
+  work from the title and Outcome (`isVideoWork`) and fires it on Fable
+  whatever `model` says, even unset, Standard or Advanced. That pick is
+  recorded in `preflight` and `lastFire.model`; `model` itself is not changed.
 - **Card**: a "Fable 5.2" chip (Material Symbols `movie`) whose hover names
   the model that built and reviewed it.
 - **Build**: the fire carries `=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2)
   ===` (`requirementOnlyBlock`): build here if the session is Fable, else hand
-  the whole build to an Agent on model `fable`, else do not build and flag
-  `blocked: {reason: "model-unavailable"}` ("Not built: needs Fable").
-  `builtByModel` is `claude-fable-5-2`.
+  the whole build to an Agent on model `fable`, else do not build and do not
+  set `blocked`: append a note naming the model that was available and report
+  `buildSession.status: "error"` with `errorMessage` starting
+  `fable-unavailable`. `sweepModelWaits` queues the ticket for Fable again 3
+  minutes later (`fableWaitPlan`), a silent Fable session is queued for Fable
+  again too (`silenceReroute`), and Rob gets one
+  `startNotice {kind: "fable-wait"}` per waiting spell. `builtByModel` is
+  `claude-fable-5-2`.
 - **Backstop**: `modelGuardRefusal` refuses a Fable ticket's patch whose
-  `builtByModel` is not a Fable (`isFableModelId`), judged by what was fired
-  as for Advanced (`requiredModelForBuild`).
+  `builtByModel` is not a Fable (`isFableModelId`). A patch counts as a Fable
+  ticket's when its build was fired on Fable (`firedModelForAttempt`), whatever
+  the card's `model` says, or when `requiredModelForBuild` says so. Nothing
+  lands and nothing is flagged: the refusal returns `requeue: true`,
+  `patchReady` is cleared with a note, and the ticket is queued for Fable again.
 - **Review**: tagged `[Model: Fable …]` in the Review Batch fire and reviewed
   on Fable only; a review on another model does not count (`reviewNeedsFable`
   in `model-suggest.js`, "Review blocked: needs Fable").
