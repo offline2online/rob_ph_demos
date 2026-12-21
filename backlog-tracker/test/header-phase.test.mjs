@@ -151,9 +151,9 @@ test("a session silent for 20 minutes is counted on the Build didn't report back
   assert.doesNotMatch(board(record(40), [beatingCard(40, 19)]).html(), /report back/, "19 minutes is not silent yet");
 });
 
-test("no first heartbeat 10 minutes after the fire counts; 9 minutes does not; a fire from before heartbeats never does", () => {
-  assert.match(board(record(11), [beatingCard(11, null)]).html(), /report back/);
-  assert.doesNotMatch(board(record(9), [beatingCard(9, null)]).html(), /report back/);
+test("no first heartbeat 6 minutes after the fire counts; 5 minutes does not; a fire from before heartbeats never does", () => {
+  assert.match(board(record(7), [beatingCard(7, null)]).html(), /report back/);
+  assert.doesNotMatch(board(record(5), [beatingCard(5, null)]).html(), /report back/);
   const legacy = { id: "a", projectId: P, status: "backlog", lastFire: { status: "started", sessionId: "s", at: ts(now - 40 * 60e3) } };
   assert.doesNotMatch(board(record(40), [legacy]).html(), /report back/);
 });

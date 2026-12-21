@@ -347,6 +347,19 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     if (self === "used-up") return result("auto-stopped", `Needs your pick: one question, options to click${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
     return result("waiting-input", `Waiting for your answer${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
   }
+  // One plain-language notice (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a video
+  // ticket waiting for a Fable run, or a build that has not started on any
+  // model. Not a flag and nothing to answer (it is retried every few minutes
+  // by itself), but listed under Needs attention until a session beats.
+  const notice = it.startNotice && it.startNotice.text ? it.startNotice : null;
+  if (notice && !it.patchReady) {
+    const at = toMillis(notice.at);
+    const bs = it.buildSession || {};
+    if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
+      const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started on any model · tried again by itself";
+      return result("start-notice", line, "decision", at, now);
+    }
+  }
   if (it.patchReady && it.buildAfterTrain) return result("held-patch", "Built · joins the next release", "automation", entered, now);
   if (it.patchReady) return result("landing", "Built · landing on the train", "automation", toMillis(it.updatedAt) || entered, now);
   if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);

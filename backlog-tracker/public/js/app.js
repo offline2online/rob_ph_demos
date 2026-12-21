@@ -1165,8 +1165,8 @@ function cardHTML(item) {
       ? ` Chosen automatically: ${item.modelSuggested.reasons.map((r) => r.text).join(", ")}.` : "");
   const modelBadge = modelChip
     ? (item.model === "fable"
-      ? `<span class="review-flag model-badge model-badge-fable" title="${escapeHTML(`Fable 5.2: built and reviewed on Claude Fable 5.2 only, for video and animation work.${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">movie</span>${escapeHTML(modelChip)}</span>`
-      : `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus only.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`)
+      ? `<span class="review-flag model-badge model-badge-fable" title="${escapeHTML(`Fable 5.2: video and animation work, built and reviewed on Claude Fable 5.2 only; it waits for a Fable run rather than moving to another model.${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">movie</span>${escapeHTML(modelChip)}</span>`
+      : `<span class="review-flag model-badge" title="${escapeHTML(`Advanced: built and reviewed on Claude Opus when one is available; if it does not start, the build moves to the next best model and the card says so.${modelWhy}${modelLog ? ` ${modelLog}.` : ""}`)}"><span class="material-symbols-outlined">psychology</span>${escapeHTML(modelChip)}</span>`)
     : "";
   // Blocked flag: this ticket can't be built until Rob decides something or
   // supplies input. Notify Claude / the build routine skip it; the one-line
@@ -1875,7 +1875,7 @@ function anyMillis(v) {
 // no attempt id and is judged by the old 75-minute rule alone.
 const BUILD_HEARTBEAT_WARN_MS = 10 * 60 * 1000;
 const BUILD_HEARTBEAT_SILENT_MS = 20 * 60 * 1000;
-const BUILD_FIRST_HEARTBEAT_MS = 10 * 60 * 1000;
+const BUILD_FIRST_HEARTBEAT_MS = 6 * 60 * 1000; // functions/notify-routine.js → FIRST_HEARTBEAT_MS
 const BUILD_CEILING_MS = 3 * 60 * 60 * 1000;
 // → null, or { ageMs, phase, warn } for the current attempt's last heartbeat.
 function buildHeartbeat(item, now = Date.now()) {

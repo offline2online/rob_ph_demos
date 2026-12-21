@@ -1261,16 +1261,26 @@ and "A second build session" notes on 14. The rules, all in
   `ROUTINE_INSTRUCTIONS.md` → "Heartbeat and build attempt". Only the
   automation/Routine identity may write these fields (`firestore.rules`,
   `itemPipelineFields`).
-- **Silence is measured from the heartbeat.** No first heartbeat within 10
-  minutes of `lastFire.at` (`FIRST_HEARTBEAT_MS`): started again, with one
-  note. A heartbeat and then none for 20 minutes (`HEARTBEAT_SILENT_MS`):
+- **Silence is measured from the heartbeat.** No first heartbeat within 6
+  minutes of `lastFire.at` (`FIRST_HEARTBEAT_MS`; 10 until 21 Dec 2026):
+  started again at once, re-routed to the next best model, with one note
+  (see "Advisor pre-flight at the build trigger" below). A heartbeat and then none for 20 minutes (`HEARTBEAT_SILENT_MS`):
   one note, "Build session went quiet 20 minutes ago during <phase>; starting
   it again", then started again. A session that is beating is never
   restarted, however long it runs, up to 3 hours from its fire
   (`BUILD_CEILING_MS`); at the ceiling the card is flagged waiting on a
   person (`blocked.reason: "waiting-on-input"`) and nothing is restarted.
-  The retry cap is unchanged: one restart (`BUILD_SESSION_RETRIES`), then the
-  card is marked errored and flagged.
+  **Never parked for silence (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** A silent
+  session is no longer restarted once on the same model and then marked
+  errored and flagged waiting-on-input ("never-ran", "nothing to answer"):
+  `sweepSilentBuildSessions` asks `silenceReroute`
+  (`functions/build-preflight.js`) and starts it again at once on the next
+  best model (Advanced ↔ Standard), recording `modelFallback` and a note.
+  When both have been tried it keeps trying every few minutes and posts one
+  `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
+  request that never started is handled the same way after 10 minutes
+  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. Only the
+  3-hour ceiling above still flags a person.
 - **A fire from before heartbeats** (no `lastFire.buildAttemptId`) was never
   told to beat and keeps the old rule: restarted after 90 minutes of no report.
 - **No duplicate builds.** Each fire that starts a session gets a
@@ -1292,10 +1302,10 @@ and "A second build session" notes on 14. The rules, all in
   up to the same 3-hour ceiling.
 - **The card.** While building, the "Sent to Claude — locked" line adds the
   phase and the age of the last heartbeat ("Testing · heard from 3 min ago");
-  after 10 minutes without one that line turns to the warning colour
+  after 6 minutes without one that line turns to the warning colour
   (`--warning`). A card whose session is beating stays locked past 75
   minutes. The project header's "Build didn't report back N" chip counts
-  heartbeat-silent sessions (no first heartbeat in 10 minutes, or none for
+  heartbeat-silent sessions (no first heartbeat in 6 minutes, or none for
   20) as well as the tickets of a stalled record.
 - **Build sessions run the affected tests; the train runs everything.** A
   session runs the suites for the paths it changed plus the fast offline
@@ -4828,6 +4838,15 @@ release-report/count support for `elementor` projects.
 
 ## Per-ticket model requirement
 
+**A model never blocks a ticket (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** Rob:
+"The requested model should never, ever block a ticket from progressing."
+Where the bullets below say a ticket is skipped, flagged `model-unavailable`
+or refused for want of Opus, "Advisor pre-flight at the build trigger"
+replaces it: an Advanced ticket is built on Opus when one is available and
+otherwise on the next best model, and its patch lands with a note. Only video
+and animation work keeps a strict model (Fable 5.2), and even that waits in
+the queue rather than being flagged.
+
 Ticket t1CU2q6LlxGd5pFB9vwG (13 Nov 2026). Some tickets (permission
 boundaries, credentials, firing authorisation) must be built and reviewed on
 the most capable Claude model. Two tickets said so in a free-text
@@ -4900,6 +4919,75 @@ field.
 - `builtByModel` and `reviewedByModel` are pipeline fields
   (`itemPipelineFields()` in `firestore.rules`): only the automation user
   writes them.
+
+### Advisor pre-flight at the build trigger (21 Dec 2026)
+
+Ticket n32FIBVwZb5OyPXxHDdp. On 20 Dec 2026 an urgent PH Website ticket
+(uTHt578cqPVqGVHvaLL0, marked Advanced) was fired at 7:23am Sydney; that
+session and its restart never sent a heartbeat, so the silent-session sweep
+marked it errored and flagged it waiting-on-input ("never-ran", "nothing to
+answer"), and the rebuild sweep did the same 30 minutes later. No
+`model-unavailable` flag was set: the cause was a session that never started
+working, made worse by self-heal parking the ticket instead of trying another
+model. It moved only when a person set it to Standard. A Routine's model is
+fixed where it is created, so the model choice and the fallback live in the
+board code that fires the Routines, before a session starts
+(`functions/build-preflight.js`), plus `ROUTINE_INSTRUCTIONS.md`.
+
+- **Model pick, before the fire** (`preflightPlan`, called for every ticket
+  in `notifyOnProjectReadyForReview` — a Ready for Dev click, `send_to_build`
+  and every automatic start): video and animation work → Fable 5.2, whatever
+  `model` says (`isVideoWork` reads the title and Outcome: animation,
+  LinkedIn, website and promotional campaign videos, or "video"/"animation"
+  next to a verb of making one); else a live fallback (`modelFallback`, for 6
+  hours) → its model; else a person's choice (`explicitModel`) → kept; else
+  cost versus quality from the classifier (`suggestModel`): Advanced for
+  complex or multi-file code, Standard for copy, content and small fixes. The
+  Routine follows the pick (the Advanced (Opus) Routine for Advanced), and the
+  fire text's model block is the picked model's.
+- **On the card**: `backlogItems.preflight` `{model, source, reason, video,
+  fallbackFrom, buildAttemptId, at}` (`source`: `video-rule`, `fallback`,
+  `person`, `pre-flight`) and one note per fire, "[pre-flight] Model for this
+  build: … Why: …". `lastFire.model` is the picked model.
+- **Review and refine, the session's first step**: every build fire carries
+  `=== ADVISOR PRE-FLIGHT ===` (`preflightBlock`). The session asks the Fable
+  advisor (or reviews itself when Fable is unavailable) for a short review
+  against the Requirements, README, the board and current events, refines
+  only Test steps, Dependencies and Spec reference, and posts one
+  "[pre-flight]" note (review summary, refinements, model and why). It never
+  changes the Outcome or scope: a suggested Outcome change is one note to the
+  reporter, never a flag, and the build goes ahead on the Outcome as written.
+  Assumed (21 Dec 2026): the review runs in the session, with the advisor,
+  rather than as a Claude API call from the Cloud Function, so an API outage
+  or limit can never hold a fire; the pick itself is deterministic.
+- **Availability fallback** (`silenceReroute`): no first heartbeat within 6
+  minutes, or a session that goes quiet → started again at once on the next
+  best model (Advanced → Standard, Standard → Advanced), with
+  `modelFallback {from, to, at, reason, tried}` and a "Re-routed to …" note.
+  Both tried → tried again every few minutes from the ticket's own pick, with
+  one `startNotice {kind: "no-model", text, at}`. Never `waiting-on-input`.
+- **An Advanced ticket on a non-Opus session** with no Opus subagent is built
+  on that session's model; `builtByModel` stays truthful and the patch lands
+  with "Built on …, not Claude Opus" (`advancedFallbackNote`).
+  `modelGuardRefusal` no longer refuses an Advanced patch.
+- **Fable rule (Rob)**: video and animation work is built on Fable 5.2 only
+  and never falls back. A session with no Fable does not build and does not
+  flag; it reports `buildSession.status: "error"` with `errorMessage`
+  starting `fable-unavailable`, and `sweepModelWaits` queues it for Fable
+  again 3 minutes later (`fableWaitPlan`). A silent Fable session is queued
+  for Fable again too. Rob gets one `startNotice {kind: "fable-wait"}` per
+  waiting spell. A non-Fable patch for it is not landed and is queued for
+  Fable again (`modelGuardRefusal` → `requeue`). Other tickets, including a
+  post the video belongs to, never wait on it (a dependency on a video ticket
+  is the only way to make them wait, and the pre-flight never adds one).
+- **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
+  tried again by itself" or "Build not started on any model · tried again by
+  itself", `cardState` state `start-notice`, waiting on `decision` with no
+  Answer button) and so in Needs attention, until a session for the ticket
+  sends a heartbeat.
+- **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
+  and queued by `sweepModelWaits`, with a note.
+- Tests: `test/build-preflight.test.js`.
 
 ### Fable 5.2 for video and animation (14 Dec 2026)
 

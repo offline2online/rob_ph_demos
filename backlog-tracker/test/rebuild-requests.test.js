@@ -20,9 +20,10 @@ const NOW = Date.parse("2026-10-19T12:40:00Z");
 const iso = (minAgo) => new Date(NOW - minAgo * 60 * 1000).toISOString();
 const card = (over = {}) => ({ id: "t1", status: "backlog", rebuildRequestedAt: iso(45), ...over });
 
-test("a fresh request (under 30 minutes) waits", () => {
-  assert.strictEqual(rebuildRequestOutcome(card({ rebuildRequestedAt: iso(10) }), NOW), "wait");
-  assert.strictEqual(rebuildRequestOutcome(card({ rebuildRequestedAt: iso(29) }), NOW), "wait");
+test("a fresh request (under 10 minutes; 30 until 21 Dec 2026) waits", () => {
+  assert.strictEqual(REBUILD_NEVER_STARTED_MS, 10 * 60 * 1000);
+  assert.strictEqual(rebuildRequestOutcome(card({ rebuildRequestedAt: iso(5) }), NOW), "wait");
+  assert.strictEqual(rebuildRequestOutcome(card({ rebuildRequestedAt: iso(9) }), NOW), "wait");
 });
 test("a stale request with no session is asked for again, then gets the note", () => {
   assert.strictEqual(rebuildRequestOutcome(card(), NOW), "retry");

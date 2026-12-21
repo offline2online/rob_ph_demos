@@ -520,14 +520,29 @@ as text until Anthropic switches on its MCP Apps host.
 | | `upsert_site_question`, `retire_site_question`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
-**Model: chosen for you unless you choose.** `create_backlog_item` and
-`update_backlog_item` take `model`: `auto` (the default on create — the
-board's classifier suggests `standard` or `advanced` from the description and
-records why, and works it out again whenever the description is saved),
-`standard`, `advanced` (Claude Opus) or `fable` (Claude Fable 5.2, for video
-and animation work: built and reviewed on Fable only, skipped and flagged when
-no Fable run is available; the classifier never picks it). A model you give is never overridden
-by a suggestion; `auto` hands it back. `list_backlog_items` and
+**Model: chosen for you unless you choose, and never a blocker.**
+`create_backlog_item` and `update_backlog_item` take `model`: `auto` (the
+default on create — the board's classifier suggests `standard` or `advanced`
+from the description and records why, and works it out again whenever the
+description is saved), `standard`, `advanced` (Claude Opus first) or `fable`
+(Claude Fable 5.2, for video and animation work). A model you give is never
+overridden by a suggestion; `auto` hands it back.
+
+When the ticket is sent to build, the **advisor pre-flight** (21 Dec 2026)
+picks the model the build fires on and writes the choice and the reason on
+the card (`preflight`, and a "[pre-flight]" note): cost versus quality for
+`auto` (Standard for copy, content and small fixes, Advanced for complex or
+multi-file code), your `standard`/`advanced` kept. The session then reviews
+the ticket with the Fable advisor and may tighten Test steps, Dependencies
+and Spec reference, never the Outcome. **No ticket is skipped or flagged for
+a model any more**: a session that sends no heartbeat within 6 minutes is
+re-routed to the next best model (Advanced ↔ Standard) and the card says so,
+and an Advanced ticket built without Opus lands with a note. **Video and
+animation work always builds on Fable 5.2** — animation, LinkedIn, website
+and promotional campaign videos, detected from the description even when
+`model` is not set — and never falls back: with no Fable run it stays queued
+for Fable, is retried every few minutes, and one notice goes on the card and
+in Needs attention. Other tickets never wait on it. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
@@ -600,7 +615,11 @@ parallel. A project's own Routine, a member's own Routine and agent tickets
 are unchanged. It is write-only like `set_my_routine_binding` (stored in
 `modelRoutineBindings/advanced`, which no browser and no tool can read) and
 `""`/`""` clears it. Without it, Advanced tickets fire on the shared Routine,
-which hands the build to an Opus subagent. A card fired on it shows
+which hands the build to an Opus subagent, or builds it on its own model when
+no Opus is available (never skipped). Since 21 Dec 2026 the advisor
+pre-flight decides which tickets go here (its Advanced picks), and a session
+on it that sends no heartbeat within 6 minutes is re-routed to the shared
+Routine on Standard. A card fired on it shows
 `lastFire.firedVia: "advanced"`. See `REQUIREMENTS.md` → "Per-ticket model
 requirement".
 

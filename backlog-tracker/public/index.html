@@ -358,8 +358,8 @@
           <select id="ni-model-select" class="ni-input" aria-describedby="ni-model-suggest">
             <option value="auto">Auto — suggested from the description</option>
             <option value="standard">Standard — the default build model</option>
-            <option value="advanced">Advanced — Claude Opus only</option>
-            <option value="fable">Fable 5.2 — video and animation</option>
+            <option value="advanced">Advanced — Claude Opus first</option>
+            <option value="fable">Fable 5.2 — video and animation only</option>
           </select>
           <p class="field-hint model-suggest" id="ni-model-suggest" aria-live="polite">Suggested: Standard</p>
         </div>
@@ -743,11 +743,11 @@
         <select id="ei-model-select" aria-describedby="ei-model-suggest">
           <option value="auto">Auto — suggested from the description</option>
           <option value="standard">Standard — the default build model</option>
-          <option value="advanced">Advanced — Claude Opus only</option>
-          <option value="fable">Fable 5.2 — video and animation</option>
+          <option value="advanced">Advanced — Claude Opus first</option>
+          <option value="fable">Fable 5.2 — video and animation only</option>
         </select>
         <p class="field-hint model-suggest" id="ei-model-suggest" aria-live="polite"></p>
-        <p class="field-hint">Which Claude model must build and review this ticket. Auto follows the suggestion, which is worked out again whenever the description is saved; Standard, Advanced or Fable 5.2 is your choice and is never changed by it. An Advanced ticket is never built on a lesser model: if Claude Opus isn't available it is skipped and flagged instead. Fable 5.2 is for video and animation work: it is built and reviewed on Claude Fable 5.2 only, and skipped and flagged if that isn't available.</p>
+        <p class="field-hint">Which Claude model builds this ticket. When the build starts, the advisor pre-flight picks the model and says why on the card: Auto weighs cost against quality (Standard for copy, content and small fixes, Advanced for complex or multi-file code); Standard or Advanced chosen here is kept. A model never holds a ticket up: if the chosen one doesn't start within a few minutes, the build moves to the next best model and the card says so. Video and animation work always builds on Fable 5.2, even when another model is set, and never moves to another model: it waits for a Fable run, is retried every few minutes, and you get one notice. Other tickets never wait on it.</p>
         <p class="field-hint model-log" id="ei-model-log" hidden></p>
         <label class="field-label" for="ei-deps-search">Builds after</label>
         <div class="ei-deps-chips" id="ei-deps-chips"></div>
