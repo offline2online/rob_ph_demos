@@ -4415,6 +4415,89 @@ const scenarios = [
     },
   },
   {
+    // D1yPy48nwj1rIV2ztzly: scrolling the Conversion Funnel on a phone jumped, because every live update rewrote every
+    // section. Unchanged sections are left alone, an update waits for the scroll to stop, and what the reader is
+    // looking at stays put, as does a table scrolled sideways (public/js/steady-render.js).
+    name: "Conversion Funnel: live updates never move the page or a sideways-scrolled table under the reader",
+    seed: () => seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 120 },
+        i1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
+      },
+      visibilityQuestions: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`retail-media-${i + 10}`, { industry: "retail-media", text: `Retail media question number ${i + 1} for in-store screens`, active: true, order: i + 1 }])),
+      visibilityChecks: { v1: { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-10", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: {} } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-10"]', "the questions");
+      const settled = () => c.page.waitForTimeout(400); // the scroll is over (steady-render.js, STILL_MS)
+      // Writes as the server would: every listener on the page fires.
+      const write = (col, id, data) => c.page.evaluate(([co, i, d]) => { const b = window.__fbStub; b.col(co).set(i, d); b.notify(); }, [col, id, data]);
+      const same = (sel) => c.page.evaluate((q) => { const el = document.querySelector(q); return !!el && el === window.__kept; }, sel);
+      const keep = (sel) => c.page.evaluate((q) => { window.__kept = document.querySelector(q); }, sel);
+
+      // 1. An update that changes nothing in a section leaves its elements alone.
+      await settled();
+      await keep('#funnel-ind tr[data-ind="Grocery"]');
+      await write("visibilityChecks", "v2", { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-11", industry: "retail-media", siteRank: 3, named: null, cited: null, otherVendors: [], citedSources: [] });
+      await settled();
+      assert.ok(await same('#funnel-ind tr[data-ind="Grocery"]'), "By industry was not rewritten by an update to another section");
+
+      // 2. Reading the questions while the AI section far above grows: the row stays where it is on the screen.
+      const row = '#funnel-vis [data-vis-question="retail-media-15"]';
+      await c.page.$eval(row, (el) => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 300, behavior: "instant" }));
+      await settled();
+      const topOf = () => c.page.$eval(row, (el) => Math.round(el.getBoundingClientRect().top));
+      const aiHeight = () => c.page.$eval("#funnel-ai", (el) => el.offsetHeight);
+      const before = { top: await topOf(), ai: await aiHeight() };
+      await c.page.evaluate(() => {
+        const b = window.__fbStub;
+        const ok = new Date().toISOString();
+        b.col("funnelDaily").set("g1", { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", purpose: "user", count: 40, requests: 40, verified: 40 });
+        b.col("consoleConfig").set("funnelIngest", { lastRunAt: ok, ok: true, sources: { "ai-agents": { ok: true, lastSuccessAt: ok } } });
+        b.notify();
+      });
+      await until(async () => (await aiHeight()) > before.ai + 100, "the Human vs AI section to grow", 5000);
+      assert.ok(Math.abs((await topOf()) - before.top) <= 2, `the row being read stayed put: ${before.top} -> ${await topOf()}`);
+
+      // 3. While the page is scrolling an update waits; it lands once the scroll has stopped.
+      const cards = () => c.page.$eval("#funnel-cards", (el) => el.textContent);
+      const during = await c.page.evaluate(async () => {
+        const b = window.__fbStub, seen = [], cardsEl = document.getElementById("funnel-cards");
+        let writes = 0;
+        const mo = new MutationObserver(() => { writes += 1; });
+        mo.observe(document.getElementById("funnel-page"), { childList: true, subtree: true });
+        for (let i = 0; i < 12; i++) {
+          window.scrollBy({ top: -12, behavior: "instant" });
+          await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 30)));
+          if (i === 3) { b.col("funnelDaily").set("t2", { date: "2026-11-03", source: "ga4-total", users: 4321 }); b.notify(); }
+        }
+        await Promise.resolve();
+        seen.push(cardsEl.textContent.includes("4,441"));
+        mo.disconnect();
+        return { writes, shown: seen[0] };
+      });
+      assert.deepStrictEqual(during, { writes: 0, shown: false }, "nothing on the page is rewritten mid-scroll");
+      await until(async () => (await cards()).includes("4,441"), "the update to land once the scroll stops", 3000);
+
+      // 4. A table scrolled sideways keeps its place when its own numbers change (it only scrolls on a narrow screen).
+      const sideways = await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => { el.scrollLeft = 120; return el.scrollLeft; });
+      await settled();
+      await write("funnelDaily", "i2", { date: "2026-11-03", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 5 });
+      await until(async () => (await c.text('#funnel-ind tr[data-ind="Grocery"]')).includes("12"), "Grocery's visitors to update", 5000);
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => el.scrollLeft), sideways, "still scrolled sideways");
+      if (c.width <= 640) assert.ok(sideways > 0, "the table does scroll sideways on a phone");
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => getComputedStyle(el).overflowY), "hidden", "a table never takes the page's up and down swipe");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll");
+    },
+  },
+  {
     // CSmAMuwbwDkJjybn9oct: Conversion Funnel › By industry, under the headline cards. Visitors by GA4's
     // industry_interest (the last industry page viewed), a stacked mix bar, a sortable table, a row click that filters
     // the page, and a "⋯" menu per industry; with the custom dimension not registered it falls back with a tooltip.

@@ -47,7 +47,7 @@ function answerHtml(answer) {
   return out + esc(text.slice(at));
 }
 
-export function mountQuestionBankSection({ db, $ }) {
+export function mountQuestionBankSection({ db, $, steady }) {
   let entries = [], loaded = false, unsub = null, bound = false;
   let records = {}, syncPages = [], syncState = {}, syncLog = [], unsubSync = [];
   const open = new Set(); // expanded question ids
@@ -55,14 +55,14 @@ export function mountQuestionBankSection({ db, $ }) {
 
   function start() {
     if (unsub) return;
-    unsub = onSnapshot(collection(db, "siteQuestions"), (snap) => { entries = snap.docs.map((d) => normaliseEntry(d.id, d.data())); loaded = true; draw(); },
+    unsub = onSnapshot(collection(db, "siteQuestions"), (snap) => { entries = snap.docs.map((d) => normaliseEntry(d.id, d.data())); loaded = true; liveDraw(); },
       (err) => console.warn("backlog-tracker: question bank", err));
     const warn = (err) => console.warn("backlog-tracker: question bank sync", err);
     unsubSync = [
-      onSnapshot(collection(db, "siteQuestionSync"), (snap) => { records = {}; for (const d of snap.docs) records[d.id] = d.data() || {}; draw(); }, warn),
-      onSnapshot(collection(db, "siteQuestionPages"), (snap) => { syncPages = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); draw(); }, warn),
-      onSnapshot(doc(db, "consoleConfig", "siteQuestionSync"), (snap) => { syncState = (snap && typeof snap.data === "function" && snap.data()) || {}; draw(); }, warn),
-      onSnapshot(query(collection(db, "siteQuestionSyncLog"), orderBy("at", "desc"), limit(LOG_SHOWN)), (snap) => { syncLog = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); draw(); }, warn),
+      onSnapshot(collection(db, "siteQuestionSync"), (snap) => { records = {}; for (const d of snap.docs) records[d.id] = d.data() || {}; liveDraw(); }, warn),
+      onSnapshot(collection(db, "siteQuestionPages"), (snap) => { syncPages = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); liveDraw(); }, warn),
+      onSnapshot(doc(db, "consoleConfig", "siteQuestionSync"), (snap) => { syncState = (snap && typeof snap.data === "function" && snap.data()) || {}; liveDraw(); }, warn),
+      onSnapshot(query(collection(db, "siteQuestionSyncLog"), orderBy("at", "desc"), limit(LOG_SHOWN)), (snap) => { syncLog = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })); liveDraw(); }, warn),
     ];
   }
   function stop() { if (unsub) unsub(); unsub = null; for (const u of unsubSync) u(); unsubSync = []; }
@@ -180,7 +180,10 @@ export function mountQuestionBankSection({ db, $ }) {
     return `<div class="qb-pg" data-qb-pg="${esc(p.path)}">${head.html}<div id="${head.bodyId}"${head.isOpen ? "" : " hidden"}>${body}</div></div>`;
   }
 
-  function draw() {
+  // New data waits for the reader to stop scrolling (steady-render.js); a fold redraws at once.
+  function liveDraw() { steady.whenStill("question-bank", drawNow); }
+  function draw() { steady.keepPlace(drawNow); }
+  function drawNow() {
     if (!bound) return;
     const live = entries.filter((e) => e.status !== "retired");
     const pages = pagesOf(entries);
@@ -198,7 +201,7 @@ export function mountQuestionBankSection({ db, $ }) {
         + `<div class="qb-pages" data-qb-pages><h4 class="funnel-ai-sub" id="funnel-qb-pages-title">By page${tip(PAGES_HELP)}</h4>${pages.map((p) => pageHtml(p, byId, synced)).join("")}</div>`
         + `<div class="qb-sync" data-qb-sync-log>${logHtml()}</div>`;
     }
-    $("funnel-qb-body").innerHTML = head + body;
+    steady.setHtml($("funnel-qb-body"), head + body);
   }
   function render() { bind(); draw(); }
   return { start, stop, render };

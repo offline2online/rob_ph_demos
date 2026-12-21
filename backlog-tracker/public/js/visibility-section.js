@@ -49,13 +49,14 @@ const TILE_LABELS = { ranked: "In top 10", named: "Named in AI answers", cited: 
 const SCORE_HELP = "The latest share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and against the previous run.";
 const WORK_HELP = "Agent tickets doing search and AI work for this area: titles starting \"Search & AI:\" or \"SEO\" that name it, or name no area (site-wide). Each live date is marked on the trend chart.";
 
-export function mountVisibilitySection({ db, $ }) {
+export function mountVisibilitySection({ db, $, steady }) {
   let questions = [], checks = [], loaded = { q: false, c: false };
   let unsubs = [], bound = false;
   let industry = "";
   // The selected tab (a focus group), the page filter it last followed, and whether a tab route
   // in the URL still has to scroll the section into view once the data is there.
   let tab = VIS_FOCUS_GROUPS[0], lastFilter = null, scrollPending = false;
+  let shownTab = ""; // the tab last brought into view in the tab bar
   const open = new Set(); // expanded question ids
   const allQs = new Set(); // groups showing every question, not only absent or not checked
   let menu = null; // question id whose "⋯" menu is open
@@ -66,9 +67,9 @@ export function mountVisibilitySection({ db, $ }) {
 
   function start() {
     if (unsubs.length) return;
-    unsubs.push(onSnapshot(collection(db, "visibilityQuestions"), (snap) => { questions = snap.docs.map((d) => normaliseQuestion(d.id, d.data())); loaded.q = true; draw(); },
+    unsubs.push(onSnapshot(collection(db, "visibilityQuestions"), (snap) => { questions = snap.docs.map((d) => normaliseQuestion(d.id, d.data())); loaded.q = true; liveDraw(); },
       (err) => console.warn("backlog-tracker: visibility questions", err)));
-    unsubs.push(onSnapshot(collection(db, "visibilityChecks"), (snap) => { checks = snap.docs.map((d) => normaliseCheck(d.id, d.data())); loaded.c = true; draw(); },
+    unsubs.push(onSnapshot(collection(db, "visibilityChecks"), (snap) => { checks = snap.docs.map((d) => normaliseCheck(d.id, d.data())); loaded.c = true; liveDraw(); },
       (err) => console.warn("backlog-tracker: visibility checks", err)));
     if (document.documentElement.dataset.consoleRole !== "admin") { workState = "unavailable"; return; }
     // One title range per prefix; firestore.rules lets an admin read every ticket.
@@ -79,8 +80,8 @@ export function mountVisibilitySection({ db, $ }) {
         const byId = new Map(sets.flat().map((x) => [x.id, x]));
         work = workFromItems([...byId.values()]);
         workState = "ok";
-        draw();
-      }, (err) => { console.warn("backlog-tracker: visibility work", err); workState = "unavailable"; draw(); }));
+        liveDraw();
+      }, (err) => { console.warn("backlog-tracker: visibility work", err); workState = "unavailable"; liveDraw(); }));
     });
   }
   function stop() { unsubs.forEach((u) => u()); unsubs = []; closeMenu(); closeForm(); }
@@ -443,7 +444,11 @@ export function mountVisibilitySection({ db, $ }) {
     draw();
     if (fromUser) { const b = $(`funnel-vis-tab-${slug}`); if (b) b.focus(); }
   }
-  function draw() {
+  // New data waits for the reader to stop scrolling (steady-render.js); a tab, a fold or a menu
+  // redraws at once.
+  function liveDraw() { steady.whenStill("visibility", drawNow); }
+  function draw() { steady.keepPlace(drawNow); }
+  function drawNow() {
     if (!bound) return;
     const v = buildVisibility(questions, checks, "");
     const add = `<button type="button" class="btn-ghost vis-add" id="funnel-vis-add" data-editor-only><span class="material-symbols-outlined" aria-hidden="true">add</span><span>Add question</span></button>`;
@@ -453,11 +458,12 @@ export function mountVisibilitySection({ db, $ }) {
       const cur = v.industries.find((i) => i.slug === tab) || v.industries[0];
       body = tabsHtml() + `<div class="vis-panel" id="funnel-vis-panel" role="tabpanel" aria-labelledby="funnel-vis-tab-${esc(cur.slug)}">${industryHtml(cur)}</div>`;
     }
-    $("funnel-vis-body").innerHTML = head + body;
+    const wrote = steady.setHtml($("funnel-vis-body"), head + body);
     if (menu && !$("funnel-vis-body").querySelector(`[data-vis-menu="${CSS.escape(menu)}"]`)) closeMenu();
-    // On a phone the tab bar scrolls sideways: keep the selected tab in view.
+    // On a phone the tab bar scrolls sideways: bring a newly selected tab into view.
     const bar = $("funnel-vis-body").querySelector(".vis-tabs"), sel = bar && bar.querySelector('[aria-selected="true"]');
-    if (bar && sel && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, sel.offsetLeft - bar.offsetLeft - 16);
+    if (wrote && bar && sel && shownTab !== tab && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, sel.offsetLeft - bar.offsetLeft - 16);
+    if (bar) shownTab = tab;
     if (scrollPending && body) { scrollPending = false; requestAnimationFrame(() => { const s = $("funnel-vis"); if (s) s.scrollIntoView({ block: "start" }); }); }
   }
   // Called by the page on every render with its Industry filter (a display name, "" for all).

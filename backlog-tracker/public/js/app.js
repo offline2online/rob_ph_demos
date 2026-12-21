@@ -3675,6 +3675,8 @@ function stickyTopbarBottom() {
   return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
 }
 function projectAtTopOfScreen() {
+  // Runs on every scroll frame of every page: with the board hidden there is nothing to measure.
+  if (document.getElementById("projects-root").hidden) return null;
   const edge = stickyTopbarBottom();
   let current = null;
   document.querySelectorAll(".project").forEach((section) => {
@@ -3774,11 +3776,15 @@ window.addEventListener("resize", queueMobileBarSync);
 // the topbar's own height, so this doesn't need to run on every scroll frame
 // the way queueMobileBarSync above does.
 const topbarEl = document.querySelector(".topbar");
+// Written only when it changed: a phone browser fires resize while its address
+// bar slides away mid-scroll, and writing a variable on the root restyles the page.
+let stickyTopbarH = "";
 function syncStickyTopbarOffset() {
   if (!topbarEl) return;
-  document.documentElement.style.setProperty(
-    "--sticky-topbar-h", `${topbarEl.getBoundingClientRect().height}px`
-  );
+  const h = `${topbarEl.getBoundingClientRect().height}px`;
+  if (h === stickyTopbarH) return;
+  stickyTopbarH = h;
+  document.documentElement.style.setProperty("--sticky-topbar-h", h);
 }
 window.addEventListener("resize", syncStickyTopbarOffset);
 syncStickyTopbarOffset();
@@ -14760,10 +14766,12 @@ function saveScrollMemory() {
   try { sessionStorage.setItem(scrollMemoryKey(), String(window.scrollY)); } catch { /* ignore */ }
 }
 (() => {
-  let raf = 0;
+  // Saved once the scroll settles (pagehide covers a reload before that): sessionStorage
+  // is synchronous, so a write per frame is work in the middle of the scroll.
+  let settle = 0;
   window.addEventListener("scroll", () => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; saveScrollMemory(); });
+    clearTimeout(settle);
+    settle = setTimeout(saveScrollMemory, 150);
   }, { passive: true });
   window.addEventListener("pagehide", saveScrollMemory);
 })();

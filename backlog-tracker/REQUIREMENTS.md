@@ -7595,6 +7595,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   of the top; its bar is as wide as Won's. Until the export is set up it
   reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
+- **Live updates never move the page under the reader (21 Dec 2026, ticket
+  D1yPy48nwj1rIV2ztzly; `public/js/steady-render.js`).** The page redraws from
+  about ten live listeners. Every section (Search & AI visibility and Question
+  bank included) writes its HTML with `steady.setHtml`, never `innerHTML`: an
+  unchanged section is left alone and a table or tab bar scrolled sideways stays
+  where it was. A redraw caused by new data goes through `steady.whenStill`: it
+  waits until the finger is up and the scroll has stopped. Every redraw, a
+  person's own included, goes through `steady.keepPlace`, which puts what is at
+  the top of the screen back where it was (Safari may not do this itself, so
+  `.funnel-ap` turns the browser's own scroll anchoring off). A new section on this page follows the
+  same three rules. Tables scroll sideways only (`overflow-y: hidden`). In
+  `app.js`, scrolling does no board work while the board is hidden, the scroll
+  position is saved once the scroll settles, and `--sticky-topbar-h` is written
+  only when it changes.
 - **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
   in `funnel-core.js`, `#funnel-ind`):** which industries the website's
   visitors come from and how each converts, directly under the headline cards

@@ -266,7 +266,9 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
    figures, then the funnel in the one accent at decreasing opacity, rounded bars. ── */
 :root { --ap-up: #248a3d; --ap-down: #d70015; }
 :root[data-theme="dark"] { --ap-up: #30d158; --ap-down: #ff6961; }
-.funnel-ap { --funnel-gap: var(--ap-s2); }
+/* overflow-anchor: steady-render.js puts the reader's place back itself, on Safari too, so the
+   browser must not correct the same shift a second time (D1yPy48nwj1rIV2ztzly). */
+.funnel-ap { --funnel-gap: var(--ap-s2); overflow-anchor: none; }
 .funnel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ap-s1) var(--ap-s2); }
 .funnel-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ap-s1) 12px; min-width: 0; }
 .funnel-title h2 { display: inline-flex; align-items: center; gap: 6px; }
@@ -368,7 +370,8 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-ind-mix { display: flex; gap: 2px; height: 12px; margin-bottom: var(--ap-s2); border-radius: 6px; overflow: hidden; }
 .funnel-ind-seg { flex: 1 1 0; min-width: 3px; background: var(--primary); opacity: var(--funnel-o, 1); }
 .funnel-ind-seg.funnel-ind-seg-grey { background: var(--text-muted); opacity: .35; }
-.funnel-ind-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* Sideways only: overflow-y hidden (auto on one axis makes the other auto too), so a swipe up or down that starts on a table always scrolls the page. */
+.funnel-ind-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
 .funnel-ind-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .funnel-ind-table th, .funnel-ind-table td { height: 44px; padding: 0 8px; text-align: right; white-space: nowrap; border-top: .5px solid var(--ap-divider); color: var(--text); font-weight: 400; }
 .funnel-ind-table thead th { border-top: 0; font-size: 13px; font-weight: 500; color: var(--text-muted); vertical-align: middle; }
@@ -377,7 +380,7 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .funnel-ind-sort { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .funnel-ind-arrow { font-size: 14px; }
 .funnel-ind-click { cursor: pointer; }
-.funnel-ind-click:hover > * { box-shadow: inset 0 0 0 100vmax rgba(120, 120, 128, .07); }
+@media (hover: hover) { .funnel-ind-click:hover > * { box-shadow: inset 0 0 0 100vmax rgba(120, 120, 128, .07); } }
 .funnel-ind-sel > * { box-shadow: inset 0 0 0 100vmax var(--primary-tint); }
 .funnel-ind-name { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
 .funnel-ind-name-plain { color: var(--text-muted); cursor: default; }
