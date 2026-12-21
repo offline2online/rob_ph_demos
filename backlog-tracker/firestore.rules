@@ -531,6 +531,9 @@ service cloud.firestore {
         // applied and checked live. processDeployTrain merges a PH Website
         // train only on it, so a browser never writes it.
         "wordpressStep",
+        // The weekly visibility check (mtJeb2vTSrLvt3oFeniY): which tickets are
+        // its runs, and how each ended. The automation and the run write it.
+        "weeklyCheck",
         // Heartbeats and build attempts (14 Nov 2026): a build session's own
         // report (status, heartbeatAt, phase, attemptId), the id of the
         // attempt the card is waiting on, and the id a patch was handed back

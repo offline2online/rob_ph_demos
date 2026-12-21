@@ -516,7 +516,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
-| | `record_visibility_check` (Search & AI visibility: one run's rows) | `list_visibility_questions`, `get_visibility_summary` | | | |
+| | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
 | | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
@@ -1895,8 +1895,9 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
   projectId, status, column, liveDate, groups}`, live first (`liveDate`: UTC day
   of `mergedAt`, else of entering Deployed); for `industry`, its own and
-  site-wide; with none, the focus groups' and site-wide. Quote it in the weekly
-  rankings report.
+  site-wide; with none, the focus groups' and site-wide.
+- `set_visibility_check_schedule` (admin; `weekday?`, `time?`, `enabled?`):
+  `REQUIREMENTS.md` → "The weekly visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
@@ -1920,6 +1921,6 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   - `[vendor-size]`: a small vendor against larger, venture-backed SaaS vendors.
 
   Example: `notes: "[ops-burden] [vendor-size] Recommended the self-hosted model
-  for data ownership."` These questions compare deployment models: keep vendor
+  for data ownership."` Keep vendor
   names out of the notes' own wording and put any vendors the answer named in
   `otherVendors`, as on every other question.

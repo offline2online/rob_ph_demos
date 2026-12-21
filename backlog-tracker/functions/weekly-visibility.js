@@ -1,0 +1,263 @@
+"use strict";
+// The weekly search and AI visibility check, as a ticket that schedules itself
+// (ticket mtJeb2vTSrLvt3oFeniY, 22 Dec 2026).
+//
+// One ticket in PROJECT_ID runs per week (Mondays 6:40 am Sydney time unless
+// consoleConfig/weeklyVisibility says otherwise). It changes data, not code: the
+// session records rows with record_visibility_check and reports on its card; the
+// automation (scripts/run-backlog-automation.js → sweepWeeklyVisibility) counts
+// what was really stored, writes the result comment, closes the ticket (straight to
+// Merged to Main as a no-deployment card; the finished run before it is archived)
+// and creates the next one. The chain is kept by the automation, never by the session,
+// so a run that fails, stalls, is dropped or is archived cannot break it.
+//
+// backlogItems.weeklyCheck (a pipeline field) marks these tickets:
+//   { kind: "visibility", catchUp, at (the planned start),
+//     state: "open" | "completed" | "missed" | "cancelled",
+//     runDate, unchecked: [{questionId, surface, reason}]   ← the session's report
+//     missedReason, result, settledAt }                     ← the automation's
+//
+// Pure: no Firebase, no clock of its own. Tests: test/weekly-visibility.test.js.
+const st = require("./schedule-time");
+const core = require("./visibility-core");
+
+const KIND = "visibility";
+const PROJECT_ID = "oTcLAbnhUUO2S7NkbsuV"; // Backlog Tracker & FAQs
+const SETTINGS_DOC = "weeklyVisibility"; // consoleConfig/{this}
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const DEFAULTS = { enabled: true, weekday: "monday", time: "06:40" };
+const SURFACES = ["web-search", "google-ai-overview"]; // the names the 15 Dec 2026 baseline used
+const SURFACE_TEXT = { "web-search": "Google web search", "google-ai-overview": "Google's AI answer" };
+// A run not finished this long after its start is missed. The scheduler drops a
+// held ticket at the same age (SCHEDULE_STALE_MS).
+const RUN_DEADLINE_MS = st.SCHEDULE_STALE_MS;
+// The first run waits for the release's own deploy to finish.
+const CATCH_UP_DELAY_MS = 20 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NO_REASON = "The run gave no reason.";
+
+const timeOk = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ""));
+// 2:00 to 2:59 am does not exist, or happens twice, when Sydney's clocks change.
+const timeProblem = (t) => (!timeOk(t) ? "time is HH:MM, 24-hour, Sydney time (e.g. 06:40)."
+  : String(t).startsWith("02:") ? "Pick a time outside 2:00 to 2:59 am: Sydney's clocks change then." : "");
+
+function settingsFrom(doc) {
+  const d = doc || {};
+  return {
+    enabled: d.enabled !== false,
+    weekday: WEEKDAYS.includes(d.weekday) ? d.weekday : DEFAULTS.weekday,
+    time: timeProblem(d.time) ? DEFAULTS.time : d.time,
+  };
+}
+const settingsText = (s) => `${s.weekday[0].toUpperCase()}${s.weekday.slice(1)}s at ${s.time}, Sydney time`;
+
+const sydneyDay = (ms) => st.toSydneyInputValue(ms).slice(0, 10);
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
+// The first planned start strictly after `after`. Counted in Sydney calendar days, so
+// it stays at the same wall-clock time through daylight saving.
+function nextStart(settings, after) {
+  const today = sydneyDay(after);
+  for (let i = 0; i <= 7; i++) {
+    const day = addDays(today, i);
+    if (WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] !== settings.weekday) continue;
+    const ms = st.sydneyWallToInstant(`${day}T${settings.time}`).ms;
+    if (ms > after) return ms;
+  }
+  throw new Error(`weekly-visibility: no start found for ${JSON.stringify(settings)}`);
+}
+
+const isWeekly = (item) => !!(item && item.weeklyCheck && item.weeklyCheck.kind === KIND);
+const isOpen = (c) => !["completed", "missed", "cancelled"].includes(c.weeklyCheck.state);
+const startedAt = (c) => st.toMs(c.lastFire && c.lastFire.sessionId ? c.lastFire.at : null);
+// When this run is due: its plan, or a later time a person gave it on the card.
+const dueAt = (c) => Math.max(st.toMs(c.weeklyCheck.at) || 0, st.toMs(c.scheduledBuildAt) || 0);
+
+// The session's own report, if it belongs to the latest fire.
+function reported(c) {
+  const bs = c.buildSession || {};
+  if (bs.status !== "done" && bs.status !== "error") return null;
+  const at = Math.max(st.toMs(bs.reportedAt) || 0, st.toMs(bs.finishedAt) || 0);
+  return at >= (startedAt(c) || 0) ? bs : null;
+}
+
+// What to do with one open ticket: null (leave it), {action:"finish"}, or
+// {action:"missed", reason}.
+function runOutcome(c, now) {
+  if (c.status === "archived") return { action: "missed", reason: "its ticket was archived before the check finished" };
+  if ((c.status || "backlog") !== "backlog") return { action: "missed", reason: "its ticket was moved out of Backlog before the check finished" };
+  const bs = reported(c);
+  if (bs && bs.status === "done") return { action: "finish" };
+  if (bs) return { action: "missed", reason: `the run stopped with an error${bs.errorMessage ? `: ${String(bs.errorMessage).slice(0, 300)}` : ""}` };
+  if (now - dueAt(c) <= RUN_DEADLINE_MS) return null;
+  if (c.blocked && c.blocked.reason) return { action: "missed", reason: `the ticket was flagged (${c.blocked.reason}) for over 24 hours` };
+  return { action: "missed", reason: startedAt(c) ? "the run started but did not finish within 24 hours" : "the run did not start within 24 hours of its time" };
+}
+
+const longDate = (ms) => st.formatSydney(ms).replace(/^\w+ /, "").replace(/,.*$/, "");
+function titleFor(at, catchUp) { return `Weekly search and AI visibility check: ${catchUp ? "catch-up, " : ""}${longDate(at)}`; }
+// One id per planned day, so writing the same week's ticket twice is refused by Firestore.
+function idFor(at, catchUp, taken = new Set()) {
+  const base = `weekly-visibility-${catchUp ? "catch-up" : sydneyDay(at)}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+// No file paths or code names in the Outcome: the build order would queue other tickets behind it.
+function descFor(catchUp) {
+  return `## Outcome
+Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened, or whose AI answer did not show, stays unchecked with the reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
+
+## Test steps
+1. When the run finishes, this ticket has a comment with the questions checked and missed and the change per category, and it is closed without passing through Ready for Testing.
+2. Search & AI visibility shows the new run date if anything was checked.
+3. Exactly one upcoming weekly check ticket exists.
+
+## Dependencies
+None
+
+## Spec reference
+The routine instructions, "The weekly visibility run".`;
+}
+
+// The whole new ticket. `missed`: {count, reason} when the run before it was missed.
+function ticketFor({ at, catchUp = false, missed = null, taken, now }) {
+  const stamp = new Date(now);
+  const missedText = missed ? `The last ${missed.count > 1 ? `${missed.count} weekly visibility checks were` : "weekly visibility check was"} missed. Latest reason: ${missed.reason.replace(/\.$/, "")}.` : null;
+  return {
+    id: idFor(at, catchUp, taken),
+    fields: {
+      projectId: PROJECT_ID, title: titleFor(at, catchUp), desc: descFor(catchUp),
+      type: "feature", status: "backlog", category: "Backend / Infrastructure",
+      model: "standard", modelAuto: false,
+      scheduledBuildAt: new Date(at), scheduledBuildBy: null,
+      weeklyCheck: { kind: KIND, catchUp, at: new Date(at), state: "open" },
+      ...(missed ? { startNotice: { kind: "weekly-missed", text: missedText, at: stamp }, notes: [{ author: "backlog-automation", text: missedText, at: stamp.toISOString() }] } : {}),
+      createdByEmail: "backlog-automation", createdVia: "automation", createdAt: stamp, updatedAt: stamp,
+    },
+  };
+}
+
+// Everything one sweep does. `cards` is every ticket carrying weeklyCheck, archived
+// ones included. The order matters: settle what ended, then make sure one is upcoming.
+//   settle: [{card, action: "finish" | "missed", reason}]
+//   cancel: [card]            the check was switched off
+//   move:   [{card, at}]      the setting changed
+//   needsNext: true when no ticket is left open after `settle`
+function sweepPlan(cards, settings, now) {
+  const open = (cards || []).filter((c) => isWeekly(c) && isOpen(c));
+  const out = { settle: [], cancel: [], move: [], needsNext: false };
+  let left = 0;
+  for (const card of open) {
+    const o = runOutcome(card, now);
+    if (o) { out.settle.push({ card, ...o }); continue; }
+    const started = Number.isFinite(startedAt(card));
+    const planned = st.toMs(card.weeklyCheck.at);
+    if (!settings.enabled && !started) { out.cancel.push(card); continue; }
+    left++;
+    // Follow the setting, unless a person moved this ticket's time by hand.
+    if (!started && !card.weeklyCheck.catchUp && planned > now && st.toMs(card.scheduledBuildAt) === planned) {
+      const at = nextStart(settings, now);
+      const lastDone = lastPlanned(cards.filter((c) => c !== card));
+      const want = at > lastDone ? at : nextStart(settings, lastDone);
+      if (want !== planned) out.move.push({ card, at: want });
+    }
+  }
+  out.needsNext = settings.enabled && left === 0;
+  return out;
+}
+const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isWeekly(c) && !c.weeklyCheck.catchUp && c.weeklyCheck.state !== "cancelled").map((c) => st.toMs(c.weeklyCheck.at) || 0));
+
+// The ticket to create when needsNext. The very first is the catch-up run.
+function nextTicket(cards, settings, now, missed = null) {
+  const mine = (cards || []).filter(isWeekly);
+  const taken = new Set(mine.map((c) => c.id));
+  if (!mine.length) return ticketFor({ at: now + CATCH_UP_DELAY_MS, catchUp: true, taken, now });
+  return ticketFor({ at: nextStart(settings, Math.max(now, lastPlanned(mine))), missed, taken, now });
+}
+
+// ── The result ─────────────────────────────────────────────────────────────
+// Counted from the stored rows, never from what the session says it did.
+function runResult({ card, questions, checks, now }) {
+  const w = card.weeklyCheck;
+  const from = sydneyDay(Math.min(st.toMs(w.at), startedAt(card) || Infinity));
+  const today = sydneyDay(now);
+  const said = String(w.runDate || "");
+  const runDate = core.isValidDate(said) && said >= from && said <= today ? said : null;
+  const active = questions.filter((q) => q.active && core.isFocusGroup(q.industry));
+  const have = new Set(runDate ? checks.filter((c) => c.runDate === runDate).map((c) => `${c.surface}|${c.questionId}`) : []);
+  const reasons = new Map((Array.isArray(w.unchecked) ? w.unchecked : []).filter(Boolean)
+    .map((u) => [`${u.surface}|${u.questionId}`, String(u.reason || "").trim().slice(0, 300)]));
+  const surfaces = SURFACES.map((surface) => ({ surface, checked: active.filter((q) => have.has(`${surface}|${q.id}`)).length, of: active.length }));
+  const missed = [];
+  for (const surface of SURFACES) for (const q of active) {
+    const k = `${surface}|${q.id}`;
+    if (!have.has(k)) missed.push({ questionId: q.id, surface, reason: reasons.get(k) || NO_REASON });
+  }
+  return { runDate, surfaces, missed, checkedAny: surfaces.some((s) => s.checked > 0) };
+}
+
+// How many runs in a row ended missed, newest first (a cancelled one is not a miss).
+function missedInARow(cards) {
+  const ended = cards.filter((c) => isWeekly(c) && ["completed", "missed"].includes(c.weeklyCheck.state))
+    .sort((a, b) => st.toMs(b.weeklyCheck.at) - st.toMs(a.weeklyCheck.at));
+  const n = ended.findIndex((c) => c.weeklyCheck.state === "completed");
+  return n < 0 ? ended.length : n;
+}
+
+const pts = (n) => (n === 0 ? "no change" : `${n > 0 ? "up" : "down"} ${Math.abs(n)} point${Math.abs(n) === 1 ? "" : "s"}`);
+function metricText(label, m, runDate) {
+  if (!m || m.date !== runDate || !m.of) return `${label} not checked`;
+  return `${label} ${m.n} of ${m.of}${m.change == null ? "" : ` (${pts(m.change)} since ${m.prevDate})`}`;
+}
+// "Google web search: <reason>: 3 questions (a, b, c)", one line per reason.
+function missedLines(missed) {
+  const by = new Map();
+  for (const m of missed) {
+    const k = `${m.surface}|${m.reason}`;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(m.questionId);
+  }
+  return [...by].map(([k, ids]) => {
+    const [surface, ...reason] = k.split("|");
+    return `- ${SURFACE_TEXT[surface]}, ${ids.length} question${ids.length === 1 ? "" : "s"}: ${reason.join("|").replace(/\.$/, "")}. (${ids.join(", ")})`;
+  });
+}
+function resultComment(result, questions, checks) {
+  const lines = [result.surfaces.map((s) => `${SURFACE_TEXT[s.surface]}: ${s.checked} of ${s.of} questions checked`).join(". ") + "."];
+  if (result.checkedAny) {
+    lines[0] = `Weekly check of ${result.runDate} finished. ${lines[0]}`;
+    for (const g of core.visibilitySummary(questions, checks, "")) {
+      lines.push(`- ${g.name}: ${[metricText("in the top 10", g.ranked, result.runDate), metricText("named", g.named, result.runDate), metricText("cited", g.cited, result.runDate)].join("; ")}.`);
+    }
+  } else lines[0] = `Nothing was checked this week, so no result was recorded. ${lines[0]}`;
+  if (result.missed.length) lines.push("Not checked:", ...missedLines(result.missed));
+  return lines.join("\n");
+}
+
+// ── The session's text ─────────────────────────────────────────────────────
+// Replaces the build text (patch, tests, train): this run writes no code.
+function fireText({ item, projectId, projectName, buildAttemptId, suffix = "" }) {
+  const id = item.id;
+  return `=== WEEKLY VISIBILITY RUN ===
+Project: "${projectName}" (projectId: ${projectId}), ticket ${id}: ${item.title}
+
+This is a data run, not a build. Follow ROUTINE_INSTRUCTIONS.md → "The weekly visibility run" and only that section. Write no code, set no patchFiles or patchReady, move no card, create no ticket: the board's automation writes the result comment, closes this ticket and creates next week's.
+
+In short: list_visibility_questions; check every one on Google web search and Google's AI answer, signed out, from its location, never-checked questions first; save with record_visibility_check (surfaces "web-search" and "google-ai-overview"). A page that does not open, or an answer that does not show, is left unchecked with the reason in weeklyCheck.unchecked. Never use another source under Google's name, never try to get past a block or a robot check, and never invent a result.
+
+HEARTBEAT: build attempt ${buildAttemptId}. As your first action, at each phase change and at least every 10 minutes, PATCH backlogItems/${id} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading" or "testing") and buildSession.attemptId "${buildAttemptId}", an updateMask of exactly those three field paths. If the card's buildAttemptId is no longer "${buildAttemptId}", another session has this run: stop and write nothing more.
+
+When you finish, PATCH backlogItems/${id} once with weeklyCheck.runDate, weeklyCheck.unchecked, buildSession.status "done" (also when nothing could be checked; "error" with buildSession.errorMessage only if the run itself broke) and buildSession.finishedAt, naming exactly those field paths in the updateMask. Do not write projects/${projectId}.notifyRoutine. Nobody is watching: ask nothing and never set blocked.
+=== END WEEKLY VISIBILITY RUN ===${suffix}`;
+}
+
+// A whole-column Ready for Dev click names no tickets: it must not run next Monday's check today.
+const heldForItsTime = (item, now) => isWeekly(item) && st.toMs(item.scheduledBuildAt) > now;
+
+module.exports = {
+  KIND, PROJECT_ID, SETTINGS_DOC, WEEKDAYS, DEFAULTS, SURFACES, RUN_DEADLINE_MS, CATCH_UP_DELAY_MS, NO_REASON,
+  timeProblem, settingsFrom, settingsText, nextStart, isWeekly, titleFor, runOutcome, ticketFor, sweepPlan, nextTicket,
+  missedInARow, runResult, resultComment, fireText, heldForItsTime,
+};

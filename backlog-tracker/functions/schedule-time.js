@@ -149,7 +149,8 @@ function scheduleDuePlan(item, project, now = Date.now(), ctx = {}) {
   if (ctx.building) return { action: "drop", reason: `Its scheduled start (${when}) came while it was already being built, so nothing more was started.` };
   if (now - at > SCHEDULE_STALE_MS) return { action: "drop", reason: `The scheduled start (${when}) expired: it was held for over 24 hours, so it was not started. Set a new time or click Ready for Dev.` };
   if (item.blocked && item.blocked.reason) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the ticket is flagged (${item.blocked.reason}); it starts once that is cleared.` };
-  if (project && project.trainLocked) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the project's release is closing; it starts once the release merges.` };
+  // (A weekly check run changes data, not code, so a closing release does not hold it.)
+  if (project && project.trainLocked && !item.weeklyCheck) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the project's release is closing; it starts once the release merges.` };
   if (project && project.finalised) return { action: "drop", reason: `The scheduled start (${when}) was cleared: the project is finalised.` };
   return { action: "fire", reason: `Started on schedule: set for ${when}${item.scheduledBuildBy ? ` by ${item.scheduledBuildBy}` : ""}.` };
 }
