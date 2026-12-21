@@ -257,10 +257,14 @@ safe and moving:
   (or no answer) is marked `retrying` and the automation's sweep
   re-requests it — three attempts over about 15 minutes, fires spaced
   1.5 s apart, and the rest of a batch deferred once the endpoint says 429.
-  A request older than 30 minutes with no session since gets one note —
-  "The automatic rebuild requested at … never started (…). Click Ready for
-  Dev to build it again." — and `rebuildRequestedAt` is cleared. Tests:
-  `test/rebuild-requests.test.js`, `test/notify-fanout.test.js`.
+  A request older than 10 minutes with no session since is asked for again,
+  twice at most; if it still has not started, the build is queued again on
+  the next best model (`silenceReroute`; Fable work stays on Fable) with a
+  note saying so. It is never marked errored or parked, and nobody has to
+  click Ready for Dev. `rebuildRequestedAt` is stamped afresh by each new
+  request and cleared once a session starts. See `REQUIREMENTS.md` →
+  "Heartbeats and build attempts". Tests: `test/rebuild-requests.test.js`,
+  `test/build-preflight.test.js`, `test/notify-fanout.test.js`.
 - **Build order** (`functions/build-order.js`, 14 Nov 2026) — dependencies
   are read from the Dependencies section at intake (`onBacklogItemDependencies`)
   and can be set under Edit item → Builds after or over MCP; a Ready for Dev

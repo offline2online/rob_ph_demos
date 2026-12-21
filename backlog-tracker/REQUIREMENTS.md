@@ -1231,21 +1231,32 @@ answer is `retrying`: the sweep (`sweepRebuildRequests`) re-requests it once
 `nextAttemptAt` passes — 3 attempts, 5 then 10 minutes apart; other 4xx are
 `failed` immediately. Fires are spaced 1.5 s apart and, after a 429, the rest
 of the batch is deferred (up to 6 deferrals) rather than fired into it. Each
-sweep, a Backlog card whose `rebuildRequestedAt` is over 30 minutes old with
-no session started since and no patch handed over is first asked for again
+sweep, a Backlog card whose `rebuildRequestedAt` is over 10 minutes old
+(`REBUILD_NEVER_STARTED_MS`; 30 until 21 Dec 2026) with no session started
+since and no patch handed over is first asked for again on the same model
 (up to `REBUILD_START_RETRIES` = 2, counted in `rebuildStartRetries`; 25 Oct
-2026). A started session that goes quiet is restarted once
-(`buildSessionRetries`), then marked `buildSession.status: "error"` with a
-note, which releases the project's hand-off (`sweepSilentBuildSessions`);
-"quiet" is judged from the session's heartbeat, not its start time — see
-"Heartbeats and build attempts" below. A
-dispatched baseline check on main that is still running after
-`BASE_CHECK_GIVE_UP_MS` is treated as never run and the culprit is sent back.
-Only then does a card get one note — "The
-automatic rebuild requested at <time> never started (<error>). Click Ready
-for Dev to build it again." — and `rebuildRequestedAt` is cleared, so it is
-posted once. Tests: `test/rebuild-requests.test.js` (which cards are
-noted, the wording), `test/notify-fanout.test.js` (retry policy, `lastFire`).
+2026), each request restarting the 10 minutes. If those do not start either,
+the sweep asks `silenceReroute` (`functions/build-preflight.js`) and queues
+the build again at once on the next best model (Advanced ↔ Standard), with
+one note: "The automatic rebuild requested at <time> never started
+(<error>), after 2 more requests. Re-routed to <model>: …". The new request
+stamps `rebuildRequestedAt` afresh and resets the retries; the marker is
+cleared only once the request is answered (a session started, a patch was
+handed over, the card left Backlog) or the card was flagged meanwhile. A
+started session that goes quiet is queued again the same way, at once and
+without the two same-model retries (`sweepSilentBuildSessions`); "quiet" is
+judged from the session's heartbeat, not its start time. Neither sweep marks
+a silent or never-started build errored or parks it: when both models have
+been tried it keeps trying, and video and animation work is queued for Fable
+again instead of changing model. Only a session still beating after 3 hours
+is flagged for a person. While the project's release is closing (`trainLocked`), both
+wait until it has merged. See "Heartbeats and build attempts" and "Advisor
+pre-flight at the build trigger" below. A dispatched baseline check on main
+that is still running after `BASE_CHECK_GIVE_UP_MS` is treated as never run
+and the culprit is sent back. Tests: `test/rebuild-requests.test.js` (which
+cards are asked for again or re-routed, the wording),
+`test/build-preflight.test.js` (the next best model),
+`test/notify-fanout.test.js` (retry policy, `lastFire`).
 
 #### Heartbeats and build attempts (stuck detection, 14 Nov 2026)
 
