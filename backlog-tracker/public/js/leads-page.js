@@ -34,7 +34,7 @@
 // operators switch shows one pipeline at a time, each with its own lanes,
 // and a network operator inquiry is never matched to Prospects (TAM) or researched.
 import {
-  collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, writeBatch, runTransaction,
+  collection, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   BUYING_ROLES, normaliseLead, groupByStage, leadFromForm, blankContact, stageLabel, roleLabel,
@@ -58,7 +58,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</
 const safeUrl = (u) => { try { const x = new URL(String(u)); return x.protocol === "https:" || x.protocol === "http:" ? x.href : ""; } catch { return ""; } };
 const $ = (id) => document.getElementById(id);
 
-export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert = async (m) => window.alert(m), confirm: showConfirm = async (m) => window.confirm(m), runDelete }) {
+export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert = async (m) => window.alert(m), confirm: showConfirm = async (m) => window.confirm(m) }) {
   const page = $("leads-page");
   const board = $("leads-board");
   const backdrop = $("lead-backdrop");
@@ -820,12 +820,6 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
     if (sel && summaryId) moveTo(summaryId, sel.value);
   });
   $("lead-sum-edit").addEventListener("click", () => { const id = summaryId; closeSummary(false); openLead(id); });
-  // The lead stays, and stays open, until the server has deleted it (delete-flow.js).
-  const deleteLead = (l, button, after) => runDelete({
-    key: `leads/${l.id}`, button, after,
-    remove: () => runTransaction(db, async (tx) => { tx.delete(doc(db, "leads", l.id)); }),
-    busyText: "Deleting lead…", doneText: "Lead deleted", failTitle: "Lead not deleted",
-  });
   $("lead-sum-delete").addEventListener("click", async () => {
     const l = leads.find((x) => x.id === summaryId);
     if (!l || !canEdit()) return;
@@ -836,7 +830,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
       return;
     }
     delete btn.dataset.armed; btn.textContent = "Delete lead";
-    await deleteLead(l, btn, () => { if (summaryId === l.id) closeSummary(false); });
+    try { await deleteDoc(doc(db, "leads", l.id)); closeSummary(false); } catch (err) { $("lead-sum-status").textContent = `Couldn't delete: ${err && err.message ? err.message : err}`; }
   });
   $("lead-sum-enrich").addEventListener("click", async () => {
     if (!canEdit() || !summaryId) return;
@@ -1086,7 +1080,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
       return;
     }
     delete btn.dataset.armed; btn.textContent = "Delete lead";
-    await deleteLead(l, btn, () => { if (openId === l.id) closeLead(); });
+    try { await deleteDoc(doc(db, "leads", l.id)); closeLead(); } catch (err) { setError(`Couldn't delete: ${err && err.message ? err.message : err}`); }
   });
 
   // Queues an enrichment run for a saved lead. The agent's findings arrive

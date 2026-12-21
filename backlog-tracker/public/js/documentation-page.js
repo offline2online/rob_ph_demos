@@ -14,12 +14,12 @@
 // It deliberately uses none of the attributes the Help Centre's document-wide
 // handlers listen for (data-drag-kind, data-add-sub, data-order-id), so the
 // two pages never act on each other's rows.
-import { doc, writeBatch, serverTimestamp, addDoc, setDoc, collection } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+import { doc, writeBatch, serverTimestamp, addDoc, setDoc, deleteDoc, collection } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { orderOf, byOrder, DOC_TYPE_LABEL, DOC_SECTION_ICONS, childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor, isSyncedDoc } from "./documentation-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const icon = (name, cls = "") => `<span class="material-symbols-outlined${cls ? " " + cls : ""}" aria-hidden="true">${name}</span>`;
-export function mountDocumentationPage({ db, getCategories, getArticles, canEdit, openDoc, newDoc, alert, confirm, deleteCategory: removeSection, prompt, fields }) {
+export function mountDocumentationPage({ db, getCategories, getArticles, canEdit, openDoc, newDoc, alert, confirm, prompt, fields }) {
   const $ = (id) => document.getElementById(id);
   const page = $("documentation-page");
   let selected = null;               // category id
@@ -183,7 +183,8 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
     const c = cats().find((x) => x.id === id);
     if (!c || !canEdit()) return;
     if (childrenOf(cats(), id).length || docsIn(id).length) { await alert("This section still has folders or documents in it — move or delete those first."); return; }
-    if (!(await removeSection(c))) return; // cancelled, or refused and said why
+    if (!(await confirm(`Delete "${c.name}"? This can't be undone.`, { title: "Delete section", okLabel: "Delete", danger: true }))) return;
+    await deleteDoc(doc(db, "docCategories", id));
     if (selected === id) selected = c.parentId || null;
     render();
   }

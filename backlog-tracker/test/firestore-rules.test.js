@@ -272,17 +272,6 @@ async function main() {
   await check("Signed-out visitor cannot read backlog items", "deny", () => getDoc(doc(as(null), "backlogItems/i1")));
   await check("Stranger cannot delete a backlog item", "deny", () => deleteDoc(doc(as(STRANGER), "backlogItems/i1")));
 
-  // ── Deleting a ticket (HYNXQVbh0YKAHkSxXGfZ) ───────────────────────────
-  await env.withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore();
-    await setDoc(doc(db, "backlogItems/iDelPlain"), Object.assign({}, ITEM, { status: "backlog" }));
-    await setDoc(doc(db, "backlogItems/iDelBuilt"), Object.assign({}, ITEM, { status: "backlog", patchReady: true }));
-    await setDoc(doc(db, "backlogItems/iDelLive"), Object.assign({}, ITEM, { status: "published-live" }));
-  });
-  await check("An admin cannot delete a ticket whose build is about to land", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelBuilt")));
-  await check("An admin cannot delete a shipped ticket", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelLive")));
-  await check("An admin can delete a Backlog ticket", "allow", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelPlain")));
-
   // ── The help centre stays publicly readable, never publicly writable ────
   await check("Anyone may READ a help-centre article (the public FAQ site)", "allow", () =>
     getDoc(doc(as(null), "faqArticles/a1")));

@@ -3127,9 +3127,8 @@ actually opening the PR and flipping `status` to `ready-for-testing` — a
 short window (the workflow polls every ~2 minutes) but one with real,
 already-written work behind the card. In that window the card:
 
-- Drops its checkbox, edit/comment pencil and move-forward arrow. Its
-  comments open read-only. Its delete bin stays, and pressing it says why the
-  ticket can't be deleted (see "Deleting, everywhere in the console" below).
+- Drops its checkbox, edit/comment pencil, quick-comment icon, move-forward
+  arrow, and delete button entirely — nothing on it is a live control.
 - Renders greyed out (`.card-in-development`) with a passive "In
   development — locked" line where the move-forward arrow would be,
   the same "status line instead of a live control" treatment
@@ -3162,7 +3161,7 @@ if nothing were happening to it. `cardHTML`'s `isSentToClaude` closes this:
 "in-progress" && !isStale && project.notifyRoutine.sentItemIds.includes(item.id)`
 (same 20-minute staleness guard as the Notify Claude button's own spinner,
 so a crashed or ancient run can't wedge a card locked forever). It gets the
-identical treatment — no checkbox/edit/comment/move, a bin that only explains, greyed out via
+identical treatment — no checkbox/edit/comment/move/delete, greyed out via
 `.card-in-development`, a passive "Sent to Claude — locked" line — and
 folds into `isLocked` alongside `isInDevelopment`/`isDeploying`, so every
 control that already checked `isLocked` (the quick-comment icon, the edit
@@ -3184,64 +3183,6 @@ Pairs with the project-level "Deploy to Main" button's own spinner
 (`projects/{id}.deployRoutine` — see README.md), so both the button that
 triggered the deploy and the specific card(s) it's deploying now show it's
 actually in flight, where before neither did.
-
-### Deleting, everywhere in the console (22 Dec 2026, ticket HYNXQVbh0YKAHkSxXGfZ)
-
-Every delete and remove control follows the same steps (`public/js/delete-flow.js`):
-
-1. **It asks once** where the action is permanent (`showConfirmDialog` with
-   `danger`; the Leads and Prospects buttons ask for a second press instead).
-   Before 22 Dec 2026 the × on a Backlog card, a project document and an
-   interface deleted at once, without asking.
-2. **It answers within 0.1 seconds**: the item is greyed, its button is
-   disabled and one status line (`#delete-status`) says "Deleting…". After 5
-   seconds it says it is taking longer than usual.
-3. **The item leaves only when the server has deleted it**, and then at once,
-   without a refresh; an open ticket closes. The delete is a **transaction**,
-   not `deleteDoc()` or a batch: those take the item off the screen before the
-   server has answered, and with no connection keep the delete in a queue that
-   is sent much later. A transaction fails when the server can't be reached.
-4. **If it fails, the item stays** and a message says why. Offline is a failure.
-
-**Tickets.** The bin is on every Backlog card and in every open ticket
-(`#ei-delete`). When a ticket can't be deleted, `ticketDeleteRefusal()` says
-why. The ticket is read again on the server in the same transaction, so a build
-that started a second ago is refused too.
-
-| Ticket | What pressing the bin does |
-|---|---|
-| In Backlog, yours or you are an admin | Asks, then deletes |
-| Being built: sent to Claude, `patchReady`, or its session still sending heartbeats | Says so. No Archive: its patch would land on the archived ticket. The rules refuse `patchReady` too |
-| Someone else's | Names the owner. No Archive: the rules refuse that as well |
-| Ready for Testing or Approved for Deployment | Says it is on a release and how to take it off |
-| Shipped | Says it is kept as a record, and offers **Archive instead** |
-
-Bulk delete is all or nothing. Agent ticket comments have no delete icon: they
-are the ticket's record and are only ever added to. Removing an attachment or a
-saved "Builds after" ticket takes effect at once; other edits still wait for
-Save changes. On a Staff Kanban ticket, attachments, links and labels are part
-of the form and wait for Save.
-
-**Redraws wait for the pointer** (`createReleaseGate`). A board redraw between
-pressing a button and letting go replaced the button, so the browser sent the
-click to the page behind it and nothing happened. This could hit every button
-on the board, whenever another ticket changed at that moment. Redraws caused by
-new data now wait for the pointer to lift, for at most 1.2 seconds.
-
-**Speed.** Measured on 22 Dec 2026 with the board's own 140 live tickets:
-taking in a change costs 4 to 12 ms and redrawing the board about 80 ms, the
-same with 2 comments or 45, so the size of the board and long threads are not
-what makes an action slow. Archived tickets are not loaded or redrawn when one
-ticket changes. The archived counts are read again when a ticket joins or leaves
-the board, except after a delete made in the same tab. Moving, archiving and
-saving a ticket report a failure instead of dropping it, and Save says
-"Saving…".
-
-**Help centre categories.** Only an empty category can be deleted, so the tree
-lists empty categories, under the group for articles with no program.
-
-`test/ui/delete-icons.test.mjs` clicks each icon. A new delete icon uses
-`deleteDocument()` or `deleteFlow.run()` in `app.js` and gets a row there.
 
 ### In-app dialogs replace window.confirm/prompt/alert
 

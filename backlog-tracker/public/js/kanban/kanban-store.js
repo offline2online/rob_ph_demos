@@ -547,24 +547,12 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return res;
   }
 
-  // Collects a batch's writes and commits them in a transaction: unlike a batch, it takes nothing off
-  // the board until the server has agreed, and it fails when offline instead of being sent later.
-  function collectWrites() {
-    const ops = [];
-    return {
-      set: (...a) => { ops.push(["set", a]); },
-      update: (...a) => { ops.push(["update", a]); },
-      delete: (...a) => { ops.push(["delete", a]); },
-      commit: () => runTransaction(db, async (tx) => { for (const [op, a] of ops) tx[op](...a); }),
-    };
-  }
-
   // Deleting an epic unlinks its children (KB-TASK-7).
   async function deleteTask(key) {
     const kids = await fetchChildren(key);
-    const own = (await fetchTask(key).catch(() => null)) || full.get(key) || {};
-    const b = collectWrites();
+    const b = writeBatch(db);
     // The tickets it was linked to forget it.
+    const own = (await fetchTask(key).catch(() => null)) || full.get(key) || {};
     await linkOps(b, key, own.links || [], []);
     for (const k of kids) {
       b.update(doc(db, "kanbanTasks", k.key), { epic: "", ...stamp() });
@@ -602,7 +590,7 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
   }
   // Delete a comment: its author, or an admin for anyone's (the rules check which).
   async function deleteComment(key, id) {
-    const b = collectWrites();
+    const b = writeBatch(db);
     b.delete(doc(db, "kanbanTasks", key, "comments", id));
     b.update(doc(db, "kanbanTasks", key), { commentCount: increment(-1), ...stamp() });
     const cur = await ensure(key);

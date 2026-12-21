@@ -113,14 +113,7 @@ class Backend {
       col.set(ref.id, next);
     } else throw new Error(`firebase-stub: unknown write ${op}`);
   }
-  // window.__FB_FAIL = { path: "<prefix>", code } refuses, as firestore.rules would, any commit that
-  // writes a path starting with it; { hang: true } leaves the server silent until release() is called.
-  refuse(writes) {
-    const f = globalThis.__FB_FAIL;
-    if (f && !f.hang && writes.some((w) => w.ref.path.startsWith(f.path || ""))) throw Object.assign(new Error(`firebase-stub: refused ${f.path}`), { code: f.code || "permission-denied" });
-  }
   commit(writes) {
-    this.refuse(writes);
     this.commitTime = new Timestamp(this.now += 1000);
     try {
       for (const w of writes) {
@@ -272,7 +265,6 @@ export async function runTransaction(_db, fn) {
   };
   const out = await fn(tx);
   await roundTrip();
-  if (globalThis.__FB_FAIL && globalThis.__FB_FAIL.hang) await new Promise((ok) => { globalThis.__FB_FAIL.release = ok; });
   backend().commit(pending);
   return out;
 }

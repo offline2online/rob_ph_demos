@@ -42,15 +42,6 @@ attachments in the Edit item and Comments modals at 390, 820, 1180 and 1440 px
 and fails on any horizontal overflow (page, panel, inner lists, or an element
 past the viewport edge).
 
-`ui/delete-icons.test.mjs` (also run by `npm run test:ui`) clicks every delete
-and remove icon that deletes a record: first with the server refusing (an error
-shows, the item stays), then for real (it asks, the item leaves, the record is
-gone), by keyboard at 1280 px and by touch at 390 px. It also covers why a
-ticket can't be deleted, a silent server, offline, a redraw under the pointer,
-and a large board (150 live and 1,650 archived tickets) that fails if a press
-shows nothing within 100 ms. A new delete icon gets a row in its `ICONS`. The
-stub refuses writes on demand: `window.__FB_FAIL = { path, code }`.
-
 `ui/console-click.test.mjs` (`npm run test:ui`, also the last step of
 `test:app-boots`, so it runs on every PR touching `backlog-tracker/public/**`
 or `backlog-tracker/test/**` and on every backlog-tracker train push) is the
@@ -243,7 +234,7 @@ one of the scripts below, or list it in `EXCLUDED` with a reason.
 | Run MCP client integration test | `test:client` | mcp-client |
 | Run MCP App view test (job `ui-console`) | `test:mcp-app` | mcp-app-view, faq-editor-load |
 | Run console start-up smoke test (job `offline`) | `test:app-boots:unit` | app-boots, header-phase, build-batches, ticket-intake (`test:build-batches`), follow-up (Failed testing's two outcomes), ui-retry. Locally `test:app-boots` runs these and then `test:ui` |
-| Run console click-through suites (job `ui-console`) | `test:ui:console` | mobile-shell, mobile-theme, console-click, delete-icons, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
+| Run console click-through suites (job `ui-console`) | `test:ui:console` | mobile-shell, mobile-theme, console-click, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
 | Run touch and small UI suites (job `ui-touch`) | `test:ui:touch` | support-touch, webkit-ipad, nav-rotation, nav-touch, stale-page, page-load-error, new-item-voice, avatars, whiteboard, whiteboard-tablet, media-keys |
 | Run Staff Kanban console suite (job `ui-kanban`, four parts) | `test:ui:kanban:matrix`, then `test:ui:kanban:minified` in one part (`test:ui:kanban` runs both) | staff-kanban, minified |
 | Run sign-in wall tests | `test:auth-gate` | auth-gate |

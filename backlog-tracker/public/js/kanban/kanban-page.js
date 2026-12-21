@@ -309,13 +309,6 @@ export function mountStaffKanban(ctx) {
     renderCurrent();
   };
 
-  // A delete that didn't happen: the item is still there, and this says why.
-  const failDelete = (err, what) => {
-    console.warn("staff kanban: delete failed", err);
-    toast(err && err.code === "permission-denied" ? `${esc(what)} wasn't deleted: you don't have permission.` : `${esc(what)} wasn't deleted. Check your connection and try again.`);
-    renderCurrent();
-  };
-
   // ── Status changes (the one place the testing hand-off happens) ─────────
   // Returns { patch, note, activity } for the store, or null when nothing changes.
   function setStatus(task, status, opts = {}) {
@@ -2336,24 +2329,13 @@ export function mountStaffKanban(ctx) {
     redrawComments();
     store.editComment(draft.key, id, { html, text }).then(() => toast("Comment updated")).catch(fail);
   }
-  const deletingComments = new Set();
   async function deleteCommentFlow(id) {
     if (!draft || !id) return;
-    if (!(await ctx.confirm("Delete this comment? This can't be undone.", { title: "Delete comment", okLabel: "Delete", danger: true }))) return;
-    if (!draft || deletingComments.has(id)) return;
-    const key = draft.key;
-    // The comment says it is going, and stays until the server has deleted it.
-    const mark = (on) => { const li = $(`#f-comments [data-comment="${CSS.escape(id)}"]`); if (li) { li.classList.toggle("is-deleting", on); li.setAttribute("aria-busy", String(on)); } };
-    deletingComments.add(id); mark(true); toast("Deleting comment…");
-    try {
-      await store.deleteComment(key, id);
-      if (draft && draft.key === key) {
-        draft.comments = (draft.comments || []).filter((x) => x.id !== id);
-        if (editingComment === id) { editingComment = ""; editQ = null; }
-        redrawComments();
-      }
-      toast("Comment deleted");
-    } catch (e) { mark(false); failDelete(e, "The comment"); } finally { deletingComments.delete(id); }
+    if (!(await ctx.confirm("Delete this comment? This can't be undone.", { title: "Delete comment", okLabel: "Delete" }))) return;
+    draft.comments = (draft.comments || []).filter((x) => x.id !== id);
+    if (editingComment === id) { editingComment = ""; editQ = null; }
+    redrawComments();
+    store.deleteComment(draft.key, id).then(() => toast("Comment deleted")).catch(fail);
   }
   const commentsHTML = () => {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
@@ -2583,17 +2565,10 @@ export function mountStaffKanban(ctx) {
     const del = $("#f-delete");
     if (del) del.addEventListener("click", async () => {
       const key = draft.key;
-      if (!(await ctx.confirm(`Delete ${key}? This can't be undone.${draft.type === "epic" ? " Its tickets stay, without a parent epic." : ""}`, { title: "Delete ticket", okLabel: "Delete", danger: true }))) return;
-      if (!draft || draft.key !== key) return;
-      // Open, and marked as going, until the server has deleted it; then it closes and leaves the board.
-      const panel = del.closest(".modal-panel"), mark = (on) => { del.disabled = on; del.setAttribute("aria-busy", String(on)); if (panel) panel.classList.toggle("is-deleting", on); };
-      mark(true); toast(`Deleting <b>${esc(key)}</b>…`);
-      try {
-        await store.deleteTask(key);
-        mark(false);
-        if (draft && draft.key === key) { returnTo = null; closeTask(); }
-        toast(`<b>${esc(key)}</b> deleted`);
-      } catch (e) { mark(false); failDelete(e, key); }
+      if (!(await ctx.confirm(`Delete ${key}? This can't be undone.${draft.type === "epic" ? " Its tickets stay, without a parent epic." : ""}`, { title: "Delete ticket", okLabel: "Delete" }))) return;
+      returnTo = null;
+      closeTask();
+      try { await store.deleteTask(key); toast(`<b>${esc(key)}</b> deleted`); } catch (e) { fail(e); }
     });
     // Viewers see everything and change nothing.
     if (!canWrite()) {
@@ -3200,13 +3175,11 @@ export function mountStaffKanban(ctx) {
       const un = e.target.closest("[data-unlink-child]");
       if (un) {
         e.stopPropagation();
-        // By key, not by the loaded card: a child not on this board (an old Done ticket) unlinks too.
-        const childKey = un.dataset.unlinkChild;
-        if (childKey && canWrite()) {
+        const t = taskByKey(un.dataset.unlinkChild);
+        if (t && canWrite()) {
           const epicKey = draft.key;
-          store.updateTask(childKey, { epic: "" }, [`removed from ${draft.type === "epic" ? "epic" : "parent"} ${epicKey}`])
-            .then(() => toast(`<b>${esc(childKey)}</b> removed from ${esc(epicKey)}`)).catch(fail);
-          refreshChildren(); renderCurrent();
+          store.updateTask(t.key, { epic: "" }, [`removed from ${draft.type === "epic" ? "epic" : "parent"} ${epicKey}`]).catch(fail);
+          refreshChildren(); toast(`<b>${esc(t.key)}</b> removed from ${esc(epicKey)}`); renderCurrent();
         }
         return;
       }

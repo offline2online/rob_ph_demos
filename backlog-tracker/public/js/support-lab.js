@@ -232,10 +232,8 @@ export function mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, conf
   }
   async function deleteCase() {
     if (!(await confirm("Delete this case from the test set? Runs already recorded keep their counts.", { title: "Delete case", okLabel: "Delete", danger: true }))) return;
-    if (!edit || editBusy) return;
-    editBusy = true; requestRender(true); // the button waits, greyed, until the server answers
-    try { await post(`lab/cases/${encodeURIComponent(edit.id)}/delete`); editBusy = false; edit = null; go("#support/lab"); }
-    catch (err) { editBusy = false; requestRender(true); await alert(`The case wasn't deleted: ${err.message}`); }
+    try { await post(`lab/cases/${encodeURIComponent(edit.id)}/delete`); edit = null; go("#support/lab"); }
+    catch (err) { await alert(`The case wasn't deleted: ${err.message}`); }
   }
   // Run all cases: start (or continue) a run, then step through it from this
   // tab until it is done. Progress shows from the run document, for everyone.

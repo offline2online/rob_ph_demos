@@ -350,24 +350,6 @@ body {
    it, but its hover state hints "this undoes something live" rather than
    reading as just another muted utility icon. */
 .revert-btn:hover { background: var(--danger-tint); color: var(--danger); }
-/* Deleting (js/delete-flow.js): the bin, the item on its way out, and one status line for the console. */
-.delete-btn .material-symbols-outlined, .ei-delete .material-symbols-outlined { font-size: 18px; }
-.delete-btn:hover, .ei-delete:hover { background: var(--danger-tint); color: var(--danger); }
-.icon-btn[aria-busy="true"] { opacity: .4; cursor: progress; }
-.is-deleting { opacity: .5; transition: opacity .1s linear; }
-.card.is-deleting { pointer-events: none; }
-.modal-header .ei-delete { margin-left: auto; min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
-.modal-panel.ap-sheet .modal-header .ei-delete + .modal-close { margin-left: 4px; }
-@media (pointer: coarse) { .modal-header .ei-delete { min-width: 44px; min-height: 44px; } }
-.delete-status {
-  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 1100; /* above every sheet and the chat launcher */
-  display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: min(92vw, 420px); padding: 10px 16px; border-radius: 10px;
-  background: #2c2c2e; color: #f5f5f7; font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); pointer-events: none;
-}
-.delete-status[hidden] { display: none; }
-@media (max-width: 640px) { .delete-status { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } } /* clear of the tab bar */
-.delete-status-spin { flex: none; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, .3); border-top-color: #fff; border-radius: 50%; animation: preview-state-spin 1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .delete-status-spin { animation: none; } .is-deleting { transition: none; } }
 .card-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 /* Board cards show the title only, in every column; the description appears on hover/focus. */
 .card-desc { margin: 0; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
@@ -1351,8 +1333,8 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .faq-browser { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 0; padding: 0; overflow: hidden; }
 .faq-browser-pane { padding: 14px 16px 18px; min-width: 0; }
 .faq-browser-tree { border-right: 1px solid var(--border); background: var(--surface); }
-.faq-browser-pane-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 2px; }
-.faq-browser-pane-head h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.faq-browser-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 2px; }
+.faq-browser-pane-head h3 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
 .faq-tree-hint { margin: 2px 0 10px; }
 
 /* Selected category's icon + edit toggle, next to the article-list heading
