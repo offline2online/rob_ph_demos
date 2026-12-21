@@ -3549,6 +3549,25 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(user.customClaims.consoleEditor, true);
   });
 
+  await test("only the account owner, signed in to the console, decides on a held question (5ZkQWpBtUpTQusW0MyrT)", async () => {
+    const decide = (token, body) => call({ method: "POST", path: "/mcp/site-questions/decide", body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    const adminToken = signIn("second.admin@ph.example");
+    addConsoleUser("second.admin@ph.example", { role: "admin" });
+    const ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    assert.strictEqual((await decide(null, {})).statusCode, 401);
+    assert.strictEqual((await decide(teammateIdToken, {})).statusCode, 403, "an editor");
+    assert.strictEqual((await decide(adminToken, {})).statusCode, 403, "an admin who is not the owner");
+    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
+    const core = require("../functions/site-questions-core");
+    const doc = env.store.col("siteQuestions").get("held-1");
+    const hash = core.gateOf(core.normaliseEntry("held-1", doc)).hash;
+    assert.strictEqual((await decide(ownerToken, { id: "held-1", hash, decision: "approved" })).statusCode, 409, "not before its fact check");
+    env.store.col("siteQuestions").set("held-1", { ...doc, review: { hash, result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    const ok = await decide(ownerToken, { id: "held-1", hash, decision: "approved" });
+    assert.deepStrictEqual([ok.statusCode, ok.body.published, ok.body.status], [200, true, "published"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("held-1").approval.kind, "owner");
+  });
+
   await test("the consoleUsers trigger syncs a custom claim onto the Auth user", async () => {
     const trigger = env.captured.firestoreTriggers.get("consoleUsers/{userEmail}");
     assert.ok(trigger, "a consoleUsers trigger should be registered");

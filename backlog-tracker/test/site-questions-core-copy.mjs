@@ -1,6 +1,6 @@
 // functions/site-questions-core.js is a CommonJS copy of public/js/site-questions-core.js (Cloud
 // Functions deploy only functions/, so the MCP tools can't import the page's
-// module). This builds the copy from the source; test/site-questions.test.mjs fails
+// module). An import of another core module becomes a require of its copy beside it. This builds the copy from the source; test/site-questions.test.mjs fails
 // when the two differ. Regenerate with:  node test/site-questions-core-copy.mjs --write
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +12,7 @@ const OUT = path.join(root, "functions", "site-questions-core.js");
 
 export function buildCopy(src) {
   const names = [];
-  const body = src.replace(/^export (async function|function|const) ([A-Za-z0-9_]+)/gm, (_, kind, name) => { names.push(name); return `${kind} ${name}`; });
+  const body = src.replace(/^import \{([^}]+)\} from "\.\/([a-z-]+)\.js";$/gm, (_, list, mod) => `const {${list}} = require("./${mod}");`).replace(/^export (async function|function|const) ([A-Za-z0-9_]+)/gm, (_, kind, name) => { names.push(name); return `${kind} ${name}`; });
   return `// GENERATED from public/js/site-questions-core.js by test/site-questions-core-copy.mjs.\n// Do not edit: change the source and run  node test/site-questions-core-copy.mjs --write\n"use strict";\n${body}\nmodule.exports = { ${names.join(", ")} };\n`;
 }
 

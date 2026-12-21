@@ -47,7 +47,9 @@ function fakeWp(user = 'ph-mcp') {
   };
 }
 
-const view = (id, f) => ({ id, question: `Question ${id}?`, answer: `Answer for ${id}.`, ownerPath: '/broadsign-alternative/', ownerPageId: 10927, order: 1, status: 'published', source: { kind: 'existing-page', ref: '' }, slugs: [], parentId: null, ...f });
+// As list_site_questions returns an entry whose text passed its fact check (approval), which the sync requires.
+const view = (id, f) => { const e = raw(id, f); return { ...e, approval: { hash: core.textHash(e), kind: 'review', model: 'claude-opus-5-6', at: null } }; };
+const raw = (id, f) => ({ id, question: `Question ${id}?`, answer: `Answer for ${id}.`, ownerPath: '/broadsign-alternative/', ownerPageId: 10927, order: 1, status: 'published', source: { kind: 'existing-page', ref: '' }, slugs: [], parentId: null, ...f });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'faq-bank-push-'));
 const write = (name, data) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(data)); return p; };
 const quiet = async (fn) => { const l = console.log, e = console.error; const out = []; console.log = (...a) => out.push(a.join(' ')); console.error = (...a) => out.push(a.join(' ')); try { return { code: await fn(), out: out.join('\n') }; } finally { console.log = l; console.error = e; } };

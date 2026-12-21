@@ -3061,8 +3061,8 @@ let siteQuestionSync = null;
 function getSiteQuestionSync() {
   if (!siteQuestionSync) {
     const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
-    const { loadAll, loadOne } = require("./site-questions");
-    siteQuestionSync = createSiteQuestionSync({ db: getFirestore(), getBasic: () => basicFromKeys(getFirestore(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => loadAll(getFirestore()), loadEntry: (id) => loadOne(id, getFirestore()), logger });
+    const { loadAll, loadOne, ensureReady } = require("./site-questions");
+    siteQuestionSync = createSiteQuestionSync({ db: getFirestore(), getBasic: () => basicFromKeys(getFirestore(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: async () => { await ensureReady(getFirestore()); return loadAll(getFirestore()); }, loadEntry: (id) => loadOne(id, getFirestore()), logger });
   }
   return siteQuestionSync;
 }

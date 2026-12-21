@@ -590,6 +590,9 @@ async function main() {
   await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
   await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
   await check("An editor cannot write a question bank entry (upsert_site_question only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestions/q1"), { question: "Do we need new screens?", answer: "No.", status: "published" }));
+  await check("A viewer may read a question's change history", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionHistory/h1")));
+  await check("A stranger cannot read a question's change history", "deny", () => getDoc(doc(as(STRANGER), "siteQuestionHistory/h1")));
+  await check("An admin cannot write a question's change history (the server only)", "deny", () => setDoc(doc(as(TEAM_ADMIN), "siteQuestionHistory/h1"), { entryId: "home-01", event: "decided" }));
   await check("An editor cannot retire a question bank entry on the page (retire_site_question only)", "deny", () => updateDoc(doc(as(MEMBER), "siteQuestions/home-01"), { status: "retired" }));
   // fAppe7i1v2DIeG6vL5iS: the sync's pages, records and log are read by members and written only by the server.
   await check("A viewer may read a question bank sync record", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionSync/home-01")));
