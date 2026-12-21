@@ -23,7 +23,6 @@
 //   record_visibility_check (editor): writes one run's rows, one per question per
 //     surface; validates industry, surface and question ids; idempotent per
 //     question, surface and run date (the row's id is runDate_surface_questionId).
-//   set_visibility_check_schedule (admin): the weekly check's day and time (weekly-visibility.js).
 // The rules are in visibility-core.js, a generated copy of the page's module.
 // Each tool first runs the seed steps (ensureVisibilitySeed), each once, under its own
 // marker in consoleConfig: the 16 Fuel & Convenience and Grocery questions with the
@@ -50,7 +49,6 @@
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./visibility-core");
 const membership = require("./project-membership");
-const weekly = require("./weekly-visibility");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const QUESTIONS = "visibilityQuestions";
@@ -291,37 +289,6 @@ function visibilityTools(h) {
         await batch.commit();
         await audit(session, "record_visibility_check", { runDate: args.runDate, rows: r.rows.length, created, replaced });
         return textResult({ runDate: args.runDate, rows: r.rows.length, created, replaced });
-      },
-    },
-    {
-      name: "set_visibility_check_schedule",
-      description: `Admin only. When the weekly search and AI visibility check runs: one day and time a week, Sydney time (default Mondays 06:40), kept through daylight saving. The board's automation keeps one upcoming ticket and moves it within minutes of a change here, unless its time was changed by hand on the ticket. enabled false stops the check and cancels the upcoming ticket; true starts it again. Pass nothing to read the setting.`,
-      scope: "board.write",
-      role: "admin",
-      inputSchema: {
-        type: "object",
-        properties: {
-          weekday: { type: "string", enum: weekly.WEEKDAYS },
-          time: { type: "string", description: "HH:MM, 24-hour, Sydney time, e.g. 06:40. Not 02:00 to 02:59, when the clocks change." },
-          enabled: { type: "boolean" },
-        },
-        additionalProperties: false,
-      },
-      async run(args, session) {
-        const a = args || {};
-        const change = {};
-        if (a.weekday != null) { if (!weekly.WEEKDAYS.includes(a.weekday)) return toolError(`weekday is one of ${weekly.WEEKDAYS.join(", ")}.`); change.weekday = a.weekday; }
-        if (a.time != null) { const bad = weekly.timeProblem(a.time); if (bad) return toolError(bad); change.time = a.time; }
-        if (a.enabled != null) change.enabled = a.enabled === true;
-        const ref = db().collection(MARKERS).doc(weekly.SETTINGS_DOC);
-        const changed = Object.keys(change).length > 0;
-        if (changed) {
-          await ref.set({ ...change, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email }, { merge: true });
-          await audit(session, "set_visibility_check_schedule", change);
-        }
-        const snap = await ref.get();
-        const settings = weekly.settingsFrom(snap.exists ? snap.data() : null);
-        return textResult({ ...settings, timeZone: "Australia/Sydney", runs: settings.enabled ? weekly.settingsText(settings) : "switched off", changed });
       },
     },
   ];

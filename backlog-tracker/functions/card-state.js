@@ -358,8 +358,7 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     const at = toMillis(notice.at);
     const bs = it.buildSession || {};
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
-      const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself"
-        : notice.kind === "weekly-missed" ? "Last weekly check was missed · reason in the comments" : "Build not started on any model · tried again by itself";
+      const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started on any model · tried again by itself";
       return result("start-notice", line, "decision", at, now);
     }
   }

@@ -26,7 +26,6 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 // Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): the model each build fires on is
 // picked here, before the session starts, and recorded on the card.
 const buildPreflight = require("./build-preflight");
-const weeklyVisibility = require("./weekly-visibility");
 const modelSuggest = require("./model-suggest");
 const skillBindings = require("./skill-bindings");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk): a flagged ticket's
@@ -489,11 +488,10 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       const buildAttemptId = newBuildAttemptId();
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
-      const skills = skillsForItem && !weeklyVisibility.isWeekly(item) ? skillsForItem(item) : [];
+      const skills = skillsForItem ? skillsForItem(item) : [];
       // The advisor pre-flight's pick: the model this build fires on and why.
       const plan = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
-      // The weekly visibility check runs no build: its own text, no skills.
-      const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, suffix }) : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
+      const text = perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
       // An owner-tagged ticket fires through its owner's own binding
       // (functions/owner-firing.js); everything else through fireUrl/token.
       const creds = (credentialsFor && credentialsFor(item)) || { fireUrl, token };
@@ -562,9 +560,6 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
       const wantedIds = new Set(after.notifyItemIds);
       items = items.filter((i) => wantedIds.has(i.id));
-    } else {
-      // A whole-column click must not run next Monday's check today.
-      items = items.filter((i) => !weeklyVisibility.heldForItsTime(i, Date.now()));
     }
 
     // Never a second session for a ticket an earlier click is still building

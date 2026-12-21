@@ -121,10 +121,6 @@ investigate-and-fix run, or vice versa:
   access part of Setup below, then skip straight to **"The 'Ready for
   Testing' flow (a differently-shaped fire)"** further down and follow only
   that section. It builds nothing, reviews nothing and moves nothing.
-- `text` starts with `=== WEEKLY VISIBILITY RUN ===` → this is the weekly
-  search and AI visibility check: a data run, not a build. Do the board access
-  part of Setup, then skip straight to **"The weekly visibility run"** below
-  and follow only that section.
 - Anything else (the plain "Project X has N items in Backlog" shape) → this
   is the default, investigate-and-fix request. Continue reading this file
   top to bottom from Setup below.
@@ -1912,8 +1908,6 @@ needed; just keep `updatedAt` current when you write.
   (or `archived` after being live) — read `title`, `desc`, `testSummary`,
   `mergedAt`. Only tickets that are Merged to Main shipped. A ticket still in
   Backlog / Testing is **not** part of this release; don't document it.
-- Leave out any ticket with a `weeklyCheck` field: it is a weekly visibility run
-  that changed data, not a shipped feature.
 - Release notes: any project document whose title mentions release notes /
   changelog, and the release's concepts.
 Write down, per project, the customer-visible changes (new capability, renamed
@@ -2248,58 +2242,6 @@ re-groom it if `desc` or `notes` look like they've changed since (there's
 no separate "last groomed at" timestamp to check this precisely against, so
 use judgment: if the existing summary still accurately describes the
 current `desc`, leave it as-is).
-
-## The weekly visibility run (a differently-shaped fire)
-
-(Ticket `mtJeb2vTSrLvt3oFeniY`, 22 Dec 2026.) A fire whose `text` starts with
-`=== WEEKLY VISIBILITY RUN ===` runs the weekly search and AI visibility check
-on its own ticket. It writes check rows and its own report, nothing else: no
-code, `patchFiles`, `patchReady`, status, new ticket or Staff Kanban ticket. The
-automation writes the result comment, closes the ticket and creates next week's.
-
-1. **Heartbeat first**, then as the fire text says.
-2. **Read the questions**: `list_visibility_questions` (active ones, the three
-   focus groups) and `get_visibility_summary`. Order: every
-   `uncheckedQuestions` entry first, then the rest. This run uses the PH Agent
-   Console's MCP tools (wait for the server with `ToolSearch`), because only
-   `record_visibility_check` can write results. Without them, check nothing and
-   report every question unchecked: "PH Agent Console tools not available in
-   this session".
-3. **Confirm Google can be reached, once**: open one question's search with the
-   preinstalled Chromium. If the network refuses `www.google.com`, or Google
-   answers with a robot check, stop there: go to step 6 with that reason, exact
-   error included, for every question. Do not retry question by question, use a
-   proxy or another address, solve or avoid a robot check, or sign in.
-4. **Check each question** in a fresh signed-out browser context, with its
-   `text` as the search, set to its `location` (Google's `gl` country; none when
-   null), as in the 15 Dec 2026 baseline:
-   - surface `web-search`: personalisationhub.com's position in the first 10
-     organic results as `siteRank`, or `"none"`; `named` and `cited` null.
-   - surface `google-ai-overview`: `named`, `cited`, `otherVendors`,
-     `citedSources`; `siteRank` null. On `retail-media-12` to
-     `retail-media-18`, add the objection tags in `MCP.md` → "Search & AI
-     visibility over MCP" to `notes`.
-   - **Never invent a result.** Record only what you read on the page. A page
-     that did not open, or an AI answer that did not show, gets no row: keep the
-     question id, surface and reason for step 6. A missing answer is not
-     `named: false`. Never record another source (another search engine, the
-     WebSearch tool, a search API) under these two surface names. If robot
-     checks begin part-way, stop and report the rest unchecked.
-   - Start each row's `notes` with how it was checked ("Google, signed out,
-     Australia").
-5. **Save as you go** with `record_visibility_check`, in batches of about 10
-   questions, all with one `runDate`: the Sydney date when the run started
-   (`TZ=Australia/Sydney date +%F`). Re-sending a row replaces it, so a restarted
-   run can carry on with the same date. Then add content gaps as proposed
-   questions, as `MCP.md` → "Question bank over MCP" → "Fed by search" says; a
-   refusal means the bank already has it. Never approve or publish one.
-6. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of
-   `weeklyCheck.runDate` (string), `weeklyCheck.unchecked` (array of
-   `{questionId, surface, reason}`, one per question and surface with no row),
-   `buildSession.status` and `buildSession.finishedAt`. Use `"done"` even when
-   nothing could be checked; `"error"` with `buildSession.errorMessage` only
-   when the run itself broke. The automation counts the stored rows, so a
-   question you leave out reads "The run gave no reason".
 
 ## Board tools over MCP (when the Routine has the PH Agent Console connector)
 

@@ -256,8 +256,6 @@ const UNBUILT_SETTER = "build-report";
 const isPersonNote = (n) => !!n && typeof n.author === "string" && n.author.includes("@") && typeof n.text === "string" && n.text.trim();
 function unbuiltReportAction(card, now = Date.now()) {
   if (!card || card.status !== "backlog" || card.patchReady) return null;
-  // A weekly check run ends without a patch by design (weekly-visibility.js closes it).
-  if (card.weeklyCheck) return null;
   if (card.blocked && card.blocked.reason) return null;
   const bs = card.buildSession;
   if (!bs || bs.status !== "done") return null;
