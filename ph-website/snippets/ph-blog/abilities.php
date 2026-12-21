@@ -56,6 +56,16 @@ function schema_for( $which ) {
 				'required'             => [ 'title', 'slug', 'content', 'category' ],
 				'additionalProperties' => false,
 			];
+		case 'preview':
+			return [
+				'type'                 => 'object',
+				'properties'           => [
+					'post_id' => [ 'type' => 'integer', 'minimum' => 1 ],
+					'hours'   => [ 'type' => 'integer', 'minimum' => 1 ],
+				],
+				'required'             => [ 'post_id' ],
+				'additionalProperties' => false,
+			];
 		default: // update
 			return [
 				'type'                 => 'object',
@@ -538,6 +548,133 @@ add_action( 'init', function () {
 	}
 }, 30 );
 
+/*
+ * ---------- public preview links (1.3.0, ticket uTHt578cqPVqGVHvaLL0) ----------
+ * Rob, 21 Dec 2026: an approval ticket's preview must open without signing in to WordPress. ph-blog/create-preview-link
+ * gives an unpublished post (draft, pending or scheduled) a shareable, expiring link, /?p=<id>&ph_preview=<token>.
+ * Only the sha256 of the token is stored (post meta PREVIEW_META, with its expiry), so the link cannot be read back
+ * from the database; a new link replaces the old one; publishing the post deletes it. The page it opens is the post in
+ * the live template, sent with X-Robots-Tag noindex, a robots noindex meta tag and no-cache headers. The post itself
+ * stays unpublished: nothing is listed, linked or indexed, and an expired, wrong or missing token gets WordPress's 404.
+ */
+const PREVIEW_META          = '_ph_blog_preview';
+const PREVIEW_PARAM         = 'ph_preview';
+const PREVIEW_HOURS_DEFAULT = 72;
+const PREVIEW_HOURS_MAX     = 168; // 7 days
+const PREVIEW_STATUSES      = [ 'draft', 'pending', 'future' ];
+
+/** Hours a link lasts: the default when not given, never more than 7 days. Returns an error message for a bad value. */
+function preview_hours( $in ) {
+	if ( ! isset( $in['hours'] ) ) {
+		return PREVIEW_HOURS_DEFAULT;
+	}
+	$h = $in['hours'];
+	if ( ! is_int( $h ) || $h < 1 || $h > PREVIEW_HOURS_MAX ) {
+		return 'hours must be a whole number from 1 to ' . PREVIEW_HOURS_MAX . '.';
+	}
+	return $h;
+}
+
+/** True when $token matches the stored record and has not expired. $record is [ 'hash' => sha256 hex, 'exp' => unix ]. */
+function preview_token_ok( $token, $record, $now ) {
+	if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{32}$/', $token ) ) {
+		return false;
+	}
+	if ( ! is_array( $record ) || empty( $record['hash'] ) || ! is_string( $record['hash'] ) || empty( $record['exp'] ) ) {
+		return false;
+	}
+	return (int) $record['exp'] > (int) $now && hash_equals( $record['hash'], hash( 'sha256', $token ) );
+}
+
+/** Whether a post in this status may be shown through a preview link: unpublished posts only. */
+function preview_status_ok( $status ) {
+	return in_array( $status, PREVIEW_STATUSES, true );
+}
+
+function create_preview_link( $in ) {
+	if ( $e = validate_input( $in, schema_for( 'preview' ) ) ) {
+		return err( 'invalid', $e );
+	}
+	$hours = preview_hours( $in );
+	if ( is_string( $hours ) ) {
+		return err( 'invalid', $hours );
+	}
+	$id = (int) $in['post_id'];
+	$p  = get_post( $id );
+	if ( ! $p || 'post' !== $p->post_type ) {
+		return err( 'notfound', 'post_id is not a standard post.' );
+	}
+	if ( ! preview_status_ok( $p->post_status ) ) {
+		return err( 'status', 'Only an unpublished post (draft, pending or scheduled) gets a preview link; this one is ' . $p->post_status . '.' );
+	}
+	$token = bin2hex( random_bytes( 16 ) );
+	$exp   = time() + $hours * HOUR_IN_SECONDS;
+	update_post_meta( $id, PREVIEW_META, [ 'hash' => hash( 'sha256', $token ), 'exp' => $exp ] );
+	return [
+		'post_id'    => $id,
+		'url'        => add_query_arg( [ 'p' => $id, PREVIEW_PARAM => $token ], home_url( '/' ) ),
+		'expires_at' => gmdate( 'Y-m-d\TH:i:s\Z', $exp ),
+		'status'     => $p->post_status,
+	];
+}
+
+function preview_request_token() {
+	return isset( $_GET[ PREVIEW_PARAM ] ) ? sanitize_text_field( wp_unslash( $_GET[ PREVIEW_PARAM ] ) ) : '';
+}
+
+/* Shows the one unpublished post a valid link names, to anyone, without changing it (the change is to this request's copy). */
+add_filter( 'posts_results', function ( $posts, $query ) {
+	if ( is_admin() || ! $query->is_main_query() || '' === preview_request_token() || 1 !== count( (array) $posts ) ) {
+		return $posts;
+	}
+	$p = $posts[0];
+	if ( 'post' !== $p->post_type || (int) $p->ID !== (int) $query->get( 'p' ) || ! preview_status_ok( $p->post_status ) ) {
+		return $posts;
+	}
+	if ( ! preview_token_ok( preview_request_token(), get_post_meta( $p->ID, PREVIEW_META, true ), time() ) ) {
+		return $posts;
+	}
+	$GLOBALS['ph_blog_public_preview'] = (int) $p->ID;
+	$p->post_status    = 'publish';
+	$p->comment_status = 'closed';
+	$p->ping_status    = 'closed';
+	return [ $p ];
+}, 10, 2 );
+
+function in_public_preview() {
+	return ! empty( $GLOBALS['ph_blog_public_preview'] );
+}
+
+/* never indexed, never cached, never canonical: the preview is a private look at an unpublished post */
+add_action( 'send_headers', function () {
+	if ( '' !== preview_request_token() ) {
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow, noarchive', true );
+	}
+} );
+add_action( 'template_redirect', function () {
+	if ( in_public_preview() && ! headers_sent() ) {
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow, noarchive', true );
+	}
+}, 0 );
+add_filter( 'wp_robots', function ( $robots ) {
+	if ( in_public_preview() ) {
+		$robots = [ 'noindex' => true, 'nofollow' => true, 'noarchive' => true ];
+	}
+	return $robots;
+}, 99 );
+add_filter( 'redirect_canonical', function ( $redirect ) {
+	return in_public_preview() ? false : $redirect;
+} );
+
+/* publishing (or trashing) a post ends its preview link */
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( $post && 'post' === $post->post_type && ! preview_status_ok( $new_status ) ) {
+		delete_post_meta( $post->ID, PREVIEW_META );
+	}
+}, 10, 3 );
+
 /* ---------- registration ---------- */
 
 add_action( 'wp_abilities_api_categories_init', function () {
@@ -608,5 +745,18 @@ add_action( 'wp_abilities_api_init', function () {
 			return $id > 0 && current_user_can( 'edit_post', $id );
 		},
 		'meta'                => $meta( true ),
+	] );
+	wp_register_ability( 'ph-blog/create-preview-link', [
+		'label'               => 'Create public preview link',
+		'description'         => 'Give an unpublished standard post (draft, pending or scheduled) a shareable preview link that opens without signing in to WordPress, for an approval ticket. Optional hours (1 to 168, default 72) sets when it expires. A new link replaces the post\'s previous one; publishing the post ends it. The page is sent noindex and uncached, and the post stays unpublished. Returns {post_id, url, expires_at, status}.',
+		'category'            => 'ph-blog',
+		'input_schema'        => schema_for( 'preview' ),
+		'output_schema'       => [ 'type' => 'object', 'properties' => [ 'post_id' => [ 'type' => 'integer' ], 'url' => [ 'type' => 'string' ], 'expires_at' => [ 'type' => 'string' ], 'status' => [ 'type' => 'string' ] ] ],
+		'execute_callback'    => __NAMESPACE__ . '\\create_preview_link',
+		'permission_callback' => function ( $input = null ) {
+			$id = is_array( $input ) && isset( $input['post_id'] ) && is_int( $input['post_id'] ) ? $input['post_id'] : 0;
+			return $id > 0 && current_user_can( 'edit_post', $id );
+		},
+		'meta'                => $meta( false ),
 	] );
 } );
