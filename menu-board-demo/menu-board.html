@@ -2802,12 +2802,16 @@ function _photoCrop(img) {
   return crop;
 }
 
+let _refitOffer = null;
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => _refitOffer && _refitOffer());
+
 // Runs after the board is on the page: trims photos, fits the offer's lettering.
 function finishPanels(root) {
   root.querySelectorAll('.pnl-img img').forEach(img => {
     const trim = () => { if (img.naturalWidth) img.style.objectViewBox = _photoCrop(img); };
     if (img.complete) trim(); else img.addEventListener('load', trim, { once: true });
   });
+  _refitOffer = null;
   const text = root.querySelector('.offer1-text');
   if (!text) return;
   const fit = () => {
@@ -2818,7 +2822,9 @@ function finishPanels(root) {
     }
   };
   fit();
-  if (document.fonts) document.fonts.ready.then(fit);
+  // The lettering's own fonts may still be on their way; size it again with them.
+  // (fonts.ready alone can resolve before their stylesheet has even arrived.)
+  _refitOffer = fit;
 }
 
 function singleOfferHtml(item, currency, src, mediaTag) {
