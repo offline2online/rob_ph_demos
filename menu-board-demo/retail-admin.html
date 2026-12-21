@@ -950,6 +950,16 @@ function menuTypeEmoji(id) { return MENU_TYPE_EMOJI[id] || MENU_TYPE_EMOJI_FALLB
 const urlParams = new URLSearchParams(window.location.search);
 const STORE_CODE = (urlParams.get('store') || '').trim().toUpperCase();
 const STAFF_ID = (urlParams.get('staff') || '').trim().toUpperCase();
+// Optional ?brand=<name>: show only that brand's products (a store demoing one brand).
+const BRAND_FILTER = (urlParams.get('brand') || '').trim().toLowerCase();
+function isItemOnSaleHere(i) {
+  if (!i.active) return false;
+  const brand = i.brand ? getBrandById(i.brand) : null;
+  const wanted = BRAND_FILTER && _brands.find(b => (b.name || '').toLowerCase() === BRAND_FILTER);
+  if (wanted) return i.brand === wanted.id;
+  if (!brand || !brand.stores || !brand.stores.length) return true;
+  return brand.stores.map(s => s.toUpperCase()).includes(STORE_CODE);
+}
 
 // ===== IN-MEMORY CACHE =====
 let _items    = [];
@@ -1910,14 +1920,7 @@ function initGrid() {
 function updateSummaryBar(visibleItems) {
   if (!visibleItems) {
     const allItems = getItems();
-    visibleItems = allItems.filter(i => {
-      if (!i.active) return false;
-      if (!i.brand) return true;
-      const brand = getBrandById(i.brand);
-      if (!brand) return true;
-      if (!brand.stores || !brand.stores.length) return true;
-      return brand.stores.map(s => s.toUpperCase()).includes(STORE_CODE);
-    });
+    visibleItems = allItems.filter(isItemOnSaleHere);
   }
   const totalActive = visibleItems.filter(i => i.active).length;
   const counts = { inStock: 0, outOfStock: 0 };
@@ -1946,14 +1949,7 @@ function renderItems() {
 
   // Filter by active status and brand-store assignment — an item HQ has
   // deactivated has no place in a store's operational list at all.
-  const visibleItems = allItems.filter(i => {
-    if (!i.active) return false;
-    if (!i.brand) return true;
-    const brand = getBrandById(i.brand);
-    if (!brand) return true;
-    if (!brand.stores || !brand.stores.length) return true;
-    return brand.stores.map(s => s.toUpperCase()).includes(STORE_CODE);
-  });
+  const visibleItems = allItems.filter(isItemOnSaleHere);
 
   updateSummaryBar(visibleItems);
 

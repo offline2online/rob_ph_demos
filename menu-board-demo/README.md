@@ -45,6 +45,8 @@ Hub platform" before debugging a screenshot.
 - `order.html`, `order-summary.html`, `order-progress.html`,
   `store-hours.html`, `languages-on-shift.html` — standalone board
   templates, configured from a brand's Manage Offer Boards.
+  `order.html` and `retail-admin.html` also take `?brand=<name>` to show one
+  brand only; without it they show every brand available at the store.
 - `index.html` — portal and board URL builder.
 - `api-reference.html` (linked from HQ Settings), `location-api.html`
   (not linked from any page) — API notes.
@@ -59,7 +61,13 @@ Hub platform" before debugging a screenshot.
   data the boards load; `mock-languages-*.json` are test fixtures for
   `languages-on-shift.html?mockapi=<file>`.
 - `*-import.json` — sample brand catalogues, picked by hand in HQ's brand
-  import (`kfcuk`, `pizzahut`, `starbucks` are produced by `gen_*.py`).
+  import (`kfcuk`, `pizzahut`, `starbucks`, `7eleven` are produced by
+  `gen_*.py`).
+- 7-Eleven (US) demo — `gen_7eleven.py` builds `7eleven-import.json` from its
+  item list, `7eleven-boards.json` (the six offer boards) and
+  `images/7-eleven/` (photo sources in `sources.json`).
+  `mock-7eleven-{api,store-hours,languages}.json` are its `?mockapi=` files.
+  Prices are sample prices, not a 7-Eleven price list. Store code `7E-001`.
 - `fonts/` (Noto subsets for Languages On Shift), `images/` (sample product
   images).
 - `serve.js`, `serve.py`, `serve.sh` — local dev servers (for local use

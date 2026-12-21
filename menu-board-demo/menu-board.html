@@ -929,6 +929,8 @@ const SCREEN_LOCK = urlParams.get('screen') ? parseInt(urlParams.get('screen'), 
 const DEVICE_UDID = (urlParams.get('device')  || '').trim();
 const ORIENTATION = urlParams.get('orientation') || 'portrait';
 const BRAND_ID    = (urlParams.get('brand')    || '').trim();
+// The loading / invalid-URL screens carry KFC artwork; any other named brand gets a neutral version.
+const _isOtherBrand = !!BRAND_ID && !/^kfc\b/i.test(BRAND_ID);
 const MOCK_API_FILE = urlParams.get('mockapi') || null;
 const DEBUG_MODE    = urlParams.get('debug') === '1';
 // Test SKUs — inject campaign SKUs via URL without needing the live PH API
@@ -2763,10 +2765,13 @@ function _renderUnsafe() {
     }
   }
 
-  // Sort: in-stock first, then by category, then name
+  // Sort: in-stock first, then by category, then name. When the template lists
+  // Categories to Present, that list is also the running order.
+  const catRank = c => { const i = effectiveGridCategories.indexOf(c || ''); return i === -1 ? effectiveGridCategories.length : i; };
   campaignFiltered.sort((a, b) => {
     const ao = isOos(a.sku), bo = isOos(b.sku);
     if (ao !== bo) return ao ? 1 : -1;
+    if (catRank(a.category) !== catRank(b.category)) return catRank(a.category) - catRank(b.category);
     if ((a.category || '') !== (b.category || '')) return (a.category || '').localeCompare(b.category || '');
     return (a.name || '').localeCompare(b.name || '');
   });
@@ -3352,12 +3357,12 @@ document.addEventListener('DOMContentLoaded', () => {
       : 'a Store Code (<code>?store=STORE001</code>) or Device UDID (<code>?device=…</code>)';
     document.getElementById('boardRoot').innerHTML = `
       <div class="error-board">
-        <svg width="72" height="72" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KFC" style="margin-bottom:20px;">
+        ${_isOtherBrand ? '' : `<svg width="72" height="72" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KFC" style="margin-bottom:20px;">
           <circle cx="150" cy="150" r="150" fill="#ffffff"/>
           <text x="150" y="128" font-family="Arial,Helvetica,sans-serif" font-size="70" font-weight="900" text-anchor="middle" dominant-baseline="middle" fill="#e4002b">KFC</text>
           <text x="150" y="190" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="700" text-anchor="middle" fill="#e4002b" letter-spacing="1">KENTUCKY FRIED</text>
           <text x="150" y="212" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="700" text-anchor="middle" fill="#e4002b" letter-spacing="1">CHICKEN</text>
-        </svg>
+        </svg>`}
         <h2>Invalid Offer Board URL</h2>
         <p>This offer board requires ${missing}.</p>
         <br>
@@ -3397,6 +3402,19 @@ document.addEventListener('DOMContentLoaded', () => {
     <h2>Loading…</h2>
   </div>
 </div>
+<script>
+  // Runs before first paint (the module script above is deferred): a board for any
+  // brand other than KFC must not flash KFC's logo or red while its data loads.
+  (function () {
+    var b = (new URLSearchParams(location.search).get('brand') || '').trim();
+    if (!b || /^kfc\b/i.test(b)) return;
+    var svg = document.querySelector('#boardRoot .board-empty svg');
+    if (svg) svg.remove();
+    ['--green', '--green-dark', '--cat-bar-bg', '--price-color', '--header-text', '--accent'].forEach(function (v) {
+      document.documentElement.style.setProperty(v, '#1a1a1a');
+    });
+  })();
+</script>
 
 <div id="apiErrorBadge"></div>
 <div id="debugPanel"></div>
