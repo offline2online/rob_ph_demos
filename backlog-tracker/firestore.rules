@@ -675,11 +675,19 @@ service cloud.firestore {
       return (ownsTicket(resource.data) && !changed.hasAny(["boardOwnerEmail", "projectId"]))
         || routedApproverUpdateOk(changed);
     }
+    // Scheduled builds (k7mrKaRaW5T22u1jhZoG): a person schedules a build as
+    // themselves only. The automation starts an agent ticket's schedule only
+    // when scheduledBuildBy is its owner, so nobody (an admin included) can
+    // spend another member's Routine by scheduling their ticket.
+    function scheduleByOk(changed) {
+      return !changed.hasAny(["scheduledBuildBy"]) || incoming().get("scheduledBuildBy", null) == null
+        || incoming().scheduledBuildBy == callerEmail();
+    }
     function itemHumanUpdateOk(changed) {
       // An admin (or the automation user) passes the scope, routing and flag
       // checks at once; seesAll() is read last and once, so an owner's or a
       // routed approver's write never pays for it.
-      return itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed)
+      return itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed) && scheduleByOk(changed)
         && ((approvalRoutingOk() && productOwnerFlagOk() && itemScopeUpdateOk(changed)) || seesAll());
     }
     match /backlogItems/{itemId} {

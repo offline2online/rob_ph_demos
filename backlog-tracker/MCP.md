@@ -508,8 +508,8 @@ as text until Anthropic switches on its MCP Apps host.
 
 | Tickets | Documentation | Help centre | Skills library | Release (admin only) | Your own routine binding |
 | --- | --- | --- | --- | --- | --- |
-| `create_backlog_item` (always into the Backlog column; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
-| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
+| `create_backlog_item` (always into the Backlog column; optional `scheduledBuildAt` — see "Scheduled builds" below; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
+| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`, `scheduledBuildAt`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
 | `add_item_comment` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen, numbered artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
 | | `create_project_document` / `update_project_document` / `delete_project_document` | | `report_skill_miss` (tags a real gap, never edits the skill's own content) | | |
 | | `create_interface` / `update_interface` / `delete_interface` (an interface joins any two projects or concepts: pass `endpoints` `[{type, id}, {type, id}]`, or `projectIds` for two projects; `update_interface` can re-point with `endpoints`) | | | | |
@@ -520,14 +520,29 @@ as text until Anthropic switches on its MCP Apps host.
 | | `upsert_site_question`, `retire_site_question`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
-**Model: chosen for you unless you choose.** `create_backlog_item` and
-`update_backlog_item` take `model`: `auto` (the default on create — the
-board's classifier suggests `standard` or `advanced` from the description and
-records why, and works it out again whenever the description is saved),
-`standard`, `advanced` (Claude Opus) or `fable` (Claude Fable 5.2, for video
-and animation work: built and reviewed on Fable only, skipped and flagged when
-no Fable run is available; the classifier never picks it). A model you give is never overridden
-by a suggestion; `auto` hands it back. `list_backlog_items` and
+**Model: chosen for you unless you choose, and never a blocker.**
+`create_backlog_item` and `update_backlog_item` take `model`: `auto` (the
+default on create — the board's classifier suggests `standard` or `advanced`
+from the description and records why, and works it out again whenever the
+description is saved), `standard`, `advanced` (Claude Opus first) or `fable`
+(Claude Fable 5.2, for video and animation work). A model you give is never
+overridden by a suggestion; `auto` hands it back.
+
+When the ticket is sent to build, the **advisor pre-flight** (21 Dec 2026)
+picks the model the build fires on and writes the choice and the reason on
+the card (`preflight`, and a "[pre-flight]" note): cost versus quality for
+`auto` (Standard for copy, content and small fixes, Advanced for complex or
+multi-file code), your `standard`/`advanced` kept. The session then reviews
+the ticket with the Fable advisor and may tighten Test steps, Dependencies
+and Spec reference, never the Outcome. **No ticket is skipped or flagged for
+a model any more**: a session that sends no heartbeat within 6 minutes is
+re-routed to the next best model (Advanced ↔ Standard) and the card says so,
+and an Advanced ticket built without Opus lands with a note. **Video and
+animation work always builds on Fable 5.2** — animation, LinkedIn, website
+and promotional campaign videos, detected from the description even when
+`model` is not set — and never falls back: with no Fable run it stays queued
+for Fable, is retried every few minutes, and one notice goes on the card and
+in Needs attention. Other tickets never wait on it. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
@@ -600,7 +615,11 @@ parallel. A project's own Routine, a member's own Routine and agent tickets
 are unchanged. It is write-only like `set_my_routine_binding` (stored in
 `modelRoutineBindings/advanced`, which no browser and no tool can read) and
 `""`/`""` clears it. Without it, Advanced tickets fire on the shared Routine,
-which hands the build to an Opus subagent. A card fired on it shows
+which hands the build to an Opus subagent, or builds it on its own model when
+no Opus is available (never skipped). Since 21 Dec 2026 the advisor
+pre-flight decides which tickets go here (its Advanced picks), and a session
+on it that sends no heartbeat within 6 minutes is re-routed to the shared
+Routine on Standard. A card fired on it shows
 `lastFire.firedVia: "advanced"`. See `REQUIREMENTS.md` → "Per-ticket model
 requirement".
 
@@ -759,6 +778,20 @@ logged to `mcpAuditLog` under the caller's email.**
 
 No MCP tool moves a card any other way, and `update_backlog_item` still has
 no `status`.
+
+### Scheduled builds (Sydney time)
+
+`create_backlog_item` and `update_backlog_item` take `scheduledBuildAt`: the
+build starts by itself at (or within a few minutes after) that time, as if
+Ready for Dev were clicked then. **Every time is Sydney time**
+(`Australia/Sydney`, AEST/AEDT), the one time zone the board and every agent
+share: send a Sydney wall time with no offset (`2026-12-22T09:00`) or an ISO
+8601 instant with an offset (`2026-12-21T22:00:00Z`); `""` clears it. A time
+that does not exist or happens twice at a daylight-saving change is refused.
+Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
+(UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and `scheduledBuildBy`;
+`whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
+schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
 ### Write tools: skills library, help centre, copied documents and limits
 

@@ -400,7 +400,8 @@ async function click(db, mod, extra = {}) {
     const a = stub.calls.find((t) => t.includes("(ticket a)"));
     const b = stub.calls.find((t) => t.includes("(ticket b)"));
     assert.ok(a.includes("=== MODEL REQUIREMENT: ADVANCED (Claude Opus) ==="), "Advanced block present");
-    assert.ok(a.includes('model "opus"') && a.includes('reason: "model-unavailable"') && a.includes("builtByModel"), "delegate, flag, record");
+    assert.ok(a.includes('model "opus"') && a.includes("build it here on this session's own model") && !a.includes('reason: "model-unavailable"') && a.includes("builtByModel"), "delegate, else build anyway (never flag), record");
+    assert.ok(a.includes("=== ADVISOR PRE-FLIGHT") && a.includes("Advanced (Opus)"), "the pre-flight's pick and why");
     assert.ok(a.includes("Per-ticket model requirement"), "points at the instructions section");
     assert.ok(!b.includes("MODEL REQUIREMENT: ADVANCED"), "no Advanced block on a Standard ticket");
     assert.ok(b.includes("Model requirement: Standard") && b.includes("builtByModel"));
@@ -426,17 +427,15 @@ async function click(db, mod, extra = {}) {
     assert.ok(text.includes("reviewedByModel") && text.includes("model-unavailable: needs Claude Opus"));
   });
 
-  await test("modelGuardRefusal: an Advanced patch lands only when builtByModel is an Opus", async () => {
+  await test("modelGuardRefusal: an Advanced patch is never refused (21 Dec 2026); a note says which model built it", async () => {
     const m = require("../functions/model-requirement.js");
     assert.strictEqual(m.modelGuardRefusal({ title: "plain" }), null, "Standard (unset) is never refused");
     assert.strictEqual(m.modelGuardRefusal({ model: "standard", builtByModel: "claude-sonnet-5-5" }), null);
     assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel: "claude-opus-5-5" }), null);
     assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel: "Claude Opus 5.5" }), null);
     for (const builtByModel of ["claude-sonnet-5-5", "claude-haiku-5-5", "", undefined]) {
-      const r = m.modelGuardRefusal({ model: "advanced", builtByModel });
-      assert.ok(r, `refused: ${builtByModel}`);
-      assert.strictEqual(r.blocked.reason, "model-unavailable");
-      assert.match(r.why, /Not built: this ticket is marked Advanced/);
+      assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel }), null, `lands: ${builtByModel}`);
+      assert.match(m.advancedFallbackNote({ model: "advanced", builtByModel }), /not Claude Opus/);
     }
     assert.strictEqual(m.normaliseModelRequirement("advanced"), "advanced");
     for (const v of [undefined, null, "", "opus", "standard"]) assert.strictEqual(m.normaliseModelRequirement(v), "standard");
@@ -449,7 +448,10 @@ async function click(db, mod, extra = {}) {
     assert.ok(guard > 0, "processApplyPatch calls modelGuardRefusal");
     assert.ok(guard < body.indexOf("syncTrainWithMain") || body.indexOf("syncTrainWithMain") < 0, "before the train is touched");
     assert.ok(guard < body.indexOf("workflowPathsIn(item.patchFiles)"), "before any git work");
-    assert.match(body.slice(guard, guard + 800), /patchReady: false[\s\S]*blocked:/, "clears patchReady and flags the card");
+    const after = body.slice(guard, guard + 900);
+    assert.match(after, /patchReady: false[\s\S]*queueBuildRequest/, "clears patchReady and queues it for Fable again");
+    assert.ok(!/blocked:/.test(after), "never flags the card");
+    assert.match(body.slice(guard, guard + 1400), /advancedFallbackNote\(item\)/, "an Advanced patch on another model lands with a note");
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

@@ -56,14 +56,18 @@ function cardSettled(card, routine) {
 // session PATCHes buildSession.heartbeatAt / .phase / .attemptId when it
 // starts, at each phase change and at least every 10 minutes. Silence is then
 // measured from the last heartbeat, not from the start:
-//   no first heartbeat 10 minutes after the fire → started again
+//   no first heartbeat 6 minutes after the fire  → started again (10 minutes
+//                                                   until 21 Dec 2026: Rob,
+//                                                   "within a few minutes"),
+//                                                   re-routed to the next best
+//                                                   model (build-preflight.js)
 //   a heartbeat, then nothing for 20 minutes      → started again
 //   still beating                                 → never restarted, up to a
 //                                                   3-hour ceiling (flagged
 //                                                   for a person instead)
 // A fire with no buildAttemptId (started before this shipped) was never told
 // to beat, so it keeps the old 90-minute rule.
-const FIRST_HEARTBEAT_MS = 10 * 60 * 1000;
+const FIRST_HEARTBEAT_MS = 6 * 60 * 1000;
 const HEARTBEAT_SILENT_MS = 20 * 60 * 1000;
 const BUILD_CEILING_MS = 3 * 60 * 60 * 1000;
 const LEGACY_SILENT_MS = 90 * 60 * 1000;

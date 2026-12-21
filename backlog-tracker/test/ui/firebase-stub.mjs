@@ -22,9 +22,11 @@ const Timestamp = globalThis.__fbStubTimestamp ||= class Timestamp {
 const SERVER_TS = { $sentinel: "serverTimestamp" };
 const DELETE = { $sentinel: "deleteField" };
 
-const isObj = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp);
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp) && !(v instanceof Date);
 const clone = (v) => {
   if (v instanceof Timestamp) return v;
+  // A JS Date is stored as a Timestamp, as Firestore does (scheduled builds write one).
+  if (v instanceof Date) return new Timestamp(v.getTime());
   if (Array.isArray(v)) return v.map(clone);
   if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]));
   return v;
@@ -40,6 +42,7 @@ const revive = (v) => {
 // What a write looks like in the recorded log: sentinels as readable markers.
 const describe = (v) => {
   if (v instanceof Timestamp) return { $ts: v.ms };
+  if (v instanceof Date) return { $ts: v.getTime() };
   if (Array.isArray(v)) return v.map(describe);
   if (isObj(v)) {
     if (v.$sentinel === "serverTimestamp") return "$serverTimestamp";

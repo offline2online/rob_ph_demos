@@ -452,10 +452,11 @@ the ticket was built twice. Every default build fire now carries a
 - **Never let a long command silence you.** Start anything that can take
   more than a few minutes (a test suite, `npm ci`) in the background, and
   send a heartbeat while you wait for it, at least every 10 minutes.
-- **What silence costs.** No first heartbeat within 10 minutes of the fire,
+- **What silence costs.** No first heartbeat within 6 minutes of the fire,
   or none for 20 minutes after one, and the automation treats this session
-  as dead, notes the card and starts the ticket again
-  (`sweepSilentBuildSessions`). A session that keeps beating is never
+  as dead, notes the card and starts the ticket again at once on the next
+  best model (`sweepSilentBuildSessions` → `silenceReroute`, 21 Dec 2026). So
+  send your first heartbeat before anything else, even before cloning. A session that keeps beating is never
   restarted, however long it runs, up to a 3-hour ceiling, when the card is
   flagged for a person instead.
 - **Before packaging, check you still own the ticket.** Read the card when
@@ -511,7 +512,50 @@ runs what its change can affect:
 - **Say what ran.** The `[build]` note lists every command you ran with its
   result, and every suite you left to the train.
 
+## Advisor pre-flight (21 Dec 2026)
+
+Rob: "The requested model should never, ever block a ticket from
+progressing." The board now picks the model for each build **before** it
+fires the Routine (`functions/build-preflight.js`; a Routine's model is fixed
+where it is created, so a session cannot change its own), records the choice
+and the reason on the card (`preflight`, a "[pre-flight]" note), and re-routes
+a session that sends no heartbeat within 6 minutes to the next best model.
+Every default build fire carries an `=== ADVISOR PRE-FLIGHT ===` block. After
+your first heartbeat, and before you build:
+
+1. **Review** — ask the advisor (Agent tool, model `"fable"`; see "The advisor
+   model (Fable)") for a short review of the ticket against the project's
+   Requirements and README, the board (open and recent tickets, conflicts,
+   dependencies, what has shipped) and anything current in the world that
+   bears on it (news for a content ticket; a new model or API release). If
+   the advisor is unavailable, do the review yourself and say so.
+2. **Refine** — you may tighten Test steps, Dependencies and Spec reference
+   and fill their gaps (they go in the description with your patch, as
+   "Complete the intake sections first" says). **Never change the Outcome or
+   the scope.** If the review says the Outcome should change, append ONE note
+   to the ticket's reporter stating the suggested change (a statement, never
+   a question, never `blocked`), and build on the Outcome as written.
+3. **Post one note** starting `[pre-flight]`: the review summary, what you
+   refined (or "no changes"), and the model and reason from the fire block.
+
+Then build as below. A missing model is never a reason to stop, except that
+video and animation work waits for Fable (next section).
+
 ## Per-ticket model requirement (13 Nov 2026)
+
+**Superseded in part on 21 Dec 2026 (advisor pre-flight).** Read this section
+with three changes: (1) an Advanced ticket is never skipped or flagged
+`model-unavailable` — if no Opus is available, build it on this session's own
+model, record `builtByModel` truthfully and say so in the `[build]` note; the
+automation lands it with a note. (2) A Fable ticket with no Fable available is
+not flagged either: append a note naming the model you had, then report
+`buildSession.status: "error"` with `errorMessage` starting
+`fable-unavailable`; the automation queues it for Fable again within minutes
+and tells Rob once. Never build video or animation work on another model. (3)
+The requirement block in your fire text is the pre-flight's pick, which may
+differ from the card's `model` (a video ticket goes to Fable; a fallback moves
+Advanced to Standard): follow the block. Where the text below says otherwise,
+these three win.
 
 Every ticket carries a **Model** (`backlogItems.model`): `"standard"` (the
 default, and what an unset field means), `"advanced"` — built and reviewed

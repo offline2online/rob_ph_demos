@@ -57,6 +57,21 @@
 // failed rounds never raise a Fable ticket to Advanced, and the classifier
 // never sets it.
 //
+// Never blocked by a model (ticket n32FIBVwZb5OyPXxHDdp, 21 Dec 2026). Rob:
+// "The requested model should never, ever block a ticket from progressing."
+// The model a build fires on is now picked before the session starts, by the
+// advisor pre-flight in functions/build-preflight.js (Fable for video and
+// animation, a person's choice kept, else cost versus quality), and a session
+// that does not start is re-routed to the next best model by the automation.
+// So an Advanced ticket is no longer skipped or refused for want of Opus: a
+// session that is not Opus and cannot hand the build to an Opus subagent
+// builds it on its own model, records that model truthfully, and the patch
+// lands with a note (advancedFallbackNote). Only Fable keeps its strict rule
+// (video and animation never move to another model), and even then the card
+// is never parked: the session reports FABLE_UNAVAILABLE_ERROR and the
+// automation queues the ticket for Fable again within minutes
+// (build-preflight.js → fableWaitPlan).
+//
 // Shared by functions/index.js, functions/mcp-server.js and
 // scripts/run-backlog-automation.js. public/js/app.js keeps its own copy of
 // the two values and labels (a browser module can't require this file).
@@ -65,6 +80,10 @@ const MODEL_REQUIREMENTS = ["standard", "advanced", "fable"];
 const DEFAULT_MODEL_REQUIREMENT = "standard";
 const MODEL_UNAVAILABLE_REASON = "model-unavailable";
 const FABLE_UNAVAILABLE_NOTE = "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again.";
+// What a build session reports (buildSession.errorMessage prefix) when it was
+// sent a Fable ticket and no Fable was available. Not a flag: the automation
+// queues the ticket for Fable again (build-preflight.js → fableWaitPlan).
+const FABLE_UNAVAILABLE_ERROR = "fable-unavailable";
 const MODEL_LABELS = { standard: "Standard", advanced: "Advanced (Opus)", fable: "Fable 5.2 (video & animation)" };
 // The Agent tool's model alias for the most capable model.
 const ADVANCED_AGENT_MODEL = "opus";
@@ -146,8 +165,12 @@ function requiredModelForBuild(item) {
 // The block a build fire carries. An Advanced ticket gets the full rule; a
 // Standard one only the line asking the session to record its model, so the
 // card says which model built every ticket. Both end with the advisor rule.
-function modelRequirementBlock(item) {
-  return requirementOnlyBlock(item) + advisorBlock(item);
+// `plan` is the advisor pre-flight's pick (build-preflight.js → preflightPlan):
+// the model this build fires on, which may differ from the card's (a video
+// ticket goes to Fable, a fallback moves Advanced to Standard).
+function modelRequirementBlock(item, plan = null) {
+  const fired = plan && plan.model ? { ...(item || {}), model: plan.model } : item;
+  return requirementOnlyBlock(fired) + advisorBlock(fired);
 }
 function requirementOnlyBlock(item) {
   if (requiresFableModel(item)) {
@@ -155,7 +178,7 @@ function requirementOnlyBlock(item) {
       `This ticket is marked Fable: it must be built on Claude Fable 5.2 (${FABLE_MODEL}), the model chosen for video and animation work, never on another model (not even Opus). Follow ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\":\n` +
       "- If this session runs as Claude Fable 5.2, build it here.\n" +
       `- Otherwise hand the whole build to a subagent on Fable (the Agent tool with model "${FABLE_AGENT_MODEL}"), passing it this full request, and have it report the exact model id it ran as.\n` +
-      `- If no Fable is available (no Agent tool, the subagent reports another model, or it fails to start), do NOT build it on another model: PATCH the card with blocked {reason: "${MODEL_UNAVAILABLE_REASON}", note: "${FABLE_UNAVAILABLE_NOTE}"}, append a note saying which model was available, and set buildSession.status "error".\n` +
+      `- If no Fable is available (no Agent tool, the subagent reports another model, or it fails to start), do NOT build it on another model, and do NOT set blocked: append a note saying which model was available, then report buildSession.status "error" with buildSession.errorMessage starting "${FABLE_UNAVAILABLE_ERROR}". The automation queues it for Fable again within minutes and tells Rob once; no other ticket waits on it.\n` +
       `- In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id that did the build (${FABLE_MODEL}). The automation refuses a Fable ticket's patch whose builtByModel is not a Fable.\n` +
       "=== END MODEL REQUIREMENT ===";
   }
@@ -163,11 +186,11 @@ function requirementOnlyBlock(item) {
     return "\n\nModel requirement: Standard (the default build model). In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id this session runs as (e.g. claude-sonnet-5-5).";
   }
   return "\n\n=== MODEL REQUIREMENT: ADVANCED (Claude Opus) ===\n" +
-    "This ticket is marked Advanced: it must be built on the most capable Claude model, Claude Opus, never on a lesser one. Follow ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\":\n" +
+    "This ticket is Advanced: build it on the most capable Claude model, Claude Opus, when one is available. A missing model never blocks it. Follow ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\":\n" +
     "- If this session runs as an Opus model, build it here.\n" +
     `- Otherwise hand the whole build to a subagent on Opus (the Agent tool with model "${ADVANCED_AGENT_MODEL}"), passing it this full request, and have it report the exact model id it ran as.\n` +
-    `- If no Opus is available (no Agent tool, the subagent reports a non-Opus model, or it fails to start), do NOT build it on a weaker model: PATCH the card with blocked {reason: "${MODEL_UNAVAILABLE_REASON}", note: "Not built: this ticket needs Claude Opus and none was available to this build session. Clear the flag to try again."}, append a note saying which model was available, and set buildSession.status "error".\n` +
-    "- In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id that did the build (e.g. claude-opus-5-5). The automation refuses an Advanced ticket's patch whose builtByModel is not an Opus.\n" +
+    "- If no Opus is available (no Agent tool, the subagent reports a non-Opus model, or it fails to start), build it here on this session's own model. Never skip it, never set blocked for it, and say in the [build] note which model built it and that no Opus was available.\n" +
+    "- In the same PATCH as patchFiles/patchReady, set builtByModel to the exact model id that did the build (e.g. claude-opus-5-5), truthfully. A patch from another model lands, with a note on the card.\n" +
     "=== END MODEL REQUIREMENT ===";
 }
 
@@ -177,32 +200,45 @@ function reviewModelTag(item) {
   return requiresAdvancedModel(item) ? " [Model: Advanced — review on Claude Opus only]" : " [Model: Standard]";
 }
 
-// Why the automation must not land this patch, or null. Pure.
+// The model this build attempt was fired on, when the card records it
+// (lastFire.model for the attempt the patch names). null otherwise.
+function firedModelForAttempt(item) {
+  const fire = item && item.lastFire;
+  const attempt = item && (item.patchAttemptId || item.buildAttemptId);
+  if (fire && typeof fire.model === "string" && fire.buildAttemptId && attempt && fire.buildAttemptId === attempt) return normaliseModelRequirement(fire.model);
+  return null;
+}
+
+// Why the automation must not land this patch, or null. Pure. Only a Fable
+// build is ever refused (video and animation work stays on Fable); the card
+// is not flagged for it: `requeue` asks the automation to queue it for Fable
+// again. An Advanced ticket built on another model lands
+// (advancedFallbackNote says so on the card).
 function modelGuardRefusal(item) {
-  const required = requiredModelForBuild(item);
+  if (!item) return null;
+  const required = firedModelForAttempt(item) === "fable" ? "fable" : requiredModelForBuild(item);
   if (required === "fable") {
     if (isFableModelId(item.builtByModel)) return null;
     const by = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
     return {
-      why: `Not built: this ticket is marked Fable and must be built on Claude Fable 5.2 (${FABLE_MODEL}), but its patch was handed back by ${by}. ` +
-        "The patch was not landed. Clear the flag to build it again (ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\").",
-      blocked: {
-        reason: MODEL_UNAVAILABLE_REASON,
-        note: "Not built: this ticket needs Claude Fable 5.2 and the build that came back was not on Fable. Clear the flag to try again.",
-      },
+      why: `Not landed: this is video or animation work, which is built on Claude Fable 5.2 (${FABLE_MODEL}) only, but its patch was handed back by ${by}. ` +
+        "It is queued for Fable again by itself; nothing to answer (ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\").",
+      requeue: true,
     };
   }
-  if (required !== "advanced") return null;
-  if (isAdvancedModelId(item.builtByModel)) return null;
-  const built = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
-  return {
-    why: `Not built: this ticket is marked Advanced and must be built on Claude Opus, but its patch was handed back by ${built}. ` +
-      "The patch was not landed. Clear the flag to build it again (ROUTINE_INSTRUCTIONS.md → \"Per-ticket model requirement\").",
-    blocked: {
-      reason: MODEL_UNAVAILABLE_REASON,
-      note: "Not built: this ticket needs Claude Opus and the build that came back was not on Opus. Clear the flag to try again.",
-    },
-  };
+  return null;
+}
+
+// The note an Advanced ticket's patch lands with when it was built on another
+// model (no Opus was available, or the pre-flight re-routed it), or null. Pure.
+function advancedFallbackNote(item) {
+  if (!item) return null;
+  // Fired on Advanced, or a person's (or an escalation's) Advanced the
+  // pre-flight moved to another model: either way the card should say so.
+  const wanted = firedModelForAttempt(item) === "advanced" || requiredModelForBuild(item) === "advanced";
+  if (!wanted || isAdvancedModelId(item.builtByModel)) return null;
+  const by = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
+  return `Built on ${by}, not Claude Opus: no Opus was available to this build, so it was built on the next best model rather than held (Rob, 21 Dec 2026: a model never blocks a ticket). It is reviewed and tested as usual.`;
 }
 
 // Escalate after failed rounds (CCPnRjXOH4YMsfy3C49r, "Flow 8/9"). A Standard
@@ -230,7 +266,7 @@ function modelEscalation(item, { countedSendBacks, autoRebuilds, now = new Date(
 }
 
 module.exports = {
-  ESCALATE_AFTER, ESCALATION_NOTE, modelEscalation,
+  ESCALATE_AFTER, ESCALATION_NOTE, modelEscalation, FABLE_UNAVAILABLE_ERROR, firedModelForAttempt, advancedFallbackNote,
   MODEL_REQUIREMENTS, DEFAULT_MODEL_REQUIREMENT, MODEL_UNAVAILABLE_REASON, MODEL_LABELS, ADVANCED_AGENT_MODEL,
   ADVISOR_MODEL, ADVISOR_AGENT_MODEL, ADVISOR_NOTE_PREFIX,
   FABLE_MODEL, FABLE_AGENT_MODEL, FABLE_UNAVAILABLE_NOTE,

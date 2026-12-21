@@ -63,7 +63,10 @@ const { hasIntakePlaceholder } = require("../functions/intake");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
-const { modelGuardRefusal, modelEscalation, requiresFableModel } = require("../functions/model-requirement");
+const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallbackNote } = require("../functions/model-requirement");
+// Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): a session that does not start is
+// re-routed to the next best model, never parked; Fable work waits for Fable.
+const buildPreflight = require("../functions/build-preflight");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
@@ -71,6 +74,8 @@ const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
 const cardState = require("../functions/card-state");
+// Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
+const scheduleTime = require("../functions/schedule-time");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -1370,7 +1375,9 @@ async function flushBuildRequests() {
 // coming, and autoRebuilds being 1 meant nothing would ever try again.
 // The function stamps the card's `lastFire` with the session or the error;
 // the sweep below turns what it finds into either a retry or one honest note.
-const REBUILD_NEVER_STARTED_MS = 30 * 60 * 1000;
+// 10 minutes, not 30 (21 Dec 2026, n32FIBVwZb5OyPXxHDdp): back-off must not
+// hold a ticket past a few minutes while a run is free.
+const REBUILD_NEVER_STARTED_MS = 10 * 60 * 1000;
 // A request that never started is asked for again this many times before the
 // card is noted for a person (25 Oct 2026: a rebuild requested after a merge
 // conflict never started and nothing tried again).
@@ -1452,11 +1459,22 @@ async function sweepRebuildRequests() {
         await patchItem(item.id, { rebuildStartRetries: n, notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id); // fresh: restarts the card's clock
         console.log(`[rebuild] ${item.id}: requested rebuild never started — asking again (${n}/${REBUILD_START_RETRIES})`);
+      } else if (outcome === "note" && item.blocked && item.blocked.reason) {
+        // Flagged meanwhile (a person's question, a dependency): that flag
+        // decides what happens next; just drop the marker.
+        await patchItem(item.id, { rebuildRequestedAt: null, rebuildStartRetries: 0 });
       } else if (outcome === "note") {
-        const text = rebuildNeverStartedNote(item);
+        // Never parked (21 Dec 2026): re-routed to the next best model and
+        // asked for again at once, with one notice, instead of a
+        // waiting-on-input flag with "nothing to answer".
+        const project = await getProject(item.projectId).catch(() => null);
+        if (!project || project.trainLocked) continue;
+        const plan = buildPreflight.silenceReroute(item, { kind: "legacy" });
+        const text = `${rebuildNeverStartedNote(item).replace(" It is tried again by itself; nothing to answer.", "")} ${plan.note}`;
         const notes = await appendNote(item, text);
-        await patchItem(item.id, { rebuildRequestedAt: null, rebuildStartRetries: 0, blocked: buildNeverRanBlock(text), notes, updatedAt: new Date().toISOString() });
-        console.log(`[rebuild] ${item.id}: requested rebuild never started — flagged for an answer`);
+        await patchItem(item.id, { ...plan.fields, rebuildStartRetries: 0, notes, updatedAt: new Date().toISOString() });
+        queueBuildRequest(project, item.id); // fresh: restarts the card's clock
+        console.log(`[rebuild] ${item.id}: requested rebuild never started — ${plan.action} on ${plan.model}`);
       } else {
         // Answered: the next request gets its own retries.
         await patchItem(item.id, { rebuildRequestedAt: null, ...(item.rebuildStartRetries ? { rebuildStartRetries: 0 } : {}) });
@@ -1583,30 +1601,133 @@ async function sweepSilentBuildSessions(now = Date.now()) {
     if (!next) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
-      const text = silentBuildNote(item, next);
-      if (next.action === "retry") {
-        if (!project || project.trainLocked) continue;
-        const notes = await appendNote(item, text, { key: silentBuildNoteKey(item) });
-        await patchItem(item.id, { buildSessionRetries: (Number(item.buildSessionRetries) || 0) + 1, notes, updatedAt: new Date().toISOString() });
-        queueBuildRequest(project, item.id);
-        console.log(`[silent-build] ${item.id}: ${next.kind} — rebuild requested`);
-      } else if (next.action === "ceiling") {
+      if (next.action === "ceiling") {
         // Still beating after 3 hours: a person decides. Nothing is started
         // again, and the session's own record is left as it is so a patch it
         // still hands back can land.
+        const text = silentBuildNote(item, next);
         const notes = await appendNote(item, text, { key: silentBuildNoteKey(item) });
         await patchItem(item.id, { blocked: buildNeverRanBlock(text, new Date(now).toISOString()), notes, updatedAt: new Date().toISOString() });
         console.log(`[silent-build] ${item.id}: still reporting after the ceiling — flagged for a person, not restarted`);
-      } else {
-        const notes = await appendNote(item, text, { key: silentBuildNoteKey(item) });
-        await patchItem(item.id, {
-          buildSession: { status: "error", errorMessage: "Build session never reported back", finishedAt: new Date(now).toISOString() },
-          buildSessionRetries: 0, blocked: buildNeverRanBlock(text, new Date(now).toISOString()), notes, updatedAt: new Date().toISOString(),
-        });
-        console.log(`[silent-build] ${item.id}: ${next.kind} after a retry — marked errored`);
+        continue;
       }
+      // Never parked (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a session that sent
+      // no heartbeat, or went quiet, is started again at once on the next best
+      // model (Advanced ↔ Standard), with the reason on the card. A Fable
+      // ticket stays queued for Fable. When every model has been tried, it
+      // keeps trying every few minutes and says so once (startNotice, shown in
+      // Needs attention). It used to be restarted once on the same model and
+      // then flagged waiting-on-input "never-ran", which is how an urgent
+      // PH Website ticket sat for an hour on 20 Dec 2026.
+      if (!project || project.trainLocked) continue;
+      const plan = buildPreflight.silenceReroute(item, next, now);
+      // What happened (with the phase and how long), then where it goes now.
+      const what = silentBuildNote(item, { ...next, action: "retry" });
+      const notes = await appendNote(item, `${what} ${plan.note}`, { key: silentBuildNoteKey(item) });
+      await patchItem(item.id, {
+        ...plan.fields,
+        buildSessionRetries: (Number(item.buildSessionRetries) || 0) + 1,
+        notes, updatedAt: new Date().toISOString(),
+      });
+      queueBuildRequest(project, item.id);
+      console.log(`[silent-build] ${item.id}: ${next.kind} — ${plan.action} on ${plan.model}${plan.notice ? " (notice posted)" : ""}`);
     } catch (err) {
       console.error(`[silent-build] ${item.id}: ${err.message}`);
+    }
+  }
+}
+
+// A Fable ticket whose build found no Fable reports "fable-unavailable"
+// instead of flagging the card; it is queued for Fable again a few minutes
+// later, with one notice (build-preflight.js → fableWaitPlan). Cards flagged
+// "model-unavailable" before 21 Dec 2026 are put back in the queue: a model
+// never blocks a ticket now.
+async function sweepModelWaits(now = Date.now()) {
+  const errored = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
+      { fieldFilter: { field: { fieldPath: "buildSession.status" }, op: "EQUAL", value: { stringValue: "error" } } },
+    ] } },
+  });
+  for (const item of errored) {
+    const plan = buildPreflight.fableWaitPlan(item, now);
+    if (!plan || !plan.due) continue;
+    try {
+      const project = await getProject(item.projectId).catch(() => null);
+      if (!project || project.trainLocked) continue;
+      const notes = await appendNote(item, plan.note);
+      await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date().toISOString() });
+      queueBuildRequest(project, item.id);
+      console.log(`[fable-wait] ${item.id}: no Fable last time — queued for Fable again`);
+    } catch (err) {
+      console.error(`[fable-wait] ${item.id}: ${err.message}`);
+    }
+  }
+  const flagged = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
+      { fieldFilter: { field: { fieldPath: "blocked.reason" }, op: "EQUAL", value: { stringValue: "model-unavailable" } } },
+    ] } },
+  });
+  for (const item of flagged) {
+    try {
+      const project = await getProject(item.projectId).catch(() => null);
+      if (!project || project.trainLocked) continue;
+      const notes = await appendNote(item, "The \"model-unavailable\" flag was cleared: a model no longer holds a ticket. The advisor pre-flight picks the model for its next build, and falls back to the next best one if that does not start (video and animation work waits for Fable).");
+      await patchItem(item.id, { blocked: null, notes, updatedAt: new Date().toISOString() });
+      queueBuildRequest(project, item.id);
+      console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — build requested`);
+    } catch (err) {
+      console.error(`[model-wait] ${item.id}: ${err.message}`);
+    }
+  }
+}
+
+// ── Scheduled builds (k7mrKaRaW5T22u1jhZoG, 21 Dec 2026) ──────────────────
+// A Backlog ticket with scheduledBuildAt (set on the board in Sydney time, or
+// over MCP) is started at or shortly after that instant, on the same path as
+// the automatic rebuilds above: queueBuildRequest → the pipeline's own build
+// request, so an agent ticket fires on its owner's Routine. There is no Cloud
+// Scheduler here, so "shortly after" is this job's cadence (every 2 minutes
+// nominally). The schedule is cleared in the same write that queues the
+// build, so an overlapping run cannot start it twice. A ticket that is
+// flagged, or whose release is closing, keeps its schedule and starts when
+// that clears (one keyed note); after 24 hours it is dropped with a note.
+// The rules are in functions/schedule-time.js (scheduleDuePlan).
+async function sweepScheduledBuilds(now = Date.now()) {
+  const scheduled = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "scheduledBuildAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
+  });
+  const projects = new Map();
+  for (const item of scheduled) {
+    try {
+      if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
+      const project = projects.get(item.projectId);
+      const bs = item.buildSession || {};
+      const building = !!(item.lastFire && item.lastFire.status === "started" && bs.status !== "done" && bs.status !== "error");
+      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building });
+      if (!plan) continue;
+      if (plan.action === "wait") {
+        const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
+        if (prev && prev.text === plan.reason) continue;
+        const notes = await appendNote(item, plan.reason, { key: "schedule-wait" });
+        await patchItem(item.id, { notes, updatedAt: new Date().toISOString() });
+        console.log(`[schedule] ${item.id}: due but held — ${plan.reason}`);
+        continue;
+      }
+      const notes = await appendNote(item, plan.reason);
+      await patchItem(item.id, { scheduledBuildAt: null, notes, updatedAt: new Date().toISOString() });
+      if (plan.action === "fire" && project) {
+        queueBuildRequest(project, item.id);
+        console.log(`[schedule] ${item.id}: started on schedule`);
+      } else {
+        console.log(`[schedule] ${item.id}: schedule cleared — ${plan.reason}`);
+      }
+    } catch (err) {
+      console.error(`[schedule] ${item.id}: ${err.message}`);
     }
   }
 }
@@ -5933,16 +6054,25 @@ async function processApplyPatch(item) {
   // most likely start on the same model again). Clearing the flag on the
   // board puts it back in the build queue (ROUTINE_INSTRUCTIONS.md →
   // "Per-ticket model requirement").
+  //
+  // Since 21 Dec 2026 (n32FIBVwZb5OyPXxHDdp) only a Fable build is refused
+  // (video and animation work stays on Fable), and it is queued for Fable
+  // again rather than flagged. An Advanced ticket built on another model
+  // lands with a note (advancedFallbackNote below): a model never blocks.
   const modelRefusal = modelGuardRefusal(item);
   if (modelRefusal) {
-    console.log(`[apply-patch] ${item.id}: refusing — Advanced ticket handed back by ${item.builtByModel || "an unrecorded model"}, not Claude Opus`);
+    console.log(`[apply-patch] ${item.id}: refusing — Fable ticket handed back by ${item.builtByModel || "an unrecorded model"}; queued for Fable again`);
     const notes = await appendNote(item, modelRefusal.why);
-    const at = new Date().toISOString();
-    await patchItem(item.id, {
-      patchReady: false, patchAttempts: 0, updatedAt: at, notes,
-      blocked: { ...modelRefusal.blocked, setBy: "board-automation", setAt: at },
-    });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+    const project = await getProject(item.projectId).catch(() => null);
+    if (modelRefusal.requeue && project && !project.trainLocked) queueBuildRequest(project, item.id);
     return;
+  }
+  const fallbackNote = advancedFallbackNote(item);
+  if (fallbackNote) {
+    const notes = await appendNote(item, fallbackNote, { key: `model-fallback:${item.patchAttemptId || item.buildAttemptId || "unknown"}` });
+    item.notes = notes;
+    await patchItem(item.id, { notes });
   }
 
   // A second build session handed back a patch after the first one's patch
@@ -9178,6 +9308,7 @@ async function main() {
   }
   try {
     await sweepSilentBuildSessions();
+    await sweepModelWaits();
   } catch (err) {
     console.error(`[silent-build] sweep failed: ${err.message}`);
   }
@@ -9185,6 +9316,11 @@ async function main() {
     await sweepDeferredBuilds();
   } catch (err) {
     console.error(`[deferred-build] sweep failed: ${err.message}`);
+  }
+  try {
+    await sweepScheduledBuilds();
+  } catch (err) {
+    console.error(`[schedule] sweep failed: ${err.message}`);
   }
   try {
     await sweepModelSuggestions();
@@ -9452,7 +9588,8 @@ module.exports = {
   patchBaseFor, dependenciesLanded, buildRequestFields, migrationNumberClashes,
   // test/rebuild-requests.test.js — a requested rebuild either starts or the card says it didn't
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
-  silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, processApplyPatch,
+  sweepScheduledBuilds,
+  silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
   // test/preview-build-state.test.js — "Rebuilding test link…" until the bundle includes the ticket
