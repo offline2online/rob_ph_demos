@@ -45,8 +45,6 @@ function reportTimeMs(buildSession) {
 function cardSettled(card, routine) {
   if (!card) return true; // deleted
   if (card.status !== "backlog" || card.patchReady) return true;
-  // Stopped by a usage limit: nothing is building it (usage-limits.js).
-  if (card.usageLimit) return true;
   if (routine.mode !== "per-item") return false;
   return reportTimeMs(card.buildSession) >= millis(routine.firedAt) && reportTimeMs(card.buildSession) > 0;
 }
@@ -65,8 +63,8 @@ function cardSettled(card, routine) {
 //                                                   model (build-preflight.js)
 //   a heartbeat, then nothing for 20 minutes      → started again
 //   still beating                                 → never restarted, up to a
-//                                                   3-hour ceiling (then the
-//                                                   senior model takes it)
+//                                                   3-hour ceiling (flagged
+//                                                   for a person instead)
 // A fire with no buildAttemptId (started before this shipped) was never told
 // to beat, so it keeps the old 90-minute rule.
 const FIRST_HEARTBEAT_MS = 6 * 60 * 1000;
@@ -106,11 +104,10 @@ function isBeating(card, now = Date.now()) {
 // null (leave it), or { action, kind, phase, quietMs } where action is
 //   "retry"    start it again (under the retry cap)
 //   "escalate" the retry went quiet too: mark errored, flag for a person
-//   "ceiling"  still beating after 3 hours: hand it to the senior model
+//   "ceiling"  still beating after 3 hours: flag for a person, do NOT restart
 // and kind is "no-first-heartbeat" | "quiet" | "legacy" | "ceiling".
 function silentBuildSession(card, now = Date.now(), retryCap = 1) {
   if (!card || card.status !== "backlog" || card.patchReady || (card.blocked && card.blocked.reason)) return null;
-  if (card.usageLimit) return null; // stopped by a usage limit, not silent
   const fire = card.lastFire;
   if (!fire || !fire.sessionId) return null;
   const fired = millis(fire.at);
@@ -148,7 +145,7 @@ function silentBuildNote(card, next) {
   const during = next.phase ? ` during ${next.phase}` : "";
   const link = fire.sessionUrl ? `, ${fire.sessionUrl}` : "";
   if (next.action === "ceiling") {
-    return `The build session started at ${startedIso} has been running for ${Math.round(BUILD_CEILING_MS / 3600000)} hours and is still reporting${during} (last heard from ${minutesOf(next.quietMs)} minutes ago${link}). It goes to the senior model now, which decides how to finish it; that build replaces this session.`;
+    return `The build session started at ${startedIso} has been running for ${Math.round(BUILD_CEILING_MS / 3600000)} hours and is still reporting${during} (last heard from ${minutesOf(next.quietMs)} minutes ago${link}). It was not started again. Flagged for a person to decide.`;
   }
   if (next.action === "escalate") {
     const why = next.kind === "quiet" ? `went quiet ${minutesOf(next.quietMs)} minutes ago${during}`
@@ -232,14 +229,8 @@ function inFlightItemIds(routine, cards, now = Date.now()) {
     const firedMs = millis(fire.at);
     if (!firedMs) return false;
     if (reportTimeMs(card.buildSession) >= firedMs) return false;
-    if (card.usageLimit) return false;
     // Beating: in flight however long it has run (up to the ceiling).
     if (isBeating(card, now) && now - firedMs < BUILD_CEILING_MS) return true;
-    // Told to beat and silent past its window: the automation treats it as dead
-    // and has asked for it again. Counting it as in flight for STALL_MS dropped
-    // that request, which is why restarts of silent builds "never started" (20
-    // to 21 Dec 2026).
-    if (currentAttemptId(card)) return now - firedMs < STALL_MS && !silentBuildSession(card, now);
     return now - firedMs < STALL_MS;
   });
 }

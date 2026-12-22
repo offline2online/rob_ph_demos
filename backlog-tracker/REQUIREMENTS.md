@@ -248,9 +248,6 @@ copy `public/js/release-groups.js`).
   modelSuggested?: { model: "standard" | "advanced", reasons: [{ key: "security" | "pipeline" | "migration" | "contract" | "multiProject" | "large" | "long", text: string }], version: number }, // the deterministic classifier's verdict (model-suggest.js), on create, every description save and once over the open Backlog. Pipeline field
   preflight?: { model: "standard" | "advanced" | "fable", source: "video-rule" | "fallback" | "person" | "pre-flight", reason: string, video: boolean, fallbackFrom: "standard" | "advanced" | null, buildAttemptId: string | null, at: timestamp }, // 21 Dec 2026 (n32FIBVwZb5OyPXxHDdp) — the model the latest build was fired on, and why (may differ from `model`). Written by notifyOnProjectReadyForReview (functions/index.js; preflightRecord in functions/build-preflight.js) with each fire that starts a session, replacing the last one. See "Advisor pre-flight at the build trigger"
   modelFallback?: { from: "standard" | "advanced", to: "standard" | "advanced", at: timestamp, reason: string, tried: string[] }, // 21 Dec 2026 — the next best model this build was re-routed to when a session did not start or went quiet; `tried` = the models tried this round ([] once both were, when `to` is the ticket's own pick again). Built by silenceReroute (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests). In force for 6 hours from `at`, then ignored, not cleared; never set for Fable work
-  usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
-  usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
-  usageReportSeenAt?: timestamp, startRetryAt?: timestamp | null, noStartRounds?: number, oldFlagClearedAt?: timestamp, // 22 Dec 2026 — a session's limit report already read; when a build that would not start is tried next, and how many rounds it has had; the once-only clearing of an old self-heal / never-ran / send-back flag
   startNotice?: { kind: "fable-wait" | "no-model", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, or no model has started. Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card and in Needs attention until a later buildSession.heartbeatAt or reportedAt
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
   autoReview?: { commit: string, requestedAt: timestamp }, // the landed commit an automatic review was requested for (one per commit). Pipeline field
@@ -573,8 +570,8 @@ busy. Now:
   `MAX_AUTO_REBUILDS` (3) per ticket across all causes (test failure,
   same-lines conflict, migration number clash, intake section, docsImpact).
   Used up, the ticket is flagged `blocked: { reason: "waiting-on-input",
-  kind: "rebuilds-used", setBy: "self-heal" }` with the reason and goes to the
-  senior model on the next run (22 Dec 2026), not to a person.
+  setBy: "self-heal" }` with the reason, so the board shows it under
+  "waiting on your answer" with an Answer button that rebuilds it.
 - **Nothing waits on a person's answer (14 Nov 2026, Rob: "the tickets are
   still asking me random questions which block the backlog flow")**. Build
   sessions are told to decide and not ask: where a ticket leaves a choice
@@ -582,10 +579,11 @@ busy. Now:
   card ("Assumed:"), and they flag a card only for something only a person
   can supply (`ROUTINE_INSTRUCTIONS.md`, the build prompt in
   `functions/index.js`). A flagged question is answered on the automation's
-  next run, not after 10 minutes. A build that never ran asked nothing and
-  carries no flag at all since 22 Dec 2026 (the old `blocked.kind`
-  `never-ran` is gone): see "Claude usage limits" and "Advisor pre-flight at
-  the build trigger". A flag a person set (`setBy` an address) is never
+  next run, not after 10 minutes. A build that never ran (usage limit,
+  restart, refused fire: `blocked.kind` `never-ran`) asked nothing, so it is
+  not "answered": it is tried again by itself after 30 minutes, then 1, 2, 4
+  and every 6 hours, up to 12 times (`neverRanRetries`), and its flag says
+  "Nothing to answer". A flag a person set (`setBy` an address) is never
   answered for them. Tests: `test/self-heal.test.js`.
 - **A patch can be handed over as a commit (14 Nov 2026)**: a build session
   commits on its own branch, pushes, and writes only `patchCommit` (full id),
@@ -608,7 +606,8 @@ busy. Now:
   `MAX_AUTO_ANSWERS` (2) per ticket (`autoAnswers`). **After those two it
   goes to the senior model, not to a person (16 Nov 2026)**: the ticket is
   raised to Advanced (`model: "advanced"`, `modelEscalatedAt`; Claude Opus)
-  and built again (`autoRetries`), told to make the call itself. A Fable ticket
+  and built `MAX_AUTO_RETRIES` (2) more times (`autoRetries`; the second 30
+  minutes after the first), told to make the call itself. A Fable ticket
   (`model: "fable"`) is never raised: it keeps its model and its senior
   tries run on Claude Fable 5.2, with the note saying so instead of naming
   Opus (`autoAnswerPlan`; "Fable 5.2 for video and animation"). While any of this
@@ -616,15 +615,9 @@ busy. Now:
   "Handled automatically", its line "Being rebuilt by itself" or "With the
   senior model to make the call", it waits on the automation, it is not in
   Needs attention and not in the "N waiting on your answer" count
-  (`selfAnswering` in `card-state.js`, which also holds the limits). **No
-  question written, no person asked (22 Dec 2026)**: a senior build that ends
-  with neither a build nor a question goes back to the senior model to decide
-  or to write one, after 30 minutes, then 1, 2, 4 hours and at most a day
-  apart. A flag of kind `rebuilds-used`, `sent-back` (the send-back cap) or
-  `ceiling` (3 hours) skips the two answers and goes to the senior model at
-  once (`SENIOR_FIRST_KINDS`). A flag the pipeline raised is handled the same
-  way when the ticket has dependencies (`isDependencyFlag`). A flag a person
-  set (`setBy` an email address) is never answered for them.
+  (`selfAnswering` in `card-state.js`, which also holds the limits). A build
+  that never ran (`blocked.kind "never-ran"`) keeps its own 12 tries. A flag a
+  person set (`setBy` an email address) is never answered for them.
 - **A ticket that changes only test files approves itself (17 Nov 2026).**
   A flaky-test fix has nothing a person can try, yet seven of them sat in
   Ready for Testing for three hours waiting for a tick. `sweepAutoApprovals`
@@ -659,15 +652,17 @@ busy. Now:
   `ticketId`, the ticket's `flakyCaseId` or the title, and once a case's fix
   has shipped only flakes seen after that count towards a new ticket.
 - **A question that does reach a person is one sentence with options to
-  click (16 Nov 2026; reworked 22 Dec 2026).** A person is asked only when the
-  senior model has tried (`autoRetries` 1 or more) and wrote one specific
-  question: `blocked.question` (one plain sentence, 240 characters at most)
-  and `blocked.options` (2 or 3 answers, `[{label, recommended}]`, the
-  recommended one shown first and marked). The card then reads "Needs your
-  pick" and the Answer dialog shows `personQuestion(item)`. One click answers:
-  it is saved and the ticket is rebuilt; typing stays possible. The standard
-  "Try again on the senior model / Park it" question is gone, and a technical
-  failure is never a question. A dependency wait (`dependsOnItemIds`, `blocked.reason`
+  click (16 Nov 2026).** Only when the senior model's tries are used up does
+  the card wait on a person ("Needs your pick"). The Answer dialog then shows
+  `personQuestion(item)`: the senior model's own `blocked.question` (one plain
+  sentence, 240 characters at most) and `blocked.options` (2 to 4 choices,
+  `[{label, recommended}]`, the recommended one shown first and marked), or,
+  when it left none, the standard question "built N times … did not get
+  through: <reason>. What should happen to it?" with "Try again on the senior
+  model (recommended)" and "Park it: leave it in Backlog and stop trying".
+  One click answers: an option is saved as the answer and the ticket is
+  rebuilt; Park it clears the flag and builds nothing. Nothing has to be
+  typed (typing stays possible). A dependency wait (`dependsOnItemIds`, `blocked.reason`
   `waiting-on-dependency`) is never a question: it shows "Waiting for: <title>",
   has no Answer button, and unblocks by itself when its dependencies have left
   Backlog. See "Build order" below for how dependencies are recorded and how
@@ -1255,9 +1250,9 @@ started session that goes quiet is queued again the same way, at once and
 without the two same-model retries (`sweepSilentBuildSessions`); "quiet" is
 judged from the session's heartbeat, not its start time. Neither sweep marks
 a silent or never-started build errored or parks it: when both models have
-been tried it keeps trying, less often each time, and video and animation work
-is queued for Fable again instead of changing model. A session still beating
-after 3 hours goes to the senior model. While the project's release is closing (`trainLocked`), both
+been tried it keeps trying, and video and animation work is queued for Fable
+again instead of changing model. Only a session still beating after 3 hours
+is flagged for a person. While the project's release is closing (`trainLocked`), both
 wait until it has merged. See "Heartbeats and build attempts" and "Advisor
 pre-flight at the build trigger" below. A dispatched baseline check on main
 that is still running after `BASE_CHECK_GIVE_UP_MS` is treated as never run
@@ -1289,23 +1284,19 @@ and "A second build session" notes on 14. The rules, all in
   one note, "Build session went quiet 20 minutes ago during <phase>; starting
   it again", then started again. A session that is beating is never
   restarted, however long it runs, up to 3 hours from its fire
-  (`BUILD_CEILING_MS`); at the ceiling the ticket goes to the senior model
-  (`blocked.kind: "ceiling"`, taken on the next run, 22 Dec 2026), whose build
-  replaces that session unless its patch lands first.
+  (`BUILD_CEILING_MS`); at the ceiling the card is flagged waiting on a
+  person (`blocked.reason: "waiting-on-input"`) and nothing is restarted.
   **Never parked for silence (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** A silent
   session is no longer restarted once on the same model and then marked
   errored and flagged waiting-on-input ("never-ran", "nothing to answer"):
   `sweepSilentBuildSessions` asks `silenceReroute`
   (`functions/build-preflight.js`) and starts it again at once on the next
   best model (Advanced ↔ Standard), recording `modelFallback` and a note.
-  When both have been tried it tries again at once, then after 10, 20, 40 and
-  at most 60 minutes (`startRetryAt`, `noStartRounds`), and posts one
+  When both have been tried it keeps trying every few minutes and posts one
   `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
   request that never started is handled the same way after 10 minutes
-  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. **A silent
-  session is not "in flight" (22 Dec 2026)**: `inFlightItemIds` used to count
-  it as building for 75 minutes, so the request to start it again was dropped
-  and the card said the rebuild "never started".
+  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. Only the
+  3-hour ceiling above still flags a person.
 - **A fire from before heartbeats** (no `lastFire.buildAttemptId`) was never
   told to beat and keeps the old rule: restarted after 90 minutes of no report.
 - **No duplicate builds.** Each fire that starts a session gets a
@@ -1587,7 +1578,7 @@ rebuilt with no cap at all. The loop is now stored and shown.
 
 - **Stored** (pipeline fields, `firestore.rules` → `itemPipelineFields`; a
   browser never writes them): `testRound`, `sendBacks` (last 10, newest
-  last, `{at, by, who, category, line, counted, feedbackKey}`), `sendBackCount` (every
+  last, `{at, by, who, category, line, counted}`), `sendBackCount` (every
   one) and `countedSendBacks`. Logic: `functions/test-rounds.js`, shared by
   the automation and the MCP server; the board's read side is
   `public/js/test-rounds-view.js`.
@@ -1611,21 +1602,17 @@ rebuilt with no cap at all. The loop is now stored and shown.
   time: <line>" under its title. The Ready for Testing header shows "N in a
   testing loop" when a card is at round 3 or later; it toggles a filter to
   those cards (per viewer, not saved).
-- **The cap (reworked 22 Dec 2026).** On the 3rd send-back by tests or review
-  the next build is the senior model's, not a question for a person: once its
-  commits are off the train the ticket carries `blocked: {reason:
-  "waiting-on-input", kind: "sent-back", setBy: "test-rounds"}` with a note
-  listing the reasons, and the next run passes it to the senior model
-  (`sweepAutoAnswers`); again at 5, then 7. **New or changed feedback from a
-  person does not count** (`capCount`): it is rebuilt every time, however
-  often. The same feedback again (compared by `feedbackKey`, a key of the whole
-  text ignoring case, spacing and punctuation) does count. Rounds are
-  unchanged: every counted send-back still adds one. Assumed: this holds for
-  any person who tests, not only the owner. This replaces `autoRebuilds` for
+- **The cap.** On the 3rd counted send-back (person, tests and review
+  together) the ticket is not rebuilt: it stays in Backlog with
+  `blocked: {reason: "needs-decision", setBy: "test-rounds", note: "Sent back
+  3 times. Decide: rewrite the ticket, split it, or build it on the Advanced
+  model…"}` and a note listing the three reasons. Answer, clearing the flag
+  (×, which for this flag also requests the build) or Ready for Dev builds it
+  again; the next cap is at 5, then 7. This replaces `autoRebuilds` for
   send-backs, so there is one number: a test send-back no longer spends
   `autoRebuilds`, which is left to the other automatic rebuilds (a conflict,
-  a migration number clash). A Review Batch kick-back is one of these
-  send-backs, the third included.
+  a migration number clash). A Review Batch's own third kick-back still
+  blocks as before (`reviewBounceCount`).
 - **Over MCP**, `get_ready_for_testing_board` returns `testRound`,
   `sendBackCount`, `inTestingLoop` and `lastSendBack` per card and lists
   looping tickets first.
@@ -4993,8 +4980,7 @@ board code that fires the Routines, before a session starts
   minutes, or a session that goes quiet → started again at once on the next
   best model (Advanced → Standard, Standard → Advanced), with
   `modelFallback {from, to, at, reason, tried}` and a "Re-routed to …" note.
-  Both tried → tried again from the ticket's own pick, at once and then after
-  10, 20, 40 and at most 60 minutes, with
+  Both tried → tried again every few minutes from the ticket's own pick, with
   one `startNotice {kind: "no-model", text, at}`. Never `waiting-on-input`.
 - **An Advanced ticket on a non-Opus session** with no Opus subagent is built
   on that session's model; `builtByModel` stays truthful and the patch lands
@@ -5011,70 +4997,13 @@ board code that fires the Routines, before a session starts
   post the video belongs to, never wait on it (a dependency on a video ticket
   is the only way to make them wait, and the pre-flight never adds one).
 - **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
-  tried again by itself" or "Build not started · tried again by itself",
-  `cardState` state `start-notice`) until a session for the ticket sends a
-  heartbeat. It waits on the automation, not on a person, and is listed in
-  Needs attention only after a day (22 Dec 2026).
+  tried again by itself" or "Build not started on any model · tried again by
+  itself", `cardState` state `start-notice`, waiting on `decision` with no
+  Answer button) and so in Needs attention, until a session for the ticket
+  sends a heartbeat.
 - **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
   and queued by `sweepModelWaits`, with a note.
 - Tests: `test/build-preflight.test.js`.
-
-### Claude usage limits (22 Dec 2026)
-
-Ticket Faw9GxbibepaXQxZoidk. Rob: when a usage limit is reached the ticket
-should stop, "just say usage limits reached on the ticket as a big tag", and
-restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
-(pure). Applied by the fire (`functions/index.js`) and `sweepUsageLimits`
-(`scripts/run-backlog-automation.js`).
-
-- **What the board can read** (checked 22 Dec 2026 against the Routine fire
-  API's documentation):
-  - a fire that is refused: the status, body and headers. It is a usage limit
-    only when the body says so. A plain 429 is the endpoint's own hourly limit
-    on fires and is retried as before;
-  - what a session writes on its ticket: `buildSession.errorMessage` starting
-    `usage-limit` (or `fable-unavailable: usage limit …`), and
-    `buildSession.usageLimit {model, resetsAt, at}` from a build that carried
-    on after its advisor was refused;
-  - **not** why an accepted run died later. The fire token cannot read a run,
-    and the reason shows only on claude.ai. That is silence: the card says
-    "Build not started", never "Usage limit reached". The exact wording of a
-    refusal under a usage limit is not documented, so the start of any refusal
-    is kept in `lastFire.detail`.
-- **One cap per Claude account and model**, in `systemStatus/usageLimits`
-  (`caps.{id}`: `{account, model, resetsAt, detectedAt, source, text, probes,
-  nextProbeAt, probe}`). A limit that names no model holds every model of that
-  account. Another member's account is not affected.
-- **Another model first.** `gatePlan` runs before every fire: a capped model is
-  not fired, and the build moves to the other one (Standard ↔ Advanced) in the
-  same click. Video and animation work waits for Fable 5.2.
-- **No model free: the ticket stops.** Nothing is fired, `usageLimit` goes on
-  the card with one note, and no retry of any kind is used. The card shows a
-  large tag, "Usage limit reached · Restarts Mon 21 Dec, 8:00 pm Sydney time"
-  (or "Restarts by itself when the limit lifts"), and the project header shows
-  it once with the number of tickets waiting. It is not a flag: no Answer
-  button, not in Needs attention, not counted as waiting on a person, and not
-  offered by Ready for Dev.
-- **Restart.** Two minutes after the time Claude gave, never a fixed hour, the
-  tickets start in build order (dependencies first, then the oldest), three
-  building at a time (`RESTART_WIDTH`). With no time given, one ticket is
-  started as a test after 15 minutes, then 30, then every 60; the limit counts
-  as lifted when that test sends a heartbeat, not when its fire is accepted. The
-  tag goes when a build starts. A build stopped part-way starts again from the
-  beginning. A project whose release is closing restarts after the merge.
-- **Comments added during a build** are in it: the fire text and
-  `ROUTINE_INSTRUCTIONS.md` tell a session to read the ticket's notes again
-  before packaging.
-- **Old flags, once** (`sweepOldFlags`): a Backlog card still flagged
-  `never-ran`, an old `self-heal` flag, or `needs-decision` from the send-back
-  cap is cleared and queued again once (`oldFlagClearedAt`).
-- **Nothing to deploy is finished.** A Merged to Main ticket whose
-  `deployConclusion` is `not-applicable` reads "Live · nothing to deploy" and
-  is not in Needs attention; a failed deploy still is.
-- Tests: `test/usage-limits.test.js`, `test/notify-fanout.test.js`,
-  `test/card-state.test.mjs`, `test/self-heal.test.js`,
-  `test/test-rounds.test.js`, and the "Usage limit" and "Blocked" scenarios in
-  `test/ui/console-click.test.mjs`.
 
 ### Fable 5.2 for video and animation (14 Dec 2026)
 

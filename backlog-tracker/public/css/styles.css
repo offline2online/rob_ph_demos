@@ -3411,14 +3411,6 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .card-state-text { flex: 1 1 auto; min-width: 0; }
 .card-state-decision, .card-state-tester, .card-state-approver { color: var(--primary-text); }
 .card-state-warn { color: var(--warning); font-weight: 600; }
-/* Claude usage limit (Faw9GxbibepaXQxZoidk): a large tag, on each stopped card
-   and once under the project header. Nothing to click. */
-.usage-limit-tag { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid #ffd666; border-radius: 8px; background: #fffbe6; color: #874d00; }
-.usage-limit-tag .material-symbols-outlined { font-size: 24px; width: 24px; overflow: hidden; flex-shrink: 0; }
-.usage-limit-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.usage-limit-text strong { font-size: 16px; line-height: 1.3; font-weight: 700; }
-.usage-limit-tag-project { margin: 8px 0; }
-.usage-limit-tag-project .usage-limit-text { flex-flow: row wrap; align-items: baseline; gap: 0 12px; }
 .card-flash { box-shadow: 0 0 0 2px var(--primary); transition: box-shadow .3s; }
 /* Tkc6HIzQ2aWeaNIBq7sB: after Approved for Deployment, the Deploy to Main
    that replaces it is outlined for a moment wherever it is (pinned bar or

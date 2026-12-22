@@ -2213,7 +2213,7 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: the senior model's own question is one sentence with options to click",
+    name: "Blocked: once the senior model's tries are used up, the question is one sentence with options to click",
     seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "Two export formats fit the ticket.", setBy: "claude", question: "Ship the export as CSV or as XLSX?", options: [{ label: "XLSX" }, { label: "CSV", recommended: true }] }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
     async run(c) {
       await c.boardReady();
@@ -2235,31 +2235,21 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: with no question written by the senior model, nothing is put to a person",
-    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 5; return s; },
+    name: "Blocked: with no question from the build, the standard choice is offered and Park it builds nothing",
+    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
     async run(c) {
       await c.boardReady();
-      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Handled automatically", "still handled by itself");
-      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not counted as waiting on your answer");
-      await c.click(".blocked-answer-btn", "Steer");
-      await c.visible("#rs-backdrop");
-      assert.strictEqual(await c.page.locator("#rs-chat .rs-option").count(), 0, "no standard try-again choice");
-    },
-  },
-  {
-    name: "Usage limit: a big tag on the card with the Sydney restart time, once in the project header, nothing to answer",
-    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.usageLimit = { since: new Date(Date.now() - 60000).toISOString(), models: ["standard", "advanced"], accounts: {}, resetsAt: "2099-12-21T09:00:00Z" }; return s; },
-    async run(c) {
-      await c.boardReady();
-      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Usage limit reached", "the tag on the card");
-      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Restarts Mon 21 Dec, 8:00 pm Sydney time", "with the restart time");
-      assert.strictEqual(await c.page.locator(`.project[data-project-id="${PID}"] .usage-limit-tag-project`).count(), 1, "once in the project header");
-      await c.waitText(".usage-limit-tag-project", "1 ticket waiting", "with the count");
-      assert.strictEqual(await c.page.locator(".blocked-answer-btn").count(), 0, "no Answer button");
-      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not waiting on a person");
-      assert.strictEqual(await c.page.locator(".project-notify-btn").count(), 0, "nothing to send to build");
-      const size = await c.page.locator('.card[data-id="b1"] .usage-limit-text strong').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
-      assert.ok(size >= 16, `large, got ${size}px`);
+      await c.click(".blocked-answer-btn", "Answer");
+      await c.waitText("#rs-chat", "This ticket was built 4 times, the last on the senior model, and did not get through: The build stopped without packaging a patch. What should happen to it?", "the standard question");
+      assert.deepStrictEqual(await c.page.locator("#rs-chat .rs-option").allTextContents(), ["Try again on the senior model (recommended)", "Park it: leave it in Backlog and stop trying"]);
+      await c.click("#rs-chat .rs-option.btn-ghost", "Park it");
+      await c.waitText("#rs-chat", "Parked.", "parked");
+      const writes = await c.writes();
+      c.at("parked without a build");
+      assert.strictEqual(writes.filter((x) => x.path === `projects/${PID}`).length, 0, JSON.stringify(writes));
+      const card = writes.find((x) => x.path === "backlogItems/b1");
+      assert.strictEqual(card.data.blocked, null);
+      assert.ok(JSON.stringify(card.data.notes).includes("Not rebuilt"));
     },
   },
   {

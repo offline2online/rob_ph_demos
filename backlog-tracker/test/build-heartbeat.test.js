@@ -132,11 +132,11 @@ async function test(name, fn) {
     assert.match(silentBuildNote(c, esc), /went quiet 20 minutes ago during testing, and so did the attempt before it/);
   });
 
-  await test("the 3 hour ceiling: a session still beating goes to the senior model, not to a person", async () => {
+  await test("the 3 hour ceiling: a session still beating is flagged for a person, not restarted", async () => {
     const c = building(181, { buildSession: beat(2, "building") });
     const next = silentBuildSession(c, NOW);
     assert.strictEqual(next.action, "ceiling");
-    assert.match(silentBuildNote(c, next), /running for 3 hours and is still reporting during building .*It goes to the senior model now/);
+    assert.match(silentBuildNote(c, next), /running for 3 hours and is still reporting during building .*It was not started again/);
     assert.strictEqual(silentBuildSession(building(179, { buildSession: beat(2) }), NOW), null, "under the ceiling it is left alone");
     // Past the ceiling AND quiet is an ordinary dead session.
     assert.strictEqual(silentBuildSession(building(200, { buildSession: beat(30) }), NOW).action, "retry");
@@ -165,16 +165,6 @@ async function test(name, fn) {
     assert.strictEqual(silentBuildSession(building(60, { status: "ready-for-testing" }), NOW), null);
   });
 
-  await test("a silent session is not in flight, so the request to start it again is not dropped (21 Dec 2026)", async () => {
-    const routine = { status: "in-progress", sentItemIds: ["t1"] };
-    assert.deepStrictEqual(inFlightItemIds(routine, [building(3)], NOW), ["t1"], "just fired");
-    assert.deepStrictEqual(inFlightItemIds(routine, [building(8)], NOW), [], "no first heartbeat");
-    assert.deepStrictEqual(inFlightItemIds(routine, [building(40, { buildSession: beat(5) })], NOW), ["t1"], "beating");
-    assert.deepStrictEqual(inFlightItemIds(routine, [building(40, { buildSession: beat(25) })], NOW), [], "went quiet");
-    assert.ok(auto.alreadyAskedAgain({ ...building(8), rebuildRequestedAt: iso(1) }), "asked for already: the sweep does not change its model again");
-    assert.ok(!auto.alreadyAskedAgain({ ...building(8), rebuildRequestedAt: iso(9) }));
-  });
-
   await test("the sweep: a quiet session gets ONE note with the phase and is started again", async () => {
     reset([building(60, { buildSession: beat(25, "testing"), notes: [] })], { name: "P" });
     await auto.sweepSilentBuildSessions(NOW);
@@ -192,14 +182,13 @@ async function test(name, fn) {
     assert.ok(!card("t1").buildSessionRetries);
   });
 
-  await test("the sweep: at the ceiling the senior model takes the ticket; no person is asked", async () => {
+  await test("the sweep: at the ceiling the card is flagged for a person and nothing is started", async () => {
     reset([building(185, { buildSession: beat(4, "testing"), notes: [] })], { name: "P" });
     await auto.sweepSilentBuildSessions(NOW);
-    assert.strictEqual(card("t1").blocked.kind, "ceiling");
-    assert.ok(auto.autoAnswerPlan(card("t1"), NOW + 60000).senior, "its next build is the senior model's");
+    assert.strictEqual(card("t1").blocked.reason, "waiting-on-input");
     assert.ok(!card("t1").buildSessionRetries, "not counted as a restart");
     assert.strictEqual(notes("t1").length, 1);
-    assert.match(notes("t1")[0], /It goes to the senior model now/);
+    assert.match(notes("t1")[0], /It was not started again/);
     assert.strictEqual(card("t1").buildSession.attemptId, ATTEMPT, "the running session's record is left alone");
   });
 
