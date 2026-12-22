@@ -1,4 +1,4 @@
-// Support › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm; public/js/site-questions-core.js,
+// Promote › Conversion Funnel › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm; public/js/site-questions-core.js,
 // functions/site-questions.js): the normalised question, the one-owner-page rule, near-duplicates, the
 // variant rule, the import of what the site prints today, and the five MCP tools. No network, no
 // Firebase: the tools run on an in-memory store.
@@ -18,7 +18,7 @@ Module._load = function (request, ...rest) {
   if (request === "firebase-admin/firestore") return { FieldValue: { serverTimestamp: () => "SERVER_TS" }, getFirestore: () => stubDb };
   return origLoad.call(this, request, ...rest);
 };
-const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, consoleManage, historyOf } = require("../functions/site-questions.js");
+const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, historyOf } = require("../functions/site-questions.js");
 const IMPORT = require("../functions/site-questions-import.json");
 const FACT = require("../functions/site-questions-factcheck.json");
 
@@ -568,69 +568,6 @@ await test("a page change that takes a live question off the website waits like 
   const bare = Object.keys(stubDb.state.siteQuestions).find((k) => stored(k).ownerPageId && core.marksOf(core.normaliseEntry(k, stored(k))).includes("no-source"));
   await call("upsert_site_question", { id: bare, ownerPageId: null, ...BY });
   assert.deepStrictEqual([body(await review(bare)).check, Boolean(stored(bare).ownerPageId)], ["held", true]);
-});
-
-// YXo5CdmxpcsFtLGyk5gn: a person manages a question on the page through the same functions as an agent.
-await test("a person's edit, retirement and approval go through the same rules and fact check", async () => {
-  await fresh();
-  const me = "editor@ph.example", src = SRC.sources, was = stored(LIVE_ID).answer;
-  const hashOf = (id) => core.textHash(core.candidateOf(core.normaliseEntry(id, stored(id))));
-  const h0 = hashOf(LIVE_ID);
-  assert.match((await consoleManage("save", { id: LIVE_ID, hash: h0, answer: "New." }, me)).error, /why/);
-  assert.match((await consoleManage("save", { id: LIVE_ID, answer: "New.", why: "x" }, me)).error, /hash is required/);
-  assert.match((await consoleManage("save", { id: LIVE_ID, hash: h0, status: "proposed", why: "x" }, me)).error, /Nothing to save/, "status is not an edit");
-  // Test step 7: the edit waits for its fact check; the website keeps the live answer.
-  const saved = await consoleManage("save", { id: LIVE_ID, hash: h0, answer: "One experience in every store.", sources: src, why: "Clearer" }, me);
-  assert.deepStrictEqual([saved.outcome.waiting, saved.outcome.check, saved.outcome.live], [true, "needs-review", true]);
-  assert.strictEqual(stored(LIVE_ID).answer, was);
-  assert.deepStrictEqual([stored(LIVE_ID).pending.author.by, stored(LIVE_ID).pending.author.why], [me, "Clearer"]);
-  assert.match(stored(LIVE_ID).pending.author.runId, /^console-/);
-  assert.match((await consoleManage("save", { id: LIVE_ID, hash: h0, answer: "Over it.", why: "x" }, me)).error, /changed since/, "a save over a change made meanwhile");
-  assert.match((await consoleManage("approve", { id: LIVE_ID, hash: hashOf(LIVE_ID) }, me, { owner: true })).error, /not been fact checked/, "nobody approves past the check");
-  assert.strictEqual(body(await review(LIVE_ID)).published, true);
-  assert.strictEqual(stored(LIVE_ID).answer, "One experience in every store.");
-  // The bank's own rules still refuse.
-  assert.match((await consoleManage("save", { id: LIVE_ID, hash: hashOf(LIVE_ID), answer: "<b>Hi</b>", why: "x" }, me)).error, /no HTML/);
-  // Retiring a live question waits for its check.
-  assert.match((await consoleManage("retire", { id: LIVE_ID }, me)).error, /why/);
-  const gone = await consoleManage("retire", { id: LIVE_ID, why: "Out of date" }, me);
-  assert.deepStrictEqual([gone.outcome.waiting, stored(LIVE_ID).status, stored(LIVE_ID).pending.retire], [true, "published", true]);
-  // A proposed one retires at once.
-  const mk = async (question, more = {}) => body(await call("upsert_site_question", { question, answer: "Yes.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "x" }, ...BY, ...more })).id;
-  const p1 = await mk("Can screens show tram times?", SRC);
-  assert.strictEqual((await consoleManage("retire", { id: p1, why: "No" }, me)).outcome.waiting, false);
-  assert.strictEqual(stored(p1).status, "retired");
-  // Approving a proposed question: not before its text has passed, then it goes live.
-  const p2 = await mk("Can screens show ferry times?", SRC);
-  assert.match((await consoleManage("approve", { id: p2, hash: hashOf(p2) }, me, { owner: true })).error, /not been fact checked/);
-  await review(p2);
-  assert.strictEqual(stored(p2).status, "proposed");
-  assert.match((await consoleManage("approve", { id: p2, hash: "0" }, me)).error, /changed since/);
-  await consoleManage("approve", { id: p2, hash: hashOf(p2) }, me);
-  assert.strictEqual(stored(p2).status, "approved");
-  // Held: not before its check, and then only by the owner.
-  const p3 = await mk("Can screens show bus times?");
-  assert.match((await consoleManage("approve", { id: p3, hash: hashOf(p3) }, me, { owner: true })).error, /not been fact checked/);
-  await review(p3, { result: "needs-rob" });
-  assert.match((await consoleManage("approve", { id: p3, hash: hashOf(p3) }, me)).error, /held for the account owner/);
-  const ok = await consoleManage("approve", { id: p3, hash: hashOf(p3) }, "rob@ph.example", { owner: true });
-  assert.deepStrictEqual([ok.outcome.waiting, stored(p3).status, stored(p3).approval.kind], [false, "approved", "owner"]);
-  // A failed text is nobody's to approve; one the owner sent back is still the owner's.
-  const p4 = await mk("Can screens show taxi times?", SRC);
-  await review(p4, { result: "fail" });
-  assert.match((await consoleManage("approve", { id: p4, hash: hashOf(p4) }, me, { owner: true })).error, /failed its fact check/);
-  const p5 = await mk("Can screens show train times?");
-  await review(p5, { result: "needs-rob" });
-  await decideQuestion({ id: p5, hash: hashOf(p5), decision: "rejected", comment: "Not yet" }, "rob@ph.example");
-  assert.match((await consoleManage("approve", { id: p5, hash: hashOf(p5) }, me)).error, /sent back/);
-  await consoleManage("approve", { id: p5, hash: hashOf(p5) }, "rob@ph.example", { owner: true });
-  assert.strictEqual(stored(p5).status, "approved");
-  // Taking a live question off its page waits, and is not saved together with new text.
-  const live = Object.keys(IMPORT.entries).map((k) => IMPORT.entries[k].id).find((k) => k !== LIVE_ID && stored(k) && stored(k).ownerPageId && stored(k).status === "published" && !stored(k).pending);
-  assert.match((await consoleManage("save", { id: live, hash: hashOf(live), ownerPageId: null, answer: "New.", why: "x" }, me)).error, /checked by itself/);
-  const off = await consoleManage("save", { id: live, hash: hashOf(live), ownerPageId: null, why: "Answered elsewhere" }, me);
-  assert.deepStrictEqual([off.outcome.waiting, stored(live).pending.offPage, Boolean(stored(live).ownerPageId)], [true, true, true]);
-  assert.match((await consoleManage("approve", { id: "nope", hash: "x" }, me)).error, /No question/);
 });
 
 console.log(`site-questions: ${n} tests passed`);

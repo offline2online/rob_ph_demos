@@ -104,7 +104,6 @@ export async function startHarness() {
     const pcAudit = [];
     const enrichCalls = [];
     const supportCalls = [];
-    const questionCalls = []; // /mcp/site-questions/{save,approve,retire}; seed.questionAnswer[action] is {status, body}
     const agentSendCalls = [];
     const voiceMentionCalls = [];
     // Settings → My Claude Routine (/mcp/me/routine-binding): seed.routineBinding
@@ -142,11 +141,6 @@ export async function startHarness() {
             return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(routineBound ? { registered: true, hasRoutineBinding: true } : { cleared: true, hasRoutineBinding: false }) });
           }
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ hasRoutineBinding: routineBound, boundAt: null, bootstrapPrompt: "Fetch backlog-tracker/ROUTINE_INSTRUCTIONS.md and follow it.", routinesUrl: "https://claude.ai/code/routines" }) });
-        }
-        if (url.pathname.startsWith("/mcp/site-questions/")) {
-          const action = url.pathname.split("/").pop(), a = (seed.questionAnswer || {})[action] || {};
-          questionCalls.push({ action, body: JSON.parse(route.request().postData() || "{}") });
-          return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || { waiting: true, check: "needs-review", live: true }) });
         }
         if (url.pathname.startsWith("/mcp/") && !url.pathname.startsWith("/mcp/kanban/")) {
           // /mcp/claims/sync is the background membership check.
@@ -392,7 +386,7 @@ export async function startHarness() {
     // a case's own 8 s wait, and the case failed on a page that was still
     // starting (Modals @820px, Promote Leads, mobile-shell; 24 Oct-14 Nov 2026).
     if (waitForApp) await appRendered(page).catch(() => {});
-    return { page, context, problems, refused, mediaKeyWrites, aceWrites, pcAgentCalls, enrichCalls, supportCalls, questionCalls, agentSendCalls, voiceMentionCalls, routineWrites, origin, close: () => context.close() };
+    return { page, context, problems, refused, mediaKeyWrites, aceWrites, pcAgentCalls, enrichCalls, supportCalls, agentSendCalls, voiceMentionCalls, routineWrites, origin, close: () => context.close() };
   }
 
   return {

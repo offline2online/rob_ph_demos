@@ -1040,9 +1040,9 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
-    // Support › Question bank (public/js/site-questions-core.js): every question the website answers, one
-    // owner page each. Written only by the server (functions/site-questions.js, admin SDK: the MCP tools and
-    // the page's own endpoints), which enforces the one-owner-page and variant rules; the page only reads here.
+    // Conversion Funnel › Question bank (public/js/site-questions-core.js): every question the website
+    // answers, one owner page each. Written only by the MCP tools (functions/site-questions.js, admin SDK),
+    // which enforce the one-owner-page and variant rules; the page only reads.
     match /siteQuestions/{questionId} {
       allow read: if isBoardReader();
       allow write: if false;

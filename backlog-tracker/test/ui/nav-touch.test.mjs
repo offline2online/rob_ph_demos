@@ -45,7 +45,6 @@ const PLAN = [
   ["#settings", "tabs"],
   ["#settings/user-management/users", "tabs"],
   ["#support", "tabs"],
-  ["#question-bank", "tabs"],
 ];
 
 function initMode(mode) {

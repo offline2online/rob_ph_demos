@@ -8490,8 +8490,264 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     focus group plus the site-wide ones (`workForFocus`). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
-- **Question bank:** moved to its own page, Support › Question bank, on 22 Dec 2026
-  (see "Support: Question bank"). Old links to it here open that page.
+- **Question bank (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm;
+  `public/js/question-bank-section.js`, rules in `site-questions-core.js` with
+  the generated copy `functions/site-questions-core.js` made by
+  `test/site-questions-core-copy.mjs`, MCP tools in `functions/site-questions.js`,
+  tests `test/site-questions.test.mjs` and the "Question bank" click-through
+  scenario).** The console holds the master copy of every question answered on
+  personalisationhub.com. Questions come from what people actually search.
+  WordPress only displays what the bank holds (pushed there by the one-way sync
+  below), and questions are never edited in WordPress. A section under Search &
+  AI visibility.
+  - **The one-owner-page rule:** each question has exactly one owner page, so
+    pages stop competing with each other for the same search. A new or changed
+    entry whose normalised question equals one already approved or published is
+    refused and nothing is written. Normalised means case, punctuation, s/z
+    spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
+    plurals are ignored (`questionKey`). Contractions read as their full words
+    (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
+    "what is" and so on; don't as "do not"), so "What's omnichannel
+    personalisation?" is refused as equal to "What is omnichannel
+    personalisation?". A possessive keeps its noun (a visitor's position,
+    shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
+    do not count: omni-channel, omni channel and omnichannel are the same, as are
+    click-and-collect and click and collect. On a change, this is checked when
+    the question, the status or the parent changes.
+  - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
+    (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
+    person to mark as a variant or reword. The measure is the Jaccard similarity
+    of the two normalised word sets when each has at least three words
+    (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
+    personalisation?") is compared by containment instead: a question holding
+    every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
+    near-duplicate marked `contained` and shown as "contains", so "What does
+    omnichannel personalisation mean for retailers?" is flagged against it. A
+    one-word question, or one naming nothing but the product ("Who is
+    Personalisation Hub for?"), is too broad to compare this way.
+  - **The variant rule:** an entry can be a narrower variant of an owner
+    question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
+    grocery page as a variant of the owner question on /personalisation/. A
+    variant has its own owner page (never its parent's), its answer links to the
+    parent's owner page, and it does not repeat the parent's question text. An
+    owner question with live variants cannot be retired.
+  - **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
+    text up to 4,000 characters, no HTML; links written [text](/path/) or
+    [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
+    (WordPress page id or null), order (1-999 on that page), status (proposed,
+    approved, published, retired), source {kind: visibility (ref: a visibility
+    question id) | search-query (ref: the search from the Monday rankings check)
+    | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+    serves), parentId, section ("faq" or "key-facts" for imported questions, else
+    ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
+    read it. Only the MCP tools write it (admin SDK), and firestore.rules refuses
+    client writes, so the rules above are always enforced on the server.
+  - **Status:** a new entry is always proposed, including the weekly rankings
+    run's questions (never straight to published). A change moves status
+    forward only: proposed, then approved, then published. An approved or
+    published entry needs an owner page path. `retire_site_question` retires an
+    entry, which is final: the entry stays in the bank but no longer owns its
+    question.
+  - **Import of what the site prints today:** the first call to any Question bank
+    tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
+    each entry written with create(), never set(), so two first calls at once, or
+    an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
+    pages, as published, with source "existing page", in each page's own order,
+    with its WordPress page id. That covers each page's FAQ (snippet 10063's
+    industry-faq.php, operator-content.php, comparison.php and connected.php, and
+    the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
+    for word) and, after it, the question-phrased Key facts headings that
+    ai-hygiene.php adds to the home, feature and industry pages (`section:
+    "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
+    no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
+    `site-questions-import.json` in functions/ from the live pages (`--check` compares
+    it with the site). The import is the only writer of published entries that is
+    not refused for equal questions: the duplicate report shows what it found.
+  - **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+    `absentQuestions` (source visibility) and new buyer questions (source
+    search-query) with `upsert_site_question`, as proposed.
+  - **The section:** a header with the total, then the **Duplicate report**:
+    Same question on more than one page (each question with every page answering
+    it), Near-duplicates (each pair with its pages and the overlap), No owner page
+    (approved or published questions with no owner page path or WordPress page
+    id), and Flagged as near-duplicates (only when there are any). Then **By
+    page**, one fold per owner page (home first, then by path, with the WordPress
+    page id), listing its questions in order with status, source and fact check. A question
+    opens to its answer (links clickable, slugs, last updated and by whom).
+    Folded by default except Same question on more than one page. Read-only: no
+    controls write.
+  - **Fact check gate (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT).** Rob, 22 Dec
+    2026: the bank is the single source of truth and is managed by AI agents;
+    a top-model review must confirm every change is factually correct before it
+    is published, nothing fake goes live, and anything that mentions a
+    competitor or has no source waits for him.
+    - **What is checked:** every new question, every changed question, answer or
+      source, and every retirement of a live question, by Claude Opus or above, in
+      a run other than the writer's. The reviewer opens the sources and checks each
+      claim; the result (`pass`, `fail`, `needs-rob`), reason, model, run and date
+      are stored against a hash of the exact question, answer and sources, so any
+      later edit needs a new check. A question that was never live retires at once.
+      The model and run are declared by the reviewer: the server refuses the
+      writer's own run and a lesser model and keeps both on record, but cannot
+      prove them.
+    - **Sources:** `sources [{kind: help-article | product-doc | external, url,
+      title, publisher}]`, separate from `source` (where the question came from).
+      A Help Centre link in the answer counts only when the reviewer confirms it
+      supports the answer. A pass needs every source to support the answer, and at
+      least one.
+    - **Held for Rob** whatever the check says: the question or answer names a
+      vendor in `visibility-core.js` (`VENDORS`, every alias, whole words, any case,
+      links included; Criteo too, although it is only "also named" in the
+      head-to-head), or a competitor the reviewer listed, or has no source. The
+      reviewer can also refer one. A held change publishes only after a check that
+      did not fail and the owner's approval of that exact text; a rejection carries
+      a comment back to the agent. The decision is made with a console sign-in as the
+      account owner (`POST /mcp/site-questions/decide`), never over MCP. The one
+      review ticket and its approve button are ticket xwMyb9PcQ5lrsIhMBCTz.
+    - **The live version stays up:** the top-level fields are always the live
+      text; a change to a live question waits in `pending` and replaces it only when
+      cleared, in one transaction. A failed check goes back to the agent. Before
+      publishing, the one-owner-page and variant rules are checked again.
+    - **The strictest result stands, by exact text (22 Dec 2026, after review):**
+      once a text has a `fail`, a `needs-rob` or a competitor a reviewer listed, a
+      later pass of that text changes nothing; only a changed text (fail) or the
+      owner's approval (held) moves it on. The same goes for the marks on live text.
+      Results and decisions are kept per text hash in `verdicts`, so they still count
+      when the text is edited away and back, withdrawn, or added as a new question
+      (which never inherits an approval). The owner can later approve a text he sent
+      back; an approved text that comes back needs no second approval, while one that
+      only passed is checked again. A name a reviewer listed counts in every later
+      text of that question that holds it. Every check is in the history as given.
+    - **Taking a live question off its page** (no page, or from a synced page to one
+      that is not: `takesOffPage`) goes through the same gate as a retirement
+      (`pending.offPage`, its own hash, a call of its own); the text and its approval
+      stay as they are. Order, slugs, industry and moves between synced pages apply at
+      once. An admin turning a page's sync off is not a question change and still
+      unpublishes that page's entries.
+    - **The sync** pushes or unpublishes nothing whose text has no `approval` for its
+      hash (`approvalRefusal`), and takes no live question off a page that still syncs
+      without the `removal` for that move; the website then keeps what it has. The Deploy
+      session's `ph-website/tools/faq-bank-push.mjs` runs the same plan, so it is
+      held to the same rule.
+    - **Industry:** `industry` is one website industry slug or `all-industries`;
+      by default the owner page's, or the only one in `slugs`. Data only.
+    - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, event (created,
+      changed, change-proposed, retire-requested, take-off-requested, reviewed,
+      decided, published, retired, taken-off, withdrawn), before, after, why, by, agent {runId, model}, review,
+      decision, hash}`, written with the change. Members read; only the server writes.
+    - **Existing questions:** a one-off backfill (`ensureGateBackfill`, marker
+      `consoleConfig/siteQuestionsFactCheck`) records what was live as approved
+      (`legacy`), so nothing leaves the website, tags industries and applies the
+      first fact check of the 215 published questions
+      (`site-questions-factcheck.json` in functions/, checked 21 Dec 2026 against the Help
+      Centre: 106 pass, 27 fail, 82 needs Rob) to each entry whose text is still the
+      one checked. A live question that failed, was not checked, has no source or
+      names a competitor is marked, never unpublished.
+    - **On the page:** a Fact check column (Passed, Not checked, Held for Rob, Failed,
+      Sent back, No source, Names a competitor, and Change waiting), and in an opened
+      question its industry, sources, last check, waiting change and history.
+    - **Data added to `siteQuestions/{id}`:** `industry, sources, approval {hash, kind
+      (review, owner, legacy, not-live), model, at}, review, decision, author {runId,
+      model, by, at, why}, pending {changes, retire, offPage, author, hash, flag,
+      review, decision}, verdicts [{hash, review, decision}], removal {hash, kind,
+      model, at, pageId}`.
+  - **MCP tools:** `list_site_questions`, `get_site_question`,
+    `upsert_site_question`, `retire_site_question`,
+    `record_site_question_review`, `get_duplicate_report`
+    (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
+  - No explanatory copy: help is in the info tooltips.
+  - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
+    `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
+    `test/site-questions-sync.test.mjs` and the "Question bank" click-through
+    scenario).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
+    place questions change, and the console pushes each change to
+    personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
+    **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
+    and an edit found in WordPress is overwritten from the bank.
+    - **Push on change:** an approved or published entry is created or updated;
+      a retired one is unpublished (a draft, never deleted). Only entries whose
+      owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
+      admin-only `set_site_question_page_sync` once the page's FAQ section is the
+      loop grid; default off) are pushed; the rest are console-only. A proposed
+      entry never leaves the console. An entry that was pushed and then leaves a
+      synced page is unpublished.
+    - **Idempotent and checked:** each push reads the entry back and compares
+      title, content (the console's answer as WordPress's `faq_answer_html()`
+      writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
+      pushed once more, then the entry is "sync failed" with the reason. An
+      unchanged entry is not pushed again. Failed pushes that were not refusals
+      are retried (pending ones too) at most every 2 minutes, up to 3 times after
+      the first failure. **One push per entry at a time:** before writing to
+      WordPress a run claims a 3-minute lease on the entry's `siteQuestionSync`
+      record in a Firestore transaction; a second run that finds it held pushes
+      nothing for that entry and marks it `requeue`, and the holder then leaves
+      it pending so the next retry pushes the newer text (two racing upserts
+      would otherwise create two ph_faq posts with one bank id). **Only current
+      text is pushed:** a run loads the bank at its start, so after claiming an
+      entry it re-reads that entry and pushes nothing when it changed since
+      (the record goes back to synced if another run already pushed the current
+      text, else pending); after a push it re-reads it again, and an entry
+      edited during the push is left pending, never synced, so the retry sweep
+      sends the newer text. **One bank id,
+      one ph_faq entry:** if a run (a push's read-back, or any run that lists the
+      entry, the daily drift check included) finds a second published ph_faq
+      entry with the same bank id, it keeps one (the one on the owner page, then
+      the lowest post id) and unpublishes the others by post id, logged
+      "Unpublished".
+    - **What starts a run (Cloud Functions in `functions/index.js`; no
+      scheduler job):** `onSiteQuestionWritten`, on a write of
+      `siteQuestions/{questionId}` that changes the question, answer, owner
+      page, order, status or parent, pushes that one entry (skipped when
+      neither its old nor its new owner page is synced and it was never
+      pushed); `onSiteQuestionPageWritten`, on a write of
+      `siteQuestionPages/{pageId}` that turns `synced` on or off, runs the sync
+      for that page; `retrySiteQuestionSyncOnPipelineRun`, on every write of
+      `systemStatus/pipeline` (each backlog automation run, the same document
+      `syncDocMirrorsOnPipelineRun` listens on), runs the retry sweep
+      (`retryIfDue`), which does nothing if it last ran under 2 minutes ago
+      (`consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check
+      runs on the hourly `aceToGa4` call.
+    - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
+      asks the site to clear the page's Elementor cache and purge the edge cache
+      for the page, `?format=md` and `/llms.txt`, then the three are fetched with
+      a cache-busting query. **The site does not have that route yet** (it
+      belongs to the PH Website project's `faq-entries.php`); until it does, each
+      push records `cacheRefresh: "unavailable"` and the week-long edge cache on
+      `?format=md` can show the old text.
+    - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
+      has no scheduler jobs), every ph_faq entry is compared with the bank: text
+      that differs is overwritten, and an entry with no bank id, or one the bank
+      does not hold, is unpublished, not deleted. Each change is logged.
+    - **Duplicate check before push:** an entry whose question is approved or
+      published on another page, or that has no owner page, is refused before
+      anything is sent (WordPress's own 409 is recorded the same way). Neither is
+      retried.
+    - **Credentials:** the ph-mcp application password in Settings →
+      Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
+      encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
+      `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
+      checks WordPress signs it in as ph-mcp, and every run checks it again;
+      never the account owner's own account. The board held no such credential
+      before this ticket (the ph-mcp password lived only in the Claude build
+      environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
+      pushed entries stay pending with "WordPress credential not set".
+    - **On the page:** a Sync column per question (Synced, Pending, Sync failed
+      with the reason under it, Console only), "Last synced <time> Sydney" on an
+      opened question, "Last sync <time> Sydney" in the header (Sydney time,
+      AEDT/AEST), "· synced to the website" on a synced page's fold, and a
+      **Sync log** fold (newest 30: pushed, unpublished, overwritten, refused,
+      failed, with what changed). Still read-only.
+    - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
+      `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
+      syncedAt, attemptedAt, attempts, cacheRefresh, leaseBy, leaseUntil,
+      requeue}`, `siteQuestionSyncLog/{id}`
+      `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
+      `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
+      lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
+      writes them (`firestore.rules`).
+    - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
+      change and writes nothing), `get_sync_status` and
+      `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
@@ -10512,321 +10768,6 @@ the same words as an earlier tagged email from someone who is not allowed is
 refused, even when the owner meant it. Earlier emails filed before 17 Nov
 2026 have no `senderVerified`, so their whole text is treated as someone
 else's.
-
-## Support: Question bank (16 Dec 2026)
-
-Support › **Question bank** (`#question-bank`; tickets T0b8wsoUHxdQnsJwr4Hm and
-YXo5CdmxpcsFtLGyk5gn). The console holds the master copy of every question answered on
-personalisationhub.com, and is the single source of truth for the questions optimised
-for AI agents. Questions come from what people actually search. WordPress only displays
-what the bank holds (pushed there by the one-way sync below), and questions are never
-edited in WordPress.
-
-Files: `public/js/question-bank-section.js` (the page), `question-bank-core.js` (what it
-shows) and `question-bank-route.js` (its addresses); the bank's rules in
-`site-questions-core.js` with the generated copy `functions/site-questions-core.js` made by
-`test/site-questions-core-copy.mjs`; MCP tools and the page's endpoints in
-`functions/site-questions.js`; tests `test/site-questions.test.mjs`.
-
-- **The one-owner-page rule:** each question has exactly one owner page, so
-  pages stop competing with each other for the same search. A new or changed
-  entry whose normalised question equals one already approved or published is
-  refused and nothing is written. Normalised means case, punctuation, s/z
-  spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
-  plurals are ignored (`questionKey`). Contractions read as their full words
-  (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
-  "what is" and so on; don't as "do not"), so "What's omnichannel
-  personalisation?" is refused as equal to "What is omnichannel
-  personalisation?". A possessive keeps its noun (a visitor's position,
-  shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
-  do not count: omni-channel, omni channel and omnichannel are the same, as are
-  click-and-collect and click and collect. On a change, this is checked when
-  the question, the status or the parent changes.
-- **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
-  (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
-  person to mark as a variant or reword. The measure is the Jaccard similarity
-  of the two normalised word sets when each has at least three words
-  (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
-  personalisation?") is compared by containment instead: a question holding
-  every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
-  near-duplicate marked `contained` and shown as "contains", so "What does
-  omnichannel personalisation mean for retailers?" is flagged against it. A
-  one-word question, or one naming nothing but the product ("Who is
-  Personalisation Hub for?"), is too broad to compare this way.
-- **The variant rule:** an entry can be a narrower variant of an owner
-  question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
-  grocery page as a variant of the owner question on /personalisation/. A
-  variant has its own owner page (never its parent's), its answer links to the
-  parent's owner page, and it does not repeat the parent's question text. An
-  owner question with live variants cannot be retired.
-- **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
-  text up to 4,000 characters, no HTML; links written [text](/path/) or
-  [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
-  (WordPress page id or null), order (1-999 on that page), status (proposed,
-  approved, published, retired), source {kind: visibility (ref: a visibility
-  question id) | search-query (ref: the search from the Monday rankings check)
-  | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
-  serves), parentId, section ("faq" or "key-facts" for imported questions, else
-  ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
-  read it. Only the server writes it (the MCP tools and the page's own endpoints, admin SDK),
-  and firestore.rules refuses client writes, so the rules above are always enforced on the server.
-- **Status:** a new entry is always proposed, including the weekly rankings
-  run's questions (never straight to published). A change moves status
-  forward only: proposed, then approved, then published. An approved or
-  published entry needs an owner page path. `retire_site_question` retires an
-  entry, which is final: the entry stays in the bank but no longer owns its
-  question.
-- **Import of what the site prints today:** the first call to any Question bank
-  tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
-  each entry written with create(), never set(), so two first calls at once, or
-  an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
-  pages, as published, with source "existing page", in each page's own order,
-  with its WordPress page id. That covers each page's FAQ (snippet 10063's
-  industry-faq.php, operator-content.php, comparison.php and connected.php, and
-  the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
-  for word) and, after it, the question-phrased Key facts headings that
-  ai-hygiene.php adds to the home, feature and industry pages (`section:
-  "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
-  no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
-  `site-questions-import.json` in functions/ from the live pages (`--check` compares
-  it with the site). The import is the only writer of published entries that is
-  not refused for equal questions: the duplicate report shows what it found.
-- **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
-  `absentQuestions` (source visibility) and new buyer questions (source
-  search-query) with `upsert_site_question`, as proposed.
-- **The page (`#question-bank`, 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; until
-  then a read-only section of Promote › Conversion Funnel).** Rob, 22 Dec 2026: the
-  questions get their own section to view and manage every one, see which page it
-  is on and which help articles it links to. In the menu between Support Inbox and
-  Help Centre, with its own permission section (`question-bank`, following the Help
-  Centre's grant until a role sets its own). Old links
-  (`#promote/conversion-funnel/question-bank…`, `#funnel-qb`) redirect to it.
-  - **Questions:** an AG Grid, one row per question: question, web page, help
-    articles, industry, category, status, AI performance, sources, last changed and
-    by whom, and a "⋯" menu for editors. The total is every question that is not
-    retired, as `list_site_questions` counts; retired ones show only when the Status
-    filter asks for them. The status cell also says what waits (Held for Rob, Not
-    checked, Change waiting, Failed…).
-  - **Filters** are the Prospects (TAM) header-row pattern (`public/js/grid-filters.js`,
-    shared by both): question text, web page, help article, industry, category and
-    status, plus **Needs you** (the questions held for Rob, `matchesCheck(e, "held")`).
-    They combine and are kept in the address
-    (`?q=&page=&article=&industry=&category=&status=&needs=you`, commas between values).
-  - **Help articles** are read from the links in the answer (`linkedArticles`,
-    `question-bank-core.js`), shown by the article's title and opening it. A link to an
-    article the console does not have is flagged Missing; one that is a draft, retired
-    or hidden from the website, Not published. A link to the Help Centre's home or a
-    category is not an article.
-  - **Category** is the search and AI topic in the question's `slugs` (a focus group or
-    another topic set in `visibility-core.js`); a website industry is not a category.
-  - **AI performance** only where the question is tied to a visibility question: it came
-    from one (`source.kind` visibility), or it asks the same question as one
-    (`questionKey` equal). It shows the last run that checked it: the best search rank,
-    and whether an AI answer named and cited Personalisation Hub. "Not checked yet" when
-    no run has; "Not tracked" when there is no tie. Never estimated.
-  - **A question** (`#question-bank/<id>`) opens in a drawer: the live answer, the change
-    that waits, web page, help articles, AI performance per surface, sources, fact check,
-    near-duplicates, details (came from, variant, position, website sync state) and
-    change history.
-  - **Managing** (Edit access and a console role of editor or above; a viewer sees no
-    menu): **Edit** (question, answer, web page, industry, sources, and a reason),
-    **Approve** and **Retire** (with a reason). They post to
-    `/mcp/site-questions/{save,approve,retire}` with the person's sign-in
-    (`consoleManage` in `functions/site-questions.js`), which runs the agents' own
-    functions, so the one-owner-page and variant rules, the fact check gate and the
-    one-way sync apply the same. A person's change is a run of its own, so an agent's
-    fact check always comes from another. An edit made to a text that has since changed
-    is refused. The bank stays closed to client writes, and nothing is edited in
-    Elementor or WordPress.
-  - **Approve never skips the fact check** (`approvalFor`): only a text that has been checked
-    and did not fail can be approved. A proposed question whose text passed goes live, by any
-    editor. A held one, or one sent back earlier, is the owner's decision, and only the account
-    owner can give it; the same goes for a waiting retirement or removal from a page. The text
-    being approved is shown in the question asked. Otherwise the menu says why it is off.
-  - **Edit and the web page:** a page change that takes a live question off the website waits as
-    "Removal waiting", and the form refuses it together with new text. New text saved while a
-    retirement or removal waits drops that, and the form asks first.
-  - **Duplicates** (`#question-bank/duplicates`): Same question on more than one page
-    (each question with every page answering it), Near-duplicates (each pair with its
-    pages and the overlap), No owner page (approved or published questions with no
-    owner page path or WordPress page id), and Flagged as near-duplicates (only when
-    there are any). A question there opens its drawer.
-  - **On a phone** the grid shows the question, its status and the menu, with the other
-    filters above it; nothing scrolls sideways.
-  - Tests: `test/question-bank.test.mjs`, the "Support: Question bank" scenarios in
-    `test/ui/console-click.test.mjs`, and the save, approve and retire cases in
-    `test/site-questions.test.mjs` and `test/mcp-server.test.js`.
-- **Fact check gate (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT).** Rob, 22 Dec
-  2026: the bank is the single source of truth and is managed by AI agents;
-  a top-model review must confirm every change is factually correct before it
-  is published, nothing fake goes live, and anything that mentions a
-  competitor or has no source waits for him.
-  - **What is checked:** every new question, every changed question, answer or
-    source, and every retirement of a live question, by Claude Opus or above, in
-    a run other than the writer's. The reviewer opens the sources and checks each
-    claim; the result (`pass`, `fail`, `needs-rob`), reason, model, run and date
-    are stored against a hash of the exact question, answer and sources, so any
-    later edit needs a new check. A question that was never live retires at once.
-    The model and run are declared by the reviewer: the server refuses the
-    writer's own run and a lesser model and keeps both on record, but cannot
-    prove them.
-  - **Sources:** `sources [{kind: help-article | product-doc | external, url,
-    title, publisher}]`, separate from `source` (where the question came from).
-    A Help Centre link in the answer counts only when the reviewer confirms it
-    supports the answer. A pass needs every source to support the answer, and at
-    least one.
-  - **Held for Rob** whatever the check says: the question or answer names a
-    vendor in `visibility-core.js` (`VENDORS`, every alias, whole words, any case,
-    links included; Criteo too, although it is only "also named" in the
-    head-to-head), or a competitor the reviewer listed, or has no source. The
-    reviewer can also refer one. A held change publishes only after a check that
-    did not fail and the owner's approval of that exact text; a rejection carries
-    a comment back to the agent. The decision is made with a console sign-in as the
-    account owner (`POST /mcp/site-questions/decide`), never over MCP. The one
-    review ticket for the lot is ticket xwMyb9PcQ5lrsIhMBCTz.
-  - **The live version stays up:** the top-level fields are always the live
-    text; a change to a live question waits in `pending` and replaces it only when
-    cleared, in one transaction. A failed check goes back to the agent. Before
-    publishing, the one-owner-page and variant rules are checked again.
-  - **The strictest result stands, by exact text (22 Dec 2026, after review):**
-    once a text has a `fail`, a `needs-rob` or a competitor a reviewer listed, a
-    later pass of that text changes nothing; only a changed text (fail) or the
-    owner's approval (held) moves it on. The same goes for the marks on live text.
-    Results and decisions are kept per text hash in `verdicts`, so they still count
-    when the text is edited away and back, withdrawn, or added as a new question
-    (which never inherits an approval). The owner can later approve a text he sent
-    back; an approved text that comes back needs no second approval, while one that
-    only passed is checked again. A name a reviewer listed counts in every later
-    text of that question that holds it. Every check is in the history as given.
-  - **Taking a live question off its page** (no page, or from a synced page to one
-    that is not: `takesOffPage`) goes through the same gate as a retirement
-    (`pending.offPage`, its own hash, a call of its own); the text and its approval
-    stay as they are. Order, slugs, industry and moves between synced pages apply at
-    once. An admin turning a page's sync off is not a question change and still
-    unpublishes that page's entries.
-  - **The sync** pushes or unpublishes nothing whose text has no `approval` for its
-    hash (`approvalRefusal`), and takes no live question off a page that still syncs
-    without the `removal` for that move; the website then keeps what it has. The Deploy
-    session's `ph-website/tools/faq-bank-push.mjs` runs the same plan, so it is
-    held to the same rule.
-  - **Industry:** `industry` is one website industry slug or `all-industries`;
-    by default the owner page's, or the only one in `slugs`. Data only.
-  - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, event (created,
-    changed, change-proposed, retire-requested, take-off-requested, reviewed,
-    decided, published, retired, taken-off, withdrawn), before, after, why, by, agent {runId, model}, review,
-    decision, hash}`, written with the change. Members read; only the server writes.
-  - **Existing questions:** a one-off backfill (`ensureGateBackfill`, marker
-    `consoleConfig/siteQuestionsFactCheck`) records what was live as approved
-    (`legacy`), so nothing leaves the website, tags industries and applies the
-    first fact check of the 215 published questions
-    (`site-questions-factcheck.json` in functions/, checked 21 Dec 2026 against the Help
-    Centre: 106 pass, 27 fail, 82 needs Rob) to each entry whose text is still the
-    one checked. A live question that failed, was not checked, has no source or
-    names a competitor is marked, never unpublished.
-  - **On the page:** in an opened question (Passed, Not checked, Held for Rob, Failed,
-    Sent back, No source, Names a competitor), with its industry, sources, last check,
-    waiting change and history; the grid's status cell says what waits.
-  - **Data added to `siteQuestions/{id}`:** `industry, sources, approval {hash, kind
-    (review, owner, legacy, not-live), model, at}, review, decision, author {runId,
-    model, by, at, why}, pending {changes, retire, offPage, author, hash, flag,
-    review, decision}, verdicts [{hash, review, decision}], removal {hash, kind,
-    model, at, pageId}`.
-- **MCP tools:** `list_site_questions`, `get_site_question`,
-  `upsert_site_question`, `retire_site_question`,
-  `record_site_question_review`, `get_duplicate_report`
-  (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
-- No explanatory copy: help is in the info tooltips.
-- **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
-  `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
-  `test/site-questions-sync.test.mjs` and the "Support: Question bank"
-  click-through scenarios).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
-  place questions change, and the console pushes each change to
-  personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
-  **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
-  and an edit found in WordPress is overwritten from the bank.
-  - **Push on change:** an approved or published entry is created or updated;
-    a retired one is unpublished (a draft, never deleted). Only entries whose
-    owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
-    admin-only `set_site_question_page_sync` once the page's FAQ section is the
-    loop grid; default off) are pushed; the rest are console-only. A proposed
-    entry never leaves the console. An entry that was pushed and then leaves a
-    synced page is unpublished.
-  - **Idempotent and checked:** each push reads the entry back and compares
-    title, content (the console's answer as WordPress's `faq_answer_html()`
-    writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
-    pushed once more, then the entry is "sync failed" with the reason. An
-    unchanged entry is not pushed again. Failed pushes that were not refusals
-    are retried (pending ones too) at most every 2 minutes, up to 3 times after
-    the first failure. **One push per entry at a time:** before writing to
-    WordPress a run claims a 3-minute lease on the entry's `siteQuestionSync`
-    record in a Firestore transaction; a second run that finds it held pushes
-    nothing for that entry and marks it `requeue`, and the holder then leaves
-    it pending so the next retry pushes the newer text (two racing upserts
-    would otherwise create two ph_faq posts with one bank id). **Only current
-    text is pushed:** a run loads the bank at its start, so after claiming an
-    entry it re-reads that entry and pushes nothing when it changed since
-    (the record goes back to synced if another run already pushed the current
-    text, else pending); after a push it re-reads it again, and an entry
-    edited during the push is left pending, never synced, so the retry sweep
-    sends the newer text. **One bank id,
-    one ph_faq entry:** if a run (a push's read-back, or any run that lists the
-    entry, the daily drift check included) finds a second published ph_faq
-    entry with the same bank id, it keeps one (the one on the owner page, then
-    the lowest post id) and unpublishes the others by post id, logged
-    "Unpublished".
-  - **What starts a run (Cloud Functions in `functions/index.js`; no
-    scheduler job):** `onSiteQuestionWritten`, on a write of
-    `siteQuestions/{questionId}` that changes the question, answer, owner
-    page, order, status or parent, pushes that one entry (skipped when
-    neither its old nor its new owner page is synced and it was never
-    pushed); `onSiteQuestionPageWritten`, on a write of
-    `siteQuestionPages/{pageId}` that turns `synced` on or off, runs the sync
-    for that page; `retrySiteQuestionSyncOnPipelineRun`, on every write of
-    `systemStatus/pipeline` (each backlog automation run, the same document
-    `syncDocMirrorsOnPipelineRun` listens on), runs the retry sweep
-    (`retryIfDue`), which does nothing if it last ran under 2 minutes ago
-    (`consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check
-    runs on the hourly `aceToGa4` call.
-  - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
-    asks the site to clear the page's Elementor cache and purge the edge cache
-    for the page, `?format=md` and `/llms.txt`, then the three are fetched with
-    a cache-busting query. **The site does not have that route yet** (it
-    belongs to the PH Website project's `faq-entries.php`); until it does, each
-    push records `cacheRefresh: "unavailable"` and the week-long edge cache on
-    `?format=md` can show the old text.
-  - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
-    has no scheduler jobs), every ph_faq entry is compared with the bank: text
-    that differs is overwritten, and an entry with no bank id, or one the bank
-    does not hold, is unpublished, not deleted. Each change is logged.
-  - **Duplicate check before push:** an entry whose question is approved or
-    published on another page, or that has no owner page, is refused before
-    anything is sent (WordPress's own 409 is recorded the same way). Neither is
-    retried.
-  - **Credentials:** the ph-mcp application password in Settings →
-    Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
-    encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
-    `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
-    checks WordPress signs it in as ph-mcp, and every run checks it again;
-    never the account owner's own account. The board held no such credential
-    before this ticket (the ph-mcp password lived only in the Claude build
-    environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
-    pushed entries stay pending with "WordPress credential not set".
-  - **On the page:** an opened question shows its sync state (Synced, Pending, Sync
-    failed with the reason, Console only) and "last synced <time> Sydney"; the header
-    shows "Last sync <time> Sydney" (Sydney time, AEDT/AEST); the **Sync log** view
-    (`#question-bank/sync-log`) lists the newest 30 changes: pushed, unpublished,
-    overwritten, refused, failed, with what changed.
-  - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
-    `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
-    syncedAt, attemptedAt, attempts, cacheRefresh, leaseBy, leaseUntil,
-    requeue}`, `siteQuestionSyncLog/{id}`
-    `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
-    `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
-    lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
-    writes them (`firestore.rules`).
-  - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
-    change and writes nothing), `get_sync_status` and
-    `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
 
 ## Dashboard — the console's landing page (17 Nov 2026)
 

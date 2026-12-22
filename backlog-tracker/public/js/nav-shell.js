@@ -32,7 +32,6 @@ function activeNavId(hash) {
   if (h === "#faq-management" || h.startsWith("#faq-article")) return "faq-articles-btn";
   if (h === "#documentation" || h.startsWith("#doc/")) return "documentation-btn";
   if (h === "#settings" || h.startsWith("#settings/")) return "faq-settings-btn";
-  if (h === "#question-bank" || h.startsWith("#question-bank/")) return "question-bank-btn";
   if (h === "#support" || h.startsWith("#support/")) return "support-inbox-btn";
   if (promoteNavId(h)) return promoteNavId(h);
   if (h === "#staff-kanban" || h.startsWith("#staff-kanban/")) return "staff-kanban-btn";
@@ -178,7 +177,7 @@ export function initNavShell({ getEntries, openEntry, goHome }) {
     profileMenu.querySelectorAll(".profile-menu-item").forEach((b) => {
       if (b.id === id) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
-    const section = id.startsWith("promote-") ? "promote" : id === "faq-articles-btn" || id === "support-inbox-btn" || id === "question-bank-btn" || id === "documentation-btn" ? "publish" : id === "faq-settings-btn" ? "settings" : "build";
+    const section = id.startsWith("promote-") ? "promote" : id === "faq-articles-btn" || id === "support-inbox-btn" || id === "documentation-btn" ? "publish" : id === "faq-settings-btn" ? "settings" : "build";
     setTab(drawer.classList.contains("open") ? drawer.dataset.show : section);
   }
   window.addEventListener("hashchange", syncActive);

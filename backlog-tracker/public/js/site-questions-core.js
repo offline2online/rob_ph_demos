@@ -1,4 +1,4 @@
-// Support › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the master copy of
+// Promote › Conversion Funnel › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the master copy of
 // every question answered on personalisationhub.com. Each question has exactly one owner page,
 // so pages stop competing with each other for the same search; WordPress only displays what the
 // console holds (pushed one way by functions/site-questions-sync.js, planSync below), and questions are never
@@ -488,21 +488,6 @@ export function publishBlockers(e, all) {
     else if (parent.ownerPath && !linksTo(c.answer, parent.ownerPath)) out.push(`it does not link to its parent's page, ${parent.ownerPath}`);
   }
   return out;
-}
-
-// Can a person approve this question on the page, and does that take the owner's decision (decide)?
-// Only a text that has been checked and did not fail: a proposed question that passed goes live; a held
-// or sent back one takes the account owner. It never replaces the check. -> {can, decide, why}
-export function approvalFor(e, { owner = false } = {}) {
-  const no = (why) => ({ can: false, decide: false, why });
-  if (e.status === "retired") return no("It is retired.");
-  if (!isWaiting(e)) return no("Nothing is waiting for approval.");
-  const g = gateOf(e);
-  if (g.state === "failed") return no("It failed its fact check.");
-  if (!g.review) return no("It has not been fact checked yet.");
-  if (g.state !== "clear") return owner ? { can: true, decide: true, why: "" } : no(g.state === "held" ? "It is held for the account owner." : "It was sent back for changes.");
-  if (e.pending) return no("It is approved but cannot be published yet.");
-  return { can: true, decide: false, why: "" };
 }
 
 // The write for an upsert: `fields` from entryFromInput over candidateOf(existing).

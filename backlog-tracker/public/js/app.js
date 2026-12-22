@@ -45,7 +45,6 @@ import { previewLinksHTML } from "./preview-links.js";
 import { promotePageFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
 import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
-import { questionBankRoute, questionBankHash, movedQuestionBankHash } from "./question-bank-route.js";
 import { createDocsList } from "./docs-grid.js";
 import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
 import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, legacyUserManagementHash, settingsPageFromHash, settingsHash, projectRows, releaseRows, skillRows, bindingRows, automationRows } from "./settings-section.js";
@@ -716,7 +715,6 @@ function closeAllSubPages() {
   closeRolePage();
   closePromotePage();
   closeSupportPage();
-  closeQuestionBankPage();
   closeDocumentationPage();
   closeDocReaderPage();
   closeFaqArticlesPage();
@@ -11892,7 +11890,6 @@ const startFaqCategoriesListener = () => onSnapshot(query(faqCategoriesRef, orde
   markLive("faqCategories", snap);
   faqCategories = withoutDeleted("faqCategories", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (!faqArticlesPage.hidden) renderFaqArticlesPage();
-  refreshQuestionBank();
 }, onListenerError("faqCategories"));
 
 const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy("order", "asc")), (snap) => {
@@ -11901,7 +11898,6 @@ const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy(
   if (!faqArticlesPage.hidden) renderFaqArticlesPage();
   if (!faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage();
   renderReleaseAuditPage();
-  refreshQuestionBank();
   resolvePendingFaqArticleRoute();
 }, onListenerError("faqArticles"));
 // Documentation's two collections: listeners only (no REST prime), so the
@@ -12879,7 +12875,6 @@ const funnelPage = document.getElementById("funnel-page");
 const licencesPage = document.getElementById("licences-page");
 const supportPage = document.getElementById("support-page");
 const documentationPage = document.getElementById("documentation-page");
-const questionBankPage = document.getElementById("question-bank-page");
 let promotePageKey = "";
 let promotePartnerSlug = ""; // a partner page under Brand Guidelines, or ""
 let promoteMarketSlug = ""; // a market page under Brand Guidelines, or ""
@@ -13378,55 +13373,6 @@ function closeSupportPage() {
   document.getElementById("board-page-header").hidden = false;
 }
 document.getElementById("support-inbox-btn")?.addEventListener("click", () => { closeNavDrawer(); openSupportPage(supportRoute("#support")); });
-
-// ── Support › Question bank (#question-bank, question-bank-section.js) ───
-// Every question the website answers, in one grid. Mounted the first time it opens, like the
-// Support Inbox. The Help Centre's articles are the console's own (faqArticles): the page
-// shows which ones each answer links to and flags a missing or unpublished one.
-let questionBankUi = null;
-let questionBankUiLoading = null;
-function ensureQuestionBankUi() {
-  if (questionBankUi) return Promise.resolve(questionBankUi);
-  if (!questionBankUiLoading) {
-    questionBankUiLoading = import(`./question-bank-section.js${pageRetrySuffix("question-bank")}`).then(({ mountQuestionBankSection }) => {
-      questionBankUi = mountQuestionBankSection({
-        db, canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("question-bank"), isOwner: signedInAsOwner, apiHeaders: consoleApiHeaders,
-        articles: () => faqArticles, articleHidden: (a) => faqArticleHiddenFromWebsite(a),
-        setHash: (hash, opts) => { setRouteHash(hash, opts); updateTopbarTitle(); },
-        confirm: (m, opts) => showConfirmDialog(m, opts),
-        promptReason: (question) => showFieldDialog({ title: "Retire this question?", message: question, okLabel: "Retire", fields: [{ id: "why", label: "Reason", multiline: true, rows: 3 }] }).then((v) => (v ? v.why : null)),
-      });
-      return questionBankUi;
-    });
-  }
-  return questionBankUiLoading;
-}
-function refreshQuestionBank() { if (questionBankUi && questionBankPage && !questionBankPage.hidden) questionBankUi.refresh(); }
-function openQuestionBankPage(route) {
-  if (!questionBankPage) return;
-  if (!pageAllowed("question-bank")) return;
-  if (questionBankPage.hidden) closeAllSubPages();
-  ensureLazy("faqCategories", "faqArticles");
-  document.getElementById("projects-root").hidden = true;
-  document.getElementById("board-page-header").hidden = true;
-  questionBankPage.hidden = false;
-  clearPageLoadError(questionBankPage);
-  setRouteHash(questionBankHash(route));
-  updateTopbarTitle();
-  ensureQuestionBankUi().then((ui) => { if (!questionBankPage.hidden) ui.show(route); }).catch((err) => {
-    questionBankUiLoading = null;
-    pageRetries["question-bank"] = (pageRetries["question-bank"] || 0) + 1;
-    showPageLoadError(questionBankPage, "Question bank", err, () => openQuestionBankPage(route));
-  });
-}
-function closeQuestionBankPage() {
-  if (!questionBankPage || questionBankPage.hidden) return;
-  questionBankPage.hidden = true;
-  if (questionBankUi) questionBankUi.stop();
-  document.getElementById("projects-root").hidden = false;
-  document.getElementById("board-page-header").hidden = false;
-}
-document.getElementById("question-bank-btn")?.addEventListener("click", () => { closeNavDrawer(); openQuestionBankPage(questionBankRoute("#question-bank")); });
 // Settings › Support inbox: the mailbox connection and the answering rules.
 let supportSettingsUi = null;
 // Google's sign-in comes back as a fresh page load on "#settings/support?connected=1" (or ?error=…).
@@ -14962,7 +14908,6 @@ const ROUTE_TITLES = {
   "#promote/brand-guidelines": "Promote: Brand Guidelines",
   "#support": "Support Inbox",
   "#documentation": "Documentation",
-  "#question-bank": "Question bank",
   "#support/stats": "Support Inbox: Stats",
   "#support/try": "Support Inbox: Try an email",
   "#settings/support": "Settings: Support inbox",
@@ -15085,7 +15030,7 @@ function updateTopbarTitle() {
   // "#faq-management?filter=needs-review" is still the FAQ Management
   // route — strip the query before the ROUTE_TITLES lookup.
   const route = window.location.hash.split("?")[0];
-  const label = ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : isFunnelSubRoute(route) ? ROUTE_TITLES["#promote/conversion-funnel"] : questionBankRoute(route) ? ROUTE_TITLES["#question-bank"] : undefined);
+  const label = ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : isFunnelSubRoute(route) ? ROUTE_TITLES["#promote/conversion-funnel"] : undefined);
   document.title = label ? `${label} — PH Agent Console` : "PH Agent Console";
   if (navShell) navShell.syncActive();
 }
@@ -15119,9 +15064,6 @@ function applyRouteFromHash() {
   if (hash === "#dashboard" || hash.startsWith("#dashboard?")) { const d = document.getElementById("dashboard-page"); if (d && d.hidden) openDashboardPage(hash); else renderDashboardIfOpen(); }
   else if (hash === "#board") { if (anySubPageOpen()) returnToBoard(); }
   else if (hash === "#faq-management" || hash.startsWith("#faq-management?")) openFaqArticlesPage(faqFilterFromHash(hash));
-  // Where the question bank was (Promote › Conversion Funnel) opens where it is.
-  else if (movedQuestionBankHash(hash)) { setRouteHash(movedQuestionBankHash(hash), { replace: true }); applyRouteFromHash(); }
-  else if (questionBankRoute(hash)) openQuestionBankPage(questionBankRoute(hash));
   else if (legacyUserManagementHash(hash)) { setRouteHash(legacyUserManagementHash(hash), { replace: true }); applyRouteFromHash(); }
   else if (userManagementRoute(hash) && userManagementRoute(hash).roleId) { const rid = userManagementRoute(hash).roleId; if (rolePage.hidden || rolePageId !== rid) openRolePage(rid); }
   else if (settingsPageFromHash(hash)) {
@@ -15152,7 +15094,7 @@ function applyRouteFromHash() {
 }
 function anySubPageOpen() {
   const dash = document.getElementById("dashboard-page");
-  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (questionBankPage && !questionBankPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden);
+  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden);
 }
 // popstate (back/forward) and hashchange (a typed-in or pasted #hash) both
 // need to re-sync the visible page — pushState/replaceState above never

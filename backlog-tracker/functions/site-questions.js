@@ -1,6 +1,6 @@
 "use strict";
-// Support › Question bank, the MCP side (ticket T0b8wsoUHxdQnsJwr4Hm; the page is
-// public/js/question-bank-section.js). The console holds the master copy of every
+// Promote › Conversion Funnel › Question bank, the MCP side (ticket T0b8wsoUHxdQnsJwr4Hm; the
+// page is public/js/question-bank-section.js). The console holds the master copy of every
 // question answered on personalisationhub.com, each with exactly one owner page; WordPress only
 // displays it (the one-way sync is site-questions-sync.js, with three tools at the top). Six tools:
 //   list_site_questions (viewer): filter by page (path), status, slug; a page's questions in order.
@@ -21,9 +21,6 @@
 // text has a pass and nothing holds it. decideQuestion (the owner's approve or reject of a held
 // change) is NOT an MCP tool: an agent signs in as its member, so the owner's own agents could
 // approve what they wrote. It is reached with a console sign-in only (POST /mcp/site-questions/decide).
-// A person manages a question on the page with a console sign-in too (consoleManage, ticket
-// YXo5CdmxpcsFtLGyk5gn; POST /mcp/site-questions/save, /approve and /retire): the same functions, so
-// the same rules, fact check and sync as an agent's change.
 // The model and run a reviewer gives are what it declares: the server refuses the writer's own run
 // and a lesser model, and keeps both on record, but cannot prove them.
 // ensureGateBackfill (marker consoleConfig/siteQuestionsFactCheck, run once by every reader of the
@@ -189,15 +186,13 @@ function outcomeOf(e, blockers = []) {
   return { status: e.status, live: core.PUSHED_STATUSES.includes(e.status), waiting, check: g ? g.state : "", hash: g ? g.hash : core.textHash(e), holds: g ? g.holds : [], next };
 }
 
-const STALE = "The text has changed since it was shown: read it again.";
-
-// Add or change a question. `baseHash` (the page's) refuses a change made to a text that has moved on. -> {error} | {id, created, entry, nearDuplicates, outcome}
+// Add or change a question. -> {error} | {id, created, entry, nearDuplicates, outcome}
 async function saveQuestion(args, by, store = db()) {
   const a = args || {};
   const all = await loadAll(store);
   const known = a.id ? all.find((x) => x.id === String(a.id)) : null;
   if (a.id && !known) return { error: `No question "${a.id}" in the question bank.` };
-  const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, baseHash, ...input } = a;
+  const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, ...input } = a;
   const { author, missing } = authorFrom(a, by);
   if (!known) {
     if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page, ref}." };
@@ -218,7 +213,6 @@ async function saveQuestion(args, by, store = db()) {
   const synced = await syncedPages(store);
   const out = await mutate(store, known.id, (e) => {
     const rest = all.map((o) => (o.id === e.id ? e : o));
-    if (baseHash && baseHash !== core.textHash(core.candidateOf(e))) return { error: STALE };
     if (a.withdraw === true) {
       if (Object.keys(input).length) return { error: "withdraw: true drops the waiting change; give nothing else with it." };
       if (!e.pending) return { error: `${e.id} has no waiting change.` };
@@ -297,7 +291,7 @@ async function decideQuestion(args, by, store = db()) {
     // Held, or sent back earlier and now approved after all.
     const open = g && (g.state === "held" || (g.state === "rejected" && decision === "approved"));
     if (!open) return { error: `${e.id} has nothing held for a decision.` };
-    if (String(a.hash || "") !== g.hash) return { error: STALE };
+    if (String(a.hash || "") !== g.hash) return { error: "The text has changed since it was shown: read it again." };
     if (decision === "approved" && !g.review) return { error: "It has not been fact checked yet." };
     const d = { hash: g.hash, decision, comment, by, at: new Date().toISOString() };
     const onChange = e.pending && core.textHash(e) !== g.hash;
@@ -306,41 +300,6 @@ async function decideQuestion(args, by, store = db()) {
   });
   if (out.error) return out;
   return { id: out.entry.id, published: out.published, entry: out.entry, outcome: outcomeOf(out.entry, out.blockers) };
-}
-
-// Approve on the page, for the exact text shown (hash): approvalFor says who may. A proposed question whose
-// text passed goes live; a held or sent back one takes the owner's decision. Nothing here skips the check.
-async function approveQuestion(args, by, { owner = false } = {}, store = db()) {
-  const a = args || {}, id = String(a.id || "");
-  const e = await loadOne(id || "-", store);
-  if (!e) return { error: `No question "${id}" in the question bank.` };
-  const can = core.approvalFor(e, { owner });
-  if (!can.can) return { error: can.why };
-  if (String(a.hash || "") !== core.gateOf(e).hash) return { error: STALE };
-  // The decision first: were the second write to fail, the question would be approved and not live yet.
-  let out = null;
-  if (can.decide) out = await decideQuestion({ id, hash: a.hash, decision: "approved" }, by, store);
-  if (!(out && out.error) && e.status === "proposed" && !e.pending) out = await saveQuestion({ id, status: "approved", baseHash: a.hash }, by, store);
-  return out;
-}
-
-// What a signed-in editor may do to a question on the page. -> {error} | {id, outcome}
-const EDIT_FIELDS = ["question", "answer", "ownerPath", "ownerPageId", "industry", "sources"];
-async function consoleManage(action, body, by, opts = {}, store = db()) {
-  const b = body && typeof body === "object" ? body : {};
-  const id = String(b.id || "");
-  if (!id) return { error: "id is required." };
-  // A person's change is a run of its own, so an agent's fact check always comes from another.
-  const runId = `console-${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`;
-  if (action === "approve") return approveQuestion({ id, hash: b.hash }, by, opts, store);
-  const why = need(b.why, core.GATE_LIMITS.why);
-  if (!why) return { error: "Say why." };
-  if (action === "retire") return retireQuestion({ id, reason: why, runId }, by, store);
-  if (action !== "save") return { error: `Unknown action "${action}".` };
-  if (!b.hash) return { error: "hash is required: the text the change was made to." };
-  const fields = Object.fromEntries(EDIT_FIELDS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
-  if (!Object.keys(fields).length) return { error: "Nothing to save." };
-  return saveQuestion({ id, ...fields, why, runId, baseHash: String(b.hash) }, by, store);
 }
 
 const isoAt = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : v instanceof Date ? v.toISOString() : typeof v === "string" ? v : null);
@@ -443,7 +402,7 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The question bank (Support › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The question bank (Promote › Conversion Funnel › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -572,4 +531,4 @@ function siteQuestionTools(h) {
   ];
 }
 
-module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, approveQuestion, consoleManage, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };
+module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };

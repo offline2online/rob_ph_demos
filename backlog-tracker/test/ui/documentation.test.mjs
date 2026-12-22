@@ -53,7 +53,7 @@ try {
     await run(`browse, search, read and save @${width}px`, { seed: seedFor("editor"), width, height: 900, hash: "#documentation" }, async (page) => {
       await until(() => page.locator("#doc-tree .doc-tree-row").count(), "the section tree", 15000);
       const nav = await page.evaluate(() => [...document.querySelectorAll('[data-nav-group="publish"] .nav-drawer-item')].map((b) => [b.id, b.getAttribute("aria-current")]));
-      assert.deepStrictEqual(nav, [["support-inbox-btn", null], ["question-bank-btn", null], ["faq-articles-btn", null], ["documentation-btn", "page"]]);
+      assert.deepStrictEqual(nav, [["support-inbox-btn", null], ["faq-articles-btn", null], ["documentation-btn", "page"]]);
       // Top-level sections in order; the first is selected and shows its document.
       assert.deepStrictEqual((await page.locator("#doc-tree .doc-tree-row .faq-tree-name").allTextContents()), ["Product & Roadmap", "Architecture & Solution Design", "Archive"]);
       assert.deepStrictEqual(await page.locator("#doc-list .doc-row-title span:last-child").allTextContents(), ["Future release planning"]);
