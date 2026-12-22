@@ -82,6 +82,26 @@ function cardData(t, email, closedAt) {
   if (!c.open) c.closedAt = closedAt !== undefined ? closedAt : t.closedAt || FieldValue.serverTimestamp();
   return Object.assign(c, { updatedAt: FieldValue.serverTimestamp(), updatedBy: email });
 }
+// The fields a write must refresh when its sources change (as the page does).
+function derived(t) {
+  const descriptionText = core.htmlToText(t.description || "").slice(0, 20000);
+  return { descriptionText, mentions: core.mentionsIn(t.description || ""), searchTokens: core.searchTokens({ key: t.key, title: t.title, labels: t.labels, descriptionText }) };
+}
+// A new ticket goes to the top of Backlog (the lowest rank there minus 10), so
+// it is among the first cards the board draws (Backlog draws its first 25 by
+// rank, KB §13) instead of behind "Show more". Same one-query shape as nextRank.
+async function firstRank(status) {
+  let low = null;
+  try {
+    const snap = await db().collection(TASKS).where("status", "==", status).orderBy("rank", "asc").limit(1).get();
+    low = snap.docs.length ? snap.docs[0].data().rank || 0 : null;
+  } catch (err) {
+    if (!indexMissing(err)) throw err;
+    const col = await db().collection(TASKS).where("status", "==", status).get();
+    for (const d of col.docs) { const r = d.data().rank || 0; if (low === null || r < low) low = r; }
+  }
+  return low === null ? 10 : low - 10;
+}
 // Which collection a read of "the board" uses: the cards, once they have
 // caught up with the tickets, else the tickets (no ticket ever disappears).
 async function boardCollection() {
@@ -793,21 +813,6 @@ function kanbanTools(h) {
     }
     return top + 10;
   }
-  // A new ticket goes to the top of Backlog (the lowest rank there minus 10), so
-  // it is among the first cards the board draws (Backlog draws its first 25 by
-  // rank, KB §13) instead of behind "Show more". Same one-query shape as nextRank.
-  async function firstRank(status) {
-    let low = null;
-    try {
-      const snap = await tasks().where("status", "==", status).orderBy("rank", "asc").limit(1).get();
-      low = snap.docs.length ? snap.docs[0].data().rank || 0 : null;
-    } catch (err) {
-      if (!indexMissing(err)) throw err;
-      const col = await tasks().where("status", "==", status).get();
-      for (const d of col.docs) { const r = d.data().rank || 0; if (low === null || r < low) low = r; }
-    }
-    return low === null ? 10 : low - 10;
-  }
   // What a list may read in one call, by document id; the answer carries a cursor for the rest.
   const LIST_PAGE = 500;
   const DONE_RECENT = 300;
@@ -933,11 +938,6 @@ function kanbanTools(h) {
   const activity = (batch, key, email, texts) => {
     for (const text of texts) if (text) batch.set(tasks().doc(key).collection("activity").doc(), { who: email, text: String(text).slice(0, 500), at: FieldValue.serverTimestamp() });
   };
-  // The fields a write must refresh when its sources change (as the page does).
-  function derived(t) {
-    const descriptionText = core.htmlToText(t.description || "").slice(0, 20000);
-    return { descriptionText, mentions: core.mentionsIn(t.description || ""), searchTokens: core.searchTokens({ key: t.key, title: t.title, labels: t.labels, descriptionText }) };
-  }
   const asHtml = (text) => {
     const s = String(text || "");
     if (/<\/?(p|div|ul|ol|li|br|h[1-6]|strong|em|a)\b/i.test(s)) return s;
@@ -2220,4 +2220,4 @@ function kanbanTools(h) {
   }));
 }
 
-module.exports = { clearCaches, imageResizer, captureRenderer: capture.renderer, ATTACH_MAX_BYTES, syncMemberDirectoryWrite, syncWholeDirectory, handleAgentFill, handleVoiceMentions, handleDirectorySync, handleBackfill, backfillSlice, handleBackfillLinks, backfillLinksSlice, boardCollection, kanbanTools, KANBAN_SCOPE, claudeDraft, draftFromClaude, cleanContext, AGENT_MODEL, DRAFT_SCHEMA };
+module.exports = { cardData, derived, firstRank, clearCaches, imageResizer, captureRenderer: capture.renderer, ATTACH_MAX_BYTES, syncMemberDirectoryWrite, syncWholeDirectory, handleAgentFill, handleVoiceMentions, handleDirectorySync, handleBackfill, backfillSlice, handleBackfillLinks, backfillLinksSlice, boardCollection, kanbanTools, KANBAN_SCOPE, claudeDraft, draftFromClaude, cleanContext, AGENT_MODEL, DRAFT_SCHEMA };

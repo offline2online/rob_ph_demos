@@ -26,6 +26,9 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 // Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): the model each build fires on is
 // picked here, before the session starts, and recorded on the card.
 const buildPreflight = require("./build-preflight");
+const usageLimits = require("./usage-limits");
+const scheduleTime = require("./schedule-time");
+const weeklyVisibility = require("./weekly-visibility");
 const modelSuggest = require("./model-suggest");
 const skillBindings = require("./skill-bindings");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk): a flagged ticket's
@@ -372,7 +375,7 @@ function newBuildAttemptId() {
 // ROUTINE_INSTRUCTIONS.md (which is long enough for it to be missed).
 function heartbeatHint(itemId, buildAttemptId) {
   if (!buildAttemptId) return "";
-  return `\n\nHEARTBEAT — build attempt ${buildAttemptId}. PATCH backlogItems/${itemId} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading", "building", "testing" or "packaging") and buildSession.attemptId "${buildAttemptId}" — an updateMask of exactly those three field paths — as your first action, at each phase change, and at least every 10 minutes while a long command runs (start the command in the background and beat while you wait). No first heartbeat within 6 minutes, or none for 20, and this session is treated as dead and the ticket is started again (re-routed to the next best model); a session that keeps beating is never restarted. Immediately before packaging, read the card again: if its buildAttemptId is no longer "${buildAttemptId}", or it has gained a deployCommit since you started, another session has this ticket — do NOT set patchReady and do NOT write buildSession (not even status "done": the record is that session's now); append what you found as a note and stop. Otherwise send patchAttemptId "${buildAttemptId}" in the same PATCH as patchFiles (a patch from a superseded attempt is refused). ROUTINE_INSTRUCTIONS.md → "Heartbeat and build attempt".`;
+  return `\n\nHEARTBEAT — build attempt ${buildAttemptId}. PATCH backlogItems/${itemId} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading", "building", "testing" or "packaging") and buildSession.attemptId "${buildAttemptId}" — an updateMask of exactly those three field paths — as your first action, at each phase change, and at least every 10 minutes while a long command runs (start the command in the background and beat while you wait). No first heartbeat within 6 minutes, or none for 20, and this session is treated as dead and the ticket is started again (re-routed to the next best model); a session that keeps beating is never restarted, up to 3 hours, when the senior model takes the ticket. If a Claude usage limit stops this build, say so before you stop: buildSession.status "error" with buildSession.errorMessage "usage-limit: <model>; resets <the reset time Claude gave, as ISO 8601 with its offset, or unknown>" (never for any other failure). If only the advisor or another subagent was refused for a usage limit, PATCH buildSession.usageLimit {model, resetsAt, at} and carry on (ROUTINE_INSTRUCTIONS.md → "Usage limits"). Immediately before packaging, read the card again: first its notes, and build in every comment a person added since you started (say in the [build] note which); if its buildAttemptId is no longer "${buildAttemptId}", or it has gained a deployCommit since you started, another session has this ticket — do NOT set patchReady and do NOT write buildSession (not even status "done": the record is that session's now); append what you found as a note and stop. Otherwise send patchAttemptId "${buildAttemptId}" in the same PATCH as patchFiles (a patch from a superseded attempt is refused). ROUTINE_INSTRUCTIONS.md → "Heartbeat and build attempt".`;
 }
 
 function perItemFireText({ item, siblings, projectId, projectName, prefix = "", suffix = "", buildAttemptId = null, builtOn = [], requiredConnectors = [], plan = null }) {
@@ -405,7 +408,10 @@ async function fireRoutine(fireUrl, token, text, fetchImpl = fetch) {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "<unreadable>");
-    return { error: `Routine fire endpoint responded with status ${res.status}`, body, status: res.status };
+    // Read by usage-limits.js: when a usage limit lifts, if Claude says.
+    const headers = {};
+    for (const h of ["retry-after", "anthropic-ratelimit-unified-reset"]) { const v = res.headers && res.headers.get && res.headers.get(h); if (v) headers[h] = v; }
+    return { error: `Routine fire endpoint responded with status ${res.status}`, body, status: res.status, headers };
   }
   // `claude_code_session_id` is the field name confirmed by a live curl
   // test against the real fire endpoint (see README.md).
@@ -453,6 +459,8 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
       // The skills the session was sent (Flow 8/9), for "skills: …" on the card.
       ...(Array.isArray(result.skills) ? { skills: result.skills } : {}),
       ...(result.firedVia ? { firedVia: result.firedVia } : {}),
+      // Whose Claude account it ran on, for a usage limit it reports.
+      ...(result.account ? { account: result.account } : {}),
       // The model requirement this attempt was fired with: the guard judges
       // the patch against it when the card's model is the classifier's
       // (model-requirement.js → requiredModelForBuild).
@@ -466,11 +474,32 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
   return {
     ...base, status: plan.retry ? "retrying" : "failed", sessionId: null, sessionUrl: null,
     error: result.error || "the Routine fire did not start a session",
+    // What the endpoint said, so an unreadable refusal can be recognised later.
+    ...(result.detail ? { detail: result.detail } : {}),
     attempts, deferrals, nextAttemptAt: plan.retry ? plan.nextAttemptAt : null,
   };
 }
 
-async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], planFor = null, fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
+// The usage limits in force (systemStatus/usageLimits), as the fan-out asks
+// about them. A limit found while firing is kept in `found` and saved after.
+function makeUsageGate({ caps = {}, accountFor, now = () => Date.now() }) {
+  const live = { ...caps };
+  const found = {};
+  return {
+    found, accountFor,
+    check: (item, plan) => usageLimits.gatePlan(item, plan, { caps: live, accountFor: (model) => accountFor(item, model), now: now() }),
+    refused(item, model, r) {
+      const limit = usageLimits.limitFromFire({ status: r.status, body: r.body, headers: r.headers, fired: model, now: now() });
+      if (!limit) return false;
+      const add = usageLimits.capsFrom(limit, { account: accountFor(item, model), source: "fire", prior: live, now: now() });
+      Object.assign(live, add);
+      Object.assign(found, add);
+      return true;
+    },
+  };
+}
+
+async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], planFor = null, usageGate = null, fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
   const results = new Array(items.length);
   let next = 0;
   let throttled = false;
@@ -485,25 +514,41 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       nextStartAt = Math.max(nextStartAt, Date.now()) + spacingMs;
       if (wait) await new Promise((r) => setTimeout(r, wait));
       if (throttled) { deferNow(); continue; }
-      const buildAttemptId = newBuildAttemptId();
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
-      const skills = skillsForItem ? skillsForItem(item) : [];
+      const skills = skillsForItem && !weeklyVisibility.isWeekly(item) ? skillsForItem(item) : [];
       // The advisor pre-flight's pick: the model this build fires on and why.
-      const plan = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
-      const text = perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
-      // An owner-tagged ticket fires through its owner's own binding
-      // (functions/owner-firing.js); everything else through fireUrl/token.
-      const creds = (credentialsFor && credentialsFor(item)) || { fireUrl, token };
-      try {
-        const r = await fireRoutine(creds.fireUrl, creds.token, text, fetchImpl);
-        if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
-        if (r.status === 429) throttled = true;
-        results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.sessionId ? { buildAttemptId, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
-      } catch (err) {
-        const error = err instanceof Error ? err.message : String(err);
-        logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
-        results[idx] = { itemId: item.id, sessionId: null, sessionUrl: null, error, status: null };
+      const picked = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
+      // Usage limits (Faw9GxbibepaXQxZoidk): a model that is capped is not
+      // fired. The build moves to another model the ticket may use, or stops
+      // (`hold`) with no retry spent. A fire refused for a limit is recorded
+      // and the gate asked once more; two models, so three rounds at most.
+      for (let round = 0; round < 3; round++) {
+        const gate = usageGate ? usageGate.check(item, picked) : { action: "fire", plan: picked };
+        if (gate.action === "hold") {
+          results[idx] = { itemId: item.id, sessionId: null, sessionUrl: null, error: null, status: null, hold: gate.hold };
+          break;
+        }
+        const plan = gate.plan;
+        const buildAttemptId = newBuildAttemptId();
+        const startedAt = new Date();
+        // The weekly visibility check runs no build: its own text, no skills.
+        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix }) : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
+        // An owner-tagged ticket fires through its owner's own binding
+        // (functions/owner-firing.js); everything else through fireUrl/token.
+        const creds = (credentialsFor && credentialsFor(item, plan.model)) || { fireUrl, token };
+        try {
+          const r = await fireRoutine(creds.fireUrl, creds.token, text, fetchImpl);
+          if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
+          if (r.error && usageGate && usageGate.refused(item, plan.model, r)) continue;
+          if (r.status === 429) throttled = true;
+          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), ...(usageGate ? { account: usageGate.accountFor(item, plan.model) } : {}), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
+          results[idx] = { itemId: item.id, sessionId: null, sessionUrl: null, error, status: null };
+        }
+        break;
       }
     }
   }
@@ -560,6 +605,13 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
       const wantedIds = new Set(after.notifyItemIds);
       items = items.filter((i) => wantedIds.has(i.id));
+      // An automatic retry asked for before a ticket was given a new time, or paused, must not
+      // start it early: every scheduled start clears the time first. A person's own click may.
+      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
+    } else {
+      // A ticket waiting for its scheduled time (or paused) is not in the
+      // Backlog column, so a whole-column click must not start it early.
+      items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
     }
 
     // Never a second session for a ticket an earlier click is still building
@@ -718,12 +770,21 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // after a session that never started. The Routine follows that pick.
     const plans = new Map(items.map((i) => [i.id, buildPreflight.preflightPlan(i)]));
     const planFor = (item) => plans.get(item.id) || buildPreflight.preflightPlan(item);
-    const asPlanned = (item) => ({ ...item, model: planFor(item).model });
-    const advancedCreds = items.some((i) => requiresAdvancedModel(asPlanned(i))) ? await advancedRoutineCredentials(db) : null;
-    const credentialsFor = (item) => {
+    // Usage limits in force. Unreadable: fire as before; a refusal still says so.
+    let usageCaps = {};
+    try {
+      const snap = await db.collection("systemStatus").doc("usageLimits").get();
+      usageCaps = (snap && snap.exists && snap.data().caps) || {};
+    } catch (err) {
+      logger.warn("Usage limits could not be read", { error: err instanceof Error ? err.message : String(err) });
+    }
+    // Always looked up: a Standard ticket moves to Advanced when its fire is
+    // refused for a usage limit, which is only known once this click is firing.
+    const advancedCreds = await advancedRoutineCredentials(db);
+    const credentialsFor = (item, model = planFor(item).model) => {
       const owner = ownerFiring.ticketOwner(item);
       if (owner) return credsByOwner[owner];
-      return advancedRoutineFor(asPlanned(item), fireUrl && token ? { fireUrl, token, via: sharedCredVia } : null, advancedCreds);
+      return advancedRoutineFor({ ...item, model }, fireUrl && token ? { fireUrl, token, via: sharedCredVia } : null, advancedCreds);
     };
     const withoutCreds = items.filter((i) => !credentialsFor(i));
     if (withoutCreds.length && withoutCreds.length < items.length) {
@@ -762,19 +823,44 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       // and the automation's three-way merge against each patch's
       // patchBaseSha (run-backlog-automation.js) keeps parallel builds that
       // touch the same file from overwriting each other.
+      const usageGate = makeUsageGate({
+        caps: usageCaps,
+        accountFor: (item, model) => usageLimits.accountKeyOf({ via: (credentialsFor(item, model) || {}).via, email: ownerFiring.ticketOwner(item) || after.notifyRequestedByEmail, projectId: event.params.projectId }),
+      });
       const fired = await fireBuildSessionsPerItem({
         items, fireUrl, token, credentialsFor, projectId: event.params.projectId, projectName,
         prefix: projectPromptBlock, suffix: boardAccessBlock(), builtOnById,
-        skillsForItem, requiredConnectors: after.requiredConnectors, planFor,
+        skillsForItem, requiredConnectors: after.requiredConnectors, planFor, usageGate,
       });
+      for (const [id, cap] of Object.entries(usageGate.found)) {
+        try {
+          // The whole cap, as putUsageCap in the sweep writes it. A plain merge
+          // would keep an earlier cap's liftedAt, and the new limit would read
+          // as lifted and hold nothing.
+          await db.collection("systemStatus").doc("usageLimits").set({ caps: { [id]: cap } }, { mergeFields: [`caps.${id}`] });
+        } catch (err) {
+          logger.error("Couldn't record a usage limit", { cap: id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      // A stopped ticket was not sent: nothing builds it until it restarts.
+      const stopped = new Set(fired.filter((f) => f.hold).map((f) => f.itemId));
+      sentItemIds = sentItemIds.filter((id) => !stopped.has(id));
       const carried = ((previous && previous.sessions) || []).filter((x) => x && inFlight.includes(x.itemId));
-      const sessions = [...carried, ...fired.map((f) => ({ itemId: f.itemId, sessionId: f.sessionId, sessionUrl: f.sessionUrl, error: f.error }))];
+      const sessions = [...carried, ...fired.filter((f) => !f.hold).map((f) => ({ itemId: f.itemId, sessionId: f.sessionId, sessionUrl: f.sessionUrl, error: f.error }))];
       // Each card records its own outcome (and, for a 429 or 5xx, when it will
       // be tried again — the automation's sweep re-requests it). A later
       // request overwrites notifyRoutine above; this survives it.
       for (const f of fired) {
         try {
           const item = items.find((i) => i.id === f.itemId);
+          if (f.hold) {
+            // No lastFire, no attempt, no retry: only the tag, and one note per stop.
+            await db.collection("backlogItems").doc(f.itemId).set({
+              usageLimit: f.hold, queuedAfter: null, rebuildRequestedAt: null, rebuildStartRetries: 0, startRetryAt: null,
+              ...(item && item.usageLimit ? {} : { notes: FieldValue.arrayUnion({ author: "backlog-automation", text: usageLimits.holdNote(f.hold, scheduleTime.formatSydney), at: new Date() }) }),
+            }, { merge: true });
+            continue;
+          }
           const lastFire = lastFireRecord({
             result: f, prior: (item && item.lastFire) || {}, requestedAt: after.notifyRequestedAt, requestedByEmail: after.notifyRequestedByEmail,
           });
@@ -787,7 +873,10 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
             preflight: f.preflight,
             notes: FieldValue.arrayUnion({ author: "backlog-automation", text: buildPreflight.preflightNote(f.preflight), at: new Date() }),
           } : {};
-          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...preflight }, { merge: true });
+          // The tag goes when a build starts. For a test build, one fired while
+          // the limit still stands, that is its first heartbeat (sweepUsageLimits).
+          const testing = item && item.usageLimit && usageLimits.capsOn(usageCaps, f.account, f.model).length > 0;
+          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(f.sessionId && item && item.usageLimit && !testing ? { usageLimit: null } : {}), ...(f.sessionId && item && item.startRetryAt ? { startRetryAt: null } : {}), ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...weeklyVisibility.firstStart(item, f), ...preflight }, { merge: true });
         } catch (err) {
           logger.error("Couldn't record the fire outcome on the card", { projectId: event.params.projectId, itemId: f.itemId, error: err instanceof Error ? err.message : String(err) });
         }
@@ -796,12 +885,12 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       sessionId = firstOk ? firstOk.sessionId : null;
       sessionUrl = firstOk ? firstOk.sessionUrl : null;
       const failed = fired.filter((f) => f.error);
-      fireError = failed.length === fired.length && failed.length
+      fireError = !firstOk && failed.length
         ? failed[0].error
         : null;
       logger.info("Fired one Claude Code Routine session per ticket for a project notify request", {
         projectId: event.params.projectId, itemCount: items.length,
-        started: fired.length - failed.length, failed: failed.length, firedVia: routineCredVia,
+        started: fired.length - failed.length - stopped.size, failed: failed.length, stoppedByUsageLimit: stopped.size, firedVia: routineCredVia,
       });
 
       // Lets the board show a spinner (or a visible error) instead of the
@@ -811,7 +900,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       // every sent card has reported, or the run is stale.
       await db.collection("projects").doc(event.params.projectId).set({
         notifyRoutine: {
-          status: fireError ? "error" : "in-progress",
+          status: fireError ? "error" : (sentItemIds.length ? "in-progress" : "done"),
           mode: "per-item",
           firedAt: new Date(),
           sessionId,
@@ -830,12 +919,15 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           stalledItemIds: FieldValue.delete(),
         },
       }, { merge: true });
+      items = items.filter((i) => !stopped.has(i.id));
     } else {
       logger.warn(
         "No Routine fire credentials available (no member binding and CLAUDE_ROUTINE_FIRE_URL/CLAUDE_ROUTINE_TOKEN not set) — skipping Routine fire for manual project notify request",
         { projectId: event.params.projectId }
       );
     }
+
+    if (!items.length) return; // every ticket is stopped by a usage limit: nothing was assigned
 
     // Slack (or whatever NOTIFY_WEBHOOK_URL points at) is independent of
     // the fire above — posts (with a session link if one was resolved)
@@ -1208,7 +1300,8 @@ exports.notifyOnProjectReadyForGrooming = onDocumentUpdated(
       .where("projectId", "==", event.params.projectId)
       .where("status", "==", "backlog")
       .get();
-    let items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Tickets waiting for their scheduled time are not in the Backlog column.
+    let items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => !scheduleTime.scheduleWaiting(i));
 
     if (items.length === 0) {
       logger.info("Groom requested but Backlog is empty — nothing to groom or fire the Routine for", {
@@ -3001,6 +3094,9 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // The architecture page's draw.io sync (drawio-doc.js), in case the
     // pipeline trigger above has been quiet.
     try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }
+    // Question bank: the review ticket, for what no question's own write shows (a newly tracked competitor, a
+    // ticket closed or deleted by hand, a change missed).
+    await require("./site-questions-review").keepQuietly("hourly");
     // Question bank → WordPress: the daily drift check (site-questions-sync.js), once a day.
     try { const out = await getSiteQuestionSync().driftIfDue(); if (!out.skipped) logger.info("question bank drift check", out); } catch (err) { logger.error("question bank drift check failed", { error: String((err && err.message) || err) }); }
   }
@@ -3061,8 +3157,8 @@ let siteQuestionSync = null;
 function getSiteQuestionSync() {
   if (!siteQuestionSync) {
     const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
-    const { loadAll, loadOne } = require("./site-questions");
-    siteQuestionSync = createSiteQuestionSync({ db: getFirestore(), getBasic: () => basicFromKeys(getFirestore(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => loadAll(getFirestore()), loadEntry: (id) => loadOne(id, getFirestore()), logger });
+    const { loadAll, loadOne, ensureReady } = require("./site-questions");
+    siteQuestionSync = createSiteQuestionSync({ db: getFirestore(), getBasic: () => basicFromKeys(getFirestore(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: async () => { await ensureReady(getFirestore()); return loadAll(getFirestore()); }, loadEntry: (id) => loadOne(id, getFirestore()), logger });
   }
   return siteQuestionSync;
 }
@@ -3070,6 +3166,9 @@ const SQ_SYNC_OPTS = { secrets: [MEDIA_KEYS_ENC_KEY], timeoutSeconds: 300, maxIn
 exports.onSiteQuestionWritten = onDocumentWritten({ document: "siteQuestions/{questionId}", ...SQ_SYNC_OPTS }, async (event) => {
   const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
   const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  // The one Staff Kanban ticket of questions held for the owner (site-questions-review.js). Before the exits
+  // below: what holds a question changes nothing WordPress shows.
+  await require("./site-questions-review").keepQuietly("change");
   if (!after) return;
   // Only what WordPress shows: question, answer, owner page, order, status, parent.
   const keys = ["question", "answer", "ownerPageId", "order", "status", "parentId"];

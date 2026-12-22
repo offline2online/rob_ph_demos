@@ -312,10 +312,11 @@ let _debugPanelVisible = (urlParams.get('debug') === '1');
 }
 
 // ── CLOCK ──────────────────────────────────────────────────────────────────
+let _clockLocale = []; // device locale, or US when the board's clock format says so
 function updateClock() {
   const n = new Date();
-  const timeStr = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const dateStr = n.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const timeStr = n.toLocaleTimeString(_clockLocale, { hour: '2-digit', minute: '2-digit' });
+  const dateStr = n.toLocaleDateString(_clockLocale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   document.getElementById('headerTime').textContent = timeStr + '\u00a0\u00a0·\u00a0\u00a0' + dateStr;
 }
 updateClock();
@@ -346,6 +347,8 @@ onSnapshot(doc(db, MB, 'brands'), snap => {
   // same source as --board-header-bg on the sibling boards. Prefer the brand's
   // Order Status Board template colour, falling back to the brand's legacy colour.
   const tpl = getActiveTemplate(brand);
+  _clockLocale = tpl && tpl.timeFormat === 'us' ? 'en-US' : [];
+  updateClock();
   const colors = (tpl && tpl.colors) || brand.colors || {};
   if (colors.header) document.documentElement.style.setProperty('--bg', colors.header);
 });

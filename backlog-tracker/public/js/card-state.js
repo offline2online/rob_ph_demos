@@ -26,66 +26,68 @@
 // is its generated CommonJS copy (strip `export `, keep the module.exports
 // line); test/card-state.test.mjs fails if the two drift.
 
-// How often the automation answers or retries a waiting-on-input flag by
-// itself (scripts/run-backlog-automation.js → autoAnswerPlan reads these):
-// the first AUTO_ANSWERS straight away, then AUTO_RETRIES more with a growing
-// gap; a build that never ran gets NEVER_RAN_RETRIES.
-// `retries` are the senior model's tries (Advanced, Claude Opus): after two
-// automatic answers the ticket goes to it to make the call, and only when it
-// could not does a question reach a person (Rob, 16 Nov 2026).
-export const AUTO_ANSWER_LIMITS = { answers: 2, retries: 2, neverRan: 12 };
-// "retrying": the automation will act on this flag itself. "used-up": it was
-// the automation's to act on and its tries are spent. null: a person's flag
-// (set by an email address) or one the automation does not answer.
+// How the automation settles a waiting-on-input flag by itself
+// (scripts/run-backlog-automation.js → autoAnswerPlan reads this): the first
+// `answers` straight away, then the senior model (Advanced, Claude Opus) until
+// it builds the ticket or writes one specific question for a person. A
+// technical failure is never a question (Rob, 22 Dec 2026).
+export const AUTO_ANSWER_LIMITS = { answers: 2 };
+// Flags that skip the two answers and go to the senior model at once.
+export const SENIOR_FIRST_KINDS = ["rebuilds-used", "sent-back", "ceiling"];
+// A question a person can settle with one click: a sentence and two or three
+// distinct answers, the recommended one first. null when the flag holds none.
+export function personQuestion(it) {
+  const b = (it && it.blocked) || {};
+  const clean = (s, max) => String(s || "").replace(/\s+/g, " ").trim().slice(0, max);
+  const labels = [];
+  let recommended = "";
+  for (const o of Array.isArray(b.options) ? b.options : []) {
+    const label = clean(o && typeof o === "object" ? o.label : o, 120);
+    if (!label) continue;
+    if (o && typeof o === "object" && o.recommended && !recommended) recommended = label;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  const question = clean(b.question, 240);
+  if (!question || labels.length < 2) return null;
+  const first = recommended || labels[0];
+  return { question, options: [first, ...labels.filter((l) => l !== first)].slice(0, 3).map((label, i) => ({ label, recommended: i === 0 })) };
+}
+// An old-style dependency wait, kept in waiting-on-input: not a question, and
+// it clears when the ticket it waits for lands. A flag the pipeline raised, or
+// one that asks something, is not one even when the ticket has dependencies.
+export function isDependencyFlag(it) {
+  const b = (it && it.blocked) || {};
+  return b.reason === "waiting-on-input" && Array.isArray(it.dependsOnItemIds) && it.dependsOnItemIds.length > 0
+    && !b.kind && !["self-heal", "build-report", "test-rounds"].includes(b.setBy) && !personQuestion(it);
+}
+// "retrying": the automation acts on this flag itself. "asking": the senior
+// model has tried and wrote a question for a person. null: a person's own flag
+// (set by an email address) or a dependency wait.
 export function selfAnswering(it) {
   const b = it && it.blocked;
   if (!b || b.reason !== "waiting-on-input") return null;
   if (typeof b.setBy === "string" && b.setBy.includes("@")) return null;
-  if (Array.isArray(it.dependsOnItemIds) && it.dependsOnItemIds.length) return null;
-  if (b.kind === "never-ran") return (Number(it.neverRanRetries) || 0) < AUTO_ANSWER_LIMITS.neverRan ? "retrying" : "used-up";
-  if ((Number(it.autoAnswers) || 0) < AUTO_ANSWER_LIMITS.answers) return "retrying";
-  return (Number(it.autoRetries) || 0) < AUTO_ANSWER_LIMITS.retries ? "retrying" : "used-up";
-}
-export function autoTriesUsed(it) {
-  const b = (it && it.blocked) || {};
-  return b.kind === "never-ran" ? (Number(it.neverRanRetries) || 0) : (Number(it.autoAnswers) || 0) + (Number(it.autoRetries) || 0);
+  if (b.setBy === "dependency-cycle") return null;
+  if (isDependencyFlag(it)) return null;
+  return (Number(it.autoRetries) || 0) > 0 && personQuestion(it) ? "asking" : "retrying";
 }
 
-// The one question a person is asked once the automatic tries are used up:
-// a sentence and two to four choices to click, the recommended one first.
-// The senior model's own question (blocked.question / blocked.options) when
-// it left a usable one; otherwise the standard choice. Each option:
-// { label, recommended, noBuild } — `noBuild` leaves the ticket in Backlog unbuilt.
-export const PARK_OPTION = "Park it: leave it in Backlog and stop trying";
-export function personQuestion(it) {
-  const b = (it && it.blocked) || {};
-  const clean = (s, max) => String(s || "").replace(/\s+/g, " ").trim().slice(0, max);
-  const raw = Array.isArray(b.options) ? b.options : [];
-  const labels = [];
-  let recommended = -1;
-  for (const o of raw) {
-    const label = clean(o && typeof o === "object" ? o.label : o, 120);
-    if (!label || labels.includes(label)) continue;
-    if (o && typeof o === "object" && o.recommended && recommended < 0) recommended = labels.length;
-    labels.push(label);
-    if (labels.length === 4) break;
-  }
-  const question = clean(b.question, 240);
-  if (question && labels.length >= 2) {
-    const rec = recommended < 0 ? 0 : recommended;
-    const ordered = [labels[rec], ...labels.filter((_, i) => i !== rec)];
-    return { question, options: ordered.map((label, i) => ({ label, recommended: i === 0, noBuild: false })), fromBuild: true };
-  }
-  const used = autoTriesUsed(it);
-  const why = clean(String(b.note || "").split("\n")[0], 200);
-  return {
-    question: `This ticket was built ${used} time${used === 1 ? "" : "s"}, the last on the senior model, and did not get through${why ? `: ${why}` : "."} What should happen to it?`,
-    options: [
-      { label: "Try again on the senior model", recommended: true, noBuild: false },
-      { label: PARK_OPTION, recommended: false, noBuild: true },
-    ],
-    fromBuild: false,
-  };
+// The usage-limit tag (backlogItems.usageLimit, functions/usage-limits.js):
+// {title, detail, resetsAt} while a Claude usage limit has stopped this ticket,
+// else null. It is gone once a build for the ticket sends a heartbeat.
+const SYDNEY = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+export function sydneyTime(ms) {
+  const p = Object.fromEntries(SYDNEY.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} ${String(p.dayPeriod || "").toLowerCase().replace(/[^a-z]/g, "")}`;
+}
+export function usageLimitTag(it, now = Date.now()) {
+  const u = it && it.usageLimit;
+  if (!u || (it.status || "backlog") !== "backlog" || it.patchReady) return null;
+  const hb = heartbeat(it, now);
+  if (hb && hb.at > toMillis(u.since)) return null;
+  const at = toMillis(u.resetsAt);
+  if (at && at <= now) return { title: "Usage limit lifted", detail: "Restarts in turn, a few at a time", resetsAt: at };
+  return { title: "Usage limit reached", detail: at ? `Restarts ${sydneyTime(at)} Sydney time` : "Restarts by itself when the limit lifts", resetsAt: at || 0 };
 }
 
 export const WAITING_ON = ["nobody", "tester", "approver", "decision", "automation", "another ticket", "another project"];
@@ -252,6 +254,8 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     const c = it.deployConclusion;
     if (it.mergeCommit && (c === "pending" || (!c && it.deployRunUrl))) return result("live-deploying", "Live · deploy running", "automation", entered, now);
     if (c === "success") return result("live", "Live · deploy checked", "nobody", entered, now);
+    // Merged, and none of its files needed a deploy: finished, like "Live".
+    if (c === "not-applicable") return result("live", "Live · nothing to deploy", "nobody", entered, now);
     if (c && c !== "pending") return result("live-deploy-failed", `Live · deploy ${c}`, "decision", entered, now, { action: "open" });
     return result("live", "Live", "nobody", entered, now);
   }
@@ -337,27 +341,31 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     // A flag the pipeline raised and answers itself is not a question for a
     // person (16 Nov 2026: "Waiting for your answer" on a card whose note
     // said "Nothing to answer"). It waits on the automation, with no Answer
-    // prompt, until the automatic tries are used up; then it says so plainly.
+    // prompt, until the senior model writes a question of its own.
     const self = selfAnswering(it);
     if (self === "retrying") {
-      const senior = (Number(it.autoAnswers) || 0) >= AUTO_ANSWER_LIMITS.answers;
-      const line = blocked.kind === "never-ran" ? "Build did not start · tried again by itself" : senior ? "With the senior model to make the call · nothing to answer" : "Being rebuilt by itself · nothing to answer";
-      return result("auto-retry", line, "automation", since, now);
+      const senior = (Number(it.autoAnswers) || 0) >= AUTO_ANSWER_LIMITS.answers || SENIOR_FIRST_KINDS.includes(blocked.kind);
+      return result("auto-retry", senior ? "With the senior model to make the call · nothing to answer" : "Being rebuilt by itself · nothing to answer", "automation", since, now);
     }
-    if (self === "used-up") return result("auto-stopped", `Needs your pick: one question, options to click${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
+    if (self === "asking") return result("asking", `Needs your pick: one question, options to click${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
     return result("waiting-input", `Waiting for your answer${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
   }
+  // Stopped by a Claude usage limit (Faw9GxbibepaXQxZoidk): waits on nobody.
+  const limit = usageLimitTag(it, now);
+  if (limit) return result("usage-limit", `${limit.title} · ${limit.detail.charAt(0).toLowerCase()}${limit.detail.slice(1)}`, "automation", toMillis(it.usageLimit.since) || entered, now);
   // One plain-language notice (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a video
   // ticket waiting for a Fable run, or a build that has not started on any
-  // model. Not a flag and nothing to answer (it is retried every few minutes
-  // by itself), but listed under Needs attention until a session beats.
+  // model. Not a flag and nothing to answer: it is retried by itself and waits
+  // on nobody. Only one that has not started for a day is listed under Needs
+  // attention (22 Dec 2026).
   const notice = it.startNotice && it.startNotice.text ? it.startNotice : null;
   if (notice && !it.patchReady) {
     const at = toMillis(notice.at);
     const bs = it.buildSession || {};
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
-      const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started on any model · tried again by itself";
-      return result("start-notice", line, "decision", at, now);
+      if (notice.kind === "weekly-missed") return result("start-notice", "Last weekly check was missed · reason in the comments", "decision", at, now);
+      const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started · tried again by itself";
+      return result("start-notice", line, "automation", at, now, { threshold: "backlog-blocked" });
     }
   }
   if (it.patchReady && it.buildAfterTrain) return result("held-patch", "Built · joins the next release", "automation", entered, now);

@@ -185,7 +185,22 @@ function fakes(files, { refuse, drop } = {}) {
     assert.strictEqual(r.ok, false);
     assert.ok(!("requirements" in f.docs), "never written");
     assert.strictEqual(f.docs.readme.contentMd, "ok", "the rest still syncs");
-    assert.match(f.doc.docsSync.error, /REQUIREMENTS\.md: 800001 chars, over the 800000.*split it with sourceSlices/);
+    assert.match(f.doc.docsSync.error, /REQUIREMENTS\.md: 1000001 bytes, over the 1000000 the board allows/);
+  });
+
+  await test("the cap counts UTF-8 bytes, not characters: Firestore's own limit is in bytes", async () => {
+    const f = fakes({ "p/REQUIREMENTS.md": "\u2014".repeat(400000) });
+    const r = await syncProjectDocs({ repoFolder: "p" }, "fff2222", f.io);
+    assert.strictEqual(r.ok, false);
+    assert.match(f.doc.docsSync.error, /REQUIREMENTS\.md: 1200000 bytes/);
+    assert.ok(CORE_DOC_CAP < 1048576, "room for the document's other fields");
+  });
+
+  await test("this project's own REQUIREMENTS.md and README.md fit on the board", async () => {
+    for (const name of ["REQUIREMENTS.md", "README.md"]) {
+      const bytes = fs.statSync(path.join(__dirname, "..", name)).size;
+      assert.ok(bytes <= CORE_DOC_CAP, `${name} is ${bytes} bytes, over ${CORE_DOC_CAP}: the board copy and the console's deploy both stop`);
+    }
   });
 
   await test("the cap constants match firestore.rules", async () => {
@@ -194,6 +209,11 @@ function fakes(files, { refuse, drop } = {}) {
     assert.ok(sizes.includes(MIRROR_CAP), `rules have no ${MIRROR_CAP} cap: ${sizes}`);
     assert.ok(sizes.includes(CORE_DOC_CAP), `rules have no ${CORE_DOC_CAP} cap: ${sizes}`);
     assert.strictEqual(Math.max(...sizes), CORE_DOC_CAP);
+    const mcp = fs.readFileSync(path.join(__dirname, "..", "functions", "mcp-server.js"), "utf8");
+    assert.strictEqual(Number(/const PROJECT_MD_MAX = (\d+);/.exec(mcp)[1]), CORE_DOC_CAP);
+    const conceptCap = Number(/const CONCEPT_MD_MAX = (\d+);/.exec(mcp)[1]);
+    const conceptSizes = [...rules.matchAll(/(?:readmeMd|requirementsMd)\.size\(\) <= (\d+)/g)].map((m) => Number(m[1]));
+    assert.ok(conceptSizes.length && conceptSizes.every((n) => n === conceptCap), `concept caps ${conceptSizes} != ${conceptCap}`);
   });
 
   await test("projectDocs with a sourcePath are mirrored and verified; an over-cap one is never written", async () => {

@@ -45,6 +45,8 @@ Hub platform" before debugging a screenshot.
 - `order.html`, `order-summary.html`, `order-progress.html`,
   `store-hours.html`, `languages-on-shift.html` — standalone board
   templates, configured from a brand's Manage Offer Boards.
+  `order.html` and `retail-admin.html` also take `?brand=<name>` to show one
+  brand only; without it they show every brand available at the store.
 - `index.html` — portal and board URL builder.
 - `api-reference.html` (linked from HQ Settings), `location-api.html`
   (not linked from any page) — API notes.
@@ -59,7 +61,26 @@ Hub platform" before debugging a screenshot.
   data the boards load; `mock-languages-*.json` are test fixtures for
   `languages-on-shift.html?mockapi=<file>`.
 - `*-import.json` — sample brand catalogues, picked by hand in HQ's brand
-  import (`kfcuk`, `pizzahut`, `starbucks` are produced by `gen_*.py`).
+  import (`kfcuk`, `pizzahut`, `starbucks`, `7eleven` are produced by
+  `gen_*.py`).
+- 7-Eleven (US) demo — `gen_7eleven.py` builds `7eleven-import.json` from its
+  item list, `7eleven-boards.json` (the eight offer boards) and
+  `images/7-eleven/` (photo sources in `sources.json`). **Every photo is one
+  7-Eleven publishes itself** — a product with no official photo comes off the
+  menu. To withdraw one, replace its line with `None` so later ids don't shift.
+  `mock-7eleven-{api,store-hours,languages}.json` are its `?mockapi=` files.
+  Prices are sample prices, not a 7-Eleven price list. Store code `7E-001`.
+- **The live setup holds 7-Eleven only.** KFC was taken out on 22 Dec 2026 and
+  saved in `brand-backups/kfc.json` (products with photos, offer boards, store
+  picks). `brand_archive.py` does `save`, `remove` and `restore` for any brand;
+  nothing is written without `--go`. To bring KFC back:
+  `python3 brand_archive.py restore brand-backups/kfc.json --go`
+- **Bright panels look** (`boardLook: "panels"` on a Classic Menu Board or
+  Local Feature Highlight; HQ Admin ▸ Offer Boards ▸ Board Look). One category
+  per screen — title band, lead deal with an oversized price, up to six more
+  products — or one offer per screen on white boards. Any brand can use it;
+  7-Eleven does. For a recognised visitor it shows a greeting by name and
+  their picks together. See REQUIREMENTS.md → "Bright panels look".
 - `fonts/` (Noto subsets for Languages On Shift), `images/` (sample product
   images).
 - `serve.js`, `serve.py`, `serve.sh` — local dev servers (for local use

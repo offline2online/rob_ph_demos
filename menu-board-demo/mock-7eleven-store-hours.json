@@ -1,0 +1,79 @@
+{
+  "data": {
+    "store_location": {
+      "store_code": "7E-001",
+      "store_name": "7-Eleven Dallas, TX",
+      "store_timezone": "America/Chicago",
+      "fixed_store_segments": [],
+      "variable_store_segments": [
+        "Hot Day"
+      ]
+    },
+    "store_info": {
+      "manager_info": {
+        "name": "",
+        "show_on_display": false
+      },
+      "opening_hours": [
+        {
+          "open_day": "MONDAY",
+          "open_time": "00:00:00",
+          "close_day": "TUESDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "TUESDAY",
+          "open_time": "00:00:00",
+          "close_day": "WEDNESDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "WEDNESDAY",
+          "open_time": "00:00:00",
+          "close_day": "THURSDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "THURSDAY",
+          "open_time": "00:00:00",
+          "close_day": "FRIDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "FRIDAY",
+          "open_time": "00:00:00",
+          "close_day": "SATURDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "SATURDAY",
+          "open_time": "00:00:00",
+          "close_day": "SUNDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        },
+        {
+          "open_day": "SUNDAY",
+          "open_time": "00:00:00",
+          "close_day": "MONDAY",
+          "close_time": "00:00:00",
+          "is_active": true
+        }
+      ],
+      "reward_info": [],
+      "address_info": {
+        "address": "",
+        "suburb": "Dallas",
+        "postcode": "",
+        "state": "Texas",
+        "phone_number": "",
+        "website": ""
+      }
+    }
+  }
+}

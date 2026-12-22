@@ -15,7 +15,7 @@ const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.m
 const CURRENCIES = ["USD", "GBP", "EUR", "AUD", "CAD"];
 const DOCS_HINT = "PDF, Office, image or zip, up to 50 MB. Kept in the console; AWS ACE does not take files through its API.";
 
-export function mountAceDetail({ backdrop, apiHeaders, canEdit = () => true, onSaved = () => {}, listDocs = listAceDocs, uploadDoc = uploadAceDoc, removeDoc = removeAceDoc }) {
+export function mountAceDetail({ backdrop, apiHeaders, canEdit = () => true, onSaved = () => {}, listDocs = listAceDocs, uploadDoc = uploadAceDoc, removeDoc = removeAceDoc, runDelete }) {
   let row = null, creating = false, editing = false, original = null, loaded = false, busy = false, opener = null;
   const q = (sel) => backdrop.querySelector(sel);
 
@@ -231,9 +231,16 @@ export function mountAceDetail({ backdrop, apiHeaders, canEdit = () => true, onS
     else if (act === "attach") q("#ace-dlg-file").click();
     else if (act === "remove") {
       if (!b.dataset.armed) { b.dataset.armed = "1"; b.title = "Press again to remove"; status("Press the bin again to remove this document."); return; }
-      setBusy(true);
-      try { await removeDoc(b.dataset.path); status("Document removed.", "ok"); await refreshDocs(); } catch (err) { status(`Couldn't remove it: ${err && err.message ? err.message : err}`, "bad"); }
-      setBusy(false);
+      delete b.dataset.armed; b.removeAttribute("title");
+      const path = b.dataset.path;
+      await runDelete({
+        key: path, button: b, row: b.closest("li"),
+        onStart: () => { setBusy(true); status("Removing the document…"); },
+        onSettle: (ok) => { setBusy(false); status(ok ? "Document removed." : "The document wasn't removed.", ok ? "ok" : "bad"); },
+        remove: () => removeDoc(path),
+        after: () => { const li = b.closest("li"); if (li) li.remove(); refreshDocs(); },
+        busyText: "Removing document…", doneText: "Document removed", failTitle: "Document not removed", kept: "Nothing was removed",
+      });
     }
   });
   backdrop.addEventListener("change", (e) => { if (e.target.id === "ace-dlg-file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) attach(f); } });

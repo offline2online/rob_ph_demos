@@ -92,6 +92,9 @@ try {
     assert.equal(await page.locator("#profile-photo-error").isHidden(), true, "no error shown");
     await page.click("#profile-btn");
     await page.click("#profile-photo-remove");
+    await page.waitForSelector("#dialog-backdrop", { state: "visible" });
+    assert.ok(await page.evaluate((e) => globalThis.__fbStub.col("consoleUsers").get(e).photoUrl, OWNER), "it asks before it removes the photo");
+    await page.click("#dialog-ok");
     await until(() => page.evaluate((e) => !globalThis.__fbStub.col("consoleUsers").get(e).photoUrl, OWNER), "photo cleared");
     if (o.problems.length) throw new Error(`the page reported problems:\n ${o.problems.join("\n ")}`);
     console.log("PASS  avatars: owner with no team row can upload and remove a photo");

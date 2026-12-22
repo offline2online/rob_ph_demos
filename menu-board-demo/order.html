@@ -1138,6 +1138,10 @@ const db  = getFirestore(app);
 const urlParams   = new URLSearchParams(window.location.search);
 const STORE_CODE  = (urlParams.get('store')  || '').trim().toUpperCase();
 const DEVICE_UDID = (urlParams.get('device') || '').trim();
+// Optional, same rule as every other board: ?brand=<name> themes the page and shows only
+// that brand's products and currency. Without it the page behaves as before (first brand's
+// theme, every brand available at the store).
+const BRAND_ID    = (urlParams.get('brand')  || '').trim();
 const HOST_HEADER_HEIGHT = Math.min(parseInt(urlParams.get('headerHeight') || '0', 10) || 0, 200);
 if (HOST_HEADER_HEIGHT > 0) {
   document.documentElement.style.setProperty('--host-header-height', HOST_HEADER_HEIGHT + 'px');
@@ -1266,7 +1270,7 @@ async function pollCampaign() {
 
 // ── HELPERS ───────────────────────────────────────────────────────────────
 function cur(n) {
-  const c = _settings.currency || '$';
+  const c = getUrlBrand()?.currency || _settings.currency || '$';
   return `${c}${Number(n).toFixed(2)}`;
 }
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -1599,8 +1603,12 @@ function _shade(hex, factor) {
   return '#' + [r, g, b].map(c => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0')).join('');
 }
 
+function getUrlBrand() {
+  return (BRAND_ID && _brands.find(b => (b.name || '').toLowerCase() === BRAND_ID.toLowerCase())) || null;
+}
+
 function applyBranding() {
-  const brand = _brands[0];
+  const brand = getUrlBrand() || _brands[0];
   const s = _settings;
   const name = brand?.name || s.brandName || 'Menu';
   document.getElementById('headerTitle').textContent = name;
@@ -1666,6 +1674,8 @@ function isBrandAvailableAtStore(brandId) {
 }
 
 function getStoreItems() {
+  const urlBrand = getUrlBrand();
+  if (urlBrand) return _items.filter(i => i.brand === urlBrand.id);
   return _items.filter(i => isBrandAvailableAtStore(i.brand));
 }
 

@@ -70,6 +70,7 @@ const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallback
 const buildPreflight = require("../functions/build-preflight");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
+const usageLimits = require("../functions/usage-limits");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
@@ -77,6 +78,9 @@ const deployQueue = require("../functions/deploy-queue");
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
+// The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
+const weekly = require("../functions/weekly-visibility");
+const visibilityCore = require("../functions/visibility-core");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -209,6 +213,19 @@ const noteKeys = {
   revert: (sha) => `revert:${sha}`,
 };
 
+const updateFields = (fields) => {
+  // Plain fields -> Firestore fields. A key may be a path ("weeklyCheck.dueAt"):
+  // with the same path in the updateMask, only that entry of the map is written.
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    const parts = k.split(".");
+    let at = out;
+    for (const p of parts.slice(0, -1)) at = (at[p] = at[p] || { mapValue: { fields: {} } }).mapValue.fields;
+    at[parts[parts.length - 1]] = tv(v);
+  }
+  return out;
+};
+
 // The one Write for `documents:commit`. With other fields: an update whose
 // mask omits `notes` plus a notes transform. Notes only: a bare transform
 // (a Write is one of update/delete/transform, and an update with an empty
@@ -220,7 +237,7 @@ function notesCommitWrite(docName, newNotes, otherFields = {}) {
   const names = Object.keys(otherFields);
   if (!names.length) return { transform: { document: docName, fieldTransforms: [transform] }, currentDocument: { exists: true } };
   return {
-    update: { name: docName, fields: Object.fromEntries(names.map((k) => [k, tv(otherFields[k])])) },
+    update: { name: docName, fields: updateFields(otherFields) },
     updateMask: { fieldPaths: names },
     updateTransforms: [transform],
     currentDocument: { exists: true },
@@ -263,7 +280,7 @@ async function patchItem(itemId, fields) {
   const res = await fetch(`${FIRESTORE_BASE}/backlogItems/${itemId}?${fieldPaths}`, {
     method: "PATCH",
     headers: await firestoreHeaders(),
-    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+    body: JSON.stringify({ fields: updateFields(fields) }),
   });
   if (!res.ok) throw new Error(`PATCH ${itemId} failed: ${res.status} ${await res.text()}`);
 }
@@ -1105,7 +1122,7 @@ function escalationBlock(why, used, nowIso = new Date().toISOString()) {
     // builds it again by itself (autoAnswerPlan). The Answer button is there
     // for a person who wants to steer it, not because one is being asked.
     note: `${reason.length > 1200 ? `${reason.slice(0, 1200)}…` : reason}\n\n` +
-      `Rebuilt automatically ${used} time${used === 1 ? "" : "s"} and still not through. Nothing to answer: it is built again by itself, taking the best option. No other ticket waits on this one. To steer it, use the Answer button.`,
+      `Rebuilt automatically ${used} time${used === 1 ? "" : "s"} and still not through. Nothing to answer: the senior model takes it from here. No other ticket waits on this one. To steer it, use the Answer button.`,
     setBy: "self-heal",
     kind: "rebuilds-used",
     setAt: nowIso,
@@ -1123,7 +1140,7 @@ function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
     return {
       action: "escalate",
       fields: { blocked: escalationBlock(why, used, nowIso) },
-      sentence: `It has been rebuilt automatically ${used} time${used === 1 ? "" : "s"} already, so it is flagged for you with the reason: answer on the card (Answer button) and it is rebuilt with your answer.`,
+      sentence: `It has been rebuilt automatically ${used} time${used === 1 ? "" : "s"} already, so the senior model takes it from here. Nothing to answer.`,
     };
   }
   // Escalate after failed rounds (Flow 8/9): a Standard ticket whose patch
@@ -1161,9 +1178,8 @@ function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
 // - A build that never RAN (the session hit the account's usage limit, a
 //   container restarted, a fire was refused) was flagged the same way and
 //   then "answered" as if it had asked something, twice, and left for a
-//   person. It asked nothing. It is tried again by itself, with a longer gap
-//   each time (NEVER_RAN_BACKOFF_MS, doubling to NEVER_RAN_MAX_GAP_MS, which
-//   outlasts a 5-hour usage limit), up to MAX_NEVER_RAN_RETRIES.
+//   person. It asked nothing. (Since 22 Dec 2026 it carries no flag at all:
+//   sweepSilentBuildSessions and sweepUsageLimits.)
 // - A flag a PERSON set (set_blocked over MCP, setBy an email address) was
 //   answered for them. It is left alone.
 const AUTO_ANSWER_AFTER_MS = 0;
@@ -1172,67 +1188,66 @@ const AUTO_ANSWER_AFTER_MS = 0;
 // only if the attention is a real question for me"). After MAX_AUTO_ANSWERS
 // the ticket stopped and read "Waiting for your answer", though its note said
 // "Nothing to answer" and nothing had been asked. It now goes to the senior
-// model instead: the ticket is raised to Advanced (Claude Opus) and built
-// MAX_AUTO_RETRIES more times (the second 30 minutes after the first), told
-// to make the call itself. The board shows it as waiting on the automation
-// (card-state.js selfAnswering). Only when the senior model could not get it
-// through is a person asked, and then one question with options to click
-// (blocked.question / blocked.options, or the standard "try again or park
-// it"; card-state.js personQuestion). The limits live in card-state.js so
-// the board and this agree.
-const { AUTO_ANSWER_LIMITS } = require("../functions/card-state");
+// model instead: the ticket is raised to Advanced (Claude Opus) and told to
+// make the call itself. The board shows it as waiting on the automation. The
+// limits live in card-state.js so the board and this agree.
+//
+// 22 Dec 2026 (Faw9GxbibepaXQxZoidk): the standard "try again or park it"
+// question is gone. A person is asked only when the senior model has tried and
+// wrote one specific question with two or three answers (card-state.js →
+// personQuestion, selfAnswering "asking"). With none written, the ticket goes
+// back to the senior model to decide or to write one, less often each time
+// (SENIOR_GAP_MS, doubling to SENIOR_MAX_GAP_MS). A ticket whose rebuilds are
+// used up, that came back three times, or that ran past the 3-hour ceiling goes
+// to the senior model at once (SENIOR_FIRST_KINDS).
+const { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, personQuestion } = require("../functions/card-state");
 const MAX_AUTO_ANSWERS = AUTO_ANSWER_LIMITS.answers;
-const MAX_AUTO_RETRIES = AUTO_ANSWER_LIMITS.retries;
-const NEVER_RAN_BACKOFF_MS = 30 * 60 * 1000;
-const NEVER_RAN_MAX_GAP_MS = 6 * 60 * 60 * 1000;
-const MAX_NEVER_RAN_RETRIES = AUTO_ANSWER_LIMITS.neverRan;
+const SENIOR_GAP_MS = 30 * 60 * 1000;
+const SENIOR_MAX_GAP_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_SENIOR_ANSWER = "Take the best option, state the assumption you made on the card, and do not ask again.";
-const SENIOR_MODEL_BRIEF = "You are the senior model for this ticket: two automatic answers did not get it through. Read every note on the card, " +
-  "decide what is wrong, make the call yourself and build it; say what you decided under \"Assumed:\". Only if it cannot be built without something " +
-  "only a person can give, set blocked {reason: \"waiting-on-input\", note, question, options}: `question` is ONE plain sentence a person can answer " +
-  "without reading the notes, and `options` is 2 to 4 short choices [{label, recommended}], your recommended one first with recommended true " +
-  "(a yes/no question is two options). Never ask anything a person would have to type an answer to.";
+const SENIOR_MODEL_BRIEF = "You are the senior model for this ticket: the builds before you did not get it through. Read every note on the card, " +
+  "decide what is wrong, make the call yourself and build it; say what you decided under \"Assumed:\". A failed test, a crash or a slow build is yours to solve, never a question. " +
+  "Only if it cannot be built without a decision or something only a person can give, set blocked {reason: \"waiting-on-input\", note, question, options, setBy: \"claude\", setAt: <now, as a timestamp>}: `question` is ONE plain, " +
+  "specific sentence a person can answer without reading the notes, and `options` is 2 or 3 short answers [{label, recommended}], your recommended one first with recommended true " +
+  "(a yes/no question is two options). Never ask whether to try again, and never ask anything a person would have to type an answer to.";
 function autoAnswerPlan(item, now = Date.now()) {
   const b = item && item.blocked;
   if (!b || b.reason !== "waiting-on-input" || (item.status && item.status !== "backlog") || item.patchReady) return null;
-  if (Array.isArray(item.dependsOnItemIds) && item.dependsOnItemIds.length) return null;
-  if (typeof b.setBy === "string" && b.setBy.includes("@")) return null; // a person's own flag
-  const setAt = timeMs(b.setAt);
-  if (Number.isNaN(setAt)) return null;
-  if (b.kind === "never-ran") {
-    const tries = Number(item.neverRanRetries) || 0;
-    if (tries >= MAX_NEVER_RAN_RETRIES) return null;
-    const gap = Math.min(NEVER_RAN_MAX_GAP_MS, NEVER_RAN_BACKOFF_MS * 2 ** tries);
-    if (now - setAt < gap) return null;
-    return {
-      answer: "",
-      fromRecommendation: false,
-      retry: true,
-      text: `Tried again automatically (try ${tries + 1} of ${MAX_NEVER_RAN_RETRIES}): the build had not run, so there was nothing to answer.`,
-      fields: { neverRanRetries: tries + 1 },
-    };
+  if (item.revertRequested) return null; // still coming off its train: built once it is off
+  if (selfAnswering(item) !== "retrying") return null; // a person's flag, a dependency wait, or a real question
+  // A flag written without setAt is still acted on: dated by the report of the
+  // session that wrote it, or due now. It used to be left alone for ever. With
+  // senior tries behind it and no such report, it is dated now (stampOnly), so
+  // the growing gap between tries still holds.
+  const bs = item.buildSession || {};
+  const fired = timeMs(item.lastFire && item.lastFire.at) || 0;
+  let setAt = timeMs(b.setAt);
+  if (Number.isNaN(setAt)) setAt = [bs.reportedAt, bs.finishedAt].map(timeMs).find((t) => t >= fired);
+  if (setAt === undefined) {
+    if ((Number(item.autoRetries) || 0) > 0) return { stampOnly: true, fields: { blocked: { ...b, setAt: new Date(now).toISOString() } } };
+    setAt = 0;
   }
   const recommendation = typeof b.recommendation === "string" ? b.recommendation.trim() : "";
   const answer = recommendation || DEFAULT_SENIOR_ANSWER;
-  if ((Number(item.autoAnswers) || 0) >= MAX_AUTO_ANSWERS) {
-    // The immediate answers are used up: keep going by itself, with a gap.
+  if (SENIOR_FIRST_KINDS.includes(b.kind) || (Number(item.autoAnswers) || 0) >= MAX_AUTO_ANSWERS) {
     const tries = Number(item.autoRetries) || 0;
-    if (tries >= MAX_AUTO_RETRIES) return null;
-    if (tries > 0 && now - setAt < NEVER_RAN_BACKOFF_MS * 2 ** (tries - 1)) return null;
+    if (tries > 0 && now - setAt < Math.min(SENIOR_MAX_GAP_MS, SENIOR_GAP_MS * 2 ** Math.min(tries - 1, 10))) return null;
     // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) stays on Fable: its senior tries
     // run on Claude Fable 5.2, the model the person chose for the work, and its
     // model is never rewritten to Advanced (that would lose the choice and
     // build the video on Opus).
     const fable = requiresFableModel(item);
     const raise = fable || item.model === "advanced" ? {} : { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() };
-    const brief = `${SENIOR_MODEL_BRIEF}${recommendation ? ` The earlier build recommended: ${recommendation}` : ""}`;
+    const brief = `${SENIOR_MODEL_BRIEF}${tries > 0 ? " The last senior build ended without a build and without a question: decide it now, or write the question." : ""}${recommendation ? ` The earlier build recommended: ${recommendation}` : ""}`;
     const seniorModel = fable ? "kept on Fable 5.2, the ticket's required model" : "Advanced, Claude Opus";
     return {
       answer: brief,
       fromRecommendation: !!recommendation,
       senior: true,
-      text: `Passed to the senior model (${seniorModel}) to make the call, try ${tries + 1} of ${MAX_AUTO_RETRIES}, without waiting for a person: ${brief}`,
-      fields: { autoRetries: tries + 1, ...raise },
+      text: `Passed to the senior model (${seniorModel}) to make the call, try ${tries + 1}, without waiting for a person: ${brief}`,
+      // A fallback to Standard from an earlier silent session must not decide
+      // which model the senior build runs on.
+      fields: { autoRetries: tries + 1, ...(item.modelFallback ? { modelFallback: null } : {}), ...raise },
     };
   }
   if (now - setAt < AUTO_ANSWER_AFTER_MS) return null;
@@ -1255,6 +1270,7 @@ async function sweepAutoAnswers(now = Date.now()) {
     const plan = autoAnswerPlan(item, now);
     if (!plan) continue;
     try {
+      if (plan.stampOnly) { await patchItem(item.id, plan.fields); continue; }
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const notes = await appendNote(item, plan.text);
@@ -1311,6 +1327,181 @@ async function sweepToolsRetries(now = Date.now()) {
       console.log(`[tools] ${item.id}: retried once on the project's own Routine`);
     } catch (err) {
       console.error(`[tools] ${item.id}: ${err.message}`);
+    }
+  }
+}
+
+// ── Claude usage limits (Faw9GxbibepaXQxZoidk, 22 Dec 2026) ───────────────
+// functions/usage-limits.js holds the rules. The fire (functions/index.js)
+// refuses to start a build while every model it may use is capped and puts the
+// "Usage limit reached" tag on the card. This sweep reads limits that sessions
+// reported, lifts them at the time Claude gave (or tests with one ticket at a
+// time when it gave none), and restarts the stopped tickets in build order, a
+// few at a time. Nothing here counts as a retry.
+const USAGE_LIMITS_DOC = "systemStatus/usageLimits";
+async function getUsageCaps() {
+  const res = await fetch(`${FIRESTORE_BASE}/${USAGE_LIMITS_DOC}`, { headers: await firestoreHeaders() });
+  if (res.status === 404) return {};
+  if (!res.ok) throw new Error(`GET ${USAGE_LIMITS_DOC} failed: ${res.status}`);
+  const fields = (await res.json()).fields;
+  return (fields && fdoc(fields).caps) || {};
+}
+// One cap at a time, so a limit the fire function records meanwhile is kept.
+async function putUsageCap(id, cap) {
+  const res = await fetch(`${FIRESTORE_BASE}/${USAGE_LIMITS_DOC}?updateMask.fieldPaths=caps.${id}`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: { caps: tv(cap ? { [id]: cap } : {}) } }),
+  });
+  if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
+}
+// A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
+const waitsForTrain = (item, project) => !!project.trainLocked && !weekly.isWeekly(item);
+async function sweepUsageLimits(now = Date.now()) {
+  const caps = await getUsageCaps();
+  const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
+  const backlog = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
+  });
+  const noted = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "buildSession.usageLimit.at" }, op: "GREATER_THAN", value: { timestampValue: new Date(now - 8 * 24 * 60 * 60 * 1000).toISOString() } } },
+  });
+  const byId = new Map(backlog.map((i) => [i.id, i]));
+  const accountOf = (item) => (item.lastFire && item.lastFire.account) || "shared";
+  const record = async (item, limit, source) => {
+    for (const [id, cap] of Object.entries(usageLimits.capsFrom(limit, { account: accountOf(item), source, prior: caps, now }))) await save(id, cap);
+  };
+  // 1. A running session was refused another model (its Fable advisor).
+  for (const item of noted) {
+    const limit = usageLimits.limitFromSideNote(item, now);
+    if (!limit) continue;
+    const known = limit.models.every((m) => { const c = caps[usageLimits.capIdOf(accountOf(item), m)]; return c && timeMs(c.resetsAt) >= limit.resetsAt; });
+    if (!known) await record(item, limit, "session");
+  }
+  // 2. A build that ended on a limit: record it and ask for the ticket again.
+  //    The fire moves it to a model that is free, or stops it with the tag.
+  for (const item of backlog) {
+    // Held tickets too: a test build may start, beat and then report the limit.
+    // That test failed (capsFrom); its beat must not read as "lifted" below.
+    if (item.patchReady || (item.blocked && item.blocked.reason)) continue;
+    const limit = usageLimits.limitFromReport(item, now);
+    if (!limit || timeMs(item.usageReportSeenAt) >= limit.at) continue;
+    try {
+      const project = await getProject(item.projectId).catch(() => null);
+      if (!project) continue;
+      await record(item, limit, "session");
+      // Stopped again as of now, so that beat does not take the tag off either.
+      // It is held already, so step 4 restarts it; no build is asked for here.
+      if (item.usageLimit) {
+        item.usageLimit = { ...item.usageLimit, since: new Date(now), ...(limit.resetsAt ? { resetsAt: new Date(limit.resetsAt) } : {}) };
+        await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), usageLimit: item.usageLimit, updatedAt: new Date(now).toISOString() });
+        continue;
+      }
+      await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waitsForTrain(item, project) ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
+      if (!waitsForTrain(item, project)) queueBuildRequest(project, item.id);
+      console.log(`[usage-limit] ${item.id}: its session reported a limit (${limit.models.join(", ")})`);
+    } catch (err) {
+      console.error(`[usage-limit] ${item.id}: ${err.message}`);
+    }
+  }
+  // 3. Lift: at the time Claude gave, or when a test build started.
+  for (const [id, cap] of Object.entries({ ...caps })) {
+    if (cap.liftedAt && !usageLimits.liftForgotten(cap, now)) continue; // no longer in force, remembered for an hour
+    if (usageLimits.capLifted(cap, now)) { await save(id, null); console.log(`[usage-limit] ${id}: lifted`); continue; }
+    if (timeMs(cap.resetsAt)) continue;
+    const tested = cap.probe && (byId.get(cap.probe.itemId) || await getItem(cap.probe.itemId).catch(() => null));
+    const outcome = usageLimits.probeOutcome(cap, tested, now);
+    if (outcome === "lifted") { await save(id, { ...cap, probe: null, nextProbeAt: null, liftedAt: new Date(now) }); console.log(`[usage-limit] ${id}: a test build started, limit lifted`); }
+    else if (outcome === "failed") await save(id, usageLimits.probeFailed(cap, now));
+  }
+  // 4. The stopped tickets: in build order, a few at a time.
+  const held = usageLimits.restartOrder(backlog.filter((i) => i.usageLimit));
+  let running = backlog.filter((i) => usageLimits.restartRunning(i, now)).length;
+  for (const item of held) {
+    try {
+      const since = timeMs(item.usageLimit.since);
+      // Settled otherwise, given a time of its own (its schedule starts it), or put
+      // back from the archive long after: no build.
+      if (item.patchReady || scheduleTime.scheduleWaiting(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
+      if (usageLimits.ms(item.buildSession && item.buildSession.heartbeatAt) > since && usageLimits.probeOutcome({ probe: { itemId: item.id, at: item.usageLimit.since } }, item, now) === "lifted") {
+        await patchItem(item.id, { usageLimit: null }); // the test build is running
+        continue;
+      }
+      if (usageLimits.restartRunning(item, now)) continue; // asked for already
+      const project = await getProject(item.projectId).catch(() => null);
+      if (!project) continue;
+      const free = usageLimits.canRestart(item, caps, now);
+      if (waitsForTrain(item, project)) {
+        if (free) await patchItem(item.id, { usageLimit: null, buildAfterTrain: true });
+        continue;
+      }
+      if (free) {
+        if (running >= usageLimits.RESTART_WIDTH) continue;
+        running += 1;
+        const notes = await appendNote(item, "The usage limit has lifted, so this ticket is starting again by itself.", { key: "usage-restart" });
+        await patchItem(item.id, { usageRestartAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+        queueBuildRequest(project, item.id);
+        console.log(`[usage-limit] ${item.id}: restarting`);
+        continue;
+      }
+      // Still capped. Where Claude gave no reset time, this ticket is the test
+      // for every limit that is due one, unless one is already running.
+      const accounts = item.usageLimit.accounts || {};
+      for (const model of item.usageLimit.models || []) {
+        const on = usageLimits.capsOn(caps, accounts[model] || "shared", model, { now });
+        if (!on.length || on.some((c) => timeMs(c.resetsAt) || c.probe || timeMs(c.nextProbeAt) > now)) continue;
+        for (const { id, ...cap } of on) await save(id, { ...cap, probe: { itemId: item.id, at: new Date(now) } });
+        await patchItem(item.id, { usageRestartAt: new Date(now), updatedAt: new Date(now).toISOString() });
+        queueBuildRequest(project, item.id);
+        console.log(`[usage-limit] ${item.id}: testing whether the limit has lifted`);
+        break;
+      }
+    } catch (err) {
+      console.error(`[usage-limit] ${item.id}: ${err.message}`);
+    }
+  }
+}
+
+// ── Flags the old rules left (22 Dec 2026) ────────────────────────────────
+// "The build never ran" (self-heal, never-ran), rebuilds used up, and the
+// send-back cap used to park a ticket on a person. Each such ticket is cleared
+// and queued again once (oldFlagClearedAt); a flag raised since then follows
+// the rules above. Pure.
+function oldFlagPlan(item, now = Date.now()) {
+  const b = item && item.blocked;
+  if (!b || item.status !== "backlog" || item.patchReady || item.revertRequested || item.oldFlagClearedAt) return null;
+  const neverRan = b.kind === "never-ran" || (b.setBy === "self-heal" && !SENIOR_FIRST_KINDS.includes(b.kind));
+  const capped = b.reason === "needs-decision" && b.setBy === testRounds.LOOP_FLAG_SET_BY;
+  if (!neverRan && !capped) return null;
+  return {
+    text: neverRan
+      ? "The old \"build did not run\" flag was cleared: there was nothing to answer. The ticket is queued again."
+      : "The old \"needs your decision\" flag for a ticket sent back three times was cleared: the senior model makes that call now. The ticket is queued again.",
+    fields: {
+      oldFlagClearedAt: new Date(now), blocked: null, blockedClearedAt: new Date(now).toISOString(),
+      neverRanRetries: 0, autoAnswers: 0, autoRetries: 0, buildSessionRetries: 0, rebuildStartRetries: 0, modelFallback: null,
+      ...(capped && !requiresFableModel(item) && item.model !== "advanced" ? { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() } : {}),
+    },
+  };
+}
+async function sweepOldFlags(now = Date.now()) {
+  const backlog = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
+  });
+  for (const item of backlog) {
+    const plan = oldFlagPlan(item, now);
+    if (!plan) continue;
+    try {
+      const project = await getProject(item.projectId).catch(() => null);
+      if (!project) continue;
+      const notes = await appendNote(item, plan.text);
+      await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date(now).toISOString(), ...(project.trainLocked ? { buildAfterTrain: true } : {}) });
+      if (!project.trainLocked) queueBuildRequest(project, item.id);
+      console.log(`[old-flag] ${item.id}: cleared and queued again`);
+    } catch (err) {
+      console.error(`[old-flag] ${item.id}: ${err.message}`);
     }
   }
 }
@@ -1398,6 +1589,8 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   const fire = item.lastFire;
   const started = !!(fire && fire.sessionId && timeMs(fire.at) >= requested);
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
+  if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
+  if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
   const blocked = !!(item.blocked && item.blocked.reason);
   return !blocked && (Number(item.rebuildStartRetries) || 0) < REBUILD_START_RETRIES ? "retry" : "note";
@@ -1408,10 +1601,9 @@ function rebuildRequestOutcome(item, now = Date.now()) {
 // patchReady or a blocker leaves the card in Backlog and holds the project's
 // hand-off. Silence is measured from the session's heartbeat (14 Nov 2026,
 // silentBuildSession in functions/notify-routine.js): no first heartbeat in
-// 10 minutes, or none for 20, and it is started once more; if that one goes
-// quiet too the card is marked errored (which releases the hand-off) with a
-// note, so a person is told instead of finding it later. A session that is
-// still beating is never restarted; after 3 hours it is flagged for a person.
+// 6 minutes, or none for 20, and it is started again on the next best model,
+// less often each time once every model has been tried. A session that is still
+// beating is never restarted; after 3 hours the senior model takes the ticket.
 // A fire from before heartbeats (no buildAttemptId) keeps the 90-minute rule.
 const BUILD_SESSION_SILENT_MS = LEGACY_SILENT_MS;
 const BUILD_SESSION_RETRIES = 1;
@@ -1426,22 +1618,17 @@ function rebuildNeverStartedNote(item) {
   return `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started` +
     `${err ? ` (${err})` : ""}, after ${REBUILD_START_RETRIES} more requests. It is tried again by itself; nothing to answer.`;
 }
-// The flag a ticket gets when the automation has run out of ways to start
-// its build (a fire that never started, sessions that never reported): on the
-// board it shows under "waiting on your answer" with the reason and an Answer
-// button that builds it again, instead of a note asking for a click nobody
-// sees. Pure.
-function buildNeverRanBlock(text, nowIso = new Date().toISOString()) {
-  // Not a question (14 Nov 2026): the build did not run, so it is tried again
-  // by itself with a longer gap each time (autoAnswerPlan, kind "never-ran").
-  return { reason: "waiting-on-input", note: `${text}\n\nNothing to answer: the build did not run, and it is tried again by itself with a longer gap each time (a usage limit or a restart usually clears). No other ticket waits on this one. To start it now, use the Answer button.`, setBy: "self-heal", kind: "never-ran", setAt: nowIso };
+// A build still going at the 3-hour ceiling: the senior model takes it, not a
+// person (22 Dec 2026). Pure.
+function ceilingBlock(text, nowIso = new Date().toISOString()) {
+  return { reason: "waiting-on-input", kind: "ceiling", note: `${text}\n\nNothing to answer: the senior model decides how to finish it.`, setBy: "self-heal", setAt: nowIso };
 }
 // A fire the function could not make (429 or 5xx) is marked "retrying" with
 // the time to try again; the sweep re-requests it once that time has passed.
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
-  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady &&
-    !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
+  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
+    !item.usageLimit && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
   const marked = await runQuery({
@@ -1454,7 +1641,7 @@ async function sweepRebuildRequests() {
     try {
       if (outcome === "retry") {
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || project.trainLocked) continue; // asked again once the release has merged
+        if (!project || waitsForTrain(item, project)) continue; // asked again once the release has merged
         const n = (Number(item.rebuildStartRetries) || 0) + 1;
         const notes = await appendNote(item, `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started. Requesting it again (attempt ${n} of ${REBUILD_START_RETRIES}).`);
         await patchItem(item.id, { rebuildStartRetries: n, notes, updatedAt: new Date().toISOString() });
@@ -1469,8 +1656,8 @@ async function sweepRebuildRequests() {
         // asked for again at once, with one notice, instead of a
         // waiting-on-input flag with "nothing to answer".
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || project.trainLocked) continue;
-        const plan = buildPreflight.silenceReroute(item, { kind: "legacy" });
+        if (!project || waitsForTrain(item, project)) continue;
+        const plan = buildPreflight.silenceReroute(item, { kind: "legacy", atOnce: true });
         const text = `${rebuildNeverStartedNote(item).replace(" It is tried again by itself; nothing to answer.", "")} ${plan.note}`;
         const notes = await appendNote(item, text);
         await patchItem(item.id, { ...plan.fields, rebuildStartRetries: 0, notes, updatedAt: new Date().toISOString() });
@@ -1490,7 +1677,7 @@ async function sweepRebuildRequests() {
   });
   for (const item of retrying.filter((i) => fireRetryDue(i))) {
     const project = await getProject(item.projectId).catch(() => null);
-    if (!project || project.trainLocked) continue;
+    if (!project || waitsForTrain(item, project)) continue;
     queueBuildRequest(project, item.id, { retry: true });
     console.log(`[rebuild] ${item.id}: retrying a build session that could not be started`);
   }
@@ -1589,6 +1776,19 @@ function silentBuildNoteKey(card) {
   return noteKeys.buildSilent(attempt);
 }
 
+// Was the build now running the senior model's? A senior try has been used
+// (autoRetries) and the flag it answered was cleared since the ticket entered
+// Backlog, before this build was fired. Pure.
+function seniorBuildRunning(item) {
+  const cleared = timeMs(item.blockedClearedAt);
+  return (Number(item.autoRetries) || 0) > 0 && timeMs(item.lastFire && item.lastFire.at) >= cleared && !(timeMs(item.statusEnteredAt) > cleared);
+}
+// Has a new build been asked for since the silent one was fired? Then that
+// request is under way (sweepRebuildRequests repeats it if it never starts);
+// judging the old session again every run would change the model each time.
+function alreadyAskedAgain(item) {
+  return timeMs(item.rebuildRequestedAt) > timeMs(item.lastFire && item.lastFire.at);
+}
 async function sweepSilentBuildSessions(now = Date.now()) {
   const started = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -1603,24 +1803,38 @@ async function sweepSilentBuildSessions(now = Date.now()) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (next.action === "ceiling") {
-        // Still beating after 3 hours: a person decides. Nothing is started
-        // again, and the session's own record is left as it is so a patch it
-        // still hands back can land.
-        const text = silentBuildNote(item, next);
+        // Still beating after 3 hours: the senior model takes it
+        // (autoAnswerPlan, next run), and a patch this session hands back
+        // before then still lands. A senior build that hits the ceiling keeps
+        // its count, so the next one waits longer (autoAnswerPlan) instead of
+        // replacing it at once, for ever.
+        const senior = seniorBuildRunning(item);
+        const text = silentBuildNote(item, { ...next, senior });
         const notes = await appendNote(item, text, { key: silentBuildNoteKey(item) });
-        await patchItem(item.id, { blocked: buildNeverRanBlock(text, new Date(now).toISOString()), notes, updatedAt: new Date().toISOString() });
-        console.log(`[silent-build] ${item.id}: still reporting after the ceiling — flagged for a person, not restarted`);
+        await patchItem(item.id, { blocked: ceilingBlock(text, new Date(now).toISOString()), ...(senior ? {} : { autoRetries: 0 }), notes, updatedAt: new Date().toISOString() });
+        console.log(`[silent-build] ${item.id}: still reporting after the ceiling — passed to the senior model`);
         continue;
       }
       // Never parked (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a session that sent
       // no heartbeat, or went quiet, is started again at once on the next best
       // model (Advanced ↔ Standard), with the reason on the card. A Fable
-      // ticket stays queued for Fable. When every model has been tried, it
-      // keeps trying every few minutes and says so once (startNotice, shown in
-      // Needs attention). It used to be restarted once on the same model and
+      // ticket stays queued for Fable. When every model has been tried it
+      // says "Build not started" once (startNotice) and keeps trying, less often
+      // each time (startRetryAt). The board cannot read why a run died, so this
+      // is never called a usage limit; if one is in force, the next fire is held
+      // by the gate in functions/index.js. It used to be restarted once on the same model and
       // then flagged waiting-on-input "never-ran", which is how an urgent
       // PH Website ticket sat for an hour on 20 Dec 2026.
-      if (!project || project.trainLocked) continue;
+      if (!project || waitsForTrain(item, project)) continue;
+      const retryAt = timeMs(item.startRetryAt);
+      if (retryAt > now) continue; // waiting for its next try
+      if (retryAt) {
+        await patchItem(item.id, { startRetryAt: null, updatedAt: new Date().toISOString() });
+        queueBuildRequest(project, item.id);
+        console.log(`[silent-build] ${item.id}: trying again after a wait`);
+        continue;
+      }
+      if (alreadyAskedAgain(item)) continue;
       const plan = buildPreflight.silenceReroute(item, next, now);
       // What happened (with the phase and how long), then where it goes now.
       const what = silentBuildNote(item, { ...next, action: "retry" });
@@ -1630,7 +1844,7 @@ async function sweepSilentBuildSessions(now = Date.now()) {
         buildSessionRetries: (Number(item.buildSessionRetries) || 0) + 1,
         notes, updatedAt: new Date().toISOString(),
       });
-      queueBuildRequest(project, item.id);
+      if (!plan.retryAt) queueBuildRequest(project, item.id);
       console.log(`[silent-build] ${item.id}: ${next.kind} — ${plan.action} on ${plan.model}${plan.notice ? " (notice posted)" : ""}`);
     } catch (err) {
       console.error(`[silent-build] ${item.id}: ${err.message}`);
@@ -1696,20 +1910,27 @@ async function sweepModelWaits(now = Date.now()) {
 // build, so an overlapping run cannot start it twice. A ticket that is
 // flagged, or whose release is closing, keeps its schedule and starts when
 // that clears (one keyed note); after 24 hours it is dropped with a note.
-// The rules are in functions/schedule-time.js (scheduleDuePlan).
+// The rules are in functions/schedule-time.js (scheduleDuePlan). A paused ticket,
+// or a run of a paused series (scheduleSeries/{id}), keeps its time and waits.
+// What became of the schedule is kept on the card (scheduledRun): the clock icon
+// and the Scheduled panel read it after scheduledBuildAt is cleared.
 async function sweepScheduledBuilds(now = Date.now()) {
   const scheduled = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "scheduledBuildAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
   });
   const projects = new Map();
+  const series = new Map();
   for (const item of scheduled) {
     try {
+      const seriesId = item.scheduleSeriesId || (weekly.isWeekly(item) ? weekly.SERIES_ID : null);
+      // A series that cannot be read throws: its run waits for the next pass rather than starting while paused.
+      if (seriesId && !series.has(seriesId)) series.set(seriesId, await getDocOrNull(`scheduleSeries/${seriesId}`));
       if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
       const project = projects.get(item.projectId);
       const bs = item.buildSession || {};
       const building = !!(item.lastFire && item.lastFire.status === "started" && bs.status !== "done" && bs.status !== "error");
-      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building });
+      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building, series: series.get(seriesId) || null });
       if (!plan) continue;
       if (plan.action === "wait") {
         const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
@@ -1720,7 +1941,13 @@ async function sweepScheduledBuilds(now = Date.now()) {
         continue;
       }
       const notes = await appendNote(item, plan.reason);
-      await patchItem(item.id, { scheduledBuildAt: null, notes, updatedAt: new Date().toISOString() });
+      // A weekly check run keeps the time it was really due: its 24 hours count from it.
+      const due = weekly.isWeekly(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
+      const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
+      const scheduledRun = run && !seriesId ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
+      // rebuildRequestedAt in the same write: if this job stops before it asks for
+      // the build, sweepRebuildRequests sees the request and asks again.
+      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
@@ -1731,6 +1958,140 @@ async function sweepScheduledBuilds(now = Date.now()) {
       console.error(`[schedule] ${item.id}: ${err.message}`);
     }
   }
+}
+
+// ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
+// One ticket a week that runs a check and closes itself; the rules are in
+// functions/weekly-visibility.js. Every run of this job: settle what ended
+// (finished, failed, stalled, dropped or archived), then make sure one ticket is
+// upcoming. The session never creates it, so a bad week cannot end the chain,
+// and running this twice finds the ticket the first pass made.
+async function getDocOrNull(docPath) {
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}`, { headers: await firestoreHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET ${docPath} failed: ${res.status} ${await res.text()}`);
+  return fdoc((await res.json()).fields);
+}
+// Create-only: false when a document with this id already exists.
+async function createItem(id, fields, collection = "backlogItems") {
+  const res = await fetch(`${FIRESTORE_BASE}/${collection}?documentId=${encodeURIComponent(id)}`, {
+    method: "POST", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (res.status === 409) return false;
+  if (!res.ok) throw new Error(`create ${collection}/${id} failed: ${res.status} ${await res.text()}`);
+  return true;
+}
+// Each weeklyCheck entry on its own path, so a running session's report is never overwritten.
+const weeklyPatch = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`weeklyCheck.${k}`, v]));
+async function patchDocFields(docPath, fields) {
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}?${mask}&currentDocument.exists=true`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (!res.ok) throw new Error(`PATCH ${docPath} failed: ${res.status} ${await res.text()}`);
+}
+async function settleWeeklyRun(card, action, reason, now) {
+  const stamp = new Date(now);
+  let result = null;
+  let text = weekly.missedText(reason, !!card.weeklyCheck.extra);
+  // A run that broke or stalled may have saved rows first, so those are counted too.
+  if (action === "finish" || weekly.hasStarted(card)) {
+    const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
+    const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
+    result = weekly.runResult({ card, questions, checks });
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra);
+    if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
+  }
+  const completed = action === "finish" && result.checkedAny;
+  const ended = {
+    state: completed ? "completed" : "missed", settledAt: stamp,
+    missedReason: completed ? null : reason,
+    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length } } : {}),
+  };
+  const notes = await appendNote(card, text);
+  await patchItem(card.id, {
+    ...weeklyPatch(ended), usageLimit: null, usageRestartAt: null, startRetryAt: null, scheduledBuildAt: null, rebuildRequestedAt: null, buildAfterTrain: false, blocked: null, patchReady: false,
+    ...(completed ? { status: "published-live", noDeploymentRequired: true } : { status: "archived", archivedAt: stamp }),
+    notes, updatedAt: stamp.toISOString(),
+  });
+  card.weeklyCheck = { ...card.weeklyCheck, ...ended };
+  card.status = completed ? "published-live" : "archived";
+  console.log(`[weekly-visibility] ${card.id}: ${completed ? "completed" : `missed, ${reason}`}`);
+  return completed;
+}
+async function sweepWeeklyVisibility(now = Date.now()) {
+  // The series record: made once, from the older setting. A create that finds one
+  // already there (another pass, or the MCP tool) reads that one.
+  const seriesPath = `scheduleSeries/${weekly.SERIES_ID}`;
+  let series = await getDocOrNull(seriesPath);
+  if (!series) {
+    await createItem(weekly.SERIES_ID, weekly.seriesFrom(await getDocOrNull(`consoleConfig/${weekly.SETTINGS_DOC}`), now), "scheduleSeries");
+    series = await getDocOrNull(seriesPath);
+    if (!series) throw new Error("the series record could not be read back");
+  }
+  const settings = weekly.settingsFrom(series);
+  const cards = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "weeklyCheck.kind" }, op: "EQUAL", value: { stringValue: weekly.KIND } } },
+  });
+  // Runs made before the series record existed join it.
+  for (const c of cards.filter((x) => x.scheduleSeriesId !== weekly.SERIES_ID)) {
+    await patchItem(c.id, { scheduleSeriesId: weekly.SERIES_ID });
+    c.scheduleSeriesId = weekly.SERIES_ID;
+  }
+  const plan = weekly.sweepPlan(cards, settings, now);
+  // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
+  let completedNow = null;
+  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now)) completedNow = s.card;
+  // The board keeps the latest finished run only.
+  if (completedNow) {
+    for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {
+      await patchItem(c.id, { status: "archived", archivedAt: new Date(now), updatedAt: new Date(now).toISOString() });
+    }
+  }
+  for (const { card: c, reason } of plan.cancel) {
+    const notes = await appendNote(c, reason);
+    await patchItem(c.id, { ...weeklyPatch({ state: "cancelled", settledAt: new Date(now) }), scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(c, { status: "archived", scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, state: "cancelled" } });
+  }
+  for (const h of plan.hold) {
+    await patchItem(h.card.id, { scheduledBuildAt: new Date(h.at), usageLimit: null, usageRestartAt: null, rebuildRequestedAt: null, startRetryAt: null, updatedAt: new Date(now).toISOString() });
+    h.card.scheduledBuildAt = h.at;
+  }
+  for (const m of plan.move) {
+    const notes = await appendNote(m.card, `${m.resumed ? "The weekly check was resumed after this run's time had passed" : "The weekly check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
+  }
+  // Run now: before the next-run step, so it never stands in for the scheduled run.
+  const asked = weekly.runNowPlan(cards, series, now);
+  if (asked) {
+    if (asked.ticket && await createItem(asked.ticket.id, asked.ticket.fields)) cards.push({ id: asked.ticket.id, ...asked.ticket.fields });
+    await patchDocFields(seriesPath, { runNowHandledAt: new Date(asked.asked) });
+    console.log(`[weekly-visibility] run now: ${asked.ticket ? `created ${asked.ticket.id}` : "a run is already going, nothing created"}`);
+  }
+  const made = plan.needsNext ? await createNextWeeklyRun(cards, settings, now) : null;
+  await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings), now);
+  return made;
+}
+// Writes the automation's half of the record only when it changed, or to say a
+// person's change has been taken up (syncedAt; it never touches updatedAt).
+async function syncSeries(seriesPath, series, state, now) {
+  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || ""])]);
+  if (plain(state) === plain(series) && timeMs(series.syncedAt) >= timeMs(series.updatedAt)) return;
+  // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
+  await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });
+}
+async function createNextWeeklyRun(cards, settings, now) {
+  const count = weekly.missedInARow(cards);
+  const last = cards.filter((c) => c.weeklyCheck.state === "missed" && weekly.isRegular(c)).sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
+  const next = weekly.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
+  const made = await createItem(next.id, next.fields);
+  if (made) cards.push({ id: next.id, ...next.fields });
+  console.log(`[weekly-visibility] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
+  return made ? next.id : null;
 }
 
 async function getItem(itemId) {
@@ -1781,6 +2142,9 @@ function dependencyIdsOf(item) {
   // Two tickets waiting for each other were put to a person; that question
   // is answered on the card, never turned back into a wait.
   if (b.setBy === buildOrder.CYCLE_SETTER) return null;
+  // A flag the pipeline raised, or a question a build wrote, is not a wait even
+  // when the ticket has dependencies: clearing it here lost the question.
+  if (b.reason === "waiting-on-input" && (b.kind || ["self-heal", "build-report", "test-rounds"].includes(b.setBy) || personQuestion(item))) return null;
   if (Array.isArray(item.dependsOnItemIds) && item.dependsOnItemIds.length) return item.dependsOnItemIds;
   const note = typeof b.note === "string" ? b.note : "";
   if (b.reason === DEPENDENCY_REASON) return null;
@@ -4511,15 +4875,15 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         // off the branch (rebuildAfterRevert), not here.
         // Testing rounds (hm84opFjizq3vekk0fC1): the send-back is recorded
         // now, and the loop cap — not autoRebuilds — decides whether it is
-        // rebuilt: the 3rd counted send-back (then the 5th, …) stops for a
-        // decision instead. No project: nothing to rebuild onto, as before.
+        // rebuilt as it is: at the cap (3, then 5, …) the senior model takes
+        // it once the revert is done. No project: nothing to rebuild onto, as before.
         const failedAt = new Date();
         const loop = testRounds.recordSendBack(culprit, { at: failedAt, by: "tests", category: "tests", summary: summary || `${t.label} failed`, text });
         const loopState = { ...testRounds.loopState(culprit), ...(loop || {}) };
         const plan = !project
           ? selfHealPlan(culprit, project, `${summary ? `${summary}\n` : ""}${text}`, { ignoreLock: true })
-          : testRounds.capReached(loopState.countedSendBacks)
-            ? { action: "escalate", fields: { blocked: testRounds.loopCapBlock(loopState) }, sentence: testRounds.loopCapNote(loopState) }
+          : testRounds.capAt(loopState, loopState.sendBacks[loopState.sendBacks.length - 1])
+            ? { action: "escalate", fields: { blocked: testRounds.loopCapBlock(loopState), autoRetries: 0 }, sentence: testRounds.loopCapNote(loopState) }
             : { action: "rebuild", fields: {}, sentence: "" };
         const notes = await appendNote(culprit,
           `Sent back automatically (Failed testing [tests]): ${summary ? `Why: ${summary}\n` : ""}${text}. ` +
@@ -5993,6 +6357,12 @@ async function leaveDeployQueue(projectId) {
 
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
+  // A weekly check run changes data, never code: nothing it hands over lands.
+  if (weekly.isWeekly(item)) {
+    const notes = await appendNote(item, "A patch was handed over on a weekly check run and was not used: these runs change data, not code.");
+    await patchItem(item.id, { patchReady: false, notes, updatedAt: new Date().toISOString() });
+    return;
+  }
   item = { ...item, patchFiles: await patchFilesFor(item) };
   if (!Array.isArray(item.patchFiles) || item.patchFiles.length === 0) {
     console.log(`[apply-patch] ${item.id}: no patchFiles present, leaving patchReady set for a human to check`);
@@ -6884,12 +7254,11 @@ async function processRevertFromTrain(item) {
   });
   console.log(`[train-revert] ${item.id}: reverted ${reverted.length} commit(s) off ${deployBranch}`);
   if (item.rebuildAfterRevert && loopPlan.cap) {
-    // The 3rd counted send-back (then the 5th, …): no automatic rebuild.
-    // It waits in Backlog for a decision; Answer, clearing the flag or Ready
-    // for Dev builds it again.
+    // At the cap (3, then 5, …; new feedback from a person does not count):
+    // the next build is the senior model's, started by sweepAutoAnswers.
     const capNotes = await appendNote(item, loopPlan.note);
-    await patchItem(item.id, { rebuildAfterRevert: false, blocked: loopPlan.block, notes: capNotes, updatedAt: new Date().toISOString() });
-    console.log(`[train-revert] ${item.id}: sent back ${loopPlan.state.countedSendBacks} times — flagged needs-decision, not rebuilt`);
+    await patchItem(item.id, { rebuildAfterRevert: false, blocked: loopPlan.block, autoRetries: 0, notes: capNotes, updatedAt: new Date().toISOString() });
+    console.log(`[train-revert] ${item.id}: at the send-back cap — passed to the senior model`);
   } else if (item.rebuildAfterRevert) {
     // Sent back (automatically, by Failed testing or fail_testing): rebuild it
     // now the train is clean — unless the release is closing (a ticket on it
@@ -9322,6 +9691,16 @@ async function main() {
     console.error(`[context-backfill] sweep failed: ${err.message}`);
   }
   try {
+    await sweepUsageLimits();
+  } catch (err) {
+    console.error(`[usage-limit] sweep failed: ${err.message}`);
+  }
+  try {
+    await sweepOldFlags();
+  } catch (err) {
+    console.error(`[old-flag] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepRebuildRequests();
   } catch (err) {
     console.error(`[rebuild] sweep failed: ${err.message}`);
@@ -9351,6 +9730,12 @@ async function main() {
     await sweepDeferredBuilds();
   } catch (err) {
     console.error(`[deferred-build] sweep failed: ${err.message}`);
+  }
+  // The series first: it moves a resumed run and makes a "Run now" ticket, which the next step starts.
+  try {
+    await sweepWeeklyVisibility();
+  } catch (err) {
+    console.error(`[weekly-visibility] sweep failed: ${err.message}`);
   }
   try {
     await sweepScheduledBuilds();
@@ -9565,7 +9950,9 @@ module.exports = {
   patchFilesFromCommit,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
-  autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, MAX_AUTO_RETRIES, selfHealPlan, escalationBlock, buildNeverRanBlock, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
+  autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
+  // test/usage-limits.test.js
+  sweepUsageLimits, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step
@@ -9627,7 +10014,7 @@ module.exports = {
   patchBaseFor, dependenciesLanded, buildRequestFields, migrationNumberClashes,
   // test/rebuild-requests.test.js — a requested rebuild either starts or the card says it didn't
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
-  sweepScheduledBuilds,
+  sweepScheduledBuilds, sweepWeeklyVisibility,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,

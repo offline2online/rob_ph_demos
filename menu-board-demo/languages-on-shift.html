@@ -311,6 +311,10 @@ function star(cx, cy, r, fill, rot){
 }
 const sv = (w,h,inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
 const FLAGS = {
+  US: sv(60,40,[0,2,4,6,8,10,12].map(i => `<rect y="${(i*40/13).toFixed(2)}" width="60" height="${(40/13).toFixed(2)}" fill="#B22234"/>`).join('')
+      .replace(/^/, '<rect width="60" height="40" fill="#fff"/>') + `<rect width="26" height="21.54" fill="#3C3B6E"/>` +
+      [0,1,2,3,4,5,6,7,8].map(r => Array.from({ length: r % 2 ? 5 : 6 }, (_, c) =>
+        star((r % 2 ? 4.33 : 2.17) + c * 4.33, 2.15 * (r + 1), 1.05, '#fff')).join('')).join('')),
   GB: sv(60,30,`<rect width="60" height="30" fill="#012169"/>
       <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
       <path d="M0,0 L60,30 M60,0 L0,30" stroke="#C8102E" stroke-width="3"/>
@@ -823,8 +827,11 @@ async function pollFeed() {
 function resolveFeed() {
   const list = Array.isArray(_rawLanguages) ? _rawLanguages : [];
   const resolved = []; _unresolvedRaw = [];
+  // English flies the store's own flag: the registry's is the UK one.
+  const inUS = /^(us|usa|united states)/i.test(String(_storeLoc?.store_country || '').trim());
   list.forEach(e => {
-    const l = resolveEntry(e);
+    let l = resolveEntry(e);
+    if (l && inUS && l.code === 'en') l = { ...l, flag: 'US', ratio: '3/2' };
     if (l) { if (!resolved.some(x => x.code === l.code)) resolved.push(l); }
     else if (String(e ?? '').trim()) _unresolvedRaw.push(e);
   });

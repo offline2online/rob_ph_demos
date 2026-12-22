@@ -25,7 +25,7 @@ import {
 
 export function mountStaffKanban(ctx) {
   "use strict";
-  // ctx: { root, db, storage, auth, me, role(), releases(), projects(), interfaces(), confirm(message, opts), go(sub, params) }
+  // ctx: { root, db, storage, auth, me, role(), releases(), projects(), interfaces(), confirm(message, opts), questionReview(el, opts), go(sub, params) }
   const me = ctx.me;
   const root = document.documentElement;
   const pageEl = ctx.root;
@@ -306,6 +306,13 @@ export function mountStaffKanban(ctx) {
   const fail = (err) => {
     console.warn("staff kanban: save failed", err);
     toast(err && err.code === "permission-denied" ? "That change wasn't saved: you don't have permission." : "That change wasn't saved. Check your connection and try again.");
+    renderCurrent();
+  };
+
+  // A delete that didn't happen: the item is still there, and this says why.
+  const failDelete = (err, what, verb = "deleted") => {
+    console.warn("staff kanban: delete failed", err);
+    toast(err && err.code === "permission-denied" ? `${esc(what)} wasn't ${verb}: you don't have permission.` : `${esc(what)} wasn't ${verb}. Check your connection and try again.`);
     renderCurrent();
   };
 
@@ -1720,7 +1727,7 @@ export function mountStaffKanban(ctx) {
   function closeTask(opts) {
     opening++;
     clearInterval(changeTimer); changeBase = null; editBase = null;
-    stopRecorder(true); unwatchThread(); $("#task-backdrop").hidden = true; document.body.classList.remove("kb-modal-open"); draft = null;
+    stopRecorder(true); unwatchThread(); unmountQuestions(); $("#task-backdrop").hidden = true; document.body.classList.remove("kb-modal-open"); draft = null;
     unlocked = new Set(); lockKey = ""; threadTab = "comments"; voice = null;
     if (!(opts && opts.keepAddress)) restoreAddress();
     const back = returnTo; returnTo = null;
@@ -1819,6 +1826,7 @@ export function mountStaffKanban(ctx) {
       case "agents": return agentsHTML();
       case "deps": return depsHTML();
       case "signoff": return approvalHTML();
+      case "questions": return isQuestionReview() ? `<div class="kb-field kb-qr" data-field="questions"><span class="field-label">Questions held for you${d.due ? ` · due ${esc(fmtDate(d.due))}` : ""}${tip("Switch a question off to take it out: it stays held and on this ticket. Send back returns it to the agent with your comment. An approval covers the exact text shown.")}</span><div id="f-questions"></div></div>` : "";
       case "links": return `<div class="kb-field${lockable() ? ` kb-lockable${isLocked("links") ? " kb-locked" : ""}` : ""}" data-field="links"><div class="kb-ro-head">${label("links", "f-link-key")}${lockable() ? editBtn("links", "linked tickets") : ""}</div>
         <ul class="kb-sublist" id="f-links">${linksHTML()}</ul>
         <div class="kb-add-row"><select id="f-link-type" class="kb-input" aria-label="Link type">${LINK_TYPES.map((x) => opt(x, x, "relates to")).join("")}</select>
@@ -2181,6 +2189,22 @@ export function mountStaffKanban(ctx) {
       + (locked ? `<p class="kb-approval-state kb-none" id="f-approve-why">Approve opens when ${waiting.length === 1 ? "this is" : "these are"} delivered: ${esc(waiting.map((r) => r.title || r.key).join("; ") || "its blocker")}.</p>` : "");
     return `<div class="kb-field kb-approval" data-field="signoff"><span class="field-label">Approval</span><div class="kb-approval-row">${state}${withdrawn ? "" : changes}</div></div>`;
   }
+  // The question bank's review ticket (xwMyb9PcQ5lrsIhMBCTz): the questions held for the account owner and one
+  // approve for the lot, in place of the description, which is the same list for readers without this panel.
+  const isQuestionReview = () => !draftIsNew && !!draft && !!draft.questionReview && draft.status !== "done";
+  let questionsStop = null;
+  function unmountQuestions() { if (questionsStop) questionsStop(); questionsStop = null; }
+  function mountQuestions() {
+    unmountQuestions();
+    const el = $("#f-questions");
+    if (!el || !ctx.questionReview) return;
+    const key = draft.key;
+    let gone = false, stop = null;
+    questionsStop = () => { gone = true; if (stop) stop(); };
+    ctx.questionReview(el, { onDecided: (text) => { toast(esc(text)); recheckOpenTask(key); } })
+      .then((s) => { stop = s; if (gone) s(); })
+      .catch((err) => { console.warn("staff kanban: question review", err); if (!gone) el.innerHTML = '<p class="kb-none">The questions could not be loaded. Reload the page to try again.</p>'; });
+  }
   function redrawApproval() {
     const form = $("#task-form");
     if (!form || !draft || draftIsNew) return;
@@ -2329,13 +2353,24 @@ export function mountStaffKanban(ctx) {
     redrawComments();
     store.editComment(draft.key, id, { html, text }).then(() => toast("Comment updated")).catch(fail);
   }
+  const deletingComments = new Set();
   async function deleteCommentFlow(id) {
     if (!draft || !id) return;
-    if (!(await ctx.confirm("Delete this comment? This can't be undone.", { title: "Delete comment", okLabel: "Delete" }))) return;
-    draft.comments = (draft.comments || []).filter((x) => x.id !== id);
-    if (editingComment === id) { editingComment = ""; editQ = null; }
-    redrawComments();
-    store.deleteComment(draft.key, id).then(() => toast("Comment deleted")).catch(fail);
+    if (!(await ctx.confirm("Delete this comment? This can't be undone.", { title: "Delete comment", okLabel: "Delete", danger: true }))) return;
+    if (!draft || deletingComments.has(id)) return;
+    const key = draft.key;
+    // The comment says it is going, and stays until the server has deleted it.
+    const mark = (on) => { const li = $(`#f-comments [data-comment="${CSS.escape(id)}"]`); if (li) { li.classList.toggle("is-deleting", on); li.setAttribute("aria-busy", String(on)); } };
+    deletingComments.add(id); mark(true); toast("Deleting comment…");
+    try {
+      await store.deleteComment(key, id);
+      if (draft && draft.key === key) {
+        draft.comments = (draft.comments || []).filter((x) => x.id !== id);
+        if (editingComment === id) { editingComment = ""; editQ = null; }
+        redrawComments();
+      }
+      toast("Comment deleted");
+    } catch (e) { mark(false); failDelete(e, "The comment"); } finally { deletingComments.delete(id); }
   }
   const commentsHTML = () => {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
@@ -2417,10 +2452,10 @@ export function mountStaffKanban(ctx) {
   function renderForm() {
     const form = $("#task-form");
     // A new task always starts in Backlog and has nothing to comment on yet.
-    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "description", "signoff", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
+    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", isQuestionReview() ? "questions" : "description", "signoff", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
     // Status sits under Type, above the parent and Assignee (a new task has none: it starts in Backlog).
     const side = ["priority", "type"].concat(draftIsNew ? [] : ["status"], ["epic", "assignee", "reporter", "release", "estimate", "logged", "sprint", "project", "due", "labels"]);
-    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || k === "signoff" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
+    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || k === "signoff" || k === "questions" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
     const hidden = OPTIONAL_FIELDS.map((f) => f.key).filter((k) => k !== "flag" && !fieldOn(k) && !(draftIsNew && k === "comments"));
     // On an existing ticket, hidden fields stay editable below; a new task shows only the configured form.
     // "More fields" and the Created line close the left column, so the details column stays pinned beside
@@ -2441,6 +2476,7 @@ export function mountStaffKanban(ctx) {
         <div class="form-actions"><button type="button" class="btn-outline" id="f-cancel">${canWrite() ? "Cancel" : "Close"}</button>${canWrite() ? `<button type="submit" class="btn-primary" id="f-save"${draftIsNew ? "" : " disabled"}>${draftIsNew ? CREATE_CTA[draft.type] || CREATE_CTA.task : "Save"}</button>` : ""}</div>
       </div>`;
     bindForm();
+    mountQuestions();
     syncRoClamp();
     drawVoiceReview();
   }
@@ -2565,10 +2601,17 @@ export function mountStaffKanban(ctx) {
     const del = $("#f-delete");
     if (del) del.addEventListener("click", async () => {
       const key = draft.key;
-      if (!(await ctx.confirm(`Delete ${key}? This can't be undone.${draft.type === "epic" ? " Its tickets stay, without a parent epic." : ""}`, { title: "Delete ticket", okLabel: "Delete" }))) return;
-      returnTo = null;
-      closeTask();
-      try { await store.deleteTask(key); toast(`<b>${esc(key)}</b> deleted`); } catch (e) { fail(e); }
+      if (!(await ctx.confirm(`Delete ${key}? This can't be undone.${draft.type === "epic" ? " Its tickets stay, without a parent epic." : ""}`, { title: "Delete ticket", okLabel: "Delete", danger: true }))) return;
+      if (!draft || draft.key !== key) return;
+      // Open, and marked as going, until the server has deleted it; then it closes and leaves the board.
+      const panel = del.closest(".modal-panel"), mark = (on) => { del.disabled = on; del.setAttribute("aria-busy", String(on)); if (panel) panel.classList.toggle("is-deleting", on); };
+      mark(true); toast(`Deleting <b>${esc(key)}</b>…`);
+      try {
+        await store.deleteTask(key);
+        mark(false);
+        if (draft && draft.key === key) { returnTo = null; closeTask(); }
+        toast(`<b>${esc(key)}</b> deleted`);
+      } catch (e) { mark(false); failDelete(e, key); }
     });
     // Viewers see everything and change nothing.
     if (!canWrite()) {
@@ -3175,11 +3218,16 @@ export function mountStaffKanban(ctx) {
       const un = e.target.closest("[data-unlink-child]");
       if (un) {
         e.stopPropagation();
-        const t = taskByKey(un.dataset.unlinkChild);
-        if (t && canWrite()) {
-          const epicKey = draft.key;
-          store.updateTask(t.key, { epic: "" }, [`removed from ${draft.type === "epic" ? "epic" : "parent"} ${epicKey}`]).catch(fail);
-          refreshChildren(); toast(`<b>${esc(t.key)}</b> removed from ${esc(epicKey)}`); renderCurrent();
+        // By key, not by the loaded card: a child not on this board (an old Done ticket) unlinks too.
+        const childKey = un.dataset.unlinkChild;
+        if (childKey && canWrite() && !un.disabled) {
+          // Easy to put back, so it doesn't ask; the row stays until the server has done it.
+          const epicKey = draft.key, li = un.closest("li");
+          un.disabled = true; li.classList.add("is-deleting"); li.setAttribute("aria-busy", "true");
+          toast(`Removing <b>${esc(childKey)}</b>…`);
+          store.removeFromParent(childKey, epicKey, draft.type === "epic" ? "epic" : "parent")
+            .then(() => { toast(`<b>${esc(childKey)}</b> removed from ${esc(epicKey)}`); if (draft && draft.key === epicKey) refreshChildren(); renderCurrent(); })
+            .catch((err) => { un.disabled = false; li.classList.remove("is-deleting"); li.removeAttribute("aria-busy"); failDelete(err, childKey, "removed"); });
         }
         return;
       }

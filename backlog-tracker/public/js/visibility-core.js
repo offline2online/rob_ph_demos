@@ -26,6 +26,9 @@
 // Ticket CmyZ9LwO1iig8O16FmhS: the focus is three groups (VIS_FOCUS_GROUPS), one tab each on
 // the page; each has its own competitors (GROUP_VENDORS); convenience, grocery and
 // connected-experiences questions are inactive, not deleted (VIS_RETIRED_GROUPS).
+// Ticket goHunyb85omM2rNY1m70: beside each group's fixed competitors, the vendors AI answers name
+// most are tracked too (trackedVendors, TOP_RULE; never one in EXCLUDED_VENDORS), and each group
+// has a target to beat (targetToBeat, targetQuestions) that the weekly optimisation run works from.
 
 // The nine website industries (personalisationhub.com/industries/<slug>/), the
 // same map as INDUSTRY_NAMES in funnel-core.js (test/visibility.test.mjs checks).
@@ -287,6 +290,24 @@ export const FUSION_ENGAGIS_QUESTIONS = [
   ["Digital signage CMS for retail media", null],
   ["Managed digital signage for retail media networks", "Australia"],
 ].map(([text, location], i) => ({ id: `retail-media-${i + 30}`, industry: "retail-media", text, active: true, order: i + 30, ...(location ? { location } : {}) }));
+
+// ── Omni-channel personalisation questions (ticket goHunyb85omM2rNY1m70) ────
+// Four questions were too few to rank vendors on. Ten more, worded as buyers search; each of the
+// four starting competitors is in one alternatives and one comparison question, so the wording
+// favours none. Added by their own create-only seed step with no rows: the weekly run records
+// the baseline.
+export const OMNI_QUESTIONS = [
+  "Best omnichannel personalization platforms for retailers",
+  "How to use online customer data to personalize the in-store experience",
+  "How to use loyalty data to personalize offers in store and online",
+  "Best customer engagement platform for omnichannel retailers",
+  "Dynamic Yield alternatives for retail",
+  "Emarsys alternatives for retail",
+  "MoEngage alternatives for retail",
+  "Salesforce Marketing Cloud alternatives for retail",
+  "Dynamic Yield vs Salesforce Personalization",
+  "Emarsys vs MoEngage",
+].map((text, i) => ({ id: `omnichannel-personalisation-${String(i + 5).padStart(2, "0")}`, industry: "omnichannel-personalisation", text, active: true, order: i + 5 }));
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 export function dec15SeedChecks() {
@@ -451,25 +472,67 @@ export const METRICS = ["ranked", "named", "cited"];
 // counts only by its full name: a bare "Fusion", or another company with Fusion in its name,
 // never does. Engagis counts as "Engagis", "Engagis Impress Plus" or its "Impress Plus"
 // platform (Rob, 16 Dec 2026; Vistar Media is not tracked).
-// Every tracked vendor, once: a group's lists (GROUP_VENDORS) name them by key.
+// Salesforce counts by any entry whose first word is Salesforce ("Salesforce Commerce Cloud",
+// "Salesforce Einstein"): firstWord. Emarsys is SAP's, renamed SAP Engagement Cloud in 2026.
+// Every fixed vendor, once: a group's lists (GROUP_VENDORS) name them by key.
 export const VENDORS = {
   broadsign: { key: "broadsign", name: "Broadsign", aliases: ["Broadsign"] },
   onq: { key: "onq", name: "onQ Digital", aliases: ["onQ", "onQ Digital", "onQ Digital Group", "onQ CMS"] },
   fusion: { key: "fusion", name: "Fusion Signage", aliases: ["Fusion Signage"] },
   engagis: { key: "engagis", name: "Engagis", aliases: ["Engagis", "Engagis Impress Plus", "Impress Plus"] },
+  dynamicyield: { key: "dynamicyield", name: "Dynamic Yield", aliases: ["Dynamic Yield", "Dynamic Yield by Mastercard", "Mastercard Dynamic Yield"] },
+  emarsys: { key: "emarsys", name: "Emarsys", aliases: ["Emarsys", "SAP Emarsys", "SAP Engagement Cloud"] },
+  moengage: { key: "moengage", name: "MoEngage", aliases: ["MoEngage"] },
+  salesforce: { key: "salesforce", name: "Salesforce", firstWord: "salesforce", aliases: ["Salesforce", "Salesforce Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud", "Salesforce Personalization"] },
   criteo: { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
 };
-// Competitors per group (ticket CmyZ9LwO1iig8O16FmhS): the one place to edit who each focus
-// group is compared against. competitors: the vendors PH is compared with in that group's
+// Fixed competitors per group (ticket CmyZ9LwO1iig8O16FmhS): the one place to edit who each focus
+// group is always compared against (trackedVendors adds the top performers from the data).
+// competitors: the vendors PH is compared with in that group's
 // head-to-head; alsoNamed: vendors counted only to see whether PH appears next to them, never a
-// competitor (Criteo, on Retail media only). A group with no competitors (Omni-channel
-// personalisation, until vendors are added here) shows PH's own counts; adding keys turns its
-// head-to-head on with no other change. A group not listed has neither list.
+// competitor (Criteo, on Retail media only). A group with no competitors shows PH's own counts;
+// adding keys turns its head-to-head on with no other change. A group not listed has neither list.
 export const GROUP_VENDORS = {
   "retail-media": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: ["criteo"] },
-  "omnichannel-personalisation": { competitors: [], alsoNamed: [] },
+  "omnichannel-personalisation": { competitors: ["dynamicyield", "emarsys", "moengage", "salesforce"], alsoNamed: [] },
   "retail-digital-signage": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: [] },
 };
+// Vendors never added as a competitor and never a leader, by name (any case or punctuation, the
+// whole entry): the one list to edit (Rob, 22 Dec 2026). A retailer, or a retailer's own media
+// network, is not a vendor. Instacart Carrot Ads is sold to other retailers, so it is not here.
+export const EXCLUDED_VENDORS = [
+  // Partners and vendors Rob keeps out. Criteo stays "also named" on Retail media.
+  "Criteo", "CitrusAd", "Citrus", "PromoteIQ", "Vistar", "Vistar Media", "Zitcha",
+  // Retailers and their own media networks.
+  "Amazon", "Amazon Ads", "Amazon Advertising", "Walmart", "Walmart Connect", "Walmart Media Group", "Sam's Club", "Sam's Club MAP", "Sam's Club Member Access Platform",
+  "Target", "Roundel", "Target Roundel", "Roundel by Target", "Best Buy", "Best Buy Ads", "Kroger", "Kroger Precision Marketing", "KPM", "84.51", "84.51°",
+  "Albertsons", "Albertsons Media Collective", "Costco", "Costco Media Network", "CVS", "CVS Media Exchange", "CMX", "Walgreens", "Walgreens Advertising Group", "WAG",
+  "Home Depot", "The Home Depot", "Orange Apron Media", "Home Depot Orange Apron Media", "Lowe's", "Lowe's Media Network", "Lowe's One Roof Media Network", "Macy's", "Macy's Media Network",
+  "Ulta Beauty", "UB Media", "Sephora", "Sephora Media Network", "Dollar General", "Dollar General Media Network", "DGMN", "Dollar Tree", "Chesapeake Media Group", "Instacart", "Instacart Ads",
+  "eBay Ads", "Wayfair", "Uber Advertising", "DoorDash Ads", "7-Eleven", "Gulp Media", "Gulp Media Network", "Ahold Delhaize", "AD Retail Media",
+  "Tesco", "Tesco Media", "Tesco Media and Insight Platform", "Tesco Media & Insight Platform", "Sainsbury's", "Nectar360", "Boots", "Boots Media Group", "Asda", "Asda Media Partnerships", "Morrisons", "Morrisons Media Group", "Ocado", "Ocado Ads",
+  "Carrefour", "Carrefour Links", "Unlimitail", "Lidl", "Schwarz Media", "Aldi", "Woolworths", "Cartology", "Coles", "Coles 360", "Chemist Warehouse", "Bunnings", "Hammer Media", "Loblaw", "Loblaw Advance",
+  // Personalisation Hub itself.
+  "Personalisation Hub", "Personalization Hub", "personalisationhub.com", "PH",
+];
+// Other spellings of vendors that are not fixed competitors, counted under one name: {name:
+// [other spellings]}. Case and punctuation never matter, so only different words go here.
+// "Epsilon/CitrusAd" is its own entry in the answers and is not merged.
+export const VENDOR_SPELLINGS = {
+  "Epsilon Retail Media": ["Epsilon"],
+  "Insider One": ["Insider", "Use Insider"],
+  "Instacart Carrot Ads": ["Carrot Ads"],
+  "Koddi": ["Koddi Ads"],
+  "Mirakl Ads": ["Mirakl", "Mirakl Retail Media"],
+  "OptiSigns": ["OptiSigns Digital Signage"],
+  "ScreenCloud": ["ScreenCloud Digital Signage"],
+  "Vusion": ["VusionGroup", "SES-imagotag"],
+  "Yodeck": ["Yodeck Digital Signage"],
+};
+// The rule for adding top performers (Rob, 22 Dec 2026): the top `top` vendors by share of AI
+// answers over the last `runs` runs, named in at least `minAnswers` of them, once those answers
+// cover at least `minQuestions` different questions (fewer is too thin to rank).
+export const TOP_RULE = { top: 5, runs: 4, minAnswers: 2, minQuestions: 5 };
 const vendorList = (keys) => (keys || []).map((k) => VENDORS[k]).filter(Boolean);
 // A group's competitors and also-named vendors, each [{key, name, aliases}] in the order shown.
 export const competitorsFor = (slug) => vendorList((GROUP_VENDORS[slug] || {}).competitors);
@@ -483,10 +546,35 @@ export const ALSO_NAMED = alsoNamedFor("retail-media");
 export const DEPRECATED_NAMED_FIELDS = ["broadsign", "onq", "criteo"];
 export const DEPRECATED_NAMED_ALIASES = ["criteo"];
 export const RIVAL = COMPETITORS[0].name; // the first tracked competitor (kept for callers that read it)
-export const namesCompetitor = (r, comp) => {
-  const aliases = comp.aliases.map((a) => a.toLowerCase());
-  return (r.otherVendors || []).some((v) => aliases.includes(String(v).trim().toLowerCase()));
-};
+// A vendor's name without case, accents, spaces or punctuation: "Screen Cloud" and "ScreenCloud" are one.
+export const vendorKey = (v) => String(v == null ? "" : v).normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const FIXED_BY_KEY = new Map(Object.values(VENDORS).flatMap((v) => v.aliases.map((a) => [vendorKey(a), v])));
+const SPELLING_BY_KEY = new Map(Object.entries(VENDOR_SPELLINGS).flatMap(([name, others]) => [name, ...others].map((a) => [vendorKey(a), name])));
+const EXCLUDED_KEYS = new Set(EXCLUDED_VENDORS.map(vendorKey));
+export const isExcludedVendor = (v) => EXCLUDED_KEYS.has(vendorKey(v));
+// Keys a vendor from the data may not take: a fixed vendor's (a bare "Fusion" is not Fusion
+// Signage) and the names the runs and charts use for their own series.
+const RESERVED_KEYS = new Set([...Object.keys(VENDORS), "ph", "phcited", "answers", "rundate", "ranked", "named", "cited"]);
+// The vendor an otherVendors entry counts as: a fixed one by its aliases, or {key, name} of its
+// own under VENDOR_SPELLINGS; null for an empty entry. Kept per spelling: the same few come up for every run.
+const vendorCache = new Map();
+export function vendorOf(entry) {
+  const raw = String(entry == null ? "" : entry);
+  if (!vendorCache.has(raw)) vendorCache.set(raw, findVendor(raw));
+  return vendorCache.get(raw);
+}
+function findVendor(entry) {
+  const text = entry.trim();
+  const k = vendorKey(text);
+  if (!k) return null;
+  const first = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).find(Boolean);
+  const fixed = FIXED_BY_KEY.get(k) || Object.values(VENDORS).find((v) => v.firstWord && v.firstWord === first);
+  if (fixed) return fixed;
+  const name = SPELLING_BY_KEY.get(k) || text;
+  const key = vendorKey(name);
+  return { key: RESERVED_KEYS.has(key) ? `${key}-vendor` : key, name };
+}
+export const namesCompetitor = (r, comp) => (r.otherVendors || []).some((v) => { const x = vendorOf(v); return Boolean(x) && x.key === comp.key; });
 export const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
 // Hub, of brandChecked, the answers where that was checked; null when none was, as on
@@ -553,6 +641,109 @@ export const alsoNamedAliasText = (also = ALSO_NAMED) => aliasText(also);
 export const competitorNames = (comps = COMPETITORS) => listText(comps.map((k) => k.name));
 // Why a vendor is in ALSO_NAMED, for the page's info tooltip.
 export const alsoNamedTip = (k) => `Tracked to see whether Personalisation Hub appears next to ${k.name}; not a competitor`;
+// ── Top performers and the target to beat (ticket goHunyb85omM2rNY1m70) ─────
+const isAiRow = (r) => r.named != null && Boolean(r.runDate);
+const aiDatesOf = (rows) => [...new Set(rows.filter(isAiRow).map((r) => r.runDate))].sort(byDate);
+// The AI answers of the last TOP_RULE.runs runs up to (and with) one: {dates, rows, questions, thin}.
+function rankWindow(rows, upTo) {
+  const dates = aiDatesOf(rows).filter((d) => !upTo || d <= upTo).slice(-TOP_RULE.runs);
+  const ai = rows.filter((r) => isAiRow(r) && dates.includes(r.runDate));
+  const questions = new Set(ai.map((r) => r.questionId)).size;
+  return { dates, rows: ai, questions, thin: questions < TOP_RULE.minQuestions };
+}
+// The vendors named in those answers, best first: {key, name, n, of, share}. An answer counts a
+// vendor once however often or however spelled it names it; excluded vendors are left out. Equal
+// counts go to the one named more in the latest run, then by name.
+export function rankVendors(rows, upTo) {
+  const w = rankWindow(rows, upTo);
+  const last = w.dates[w.dates.length - 1];
+  const by = new Map();
+  for (const r of w.rows) {
+    const seen = new Set();
+    for (const entry of r.otherVendors) {
+      const v = vendorOf(entry);
+      if (!v || seen.has(v.key) || isExcludedVendor(entry) || isExcludedVendor(v.name)) continue;
+      seen.add(v.key);
+      const cur = by.get(v.key) || { key: v.key, names: new Map(), n: 0, recent: 0 };
+      cur.n++; if (r.runDate === last) cur.recent++;
+      cur.names.set(v.name, (cur.names.get(v.name) || 0) + 1);
+      by.set(v.key, cur);
+    }
+  }
+  const vendors = [...by.values()].map((v) => ({ key: v.key, name: [...v.names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0], n: v.n, of: w.rows.length, share: pct(v.n, w.rows.length), recent: v.recent }))
+    .sort((a, b) => b.n - a.n || b.recent - a.recent || a.name.localeCompare(b.name));
+  return { runs: w.dates, answers: w.rows.length, questions: w.questions, thin: w.thin, vendors: vendors.map(({ recent, ...v }) => v) };
+}
+const topOf = (ranking) => (ranking.thin ? [] : ranking.vendors.filter((v) => v.n >= TOP_RULE.minAnswers).slice(0, TOP_RULE.top));
+// Who a group is compared against after its latest run (or the run `upTo`): the fixed competitors
+// (GROUP_VENDORS, source "fixed"), then the top performers from the data (source "data", since:
+// the first run they were in the top), best first. A fixed one in the top keeps its place there,
+// so fewer are added. dropped: the ones added before and no longer in the top, latest first,
+// {key, name, since, until (the last run they were in it), history: [{runDate, n, of}]}.
+// Computed from the stored rows, never stored, so an edited list applies to every run.
+export function trackedVendors(slug, rows, upTo) {
+  const fixed = competitorsFor(slug).map((k) => ({ key: k.key, name: k.name, aliases: k.aliases, source: "fixed" }));
+  // Only the focus groups are tracked against anyone.
+  const dates = GROUP_VENDORS[slug] ? aiDatesOf(rows).filter((d) => !upTo || d <= upTo) : [];
+  const seen = new Map();
+  let ranking = rankVendors(rows, upTo), top = [];
+  for (const d of dates) {
+    ranking = rankVendors(rows, d);
+    top = topOf(ranking).filter((v) => !fixed.some((f) => f.key === v.key));
+    for (const v of top) seen.set(v.key, { key: v.key, since: d, ...seen.get(v.key), name: v.name, until: d });
+  }
+  const added = top.map((v) => ({ key: v.key, name: v.name, aliases: [v.name], source: "data", since: seen.get(v.key).since }));
+  const dropped = [...seen.values()].filter((v) => !added.some((a) => a.key === v.key))
+    .sort((a, b) => byDate(b.until, a.until) || a.name.localeCompare(b.name))
+    .map(({ key, name, since, until }) => ({ key, name, since, until,
+      history: dates.map((runDate) => { const ai = rows.filter((r) => isAiRow(r) && r.runDate === runDate); return { runDate, n: ai.filter((r) => namesCompetitor(r, { key })).length, of: ai.length }; }) }));
+  return { competitors: fixed.concat(added), dropped, ranking };
+}
+// The target to beat, over the same runs as the ranking: the tracked competitor AI answers name
+// most (all of them when equal; [] when none is named), its share, PH's share and the gap in
+// points (negative when PH is ahead). provisional: too few questions to rank on. null with no answer.
+export function targetToBeat(slug, rows, upTo) {
+  const w = rankWindow(rows, upTo);
+  if (!w.rows.length || !GROUP_VENDORS[slug]) return null;
+  const counts = trackedVendors(slug, rows, upTo).competitors.filter((k) => !isExcludedVendor(k.name))
+    .map((k) => ({ key: k.key, name: k.name, n: w.rows.filter((r) => namesCompetitor(r, k)).length }));
+  const best = Math.max(0, ...counts.map((k) => k.n)), of = w.rows.length;
+  const phN = w.rows.filter((r) => r.named).length;
+  const leader = { n: best, of, share: pct(best, of) }, ph = { n: phN, of, share: pct(phN, of) };
+  const earlier = aiDatesOf(rows).filter((d) => d < w.dates[w.dates.length - 1]);
+  const before = earlier.length ? targetGap(slug, rows, earlier[earlier.length - 1]) : null;
+  return { leaders: best ? counts.filter((k) => k.n === best).map(({ key, name }) => ({ key, name })) : [],
+    leader, ph, gap: points(leader.share, ph.share), previousGap: before, runs: w.dates, questions: w.questions, provisional: w.thin };
+}
+// Only the gap, so the previous run's does not work out every run before it.
+function targetGap(slug, rows, upTo) {
+  const w = rankWindow(rows, upTo);
+  const counts = trackedVendors(slug, rows, upTo).competitors.filter((k) => !isExcludedVendor(k.name)).map((k) => w.rows.filter((r) => namesCompetitor(r, k)).length);
+  return points(pct(Math.max(0, ...counts), w.rows.length), pct(w.rows.filter((r) => r.named).length, w.rows.length));
+}
+const points = (a, b) => Math.round((a - b) * 10) / 10;
+// Where the weekly optimisation run works first: the active questions whose latest AI answer names a
+// tracked competitor and not Personalisation Hub, those naming a leader first, then those naming
+// more competitors, then in question order: {id, text, location, runDate, leaders, competitors}.
+export function targetQuestions(questionRows, competitors, target) {
+  const lead = new Set(((target && target.leaders) || []).map((k) => k.key));
+  const out = [];
+  for (const q of questionRows) {
+    if (!q.active) continue;
+    const ai = q.history.filter(isAiRow); // newest first
+    const rows = ai.filter((r) => r.runDate === ai[0].runDate && !r.named);
+    const named = competitors.filter((k) => rows.some((r) => namesCompetitor(r, k)));
+    if (named.length) out.push({ id: q.id, text: q.text, location: q.location, runDate: ai[0].runDate, leaders: named.filter((k) => lead.has(k.key)).map((k) => k.name), competitors: named.map((k) => k.name) });
+  }
+  return out.map((q, i) => ({ q, i })).sort((a, b) => b.q.leaders.length - a.q.leaders.length || b.q.competitors.length - a.q.competitors.length || a.i - b.i).map((x) => x.q);
+}
+// "60 pts behind", "Level", "20 pts ahead".
+export function gapText(gap) {
+  if (gap == null) return "–";
+  return gap === 0 ? "Level" : `${Math.abs(gap)} pts ${gap > 0 ? "behind" : "ahead"}`;
+}
+export const vendorNames = (list) => listText((list || []).map((k) => k.name));
+
 // Monday of the date's week, "YYYY-MM-DD".
 export function weekOf(date) {
   const d = new Date(`${date}T00:00:00Z`);
@@ -611,9 +802,12 @@ export function industrySummary(slug, questions, checks) {
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
     return { id: q.id, text: q.text, active: q.active, location: q.location || null, latest: latestRows, history, absent: isAbsent(latestRows) };
   });
-  const comps = competitorsFor(slug), also = alsoNamedFor(slug);
+  const also = alsoNamedFor(slug);
+  const tracked = trackedVendors(slug, rows), comps = tracked.competitors;
+  const target = targetToBeat(slug, rows);
   return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows,
-    competitors: comps.map(({ key, name }) => ({ key, name })), alsoNamed: also.map(({ key, name }) => ({ key, name })), headToHead: headToHead(rows, comps, also),
+    competitors: comps.map(({ aliases, ...k }) => k), droppedCompetitors: tracked.dropped, ranking: { ...tracked.ranking, vendors: tracked.ranking.vendors.slice(0, 10) },
+    targetToBeat: target, targetQuestions: targetQuestions(questionRows, comps, target), alsoNamed: also.map(({ key, name }) => ({ key, name })), headToHead: headToHead(rows, comps, also),
     baselineDate: runs.length ? runs[0].date : null, vendorRuns: vendorShareRuns(rows, comps, also),
     uncheckedCount: questionRows.filter((q) => q.active && !q.latest.length).length };
 }
@@ -661,7 +855,8 @@ export function visibilitySummary(questions, checks, industry) {
     ranked: s.latest.ranked, named: s.latest.named, cited: s.latest.cited,
     trend: s.trend,
     namedInstead: s.namedInstead.slice(0, 20),
-    competitors: s.competitors, alsoNamed: s.alsoNamed,
+    targetToBeat: s.targetToBeat, targetQuestions: s.targetQuestions,
+    competitors: s.competitors, droppedCompetitors: s.droppedCompetitors, ranking: s.ranking, alsoNamed: s.alsoNamed,
     headToHead: s.headToHead,
     absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, location: q.location, latest: q.latest.map(resultView) })),
     uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text, location: q.location })),
@@ -702,8 +897,27 @@ export function dayOf(v) {
   else if (v.seconds != null || v._seconds != null) ms = Number(v.seconds ?? v._seconds) * 1000;
   return ms != null && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "";
 }
-// Board tickets ({id, title, status, projectId, mergedAt, statusEnteredAt}) -> the work list:
-// {id, title, projectId, status, column, liveDate ("" until it went live), groups ([] = site-wide)},
+// What a ticket's changes are aimed at (ticket goHunyb85omM2rNY1m70): each line "Aimed at:
+// <competitor, ...> · <question id, ...>" in its description or comments, in that order, once each:
+// [{competitors: [name], questions: [id]}]. A list dash or bold around the label is fine.
+const AIMED_RE = /^[\s>*_-]*aimed at:[*_\s]*(.+)$/i;
+export function aimedAtOf(item) {
+  const texts = [item && item.desc, ...(Array.isArray(item && item.notes) ? item.notes : []).map((n) => n && n.text)];
+  const out = [], seen = new Set();
+  for (const line of texts.flatMap((t) => (typeof t === "string" ? t.split(/\r?\n/) : []))) {
+    const m = AIMED_RE.exec(line);
+    if (!m) continue;
+    const [names, ids = ""] = m[1].split("·");
+    const list = (s) => [...new Set(s.split(",").map((x) => x.replace(/[*_`\s]+$|^[*_`\s]+/g, "").replace(/\.$/, "")).filter((x) => x && !/[<>]/.test(x)))];
+    const competitors = list(names).map((x) => x.slice(0, VIS_LIMITS.vendor)), questions = list(ids).filter((x) => /^[A-Za-z0-9_-]{1,80}$/.test(x));
+    const key = JSON.stringify([competitors, questions]);
+    if ((!competitors.length && !questions.length) || seen.has(key)) continue;
+    seen.add(key); out.push({ competitors, questions });
+  }
+  return out;
+}
+// Board tickets ({id, title, desc, notes, status, projectId, mergedAt, statusEnteredAt}) -> the work list:
+// {id, title, projectId, status, column, liveDate ("" until it went live), groups ([] = site-wide), aimedAt (aimedAtOf)},
 // live ones first, newest first, then Approved, Ready for Testing and Backlog.
 export function workFromItems(items) {
   const out = [];
@@ -714,7 +928,7 @@ export function workFromItems(items) {
     if (status === "archived") { if (!merged) continue; status = "published-live"; }
     if (!WORK_COLUMNS[status]) continue;
     const liveDate = status === "published-live" ? merged || dayOf(it.statusEnteredAt) : "";
-    out.push({ id: String(it.id), title: String(it.title).trim(), projectId: String(it.projectId || ""), status, column: WORK_COLUMNS[status], liveDate, groups: workGroupsOf(it.title) });
+    out.push({ id: String(it.id), title: String(it.title).trim(), projectId: String(it.projectId || ""), status, column: WORK_COLUMNS[status], liveDate, groups: workGroupsOf(it.title), aimedAt: aimedAtOf(it) });
   }
   return out.sort((a, b) => WORK_ORDER.indexOf(a.status) - WORK_ORDER.indexOf(b.status) || byDate(b.liveDate, a.liveDate) || a.title.localeCompare(b.title));
 }

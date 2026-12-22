@@ -154,8 +154,44 @@ URL: `store` and/or `device` (UDID, personalised mode), `menu` (types),
   default template under 3 featured items.
 - Page rotation with progress; tile layouts (category, name, descriptions,
   pricing, note, location badge, nutrition, attributes); targeted images and
-  video; offer / location / sold-out / category badges; account-wide price
+  video (the hero shows the product's image until its video can play, and
+  instead of it when the video fails to load; a failed URL is retried after
+  10 minutes); offer / location / sold-out / category badges; account-wide price
   display settings; heartbeat to `mbactivity`.
+
+### Bright panels look
+
+A template can set `boardLook: "panels"` (HQ Admin ▸ Offer Boards ▸ Board
+Look; Classic Menu Board and Local Feature Highlight only). Unset = the
+standard look, unchanged.
+
+- **Menu board**: one category per screen, rotating. A title band
+  (`panelCopy[]`: `{category, title, tagline}`), a lead deal with an oversized
+  price, then the other products split by hairlines. Three products show as a
+  lead plus two columns; seven as a lead plus 3 × 2. The capacity is 1 + the
+  template's columns × rows; more products run on to another screen.
+- **The lead** is the in-stock item with the lowest Featured priority, else the
+  first on offer, else the first. A sold-out item never leads.
+- **Local offer**: one featured item per screen: photo, price, name and the
+  offer description as the headline, sized to fit.
+- "Show on Menu Board" becomes the round sticker. Accent Colour sets every
+  price and product name, Category Bar Colour the sticker. The smaller tiles
+  use the lead's price and name style at a smaller size. `panelFootnote` is the small print.
+- Product photos are trimmed to the food on screen, so different amounts of
+  white space don't make products look different sizes.
+- The Sold Out stamp sits centred on the photo, sized to its panel; its badge
+  size setting (small, medium, large) still scales it.
+- Portrait puts the lead across the top, the others in two columns.
+- **Recognised visitor with recommendations**: a tall band greets them by name
+  and all their picks show together, each labelled "Picked for <name>", up to
+  three a screen, in recommendation order. A single pick fills the screen.
+- **Greeting wording** is the template's `greetingTitle` and `greetingTagline`
+  (`{name}` = first name), set in HQ Admin on any look. Blank keeps the
+  standard wording. The tagline shows only when there are recommendations.
+
+When a brand has several templates of one type, the board shows the one whose
+Item Types best fit `?menu=` (7-Eleven: `specials`, `breakfast`, all-day).
+`?screen=N` pins a screen, including while the menu is still loading.
 
 ## 7. Price resolution — the rules every surface must agree on
 

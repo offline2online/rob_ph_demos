@@ -12,6 +12,7 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
+import * as siteQuestions from "../../public/js/site-questions-core.js";
 import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
@@ -86,6 +87,16 @@ async function openFromNav(c, tab, btn, page) {
   await c.click(`#${btn}`, `open ${btn}`);
   await c.visible(`#${page}`, `${page} shows`);
 }
+// The Conversion Funnel's folded parts (public/js/folds.js), opened by key.
+async function unfold(c, ...keys) {
+  for (const k of keys) {
+    await c.click(`#funnel-page [data-fold="${k}"][aria-expanded="false"]`, `open the ${k} part`);
+    await c.page.waitForSelector(`#fold-${k}:not([hidden])`, { state: "attached" });
+  }
+}
+// The rows of the search question grid, top to bottom.
+const visRows = (c) => c.page.$$eval("#funnel-vis-grid .ag-pinned-left-cols-container [row-index]", (els) => els.sort((a, b) => a.getAttribute("row-index") - b.getAttribute("row-index")).map((e) => e.getAttribute("row-id")).join());
+const visCell = (id, col) => `#funnel-vis-grid [row-id="${id}"] [col-id="${col}"]`;
 // ── Scenario context ───────────────────────────────────────────────────────
 class Step extends Error {}
 function makeCtx(o, width) {
@@ -98,6 +109,7 @@ function makeCtx(o, width) {
   ctx.pcAgentCalls = o.pcAgentCalls;
   ctx.enrichCalls = o.enrichCalls;
   ctx.supportCalls = o.supportCalls;
+  ctx.questionCalls = o.questionCalls;
   ctx.routineWrites = o.routineWrites;
   // A scenario that makes the page's own request fail on purpose says so; the browser logs that as a console error.
   ctx.expectProblem = (re) => { for (let i = o.problems.length - 1; i >= 0; i--) if (re.test(o.problems[i])) o.problems.splice(i, 1); };
@@ -117,6 +129,49 @@ function makeCtx(o, width) {
   return ctx;
 }
 
+// Support › Question bank's questions, articles, visibility checks, sync state and history.
+const questionBankSeed = () => seed({
+      siteQuestions: {
+        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
+          // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
+          industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
+          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience. Help Centre: [How it works](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/); [Old one](https://personalisationhub.com/support-centre/digital-signage/gone/).", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
+        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same. [QR](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/) [Draft](https://personalisationhub.com/support-centre/digital-signage/draft-one/)", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
+        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
+        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+        "q-gone": { question: "Is there a kiosk version?", answer: "No.", ownerPath: "/", ownerPageId: 2389, order: 2, status: "retired", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "faq", updatedByEmail: "seed" },
+        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+      },
+      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
+      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
+      siteQuestionSync: {
+        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
+        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
+      },
+      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
+      siteQuestionHistory: {
+        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
+        h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
+        // Saved one after the other, the later one with the earlier time (s0Vv6DqDyaiTcyl6PuOC).
+        h4: { entryId: "home-01", at: "2026-12-20T04:00:00.001Z", seq: 1, event: "withdrawn", by: "sam@ph.example" },
+        h5: { entryId: "home-01", at: "2026-12-20T04:00:00.000Z", seq: 2, event: "changed", by: "sam@ph.example" },
+        h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
+      },
+      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
+          faqArticles: {
+        a1: { title: "How QR Control works", slug: "how-qr-control-works", status: "published", order: 1 },
+        a2: { title: "Draft one", slug: "draft-one", status: "draft", order: 2 },
+      },
+      visibilityQuestions: { "grocery-07": { industry: "grocery", text: "Deli queue times on supermarket screens", active: true, order: 7 } },
+      visibilityChecks: {
+        c1: { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: "none", named: null, cited: null },
+        c2: { runDate: "2026-12-15", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: 4, named: null, cited: null },
+        c3: { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "grocery-07", industry: "grocery", siteRank: null, named: true, cited: false },
+      },
+});
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
@@ -1627,7 +1682,7 @@ const scenarios = [
   {
     // Scheduled builds (k7mrKaRaW5T22u1jhZoG): Sydney time on the card and in Edit item;
     // only an agent ticket's owner can schedule it.
-    name: "scheduled build: the card shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
+    name: "scheduled build: the panel shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
     seed: () => {
       const s = only("b1");
       s.docs.backlogItems.b1.scheduledBuildAt = t(SCHEDULE_AT);
@@ -1640,12 +1695,10 @@ const scenarios = [
       const st = await import("../../public/js/schedule-time.js");
       const at = SCHEDULE_AT;
       await c.boardReady();
-      const chip = '.card[data-id="b1"] .schedule-badge';
-      await c.visible(chip, "the scheduled chip");
-      assert.match(await c.page.textContent(chip), /^\s*schedule\s*Starts \w{3} \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} (am|pm) AE[DS]T/);
-      assert.ok((await c.page.textContent(chip)).includes(st.formatSydney(at)), "the chip shows the Sydney time");
-      assert.match(await c.page.getAttribute(chip, "title"), /Sydney time/);
-      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"]').count(), 0, "a waiting ticket is not in the Backlog column");
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.waitText('.sched-row[data-row-id="b1"]', st.formatSydney(at), "the row shows the Sydney time");
+      await c.click('.sched-row[data-row-id="b1"] .sched-name', "open the ticket");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
       const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
@@ -1659,10 +1712,185 @@ const scenarios = [
       assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
       assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
       assert.ok(!("title" in w.data), "only the changed fields are written");
+      await c.hidden("#ei-backdrop");
+      await c.click("#sched-close", "close the panel");
       await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
       await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
+    },
+  },
+  {
+    // The Scheduled panel (36KDXzYu1f8PehhD51rM).
+    name: "scheduled panel: icon and badge, one row per task, edit, pause, run now and remove; closes three ways; has its own address",
+    seed: () => {
+      const s = only("b1", "r1", "a1");
+      const at = SCHEDULE_AT;
+      Object.assign(s.docs.backlogItems.b1, { desc: "## Outcome\nMake the widget purple.\n\n## Test steps\n1. Look", scheduledBuildAt: t(at), scheduledBuildBy: "editor@ph.example" });
+      Object.assign(s.docs.backlogItems.r1, { scheduledRun: { state: "started", at: t(T0), by: "editor@ph.example", settledAt: t(T0) } });
+      s.docs.backlogItems.free = { projectId: PID, title: "Free ticket", desc: "Not scheduled", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
+      s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", scheduledBuildAt: t(at + 60000), scheduledBuildBy: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
+      s.docs.backlogItems.wk = { projectId: PID, title: "Weekly check: next", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduleSeriesId: "weekly", weeklyCheck: { kind: "visibility", state: "open", at: t(at + 120000) }, scheduledBuildAt: t(at + 120000), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.projects.p2 = { name: "Other Project", createdAt: t(T0) };
+      s.docs.backlogItems.other = { projectId: "p2", title: "Other scheduled", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduledBuildAt: t(at), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.scheduleSeries = { weekly: { projectId: PID, kind: "visibility", name: "Weekly check", description: "Checks every question.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "wk", nextRunAt: t(at + 120000), updatedAt: t(T0), syncedAt: t(T0),
+        runs: [{ itemId: "a1", title: "Weekly check: last week", state: "missed", at: t(T0), reason: "Google could not be opened", summary: "" }, { itemId: "a0", title: "Weekly check: before", state: "completed", at: t(T0 - 7 * 86400000), reason: "", summary: "Web search: 3 of 3" }] } };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const col = (id) => c.page.evaluate((i) => globalThis.__fbStub.col("backlogItems").get(i), id);
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
+      await c.boardReady();
+      c.at("badge and columns");
+      assert.strictEqual((await c.text(`${btn} .sched-badge`)).trim(), "3");
+      assert.ok(await c.page.locator(`${btn} .sched-badge-warn`).count(), "amber: the weekly check's last run was missed");
+      assert.strictEqual((await c.text(`.project[data-project-id="${PID}"] .column[data-col="backlog"] .col-count`)).trim(), "1", "only the unscheduled ticket is counted");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/header-${c.width}.png` });
+      await c.click(btn, "the Scheduled icon");
+      await c.visible("#sched-panel");
+      assert.match(c.page.url(), new RegExp(`#scheduled/${PID}$`));
+      const names = await c.page.locator("#sched-body .sched-row .sched-name").allInnerTexts();
+      assert.deepStrictEqual(names, ["Purple widget", "Their agent ticket", "Weekly check"], "this project's tasks only, soonest first, the weekly one once");
+      const b1 = await c.text(row("b1"));
+      assert.match(b1, /Make the widget purple\./); assert.match(b1, /Once/); assert.ok(b1.includes(st.formatSydney(SCHEDULE_AT))); assert.match(b1, /Not run yet/);
+      const wk = await c.text(row("weekly"));
+      assert.match(wk, /Mondays, 6:40 am/); assert.match(wk, /Missed/); assert.match(wk, /Google could not be opened/);
+      if (c.width <= 640) await until(async () => { const box = await c.page.locator("#sched-panel").boundingBox(); return box && box.x <= 0.5 && box.width >= c.width - 0.5 && box.y <= 0.5; }, "the panel to fill the phone screen");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/panel-${c.width}.png` });
+      await c.click(`${row("weekly")} [data-act="past"]`, "past runs");
+      await c.waitText(`${row("weekly")} .sched-past`, "Weekly check: before");
+      await c.click(`${row("weekly")} .sched-past [data-ticket="a1"]`, "a past run's ticket");
+      await c.visible("#ei-backdrop");
+      await c.page.keyboard.press("Escape");
+      assert.ok(await c.page.isVisible("#sched-panel"), "Escape on the ticket leaves the panel open");
+      if (await c.page.isVisible("#ei-backdrop")) await c.click("#ei-cancel", "close the ticket");
+      await c.click(`${row("theirs")} .sched-menu-btn`, "someone else's agent ticket");
+      await c.waitText(`${row("theirs")} .project-options-menu`, "Only ada@ph.example can change");
+      assert.strictEqual(await c.page.locator(`${row("theirs")} [data-act="edit"]`).count(), 0);
+
+      let n = (await c.writes()).length;
+      await menu("b1", "hold-on");
+      let w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.schedulePaused, true);
+      await c.waitText(row("b1"), "Paused, was");
+      await menu("b1", "hold-off");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.schedulePaused, false); assert.strictEqual(w.scheduledBuildAt.$ts, SCHEDULE_AT, "its time is kept");
+      await menu("b1", "edit");
+      const wall = st.toSydneyInputValue(SCHEDULE_AT + 86400000);
+      await c.page.fill("#dialog-field-0", wall);
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms); assert.strictEqual(w.scheduledBuildBy, "editor@ph.example");
+
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "2");
+      await c.page.selectOption("#dialog-field-1", "friday");
+      await c.page.fill("#dialog-field-2", "09:15");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 2, weekday: "friday", time: "09:15" });
+      await c.waitText(row("weekly"), "Every 2 weeks on Friday, 9:15 am");
+      await menu("weekly", "hold-on");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.paused, true);
+      await menu("weekly", "hold-off");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.paused, false); assert.strictEqual(w.resumedAt, "$serverTimestamp");
+      await menu("weekly", "run-now");
+      await c.click("#dialog-ok", "confirm Run now");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.runNowRequestedAt, "$serverTimestamp"); assert.ok(!("scheduledBuildAt" in w), "the upcoming run is not touched");
+      await c.waitText(row("weekly"), "Starting shortly");
+
+      await menu("b1", "remove");
+      await c.click("#dialog-ok", "confirm Remove");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.scheduledBuildAt, null);
+      await c.page.waitForSelector('.column[data-col="backlog"] .card[data-id="b1"]', { state: "attached" });
+      assert.strictEqual((await c.page.locator(`${btn} .sched-badge`).textContent()).trim(), "2");
+      await c.click('#sched-body [data-act="add"]', "Schedule a ticket");
+      await c.page.selectOption("#dialog-field-0", "free");
+      await c.page.fill("#dialog-field-1", wall);
+      await c.click("#dialog-ok", "Schedule");
+      w = await lastWrite("backlogItems/free", ++n);
+      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms);
+      await c.page.waitForSelector('.card[data-id="free"]', { state: "detached" });
+      assert.ok((await col("free")).scheduledBuildBy === "editor@ph.example");
+
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#sched-backdrop", "Escape closes it");
+      assert.match(c.page.url(), /#board$/);
+      if (c.width > 640) {
+        await c.click(btn, "open again");
+        await c.page.mouse.click(5, 300);
+        await c.hidden("#sched-backdrop", "a click outside closes it");
+      }
+      // Narrow columns: the clock is never under the card's Edit button, whatever the font or the age text.
+      if (c.width > 640) {
+        const size = c.page.viewportSize();
+        for (const width of [1024, 1100, c.width]) {
+          await c.page.setViewportSize({ width, height: size.height });
+          for (const font of ["", "Verdana, 'DejaVu Sans', sans-serif"]) {
+            const covered = await c.page.evaluate((f) => {
+              const card = document.querySelector('.card[data-id="r1"]');
+              card.style.fontFamily = f;
+              const clock = card.querySelector(".card-sched-btn");
+              clock.scrollIntoView({ block: "center", inline: "center" });
+              const r = clock.getBoundingClientRect();
+              const bad = [[1, r.height / 2], [r.width / 2, 1], [r.width / 2, r.height / 2], [r.width / 2, r.height - 1], [r.width - 1, r.height / 2]]
+                .map(([x, y]) => document.elementFromPoint(r.x + x, r.y + y)).find((e) => !clock.contains(e));
+              card.style.fontFamily = "";
+              return bad === undefined ? "" : bad ? bad.className || bad.tagName : "off the screen";
+            }, font);
+            assert.strictEqual(covered, "", `the clock is covered at ${width} px${font ? " with a wide font" : ""}`);
+          }
+          if (process.env.SHOTS) await c.page.locator('.card[data-id="r1"]').screenshot({ path: `${process.env.SHOTS}/card-${c.width}-${width}.png` });
+        }
+        await c.page.setViewportSize(size);
+      }
+      await c.click('.card[data-id="r1"] .card-sched-btn', "the clock on a started ticket");
+      await c.waitText("#sched-body .sched-started", "It is now in Ready for Testing");
+      assert.match(c.page.url(), /\?ticket=r1$/);
+      await c.click("#sched-close", "the close button");
+      await c.hidden("#sched-backdrop");
+      await c.page.evaluate(() => { location.hash = "#scheduled/p2"; });
+      await c.waitText("#sched-body", "Other scheduled", "its own address opens it");
+    },
+  },
+  {
+    name: "scheduled panel: empty state, no badge at zero; the Epic view still reaches scheduled tickets; a non-admin can't change a recurring task",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { boardOwnerEmail: "editor@ph.example" });
+      s.docs.projects[PID].memberEmails = ["editor@ph.example"];
+      s.docs.projects.p2 = { name: "Weekly Project", createdAt: t(T0), memberEmails: ["editor@ph.example"] };
+      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "hidden", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.selectOption("#board-group-by", "epic");
+      await c.click('.sched-strip .sched-btn[data-project-id="p2"]', "Scheduled in Weekly Project, above the epic lanes");
+      await c.waitText('.sched-row[data-row-id="weekly"]', "Mondays, 6:40 am");
+      await c.click('.sched-row[data-row-id="weekly"] .sched-menu-btn', "⋮");
+      await c.waitText('.sched-row[data-row-id="weekly"] .project-options-menu', "Only an admin can change");
+      await c.page.keyboard.press("Escape"); await c.page.keyboard.press("Escape");
+      await c.hidden("#sched-backdrop");
+      await c.page.selectOption("#board-group-by", "project");
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      await c.visible(btn);
+      assert.strictEqual(await c.page.locator(`${btn} .sched-badge`).count(), 0, "no badge at zero");
+      await c.click(btn, "the Scheduled icon");
+      await c.waitText("#sched-body", "Nothing is scheduled in this project.");
+      await c.visible('#sched-body [data-act="add"]', "a way to schedule a ticket");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/empty-${c.width}.png` });
     },
   },
   {
@@ -2213,7 +2441,7 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: once the senior model's tries are used up, the question is one sentence with options to click",
+    name: "Blocked: the senior model's own question is one sentence with options to click",
     seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "Two export formats fit the ticket.", setBy: "claude", question: "Ship the export as CSV or as XLSX?", options: [{ label: "XLSX" }, { label: "CSV", recommended: true }] }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
     async run(c) {
       await c.boardReady();
@@ -2235,21 +2463,31 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: with no question from the build, the standard choice is offered and Park it builds nothing",
-    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
+    name: "Blocked: with no question written by the senior model, nothing is put to a person",
+    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 5; return s; },
     async run(c) {
       await c.boardReady();
-      await c.click(".blocked-answer-btn", "Answer");
-      await c.waitText("#rs-chat", "This ticket was built 4 times, the last on the senior model, and did not get through: The build stopped without packaging a patch. What should happen to it?", "the standard question");
-      assert.deepStrictEqual(await c.page.locator("#rs-chat .rs-option").allTextContents(), ["Try again on the senior model (recommended)", "Park it: leave it in Backlog and stop trying"]);
-      await c.click("#rs-chat .rs-option.btn-ghost", "Park it");
-      await c.waitText("#rs-chat", "Parked.", "parked");
-      const writes = await c.writes();
-      c.at("parked without a build");
-      assert.strictEqual(writes.filter((x) => x.path === `projects/${PID}`).length, 0, JSON.stringify(writes));
-      const card = writes.find((x) => x.path === "backlogItems/b1");
-      assert.strictEqual(card.data.blocked, null);
-      assert.ok(JSON.stringify(card.data.notes).includes("Not rebuilt"));
+      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Handled automatically", "still handled by itself");
+      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not counted as waiting on your answer");
+      await c.click(".blocked-answer-btn", "Steer");
+      await c.visible("#rs-backdrop");
+      assert.strictEqual(await c.page.locator("#rs-chat .rs-option").count(), 0, "no standard try-again choice");
+    },
+  },
+  {
+    name: "Usage limit: a big tag on the card with the Sydney restart time, once in the project header, nothing to answer",
+    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.usageLimit = { since: new Date(Date.now() - 60000).toISOString(), models: ["standard", "advanced"], accounts: {}, resetsAt: "2099-12-21T09:00:00Z" }; return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Usage limit reached", "the tag on the card");
+      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Restarts Mon 21 Dec, 8:00 pm Sydney time", "with the restart time");
+      assert.strictEqual(await c.page.locator(`.project[data-project-id="${PID}"] .usage-limit-tag-project`).count(), 1, "once in the project header");
+      await c.waitText(".usage-limit-tag-project", "1 ticket waiting", "with the count");
+      assert.strictEqual(await c.page.locator(".blocked-answer-btn").count(), 0, "no Answer button");
+      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not waiting on a person");
+      assert.strictEqual(await c.page.locator(".project-notify-btn").count(), 0, "nothing to send to build");
+      const size = await c.page.locator('.card[data-id="b1"] .usage-limit-text strong').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(size >= 16, `large, got ${size}px`);
     },
   },
   {
@@ -2490,7 +2728,7 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".perm-table").count(), 0, "there is no permissions matrix");
       await c.visible("#role-permissions .role-perm-row", "the permissions render");
       const rows = await c.page.evaluate(() => [...document.querySelectorAll("#role-permissions .role-perm-row label")].map((e) => e.textContent.trim()));
-      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
+      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Question bank", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
       await c.page.selectOption("#role-perm-concepts", "none");
       await c.click("#role-save", "Save role");
       await until(async () => (await c.page.evaluate(() => (globalThis.__fbStub.col("roles").get("rEng").permissions || {}).concepts)) === "none", "the change to persist", 5000);
@@ -4337,10 +4575,10 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
       const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
       await until(async () => (await counts()) === "visitors=120,engaged=36,tools=14,leads=2,aceCreated=2,won=1,revenue=US$12400", "the funnel starts at Visitors, then Revenue", 8000);
-      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card above the funnel, not funnel steps.
+      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card, not funnel steps.
       const paid = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-paid [data-paid]")].map((el) => el.dataset.paid + "=" + el.querySelector(".funnel-paid-value").textContent.replace(/,/g, "")).join());
       await until(async () => (await paid()) === "impressions=1500,clicks=120,ctr=8%,paidVisitors=70", "the Paid card: impressions, clicks, CTR and paid visitors", 5000);
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-paid").compareDocumentPosition(document.getElementById("funnel-stages")) & Node.DOCUMENT_POSITION_FOLLOWING), "the Paid card sits above the funnel");
+      assert.ok(await c.page.evaluate(() => ["funnel-cards", "funnel-stages", "funnel-vis", "funnel-paid", "funnel-ind", "funnel-ai"].every((id, i, all) => !i || (document.getElementById(all[i - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING))), "the funnel first, then Search & AI visibility, then the supporting detail");
       assert.strictEqual(await c.page.$eval("#funnel-stages .funnel-stage", (li) => li.dataset.stage), "visitors", "the funnel's first row is Visitors");
       assert.match(await c.page.getAttribute('[data-stage="leads"] .funnel-info', "title"), /Demo requests: 12 \(GA4 event counts, not people\).*1 other lead \(not from the website\)/, "demo requests and the leads not in the funnel in the Leads tooltip");
       assert.match(await c.page.getAttribute('[data-stage="aceCreated"] .funnel-info', "title"), /Open 1 · won 1 · lost 0/, "the ACE row's tooltip splits open / won / lost");
@@ -4415,6 +4653,84 @@ const scenarios = [
     },
   },
   {
+    // D1yPy48nwj1rIV2ztzly: scrolling the Conversion Funnel on a phone jumped, because every live update rewrote every
+    // section. Unchanged sections are left alone, an update waits for the scroll to stop, and what the reader is
+    // looking at stays put, as does a table scrolled sideways (public/js/steady-render.js).
+    name: "Conversion Funnel: live updates never move the page or a sideways-scrolled table under the reader",
+    seed: () => seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 120 },
+        i1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
+      },
+      visibilityQuestions: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`retail-media-${i + 10}`, { industry: "retail-media", text: `Retail media question number ${i + 1} for in-store screens`, active: true, order: i + 1 }])),
+      visibilityChecks: { v1: { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-10", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: {} } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-10"]', "the questions");
+      await unfold(c, "industries");
+      const settled = () => c.page.waitForTimeout(400); // the scroll is over (steady-render.js, STILL_MS)
+      // Writes as the server would: every listener on the page fires.
+      const write = (col, id, data) => c.page.evaluate(([co, i, d]) => { const b = window.__fbStub; b.col(co).set(i, d); b.notify(); }, [col, id, data]);
+      const same = (sel) => c.page.evaluate((q) => { const el = document.querySelector(q); return !!el && el === window.__kept; }, sel);
+      const keep = (sel) => c.page.evaluate((q) => { window.__kept = document.querySelector(q); }, sel);
+
+      // 1. An update that changes nothing in a section leaves its elements alone.
+      await settled();
+      await keep('#funnel-ind tr[data-ind="Grocery"]');
+      await write("visibilityChecks", "v2", { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-11", industry: "retail-media", siteRank: 3, named: null, cited: null, otherVendors: [], citedSources: [] });
+      await settled();
+      assert.ok(await same('#funnel-ind tr[data-ind="Grocery"]'), "By industry was not rewritten by an update to another section");
+
+      // 2. Reading By industry while Search & AI visibility far above it grows: the row stays where it is on the screen.
+      const row = '#funnel-ind tr[data-ind="Grocery"]';
+      await c.page.$eval(row, (el) => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 300, behavior: "instant" }));
+      await settled();
+      const topOf = () => c.page.$eval(row, (el) => Math.round(el.getBoundingClientRect().top));
+      const visHeight = () => c.page.$eval("#funnel-vis", (el) => el.offsetHeight);
+      const before = { top: await topOf(), vis: await visHeight() };
+      await write("visibilityChecks", "v3", { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-12", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Kevel"], citedSources: [] });
+      await until(async () => (await visHeight()) > before.vis + 100, "the visibility section to grow", 5000);
+      assert.ok(Math.abs((await topOf()) - before.top) <= 2, `the row being read stayed put: ${before.top} -> ${await topOf()}`);
+
+      // 3. While the page is scrolling an update waits; it lands once the scroll has stopped.
+      const cards = () => c.page.$eval("#funnel-cards", (el) => el.textContent);
+      const during = await c.page.evaluate(async () => {
+        const b = window.__fbStub, seen = [], cardsEl = document.getElementById("funnel-cards");
+        let writes = 0;
+        const mo = new MutationObserver(() => { writes += 1; });
+        mo.observe(document.getElementById("funnel-page"), { childList: true, subtree: true });
+        for (let i = 0; i < 12; i++) {
+          window.scrollBy({ top: -12, behavior: "instant" });
+          await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 30)));
+          if (i === 3) { b.col("funnelDaily").set("t2", { date: "2026-11-03", source: "ga4-total", users: 4321 }); b.notify(); }
+        }
+        await Promise.resolve();
+        seen.push(cardsEl.textContent.includes("4,441"));
+        mo.disconnect();
+        return { writes, shown: seen[0] };
+      });
+      assert.deepStrictEqual(during, { writes: 0, shown: false }, "nothing on the page is rewritten mid-scroll");
+      await until(async () => (await cards()).includes("4,441"), "the update to land once the scroll stops", 3000);
+
+      // 4. A table scrolled sideways keeps its place when its own numbers change (it only scrolls on a narrow screen).
+      const sideways = await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => { el.scrollLeft = 120; return el.scrollLeft; });
+      await settled();
+      await write("funnelDaily", "i2", { date: "2026-11-03", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 5 });
+      await until(async () => (await c.text('#funnel-ind tr[data-ind="Grocery"]')).includes("12"), "Grocery's visitors to update", 5000);
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => el.scrollLeft), sideways, "still scrolled sideways");
+      if (c.width <= 640) assert.ok(sideways > 0, "the table does scroll sideways on a phone");
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => getComputedStyle(el).overflowY), "hidden", "a table never takes the page's up and down swipe");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll");
+    },
+  },
+  {
     // CSmAMuwbwDkJjybn9oct: Conversion Funnel › By industry, under the headline cards. Visitors by GA4's
     // industry_interest (the last industry page viewed), a stacked mix bar, a sortable table, a row click that filters
     // the page, and a "⋯" menu per industry; with the custom dimension not registered it falls back with a tooltip.
@@ -4443,8 +4759,7 @@ const scenarios = [
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
       await c.visible("#funnel-ind", "the By industry section");
-      const pos = await c.page.evaluate(() => { const ind = document.getElementById("funnel-ind"); return { afterCards: !!(document.getElementById("funnel-cards").compareDocumentPosition(ind) & Node.DOCUMENT_POSITION_FOLLOWING), beforePaid: !!(ind.compareDocumentPosition(document.getElementById("funnel-paid")) & Node.DOCUMENT_POSITION_FOLLOWING) }; });
-      assert.deepStrictEqual(pos, { afterCards: true, beforePaid: true }, "directly under the headline cards, above the Paid card and the funnel");
+      await unfold(c, "industries");
       const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
       await until(async () => JSON.stringify((await rows()).slice(0, 2)) === JSON.stringify([["Telco", "40", "20%"], ["Grocery", "25", "13%"]]), "rows by visitors with their share", 8000);
       let r = await rows();
@@ -4573,6 +4888,8 @@ const scenarios = [
       assert.deepStrictEqual([await card("visitors"), await card("leads"), await ind("Telco", "visitors"), await ind("Telco", "engaged")], ["200", "2", "60", "40"], "unfiltered: each visitor once");
       // Visitors by channel: every channel, in the Paid / acquisition area.
       await c.visible("#funnel-paid .funnel-chan", "the Visitors by channel card");
+      assert.strictEqual(await c.page.locator("#funnel-paid .funnel-chan-row:visible").count(), 0, "its list is folded away");
+      await unfold(c, "channels");
       const chans = await c.page.$$eval("#funnel-paid .funnel-chan-row", (els) => els.map((e) => [e.dataset.chan, e.querySelector(".funnel-chan-count").textContent.trim()]));
       assert.deepStrictEqual(chans, [["Google Ads", "0"], ["Organic", "150"], ["Direct", "0"], ["Referral", "20"], ["AI assistants", "30"], ["AWS Marketplace", "0"]]);
       assert.match(await c.page.getAttribute('#funnel-paid .funnel-chan-row[data-chan="AI assistants"] .funnel-info', "title"), /AI assistant's answer.*people, counted in Visitors/);
@@ -4635,6 +4952,7 @@ const scenarios = [
       // The section sits under the headline cards: chart, three lines, purposes, operators.
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-cards").compareDocumentPosition(document.getElementById("funnel-ai")) & Node.DOCUMENT_POSITION_FOLLOWING));
       await c.visible("#funnel-ai .funnel-ai-chart", "the Human vs AI chart");
+      await unfold(c, "ai-requests", "industries");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai", "fromAi"]);
       assert.match(await c.page.getAttribute("#funnel-ai .funnel-ai-head .funnel-info", "title"), /different units/);
       const purposes = () => c.page.$$eval("#funnel-ai [data-ai-purpose]", (els) => els.map((e) => `${e.dataset.aiPurpose}=${e.querySelector(".funnel-chan-count").textContent.trim()}`).join());
@@ -4683,12 +5001,12 @@ const scenarios = [
   },
   {
     // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the three focus groups only,
-    // one tab each (Retail media first and selected); a tab holds only its group: scorecard, head-to-head, trend, Named
-    // instead, the questions (absent or not checked by default, all on a toggle) and its work. The selected tab is in the
+    // one card each, which is its tab (Retail media first and selected). Selecting one shows its detail and sets the question
+    // grid's Sector filter (fNGyjYNDMveisTEYYA2Z). The selected tab is in the
     // URL and survives a reload; the page's Industry filter selects a focus group's tab and is otherwise ignored; an
-    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the tabs
-    // scroll sideways and the page does not.
-    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, question gaps and all, add and deactivate a question",
+    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the cards
+    // stack and the page does not scroll sideways.
+    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, the question grid and side panel, add and deactivate a question",
     seed: () => seed({
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 }, t3: { date: "2026-11-02", source: "ga4-industry-users", industry: "Retail media", users: 30 } },
       visibilityQuestions: {
@@ -4712,48 +5030,53 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-ind").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under By industry");
-      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.textContent.trim()}=${e.getAttribute("aria-selected")}`));
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-stages").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under the funnel");
+      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector(".vis-card-title").textContent.trim()}=${e.getAttribute("aria-selected")}`));
       assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false"], "three tabs, Retail media selected");
       const panel = () => c.page.$$eval("#funnel-vis [role=tabpanel] [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
       assert.strictEqual(await panel(), "retail-media", "only Retail media's panel");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media"], "the scorecard is the open tab's only");
-      const said = () => c.page.$eval("#funnel-vis-body", (el) => el.innerText);
+      const said = () => c.page.$eval("#funnel-vis", (el) => el.innerText);
+      const bank = "#funnel-vis a[href='#question-bank']";
+      assert.strictEqual(await c.page.locator(bank).count(), 1, "one link to the website's own questions");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-instead");
       assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
       const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
       assert.strictEqual(await tile("named"), "100%", "Retail media named in its one AI answer");
       assert.strictEqual(await tile("ranked"), "–", "no search checked yet");
-      // Questions: absent or not checked by default; All questions on the toggle.
-      const qids = () => c.page.$$eval("#funnel-vis [data-vis-question]", (els) => els.map((e) => e.dataset.visQuestion).join());
-      assert.strictEqual(await qids(), "retail-media-05", "only the question not checked yet (04 is named and cited)");
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-qview="gaps"]')).trim(), "Absent or not checked (1)");
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await until(async () => (await qids()) === "retail-media-04,retail-media-05", "every Retail media question", 3000);
-      await c.click('#funnel-vis [data-vis-expand="retail-media-04"]', "expand a question");
-      await c.visible('#funnel-vis [data-vis-history="retail-media-04"]', "its history");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="retail-media-04"] [data-vis-cell="google-ai-overview"]')).trim(), "Named, cited");
-      // Omni-channel personalisation: no competitors set, so PH's own named and cited counts, "Competitors not set" in the tooltip.
+      // The grid follows the category; an unchecked question says so and is never zero; a row opens the side panel.
+      await until(async () => (await visRows(c)) === "retail-media-04,retail-media-05", "Retail media's questions, the checked one first", 8000);
+      assert.strictEqual((await c.text(visCell("retail-media-04", "ph"))).trim(), "Named, cited");
+      for (const col of ["winner", "ph", "v-broadsign", "checked"]) assert.strictEqual((await c.text(visCell("retail-media-05", col))).trim(), "Not checked", `${col} of an unchecked question`);
+      await c.click('#funnel-vis [data-vis-question="retail-media-04"]', "open a question");
+      await c.visible('#vis-drawer [data-vis-history="retail-media-04"]', "its history in the side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /Named, cited[\s\S]*VendorC[\s\S]*personalisationhub\.com/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#vis-drawer", "Escape closes it");
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visOpen), "retail-media-04", "focus goes back to the question");
+      // Omni-channel personalisation: its four starting competitors (goHunyb85omM2rNY1m70); one question is too thin to add more.
       await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
       await until(async () => (await panel()) === "omnichannel-personalisation", "its panel", 3000);
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/omnichannel-personalisation", "the tab is in the URL");
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "aria-selected"), "true");
       const op = '#funnel-vis [data-vis-h2h="omnichannel-personalisation"]';
-      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "none");
-      assert.match(await c.page.getAttribute(`${op} .funnel-ai-sub .funnel-info`, "title"), /^Competitors not set\./);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub"], "PH's line only");
-      assert.deepStrictEqual(await c.page.$$eval(`${op} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited"]);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1"]);
-      assert.strictEqual(await c.page.locator(`${op} [data-vis-also]`).count(), 0, "no Also named line");
+      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "set");
+      assert.match(await c.page.getAttribute(`${op} .vis-part-head .funnel-info`, "title"), /naming Dynamic Yield, Emarsys, MoEngage and Salesforce\..*Vendors are added from the data once answers to 5 questions are recorded/);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      const od = '#funnel-vis [data-vis-detail="omnichannel-personalisation"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${od} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${od} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1", "dynamicyield=0 of 1", "emarsys=0 of 1", "moengage=0 of 1", "salesforce=1 of 1"]);
+      assert.strictEqual(await c.page.locator(`${od} [data-vis-also]`).count(), 0, "no Also named line");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-vendor]", (els) => els.map((e) => e.dataset.visVendor)), ["Broadsign", "Salesforce"], "Named instead");
-      assert.strictEqual(await qids(), "omnichannel-personalisation-01", "absent: in no top 10, not named, not cited");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-01", "the grid to follow the category", 3000);
+      assert.strictEqual((await c.text(visCell("omnichannel-personalisation-01", "winner"))).trim(), "Salesforce");
       // Digital signage for retail: Broadsign, onQ Digital, Fusion Signage and Engagis; Criteo is not tracked here.
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       await until(async () => (await panel()) === "retail-digital-signage", "its panel", 3000);
       const ds = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
       assert.deepStrictEqual(await c.page.$$eval(`${ds} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
-      assert.strictEqual((await c.text(`${ds} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]`)).trim(), "1 of 1");
-      assert.strictEqual(await c.page.locator(`${ds} [data-vis-also]`).count(), 0, "Criteo only on Retail media");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-detail="retail-digital-signage"] [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]')).trim(), "1 of 1");
+      assert.strictEqual(await c.page.locator("#funnel-vis [data-vis-also]").count(), 0, "Criteo only on Retail media");
       // Arrow keys move between tabs.
       await c.page.focus('#funnel-vis [data-vis-tab="retail-digital-signage"]');
       await c.page.keyboard.press("ArrowLeft");
@@ -4765,11 +5088,7 @@ const scenarios = [
       await c.visible('#funnel-vis [data-vis-ind="retail-digital-signage"]', "the same tab after a reload");
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected"), "true");
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/retail-digital-signage", "the URL is kept");
-      // On a phone the tabs scroll sideways and the page does not.
-      if (c.width <= 640) {
-        assert.strictEqual(await c.page.$eval("#funnel-vis .vis-tabs", (el) => getComputedStyle(el).overflowX), "auto", "the tab bar scrolls sideways");
-        assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
-      }
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       // An editor adds a question: the focus groups only, the open tab by default.
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
@@ -4783,8 +5102,11 @@ const scenarios = [
       await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "the question's three-dots menu");
       await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
       await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/retail-digital-signage-01" && w.data && w.data.active === false), "the deactivate write", 5000);
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await c.visible('#funnel-vis [data-vis-question="retail-digital-signage-01"] .vis-pill', "the Inactive pill");
+      await c.click('#funnel-vis [data-vis-show="inactive"]', "Inactive");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-01", "the inactive question, kept", 3000);
+      await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "its menu");
+      await c.visible('#funnel-vis-pop [data-vis-act="activate"]', "Reactivate");
+      await c.page.keyboard.press("Escape");
       // The page's Industry filter: Retail media selects its tab; Grocery leaves the tabs as they are.
       await c.page.click("#funnel-filter-btn");
       await c.visible("#funnel-sheet", "the Filter sheet");
@@ -4815,6 +5137,7 @@ const scenarios = [
       await c.visible('#funnel-vis [data-vis-question="retail-media-01"]', "the question row");
       assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="retail-media-01"]').isVisible(), false, "no three-dots menu for a viewer");
+      await unfold(c, "vis-scorecard", "vis-work");
       assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-tile-metric="ranked"] .vis-tile-share', (el) => el.textContent.trim()), "0%");
       // QYFI58W1pVdzP0lvK08R: the work list reads every ticket, which only an admin may.
       assert.strictEqual((await c.text('#funnel-vis [data-vis-work-state="unavailable"]')).trim(), "Shown to admins");
@@ -4822,88 +5145,275 @@ const scenarios = [
     },
   },
   {
-    // T0b8wsoUHxdQnsJwr4Hm: Conversion Funnel › Question bank. The imported questions per owner page in the page's
-    // order with status and source; the duplicate report lists a question answered on more than one page and a
-    // near-duplicate pair; a question opens to its answer; read-only (no controls write). fAppe7i1v2DIeG6vL5iS: each
-    // question's sync state to WordPress, the last sync time in Sydney time and the sync log.
-    name: "Conversion Funnel: Question bank - questions per page in order, duplicate report, answer on expand, sync state, read-only",
-    seed: () => seed({
-      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
-      siteQuestions: {
-        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
-        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
-        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
-        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
-        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
-        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
-        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
-        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
-      },
-      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
-      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
-      siteQuestionSync: {
-        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
-        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
-      },
-      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
-      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
-    }),
+    // YXo5CdmxpcsFtLGyk5gn: Support › Question bank, moved out of the Conversion Funnel (T0b8wsoUHxdQnsJwr4Hm,
+    // fAppe7i1v2DIeG6vL5iS, 5ZkQWpBtUpTQusW0MyrT): the menu order, the grid with one row per question, filters that
+    // combine and stay in the URL, Needs you, linked articles with a missing or unpublished one flagged, AI performance
+    // only where a question is tied to a visibility question, the drawer, the duplicate report and the sync log.
+    name: "Support: Question bank - grid, combined filters in the URL, linked help articles, AI performance, question detail, duplicates and sync log",
+    seed: () => {
+      const s = questionBankSeed();
+      for (const id of ["home-01", "personalisation-01", "q-new", "ai-agents-01"]) {
+        const d = s.docs.siteQuestions[id], hash = siteQuestions.gateOf(siteQuestions.normaliseEntry(id, d)).hash;
+        (d.pending || d).review = { hash, result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      }
+      return s;
+    },
     async run(c) {
       await c.boardReady();
-      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      await c.visible("#funnel-qb [data-qb-report]", "the duplicate report");
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-vis").compareDocumentPosition(document.getElementById("funnel-qb")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under Search & AI visibility");
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-total]")).trim(), "8 questions on 5 pages");
-      const same = await c.page.$$eval('#funnel-qb [data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
+      const menu = await c.page.$$eval('[data-nav-group="publish"] .nav-drawer-item', (els) => els.map((e) => e.id));
+      assert.deepStrictEqual(menu.slice(0, 3), ["support-inbox-btn", "question-bank-btn", "faq-articles-btn"]);
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      const G = "#qb-grid", ids = () => c.page.$$eval(`${G} .ag-center-cols-container [row-id], ${G} .ag-pinned-left-cols-container [row-id]`, (els) => [...new Set(els.map((e) => e.getAttribute("row-id")))].sort());
+      const shows = (want, what) => until(async () => (await ids()).join() === want.slice().sort().join(), what, 6000);
+      const row = (id, col) => `${G} [row-id="${id}"] [col-id="${col}"]`;
+      const hash = () => c.page.evaluate(() => location.hash);
+      const pick = async (col, value) => {
+        await c.click(`${G} .ag-header-cell[col-id="${col}"] .pl-trigger`, `the ${col} filter`);
+        await c.click(`.pl-pop .pl-opt:has([data-v="${value}"])`, `pick ${value}`);
+        await c.page.keyboard.press("Escape");
+      };
+      if (c.width <= 640) return; // a phone's grid is the viewer scenario below
+      const LIVE = ["home-01", "personalisation-02", "personalisation-01", "ai-agents-01", "grocery-01", "retail-media-01", "q-new", "q-short"];
+      await shows(LIVE, "every question that is not retired");
+      assert.strictEqual(await hash(), "#question-bank");
+      assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      assert.strictEqual((await c.text("#qb-count [data-qb-total]")).trim(), "8", "the count list_site_questions gives");
+      assert.strictEqual((await c.text("#qb-count [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
+      assert.strictEqual(await c.page.locator("#question-bank-page p:visible").count(), 0, "no explanatory copy");
+      // The row.
+      assert.match(await c.text(row("home-01", "status")), /Published\s+Held for Rob/);
+      assert.match(await c.text(row("home-01", "sources")), /1 source/);
+      assert.match(await c.text(row("home-01", "updated")), /the import/);
+      assert.match(await c.text(row("personalisation-02", "categories")), /Omni-channel personalisation/);
+      await until(async () => /Old one[\s\S]*Missing · \+1 more/.test(await c.text(row("personalisation-02", "articles"))), "the missing article flagged", 5000);
+      assert.match(await c.text(row("ai-agents-01", "articles")), /Draft one[\s\S]*Not published · \+1 more/);
+      assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
+      assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
+      // Test steps 3 and 4: filters combine and stay in the URL.
+      await pick("articles", "how-qr-control-works");
+      await shows(["personalisation-02", "ai-agents-01"], "every question linking to the article");
+      await pick("page", "/personalisation/");
+      await shows(["personalisation-02"], "both filters");
+      assert.strictEqual(await hash(), "#question-bank?page=/personalisation/&article=how-qr-control-works");
+      assert.strictEqual((await c.text("#qb-count [data-qb-shown]")).trim(), "1");
+      await c.page.reload();
+      await shows(["personalisation-02"], "the same filters after a reload");
+      await c.click("#qb-clear", "Clear filters");
+      await shows(LIVE, "everything again");
+      assert.strictEqual(await hash(), "#question-bank");
+      await pick("status", "retired");
+      await shows(["q-gone"], "retired questions, when asked for");
+      await c.click("#qb-clear", "Clear filters");
+      // Test step 5.
+      assert.strictEqual((await c.text("#qb-needs-count")).trim(), "4");
+      await c.click("#qb-needs", "Needs you");
+      // xwMyb9PcQ5lrsIhMBCTz: held and fact checked, a live question included, as on the review ticket; q-short is held but not checked yet.
+      await shows(["ai-agents-01", "home-01", "personalisation-01", "q-new"], "only the questions Rob is asked about");
+      assert.match(await c.text(`${G} [row-id="ai-agents-01"] [data-qb-status]`), /Published\s+Needs Rob/);
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      // Test step 6.
+      await c.click(`${G} [data-qb-open="home-01"]`, "open a question");
+      await c.visible("#qb-drawer [data-qb-history]", "its history");
+      assert.strictEqual(await hash(), "#question-bank/home-01?needs=you");
+      assert.match(await c.text('#qb-drawer [data-qb-answer="home-01"]'), /^Your own customer data\./, "the live answer first");
+      assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
+      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
+      assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
+      assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["changed", "withdrawn", "reviewed", "change-proposed"], "newest first in the order saved, this question's only");
+      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
+      assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "Escape closes it");
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      await c.click(`${G} [data-qb-open="personalisation-01"]`, "a question being taken off its page");
+      assert.match(await c.text("#qb-drawer-body"), /Removal waiting[\s\S]*Held for Rob · No source[\s\S]*Answered elsewhere/i);
+      await c.page.keyboard.press("Escape");
+      // The duplicate report and the sync log came with it.
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      const same = await c.page.$$eval('[data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
       assert.strictEqual(same, "/,/ai-agents/,/personalisation/", "one question answered on home, /ai-agents/ and /personalisation/");
-      await c.click('#funnel-qb [data-qb-fold="near"]', "open Near-duplicates");
-      await c.visible('#funnel-qb [data-qb-near="retail-media-01|grocery-01"], #funnel-qb [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
-      // A two-word owner question is compared too: a longer question holding all its words is shown as "contains".
-      const contains = '#funnel-qb [data-qb-near="personalisation-02|q-short"], #funnel-qb [data-qb-near="q-short|personalisation-02"]';
-      await c.visible(contains, "the short question's near-duplicate");
+      await c.visible('[data-qb-near="retail-media-01|grocery-01"], [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
+      const contains = '[data-qb-near="personalisation-02|q-short"], [data-qb-near="q-short|personalisation-02"]';
       assert.match(await c.page.locator(contains).locator("td").last().innerText(), /^50%, contains$/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-part="nopage"] .vis-none')).trim(), "None");
-      // By page: home first, then by path; a page opens to its questions in order.
-      const pages = await c.page.$$eval("#funnel-qb [data-qb-pg]", (els) => els.map((e) => e.dataset.qbPg).join());
-      assert.strictEqual(pages, "/,/ai-agents/,/industries/grocery/,/industries/retail-media/,/personalisation/");
-      await c.click('#funnel-qb [data-qb-fold="page:/personalisation/"]', "open /personalisation/");
-      const ids = await c.page.$$eval('#funnel-qb [data-qb-pg="/personalisation/"] [data-qb-question]', (els) => els.map((e) => e.dataset.qbQuestion).join());
-      assert.strictEqual(ids, "personalisation-01,personalisation-02", "in the page's order");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-status]')).trim(), "Published");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-source]')).trim(), "Existing page");
-      await c.click('#funnel-qb [data-qb-fold="page:/industries/grocery/"]', "open the grocery page");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-status]')).trim(), "Proposed");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-source]')).trim(), "Visibility question: grocery-07");
-      await c.click('#funnel-qb [data-qb-fold="page:/"]', "open the home page");
-      await c.click('#funnel-qb [data-qb-expand="home-01"]', "open a question");
-      await c.visible('#funnel-qb [data-qb-answer="home-01"]', "its answer");
-      assert.strictEqual(await c.page.getAttribute('#funnel-qb [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/", "a link in the answer");
-      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select, #funnel-qb [data-editor-only]").count(), 0, "read-only");
-      assert.strictEqual(await c.page.locator("#funnel-qb p:visible").count(), 0, "no explanatory copy");
-      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestions/")), "the page writes nothing");
-      // fAppe7i1v2DIeG6vL5iS: each question's sync state, the last sync time in Sydney time, and the sync log.
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]')).trim(), "Synced");
-      assert.match(await c.page.getAttribute('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]', "title"), /^Last synced 16 Dec 2026, 3:12 pm Sydney$/);
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"]'), /Last synced 16 Dec 2026, 3:12 pm Sydney/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync]')).trim(), "Sync failed");
-      assert.match(await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync-reason]'), /Refused by the duplicate check/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-sync]')).trim(), "Pending");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-sync]')).trim(), "Console only");
-      await c.click('#funnel-qb [data-qb-fold="synclog"]', "open the sync log");
-      assert.match(await c.text('#funnel-qb [data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
-      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select").count(), 0, "still read-only");
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.match(await c.text('[data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
+      assert.strictEqual(await hash(), "#question-bank/sync-log?needs=you");
+      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestion")), "the page writes nothing itself");
+      // Test step 8, and the funnel no longer has it.
+      await c.page.evaluate(() => { location.hash = "#promote/conversion-funnel/question-bank"; });
+      await shows(LIVE, "an old link opens the section");
+      assert.strictEqual(await hash(), "#question-bank");
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      assert.strictEqual(await c.page.locator("#funnel-qb").count(), 0);
+      assert.strictEqual(await c.page.locator("#question-bank-page").isVisible(), false);
+    },
+  },
+  {
+    // YXo5CdmxpcsFtLGyk5gn, test step 7: an editor's edit and retirement post to the server's own endpoints with the hash
+    // of the text shown and a reason; Approve is off, with why, for a held question; a refusal is shown.
+    name: "Support: Question bank - edit, approve and retire from the three-dots menu",
+    seed: () => {
+      const s = questionBankSeed();
+      s.docs.siteQuestions["q-ready"] = { question: "Can screens show tram times?", answer: "Yes, from a feed.", ownerPath: "/", ownerPageId: 2389, order: 3, status: "proposed", source: { kind: "search-query", ref: "tram" }, slugs: [], sources: [{ kind: "product-doc", url: "https://x.example/", title: "T", publisher: "" }], updatedByEmail: "seed" };
+      const ready = siteQuestions.normaliseEntry("q-ready", s.docs.siteQuestions["q-ready"]);
+      s.docs.siteQuestions["q-ready"].review = { hash: siteQuestions.textHash(ready), result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      return { ...s, questionAnswer: { approve: { status: 409, body: { error: "The text has changed since it was shown: read it again." } } } };
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "a held question's menu");
+      assert.ok(await c.page.locator('#qb-pop [data-qb-act="approve"]').isDisabled());
+      assert.match(await c.text('#qb-pop [data-qb-act="approve"]'), /not been fact checked yet/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-pop", "Escape closes the menu");
+      // A retirement would drop the rewording that waits: it asks first, and Cancel sends nothing.
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "the menu again");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.waitText("#dialog-message", "Change waiting. Retiring the question drops that change.");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-message", "the question is closed");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.click('#qb-grid [data-qb-menu="retail-media-01"]', "a live question's menu");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.visible("#qb-form", "the form");
+      assert.strictEqual(await c.page.inputValue("#qbf-answer"), "A platform.");
+      await c.page.fill("#qbf-answer", "A platform for screens in your stores.");
+      await c.click("#qb-save", "Save with no reason");
+      await c.waitText("#qb-drawer-status", "Say why");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.page.fill("#qbf-why", "Clearer");
+      await c.click("#qbf-source-add", "Add source");
+      await c.page.fill('[data-qb-src-row] [data-f="title"]', "Guide");
+      await c.page.fill('[data-qb-src-row] [data-f="url"]', "https://personalisationhub.com/support-centre/a/b/");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "Saved. It waits for its fact check. The website keeps the current version until then.");
+      const { hash, ...sent } = c.questionCalls[0].body;
+      assert.match(hash, /^[0-9a-f]{14}$/);
+      assert.deepStrictEqual([c.questionCalls[0].action, sent], ["save", { id: "retail-media-01", why: "Clearer", answer: "A platform for screens in your stores.", sources: [{ kind: "help-article", title: "Guide", url: "https://personalisationhub.com/support-centre/a/b/", publisher: "" }] }]);
+      await c.hidden("#qb-form", "back to the question");
+      // Off a synced page and reworded in one save: refused before it is sent.
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="personalisation-02"]', "a question on a synced page");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.page.selectOption("#qbf-page", "/ai-agents/");
+      await c.page.fill("#qbf-answer", "One.");
+      await c.page.fill("#qbf-why", "x");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "takes the question off the website");
+      assert.strictEqual(c.questionCalls.length, 1);
+      await c.click("#qb-cancel", "Cancel");
+      await c.click("#dialog-ok", "Discard");
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-open="retail-media-01"]', "back to the first question");
+      await c.click("#qb-drawer-menu", "the drawer's menu");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.page.fill("#dialog-field-0", "Out of date");
+      await c.click("#dialog-ok", "Retire");
+      await c.waitText("#qb-drawer-status", "Retirement asked for.");
+      assert.deepStrictEqual(c.questionCalls[1], { action: "retire", body: { id: "retail-media-01", why: "Out of date" } });
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="q-ready"]', "a proposed question with a source");
+      await c.click('#qb-pop [data-qb-act="approve"]', "Approve");
+      assert.match(await c.text("#dialog-message"), /Can screens show tram times\?[\s\S]*Yes, from a feed\./, "the text being approved is shown");
+      await c.click("#dialog-ok", "Approve");
+      await c.waitText("#qb-status", "Not approved: The text has changed since it was shown: read it again.");
+      assert.strictEqual(c.questionCalls[2].action, "approve");
+      c.expectProblem(/409/);
+    },
+  },
+  {
+    name: "Support: Question bank - a viewer reads it with no menus, and on a phone nothing scrolls sideways",
+    seed: () => ({ ...questionBankSeed(), user: { email: "viewer@ph.example", role: "viewer" } }),
+    async run(c) {
+      await c.boardReady();
+      await c.page.setViewportSize({ width: 390, height: 844 });
+      await c.page.evaluate(() => { location.hash = "#question-bank"; });
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.strictEqual(await c.page.locator("#qb-grid [data-qb-menu]:visible").count(), 0);
+      const wide = () => c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.strictEqual(await wide(), 0, "no sideways page scroll");
+      assert.ok(await c.page.evaluate(() => { const v = document.querySelector("#qb-grid .ag-center-cols-viewport"); return v.scrollWidth <= v.clientWidth + 1; }), "nor in the grid");
+      await c.click('[data-qb-phone-filter="articles"]', "the Help articles filter");
+      await c.click('.pl-pop .pl-opt:has([data-v="how-qr-control-works"])', "pick an article");
+      await until(async () => (await c.page.locator("#qb-grid [data-qb-open]").count()) === 2, "the filtered questions", 5000);
+      await c.page.keyboard.press("Escape");
+      await c.click('#qb-grid [data-qb-open="personalisation-02"]', "open a question");
+      await c.visible('#qb-drawer [data-qb-article-flag="missing"]', "its missing article");
+      assert.strictEqual(await c.page.locator("#qb-drawer-menu").isVisible(), false, "no menu for a viewer");
+      assert.strictEqual(await wide(), 0);
     },
   },
   {
     // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn,
     // CmyZ9LwO1iig8O16FmhS: on the Retail media tab, "PH vs competitors" (always open): the share of AI answers naming
     // Personalisation Hub and each of Retail media's competitors (Broadsign, onQ Digital, Fusion Signage, Engagis) per run,
-    // each line drawn differently, and the latest run per surface with PH's named and cited counts ("Not checked" where
+    // each line in its own colour with its own marker and label, and, folded away, the latest run per surface with PH's named and cited counts ("Not checked" where
     // the surface never checks them). "onQ Digital Group" counts as onQ Digital, "OnQ Solutions" does not; "Fusion" alone
-    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry or column, only a
+    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry, bar or column, only a
     // separate quieter "Also named: Criteo n of m" line per surface with an info tooltip. A question's location shows
     // beside its text and is set in the form.
+    name: "Conversion Funnel: Search & AI visibility - summary first: cards, ranked bars, Fix next, stale check warning; the grid sorts by a competitor and filters by sector and Losing",
+    seed: () => {
+      const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      const ai = (n, slug, i, otherVendors, named = false, citedSources = []) => [`${day(n)}_google-ai-overview_${slug}-${i}`, { runDate: day(n), surface: "google-ai-overview", questionId: `${slug}-${i}`, industry: slug, siteRank: null, named, cited: named, otherVendors, citedSources }];
+      return seed({
+        visibilityQuestions: Object.fromEntries([...[1, 2, 3, 4, 5, 6].map((i) => ["retail-media", i]), ...[1, 2].map((i) => ["retail-digital-signage", i])].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),
+        visibilityChecks: Object.fromEntries([
+          ai(20, "retail-media", 1, ["Broadsign", "Criteo"]), ai(20, "retail-media", 2, ["Broadsign", "Kevel"]), ai(20, "retail-media", 3, ["Broadsign"]),
+          ai(10, "retail-media", 1, ["Kevel", "Criteo"]), ai(10, "retail-media", 2, ["Broadsign"], false, ["broadsign.com"]), ai(10, "retail-media", 3, ["Broadsign"], true), ai(10, "retail-media", 4, ["Broadsign", "Engagis"]), ai(10, "retail-media", 5, ["Criteo"]),
+          ai(10, "retail-digital-signage", 1, ["Broadsign"]), ai(10, "retail-digital-signage", 2, ["Engagis"], false, ["engagis.com.au"]),
+        ]),
+      });
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      // The last check is ten days old.
+      await c.visible("#funnel-vis [data-vis-stale]", "the warning");
+      assert.match(await c.text("#funnel-vis [data-vis-stale]"), /Last check .*, 10 days ago/);
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      // A card: counts with every share, the gap and which way it moved; one run, no trend.
+      const row = (slug, k) => c.text(`#funnel-vis [data-vis-tab="${slug}"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await row("retail-media", "ph"), await row("retail-media", "leader")], ["Personalisation Hub 12.5% 1 of 8", "Broadsign 75% 6 of 8"]);
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-trend]')).trim(), "Closing");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-tab="retail-digital-signage"] [data-vis-card-trend]').count(), 0, "one run: no trend");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-bar]", (els) => els.map((e) => e.dataset.visBar)), ["broadsign", "kevel", "engagis", "ph"], "ranked, no Criteo");
+      // Fix next: a leader named and Personalisation Hub not; each opens its question.
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-fix]", (els) => els.map((e) => e.dataset.visOpen)), ["retail-media-4", "retail-media-2", "retail-media-1"]);
+      await c.click('#funnel-vis [data-vis-open="retail-media-2"][data-vis-fix]', "a question to fix");
+      await c.visible("#vis-drawer", "its side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-panel-score="broadsign"]'), /Named, website cited\s*2/);
+      await c.click("#vis-drawer-close", "close it");
+      // The grid, on Retail media: the losing questions first; a click on Broadsign puts its best scores on top, unchecked last.
+      await until(async () => (await visRows(c)) === "retail-media-1,retail-media-2,retail-media-4,retail-media-3,retail-media-5,retail-media-6", "Retail media's questions, losing first", 8000);
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis-grid .ag-header-cell[col-id^="v-"]', (els) => els.map((e) => e.getAttribute("col-id")).sort()), ["v-broadsign", "v-engagis", "v-fusion", "v-kevel", "v-onq"], "a column per competitor");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort by Broadsign");
+      await until(async () => (await visRows(c)) === "retail-media-2,retail-media-4,retail-media-3,retail-media-1,retail-media-5,retail-media-6", "Broadsign's scores in order", 3000);
+      assert.strictEqual((await c.text(visCell("retail-media-6", "v-broadsign"))).trim(), "Not checked");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort the other way");
+      await until(async () => (await visRows(c)).endsWith("retail-media-2,retail-media-6"), "unchecked still last", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing");
+      await until(async () => (await visRows(c)).split(",").sort().join() === "retail-media-1,retail-media-2,retail-media-4", "a competitor named and Personalisation Hub not", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing off");
+      // Another sector, by the filter above the grid; then all of them, with the Sector column back.
+      await c.click('#funnel-vis-filters [data-vis-filter="sector"]', "the Sector filter");
+      await c.click('.pl-pop input[data-v="retail-media"]', "untick Retail media");
+      await c.click('.pl-pop input[data-v="retail-digital-signage"]', "tick Digital signage for retail");
+      await c.page.keyboard.press("Escape");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Engagis"]', "sort by Engagis");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-2,retail-digital-signage-1", "Engagis's scores in order", 3000);
+      await c.click("#funnel-vis-clear", "Clear filters");
+      await until(async () => (await visRows(c)).split(",").length === 8, "every question", 3000);
+      if (c.width > 640) await c.visible('#funnel-vis-grid .ag-header-cell[col-id="sector"]', "the Sector column");
+      // One colour per vendor everywhere: card, bars, chart, grid.
+      const colours = await c.page.$$eval('#funnel-vis [data-vis-colour="broadsign"], #funnel-vis [data-vis-line="broadsign"], #funnel-vis .vis-dot[data-line="broadsign"]', (els) => [...new Set(els.map((e) => getComputedStyle(e).color))]);
+      assert.deepStrictEqual(colours, ["rgb(214, 40, 40)"]);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
     name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign, onQ Digital, Fusion Signage and Engagis by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
     seed: () => seed({
       visibilityQuestions: {
@@ -4929,44 +5439,53 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
+      const h2h = '#funnel-vis [data-vis-h2h="retail-media"]', detail = '#funnel-vis [data-vis-detail="retail-media"]';
       await c.visible(h2h, "the PH vs competitors block");
-      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-score-wrap")), "it sits under Retail media's scorecard");
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
-      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-fold]`).count(), 0, "always open, no fold");
+      assert.strictEqual(await c.page.locator(`${h2h} [data-fold]`).count(), 0, "always open, no fold");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
-      assert.match(await c.page.getAttribute(`${h2h} .funnel-ai-sub .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
+      assert.match(await c.page.getAttribute(`${h2h} .vis-part-head .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
       for (const l of ["ph", "broadsign", "onq", "fusion", "engagis"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
       assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
-      assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="broadsign"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="onq"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
+      assert.match(await c.page.$eval(`${h2h} .vis-dot[data-line="broadsign"][data-vis-run="2026-12-13"]`, (el) => el.title), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="onq"]`, (els) => els.map((e) => e.title)),
         ["onQ Digital, 12 Dec 2026: 0% (0 of 2 answers)", "onQ Digital, 13 Dec 2026: 33.3% (1 of 3 answers)"], "onQ Digital Group counts as onQ Digital; OnQ Solutions does not");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="fusion"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="fusion"]`, (els) => els.map((e) => e.title)),
         ["Fusion Signage, 12 Dec 2026: 0% (0 of 2 answers)", "Fusion Signage, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Fusion Signage counts; a bare Fusion does not");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="engagis"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="engagis"]`, (els) => els.map((e) => e.title)),
         ["Engagis, 12 Dec 2026: 0% (0 of 2 answers)", "Engagis, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Impress Plus counts as Engagis");
-      const dash = (l) => c.page.$eval(`${h2h} .vis-chart polyline[data-line="${l}"]`, (el) => getComputedStyle(el).strokeDasharray);
-      const dashes = await Promise.all(["ph", "broadsign", "onq", "fusion", "engagis"].map(dash));
-      assert.strictEqual(new Set(dashes).size, 5, `every line is drawn differently: ${dashes.join(" | ")}`);
-      const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
+      // fNGyjYNDMveisTEYYA2Z: a colour and a marker each, a name at every line's end, Personalisation Hub teal and heaviest.
+      const look = await c.page.$$eval(`${h2h} [data-vis-line]`, (els) => els.map((e) => [e.dataset.visLine, getComputedStyle(e).color, e.querySelector("svg").innerHTML]));
+      assert.deepStrictEqual([look.length, new Set(look.map((x) => x[1])).size, new Set(look.map((x) => x[2])).size], [5, 5, 5], "every vendor has its own colour and marker");
+      assert.strictEqual(look[0][1], "rgb(22, 155, 194)", "Personalisation Hub is the brand teal");
+      const weight = (l) => c.page.$eval(`${h2h} polyline[data-line="${l}"]`, (e) => parseFloat(getComputedStyle(e).strokeWidth));
+      assert.ok((await weight("ph")) >= 2 * (await weight("broadsign")), "and the heaviest line");
+      const ends = await c.page.$$eval(`${h2h} .vis-end`, (els) => els.map((e) => e.getBoundingClientRect().top).sort((x, y) => x - y));
+      assert.ok(ends.length === 5 && ends.every((y, k) => !k || y - ends[k - 1] >= 15), "the names at the ends never overlap");
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap a legend item");
+      assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-line="onq"]`, "aria-pressed"), "true");
+      await until(async () => (await c.page.$eval(`${h2h} polyline[data-line="broadsign"]`, (e) => +getComputedStyle(e).opacity)) < 0.3 && (await c.page.$eval(`${h2h} polyline[data-line="onq"]`, (e) => +getComputedStyle(e).opacity)) === 1, "its line to stand out", 3000);
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap it again");
+      await unfold(c, "vis-surfaces");
+      const cell = (s, k) => c.text(`${detail} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
       const cells = (s) => Promise.all(["ph", "ph-cited", "broadsign", "onq", "fusion", "engagis"].map((k) => cell(s, k)));
       assert.deepStrictEqual(await cells("google-ai-overview"), ["1 of 3", "0 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
       assert.deepStrictEqual(await cells("web-search"), ["Not checked", "Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
-      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      assert.strictEqual(await c.page.locator(`${detail} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
       // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
-      const also = `${h2h} [data-vis-also="criteo"]`;
+      const also = `${detail} [data-vis-also="criteo"]`;
       await c.visible(also, "the Also named line");
       assert.strictEqual((await c.text(also)).replace(/\s+/g, " ").trim().replace(/\s*info$/, ""), "Also named: Criteo 2 of 3 Google AI Overview · 0 of 2 Web search");
       assert.strictEqual(await c.page.getAttribute(`${also} .funnel-info`, "title"), "Tracked to see whether Personalisation Hub appears next to Criteo; not a competitor. CitrusAd and PromoteIQ count as Criteo.");
       assert.ok(await c.page.$eval(also, (el) => el.previousElementSibling && !!el.previousElementSibling.querySelector(".vis-h2h-table")), "it sits under the table, apart from it");
       assert.ok(await c.page.$eval(also, (el) => parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentElement.querySelector(".vis-h2h-table td")).fontSize)), "quieter than the table");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
-      assert.match(await c.text(`${h2h} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
+      assert.match(await c.text(`${detail} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
       // Nowhere in the section does "vs", "competitor" or "rival" sit next to Criteo: in the text, a tooltip or a label
       // (the Also named line's own tooltip says "not a competitor", the wording the ticket gives).
-      const said = await c.page.$eval("#funnel-vis-body", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
+      const said = await c.page.$eval("#funnel-vis", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
       assert.ok(!/(\bvs\b|versus|competitor|rival|head-to-head)[^\n]{0,40}criteo|criteo[^\n]{0,40}(\bvs\b|versus|competitor|rival|head-to-head)/i.test(said), "Criteo is never beside vs, competitor, rival or head-to-head");
       assert.ok(!/\(competitor\)|\(also named\)|rival/i.test(said), "no vendor label carries a competitor or also-named suffix");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="grocery"]').count(), 0, "Grocery is not shown");
@@ -4978,7 +5497,8 @@ const scenarios = [
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-location]').count(), 0, "a question with no location shows none");
       await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
       // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "not checked yet on any surface");
+      assert.strictEqual((await c.text(visCell("retail-media-14", "ph"))).trim(), "Not checked", "not checked yet on any surface");
+      assert.strictEqual(await c.page.locator('#funnel-vis-grid [col-id="v-criteo"], #funnel-vis [data-vis-bar="criteo"], #funnel-vis [data-vis-card-row] [data-vis-colour="criteo"]').count(), 0, "Criteo has no column, bar or place on a card");
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
       assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
@@ -4989,6 +5509,48 @@ const scenarios = [
       await c.click("#funnel-vis-form-save", "Save");
       const locQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "onQ CMS alternatives for retail media"), "the located question's write", 5000);
       assert.strictEqual(locQ.data.location, "Australia");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // goHunyb85omM2rNY1m70: the top performers in AI answers are tracked beside the fixed competitors, marked "From
+    // data"; one that dropped out is named on a quieter line; the target to beat gives the leaders, both shares and the
+    // gap; an excluded vendor (Criteo, a retailer's own network) is in none of them; the work list says what each
+    // ticket is aimed at.
+    name: "Conversion Funnel: Search & AI visibility - top performers added from the data, one dropped out, the target to beat and what the work is aimed at",
+    seed: () => {
+      const ds = (runDate, n, otherVendors, named = false) => [`${runDate}_google-ai-overview_retail-digital-signage-0${n}`, { runDate, surface: "google-ai-overview", questionId: `retail-digital-signage-0${n}`, industry: "retail-digital-signage", siteRank: null, named, cited: false, otherVendors, citedSources: [] }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`retail-digital-signage-0${n}`, { industry: "retail-digital-signage", text: `Signage question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ...[1, 2, 3, 4, 5].map((n) => ds("2026-12-01", n, n < 3 ? ["Old Co", "Criteo"] : [])),
+          ...["2026-12-08", "2026-12-15"].flatMap((d) => [ds(d, 1, ["OptiSigns", "ScreenCloud", "Yodeck", "Walmart Connect"]), ds(d, 2, ["ScreenCloud", "Walmart Connect", "V1"]), ds(d, 3, ["Yodeck", "OptiSigns", "ScreenCloud", "V2"]), ds(d, 4, ["OptiSigns", "Criteo", "V1", "V2"]), ds(d, 5, ["V1", "V2"], true)]),
+        ]),
+      });
+      s.docs.backlogItems.aim = { projectId: PID, title: "Search & AI: retail signage page", desc: "Aimed at: OptiSigns · retail-digital-signage-01", type: "feature", category: "Website", status: "backlog", createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      const h = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
+      await c.visible(h, "the head-to-head");
+      const legend = await c.page.$$eval(`${h} [data-vis-vendor-line]`, (els) => els.map((e) => `${e.querySelector("button span").textContent}${e.querySelector("[data-vis-from-data]") ? "*" : ""}`));
+      assert.deepStrictEqual(legend, ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis", "OptiSigns*", "ScreenCloud*", "V1*", "V2*", "Yodeck*"], "the added vendors are marked, the fixed ones are not; no Criteo or Walmart Connect");
+      const looks = await c.page.$$eval(`${h} [data-vis-line]`, (els) => els.map((e) => getComputedStyle(e).color));
+      assert.deepStrictEqual([looks.length, new Set(looks).size], [10, 10], "every vendor has its own colour, the added ones too");
+      assert.strictEqual((await c.text(`${h} [data-vis-dropped-vendor="oldco"]`)).trim(), "Old Co (1 Dec 2026)");
+      assert.match(await c.page.getAttribute(`${h} [data-vis-dropped-vendor="oldco"]`, "title"), /^1 Dec 2026: 2 of 5; 8 Dec 2026: 0 of 5/, "its history is kept");
+      const card = '#funnel-vis [data-vis-tab="retail-digital-signage"]';
+      const line = (k) => c.text(`${card} [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await line("ph"), await line("leader"), (await c.text(`${card} [data-vis-card-gap]`)).trim()], ["Personalisation Hub 13.3% 2 of 15", "OptiSigns and 3 more 40% 6 of 15", "26.7 pts behind"]);
+      assert.match(await c.page.getAttribute(card, "title"), /^OptiSigns, ScreenCloud, V1 and V2: 6 of 15 AI answers\. 3 runs/);
+      await unfold(c, "vis-work");
+      await c.visible('#funnel-vis [data-vis-work-item="aim"]', "the work ticket");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-work-item="aim"] [data-vis-work-aimed]')).trim(), "OptiSigns: Signage question 1");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },
@@ -5025,8 +5587,8 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-work");
       await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media scorecard");
-      assert.ok(await c.page.evaluate(() => { const t = document.querySelector("#funnel-vis [role=tablist]"); const b = document.querySelector("#funnel-vis .vis-score-wrap"); return !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), "the scorecard sits at the top of the tab, under the tab bar");
       const tile = (slug, m, col) => c.text(`#funnel-vis [data-vis-tile="${slug}"] [data-vis-tile-metric="${m}"] ${col}`).then((t) => t.trim());
       // Retail media, Named: 50% at the 12 Dec baseline and on 13 Dec, 0% on 15 Dec.
       assert.strictEqual(await tile("retail-media", "named", ".vis-tile-share"), "0%");
@@ -5038,7 +5600,6 @@ const scenarios = [
       // In top 10: 0 of 2 at the baseline, 1 of 2 on 15 Dec.
       assert.strictEqual(await tile("retail-media", "ranked", ".vis-tile-share"), "50%");
       assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="ranked"] [data-vis-vs="baseline"]', (el) => el.classList.contains("up")), "coloured up");
-      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-unchecked="retail-media"]').count(), 0, "every Retail media question was checked");
       // Work status for Retail media: tickets naming it, live first with the day it went live; an archived ticket that
       // never went live is left out, and one naming only signage and connected wording is on another tab.
       await c.visible("#funnel-vis [data-vis-work-item]", "the work list");
@@ -5050,35 +5611,34 @@ const scenarios = [
       // The live date is a marker on Retail media's trend, after the 13 Dec run and before the 15 Dec one.
       const trend = '#funnel-vis [data-vis-trend="retail-media"]';
       assert.deepStrictEqual(await c.page.$$eval(`${trend} [data-vis-mark]`, (els) => els.map((e) => e.dataset.visMark)), ["2026-12-14"]);
-      assert.match(await c.page.$eval(`${trend} [data-vis-mark] title`, (el) => el.textContent), /Went live 14 Dec 2026: SEO: one target search per retail media/);
+      assert.match(await c.page.$eval(`${trend} [data-vis-mark]`, (el) => el.title), /Went live 14 Dec 2026: SEO: one target search per retail media/);
       assert.strictEqual(await c.page.getAttribute(`${trend} [data-vis-baseline]`, "data-vis-baseline"), "2026-12-12", "the baseline marked");
-      const xOf = (sel) => c.page.$eval(sel, (el) => Number(el.getAttribute("cx") || el.getAttribute("x1")));
-      const [x13, x14, x15] = [await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark] line`), await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-15"]`)];
+      const xOf = (sel) => c.page.$eval(sel, (el) => parseFloat(el.style.left));
+      const [x13, x14, x15] = [await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark]`), await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-15"]`)];
       assert.ok(x13 < x14 && x14 < x15, "on a time axis");
       assert.strictEqual(await c.page.locator(`${trend} [data-vis-baseline-only]`).count(), 0);
       // Retail media's PH and Broadsign lines across the 12, 13 and 15 Dec runs; Criteo only in the Also named line.
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] circle[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] .vis-dot[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="retail-media"] [data-line="criteo"]').count(), 0);
-      assert.match((await c.text('#funnel-vis [data-vis-h2h="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
+      assert.match((await c.text('#funnel-vis [data-vis-detail="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
       // Omni-channel personalisation at its baseline: no change yet, one run, one question not checked.
       await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
       await c.visible('#funnel-vis [data-vis-tile="omnichannel-personalisation"]', "its scorecard");
       assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="baseline"]'), "Baseline");
       assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="previous"]'), "–");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]')).trim(), "1 not checked yet");
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await c.click('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]', "the not checked yet count");
-      await until(async () => c.page.evaluate(() => document.activeElement && document.activeElement.id === "funnel-vis-q-omnichannel-personalisation"), "the question list to take focus", 3000);
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true", "back on the absent or not checked questions");
+      // The number never checked goes to those questions, whatever their category.
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked count");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-04", "just the question never checked", 5000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.id), "funnel-vis-questions", "the questions take focus");
       const op = '#funnel-vis [data-vis-trend="omnichannel-personalisation"]';
       assert.strictEqual((await c.text(`${op} [data-vis-baseline-only]`)).trim(), "Baseline only");
-      assert.strictEqual(await c.page.locator(`${op} circle[data-line="named"]`).count(), 1);
+      assert.strictEqual(await c.page.locator(`${op} .vis-dot[data-line="named"]`).count(), 1);
       assert.strictEqual(await c.page.locator(`${op} [data-vis-mark]`).count(), 0, "no work names it");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), [], "no work names Omni-channel personalisation");
       // Digital signage for retail: the ticket naming signage.
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       await c.visible('#funnel-vis [data-vis-work-item="sw2"]', "its work");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-tile="retail-digital-signage"] [data-vis-unchecked-none]')).trim(), "No questions yet");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },

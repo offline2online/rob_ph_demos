@@ -7,7 +7,7 @@
 // by firestore.rules → "Whiteboard".
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
 import {
-  getFirestore, doc, getDoc, collection, query, orderBy, onSnapshot, addDoc, writeBatch,
+  getFirestore, doc, getDoc, collection, query, orderBy, onSnapshot, addDoc, runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import {
@@ -15,6 +15,7 @@ import {
   gestureMembers, lastOwnGesture, fitView, MAX_COORDS_PER_STROKE,
 } from "./whiteboard-core.js";
 import { clickOnTouchTap } from "./touch-click.js";
+import { SLOW_MS, describeDeleteError, isOffline, offlineError } from "./delete-flow.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("wb-canvas");
@@ -61,7 +62,8 @@ async function start() {
 
   // ---- state ----
   let strokes = [];                 // [{id, g, color, size, pts, t}] ordered by t
-  const hidden = new Set();         // stroke ids deleted locally, not yet confirmed
+  const removing = new Set();       // stroke ids on their way out: drawn faint until the server has deleted them
+  const hidden = new Set();         // stroke ids the server has deleted and the listener hasn't dropped yet
   const mine = [];                  // gesture ids this window drew, oldest first
   let tool = "pen", color = COLORS[0], size = SIZES[1];
   let view = { x: 0, y: 0, k: 1 };
@@ -81,6 +83,7 @@ async function start() {
   }
   function drawStroke(s) {
     const p = s.pts;
+    ctx.globalAlpha = removing.has(s.id) ? 0.2 : 1;
     ctx.strokeStyle = s.color;
     ctx.fillStyle = s.color;
     ctx.lineWidth = s.size;
@@ -127,16 +130,27 @@ async function start() {
   addEventListener("resize", resize);
   resize();
 
+  // ---- status line ----
+  // One line, two writers: the connection ("sync") and deletes ("delete"), which win. A stroke
+  // arriving from another window must not wipe out what a delete is saying.
+  const lines = { sync: "", delete: "" };
+  function say(who, text, isError = false) {
+    lines[who] = text;
+    const el = $("wb-status");
+    el.textContent = lines.delete || lines.sync;
+    if (who === "delete") el.classList.toggle("is-error", isError && !!text);
+  }
+
   // ---- live sync ----
   onSnapshot(query(strokesCol, orderBy("t")), (snap) => {
     strokes = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((s) => Array.isArray(s.pts) && s.pts.length >= 2);
     const ids = new Set(strokes.map((s) => s.id));
     for (const id of hidden) if (!ids.has(id)) hidden.delete(id);
     dirty = true;
-    $("wb-status").textContent = "";
+    say("sync", "");
   }, (err) => {
     console.warn("whiteboard sync:", err);
-    $("wb-status").textContent = "Reconnecting…";
+    say("sync", "Reconnecting…");
   });
 
   // ---- writing ----
@@ -145,7 +159,7 @@ async function start() {
     const pts = coords.map((n) => Math.round(n * 10) / 10);
     const writes = chunkCoords(pts).map((chunk, i) =>
       addDoc(strokesCol, { g, color: live ? live.color : color, size: live ? live.size : size, pts: chunk, t: Date.now() + i }));
-    Promise.all(writes).catch((e) => { console.warn("whiteboard write:", e); $("wb-status").textContent = "Couldn't save the last stroke."; });
+    Promise.all(writes).catch((e) => { console.warn("whiteboard write:", e); say("sync", "Couldn't save the last stroke."); });
   }
   // Save what was drawn since the last save, repeating one point so the pieces join up.
   function flushLive() {
@@ -155,15 +169,41 @@ async function start() {
     saveStroke(live.g, fresh);
     live.flushed = live.coords.length;
   }
-  async function deleteGestures(ids) {
-    const targets = strokes.filter((s) => ids.has(s.g));
-    for (const s of targets) hidden.add(s.id);
+  // Eraser, undo and Clear (the console's rule, delete-flow.js): the ink turns faint at once and goes
+  // when the server has deleted it; if that fails it comes back in full and the status line says so.
+  // Transactions, not a batch: offline a batch would be kept and sent much later. The first group that
+  // fails stops the rest. Resolves to { total, gone }.
+  const DELETE_GROUP = 100;
+  let deletes = 0, slowTimer = 0;
+  async function deleteGestures(ids, busyText = "Erasing…") {
+    const targets = strokes.filter((s) => ids.has(s.g) && !removing.has(s.id) && !hidden.has(s.id));
+    if (!targets.length) return { total: 0, gone: 0 };
+    for (const s of targets) removing.add(s.id);
     dirty = true;
-    for (let i = 0; i < targets.length; i += 100) {
-      const batch = writeBatch(db);
-      for (const s of targets.slice(i, i + 100)) batch.delete(doc(db, "whiteboards", boardId, "strokes", s.id));
-      await batch.commit().catch((e) => { console.warn("whiteboard delete:", e); $("wb-status").textContent = "Couldn't remove that."; });
+    deletes++;
+    say("delete", busyText);
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => say("delete", "This is taking longer than usual. Check your connection."), SLOW_MS);
+    let gone = 0, failure = null;
+    for (let i = 0; i < targets.length && !failure; i += DELETE_GROUP) {
+      const group = targets.slice(i, i + DELETE_GROUP);
+      try {
+        if (isOffline()) throw offlineError();
+        await runTransaction(db, async (tx) => { for (const s of group) tx.delete(doc(db, "whiteboards", boardId, "strokes", s.id)); });
+        for (const s of group) hidden.add(s.id);
+        gone += group.length;
+        dirty = true;
+      } catch (e) { failure = e; }
     }
+    for (const s of targets) removing.delete(s.id);
+    dirty = true;
+    deletes--;
+    if (!deletes) clearTimeout(slowTimer);
+    if (failure) {
+      console.warn("whiteboard delete:", failure);
+      say("delete", describeDeleteError(failure, gone ? `Only part of the drawing was removed (${gone} of ${targets.length} pieces)` : "Nothing was removed"), true);
+    } else if (!deletes && !$("wb-status").classList.contains("is-error")) say("delete", "");
+    return { total: targets.length, gone };
   }
 
   // ---- pointer input ----
@@ -173,7 +213,7 @@ async function start() {
     const w = toWorld(view, e.clientX, e.clientY);
     const r = 10 / view.k;
     const hit = new Set();
-    for (const s of strokes) if (!hidden.has(s.id) && strokeHit(s, w.x, w.y, r)) hit.add(s.g);
+    for (const s of strokes) if (!hidden.has(s.id) && !removing.has(s.id) && strokeHit(s, w.x, w.y, r)) hit.add(s.g);
     if (hit.size) deleteGestures(hit);
   }
   canvas.addEventListener("pointerdown", (e) => {
@@ -276,10 +316,9 @@ async function start() {
     sizesEl.appendChild(b);
   });
   function undo() {
-    const g = lastOwnGesture(mine, strokes.filter((s) => !hidden.has(s.id)));
-    if (!g) return;
-    mine.splice(mine.lastIndexOf(g), 1);
-    deleteGestures(new Set([g]));
+    // A stroke whose delete failed can be undone again, so nothing is forgotten here.
+    const g = lastOwnGesture(mine, strokes.filter((s) => !hidden.has(s.id) && !removing.has(s.id)));
+    if (g) deleteGestures(new Set([g]), "Undoing…");
   }
   $("wb-undo").addEventListener("click", undo);
   $("wb-reset").addEventListener("click", () => setAutoFit(true));
@@ -296,8 +335,7 @@ async function start() {
   $("wb-confirm-no").addEventListener("click", () => { confirmEl.hidden = true; });
   $("wb-confirm-yes").addEventListener("click", () => {
     confirmEl.hidden = true;
-    deleteGestures(new Set(strokes.map((s) => s.g)));
-    mine.length = 0;
+    deleteGestures(new Set(strokes.map((s) => s.g)), "Clearing the board…");
   });
 
   // ---- sharing ----

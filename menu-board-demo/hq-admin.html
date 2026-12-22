@@ -1341,6 +1341,23 @@
               <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">Seconds each screen stays up before rotating to the next (default: 5)</span>
             </div>
 
+            <!-- Board Look — Classic Menu Board and Local Feature Highlight only -->
+            <div class="form-group" id="tplBoardLookGroup" style="display:none;">
+              <label>Board Look</label>
+              <select id="tplBoardLook" onchange="_syncBoardLook()">
+                <option value="">Standard</option>
+                <option value="panels">Bright panels</option>
+              </select>
+              <p class="form-help">Bright panels shows one category per screen: a coloured title band, one lead deal with an oversized price, and the rest on white. On Local Feature Highlight it shows one offer per screen. Accent Colour sets the prices and product names, Category Bar Colour the round deal sticker.</p>
+            </div>
+            <div class="form-group" id="tplPanelCopyGroup" style="display:none;">
+              <label>Screen Titles</label>
+              <textarea id="tplPanelCopy" rows="5" style="font-family:inherit;" placeholder="Pizza | pizza meal deals | baked fresh 24/7"></textarea>
+              <p class="form-help">One line per category: Category | Title | Tagline. A category without a line uses its own name.</p>
+              <label style="margin-top:10px;">Small Print</label>
+              <input type="text" id="tplPanelFootnote" maxlength="200">
+            </div>
+
             <!-- Category Filter — shown only for templates with categoryFilter:true (e.g. Classic Menu Board) -->
             <div class="form-group" id="tplGridCatsGroup" style="display:none;">
               <label>Categories to Present in Grid</label>
@@ -1457,6 +1474,18 @@
                   <option value="true">Yes &mdash; Show greeting when first name is known</option>
                   <option value="false">No &mdash; Always use generic greeting</option>
                 </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Greeting</label>
+                <input type="text" id="tplGreetingTitle" maxlength="60" placeholder="Hey {name}!">
+                <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">{name} becomes the visitor&rsquo;s first name. Leave blank for the standard wording.</span>
+              </div>
+              <div class="form-group">
+                <label>Greeting Tagline</label>
+                <input type="text" id="tplGreetingTagline" maxlength="60" placeholder="Picked just for you">
+                <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">Shown when the board has items chosen for that visitor.</span>
               </div>
             </div>
 
@@ -4594,8 +4623,8 @@ function openEditBrandModal(id) {
 
   // Distribution — window.editingStores is the brand's pre-existing flat
   // store-code list (retail-admin.html still enforces this for real, see
-  // its own brand-visibility filter), preserved untouched on save even
-  // though this modal no longer edits it directly; window.editingDistributionTargeting
+  // its own brand-visibility filter), kept on save while the brand stays
+  // Targeted and cleared by choosing All Stores; window.editingDistributionTargeting
   // is the new rule-based targeting, additive and authoring-only so far.
   const stores = Array.isArray(brand.stores) ? brand.stores : [];
   window.editingStores = [...stores];
@@ -4967,10 +4996,10 @@ function saveBrand() {
   if (!name) { toast('Brand name is required.', 'error'); return; }
 
   // distributionTargeting is the new rule-based Distribution control;
-  // the legacy flat `stores` list is deliberately left untouched here —
-  // this modal no longer edits it (see bLegacyStoresNote), but
-  // retail-admin.html still enforces it for real, so a save must never
-  // silently wipe it out from under an existing brand.
+  // the legacy flat `stores` list can't be edited here (see
+  // bLegacyStoresNote) but retail-admin.html and order.html still enforce
+  // it, so a targeted brand keeps it. Choosing All Stores clears it:
+  // otherwise the old codes win and the setting springs back to Targeted.
   const targetedMode = document.getElementById('bStoreMode').value === 'targeted';
   const distributionTargeting = targetedMode ? [...window.editingDistributionTargeting] : [];
   const allowStorePricing = document.getElementById('bAllowStorePricing').checked;
@@ -4982,7 +5011,7 @@ function saveBrand() {
     const idx = brands.findIndex(b => b.id === id);
     if (idx === -1) return;
     // colors/display/showClock etc. are now managed exclusively via templates; preserve existing brand values via spread
-    brands[idx] = { ...brands[idx], name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', distributionTargeting, allowStorePricing, templates: _editingBrandTemplates, colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, updatedAt: now };
+    brands[idx] = { ...brands[idx], stores: targetedMode ? (brands[idx].stores || []) : [], name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', distributionTargeting, allowStorePricing, templates: _editingBrandTemplates, colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, updatedAt: now };
     toast('Brand updated', 'success');
   } else {
     brands.push({ id: genId(), name, currency, icon: brandEditingIcon, logo: brandEditingLogoLeft, logoRight: '', colors: { ...DEFAULT_COLORS }, display: { portrait: { ...DEFAULT_DISPLAY.portrait }, landscape: { ...DEFAULT_DISPLAY.landscape }, hideOutOfStock: false }, showClock: true, timeFormat: 'british', showHeader: true, campaignMode: 'override', stores: [], distributionTargeting, allowStorePricing, templates: [], colourPalette: window._bPalette, brandGuidelines: window._bGuidelines, createdAt: now, updatedAt: now });
@@ -5455,8 +5484,11 @@ function openNewTemplateEditor() {
       setValue('tplCampaignMode', d.campaignMode);
       setValue('tplShowStoreName', d.showStoreName || 'true');
       setValue('tplPersonalGreeting', d.personalGreeting || 'true');
+      document.getElementById('tplGreetingTitle').value = '';
+      document.getElementById('tplGreetingTagline').value = '';
       setValue('tplDayOrder', d.dayOrder || 'current');
       if (document.getElementById('tplHeroSize'))            setValue('tplHeroSize', d.heroSize || 'balanced');
+      _loadBoardLook({});
       document.getElementById('tplRotationSeconds').value = d.rotationSeconds || 5;
     }
     // Apply brand colour palette if available
@@ -5588,6 +5620,8 @@ function applyTemplateSchema(templateId) {
     const el = document.getElementById(id);
     if (el) el.style.display = isHeroBoard ? '' : 'none';
   });
+  document.getElementById('tplBoardLookGroup').style.display = BOARD_LOOK_TYPES.includes(templateId) ? '' : 'none';
+  _syncBoardLook();
   if (isHeroBoard) _updateTplFeaturedCount();
   if (isHeroBoard) renderTileLayoutEditor();
   // Category badge colour — relevant when category badges are shown, which
@@ -5625,6 +5659,36 @@ function applyTemplateSchema(templateId) {
       el = el.nextElementSibling;
     }
   }
+}
+
+// Board Look ("Bright panels") — drawn by menu-board.html from the template's
+// boardLook / panelCopy / panelFootnote.
+const BOARD_LOOK_TYPES = ['classic-menu-board', 'feature-hero-board'];
+
+function _syncBoardLook() {
+  const type = document.getElementById('tplEditId').dataset.templateType;
+  const on = document.getElementById('tplBoardLook').value === 'panels';
+  // Titles and small print belong to the category screens, not single offers.
+  document.getElementById('tplPanelCopyGroup').style.display = on && type === 'classic-menu-board' ? '' : 'none';
+}
+
+function _loadBoardLook(tpl) {
+  document.getElementById('tplBoardLook').value = tpl.boardLook || '';
+  document.getElementById('tplPanelCopy').value = (tpl.panelCopy || [])
+    .map(c => [c.category, c.title, c.tagline].map(v => v || '').join(' | ')).join('\n');
+  document.getElementById('tplPanelFootnote').value = tpl.panelFootnote || '';
+  _syncBoardLook();
+}
+
+function _readBoardLook() {
+  return {
+    boardLook: document.getElementById('tplBoardLook').value,
+    panelCopy: document.getElementById('tplPanelCopy').value.split('\n')
+      .map(line => line.split('|').map(v => v.trim()))
+      .filter(([category]) => category)
+      .map(([category, title = '', tagline = '']) => ({ category, title, tagline })),
+    panelFootnote: document.getElementById('tplPanelFootnote').value.trim(),
+  };
 }
 
 function openEditTemplateEditor(tplId) {
@@ -5666,6 +5730,8 @@ function openEditTemplateEditor(tplId) {
   document.getElementById('tplCampaignMode').value    = tpl.campaignMode || 'override';
   if (document.getElementById('tplShowStoreName'))    document.getElementById('tplShowStoreName').value    = tpl.showStoreName !== false ? 'true' : 'false';
   if (document.getElementById('tplPersonalGreeting')) document.getElementById('tplPersonalGreeting').value = tpl.personalGreeting !== false ? 'true' : 'false';
+  document.getElementById('tplGreetingTitle').value   = tpl.greetingTitle || '';
+  document.getElementById('tplGreetingTagline').value = tpl.greetingTagline || '';
   if (document.getElementById('tplDayOrder'))         document.getElementById('tplDayOrder').value         = tpl.dayOrder || 'current';
   _tplSelectedTypes = Array.isArray(tpl.menuTypes) ? [...tpl.menuTypes] : [];
   _updateTplTypeLabel();
@@ -5682,6 +5748,7 @@ function openEditTemplateEditor(tplId) {
   if (tpl.templateType === 'languages-on-shift') { loadLosFields(tpl); pushLosPreview(); }
   if (document.getElementById('tplHeroSize'))           document.getElementById('tplHeroSize').value           = tpl.heroSize || 'balanced';
   document.getElementById('tplRotationSeconds').value   = tpl.rotationSeconds || 5;
+  _loadBoardLook(tpl);
   _showTplEditor();
 }
 
@@ -5935,6 +6002,8 @@ function saveTemplate() {
     campaignMode:   document.getElementById('tplCampaignMode').value || 'override',
     showStoreName:  document.getElementById('tplShowStoreName')?.value !== 'false',
     personalGreeting: document.getElementById('tplPersonalGreeting')?.value !== 'false',
+    greetingTitle:   document.getElementById('tplGreetingTitle').value.trim(),
+    greetingTagline: document.getElementById('tplGreetingTagline').value.trim(),
     menuTypes:      [..._tplSelectedTypes],
     categoriesToPresent: [..._tplSelectedCategories],
     dayOrder:       document.getElementById('tplDayOrder')?.value || 'current',
@@ -5942,6 +6011,7 @@ function saveTemplate() {
     rotationSeconds: parseInt(document.getElementById('tplRotationSeconds')?.value) || 5,
   };
 
+  if (BOARD_LOOK_TYPES.includes(tplData.templateType)) Object.assign(tplData, _readBoardLook());
   if (document.getElementById('tplEditId').dataset.templateType === 'languages-on-shift') {
     Object.assign(tplData, collectLosFields());
   }
@@ -6398,6 +6468,7 @@ window.openNewTemplateEditor  = openNewTemplateEditor;
 window.openEditTemplateEditor = openEditTemplateEditor;
 window.closeTplEditor         = closeTplEditor;
 window.saveTemplate           = saveTemplate;
+window._syncBoardLook         = _syncBoardLook;
 window.confirmDeleteTemplate  = confirmDeleteTemplate;
 window.copyOfferBoardUrl      = copyOfferBoardUrl;
 window._copyBrandTplUrl       = _copyBrandTplUrl;

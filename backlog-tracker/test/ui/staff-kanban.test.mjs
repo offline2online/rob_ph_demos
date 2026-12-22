@@ -23,6 +23,7 @@ import { where, press, sleep, moveBy, dragCard, toastText, headers } from "../..
 import { defineNewCases } from "../../../kanban-staff-board/test/lib/cases.mjs";
 import { runMatrix } from "../../../kanban-staff-board/test/lib/matrix-run.mjs";
 import { fileURLToPath } from "node:url";
+import * as bankCore from "../../public/js/site-questions-core.js";
 import { recordFlaky } from "./flaky.mjs";
 
 // A build session that did not touch the Staff Kanban runs the quick profiles
@@ -112,7 +113,7 @@ async function open(prof, hash = "#staff-kanban", o = {}) {
   const p = op.page;
   await until(() => p.locator(hash.includes("report") || hash.includes("settings") ? "#kb-view .page-header" : ".kb-card").count(), "the Staff Kanban page", 20000);
   await p.waitForTimeout(150);
-  p.profile = prof; p.engine = prof.engine; p.ctx = op.context; p.agentCalls = op.agentSendCalls; p.voiceCalls = op.voiceMentionCalls;
+  p.profile = prof; p.engine = prof.engine; p.ctx = op.context; p.agentCalls = op.agentSendCalls; p.voiceCalls = op.voiceMentionCalls; p.questionCalls = op.questionCalls;
   // A card opens its ticket in a new tab (KB-LINK-1). The cases written before that drive the ticket in this page, which is
   // what the board does when the browser refuses a new tab; KB-C15 (o.newTab) covers the new tab itself.
   if (!o.newTab) { const block = () => { window.open = () => null; }; await p.addInitScript(block); await p.evaluate(block); }
@@ -1539,6 +1540,76 @@ T("TC-AP1", "approval ticket: links open in a new tab, Approve waits for the con
   await p.done();
 });
 
+// The question bank's review ticket (xwMyb9PcQ5lrsIhMBCTz): every question held for the owner, with one approve for the lot.
+function reviewSeed(user) {
+  const seed = kanbanSeed({ user });
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Question bank: questions held for your decision", assignee: ROB, due: "2026-12-24" });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], { description: "<p>3 questions held for your decision.</p>", questionReview: { since: {}, raisedAt: "2026-12-22T00:00:00.000Z" } });
+  const q = (id, d) => {
+    const x = { ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
+    const hash = bankCore.gateOf(bankCore.normaliseEntry(id, x)).hash, review = { hash, result: "needs-rob", reason: `Checked ${id}.`, model: "claude-opus-5-6", runId: "r1" };
+    if (x.pending) x.pending.review = review; else x.review = review;
+    return x;
+  };
+  seed.docs.siteQuestions = {
+    "q-a": q("q-a", { question: "Can screens show tram times?", answer: "Yes. See [the guide](/guide/)." }),
+    "q-b": q("q-b", { question: "Is it cheaper than Broadsign?", answer: "It depends.", status: "published", pending: { changes: { answer: "Yes, for most stores." }, retire: false, author: { runId: "w", model: "m", by: "sam@ph.example", at: "", why: "Win a search" } } }),
+    "q-c": q("q-c", { question: "Does it run offline?", answer: "Yes, for a day.", status: "published", order: 3 }),
+    "q-no": { ...q("q-no", { question: "Not checked yet?", answer: "No." }), review: null },
+  };
+  return seed;
+}
+T("TC-QR1", "question bank review ticket: every held question with its details, take one out, send one back with a comment, one approve for the rest", async (prof) => {
+  const seed = reviewSeed({ email: ROB, role: "admin", claims: { owner: true } });
+  seed.questionAnswer = { decide: { body: { results: [{ id: "q-b", decision: "rejected", error: "" }, { id: "q-c", decision: "approved", error: "The text has changed since it was shown: read it again." }] } } };
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(async () => (await p.$$("#f-questions [data-qr]")).length === 3, "the three held questions, not the one still to be checked");
+  assert.equal(await p.$("#f-description-ro"), null, "the live list replaces the description");
+  const text = (id) => p.innerText(`[data-qr="${id}"]`);
+  assert.match(await p.textContent('[data-field="questions"]'), /due 24 Dec/);
+  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*Home/);
+  assert.match(await text("q-b"), /Changed: answer[\s\S]*Names a competitor[\s\S]*Yes, for most stores\.[\s\S]*Until now[\s\S]*It depends\.[\s\S]*Win a search/);
+  assert.match(await p.innerText('[data-qr-group="live"]'), /On the website now 1[\s\S]*Does it run offline\?/i);
+  assert.equal(await p.getAttribute('[data-qr="q-a"] [data-qr-open]', "href"), "#question-bank/q-a");
+  assert.equal((await p.innerText("[data-qr-send] span:last-child")).trim(), "Approve 3 questions", "one approve for the lot");
+  assert.ok(await p.$eval("#f-questions", (e) => e.scrollWidth <= e.clientWidth + 1), "nothing scrolls sideways");
+  assert.ok(await p.evaluate(() => { const b = document.querySelector("[data-qr-send]").getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.bottom - 4).closest("[data-qr-send]"); }), "Approve stays in reach, clear of the ticket's own Save bar");
+  // Take one out, send one back: a comment is needed, and nothing is sent without it.
+  await press(p, '[data-qr="q-a"] [data-qr-pick]');
+  await press(p, '[data-qr="q-b"] [data-qr-back]');
+  assert.equal((await p.innerText("[data-qr-send] span:last-child")).trim(), "Approve 1 question, send back 1");
+  await press(p, "[data-qr-send]");
+  await eventually(async () => assert.match(await text("q-b"), /Say what the agent should change/));
+  assert.equal(p.questionCalls.length, 0);
+  await p.fill('[data-qr="q-b"] [data-qr-comment]', "Name the plan.");
+  await press(p, "[data-qr-send]");
+  await eventually(async () => assert.match(await p.textContent("[data-qr-said]"), /Sent back 1 question\. 1 question not saved/));
+  assert.match(await text("q-c"), /The text has changed since it was shown/);
+  const { items } = p.questionCalls[0].body, hash = (id) => bankCore.gateOf(bankCore.normaliseEntry(id, seed.docs.siteQuestions[id])).hash;
+  assert.equal(p.questionCalls[0].action, "decide");
+  assert.deepEqual(items, [{ id: "q-b", hash: hash("q-b"), decision: "rejected", comment: "Name the plan." }, { id: "q-c", hash: hash("q-c"), decision: "approved" }], "the exact text on screen; the one taken out is not sent");
+  // The bank changes: a decided question leaves by itself, the choices on the others stay.
+  await p.evaluate(() => { const b = globalThis.__fbStub, c = b.col("siteQuestions"); c.set("q-b", { ...c.get("q-b"), pending: null, answer: "x", review: null }); b.notify(); });
+  await eventually(async () => assert.deepEqual(await p.$$eval("#f-questions [data-qr]", (l) => l.map((e) => e.dataset.qr)), ["q-a", "q-c"]));
+  assert.equal(await p.isChecked('[data-qr="q-a"] [data-qr-pick]'), false);
+  await p.done();
+});
+T("TC-QR2", "question bank review ticket: only the account owner has the controls; a closed one shows its description", async (prof) => {
+  const p = await open(prof, "#staff-kanban", { seed: reviewSeed({ email: ROB, role: "admin" }), review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(async () => (await p.$$("#f-questions [data-qr]")).length === 3, "the held questions");
+  assert.equal(await p.$("[data-qr-pick], [data-qr-back]"), null);
+  assert.equal(await p.isVisible("[data-qr-send]"), false);
+  await p.done();
+  const seed = reviewSeed({ email: ROB, role: "admin", claims: { owner: true } });
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "done", resolution: "completed", open: false, closedAt: "2026-12-22T01:00:00.000Z" });
+  const d = await open(prof, "#staff-kanban/ticket/PH-20", { seed, review: true });
+  await until(() => d.$("#f-description-ro"), "the closed ticket");
+  assert.equal(await d.$("#f-questions"), null);
+  await d.done();
+});
+
 T("TC-AP2", "approval ticket: when every item is an approval, Approve completes the ticket, which releases the agent tickets waiting on it", async (prof) => {
   const seed = kanbanSeed();
   for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "ready-for-testing", resolution: null, open: true, title: "Weekly blog sign-off", labels: ["approval"] });
@@ -2591,7 +2662,7 @@ const E = {
     await fc.setFiles(file); await sleep(500);
     if (!(await E.photoError(p))) await E.closeProfile(p);
   },
-  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await sleep(300); await E.closeProfile(p); },
+  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) { await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await until(() => p.$eval("#dialog-backdrop", (e) => !e.hidden), "the question"); await p.evaluate(() => document.getElementById("dialog-ok").click()); } await sleep(300); await E.closeProfile(p); },
   photoError: (p) => p.$eval("#profile-photo-error", (e) => (e.hidden ? "" : e.textContent)).catch(() => ""),
   photoWrites: (p) => p.evaluate(() => JSON.stringify([Object.keys(globalThis.__fbStub.uploads || {}), globalThis.__fbStub.writes.filter((w) => /^(consoleUsers|memberDirectory)\//.test(w.path)).length])),
   // The page crops with avatarBlobFromFile (256 px square JPEG): run it on the same bytes.

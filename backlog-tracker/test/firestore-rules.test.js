@@ -272,6 +272,17 @@ async function main() {
   await check("Signed-out visitor cannot read backlog items", "deny", () => getDoc(doc(as(null), "backlogItems/i1")));
   await check("Stranger cannot delete a backlog item", "deny", () => deleteDoc(doc(as(STRANGER), "backlogItems/i1")));
 
+  // ── Deleting a ticket (HYNXQVbh0YKAHkSxXGfZ) ───────────────────────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "backlogItems/iDelPlain"), Object.assign({}, ITEM, { status: "backlog" }));
+    await setDoc(doc(db, "backlogItems/iDelBuilt"), Object.assign({}, ITEM, { status: "backlog", patchReady: true }));
+    await setDoc(doc(db, "backlogItems/iDelLive"), Object.assign({}, ITEM, { status: "published-live" }));
+  });
+  await check("An admin cannot delete a ticket whose build is about to land", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelBuilt")));
+  await check("An admin cannot delete a shipped ticket", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelLive")));
+  await check("An admin can delete a Backlog ticket", "allow", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelPlain")));
+
   // ── The help centre stays publicly readable, never publicly writable ────
   await check("Anyone may READ a help-centre article (the public FAQ site)", "allow", () =>
     getDoc(doc(as(null), "faqArticles/a1")));
@@ -579,6 +590,9 @@ async function main() {
   await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
   await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
   await check("An editor cannot write a question bank entry (upsert_site_question only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestions/q1"), { question: "Do we need new screens?", answer: "No.", status: "published" }));
+  await check("A viewer may read a question's change history", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionHistory/h1")));
+  await check("A stranger cannot read a question's change history", "deny", () => getDoc(doc(as(STRANGER), "siteQuestionHistory/h1")));
+  await check("An admin cannot write a question's change history (the server only)", "deny", () => setDoc(doc(as(TEAM_ADMIN), "siteQuestionHistory/h1"), { entryId: "home-01", event: "decided" }));
   await check("An editor cannot retire a question bank entry on the page (retire_site_question only)", "deny", () => updateDoc(doc(as(MEMBER), "siteQuestions/home-01"), { status: "retired" }));
   // fAppe7i1v2DIeG6vL5iS: the sync's pages, records and log are read by members and written only by the server.
   await check("A viewer may read a question bank sync record", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionSync/home-01")));
@@ -838,6 +852,36 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "ada@ph.example" }, { merge: true }));
   await check("A human editor can clear a schedule", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: null, scheduledBuildBy: null }, { merge: true }));
+  // The Scheduled panel (36KDXzYu1f8PehhD51rM): pausing names the caller; an agent
+  // ticket's schedule is its owner's alone, an admin's included (iSched is sam's).
+  const AT = new Date("2030-01-01T00:00:00Z");
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "backlogItems/iSched"), { ...ITEM, status: "backlog", ownerEmail: "sam@ph.example", boardOwnerEmail: "sam@ph.example", scheduledBuildAt: null }));
+  await check("The owner can schedule and pause their agent ticket", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledBuildAt: AT, scheduledBuildBy: "sam@ph.example", schedulePaused: true }, { merge: true }));
+  await check("An admin CANNOT move someone else's agent ticket's schedule, keeping the owner's name", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { scheduledBuildAt: new Date("2026-01-01T00:00:00Z") }, { merge: true }));
+  await check("An admin CANNOT resume someone else's agent ticket", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { schedulePaused: false, scheduledBuildBy: "ada@ph.example" }, { merge: true }));
+  await check("A person CANNOT write what became of a schedule, or make a ticket a run of a series", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: { state: "started", at: AT } }, { merge: true }));
+  await check("A person CANNOT set scheduleSeriesId", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduleSeriesId: "weekly-visibility" }, { merge: true }));
+  await check("The automation records what became of a schedule", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/iSched"), { scheduledRun: { state: "missed", at: AT }, scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false }, { merge: true }));
+  await check("A person can dismiss it", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: null }, { merge: true }));
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "scheduleSeries/s1"), { projectId: "p1", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null }));
+  const byAda = { updatedAt: serverTimestamp(), updatedByEmail: "ada@ph.example" };
+  const series = (who, patch) => () => updateDoc(doc(as(who), "scheduleSeries/s1"), patch);
+  await check("A member can read a recurring task", "allow", () => getDoc(doc(as(MEMBER), "scheduleSeries/s1")));
+  await check("An admin can change its frequency", "allow", series(TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "friday", time: "09:15" } }));
+  await check("An admin can pause it", "allow", series(TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
+  await check("An admin can ask for a run now", "allow", series(TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
+  await check("An editor CANNOT change a recurring task", "deny", series(MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("An admin CANNOT write its runs", "deny", series(TEAM_ADMIN, { ...byAda, runs: [{ state: "completed" }] }));
+  await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
+  await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
   // Contract-change review (ZmEWDC40NYOiojehfPjk): the automation flags a
   // dependent; no browser can set, fake or dismiss the flag.
   await check("A human editor CANNOT set contractReview", "deny", () =>
@@ -1105,14 +1149,14 @@ async function main() {
   const DOC = (md, extra) => Object.assign({ contentMd: md, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", chars: md.length }, extra || {});
   await check("An editor can save a 300k-char requirements doc", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(300000))));
-  await check("An editor can save an 800k-char requirements doc", "allow", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800000))));
-  await check("A requirements doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800001))));
+  await check("An editor can save a 1,000,000-char requirements doc", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000000))));
+  await check("A requirements doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000001))));
   await check("An editor can save a README doc with its source commit", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("# hi", { sourceCommit: "abc1234", sourcePath: "x/README.md", sha256: "ab".repeat(32) })));
-  await check("A README doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(800001))));
+  await check("A README doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(1000001))));
   await check("Any other doc name under a project is refused", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/notes"), DOC("x")));
   await check("An unknown field on a project doc entry is refused", "deny", () =>

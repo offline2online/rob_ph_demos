@@ -385,7 +385,7 @@ service cloud.firestore {
           && (docName == "requirements" || docName == "readme")
           && incoming().keys().hasAll(["contentMd"])
           && incoming().keys().hasOnly(["contentMd", "updatedAt", "updatedByEmail", "sourceCommit", "sourcePath", "chars", "sha256"])
-          && incoming().contentMd is string && incoming().contentMd.size() <= 800000
+          && incoming().contentMd is string && incoming().contentMd.size() <= 1000000
           && (!("updatedByEmail" in incoming()) || incoming().updatedByEmail == null || incoming().updatedByEmail is string)
           && (!("sourceCommit" in incoming()) || incoming().sourceCommit == null || (incoming().sourceCommit is string && incoming().sourceCommit.size() <= 64))
           && (!("sourcePath" in incoming()) || incoming().sourcePath == null || (incoming().sourcePath is string && incoming().sourcePath.size() <= 300))
@@ -507,6 +507,9 @@ service cloud.firestore {
         // Automatic rebuilds (19 Oct 2026): when one was requested, and what
         // became of the fire — only the automation and the notify function write them.
         "rebuildRequestedAt", "lastFire",
+        // Claude usage limits (22 Dec 2026): the tag on a stopped ticket and
+        // when it was restarted (functions/usage-limits.js).
+        "usageLimit", "usageRestartAt",
         // Large patches (16 Oct 2026): how many patchParts/{n} documents
         // carry the rest of patchFiles — see the match block below.
         "patchPartCount",
@@ -531,6 +534,11 @@ service cloud.firestore {
         // applied and checked live. processDeployTrain merges a PH Website
         // train only on it, so a browser never writes it.
         "wordpressStep",
+        // The weekly visibility check (mtJeb2vTSrLvt3oFeniY): which tickets are
+        // its runs, and how each ended. The automation and the run write it.
+        "weeklyCheck",
+        // Which recurring task (scheduleSeries/{id}) a ticket is a run of.
+        "scheduleSeriesId",
         // Heartbeats and build attempts (14 Nov 2026): a build session's own
         // report (status, heartbeatAt, phase, attemptId), the id of the
         // attempt the card is waiting on, and the id a patch was handed back
@@ -679,9 +687,17 @@ service cloud.firestore {
     // themselves only. The automation starts an agent ticket's schedule only
     // when scheduledBuildBy is its owner, so nobody (an admin included) can
     // spend another member's Routine by scheduling their ticket.
+    // Setting, moving, pausing or resuming a schedule names the caller; an agent
+    // ticket's schedule is its owner's alone. Clearing one names nobody.
+    // scheduledRun (what became of a schedule) is the automation's; a person may
+    // only dismiss it (null).
     function scheduleByOk(changed) {
-      return !changed.hasAny(["scheduledBuildBy"]) || incoming().get("scheduledBuildBy", null) == null
-        || incoming().scheduledBuildBy == callerEmail();
+      return (!changed.hasAny(["scheduledRun"]) || incoming().get("scheduledRun", null) == null)
+        && (!changed.hasAny(["scheduledBuildAt", "scheduledBuildBy", "schedulePaused"])
+          || (incoming().get("scheduledBuildAt", null) == null && incoming().get("scheduledBuildBy", null) == null)
+          || (incoming().get("scheduledBuildBy", null) == callerEmail()
+            && incoming().get("schedulePaused", false) is bool
+            && (incoming().get("ownerEmail", null) == null || incoming().ownerEmail == callerEmail())));
     }
     function itemHumanUpdateOk(changed) {
       // An admin (or the automation user) passes the scope, routing and flag
@@ -699,7 +715,7 @@ service cloud.firestore {
       // their own ticket (boardOwnerEmail == them), so it shows on their board.
       allow create: if isEditor() && isValidItemCommon()
         && (isBoardAutomation() || (itemPipelineFieldsAbsentButOwner() && approvalFieldsAbsent()
-          && boardOwnerCreateOk()
+          && boardOwnerCreateOk() && incoming().get("scheduledRun", null) == null
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
       allow update: if isEditor() && isValidItemCommon()
@@ -707,8 +723,9 @@ service cloud.firestore {
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,
-      // never deleted, from a browser.
-      allow delete: if isEditor() && (isBoardAutomation() || (resource.data.status == "backlog" && (isAdmin() || ownsTicket(resource.data))));
+      // never deleted, from a browser. Nor is one whose build is packaged and
+      // about to land (patchReady): the page says so, and this holds it.
+      allow delete: if isEditor() && (isBoardAutomation() || (resource.data.status == "backlog" && resource.data.get("patchReady", false) != true && (isAdmin() || ownsTicket(resource.data))));
 
       // The overflow of a patch too big for one document (1 MiB): the
       // Routine session writes patchFiles beyond what fits on the card here,
@@ -719,6 +736,32 @@ service cloud.firestore {
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
       }
+    }
+
+    // A recurring scheduled task (36KDXzYu1f8PehhD51rM): how often it runs, whether
+    // it is on or paused, and its runs. The automation creates it and keeps
+    // nextItemId, nextRunAt, runs, runNowHandledAt and syncedAt. Its tickets
+    // belong to nobody, so only an admin may change them, and only an admin may
+    // change this: frequency, on, paused, run now, each stamped with who and when.
+    function seriesFrequencyOk(f) {
+      return f is map && f.keys().hasOnly(["every", "weekday", "time"])
+        && f.every in [1, 2, 4]
+        && f.weekday in ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+        && f.time is string && f.time.matches("^([01][0-9]|2[0-3]):[0-5][0-9]$") && !f.time.matches("^02:.*");
+    }
+    function seriesTimeOk(changed, field) {
+      return !changed.hasAny([field]) || incoming()[field] == request.time;
+    }
+    match /scheduleSeries/{seriesId} {
+      allow read: if isBoardReader();
+      allow create, delete: if false;
+      allow update: if isAdmin()
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["frequency", "enabled", "paused", "pausedAt", "resumedAt", "runNowRequestedAt", "updatedAt", "updatedByEmail"])
+        && incoming().updatedAt == request.time && incoming().updatedByEmail == callerEmail()
+        && seriesFrequencyOk(incoming().frequency) && incoming().enabled is bool && incoming().paused is bool
+        && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "pausedAt")
+        && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "resumedAt")
+        && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "runNowRequestedAt");
     }
 
     // An interface is a maintained contract document shared between exactly
@@ -1033,10 +1076,15 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
-    // Conversion Funnel › Question bank (public/js/site-questions-core.js): every question the website
-    // answers, one owner page each. Written only by the MCP tools (functions/site-questions.js, admin SDK),
-    // which enforce the one-owner-page and variant rules; the page only reads.
+    // Support › Question bank (public/js/site-questions-core.js): every question the website answers, one
+    // owner page each. Written only by the server (functions/site-questions.js, admin SDK: the MCP tools and
+    // the page's own endpoints), which enforces the one-owner-page and variant rules; the page only reads here.
     match /siteQuestions/{questionId} {
+      allow read: if isBoardReader();
+      allow write: if false;
+    }
+    // Each question's change history: before, after, who, why, the fact check and the owner's decision.
+    match /siteQuestionHistory/{eventId} {
       allow read: if isBoardReader();
       allow write: if false;
     }
