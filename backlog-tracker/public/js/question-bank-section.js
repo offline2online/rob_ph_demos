@@ -15,7 +15,7 @@
 // click (the iPad rule).
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { loadAgGrid } from "./docs-grid.js";
-import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader, textModel } from "./grid-filters.js";
+import { ListFilter, ListFloatingFilter, FilterHeader, textModel } from "./grid-filters.js";
 import {
   normaliseEntry, duplicateReport, pageLabel, sourceText, STATUSES, STATUS_LABELS, NEAR_DUPLICATE_THRESHOLD, ALL_INDUSTRIES,
   syncedPageIds, syncStateOf, sydneyTime, SYNC_LABELS, nearDuplicatesOf, questionKey, textHash, approvalFor,
@@ -64,6 +64,36 @@ function answerHtml(answer) {
     at = m.index + m[0].length;
   }
   return out + esc(text.slice(at));
+}
+
+// The header row's filter heading (grid-filters.js), with an info tooltip where a column needs one.
+class HelpHeader extends FilterHeader {
+  init(params) {
+    super.init(params);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+  }
+}
+
+// The same heading for a column with no filter: its name, a sort button and the tooltip.
+class PlainHeader {
+  init(params) {
+    this.params = params;
+    this.el = el("div", "pf-head");
+    this.btn = el("button", "qb-sort"); this.btn.type = "button";
+    this.btn.addEventListener("click", (e) => params.progressSort(e.shiftKey));
+    this.el.append(this.btn);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+    this.paint = () => {
+      const s = params.column.getSort();
+      this.btn.setAttribute("aria-label", `Sort by ${params.displayName}${s ? (s === "asc" ? ", ascending" : ", descending") : ""}`);
+      this.btn.innerHTML = `<span>${esc(params.displayName)}</span>${icon(s === "asc" ? "arrow_upward" : s === "desc" ? "arrow_downward" : "unfold_more")}`;
+    };
+    params.column.addEventListener("sortChanged", this.paint);
+    this.paint();
+  }
+  getGui() { return this.el; }
+  refresh() { return true; }
+  destroy() { this.params.column.removeEventListener("sortChanged", this.paint); }
 }
 
 // deps: db; canEdit(); isOwner() -> promise; apiHeaders(); articles() and articleHidden(a), the
