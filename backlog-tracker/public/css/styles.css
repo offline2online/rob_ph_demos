@@ -1476,6 +1476,10 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .rejection-summary-list li { font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .rejection-when, .rejection-kind { color: var(--text-muted); white-space: nowrap; font-size: 12px; font-weight: 400; }
 .rejection-why { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.rejection-rework { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.rejection-summary-list .rejection-rework { flex-basis: 100%; }
+.rejection-summary-head .rejection-rework b { color: var(--text); font-weight: 600; }
+.rejection-totals { margin: 6px 0 0; padding-top: 6px; border-top: .5px solid rgba(5, 5, 5, .06); font-size: 12px; font-weight: 500; color: var(--text); }
 /* The same one line on the Backlog card itself. */
 .last-failure-line { margin: 4px 0 0; font-size: 11.5px; color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .last-failure-line .material-symbols-outlined { font-size: 14px; vertical-align: -2px; margin-right: 4px; }
@@ -3393,6 +3397,13 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .round-history { margin: 0 0 6px; padding: 6px 8px 6px 24px; font-size: 11.5px; line-height: 1.45; color: #333333; background: #fafafa; border: 1px solid rgba(5, 5, 5, .06); border-radius: 6px; }
 .round-history li { margin: 2px 0; overflow-wrap: anywhere; }
 .round-history-when, .round-history-who, .round-history-cat { color: rgba(0, 0, 0, .45); }
+.round-history-head { margin: 0 0 4px; font-size: 11.5px; font-weight: 500; color: var(--text); }
+.round-history-done { color: var(--text-muted); }
+.rework-week-title { margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--text); }
+.rework-week { width: 100%; max-width: 560px; margin: 0 0 20px; border-collapse: collapse; font-size: 13px; color: var(--text); }
+.rework-week th, .rework-week td { padding: 6px 8px; text-align: left; font-weight: 400; border-bottom: 1px solid var(--border, rgba(5, 5, 5, .06)); }
+.rework-week thead th, .rework-week tfoot th, .rework-week tfoot td { font-weight: 500; }
+.rework-week td:last-child { white-space: nowrap; }
 .round-history-uncounted { color: rgba(0, 0, 0, .45); }
 .round-history-uncounted .round-history-line { text-decoration: line-through; }
 .round-history-flag { font-size: 10.5px; padding: 0 6px; border-radius: 9999px; background: rgba(0, 0, 0, .04); color: rgba(0, 0, 0, .45); }

@@ -294,7 +294,8 @@ function millis(v) {
 
 // The project's "Builds by model" table: tickets built in the last `days`
 // days, grouped by the model that built them. rounds = Ready for Testing
-// arrivals (testRound), rebuilds = send-backs plus automatic rebuilds.
+// arrivals (testRound), rebuilds = send-backs plus automatic rebuilds (a build
+// refused before it landed is in both, so it is taken once).
 function buildsByModel(items, now = Date.now(), days = 30) {
   const since = now - days * 24 * 60 * 60 * 1000;
   const rows = new Map();
@@ -306,7 +307,8 @@ function buildsByModel(items, now = Date.now(), days = 30) {
     const r = rows.get(by) || { model: by, tickets: 0, rounds: 0, rebuilds: 0, advanced: 0 };
     r.tickets += 1;
     r.rounds += Math.max(Number(i.testRound) || 0, 0);
-    r.rebuilds += (Number(i.sendBackCount) || 0) + (Number(i.autoRebuilds) || 0);
+    const refused = (Array.isArray(i.sendBacks) ? i.sendBacks : []).filter((s) => s && s.by === "automation").length;
+    r.rebuilds += Math.max(0, (Number(i.sendBackCount) || 0) - refused) + (Number(i.autoRebuilds) || 0);
     if (i.model === "advanced") r.advanced += 1;
     rows.set(by, r);
   }

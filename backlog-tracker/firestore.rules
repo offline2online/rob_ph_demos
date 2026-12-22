@@ -550,6 +550,8 @@ service cloud.firestore {
         // server record them; the board's Failed testing keeps writing only
         // lastFailureReason, which processRevertFromTrain turns into one.
         "testRound", "sendBacks", "sendBackCount", "countedSendBacks",
+        // The rework log's totals (23 Dec 2026).
+        "buildCount", "reworkMinutes",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the
@@ -699,6 +701,15 @@ service cloud.firestore {
             && incoming().get("schedulePaused", false) is bool
             && (incoming().get("ownerEmail", null) == null || incoming().ownerEmail == callerEmail())));
     }
+    // A review kick-back always says why (23 Dec 2026): the review session
+    // writes as the automation user, so this is where a missing cause is
+    // refused. Keep in step with CAUSES in public/js/rework-log.js.
+    function reviewCauseOk() {
+      return !incoming().diff(resource.data).affectedKeys().hasAny(["lastFailureReason"])
+        || !(incoming().lastFailureReason is map)
+        || incoming().lastFailureReason.get("action", "") != "review-kickback"
+        || incoming().lastFailureReason.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-conflict", "unrelated-test"];
+    }
     function itemHumanUpdateOk(changed) {
       // An admin (or the automation user) passes the scope, routing and flag
       // checks at once; seesAll() is read last and once, so an owner's or a
@@ -719,7 +730,7 @@ service cloud.firestore {
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
       allow update: if isEditor() && isValidItemCommon()
-        && (isBoardAutomation() || itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
+        && (isBoardAutomation() ? reviewCauseOk() : itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,

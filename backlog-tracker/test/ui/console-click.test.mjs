@@ -1339,7 +1339,7 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
     },
   },
   {
@@ -1347,7 +1347,7 @@ const scenarios = [
     seed: () => {
       const s = only("b1", "r1", "d1", "l1");
       const sb = (ms, line, extra = {}) => ({ at: new Date(T0 + ms).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true, ...extra });
-      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong")] };
+      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong", { cause: "docs-wrong", action: "rebuilt", minutes: 43 })], buildCount: 4, reworkMinutes: 43 };
       for (const id of ["b1", "d1", "l1"]) Object.assign(s.docs.backlogItems[id], loop);
       s.docs.backlogItems.r3 = { ...s.docs.backlogItems.r1, title: "Looping ticket", previewUrl: "https://example.test/preview/r3", deployCommit: "abc999", ...loop };
       Object.assign(s.docs.backlogItems.r1, { testRound: 1, sendBackCount: 0, countedSendBacks: 0, sendBacks: [] });
@@ -1366,10 +1366,14 @@ const scenarios = [
       assert.strictEqual(await c.page.locator('.card[data-id="b1"] .resent-line').count(), 0, "Ready for Testing only");
       // Hover lists every send-back; a tap opens the list inline.
       const title = await c.page.getAttribute('.card[data-id="r3"] .round-chip', "title");
+      assert.match(title, /^Built 4 times\. Latest cause: Docs wrong\./, "the builds and the latest cause first");
       assert.match(title, /chip missing/);
       assert.match(title, /flaky test \(not counted\)/);
       await c.click('.card[data-id="r3"] .round-chip', "tap the Round chip");
       await c.visible('.card[data-id="r3"] .round-history', "the send-back list opens");
+      await c.waitText('.card[data-id="r3"] .round-history-head', "Built 4 times. Latest cause: Docs wrong.");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/round-chip-${c.width}.png` });
+      assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-chip').count(), 1, "no second chip");
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history li').count(), 3);
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history-uncounted').count(), 1, "the uncounted one is greyed");
       // The Ready for Testing header: count and filter.
@@ -1386,12 +1390,36 @@ const scenarios = [
     },
   },
   {
+    name: "Rework log: a ticket's dialog shows each send-back's cause, what was done and how long, and the totals",
+    seed: () => {
+      const s = only("b1");
+      const sb = (ms, line, extra) => ({ at: new Date(T0 + ms).toISOString(), by: "review", who: "ph-reviewer", category: "Docs wrong", line, counted: true, ...extra });
+      Object.assign(s.docs.backlogItems.b1, { testRound: 3, buildCount: 3, reworkMinutes: 123, sendBackCount: 3, countedSendBacks: 3, sendBacks: [
+        { at: new Date(T0).toISOString(), by: "person", who: "t@example.com", category: "Other", line: "an old one", counted: true },
+        sb(60000, "the spec was not updated", { cause: "docs-wrong", action: "rebuilt", minutes: 43 }),
+        sb(120000, "the save button does nothing", { cause: "code-wrong", action: "patched", minutes: 80 }),
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Code wrong · patched, 1 h 20 min", "Docs wrong · rebuilt, 43 min", "Not recorded", "Built 3 times · 2 h 3 min of rework"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/rework-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
     name: "Testing loops: the ⋮ menu opens the read-only report of tickets sent back twice or more",
     seed: () => {
       const s = only("r1");
       const now = Date.now();
       const sb = (daysAgo, line) => ({ at: new Date(now - daysAgo * 86400000).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true });
-      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [sb(3, "first miss"), sb(1, "second miss")] });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [{ ...sb(3, "first miss"), cause: "code-wrong", action: "rebuilt", minutes: 90 }, sb(1, "second miss")] });
       return s;
     },
     async run(c) {
@@ -1403,6 +1431,14 @@ const scenarios = [
       await c.waitText("#testing-loops-grid", "Fix the thing");
       await c.waitText("#testing-loops-grid", "second miss");
       await c.waitText("#testing-loops-grid", "Not approved yet");
+      // The last 7 days by cause, above the list (9ClIN7yjQo8UPfizcstf).
+      const week = await c.page.evaluate(() => [...document.querySelectorAll("#testing-loops-week tr")].map((r) => [...r.children].map((x) => x.textContent.trim())));
+      assert.deepStrictEqual(week.find((r) => r[0] === "Code wrong"), ["Code wrong", "1", "1.5 h"]);
+      assert.strictEqual(week.find((r) => r[0] === "Not recorded")[2], "0 h");
+      assert.strictEqual(week[week.length - 1][2], "1.5 h", "the total");
+      const fit = await c.page.evaluate(() => document.querySelector(".rework-week").getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
+      assert.ok(fit, "the table fits the screen");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/testing-loops-${c.width}.png` });
       assert.deepStrictEqual(await c.writes(), [], "read-only");
     },
   },

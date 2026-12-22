@@ -7,6 +7,7 @@
 // the same rules the backfill used. Plain ESM, no DOM, no Firebase:
 // test/test-rounds-view.test.mjs.
 import { rejectionsOf } from "./rejection-summary.js";
+import { buildsOf, buildsText, causeLabel, outcomeText, weeklyRework } from "./rework-log.js";
 
 export const NO_REBUILD_CATEGORY = "Blocking a release, not a rebuild";
 // From this round on a ticket is "in a testing loop": warning colour, the
@@ -65,24 +66,29 @@ export function lastCountedSendBack(item) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const when = (d) => (d ? d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-const byLabel = (s) => (s.by === "tests" ? "tests" : s.by === "review" ? "review" : (s.who || "a tester"));
+const byLabel = (s) => (s.by === "tests" ? "tests" : s.by === "review" ? "review" : s.by === "automation" ? "the board" : (s.who || "a tester"));
+// A person's category says more than the cause it maps to, so both are shown.
+const whyLabel = (s) => [causeLabel(s.cause), s.by === "person" ? s.category : ""].filter(Boolean).join(" · ");
 
 function historyLine(s) {
-  return `${when(s.at)} · ${byLabel(s)}${s.category ? ` · ${s.category}` : ""} · ${s.line}${s.counted ? "" : " (not counted)"}`;
+  return `${when(s.at)} · ${byLabel(s)} · ${whyLabel(s)} · ${s.line}${outcomeText(s) ? ` · ${outcomeText(s)}` : ""}${s.counted ? "" : " (not counted)"}`;
 }
 
 // The "Round N" chip, from round 2, in every column. A button so a tap
 // (iPad) lists the earlier send-backs inline; the same list is its hover
-// title. `expanded` keeps the list open across re-renders.
+// title. Both start with how many times it was built and the latest cause
+// (rework-log.js). `expanded` keeps the list open across re-renders.
 export function roundChipHTML(item, { expanded = false } = {}) {
   const loop = loopOf(item);
   if (loop.round < CHIP_ROUND) return "";
   const warn = loop.round >= LOOP_ROUND;
-  const title = loop.sendBacks.length
+  const latest = loop.sendBacks[loop.sendBacks.length - 1];
+  const head = `${buildsText(buildsOf(item, loop.round))}.${latest ? ` Latest cause: ${causeLabel(latest.cause)}.` : ""}`;
+  const title = `${head}\n` + (loop.sendBacks.length
     ? `Round ${loop.round}. Sent back ${loop.counted} time${loop.counted === 1 ? "" : "s"}${loop.sendBackCount > loop.counted ? ` (plus ${loop.sendBackCount - loop.counted} not counted)` : ""}:\n${loop.sendBacks.map(historyLine).join("\n")}`
-    : `Round ${loop.round}`;
+    : `Round ${loop.round}`);
   const list = expanded && loop.sendBacks.length
-    ? `<ol class="round-history">${loop.sendBacks.map((s) => `<li class="${s.counted ? "" : "round-history-uncounted"}"><span class="round-history-when">${esc(when(s.at))}</span> <span class="round-history-who">${esc(byLabel(s))}</span>${s.category ? ` <span class="round-history-cat">${esc(s.category)}</span>` : ""} <span class="round-history-line">${esc(s.line)}</span>${s.counted ? "" : ' <span class="round-history-flag">not counted</span>'}</li>`).join("")}</ol>`
+    ? `<p class="round-history-head">${esc(head)}</p><ol class="round-history">${loop.sendBacks.map((s) => `<li class="${s.counted ? "" : "round-history-uncounted"}"><span class="round-history-when">${esc(when(s.at))}</span> <span class="round-history-who">${esc(byLabel(s))}</span> <span class="round-history-cat">${esc(whyLabel(s))}</span> <span class="round-history-line">${esc(s.line)}</span>${outcomeText(s) ? ` <span class="round-history-done">${esc(outcomeText(s))}</span>` : ""}${s.counted ? "" : ' <span class="round-history-flag">not counted</span>'}</li>`).join("")}</ol>`
     : "";
   return `<button type="button" class="round-chip${warn ? " round-chip-warn" : ""}" data-id="${esc(item.id)}" aria-expanded="${expanded ? "true" : "false"}" title="${esc(title)}"><span class="material-symbols-outlined" aria-hidden="true">replay</span>Round ${loop.round}</button>${list}`;
 }
@@ -153,6 +159,15 @@ export function retestedRows(items) {
     rows.push(loopRow(item, loop, loop.sendBacks.filter((s) => s.counted)));
   }
   return rows.sort((a, b) => (b.counted - a.counted) || (lastAtMs(b) - lastAtMs(a)) || a.title.localeCompare(b.title));
+}
+
+// "Last 7 days" above the report: send-backs and rework hours by cause, from the
+// same entries the tickets show (rework-log.js). get_pipeline_health returns the same.
+export function weeklyReworkHTML(items, now = Date.now()) {
+  const week = weeklyRework((items || []).map((i) => loopOf(i).sendBacks), now);
+  const row = (r) => `<tr><th scope="row">${esc(r.label)}</th><td>${r.sendBacks}${r.open ? ` <span class="archive-row-desc">(${r.open} not landed again yet)</span>` : ""}</td><td>${r.hours} h</td></tr>`;
+  return `<table class="rework-week"><thead><tr><th scope="col">Cause</th><th scope="col">Send-backs</th><th scope="col">Rework</th></tr></thead>
+    <tbody>${week.byCause.map(row).join("")}</tbody><tfoot>${row(week.total)}</tfoot></table>`;
 }
 
 export function formatDuration(ms) {

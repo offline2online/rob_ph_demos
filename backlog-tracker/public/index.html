@@ -89,6 +89,7 @@
   <link rel="modulepreload" href="js/promote-section.js">
   <link rel="modulepreload" href="js/quill-loader.js">
   <link rel="modulepreload" href="js/rejection-summary.js">
+  <link rel="modulepreload" href="js/rework-log.js">
   <link rel="modulepreload" href="js/ticket-context-view.js">
   <link rel="modulepreload" href="js/release-audit.js">
   <link rel="modulepreload" href="js/release-groups.js">
@@ -1165,6 +1166,8 @@
         <h2><span id="testing-loops-heading">Testing loops</span> — <span id="testing-loops-project-name"></span> <span class="material-symbols-outlined page-header-info" id="testing-loops-info" title="Tickets sent back from testing twice or more in the last 30 days. A person's Failed testing, the train's tests and a review kick-back count together; taking a ticket off a release, a red main and a flaky test do not count." aria-label="About this report">info</span></h2>
         <span class="page-header-count" id="testing-loops-count">0 tickets</span>
       </div>
+      <h3 class="rework-week-title">Last 7 days <span class="material-symbols-outlined page-header-info" title="Every send-back of the last 7 days by its cause, with the time from the send-back to landing again. The time belongs to the day the ticket was sent back. A ticket that has not landed again yet shows no time." aria-label="About these numbers">info</span></h3>
+      <div id="testing-loops-week"></div>
       <div id="testing-loops-grid"></div>
     </section>
 
