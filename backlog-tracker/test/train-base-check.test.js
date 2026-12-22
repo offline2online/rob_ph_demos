@@ -222,10 +222,6 @@ async function test(name, fn) {
     const held = notes("c1").filter((t) => t.startsWith("Not sent back: main is broken"));
     assert.strictEqual(held.length, 1, notes("c1").join("\n"));
     assert.ok(held[0].includes("does not name kanban-staff-board/"), held[0]);
-    // Rework log: recorded once as an unrelated test, never counted, no rework.
-    const log = card("c1").sendBacks;
-    assert.deepStrictEqual(log.map((s) => [s.cause, s.action, s.counted]), [["unrelated-test", "carried-on", false]]);
-    assert.strictEqual(Number(card("c1").countedSendBacks), 0, "the cap count does not rise");
     assert.ok(ghCalls().some((c) => c.includes(`-X DELETE`) && c.includes(baseCheckRef(X))), "the throwaway branch is removed");
     assert.strictEqual(card("c0").status, "ready-for-testing");
   });
@@ -239,7 +235,6 @@ async function test(name, fn) {
     const c1 = card("c1");
     assert.strictEqual(c1.status, "backlog");
     assert.strictEqual(c1.revertRequested, true);
-    assert.strictEqual(c1.sendBacks[0].cause, "docs-wrong", "the failing test names a document");
     assert.strictEqual(c1.lastFailureReason.summary, "deployment train tests: START-HERE.md: the deploy map names every top-level folder — the deploy map in START-HERE.md does not name kanban-staff-board/");
     assert.ok(c1.lastFailureReason.text.includes("main without it passes"), c1.lastFailureReason.text);
     assert.ok(notes("c1").some((t) => t.startsWith("Sent back automatically (Failed testing [tests]): Why: deployment train tests:")), notes("c1").join("\n"));

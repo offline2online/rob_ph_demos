@@ -992,18 +992,12 @@ async function main() {
   // server's record. A browser's Failed testing keeps its existing write
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
-  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40]]) {
+  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
-  // Send-back causes (23 Dec 2026): a review kick-back always names one.
-  const kick = (extra) => ({ status: "backlog", reviewStatus: "kicked-back", lastFailureReason: { category: "Docs wrong", text: "x", action: "review-kickback", at: new Date(), ...extra } });
-  await check("A review kick-back without a cause is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({}), { merge: true }));
-  await check("A review kick-back with a cause off the list is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "bad luck" }), { merge: true }));
-  await check("A review kick-back with a cause saves", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "docs-wrong", causes: ["docs-wrong"] }), { merge: true }));
-  await check("The automation user can still edit a card that was kicked back", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { testSummary: "y" }, { merge: true }));
   await check("A human editor's Failed testing reason (with who) still saves", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>

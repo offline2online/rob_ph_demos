@@ -572,12 +572,6 @@ What the train changes:
   same words a third time do)
   passes the ticket to the senior model; the ⋮
   menu's **Testing loops** lists the looping tickets.
-  **Send-back causes and the rework log** (23 Dec 2026, `9ClIN7yjQo8UPfizcstf`):
-  each `sendBacks` entry also names its cause, what was done about it and the
-  minutes to landing again, shown above a ticket's comments; `buildCount` and
-  `reworkMinutes` are the totals. Causes, labels and the weekly roll-up live in
-  `public/js/rework-log.js`; after editing it run
-  `scripts/gen-rework-log-cjs.sh` (its copy is `functions/rework-log.js`).
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
   REQUIREMENTS.md → "Testing rounds".
   **A failed train test is re-run once before anyone acts on it** (19 Oct

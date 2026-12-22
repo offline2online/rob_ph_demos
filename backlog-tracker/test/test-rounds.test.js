@@ -46,12 +46,12 @@ const apply = (item, fields) => Object.assign({}, item, fields || {});
     assert.strictEqual(tr.recordSendBack(card, person(1)), null, "the same send-back (same at) is never recorded twice");
   });
 
-  await test("sendBacks keeps the last 30, sendBackCount counts every one", async () => {
+  await test("sendBacks keeps the last 10, sendBackCount counts every one", async () => {
     let card = { sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
-    for (let i = 0; i < 33; i++) card = apply(card, tr.recordSendBack(card, person(i)));
+    for (let i = 0; i < 13; i++) card = apply(card, tr.recordSendBack(card, person(i)));
     assert.strictEqual(card.sendBacks.length, tr.SEND_BACKS_KEPT);
-    assert.strictEqual(card.sendBackCount, 33);
-    assert.strictEqual(card.countedSendBacks, 33);
+    assert.strictEqual(card.sendBackCount, 13);
+    assert.strictEqual(card.countedSendBacks, 13);
     assert.strictEqual(card.sendBacks[0].at, T(3), "the oldest are dropped");
   });
 
