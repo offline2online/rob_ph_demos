@@ -31,7 +31,7 @@ import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, 
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion } from "./card-state.js";
+import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -912,6 +912,21 @@ function cardStateLineHTML(st) {
   const slug = String(st.waitingOn).replace(/\s+/g, "-");
   return `<p class="card-state-line card-state-${escapeHTML(slug)}${st.warn ? " card-state-warn" : ""}" data-state="${escapeHTML(st.state)}" data-waiting-on="${escapeHTML(st.waitingOn)}" title="${escapeHTML(`Waiting on: ${st.waitingOn}`)}"><span class="material-symbols-outlined" aria-hidden="true">${CARD_STATE_ICONS[st.waitingOn] || "info"}</span><span class="card-state-text">${escapeHTML(st.line)}</span></p>`;
 }
+// A Claude usage limit has stopped this ticket (usageLimitTag, card-state.js):
+// the big tag at the top of the card. Nothing to click; it restarts by itself.
+function usageLimitTagHTML(tag, { count = 0 } = {}) {
+  if (!tag) return "";
+  const tickets = count ? `<span class="usage-limit-count">${count} ticket${count === 1 ? "" : "s"} waiting</span>` : "";
+  return `<div class="usage-limit-tag${count ? " usage-limit-tag-project" : ""}" role="status"><span class="material-symbols-outlined" aria-hidden="true">hourglass_top</span><span class="usage-limit-text"><strong>${escapeHTML(tag.title)}</strong><span>${escapeHTML(tag.detail)}</span>${tickets}</span></div>`;
+}
+// Once in the project header: the soonest restart of the tickets it holds.
+function usageLimitHeaderHTML(projectItems) {
+  const tags = projectItems.map((i) => (isBlockedItem(i) ? null : usageLimitTag(i))).filter(Boolean);
+  if (!tags.length) return "";
+  const waiting = tags.filter((t) => t.title === "Usage limit reached");
+  const known = waiting.filter((t) => t.resetsAt).sort((a, b) => a.resetsAt - b.resetsAt)[0];
+  return usageLimitTagHTML(known || waiting[0] || tags[0], { count: tags.length });
+}
 // Time in column, beside the type badge: quiet, warning-coloured past the
 // column's threshold (AGE_THRESHOLDS in card-state.js).
 function cardAgeHTML(item, st, now = Date.now()) {
@@ -1370,7 +1385,7 @@ function cardHTML(item) {
       </div>
       <h3 class="card-title">${escapeHTML(item.title)}</h3>
       ${previewLinksBlock}
-      ${cardStateLineHTML(cardSt)}
+      ${cardSt.state === "usage-limit" ? usageLimitTagHTML(usageLimitTag(item)) : cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
       ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
@@ -1532,7 +1547,7 @@ async function clearBlocked(id) {
   // blockedClearedAt: the automation's unbuilt-report sweep must not raise
   // the flag again on a card a person has just cleared.
   const item = allItems.find((i) => i.id === id);
-  // A ticket stopped at the testing-loop cap (needs-decision, set by
+  // A ticket at the testing-loop cap (on its way to the senior model, set by
   // test-rounds) is built again when the flag is cleared, the same way the
   // Answer button rebuilds it; the next cap is two send-backs later.
   const loopCap = !!(item && item.blocked && item.blocked.setBy === "test-rounds" && item.status === "backlog");
@@ -1551,6 +1566,8 @@ async function clearBlocked(id) {
 // and not already packaged (patchReady).
 function isBuildableBacklogItem(i) {
   return !!i && i.status === "backlog" && !isBlockedItem(i) && !i.patchReady
+    // Stopped by a usage limit: it restarts by itself, so there is nothing to send.
+    && !usageLimitTag(i)
     // Agent tickets: only their owner, with a personal Routine, can start them.
     && !(ticketOwner(i) && ownerFireBlock(i, viewerFireState()));
 }
@@ -1692,7 +1709,7 @@ function blockedFlagLabel(b, item) {
   // A flag the pipeline raised and answers itself asks nothing of a person.
   const self = item ? selfAnswering(item) : null;
   if (self === "retrying") return "Handled automatically";
-  if (self === "used-up") return "Needs your pick";
+  if (self === "asking") return "Needs your pick";
   if (b.reason === "model-unavailable") return item && item.model === "fable" ? "Not built: needs Fable" : "Not built: needs Opus";
   if (b.reason === "tools-unavailable") {
     const missing = Array.isArray(b.missing) ? b.missing.filter((x) => typeof x === "string" && x.trim()) : [];
@@ -3046,7 +3063,7 @@ function projectSectionHTML(project) {
         </div>
       </div>
       ${releaseGroupLineHTML(project)}${trainLockedNoteHTML(project)}${deployQueuedHintHTML(project)}${deployGateHintHTML(project)}${sharedFilesHeaderHTML(projectItems)}${kanbanE2eChipHTML(project)}
-      ${docsBehindChipHTML(project)}
+      ${docsBehindChipHTML(project)}${usageLimitHeaderHTML(projectItems)}
       <div class="project-body">${board}</div>
     </section>`;
 }
@@ -4025,7 +4042,7 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // Parallel builds (4 Oct 2026): the blocked flag, what a blocked ticket
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
-  "blocked", "dependsOnItemIds", "buildSession",
+  "blocked", "dependsOnItemIds", "buildSession", "usageLimit",
   // Cross-board dependencies: the Staff Kanban tickets waiting on this one.
   "kanbanBlocks",
 ];
@@ -6693,7 +6710,6 @@ function rsOptions(options) {
     b.addEventListener("click", () => {
       if (resolveBusy) return;
       row.querySelectorAll("button").forEach((x) => { x.disabled = true; });
-      if (o.noBuild) { parkResolveItem(o.label); return; }
       rsInput.value = o.label;
       submitResolveAnswer();
     });
@@ -6701,29 +6717,6 @@ function rsOptions(options) {
   }
   rsChat.appendChild(row);
   rsChat.scrollTop = rsChat.scrollHeight;
-}
-// "Park it": the flag is cleared and nothing is built; the ticket stays in
-// Backlog until someone sends it to build again.
-async function parkResolveItem(label) {
-  if (!resolveItemId || resolveBusy) return;
-  resolveBusy = true;
-  try {
-    const me = (auth.currentUser && auth.currentUser.email) || "viewer";
-    await updateDoc(doc(db, "backlogItems", resolveItemId), {
-      notes: arrayUnion({ author: me, text: `Answer: ${label}. Not rebuilt; it stays in Backlog until it is sent to build again.`, at: new Date() }),
-      blocked: null,
-      blockedClearedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    rsSay("user", label);
-    rsSay("agent", "Parked. It stays in Backlog and nothing more is tried until you send it to build again.");
-    resolveQueue = [];
-    rsComposer.hidden = true; rsSend.hidden = true;
-  } catch (err) {
-    rsSay("agent", `Couldn't save that: ${err && err.message ? err.message : err}. Try again.`);
-  } finally {
-    resolveBusy = false;
-  }
 }
 function openResolveModal(id, opts = {}) {
   const item = allItems.find((i) => i.id === id);
@@ -6737,9 +6730,8 @@ function openResolveModal(id, opts = {}) {
   if (opts.answer && isBlockedItem(item) && item.blocked.note) {
     resolveQueue = [{ key: ANSWER_STEP_KEY, heading: "Answer", question: "Your answer is saved on the ticket and the build restarts." }, ...resolveQueue];
     rsComposer.hidden = false; rsSend.hidden = false;
-    // One clear question with choices to click (16 Nov 2026): the senior
-    // model's own, or the standard one once the automatic tries are used up.
-    const pq = (selfAnswering(item) === "used-up" || (item.blocked.question && Array.isArray(item.blocked.options))) ? personQuestion(item) : null;
+    // One clear question with choices to click: the senior model's own.
+    const pq = personQuestion(item);
     if (pq) {
       rsSay("agent", pq.question);
       rsOptions(pq.options);

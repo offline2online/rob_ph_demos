@@ -116,11 +116,14 @@ test("the lines the ticket names", () => {
   // After two automatic answers it is with the senior model, still nothing for a person…
   assert.strictEqual(auto({ blocked: raised, autoAnswers: 2, autoRetries: 1 }).line, "With the senior model to make the call · nothing to answer");
   assert.strictEqual(auto({ blocked: raised, autoAnswers: 2, autoRetries: 1 }).waitingOn, "automation");
-  assert.strictEqual(auto({ blocked: { ...raised, setBy: "self-heal", kind: "never-ran" }, neverRanRetries: 11 }).line, "Build did not start · tried again by itself");
-  // …until its automatic tries are used up, when it says so and does wait on a person.
-  const stopped = auto({ blocked: raised, autoAnswers: 2, autoRetries: 2 });
+  assert.strictEqual(auto({ blocked: raised, autoAnswers: 2, autoRetries: 9 }).waitingOn, "automation", "with no question written it never reaches a person (22 Dec 2026)");
+  assert.strictEqual(auto({ blocked: { ...raised, kind: "sent-back" } }).line, "With the senior model to make the call · nothing to answer");
+  assert.strictEqual(auto({ blocked: raised, dependsOnItemIds: ["dep1"] }).waitingOn, "automation", "a flag the pipeline raised is not a question because the ticket has dependencies");
+  // …until the senior model writes a question of its own.
+  const question = { ...raised, setBy: "claude", question: "CSV or XLSX?", options: ["CSV", "XLSX"] };
+  assert.strictEqual(auto({ blocked: question, autoAnswers: 1 }).waitingOn, "automation", "not before the senior model has tried");
+  const stopped = auto({ blocked: question, autoAnswers: 2, autoRetries: 1, dependsOnItemIds: ["dep1"] });
   assert.deepStrictEqual([stopped.line, stopped.waitingOn, stopped.action], ["Needs your pick: one question, options to click · 2 d", "decision", "answer"]);
-  assert.strictEqual(auto({ blocked: { ...raised, kind: "never-ran" }, neverRanRetries: 12 }).waitingOn, "decision");
   // Ready for Testing with nothing for a person (17 Nov 2026): tests-only tickets and already-fixed flaky tickets wait on the automation.
   const rft = (flags) => esm.cardState({ id: "i", projectId: "p1", status: "ready-for-testing", statusEnteredAt: iso(5 * H), ...flags }, PROJECTS.idle, NOW, ctx);
   const only = { deployCommit: "c0", testOnly: true };
@@ -138,20 +141,30 @@ test("the lines the ticket names", () => {
     { id: "t3", projectId: "p1", status: "ready-for-testing", statusEnteredAt: iso(5 * H), deployCommit: "c1" },
   ], [{ id: "p1", ...PROJECTS.idle }], NOW);
   assert.deepStrictEqual(listed.filter((x) => x.kind === "ticket").map((x) => x.id), ["t3"], "only the ticket a person has to test is listed");
-  // The question a person gets: the senior model's own, recommended first, at most four choices…
-  const asked = esm.personQuestion({ autoAnswers: 2, autoRetries: 2, blocked: { ...raised, question: "  Ship the export as CSV or as XLSX? ", options: ["XLSX", { label: "CSV", recommended: true }, "CSV", "", "Both", "Neither", "Later"] } });
-  assert.deepStrictEqual(asked, { question: "Ship the export as CSV or as XLSX?", fromBuild: true, options: [
-    { label: "CSV", recommended: true, noBuild: false }, { label: "XLSX", recommended: false, noBuild: false }, { label: "Both", recommended: false, noBuild: false }, { label: "Neither", recommended: false, noBuild: false }] });
-  // …and when it left none (or fewer than two choices), the standard one: nothing to type either way.
-  const std = esm.personQuestion({ autoAnswers: 2, autoRetries: 2, blocked: { ...raised, note: "The build stopped without packaging a patch.\n\nNothing to answer…", question: "Why?", options: ["Only one"] } });
-  assert.strictEqual(std.question, "This ticket was built 4 times, the last on the senior model, and did not get through: The build stopped without packaging a patch. What should happen to it?");
-  assert.deepStrictEqual(std.options, [{ label: "Try again on the senior model", recommended: true, noBuild: false }, { label: esm.PARK_OPTION, recommended: false, noBuild: true }]);
+  // The question a person gets: the senior model's own, recommended first, two or three answers. None written, none asked.
+  const pq = (b) => esm.personQuestion({ blocked: { ...raised, ...b } });
+  assert.deepStrictEqual(pq({ question: "  Ship the export as CSV or as XLSX? ", options: ["XLSX", "XLSX", "", "Both", { label: "CSV", recommended: true }, "Neither"] }), { question: "Ship the export as CSV or as XLSX?", options: [
+    { label: "CSV", recommended: true }, { label: "XLSX", recommended: false }, { label: "Both", recommended: false }] });
+  assert.strictEqual(pq({ question: "Why?", options: ["Only one"] }), null);
+  assert.strictEqual(pq({ options: ["A", "B"] }), null);
   // Needs attention lists the stopped one and the person's flag, never the one being retried.
   const na = esm.needsAttention([
     { id: "r", projectId: "p1", status: "backlog", statusEnteredAt: iso(5 * H), blocked: raised },
-    { id: "s", projectId: "p1", status: "backlog", statusEnteredAt: iso(5 * H), blocked: raised, autoAnswers: 2, autoRetries: 2 },
+    { id: "s", projectId: "p1", status: "backlog", statusEnteredAt: iso(5 * H), blocked: question, autoAnswers: 2, autoRetries: 2 },
+    { id: "u", projectId: "p1", status: "backlog", statusEnteredAt: iso(50 * H), usageLimit: { since: iso(50 * H), resetsAt: null } },
+    { id: "nd", projectId: "p1", status: "published-live", statusEnteredAt: iso(50 * H), mergeCommit: "m1", deployConclusion: "not-applicable" },
+    { id: "df", projectId: "p1", status: "published-live", statusEnteredAt: iso(4 * H), mergeCommit: "m1", deployConclusion: "failure" },
   ], [{ id: "p1", ...PROJECTS.idle }], NOW);
-  assert.deepStrictEqual(na.filter((x) => x.kind === "ticket").map((x) => x.id), ["s"]);
+  assert.deepStrictEqual(na.filter((x) => x.kind === "ticket").map((x) => x.id), ["s", "df"], "never a usage limit or a ticket with nothing to deploy; a failed deploy still shows");
+  assert.strictEqual(L({ mergeCommit: "m1", deployConclusion: "not-applicable" }, "published-live"), "Live · nothing to deploy");
+  // The usage-limit tag, in Sydney time (AEDT, then AEST).
+  const lim = (resetsAt, extra = {}) => ({ usageLimit: { since: iso(H), resetsAt }, ...extra });
+  assert.deepStrictEqual(esm.usageLimitTag(lim("2026-12-21T09:00:00Z"), Date.parse("2026-12-21T08:30:00Z")), { title: "Usage limit reached", detail: "Restarts Mon 21 Dec, 8:00 pm Sydney time", resetsAt: Date.parse("2026-12-21T09:00:00Z") });
+  assert.match(esm.usageLimitTag(lim("2026-07-06T10:00:00Z"), Date.parse("2026-07-06T08:30:00Z")).detail, /^Restarts Mon 6 July?, 8:00 pm Sydney time$/);
+  assert.strictEqual(auto(lim(null)).line, "Usage limit reached · restarts by itself when the limit lifts");
+  assert.deepStrictEqual([auto(lim(null)).waitingOn, auto(lim(null)).action, auto(lim(iso(1))).line], ["automation", "open", "Usage limit lifted · restarts in turn, a few at a time"]);
+  assert.strictEqual(auto(lim(null, { patchReady: true })).state, "landing", "gone once it is built");
+  assert.strictEqual(auto(lim(null, { buildAttemptId: "a1", lastFire: { status: "started", at: iso(10 * 60000) }, buildSession: { attemptId: "a1", phase: "reading", heartbeatAt: iso(60000) } })).state, "building", "gone when a build starts");
   assert.strictEqual(L({ testRound: 2 }, "ready-for-testing"), "Ready to test · round 2 · 5 h");
   assert.strictEqual(L({ deployCommit: "c0" }, "ready-to-publish", PROJECTS.idle, { itemsById: {}, projectItems: [{ id: "i", projectId: "p1", status: "ready-to-publish", deployCommit: "c0" }, ...SIBLINGS.testing] }), "Approved · waits for Sibling in testing to be approved");
   assert.strictEqual(L(FLAGS.buildAfterTrain), "Rebuild waits for this release to merge");
