@@ -151,56 +151,52 @@ async function test(name, fn) {
     assert.ok(senior && senior.senior, "the third try is the senior model's, straight away");
     assert.strictEqual(senior.fields.autoRetries, 1);
     assert.deepStrictEqual([senior.fields.model, senior.fields.modelAuto, typeof senior.fields.modelEscalatedAt], ["advanced", false, "string"]);
-    assert.match(senior.text, /^Passed to the senior model \(Advanced, Claude Opus\) to make the call, try 1,/);
-    assert.match(senior.answer, /`options` is 2 or 3 short answers/);
+    assert.match(senior.text, /^Passed to the senior model \(Advanced, Claude Opus\) to make the call, try 1 of 2/);
+    assert.match(senior.answer, /`options` is 2 to 4 short choices/);
     assert.deepStrictEqual(Object.keys(autoAnswerPlan(q({ autoAnswers: 2, model: "advanced" }), now).fields), ["autoRetries"], "an Advanced ticket is not raised again");
     // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) is never raised to Advanced: it stays on Fable 5.2.
     const fableSenior = autoAnswerPlan(q({ autoAnswers: 2, model: "fable", blocked: { setBy: "claude" } }), now);
     assert.ok(fableSenior && fableSenior.senior, "a Fable ticket still gets its senior tries");
     assert.deepStrictEqual(Object.keys(fableSenior.fields), ["autoRetries"], "a Fable ticket's model is not rewritten to Advanced");
-    assert.match(fableSenior.text, /^Passed to the senior model \(kept on Fable 5\.2, the ticket's required model\) to make the call, try 1,/);
+    assert.match(fableSenior.text, /^Passed to the senior model \(kept on Fable 5\.2, the ticket's required model\) to make the call, try 1 of 2/);
     assert.doesNotMatch(fableSenior.text, /Opus/);
     assert.deepStrictEqual(Object.keys(autoAnswerPlan(q({ autoAnswers: 2, model: "fable", modelAuto: false }), now).fields), ["autoRetries"]);
     const setAt = Date.parse(q({}).blocked.setAt);
     assert.strictEqual(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1 }), setAt + 10 * 60 * 1000), null, "its second try waits 30 minutes");
     assert.ok(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1 }), setAt + 31 * 60 * 1000));
-    // No question written: it goes back to the senior model to decide or write one, less often each time. Never to a person.
-    const again = autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 2 }), setAt + 61 * 60 * 1000);
-    assert.match(again.answer, /decide it now, or write the question/);
-    assert.strictEqual(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 40 }), setAt + 23 * 3600 * 1000), null);
-    assert.ok(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 40 }), setAt + 24 * 3600 * 1000), "at most a day apart");
-    // One specific question with answers to click, from the senior model: a person's now.
-    const asked = { question: "CSV or XLSX?", options: [{ label: "CSV", recommended: true }, { label: "XLSX" }] };
-    assert.strictEqual(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1, blocked: asked }), setAt + 24 * 3600 * 1000), null, "asked, not retried");
-    assert.ok(autoAnswerPlan(q({ blocked: asked }), now), "a question the senior model has not seen yet is not put to a person");
-    assert.ok(autoAnswerPlan(q({ autoRetries: 1, autoAnswers: 2, blocked: { question: "Try again?", options: ["Yes"] } }), setAt + 24 * 3600 * 1000), "one option is no choice");
-    // Rebuilds used up, sent back three times, past the 3-hour ceiling: the senior model at once.
-    for (const kind of ["rebuilds-used", "sent-back", "ceiling"]) assert.ok(autoAnswerPlan(q({ blocked: { kind, setBy: "self-heal" }, dependsOnItemIds: ["x"] }), now).senior, kind);
-    assert.strictEqual(autoAnswerPlan(q({ blocked: { kind: "sent-back" }, revertRequested: true }), now), null, "not while its commits are still coming off the train");
-    // No setAt (22 Dec 2026): an incomplete question from a senior build was stuck for good.
-    const undated = { setAt: undefined, setBy: "claude", question: "CSV?", options: ["CSV"] };
-    assert.ok(autoAnswerPlan(q({ autoAnswers: 2, blocked: undated }), now).senior, "due");
-    const stamped = autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1, blocked: undated }), now);
-    assert.deepStrictEqual([stamped.stampOnly, stamped.fields.blocked.setAt], [true, new Date(now).toISOString()], "a repeat try is dated now, not fired every run");
-    assert.ok(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1, blocked: stamped.fields.blocked }), now + 31 * 60 * 1000).senior);
-    assert.ok(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 1, blocked: undated, lastFire: { at: new Date(now).toISOString() }, buildSession: { reportedAt: "2026-01-01T00:00:00Z" } }), now).stampOnly, "an earlier session's report does not date it");
-    assert.ok(autoAnswerPlan(q({ blocked: { setAt: undefined } }), now), "and so is an ordinary one");
-    const told = { autoAnswers: 2, autoRetries: 1, blocked: undated, buildSession: { status: "done", reportedAt: new Date(now - 10 * 60 * 1000).toISOString() } };
-    assert.strictEqual(autoAnswerPlan(q(told), now), null, "dated by the report of the session that wrote it, so the gap still holds");
-    assert.ok(autoAnswerPlan(q(told), now + 21 * 60 * 1000).senior);
-    assert.match(senior.answer, /setBy: "claude", setAt:/);
+    assert.strictEqual(autoAnswerPlan(q({ autoAnswers: 2, autoRetries: 2 }), setAt + 24 * 3600 * 1000), null, "then, and only then, a person is asked");
     assert.strictEqual(autoAnswerPlan(q({ dependsOnItemIds: ["x"] }), now), null, "a dependency wait is never auto-answered");
     assert.strictEqual(autoAnswerPlan(q({ blocked: { reason: "needs-decision" } }), now), null);
     assert.strictEqual(autoAnswerPlan({ status: "backlog" }, now), null);
   });
 
-  await test("a flag from used-up rebuilds or the ceiling is worded as a statement, never a question", async () => {
-    const setAt = "2026-11-14T08:00:00.000Z";
-    for (const b of [auto.escalationBlock("console tests failed: tools/list", 3, setAt), auto.ceilingBlock("The build has been running for 3 hours.", setAt)]) {
-      assert.doesNotMatch(b.note, /\?/);
-      assert.match(b.note, /Nothing to answer/);
-      assert.ok(auto.autoAnswerPlan({ status: "backlog", blocked: b }, Date.parse(setAt) + 1000).senior, "taken on at the next run");
+  await test("a build that never ran asks nothing: it is tried again by itself with a longer gap each time, and its flag is not worded as a question", async () => {
+    const { autoAnswerPlan, buildNeverRanBlock, escalationBlock } = auto;
+    const setAt = "2026-11-14T08:00:00.000Z", t0 = Date.parse(setAt), MIN = 60000;
+    const b = buildNeverRanBlock("The build session never reported back, and neither did its second attempt.", setAt);
+    assert.strictEqual(b.kind, "never-ran");
+    assert.doesNotMatch(b.note, /\?/, "no question on the card");
+    assert.match(b.note, /Nothing to answer/);
+    assert.match(b.note, /No other ticket waits on this one/);
+    const card = (tries, extra = {}) => ({ status: "backlog", blocked: b, neverRanRetries: tries, ...extra });
+    // Gaps: 30 min, 1 h, 2 h, 4 h, then 6 h (longer than a 5-hour usage limit).
+    for (const [tries, gapMin] of [[0, 30], [1, 60], [2, 120], [3, 240], [4, 360], [9, 360]]) {
+      assert.strictEqual(autoAnswerPlan(card(tries), t0 + (gapMin - 1) * MIN), null, `try ${tries + 1}: not before ${gapMin} minutes`);
+      const p = autoAnswerPlan(card(tries), t0 + gapMin * MIN);
+      assert.ok(p && p.retry, `try ${tries + 1}: due at ${gapMin} minutes`);
+      assert.deepStrictEqual(p.fields, { neverRanRetries: tries + 1 });
+      assert.match(p.text, new RegExp(`^Tried again automatically \\(try ${tries + 1} of 12\\)`));
+      assert.doesNotMatch(p.text, /question \(|senior agent/, "it is not called an answer to a question");
     }
+    assert.ok(autoAnswerPlan(card(0, { autoAnswers: 2 }), t0 + 31 * MIN), "the two-answer limit on questions does not stop a retry");
+    assert.strictEqual(autoAnswerPlan(card(12), t0 + 9999 * MIN), null, "after 12 tries it stops");
+    assert.strictEqual(autoAnswerPlan(card(0, { patchReady: true }), t0 + 31 * MIN), null);
+    // Rebuilt three times and still failing: also not a question, and it is still taken on by itself.
+    const e = escalationBlock("console tests failed: tools/list", 3, setAt);
+    assert.strictEqual(e.kind, "rebuilds-used");
+    assert.doesNotMatch(e.note, /\?/);
+    assert.match(e.note, /Nothing to answer/);
+    assert.ok(autoAnswerPlan({ status: "backlog", blocked: e }, t0 + 1000), "taken on at the next run");
   });
 
   await test("latePatchFromDuplicateSession: only a patch written without the card's own landed commit", async () => {
@@ -275,17 +271,17 @@ async function test(name, fn) {
     assert.strictEqual(card("c0").status, "ready-for-testing", "the green ticket stays");
   });
 
-  await test("a ticket at the send-back cap goes to the senior model with the reasons; a person sending it back with new feedback does not count", async () => {
-    const earlier = (n, line) => ({ at: `2026-10-25T0${n}:00:00.000Z`, by: "tests", who: "automation", category: "tests", line, counted: true });
+  await test("a ticket on its 3rd counted send-back is flagged for a decision with the reasons, not rebuilt", async () => {
+    const earlier = (n, line) => ({ at: `2026-10-25T0${n}:00:00.000Z`, by: "person", who: "t@example.com", category: "Other", line, counted: true });
     train({ autoRebuilds: MAX_AUTO_REBUILDS, sendBacks: [earlier(1, "first miss"), earlier(2, "second miss")], sendBackCount: 2, countedSendBacks: 2, testRound: 3 });
     assert.deepStrictEqual(await auto.ejectRedCulprits(runsFrom()), ["c1"]);
     const c1 = card("c1");
     assert.strictEqual(c1.status, "backlog");
     assert.strictEqual(c1.revertRequested, true, "still comes off the train");
     assert.ok(!c1.rebuildAfterRevert);
-    assert.deepStrictEqual([c1.blocked.reason, c1.blocked.kind], ["waiting-on-input", "sent-back"]);
+    assert.strictEqual(c1.blocked.reason, "needs-decision");
     assert.strictEqual(c1.blocked.setBy, "test-rounds");
-    assert.match(c1.blocked.note, /^Sent back 3 times .*senior model/);
+    assert.match(c1.blocked.note, /^Sent back 3 times\. Decide: rewrite the ticket, split it, or build it on the Advanced model/);
     assert.strictEqual(Number(c1.countedSendBacks), 3);
     const note = notes("c1").pop();
     assert.match(note, /first miss/);

@@ -23,10 +23,9 @@
 // and adds no round: "Blocking a release, not a rebuild", a ticket held
 // because main was broken, and a red that passed when re-run (flaky).
 //
-// The cap (22 Dec 2026): on the 3rd send-back by tests or review, or a person
-// repeating the same feedback, the next build goes to the senior model, then
-// again at 5, then 7. New or changed feedback from a person does not count
-// (capCount). Until then the 3rd counted send-back asked a person.
+// The cap: on the 3rd counted send-back the ticket is not rebuilt; it stays
+// in Backlog flagged needs-decision. Clearing the flag (or answering it, or
+// Ready for Dev) builds it again, and the next cap is at 5, then 7.
 // That replaces autoRebuilds for send-backs, so there is one number: a test
 // send-back no longer spends autoRebuilds, which is left to the other
 // automatic rebuilds (a patch that conflicted, a migration number clash).
@@ -64,19 +63,10 @@ function isCountedCategory(category) {
   return category !== NO_REBUILD_CATEGORY;
 }
 
-// A short key for what was said, so the same words sent back twice are known to
-// be the same feedback whatever their case, spacing or punctuation.
-function feedbackKeyOf(text) {
-  const t = String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  let h = 5381;
-  for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
-  return `${t.length.toString(36)}-${h.toString(36)}`;
-}
-
 // One send-back as stored. `line` is the one line a tester reads ("Sent back
 // last time: <line>"): the failing test for an automatic send-back
 // (summary), the first sentence of what a person wrote otherwise.
-function sendBackEntry({ at, by, who, category, text, summary, line, counted, feedbackKey } = {}) {
+function sendBackEntry({ at, by, who, category, text, summary, line, counted } = {}) {
   const cat = String(category || "Other");
   return {
     at: toIso(at) || new Date().toISOString(),
@@ -85,7 +75,6 @@ function sendBackEntry({ at, by, who, category, text, summary, line, counted, fe
     category: cat.slice(0, 120),
     line: clip(String(line || summary || firstSentence(text) || cat)),
     counted: counted === undefined ? isCountedCategory(cat) : !!counted,
-    feedbackKey: feedbackKey || feedbackKeyOf(text || line || summary || cat),
   };
 }
 
@@ -196,31 +185,9 @@ function arrivalFields(item) {
   return { testRound: Math.max(s.testRound, s.countedSendBacks + 1, 1) };
 }
 
-// The send-backs that count towards the cap (22 Dec 2026). A person sending a
-// ticket back with new or changed feedback is asking for more work, not
-// showing that the build is stuck, so it adds a round but never brings the cap
-// nearer; the same feedback again does, and the same words a third time are
-// three send-backs, the first telling included. Tests and reviews count as before.
-function capCount(sendBacks) {
-  const said = new Map(); // feedback key → times sent back with it
-  let n = 0;
-  for (const s of sendBacks || []) {
-    if (!s || s.counted === false) continue;
-    if (s.by === "person") {
-      const key = s.feedbackKey || feedbackKeyOf(s.line);
-      const times = (said.get(key) || 0) + 1;
-      said.set(key, times);
-      if (times === 1) continue;
-      if (times === FIRST_CAP) n += 1; // the first telling, not counted until now
-    }
-    n += 1;
-  }
-  return n;
-}
-
-// 3, then 5, 7, … — the capCount at which the ticket goes to the senior model.
-function capReached(count) {
-  const c = Number(count) || 0;
+// 3, then 5, 7, … — the counted send-back on which a rebuild stops.
+function capReached(countedSendBacks) {
+  const c = Number(countedSendBacks) || 0;
   return c >= FIRST_CAP && (c - FIRST_CAP) % CAP_STEP === 0;
 }
 function nextCap(countedSendBacks) {
@@ -232,28 +199,19 @@ function nextCap(countedSendBacks) {
 function loopCapReasons(sendBacks, n = FIRST_CAP) {
   return (sendBacks || []).filter((s) => s.counted !== false).slice(-n);
 }
-// Did this send-back bring the ticket to the cap? Only one that itself counts
-// can: new feedback arriving after two failed tests rebuilds as usual.
-function capAt(state, latest) {
-  if (!latest) return false;
-  const before = state.sendBacks.slice(0, state.sendBacks.indexOf(latest));
-  // The count can rise by two at once, so ask whether a cap was passed, not hit.
-  return capCount([...before, latest]) >= nextCap(capCount(before));
-}
-// Not a question and not a person's (22 Dec 2026): the senior model reads the
-// reasons and makes the call. The automation takes this flag on its next run
-// (autoAnswerPlan, kind "sent-back").
 function loopCapBlock(state, nowIso = new Date().toISOString()) {
+  const c = state.countedSendBacks;
   return {
-    reason: "waiting-on-input", kind: "sent-back",
-    note: `Sent back ${capCount(state.sendBacks)} times without getting through. It goes to the senior model, which reads every reason, decides what to change and builds it. Nothing to answer.`,
+    reason: "needs-decision",
+    note: `Sent back ${c} times. Decide: rewrite the ticket, split it, or build it on the Advanced model. Answer on the card (Answer button), or clear the flag to build it again as it is.`,
     setBy: LOOP_FLAG_SET_BY,
     setAt: nowIso,
   };
 }
 function loopCapNote(state) {
   const reasons = loopCapReasons(state.sendBacks);
-  return `Sent back ${capCount(state.sendBacks)} times (tests, reviews and repeated feedback; new feedback from a person does not count), so the next build is the senior model's, told to work out why it keeps coming back. Nothing to answer.\n` +
+  return `Not rebuilt: sent back ${state.countedSendBacks} times (person, tests and review counted together), so it waits for a decision instead of another automatic rebuild. ` +
+    `Decide: rewrite the ticket, split it, or build it on the Advanced model. Clearing the flag (or Answer, or Ready for Dev) builds it again; the next cap is at ${nextCap(state.countedSendBacks)}.\n` +
     reasons.map((s, i) => `${i + 1}. ${toIso(s.at) ? `${toIso(s.at).slice(0, 16).replace("T", " ")} ` : ""}${s.by === "tests" ? "tests" : s.by === "review" ? "review" : s.who}: [${s.category}] ${s.line}`).join("\n");
 }
 
@@ -266,7 +224,7 @@ function revertLoopPlan(item, { nowIso, who } = {}) {
   const recorded = entry ? recordSendBack(item, entry) : null;
   const state = { ...loopState(item), ...(recorded || {}) };
   const latest = entry ? state.sendBacks.find((s) => timeMs(s.at) === timeMs(entry.at)) : null;
-  const cap = !!(item && item.rebuildAfterRevert && latest && capAt(state, latest));
+  const cap = !!(item && item.rebuildAfterRevert && latest && latest.counted && capReached(state.countedSendBacks));
   return {
     fields: recorded || {},
     cap,
@@ -280,5 +238,5 @@ module.exports = {
   SEND_BACKS_KEPT, NO_REBUILD_CATEGORY, FIRST_CAP, CAP_STEP, LOOP_FLAG_SET_BY,
   isCountedCategory, sendBackEntry, sendBackFromFailureReason, sendBacksFromNotes,
   hasStoredLoop, loopState, backfillFields, hasSendBackAt, recordSendBack, arrivalFields,
-  capCount, capAt, capReached, nextCap, loopCapBlock, loopCapNote, revertLoopPlan,
+  capReached, nextCap, loopCapBlock, loopCapNote, revertLoopPlan,
 };

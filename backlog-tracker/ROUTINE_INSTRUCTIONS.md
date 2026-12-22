@@ -457,13 +457,8 @@ the ticket was built twice. Every default build fire now carries a
   as dead, notes the card and starts the ticket again at once on the next
   best model (`sweepSilentBuildSessions` → `silenceReroute`, 21 Dec 2026). So
   send your first heartbeat before anything else, even before cloning. A session that keeps beating is never
-  restarted, however long it runs, up to a 3-hour ceiling, when the senior
-  model takes the ticket and its build replaces yours. If you are close to it,
-  finish and package.
-- **Before packaging, read the ticket's comments again** (22 Dec 2026). Build in
-  everything a person added to `notes` since you started, and name it in the
-  `[build]` note ("Comments added during the build: …, or none"). A comment
-  that asks for something else entirely still wins over what you had planned.
+  restarted, however long it runs, up to a 3-hour ceiling, when the card is
+  flagged for a person instead.
 - **Before packaging, check you still own the ticket.** Read the card when
   you start (note whether it has a `deployCommit`), and read it again
   immediately before the `patchFiles` PATCH. If its `buildAttemptId` is no
@@ -480,26 +475,6 @@ the ticket was built twice. Every default build fire now carries a
   is not the card's current `buildAttemptId`, with a note, and lands nothing.
 
 A fire with no `HEARTBEAT` line (an older one) needs none of this.
-
-## Usage limits (22 Dec 2026)
-
-The board stops a ticket when a Claude usage limit is reached and restarts it
-when the limit lifts, but it can only read what you write: it has no access to
-why a run ended. So:
-
-- **The limit stops this build** (you, or the Opus or Fable subagent that has
-  to do it, are refused for a usage limit and no allowed model is left): before
-  you stop, PATCH `buildSession.status: "error"`, `finishedAt`, and
-  `errorMessage` exactly `usage-limit: <opus | sonnet | fable | all>; resets
-  <time>`. A Fable ticket with no Fable writes `fable-unavailable: usage limit,
-  resets <time>`. `<time>` is the reset time Claude gave, as ISO 8601 with its
-  offset, or `unknown`; never a guess. Set no `blocked` flag.
-- **Only the advisor or another subagent was refused**: carry on, and PATCH
-  `buildSession.usageLimit` with `{model: "fable", resetsAt: <timestampValue>,
-  at: <now>}` (mask `buildSession.usageLimit`), so video tickets wait instead of
-  failing. Leave it out when no reset time was given.
-- **Any other failure is not a usage limit.** A crash, a timeout, a plain 429
-  or a failed test is reported as what it is.
 
 ## Sessions run the affected tests; the train runs everything (14 Nov 2026)
 
@@ -1332,26 +1307,23 @@ path:
 - **Something only a person can supply** (a file or asset you cannot make, a
   credential, access that is not there, a guard in your environment that
   refuses the hand-off): set
-  `blocked: {reason: "waiting-on-input", note: "<what is needed, from whom>",
-  setBy: "claude", setAt: <now>}`.
+  `blocked: {reason: "waiting-on-input", note: "<what is needed, from whom>"}`.
   Say what is needed as a statement. This is the
   only case for the flag. The automation takes any flagged question as
   answered on its next run (`sweepAutoAnswers`: your `blocked.recommendation`
   if you recorded one, else "take the best option"; twice per ticket, never
   for a `dependsOnItemIds` wait or a flag a person set), so a flag that is
   really a choice only costs a rebuild. After those two the ticket is passed
-  to the senior model (Advanced, Claude Opus) to make the call.
+  to the senior model (Advanced, Claude Opus), twice, to make the call.
 - **You are that senior model** when a note on the card says "Passed to the
   senior model": read every note, decide, build, and say what you decided
-  under "Assumed:". A failed test, a crash or a slow build is yours to solve,
-  never a question. Only if the ticket cannot be built without a decision or
-  something only a person can give, flag it so the person can answer with one click:
+  under "Assumed:". Only if the ticket cannot be built without something only
+  a person can give, flag it so the person can answer with one click:
   `blocked: {reason: "waiting-on-input", note: "<what is needed and why>",
   question: "<ONE plain sentence, answerable without reading the notes>",
   options: [{label: "<your recommended choice>", recommended: true},
-  {label: "<the other choice>"}], setBy: "claude", setAt: <now>}`. Two or three short options; a yes/no
-  question is two options. Without a question and options nothing reaches a
-  person: the ticket comes back to you. Never ask whether to try again, never ask something a person would have to type
+  {label: "<the other choice>"}]}`. Two to four short options; a yes/no
+  question is two options. Never ask something a person would have to type
   an answer to, and never more than one question.
 
 ## Cards that ship together are already grouped — don't stamp a deploymentId
@@ -2122,7 +2094,7 @@ flag on those tickets before it presents them.
    ticket**: it stays where it is and a human decides; the flag says why.
    **Kick-backs return to the build pipeline by themselves** and count
    against a cap (`reviewBounceCount`, integer on the card, 0 if unset):
-   - Every kick-back: in the same PATCH write
+   - First and second kick-back (new count 1 or 2): in the same PATCH write
      `reviewStatus: "kicked-back"`, `reviewBounceCount` = old + 1,
      `status: "backlog"`, `revertRequested: true`, `rebuildAfterRevert: true`
      and `lastFailureReason: {category: "Missing a case the ticket asked
@@ -2130,13 +2102,16 @@ flag on those tickets before it presents them.
      append the findings as a `[ph-reviewer]` note. The automation reverts
      the ticket's commits off the train and queues a rebuild
      (`processRevertFromTrain`), which reads `lastFailureReason`.
-   - Third kick-back and later: write exactly the same PATCH. The automation
-     passes the ticket to the senior model at the cap (22 Dec 2026). Never flag
-     it for a person.
+   - Third failure (the ticket already has `reviewBounceCount` 2): do not
+     re-queue. Write `reviewStatus: "blocked"`, `reviewBounceCount` = 3 and
+     `blocked: {reason: "waiting-on-input", note: "Failed review 3 times:
+     <reason>. For Rob to decide. Answer on the card (Answer button)"}`;
+     leave `status` alone.
    A kick-back also counts as a send-back in the ticket's testing rounds
    (`REQUIREMENTS.md` → "Testing rounds"): the automation records it from
    `lastFailureReason` (`action: "review-kickback"`), and on the ticket's 3rd
-   send-back by tests or review the next build is the senior model's. Don't write `testRound`, `sendBacks`, `sendBackCount` or
+   counted send-back from any source flags it needs-decision instead of
+   rebuilding. Don't write `testRound`, `sendBacks`, `sendBackCount` or
    `countedSendBacks` yourself.
    Deploy to Main stays a clean yes/no: it does only the light
    integration/drift check, and a ticket that breaks the combined train is

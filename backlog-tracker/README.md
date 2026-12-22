@@ -291,18 +291,6 @@ safe and moving:
   blocked cards writes `notifyRoutine` status "error" with the reason.
 - **`buildSession`** — each session reports on its own card; the button
   shows "Deving… N/M" and each card unlocks when its own session reports.
-- **Claude usage limits** (22 Dec 2026) — a refused fire that names a usage
-  limit, or a session that reports one, caps that model for that Claude
-  account (`functions/usage-limits.js`, `systemStatus/usageLimits`). A ticket
-  with no other model to use stops with a large "Usage limit reached" tag
-  (`backlogItems.usageLimit`), uses no retries, and restarts by itself when
-  the limit lifts, in build order, three at a time (`sweepUsageLimits`). A run
-  that is accepted and then dies cannot be read, so it says "Build not
-  started" and is tried again less and less often. See `REQUIREMENTS.md` →
-  "Claude usage limits". Tests: `test/usage-limits.test.js`.
-- **Questions that reach a person** (22 Dec 2026) — only one the senior model
-  wrote, with two or three answers to click. See `REQUIREMENTS.md` →
-  "A question that does reach a person".
 - **Heartbeats and build attempts** (14 Nov 2026) — a session also sends
   `buildSession.heartbeatAt` / `.phase` / `.attemptId` when it starts, at
   each phase change and at least every 10 minutes; the locked card shows
@@ -310,7 +298,7 @@ safe and moving:
   first heartbeat in 6 minutes, or none for 20, and the session is started
   again at once on the next best model (21 Dec 2026, never parked as
   waiting-on-input; see "Advisor pre-flight" below); a beating session is
-  never restarted, and after 3 hours it goes to the senior model. Each fire carries a `buildAttemptId` the card
+  never restarted, and after 3 hours it is flagged for a person. Each fire carries a `buildAttemptId` the card
   stores, and a patch handed back under an older one is refused, so a ticket
   is not built twice. A session runs `npm run test:fast` (plus
   `npm run test:fast-ui` for a `public/` change) and leaves the long suites
@@ -346,8 +334,8 @@ safe and moving:
   reference (never the Outcome). A session with no heartbeat in 6 minutes is
   re-routed to the next best model (`modelFallback`); an Advanced ticket
   with no Opus is built on another model and lands with a note. Fable work
-  never falls back: it stays queued for Fable, retried by itself,
-  with one notice (`startNotice`) on the card. The
+  never falls back: it stays queued for Fable, retried every few minutes,
+  with one notice (`startNotice`) on the card and in Needs attention. The
   "not built: needs Opus/Fable" flags above are gone; old ones are cleared
   by `sweepModelWaits`. See `REQUIREMENTS.md` → "Advisor pre-flight at the
   build trigger".
@@ -541,9 +529,7 @@ What the train changes:
   (`testRound`, `sendBacks`, `sendBackCount`, `countedSendBacks` —
   `functions/test-rounds.js`, read by `public/js/test-rounds-view.js`), a
   "Round N" chip shows from round 2 in every column, and the 3rd counted
-  send-back by tests or review (new feedback from a person does not count; the
-  same words a third time do)
-  passes the ticket to the senior model; the ⋮
+  send-back flags the ticket needs-decision instead of rebuilding it; the ⋮
   menu's **Testing loops** lists the looping tickets.
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
   REQUIREMENTS.md → "Testing rounds".
