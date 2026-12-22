@@ -171,6 +171,32 @@ progressAt, passedOverAt }], updatedAt }`, written by the automation's
 service account only (no browser, an admin included). See "The deployment
 train" → "Deploy queue".
 
+### `scheduleSeries/{seriesId}` — a recurring scheduled task (22 Dec 2026)
+
+Ticket 36KDXzYu1f8PehhD51rM. One document per recurring task; its tickets carry
+`scheduleSeriesId`. The Scheduled panel, the next-run step and the missed-week
+check all read it. See "The Scheduled panel" and "The weekly visibility check".
+
+```
+{
+  projectId: string, kind: "visibility", name: string, description: string,
+  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */ },
+  enabled: boolean,             // false: the schedule was removed
+  paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
+  runNowRequestedAt: timestamp | null,
+  updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
+  // Automation only:
+  runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
+  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary }], // newest first, last 60
+  syncedAt: timestamp | null, createdAt: timestamp   // syncedAt < updatedAt: the change is not taken up yet
+}
+```
+
+Every member may read it. Only an admin may change it from a browser, and only
+the first group's `frequency`, `enabled`, `paused` and the request times, stamped
+with their own address and the server's time (`firestore.rules`). Nobody creates
+or deletes one from a browser.
+
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
 {
@@ -243,15 +269,32 @@ copy `public/js/release-groups.js`).
   testVersion?: string,         // backlog-tracker's own APP_VERSION, stamped once on first entry to Ready for Testing and carried unchanged through Approved for Deployment, Deployed/Main Branch (Live), and Archived — see "Test version" below
   effort?: "small" | "medium" | "large" | null,     // cwehxSMZv8noJQv5kB22 — real value from the Edit item modal; null/unset falls back to build-batches.js's estimateEffort() guess. See "Feed in requirements → suggested build batches" below
   priority?: "low" | "medium" | "high" | null,      // same ticket — real value from the Edit item modal; null/unset falls back to estimatePriority()
-  model?: "standard" | "advanced" | "fable" | null, // t1CU2q6LlxGd5pFB9vwG — which Claude model must build and review it; unset = "standard". "advanced" = Claude Opus only. "fable" = Claude Fable 5.2 (claude-fable-5-2) only, for video and animation work (YLtR6cSO9U9fwLHf3uXY; never set by the classifier). Set from New item / Edit item, or MCP create_backlog_item / update_backlog_item; when no person chose it, the classifier's suggestion (CCPnRjXOH4YMsfy3C49r). See "Per-ticket model requirement" below
+  model?: "standard" | "advanced" | "fable" | null, // t1CU2q6LlxGd5pFB9vwG — which Claude model must build and review it; unset = "standard". "advanced" = Claude Opus first: built on Opus when one is available, otherwise on the next best model, and that patch lands with a note (advancedFallbackNote, functions/model-requirement.js; 21 Dec 2026). "fable" = Claude Fable 5.2 (claude-fable-5-2) only, for video and animation work (YLtR6cSO9U9fwLHf3uXY; never set by the classifier). Set from New item / Edit item, or MCP create_backlog_item / update_backlog_item; when no person chose it, the classifier's suggestion (CCPnRjXOH4YMsfy3C49r). See "Per-ticket model requirement" below
   modelAuto?: boolean,          // CCPnRjXOH4YMsfy3C49r — true while `model` follows modelSuggested (set by the intake trigger, or by a person picking Auto); false when a person chose Standard/Advanced or an escalation raised it. A `model` with no modelAuto (set before this existed) counts as chosen
   modelSuggested?: { model: "standard" | "advanced", reasons: [{ key: "security" | "pipeline" | "migration" | "contract" | "multiProject" | "large" | "long", text: string }], version: number }, // the deterministic classifier's verdict (model-suggest.js), on create, every description save and once over the open Backlog. Pipeline field
+  preflight?: { model: "standard" | "advanced" | "fable", source: "video-rule" | "fallback" | "person" | "pre-flight", reason: string, video: boolean, fallbackFrom: "standard" | "advanced" | null, buildAttemptId: string | null, at: timestamp }, // 21 Dec 2026 (n32FIBVwZb5OyPXxHDdp) — the model the latest build was fired on, and why (may differ from `model`). Written by notifyOnProjectReadyForReview (functions/index.js; preflightRecord in functions/build-preflight.js) with each fire that starts a session, replacing the last one. See "Advisor pre-flight at the build trigger"
+  modelFallback?: { from: "standard" | "advanced", to: "standard" | "advanced", at: timestamp, reason: string, tried: string[] }, // 21 Dec 2026 — the next best model this build was re-routed to when a session did not start or went quiet; `tried` = the models tried this round ([] once both were, when `to` is the ticket's own pick again). Built by silenceReroute (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests). In force for 6 hours from `at`, then ignored, not cleared; never set for Fable work
+  usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
+  usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
+  usageReportSeenAt?: timestamp, startRetryAt?: timestamp | null, noStartRounds?: number, oldFlagClearedAt?: timestamp, // 22 Dec 2026 — a session's limit report already read; when a build that would not start is tried next, and how many rounds it has had; the once-only clearing of an old self-heal / never-ran / send-back flag
+  startNotice?: { kind: "fable-wait" | "no-model" | "weekly-missed", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, no model has started, or the last weekly visibility check was missed (functions/weekly-visibility.js). Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card until a later buildSession.heartbeatAt or reportedAt; in Needs attention only once it is a day old (a missed weekly check at once)
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
   autoReview?: { commit: string, requestedAt: timestamp }, // the landed commit an automatic review was requested for (one per commit). Pipeline field
   toolsRetries?: number,        // the one automatic retry of a tools-unavailable ticket, after the project got its own Routine. Pipeline field
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
+  schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
+  scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
+  scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
+  weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check"
+    kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
+    dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
+    startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
+    state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
+    unchecked?: [{ questionId: string, surface: string, reason: string }],   // the session's report
+    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], missedCount: number }
+  },
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
     commit: string, files: string[], summary: string, flaggedAt: string   // ISO
@@ -567,8 +610,8 @@ busy. Now:
   `MAX_AUTO_REBUILDS` (3) per ticket across all causes (test failure,
   same-lines conflict, migration number clash, intake section, docsImpact).
   Used up, the ticket is flagged `blocked: { reason: "waiting-on-input",
-  setBy: "self-heal" }` with the reason, so the board shows it under
-  "waiting on your answer" with an Answer button that rebuilds it.
+  kind: "rebuilds-used", setBy: "self-heal" }` with the reason and goes to the
+  senior model on the next run (22 Dec 2026), not to a person.
 - **Nothing waits on a person's answer (14 Nov 2026, Rob: "the tickets are
   still asking me random questions which block the backlog flow")**. Build
   sessions are told to decide and not ask: where a ticket leaves a choice
@@ -576,11 +619,10 @@ busy. Now:
   card ("Assumed:"), and they flag a card only for something only a person
   can supply (`ROUTINE_INSTRUCTIONS.md`, the build prompt in
   `functions/index.js`). A flagged question is answered on the automation's
-  next run, not after 10 minutes. A build that never ran (usage limit,
-  restart, refused fire: `blocked.kind` `never-ran`) asked nothing, so it is
-  not "answered": it is tried again by itself after 30 minutes, then 1, 2, 4
-  and every 6 hours, up to 12 times (`neverRanRetries`), and its flag says
-  "Nothing to answer". A flag a person set (`setBy` an address) is never
+  next run, not after 10 minutes. A build that never ran asked nothing and
+  carries no flag at all since 22 Dec 2026 (the old `blocked.kind`
+  `never-ran` is gone): see "Claude usage limits" and "Advisor pre-flight at
+  the build trigger". A flag a person set (`setBy` an address) is never
   answered for them. Tests: `test/self-heal.test.js`.
 - **A patch can be handed over as a commit (14 Nov 2026)**: a build session
   commits on its own branch, pushes, and writes only `patchCommit` (full id),
@@ -603,8 +645,7 @@ busy. Now:
   `MAX_AUTO_ANSWERS` (2) per ticket (`autoAnswers`). **After those two it
   goes to the senior model, not to a person (16 Nov 2026)**: the ticket is
   raised to Advanced (`model: "advanced"`, `modelEscalatedAt`; Claude Opus)
-  and built `MAX_AUTO_RETRIES` (2) more times (`autoRetries`; the second 30
-  minutes after the first), told to make the call itself. A Fable ticket
+  and built again (`autoRetries`), told to make the call itself. A Fable ticket
   (`model: "fable"`) is never raised: it keeps its model and its senior
   tries run on Claude Fable 5.2, with the note saying so instead of naming
   Opus (`autoAnswerPlan`; "Fable 5.2 for video and animation"). While any of this
@@ -612,9 +653,17 @@ busy. Now:
   "Handled automatically", its line "Being rebuilt by itself" or "With the
   senior model to make the call", it waits on the automation, it is not in
   Needs attention and not in the "N waiting on your answer" count
-  (`selfAnswering` in `card-state.js`, which also holds the limits). A build
-  that never ran (`blocked.kind "never-ran"`) keeps its own 12 tries. A flag a
-  person set (`setBy` an email address) is never answered for them.
+  (`selfAnswering` in `card-state.js`, which also holds the limits). **No
+  question written, no person asked (22 Dec 2026)**: a senior build that ends
+  with neither a build nor a question goes back to the senior model to decide
+  or to write one, after 30 minutes, then 1, 2, 4 hours and at most a day
+  apart. A flag of kind `rebuilds-used`, `sent-back` (the send-back cap) or
+  `ceiling` (3 hours) skips the two answers and goes to the senior model at
+  once (`SENIOR_FIRST_KINDS`). A flag the pipeline raised is handled the same
+  way when the ticket has dependencies (`isDependencyFlag`). A flag a person
+  set (`setBy` an email address) is never answered for them. A flag with no
+  `setAt` is dated by the report of the session that wrote it, or is due at
+  once; after a senior try it is dated now, so the growing gap still holds.
 - **A ticket that changes only test files approves itself (17 Nov 2026).**
   A flaky-test fix has nothing a person can try, yet seven of them sat in
   Ready for Testing for three hours waiting for a tick. `sweepAutoApprovals`
@@ -649,17 +698,15 @@ busy. Now:
   `ticketId`, the ticket's `flakyCaseId` or the title, and once a case's fix
   has shipped only flakes seen after that count towards a new ticket.
 - **A question that does reach a person is one sentence with options to
-  click (16 Nov 2026).** Only when the senior model's tries are used up does
-  the card wait on a person ("Needs your pick"). The Answer dialog then shows
-  `personQuestion(item)`: the senior model's own `blocked.question` (one plain
-  sentence, 240 characters at most) and `blocked.options` (2 to 4 choices,
-  `[{label, recommended}]`, the recommended one shown first and marked), or,
-  when it left none, the standard question "built N times … did not get
-  through: <reason>. What should happen to it?" with "Try again on the senior
-  model (recommended)" and "Park it: leave it in Backlog and stop trying".
-  One click answers: an option is saved as the answer and the ticket is
-  rebuilt; Park it clears the flag and builds nothing. Nothing has to be
-  typed (typing stays possible). A dependency wait (`dependsOnItemIds`, `blocked.reason`
+  click (16 Nov 2026; reworked 22 Dec 2026).** A person is asked only when the
+  senior model has tried (`autoRetries` 1 or more) and wrote one specific
+  question: `blocked.question` (one plain sentence, 240 characters at most)
+  and `blocked.options` (2 or 3 answers, `[{label, recommended}]`, the
+  recommended one shown first and marked). The card then reads "Needs your
+  pick" and the Answer dialog shows `personQuestion(item)`. One click answers:
+  it is saved and the ticket is rebuilt; typing stays possible. The standard
+  "Try again on the senior model / Park it" question is gone, and a technical
+  failure is never a question. A dependency wait (`dependsOnItemIds`, `blocked.reason`
   `waiting-on-dependency`) is never a question: it shows "Waiting for: <title>",
   has no Answer button, and unblocks by itself when its dependencies have left
   Backlog. See "Build order" below for how dependencies are recorded and how
@@ -1231,21 +1278,32 @@ answer is `retrying`: the sweep (`sweepRebuildRequests`) re-requests it once
 `nextAttemptAt` passes — 3 attempts, 5 then 10 minutes apart; other 4xx are
 `failed` immediately. Fires are spaced 1.5 s apart and, after a 429, the rest
 of the batch is deferred (up to 6 deferrals) rather than fired into it. Each
-sweep, a Backlog card whose `rebuildRequestedAt` is over 30 minutes old with
-no session started since and no patch handed over is first asked for again
+sweep, a Backlog card whose `rebuildRequestedAt` is over 10 minutes old
+(`REBUILD_NEVER_STARTED_MS`; 30 until 21 Dec 2026) with no session started
+since and no patch handed over is first asked for again on the same model
 (up to `REBUILD_START_RETRIES` = 2, counted in `rebuildStartRetries`; 25 Oct
-2026). A started session that goes quiet is restarted once
-(`buildSessionRetries`), then marked `buildSession.status: "error"` with a
-note, which releases the project's hand-off (`sweepSilentBuildSessions`);
-"quiet" is judged from the session's heartbeat, not its start time — see
-"Heartbeats and build attempts" below. A
-dispatched baseline check on main that is still running after
-`BASE_CHECK_GIVE_UP_MS` is treated as never run and the culprit is sent back.
-Only then does a card get one note — "The
-automatic rebuild requested at <time> never started (<error>). Click Ready
-for Dev to build it again." — and `rebuildRequestedAt` is cleared, so it is
-posted once. Tests: `test/rebuild-requests.test.js` (which cards are
-noted, the wording), `test/notify-fanout.test.js` (retry policy, `lastFire`).
+2026), each request restarting the 10 minutes. If those do not start either,
+the sweep asks `silenceReroute` (`functions/build-preflight.js`) and queues
+the build again at once on the next best model (Advanced ↔ Standard), with
+one note: "The automatic rebuild requested at <time> never started
+(<error>), after 2 more requests. Re-routed to <model>: …". The new request
+stamps `rebuildRequestedAt` afresh and resets the retries; the marker is
+cleared only once the request is answered (a session started, a patch was
+handed over, the card left Backlog) or the card was flagged meanwhile. A
+started session that goes quiet is queued again the same way, at once and
+without the two same-model retries (`sweepSilentBuildSessions`); "quiet" is
+judged from the session's heartbeat, not its start time. Neither sweep marks
+a silent or never-started build errored or parks it: when both models have
+been tried it keeps trying, less often each time, and video and animation work
+is queued for Fable again instead of changing model. A session still beating
+after 3 hours goes to the senior model. While the project's release is closing (`trainLocked`), both
+wait until it has merged. See "Heartbeats and build attempts" and "Advisor
+pre-flight at the build trigger" below. A dispatched baseline check on main
+that is still running after `BASE_CHECK_GIVE_UP_MS` is treated as never run
+and the culprit is sent back. Tests: `test/rebuild-requests.test.js` (which
+cards are asked for again or re-routed, the wording),
+`test/build-preflight.test.js` (the next best model),
+`test/notify-fanout.test.js` (retry policy, `lastFire`).
 
 #### Heartbeats and build attempts (stuck detection, 14 Nov 2026)
 
@@ -1270,19 +1328,25 @@ and "A second build session" notes on 14. The rules, all in
   one note, "Build session went quiet 20 minutes ago during <phase>; starting
   it again", then started again. A session that is beating is never
   restarted, however long it runs, up to 3 hours from its fire
-  (`BUILD_CEILING_MS`); at the ceiling the card is flagged waiting on a
-  person (`blocked.reason: "waiting-on-input"`) and nothing is restarted.
+  (`BUILD_CEILING_MS`); at the ceiling the ticket goes to the senior model
+  (`blocked.kind: "ceiling"`, taken on the next run, 22 Dec 2026), whose build
+  replaces that session unless its patch lands first. When the build at the
+  ceiling was already the senior model's (`seniorBuildRunning`), its count is
+  kept, so the next one waits 30 minutes, then 1, 2, 4 hours and at most a day.
   **Never parked for silence (21 Dec 2026, n32FIBVwZb5OyPXxHDdp).** A silent
   session is no longer restarted once on the same model and then marked
   errored and flagged waiting-on-input ("never-ran", "nothing to answer"):
   `sweepSilentBuildSessions` asks `silenceReroute`
   (`functions/build-preflight.js`) and starts it again at once on the next
   best model (Advanced ↔ Standard), recording `modelFallback` and a note.
-  When both have been tried it keeps trying every few minutes and posts one
+  When both have been tried it tries again at once, then after 10, 20, 40 and
+  at most 60 minutes (`startRetryAt`, `noStartRounds`), and posts one
   `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
   request that never started is handled the same way after 10 minutes
-  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. Only the
-  3-hour ceiling above still flags a person.
+  (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. **A silent
+  session is not "in flight" (22 Dec 2026)**: `inFlightItemIds` used to count
+  it as building for 75 minutes, so the request to start it again was dropped
+  and the card said the rebuild "never started".
 - **A fire from before heartbeats** (no `lastFire.buildAttemptId`) was never
   told to beat and keeps the old rule: restarted after 90 minutes of no report.
 - **No duplicate builds.** Each fire that starts a session gets a
@@ -1564,7 +1628,7 @@ rebuilt with no cap at all. The loop is now stored and shown.
 
 - **Stored** (pipeline fields, `firestore.rules` → `itemPipelineFields`; a
   browser never writes them): `testRound`, `sendBacks` (last 10, newest
-  last, `{at, by, who, category, line, counted}`), `sendBackCount` (every
+  last, `{at, by, who, category, line, counted, feedbackKey}`), `sendBackCount` (every
   one) and `countedSendBacks`. Logic: `functions/test-rounds.js`, shared by
   the automation and the MCP server; the board's read side is
   `public/js/test-rounds-view.js`.
@@ -1588,17 +1652,23 @@ rebuilt with no cap at all. The loop is now stored and shown.
   time: <line>" under its title. The Ready for Testing header shows "N in a
   testing loop" when a card is at round 3 or later; it toggles a filter to
   those cards (per viewer, not saved).
-- **The cap.** On the 3rd counted send-back (person, tests and review
-  together) the ticket is not rebuilt: it stays in Backlog with
-  `blocked: {reason: "needs-decision", setBy: "test-rounds", note: "Sent back
-  3 times. Decide: rewrite the ticket, split it, or build it on the Advanced
-  model…"}` and a note listing the three reasons. Answer, clearing the flag
-  (×, which for this flag also requests the build) or Ready for Dev builds it
-  again; the next cap is at 5, then 7. This replaces `autoRebuilds` for
+- **The cap (reworked 22 Dec 2026).** On the 3rd send-back by tests or review
+  the next build is the senior model's, not a question for a person: once its
+  commits are off the train the ticket carries `blocked: {reason:
+  "waiting-on-input", kind: "sent-back", setBy: "test-rounds"}` with a note
+  listing the reasons, and the next run passes it to the senior model
+  (`sweepAutoAnswers`); again at 5, then 7. **New or changed feedback from a
+  person does not count** (`capCount`): it is rebuilt every time, however
+  often. The same feedback again (compared by `feedbackKey`, a key of the whole
+  text ignoring case, spacing and punctuation) does count, and when the same
+  words come back a third time the first telling counts too: three identical
+  send-backs are three, so the third goes to the senior model. Rounds are
+  unchanged: every counted send-back still adds one. Assumed: this holds for
+  any person who tests, not only the owner. This replaces `autoRebuilds` for
   send-backs, so there is one number: a test send-back no longer spends
   `autoRebuilds`, which is left to the other automatic rebuilds (a conflict,
-  a migration number clash). A Review Batch's own third kick-back still
-  blocks as before (`reviewBounceCount`).
+  a migration number clash). A Review Batch kick-back is one of these
+  send-backs, the third included.
 - **Over MCP**, `get_ready_for_testing_board` returns `testRound`,
   `sendBackCount`, `inTestingLoop` and `lastSendBack` per card and lists
   looping tickets first.
@@ -3107,8 +3177,9 @@ actually opening the PR and flipping `status` to `ready-for-testing` — a
 short window (the workflow polls every ~2 minutes) but one with real,
 already-written work behind the card. In that window the card:
 
-- Drops its checkbox, edit/comment pencil, quick-comment icon, move-forward
-  arrow, and delete button entirely — nothing on it is a live control.
+- Drops its checkbox, edit/comment pencil and move-forward arrow. Its
+  comments open read-only. Its delete bin stays, and pressing it says why the
+  ticket can't be deleted (see "Deleting, everywhere in the console" below).
 - Renders greyed out (`.card-in-development`) with a passive "In
   development — locked" line where the move-forward arrow would be,
   the same "status line instead of a live control" treatment
@@ -3141,7 +3212,7 @@ if nothing were happening to it. `cardHTML`'s `isSentToClaude` closes this:
 "in-progress" && !isStale && project.notifyRoutine.sentItemIds.includes(item.id)`
 (same 20-minute staleness guard as the Notify Claude button's own spinner,
 so a crashed or ancient run can't wedge a card locked forever). It gets the
-identical treatment — no checkbox/edit/comment/move/delete, greyed out via
+identical treatment — no checkbox/edit/comment/move, a bin that only explains, greyed out via
 `.card-in-development`, a passive "Sent to Claude — locked" line — and
 folds into `isLocked` alongside `isInDevelopment`/`isDeploying`, so every
 control that already checked `isLocked` (the quick-comment icon, the edit
@@ -3163,6 +3234,91 @@ Pairs with the project-level "Deploy to Main" button's own spinner
 (`projects/{id}.deployRoutine` — see README.md), so both the button that
 triggered the deploy and the specific card(s) it's deploying now show it's
 actually in flight, where before neither did.
+
+### Deleting, everywhere in the console (22 Dec 2026, ticket HYNXQVbh0YKAHkSxXGfZ)
+
+Every delete and remove control follows the same steps (`public/js/delete-flow.js`):
+
+1. **It asks once** where the action is permanent (`showConfirmDialog` with
+   `danger`; the Leads, Prospects and ACE document buttons ask for a second
+   press instead). What is easy to put back doesn't ask: a "Builds after"
+   ticket, a License Manager link, a ticket taken out of an epic, a project
+   taken out of a release group, and disconnecting an agent.
+   Before 22 Dec 2026 the × on a Backlog card, a project document and an
+   interface deleted at once, without asking.
+2. **It answers within 0.1 seconds**: the item is greyed, its button is
+   disabled and one status line (`#delete-status`) says "Deleting…" (or
+   "Removing…", "Disconnecting…"). After 5 seconds it says it is taking longer
+   than usual. Staff Kanban says it in its own message line, and the
+   walkthrough brand beside its button.
+3. **The item leaves only when the server has deleted it**, and then at once,
+   without a refresh; an open ticket closes. The delete is a **transaction**,
+   not `deleteDoc()` or a batch: those take the item off the screen before the
+   server has answered, and with no connection keep the delete in a queue that
+   is sent much later. A transaction fails when the server can't be reached.
+   A control that calls an endpoint or Storage waits for its answer the same way.
+4. **If it fails, the item stays** and a message says why. Offline is a failure.
+
+**Tickets.** The bin is on every Backlog card and in every open ticket
+(`#ei-delete`). When a ticket can't be deleted, `ticketDeleteRefusal()` says
+why. The ticket is read again on the server in the same transaction, so a build
+that started a second ago is refused too.
+
+| Ticket | What pressing the bin does |
+|---|---|
+| In Backlog, yours or you are an admin | Asks, then deletes |
+| Being built: sent to Claude, `patchReady`, or its session still sending heartbeats | Says so. No Archive: its patch would land on the archived ticket. The rules refuse `patchReady` too |
+| Someone else's | Names the owner. No Archive: the rules refuse that as well |
+| Ready for Testing or Approved for Deployment | Says it is on a release and how to take it off |
+| Shipped | Says it is kept as a record, and offers **Archive instead** |
+
+Bulk delete is all or nothing. Agent ticket comments have no delete icon: they
+are the ticket's record and are only ever added to. Removing an attachment or a
+saved "Builds after" ticket takes effect at once; other edits still wait for
+Save changes. On a Staff Kanban ticket, attachments, links and labels are part
+of the form and wait for Save.
+
+**Redraws wait for the pointer** (`createReleaseGate`). A board redraw between
+pressing a button and letting go replaced the button, so the browser sent the
+click to the page behind it and nothing happened. This could hit every button
+on the board, whenever another ticket changed at that moment. Redraws caused by
+new data now wait for the pointer to lift, for at most 1.2 seconds.
+
+**Speed.** Measured on 22 Dec 2026 with the board's own 140 live tickets:
+taking in a change costs 4 to 12 ms and redrawing the board about 80 ms, the
+same with 2 comments or 45, so the size of the board and long threads are not
+what makes an action slow. Archived tickets are not loaded or redrawn when one
+ticket changes. The archived counts are read again when a ticket joins or leaves
+the board, except after a delete made in the same tab. Moving, archiving and
+saving a ticket report a failure instead of dropping it, and Save says
+"Saving…".
+
+**Whiteboard.** Clear asks; the eraser and undo don't, because each takes one
+stroke. The page has its own status line, so it follows the steps without
+`deleteFlow`: the ink turns faint at once, goes when the server has deleted it,
+and comes back in full with the reason if that fails. Clear works in groups of
+100 pieces and stops at the first that fails, saying how many went.
+
+**Profile photos.** The member's record is saved first and the file deleted
+after it, so a failed save never leaves a broken picture. If only the file
+can't be deleted, the photo is gone from every page, the status line says so,
+and the next upload replaces the file.
+
+**Prospect details.** Removing a person, AWS contact or document takes it off
+the server's own copy of the company, so a change somebody else made meanwhile
+is kept.
+
+**Forms not saved yet.** A contact in the lead form, a file in the skill form,
+an attachment on a new item, and Staff Kanban labels, links, attachments and
+acceptance criteria leave the form at once; nothing is deleted until Save. A
+saved Prospects filter is kept in this browser only and goes at once.
+
+**Help centre categories.** Only an empty category can be deleted, so the tree
+lists empty categories, under the group for articles with no program.
+
+`test/ui/delete-icons.test.mjs` clicks each icon. A new delete icon uses
+`deleteDocument()` or `deleteFlow.run()` in `app.js` (`runDelete` in the pages
+it mounts) and gets a row there: refused by the server, then working on a slow one.
 
 ### In-app dialogs replace window.confirm/prompt/alert
 
@@ -4856,7 +5012,7 @@ the most capable Claude model. Two tickets said so in a free-text
 field.
 
 - **Field**: `backlogItems.model` — `"standard"` (default; unset means
-  standard), `"advanced"` (Claude Opus only) or `"fable"` (Claude Fable 5.2
+  standard), `"advanced"` (Claude Opus first) or `"fable"` (Claude Fable 5.2
   only; see "Fable 5.2 for video and animation" below). Browsers may write it
   (`firestore.rules` accepts only those three values or null).
 - **Set it**: New item → Model, Edit item → Model, or MCP
@@ -4966,7 +5122,8 @@ board code that fires the Routines, before a session starts
   minutes, or a session that goes quiet → started again at once on the next
   best model (Advanced → Standard, Standard → Advanced), with
   `modelFallback {from, to, at, reason, tried}` and a "Re-routed to …" note.
-  Both tried → tried again every few minutes from the ticket's own pick, with
+  Both tried → tried again from the ticket's own pick, at once and then after
+  10, 20, 40 and at most 60 minutes, with
   one `startNotice {kind: "no-model", text, at}`. Never `waiting-on-input`.
 - **An Advanced ticket on a non-Opus session** with no Opus subagent is built
   on that session's model; `builtByModel` stays truthful and the patch lands
@@ -4983,36 +5140,115 @@ board code that fires the Routines, before a session starts
   post the video belongs to, never wait on it (a dependency on a video ticket
   is the only way to make them wait, and the pre-flight never adds one).
 - **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
-  tried again by itself" or "Build not started on any model · tried again by
-  itself", `cardState` state `start-notice`, waiting on `decision` with no
-  Answer button) and so in Needs attention, until a session for the ticket
-  sends a heartbeat.
+  tried again by itself" or "Build not started · tried again by itself",
+  `cardState` state `start-notice`) until a session for the ticket sends a
+  heartbeat. It waits on the automation, not on a person, and is listed in
+  Needs attention only after a day (22 Dec 2026).
 - **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
   and queued by `sweepModelWaits`, with a note.
 - Tests: `test/build-preflight.test.js`.
+
+### Claude usage limits (22 Dec 2026)
+
+Ticket Faw9GxbibepaXQxZoidk. Rob: when a usage limit is reached the ticket
+should stop, "just say usage limits reached on the ticket as a big tag", and
+restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
+(pure). Applied by the fire (`functions/index.js`) and `sweepUsageLimits`
+(`scripts/run-backlog-automation.js`).
+
+- **What the board can read** (checked 22 Dec 2026 against the Routine fire
+  API's documentation):
+  - a fire that is refused: the status, body and headers. It is a usage limit
+    only when the body says so. A plain 429 is the endpoint's own hourly limit
+    on fires and is retried as before;
+  - what a session writes on its ticket: `buildSession.errorMessage` starting
+    `usage-limit` (or `fable-unavailable: usage limit …`), and
+    `buildSession.usageLimit {model, resetsAt, at}` from a build that carried
+    on after its advisor was refused;
+  - **not** why an accepted run died later. The fire token cannot read a run,
+    and the reason shows only on claude.ai. That is silence: the card says
+    "Build not started", never "Usage limit reached". The exact wording of a
+    refusal under a usage limit is not documented, so the start of any refusal
+    is kept in `lastFire.detail`.
+- **One cap per Claude account and model**, in `systemStatus/usageLimits`
+  (`caps.{id}`: `{account, model, resetsAt, detectedAt, source, text, probes,
+  nextProbeAt, probe, liftedAt}`). A limit that names no model holds every model of that
+  account. Another member's account is not affected.
+- **Another model first.** `gatePlan` runs before every fire: a capped model is
+  not fired, and the build moves to the other one (Standard ↔ Advanced) in the
+  same click, on that model's own Routine when one is registered. Video and animation work waits for Fable 5.2.
+- **No model free: the ticket stops.** Nothing is fired, `usageLimit` goes on
+  the card with one note, and no retry of any kind is used. The card shows a
+  large tag, "Usage limit reached · Restarts Mon 21 Dec, 8:00 pm Sydney time"
+  (or "Restarts by itself when the limit lifts"), and the project header shows
+  it once with the number of tickets waiting. It is not a flag: no Answer
+  button, not in Needs attention, not counted as waiting on a person, and not
+  offered by Ready for Dev.
+- **Restart.** Two minutes after the time Claude gave, never a fixed hour, the
+  tickets start in build order (dependencies first, then the oldest), three
+  building at a time (`RESTART_WIDTH`). With no time given, one ticket is
+  started as a test after 15 minutes, then 30, then every 60; the limit counts
+  as lifted when that test sends a heartbeat, not when its fire is accepted. A
+  test that is refused again, stays silent, or reports the limit has failed, and
+  the next gap is the longer one, also when the limit is met again within an
+  hour of a test that seemed to lift it (`liftedAt`). A newly met limit replaces
+  the whole cap, so it holds even then, and the gap keeps growing when it is
+  named differently the second time (the whole account, then one model). The
+  tag goes when a build starts. A build stopped part-way starts again from the
+  beginning. A project whose release is closing restarts after the merge.
+  A stopped ticket with a start time of its own ("The Scheduled panel") is left to
+  its schedule.
+- **Comments added during a build** are in it: the fire text and
+  `ROUTINE_INSTRUCTIONS.md` tell a session to read the ticket's notes again
+  before packaging.
+- **Old flags, once** (`sweepOldFlags`): a Backlog card still flagged
+  `never-ran`, an old `self-heal` flag, or `needs-decision` from the send-back
+  cap is cleared and queued again once (`oldFlagClearedAt`).
+- **Nothing to deploy is finished.** A Merged to Main ticket whose
+  `deployConclusion` is `not-applicable` reads "Live · nothing to deploy" and
+  is not in Needs attention; a failed deploy still is.
+- Tests: `test/usage-limits.test.js`, `test/notify-fanout.test.js`,
+  `test/card-state.test.mjs`, `test/self-heal.test.js`,
+  `test/test-rounds.test.js`, and the "Usage limit" and "Blocked" scenarios in
+  `test/ui/console-click.test.mjs`.
 
 ### Fable 5.2 for video and animation (14 Dec 2026)
 
 Ticket YLtR6cSO9U9fwLHf3uXY. Other models make poor video, so every weekly
 blog animation or video ticket is built on Claude Fable 5.2. A third model
-value, `"fable"`, works exactly like Advanced with Fable in place of Opus.
+value, `"fable"`, asks for Fable as Advanced asks for Opus, but strictly: it
+never falls back to another model. Since 21 Dec 2026 the pre-flight also sends
+video and animation work to Fable by itself ("Advisor pre-flight at the build
+trigger" above).
 
 - **Field**: `backlogItems.model: "fable"` (`firestore.rules` accepts
   `standard`, `advanced`, `fable` or null). Set from New item / Edit item →
   Model ("Fable 5.2 — video and animation") or MCP `create_backlog_item` /
-  `update_backlog_item` (`model: "fable"`). It is only ever a person's choice:
-  the classifier never suggests it, never replaces it (`explicitModel`), and
-  Auto hands the card back to the suggestion.
+  `update_backlog_item` (`model: "fable"`). Only a person sets the field: the
+  classifier never suggests it, never replaces it (`explicitModel`), and Auto
+  hands the card back to the suggestion. The build does not depend on it:
+  `preflightPlan` (`functions/build-preflight.js`) detects video and animation
+  work from the title and Outcome (`isVideoWork`) and fires it on Fable
+  whatever `model` says, even unset, Standard or Advanced. That pick is
+  recorded in `preflight` and `lastFire.model`; `model` itself is not changed.
 - **Card**: a "Fable 5.2" chip (Material Symbols `movie`) whose hover names
   the model that built and reviewed it.
 - **Build**: the fire carries `=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2)
   ===` (`requirementOnlyBlock`): build here if the session is Fable, else hand
-  the whole build to an Agent on model `fable`, else do not build and flag
-  `blocked: {reason: "model-unavailable"}` ("Not built: needs Fable").
-  `builtByModel` is `claude-fable-5-2`.
+  the whole build to an Agent on model `fable`, else do not build and do not
+  set `blocked`: append a note naming the model that was available and report
+  `buildSession.status: "error"` with `errorMessage` starting
+  `fable-unavailable`. `sweepModelWaits` queues the ticket for Fable again 3
+  minutes later (`fableWaitPlan`), a silent Fable session is queued for Fable
+  again too (`silenceReroute`), and Rob gets one
+  `startNotice {kind: "fable-wait"}` per waiting spell. `builtByModel` is
+  `claude-fable-5-2`.
 - **Backstop**: `modelGuardRefusal` refuses a Fable ticket's patch whose
-  `builtByModel` is not a Fable (`isFableModelId`), judged by what was fired
-  as for Advanced (`requiredModelForBuild`).
+  `builtByModel` is not a Fable (`isFableModelId`). A patch counts as a Fable
+  ticket's when its build was fired on Fable (`firedModelForAttempt`), whatever
+  the card's `model` says, or when `requiredModelForBuild` says so. Nothing
+  lands and nothing is flagged: the refusal returns `requeue: true`,
+  `patchReady` is cleared with a note, and the ticket is queued for Fable again.
 - **Review**: tagged `[Model: Fable …]` in the Review Batch fire and reviewed
   on Fable only; a review on another model does not count (`reviewNeedsFable`
   in `model-suggest.js`, "Review blocked: needs Fable").
@@ -5310,11 +5546,157 @@ tickets; that ticket gets triggered at that moment."
   schedule and starts when that clears, with one note. A ticket already built
   (`patchReady`), already being built, or no longer in Backlog has its schedule
   cleared with a note and nothing started; so has one still held 24 hours after
-  it fell due ("expired").
+  it fell due ("expired"). A paused ticket (`schedulePaused`) keeps its time and
+  is neither started nor expired. A started or expired schedule is recorded in
+  `scheduledRun`. `rebuildRequestedAt` is stamped in the write that clears the
+  schedule, so a job that stops there is made good by the rebuild sweep.
+- **Where it shows.** A waiting ticket is in the project's Scheduled panel, not
+  in the Backlog column (next section).
 - **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
   conversions and DST refusals, the rules above, the sweep against an
   in-memory Firestore, and the wiring; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
+
+## The Scheduled panel
+
+Ticket 36KDXzYu1f8PehhD51rM (22 Dec 2026): "separate scheduled tasks from the
+normal work on the agent board." The rules are in `public/js/schedule-time.js`
+(`scheduleWaiting`, `scheduleRows`; shared with the MCP server through its
+generated copy), the page in `public/js/schedule-panel.js`.
+
+- **The icon.** Every project header has a clock icon with a tooltip. Its badge
+  is the number of rows in the panel, amber when the latest finished run of any
+  of them failed or was missed, and absent at zero. The Epic view has no project
+  headers, so each project with something scheduled gets its button above the
+  lanes.
+- **The panel** slides in from the right for that project only (the console's
+  side drawer; the whole screen on a phone). It closes with ×, Escape or a click
+  outside. Its address is `#scheduled/<projectId>`, with `?ticket=<id>` to point
+  at one ticket.
+- **One row per task**, soonest first: name, what it does (a series'
+  description, or the start of the ticket's Outcome), how often ("Once" or e.g.
+  "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
+  throughout. A recurring task is one row whatever the number of its tickets; its
+  past runs open in the row, each linking to its ticket.
+- **On the board or in the panel, never neither.** `scheduleWaiting` is the one
+  test: in Backlog, with a start time, not building and not built. The column,
+  its count, the project total, Ready for Dev, Groom Backlog and Select all leave
+  a waiting ticket out (as do the server's whole-column build and groom); search
+  still finds it. A cleared, dropped or started schedule stops it waiting, so the
+  card is back on the board by itself. A flagged waiting ticket shows its flag
+  and, when it asks something, an Answer button in its row.
+- **A one-off whose scheduled run failed or was missed** is back in Backlog and
+  also stays a row, so the badge can say so, until it is given a new time or
+  cleared from the list.
+- **After it starts**, the card carries a small clock icon that opens the panel
+  on that ticket. The top line of a card wraps, so the clock is never under the
+  Edit button on a narrow column.
+- **⋮ actions**: edit the time (or a recurring task's frequency), run now, pause,
+  resume, remove the schedule.
+  - *Run now*, one-off: its start time becomes now, so it starts once, on the
+    ordinary path. Recurring: one extra run ticket beside the scheduled one, which
+    keeps its time; nothing is added while a run is going or already due.
+  - *Pause*, one-off: the time is kept and nothing starts. Resuming after that
+    time asks for a new one.
+  - *Remove*, one-off: the ticket returns to Backlog. Recurring: the task is
+    switched off and its upcoming ticket archived; switching it on again is
+    `set_visibility_check_schedule {enabled: true}`. Until the automation has
+    archived it, that ticket keeps a row saying its schedule was removed, with
+    no actions.
+  - *Every 2 weeks or more* counts from the last planned run: the next one is
+    never sooner than that many weeks, even when the day is changed. A weekly
+    task whose day changes runs on the next chosen day.
+  - A one-off ticket cannot be turned into a recurring task here.
+- **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
+  owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
+  resuming it); any other ticket, whoever may edit it. A recurring task's tickets
+  belong to nobody, so an admin. Anyone else sees the row and who can change it.
+- **Tests**: `test/schedule-time.test.mjs`, `test/weekly-visibility.test.js`,
+  `test/firestore-rules.test.js`, `test/mcp-server.test.js`, and the
+  console-click scenarios "scheduled panel: …".
+
+## The weekly visibility check
+
+Ticket mtJeb2vTSrLvt3oFeniY (22 Dec 2026): "Each week, when that ticket is
+complete, it schedules a new ticket for the following week." Rules in
+`functions/weekly-visibility.js`; `sweepWeeklyVisibility`
+(`scripts/run-backlog-automation.js`) applies them on every automation run.
+
+- **One ticket a week** in this project, "Weekly search and AI visibility check:
+  <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
+  Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
+  How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
+  changed in the Scheduled panel or with the admin MCP tool
+  `set_visibility_check_schedule`; the upcoming ticket follows it unless a person
+  moved that ticket's time. The automation makes the record once, from the earlier
+  `consoleConfig/weeklyVisibility` setting (not read after that), and earlier run
+  tickets join it (`scheduleSeriesId`).
+- **Paused.** No run is started and no ticket created, and an unstarted run is not
+  a missed week; a run already going finishes. The upcoming ticket keeps its time.
+  On resume, a run whose time has passed moves to the next start; it is never
+  fired late. The series step runs before `sweepScheduledBuilds`, which also
+  refuses a paused series' run by itself. A run that was due but had not begun when
+  the check was paused (a usage limit held it, or its fire was to be retried) gets its time back and
+  waits too; an automatic request never starts a waiting ticket. Removing the check
+  while it is paused cancels the run, never counts it as missed.
+- **Run now** makes one extra ticket (`weeklyCheck.extra`), its id taken from the
+  request, so one click makes one run. It never stands in for the scheduled run,
+  and a row recorded before a run started does not count as that run's.
+- **The first ticket is a catch-up run**, created by the first automation run
+  after release and due 20 minutes later (the deploy finishes first).
+- **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
+  run") checks every active focus-group question on `web-search` and
+  `google-ai-overview`, never-checked questions first, and records rows with
+  `record_visibility_check`. It gets no skills, tests or patch instructions, and
+  a patch on such a ticket is never landed.
+- **Never an invented result.** A question that could not be opened, or whose AI
+  answer did not show, has no row and a reason. The result is counted from the
+  stored rows for the run's date, not from what the session says.
+- **One date per run**: the Sydney day of its first start (`weeklyCheck.startedAt`),
+  given to the session in its text. A restart, even after midnight, keeps it; rows
+  under another date are not counted.
+- **It closes itself.** With at least one result: a comment (checked and missed
+  per surface, change per group since the run before, reasons), then straight to
+  Merged to Main as `noDeploymentRequired`, never through Ready for Testing or
+  the train; the finished run before it is archived. No Staff Kanban ticket.
+- **A missed week** is a run that reported an error, checked nothing, was
+  archived or moved, or had not finished 24 hours after its time (stalled,
+  flagged, or dropped by the scheduler). It is archived with the reason and a
+  count of any results it saved first (they are kept), and the
+  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last weekly check
+  was missed", Needs attention) with the count of misses in a row and the latest
+  reason, also as a comment. A missed week is not run again.
+- **The 24 hours count from the time the run was really due**: the later of its
+  planned time and any time a person gave it on the card. The scheduler clears
+  `scheduledBuildAt` when it starts a ticket, so it writes that time to
+  `weeklyCheck.dueAt` in the same step. They never count from the last start: a
+  silent run is started again every few minutes and would never be missed. A run
+  first started late in that day still gets three hours from its first start.
+- **A Claude usage limit is not a miss.** The run stops with the tag and starts
+  again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
+  release does not hold its restart.
+- **Exactly one upcoming ticket.** The automation creates it, never the session,
+  only when no run is open, with an id made from the planned day and a
+  create-only write, so repeating the step creates nothing. A deleted ticket is
+  replaced; switching the check off is how it stops.
+- **It holds up nothing**: it joins no build lane, a closing release does not
+  hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
+  upcoming run alone.
+- **Google access (open, 22 Dec 2026).** The build session's network settings
+  refused `www.google.com`. Options: (1) allow `www.google.com` in the build
+  environment, the only one that continues the 15 Dec baseline unattended,
+  though Google may still show a robot check to a cloud address; (2) a person
+  runs it from their own browser, faithful but not unattended; (3) a paid search
+  results API, reliable but a different source, so its rows need their own
+  surface name and trend. Until then every run records why nothing was checked.
+- **The PH Agent Console connector.** Results can be saved only with
+  `record_visibility_check`, so the Routine that runs this project's Standard
+  tickets needs that connector attached at claude.ai/code/routines. Without it
+  the run records that as the reason and nothing is checked.
+- **No second weekly run.** The "Monday rankings run" these docs mention has no
+  code or schedule in this repo; a Routine at claude.ai can only be switched off
+  there, by its owner.
+- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`).
 
 ## Project membership and per-user visibility
 
@@ -7595,6 +7977,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   of the top; its bar is as wide as Won's. Until the export is set up it
   reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
+- **Live updates never move the page under the reader (21 Dec 2026, ticket
+  D1yPy48nwj1rIV2ztzly; `public/js/steady-render.js`).** The page redraws from
+  about ten live listeners. Every section (Search & AI visibility and Question
+  bank included) writes its HTML with `steady.setHtml`, never `innerHTML`: an
+  unchanged section is left alone and a table or tab bar scrolled sideways stays
+  where it was. A redraw caused by new data goes through `steady.whenStill`: it
+  waits until the finger is up and the scroll has stopped. Every redraw, a
+  person's own included, goes through `steady.keepPlace`, which puts what is at
+  the top of the screen back where it was (Safari may not do this itself, so
+  `.funnel-ap` turns the browser's own scroll anchoring off). A new section on this page follows the
+  same three rules. Tables scroll sideways only (`overflow-y: hidden`). In
+  `app.js`, scrolling does no board work while the board is hidden, the scroll
+  position is saved once the scroll settles, and `--sticky-topbar-h` is written
+  only when it changes.
 - **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
   in `funnel-core.js`, `#funnel-ind`):** which industries the website's
   visitors come from and how each converts, directly under the headline cards
@@ -7932,6 +8328,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        deletes no row. After it, a fresh database has 42 active questions (33
        Retail Media, 4 Omni-channel personalisation, 5 Digital signage for
        retail); the counts below are before it.
+    11. `visibilitySeedOmniQuestions` (ticket goHunyb85omM2rNY1m70): ten more
+       Omni-channel personalisation questions, `omnichannel-personalisation-05`
+       to `-14` (`OMNI_QUESTIONS`), active, worded as buyers search, no location,
+       with no rows (the weekly run records their baseline): "Best omnichannel
+       personalization platforms for retailers", "How to use online customer data
+       to personalize the in-store experience", "How to use loyalty data to
+       personalize offers in store and online", "Best customer engagement
+       platform for omnichannel retailers", "Dynamic Yield / Emarsys / MoEngage /
+       Salesforce Marketing Cloud alternatives for retail" (four questions),
+       "Dynamic Yield vs Salesforce Personalization" and "Emarsys vs MoEngage".
+       Each starting competitor is named in one alternatives and one comparison
+       question, so the wording favours none. Create-only. After it, 52 active
+       questions, 14 of them Omni-channel personalisation.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -7975,19 +8384,22 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
     CmyZ9LwO1iig8O16FmhS):** every vendor is defined once in `VENDORS`
     (`{key, name, aliases}`), and `GROUP_VENDORS` in `visibility-core.js` is the
-    one place that says, per focus group, who it is compared against
-    (`competitors`) and who is only counted as also named (`alsoNamed`):
+    one place that says, per focus group, who it is always compared against
+    (`competitors`, the fixed ones; top performers are added from the data, next
+    bullet) and who is only counted as also named (`alsoNamed`):
     - Retail media: competitors Broadsign, onQ Digital, Fusion Signage, Engagis;
       also named Criteo.
     - Digital signage for retail: competitors Broadsign, onQ Digital, Fusion
       Signage, Engagis; nothing also named.
-    - Omni-channel personalisation: no competitors set yet; nothing also named.
-      Adding vendor keys to its `competitors` turns its head-to-head on, history
-      included, with no other change.
+    - Omni-channel personalisation: competitors Dynamic Yield, Emarsys, MoEngage
+      and Salesforce (Rob, 22 Dec 2026); nothing also named. "Salesforce
+      Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud" and
+      its other products count as Salesforce; "SAP Emarsys" and "SAP Engagement
+      Cloud" (its 2026 name) as Emarsys.
     A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
     `ALSO_NAMED` remain as Retail media's lists for callers that read them.
     **Broadsign, onQ Digital, Fusion Signage and
-    Engagis are the four tracked competitors** (Rob, 16 Dec 2026: onQ
+    Engagis are the four fixed competitors of Retail media and Digital signage for retail** (Rob, 16 Dec 2026: onQ
     Digital publishes head-to-head pages against Fusion Signage and Engagis;
     Vistar Media is not tracked). For onQ Digital (onQ Digital Group,
     onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
@@ -8019,6 +8431,57 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     one release whatever the group's lists (`DEPRECATED_NAMED_FIELDS`). The
     counts are recomputed from the stored `otherVendors`, so a list edited later
     applies to every run already recorded.
+  - **Top performers added from the data (ticket goHunyb85omM2rNY1m70; Rob, 22 Dec
+    2026: track PH against the vendors that perform best in AI answers).** After
+    every run each focus group's vendors are ranked by share of AI answers (rows
+    where `named` was checked, whatever the surface) over the last four runs
+    that have an AI answer (a run where none showed does not use up a place). The
+    top 5, named in at least two of those answers, are tracked beside the fixed
+    competitors, everywhere a competitor is counted (`TOP_RULE`, `rankVendors`,
+    `trackedVendors` in `visibility-core.js`):
+    - A fixed competitor in the top 5 holds its place there, so fewer are added.
+      Equal shares go to the vendor named more in the latest run, then by name.
+    - With answers to fewer than 5 different questions the group is too thin to
+      rank and nothing is added; asking the same few again does not help.
+    - Spellings are merged before counting, and an answer counts a vendor once:
+      fixed competitors by their aliases (any entry whose first word is
+      "Salesforce" is Salesforce), the rest by `VENDOR_SPELLINGS` and by
+      name with case and punctuation ignored ("Screen Cloud" is ScreenCloud).
+    - Each tracked vendor carries `source`: "fixed", or "data" with `since`, the
+      first run it was in the top 5. One that leaves the top 5 is no longer a
+      competitor; it is listed as dropped with `since`, `until` and its count in
+      every run, and comes back by itself if it returns.
+    - **Never added:** `EXCLUDED_VENDORS`, the one list to edit: Criteo (stays also
+      named), Vistar Media, Zitcha, retailers and their own media networks (Walmart
+      Connect, Roundel, Best Buy Ads, Kroger Precision Marketing, Tesco Media,
+      Amazon Ads, Instacart Ads and others; they are not vendors) and
+      Personalisation Hub itself. Instacart Carrot Ads is sold to retailers, so it
+      is a vendor. An excluded name is not ranked, added or a leader.
+    - It is computed from the stored rows, never stored, so the page and
+      `get_visibility_summary` agree and an edited list applies to every run.
+    - Tracking a vendor is measurement only: it creates no comparison page and
+      never mentions the vendor on the website.
+    On the runs stored by 15 Dec 2026, Digital signage for retail adds OptiSigns,
+    ScreenCloud and Yodeck; Omni-channel personalisation is too thin.
+  - **Target to beat (ticket goHunyb85omM2rNY1m70):** beside each tab's scorecard, a
+    tile with the current leader (the tracked competitor AI answers name most;
+    all of them when equal), its share of AI answers, PH's share and the gap in
+    points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
+    and the runs covered. It reads the same four-run window as the ranking, so
+    PH's share can differ from the scorecard's, which is the latest run only (the
+    tooltip says so). It shows while a group is too thin to rank too
+    (`provisional`). `targetToBeat` in the summary holds the same numbers and the
+    previous run's gap (`previousGap`), and `targetQuestions` lists where to work
+    first: active questions whose latest AI answer names a tracked competitor and
+    not PH, those naming a leader first.
+  - **Optimisation follows the gap (ticket goHunyb85omM2rNY1m70):** the weekly
+    optimisation run reads `targetToBeat`, works through `targetQuestions` in
+    order, and records on each "Search & AI:" ticket, one line per change, `Aimed
+    at: <competitor, ...> · <question id, ...>` (`MCP.md` → "Search & AI:
+    competitors and the target to beat"). It is the agent work that improves the
+    website; the weekly rankings run only measures. `aimedAtOf` reads the lines back from the ticket's
+    description and comments: `aimedAt` in the summary's `work`, and the "Aimed at"
+    column of the Search & AI work list ("–" when none is recorded).
   - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
     CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
@@ -8032,10 +8495,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
     dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
     Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
-    by stroke); then a small table of the latest run per surface (Answers, PH
+    by stroke, which comes from the vendor's place in the list, `data-dash` 1 to
+    9). Vendors added from the data follow the fixed ones, marked "From data" in
+    the legend, and those that dropped out are named on a quieter line under the
+    table ("No longer in the top 5: Grocery TV (13 Dec 2026)", each run's count on
+    hover); then a small table of the latest run per surface (Answers, PH
     named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
     the surface never checks it; it scrolls sideways at phone width). A group
-    with no competitors set (Omni-channel personalisation) shows the same block
+    with no competitors set (none of the three today) shows the same block
     with PH's line and PH's named and cited counts only, and its heading's
     tooltip starts "Competitors not set" (no copy under the chart); its Named
     instead table is beside the trend as on every tab. **Criteo is not
@@ -8079,7 +8546,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
     and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
-    entered Deployed, `statusEnteredAt`). An archived ticket is listed only
+    entered Deployed, `statusEnteredAt`), and what it is aimed at. An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
     of every group the title names, or of every group for site-wide work
@@ -8105,12 +8572,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
-    `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
+    `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
+    "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
     MCP". With no `industry`, `get_visibility_summary` returns the three focus
     groups only, in tab order (any other group when asked for by its slug), and
     `list_visibility_questions` (active questions, its default) lists only their
     questions. The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps, and per group `competitors` and
+    the weekly blog routine's content gaps, and per group `targetToBeat`, `targetQuestions`, `competitors` (with
+    `source`), `droppedCompetitors`, `ranking` and
     `alsoNamed` (`[{key, name}]`, from `GROUP_VENDORS`) and `headToHead`: the
     same counts per surface for the latest run and every run: PH (`brandNamed`,
     `brandCited`) and that group's competitors (`competitors: {key: count}`)
@@ -8129,188 +8598,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     focus group plus the site-wide ones (`workForFocus`). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
-- **Question bank (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm;
-  `public/js/question-bank-section.js`, rules in `site-questions-core.js` with
-  the generated copy `functions/site-questions-core.js` made by
-  `test/site-questions-core-copy.mjs`, MCP tools in `functions/site-questions.js`,
-  tests `test/site-questions.test.mjs` and the "Question bank" click-through
-  scenario).** The console holds the master copy of every question answered on
-  personalisationhub.com. Questions come from what people actually search.
-  WordPress only displays what the bank holds (pushed there by the one-way sync
-  below), and questions are never edited in WordPress. A section under Search &
-  AI visibility.
-  - **The one-owner-page rule:** each question has exactly one owner page, so
-    pages stop competing with each other for the same search. A new or changed
-    entry whose normalised question equals one already approved or published is
-    refused and nothing is written. Normalised means case, punctuation, s/z
-    spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
-    plurals are ignored (`questionKey`). Contractions read as their full words
-    (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
-    "what is" and so on; don't as "do not"), so "What's omnichannel
-    personalisation?" is refused as equal to "What is omnichannel
-    personalisation?". A possessive keeps its noun (a visitor's position,
-    shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
-    do not count: omni-channel, omni channel and omnichannel are the same, as are
-    click-and-collect and click and collect. On a change, this is checked when
-    the question, the status or the parent changes.
-  - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
-    (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
-    person to mark as a variant or reword. The measure is the Jaccard similarity
-    of the two normalised word sets when each has at least three words
-    (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
-    personalisation?") is compared by containment instead: a question holding
-    every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
-    near-duplicate marked `contained` and shown as "contains", so "What does
-    omnichannel personalisation mean for retailers?" is flagged against it. A
-    one-word question, or one naming nothing but the product ("Who is
-    Personalisation Hub for?"), is too broad to compare this way.
-  - **The variant rule:** an entry can be a narrower variant of an owner
-    question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
-    grocery page as a variant of the owner question on /personalisation/. A
-    variant has its own owner page (never its parent's), its answer links to the
-    parent's owner page, and it does not repeat the parent's question text. An
-    owner question with live variants cannot be retired.
-  - **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
-    text up to 4,000 characters, no HTML; links written [text](/path/) or
-    [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
-    (WordPress page id or null), order (1-999 on that page), status (proposed,
-    approved, published, retired), source {kind: visibility (ref: a visibility
-    question id) | search-query (ref: the search from the Monday rankings check)
-    | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
-    serves), parentId, section ("faq" or "key-facts" for imported questions, else
-    ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
-    read it. Only the MCP tools write it (admin SDK), and firestore.rules refuses
-    client writes, so the rules above are always enforced on the server.
-  - **Status:** a new entry is always proposed, including the weekly rankings
-    run's questions (never straight to published). A change moves status
-    forward only: proposed, then approved, then published. An approved or
-    published entry needs an owner page path. `retire_site_question` retires an
-    entry, which is final: the entry stays in the bank but no longer owns its
-    question.
-  - **Import of what the site prints today:** the first call to any Question bank
-    tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
-    each entry written with create(), never set(), so two first calls at once, or
-    an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
-    pages, as published, with source "existing page", in each page's own order,
-    with its WordPress page id. That covers each page's FAQ (snippet 10063's
-    industry-faq.php, operator-content.php, comparison.php and connected.php, and
-    the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
-    for word) and, after it, the question-phrased Key facts headings that
-    ai-hygiene.php adds to the home, feature and industry pages (`section:
-    "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
-    no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
-    `site-questions-import.json` in functions/ from the live pages (`--check` compares
-    it with the site). The import is the only writer of published entries that is
-    not refused for equal questions: the duplicate report shows what it found.
-  - **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
-    `absentQuestions` (source visibility) and new buyer questions (source
-    search-query) with `upsert_site_question`, as proposed.
-  - **The section:** a header with the total, then the **Duplicate report**:
-    Same question on more than one page (each question with every page answering
-    it), Near-duplicates (each pair with its pages and the overlap), No owner page
-    (approved or published questions with no owner page path or WordPress page
-    id), and Flagged as near-duplicates (only when there are any). Then **By
-    page**, one fold per owner page (home first, then by path, with the WordPress
-    page id), listing its questions in order with status and source. A question
-    opens to its answer (links clickable, slugs, last updated and by whom).
-    Folded by default except Same question on more than one page. Read-only: no
-    controls write.
-  - **MCP tools:** `list_site_questions`, `get_site_question`,
-    `upsert_site_question`, `retire_site_question`, `get_duplicate_report`
-    (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
-  - No explanatory copy: help is in the info tooltips.
-  - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
-    `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
-    `test/site-questions-sync.test.mjs` and the "Question bank" click-through
-    scenario).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
-    place questions change, and the console pushes each change to
-    personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
-    **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
-    and an edit found in WordPress is overwritten from the bank.
-    - **Push on change:** an approved or published entry is created or updated;
-      a retired one is unpublished (a draft, never deleted). Only entries whose
-      owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
-      admin-only `set_site_question_page_sync` once the page's FAQ section is the
-      loop grid; default off) are pushed; the rest are console-only. A proposed
-      entry never leaves the console. An entry that was pushed and then leaves a
-      synced page is unpublished.
-    - **Idempotent and checked:** each push reads the entry back and compares
-      title, content (the console's answer as WordPress's `faq_answer_html()`
-      writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
-      pushed once more, then the entry is "sync failed" with the reason. An
-      unchanged entry is not pushed again. Failed pushes that were not refusals
-      are retried (pending ones too) at most every 2 minutes, up to 3 times after
-      the first failure. **One push per entry at a time:** before writing to
-      WordPress a run claims a 3-minute lease on the entry's `siteQuestionSync`
-      record in a Firestore transaction; a second run that finds it held pushes
-      nothing for that entry and marks it `requeue`, and the holder then leaves
-      it pending so the next retry pushes the newer text (two racing upserts
-      would otherwise create two ph_faq posts with one bank id). **Only current
-      text is pushed:** a run loads the bank at its start, so after claiming an
-      entry it re-reads that entry and pushes nothing when it changed since
-      (the record goes back to synced if another run already pushed the current
-      text, else pending); after a push it re-reads it again, and an entry
-      edited during the push is left pending, never synced, so the retry sweep
-      sends the newer text. **One bank id,
-      one ph_faq entry:** if a run (a push's read-back, or any run that lists the
-      entry, the daily drift check included) finds a second published ph_faq
-      entry with the same bank id, it keeps one (the one on the owner page, then
-      the lowest post id) and unpublishes the others by post id, logged
-      "Unpublished".
-    - **What starts a run (Cloud Functions in `functions/index.js`; no
-      scheduler job):** `onSiteQuestionWritten`, on a write of
-      `siteQuestions/{questionId}` that changes the question, answer, owner
-      page, order, status or parent, pushes that one entry (skipped when
-      neither its old nor its new owner page is synced and it was never
-      pushed); `onSiteQuestionPageWritten`, on a write of
-      `siteQuestionPages/{pageId}` that turns `synced` on or off, runs the sync
-      for that page; `retrySiteQuestionSyncOnPipelineRun`, on every write of
-      `systemStatus/pipeline` (each backlog automation run, the same document
-      `syncDocMirrorsOnPipelineRun` listens on), runs the retry sweep
-      (`retryIfDue`), which does nothing if it last ran under 2 minutes ago
-      (`consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check
-      runs on the hourly `aceToGa4` call.
-    - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
-      asks the site to clear the page's Elementor cache and purge the edge cache
-      for the page, `?format=md` and `/llms.txt`, then the three are fetched with
-      a cache-busting query. **The site does not have that route yet** (it
-      belongs to the PH Website project's `faq-entries.php`); until it does, each
-      push records `cacheRefresh: "unavailable"` and the week-long edge cache on
-      `?format=md` can show the old text.
-    - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
-      has no scheduler jobs), every ph_faq entry is compared with the bank: text
-      that differs is overwritten, and an entry with no bank id, or one the bank
-      does not hold, is unpublished, not deleted. Each change is logged.
-    - **Duplicate check before push:** an entry whose question is approved or
-      published on another page, or that has no owner page, is refused before
-      anything is sent (WordPress's own 409 is recorded the same way). Neither is
-      retried.
-    - **Credentials:** the ph-mcp application password in Settings →
-      Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
-      encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
-      `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
-      checks WordPress signs it in as ph-mcp, and every run checks it again;
-      never the account owner's own account. The board held no such credential
-      before this ticket (the ph-mcp password lived only in the Claude build
-      environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
-      pushed entries stay pending with "WordPress credential not set".
-    - **On the page:** a Sync column per question (Synced, Pending, Sync failed
-      with the reason under it, Console only), "Last synced <time> Sydney" on an
-      opened question, "Last sync <time> Sydney" in the header (Sydney time,
-      AEDT/AEST), "· synced to the website" on a synced page's fold, and a
-      **Sync log** fold (newest 30: pushed, unpublished, overwritten, refused,
-      failed, with what changed). Still read-only.
-    - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
-      `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
-      syncedAt, attemptedAt, attempts, cacheRefresh, leaseBy, leaseUntil,
-      requeue}`, `siteQuestionSyncLog/{id}`
-      `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
-      `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
-      lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
-      writes them (`firestore.rules`).
-    - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
-      change and writes nothing), `get_sync_status` and
-      `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
+- **Question bank:** moved to its own page, Support › Question bank, on 22 Dec 2026
+  (see "Support: Question bank"). Old links to it here open that page.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
@@ -10331,6 +10620,356 @@ the same words as an earlier tagged email from someone who is not allowed is
 refused, even when the owner meant it. Earlier emails filed before 17 Nov
 2026 have no `senderVerified`, so their whole text is treated as someone
 else's.
+
+## Support: Question bank (16 Dec 2026)
+
+Support › **Question bank** (`#question-bank`; tickets T0b8wsoUHxdQnsJwr4Hm and
+YXo5CdmxpcsFtLGyk5gn). The console holds the master copy of every question answered on
+personalisationhub.com, and is the single source of truth for the questions optimised
+for AI agents. Questions come from what people actually search. WordPress only displays
+what the bank holds (pushed there by the one-way sync below), and questions are never
+edited in WordPress.
+
+Files: `public/js/question-bank-section.js` (the page), `question-bank-core.js` (what it
+shows) and `question-bank-route.js` (its addresses); the bank's rules in
+`site-questions-core.js` with the generated copy `functions/site-questions-core.js` made by
+`test/site-questions-core-copy.mjs`; MCP tools and the page's endpoints in
+`functions/site-questions.js`; tests `test/site-questions.test.mjs`.
+
+- **The one-owner-page rule:** each question has exactly one owner page, so
+  pages stop competing with each other for the same search. A new or changed
+  entry whose normalised question equals one already approved or published is
+  refused and nothing is written. Normalised means case, punctuation, s/z
+  spelling (-ize, -ization, -yze read as -ise, -isation, -yse), stop words and
+  plurals are ignored (`questionKey`). Contractions read as their full words
+  (what's, who's, how's, it's, where's, that's, there's, with ' or ’, read as
+  "what is" and so on; don't as "do not"), so "What's omnichannel
+  personalisation?" is refused as equal to "What is omnichannel
+  personalisation?". A possessive keeps its noun (a visitor's position,
+  shoppers' loyalty data). A hyphenated word reads as one word, and word breaks
+  do not count: omni-channel, omni channel and omnichannel are the same, as are
+  click-and-collect and click and collect. On a change, this is checked when
+  the question, the status or the parent changes.
+- **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
+  (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
+  person to mark as a variant or reword. The measure is the Jaccard similarity
+  of the two normalised word sets when each has at least three words
+  (`MIN_TOKENS`). A shorter question (two words, such as "What is omnichannel
+  personalisation?") is compared by containment instead: a question holding
+  every one of its words, with at most two more (`MAX_EXTRA_WORDS`), is a
+  near-duplicate marked `contained` and shown as "contains", so "What does
+  omnichannel personalisation mean for retailers?" is flagged against it. A
+  one-word question, or one naming nothing but the product ("Who is
+  Personalisation Hub for?"), is too broad to compare this way.
+- **The variant rule:** an entry can be a narrower variant of an owner
+  question (`parentId`), e.g. "Omnichannel personalisation for grocery" on the
+  grocery page as a variant of the owner question on /personalisation/. A
+  variant has its own owner page (never its parent's), its answer links to the
+  parent's owner page, and it does not repeat the parent's question text. An
+  owner question with live variants cannot be retired.
+- **Data:** `siteQuestions/{id}` `{question (1-300 characters), answer (plain
+  text up to 4,000 characters, no HTML; links written [text](/path/) or
+  [text](https://...)), ownerPath (the personalisationhub.com path), ownerPageId
+  (WordPress page id or null), order (1-999 on that page), status (proposed,
+  approved, published, retired), source {kind: visibility (ref: a visibility
+  question id) | search-query (ref: the search from the Monday rankings check)
+  | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+  serves), parentId, section ("faq" or "key-facts" for imported questions, else
+  ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
+  read it. Only the server writes it (the MCP tools and the page's own endpoints, admin SDK),
+  and firestore.rules refuses client writes, so the rules above are always enforced on the server.
+- **Status:** a new entry is always proposed, including the weekly rankings
+  run's questions (never straight to published). A change moves status
+  forward only: proposed, then approved, then published. An approved or
+  published entry needs an owner page path. `retire_site_question` retires an
+  entry, which is final: the entry stays in the bank but no longer owns its
+  question.
+- **Import of what the site prints today:** the first call to any Question bank
+  tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
+  each entry written with create(), never set(), so two first calls at once, or
+  an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
+  pages, as published, with source "existing page", in each page's own order,
+  with its WordPress page id. That covers each page's FAQ (snippet 10063's
+  industry-faq.php, operator-content.php, comparison.php and connected.php, and
+  the PH Agent Endpoint's faq-data.php; the FAQPage JSON-LD the pages print word
+  for word) and, after it, the question-phrased Key facts headings that
+  ai-hygiene.php adds to the home, feature and industry pages (`section:
+  "key-facts"`). The Elementor pages (home, /personalisation/, /ai-agents/) carry
+  no FAQ of their own beyond these. `scripts/site-questions-import.mjs` builds
+  `site-questions-import.json` in functions/ from the live pages (`--check` compares
+  it with the site). The import is the only writer of published entries that is
+  not refused for equal questions: the duplicate report shows what it found.
+- **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+  `absentQuestions` (source visibility) and new buyer questions (source
+  search-query) with `upsert_site_question`, as proposed.
+- **The page (`#question-bank`, 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; until
+  then a read-only section of Promote › Conversion Funnel).** Rob, 22 Dec 2026: the
+  questions get their own section to view and manage every one, see which page it
+  is on and which help articles it links to. In the menu between Support Inbox and
+  Help Centre, with its own permission section (`question-bank`, following the Help
+  Centre's grant until a role sets its own). Old links
+  (`#promote/conversion-funnel/question-bank…`, `#funnel-qb`) redirect to it.
+  - **Questions:** an AG Grid, one row per question: question, web page, help
+    articles, industry, category, status, AI performance, sources, last changed and
+    by whom, and a "⋯" menu for editors. The total is every question that is not
+    retired, as `list_site_questions` counts; retired ones show only when the Status
+    filter asks for them. The status cell also says what waits (Held for Rob, Not
+    checked, Change waiting, Failed…).
+  - **Filters** are the Prospects (TAM) header-row pattern (`public/js/grid-filters.js`,
+    shared by both): question text, web page, help article, industry, category and
+    status, plus **Needs you** (what Rob is asked about, `ownerQueue`: the same list as his review
+    ticket below; a held question not fact checked yet, or that could not be published, reads
+    "Held for Rob" or "Held, not ready" in the grid and is not in it).
+    They combine and are kept in the address
+    (`?q=&page=&article=&industry=&category=&status=&needs=you`, commas between values).
+  - **Help articles** are read from the links in the answer (`linkedArticles`,
+    `question-bank-core.js`), shown by the article's title and opening it. A link to an
+    article the console does not have is flagged Missing; one that is a draft, retired
+    or hidden from the website, Not published. A link to the Help Centre's home or a
+    category is not an article.
+  - **Category** is the search and AI topic in the question's `slugs` (a focus group or
+    another topic set in `visibility-core.js`); a website industry is not a category.
+  - **AI performance** only where the question is tied to a visibility question: it came
+    from one (`source.kind` visibility), or it asks the same question as one
+    (`questionKey` equal). It shows the last run that checked it: the best search rank,
+    and whether an AI answer named and cited Personalisation Hub. "Not checked yet" when
+    no run has; "Not tracked" when there is no tie. Never estimated.
+  - **A question** (`#question-bank/<id>`) opens in a drawer: the live answer, the change
+    that waits, web page, help articles, AI performance per surface, sources, fact check,
+    near-duplicates, details (came from, variant, position, website sync state) and
+    change history.
+  - **Managing** (Edit access and a console role of editor or above; a viewer sees no
+    menu): **Edit** (question, answer, web page, industry, sources, and a reason),
+    **Approve** and **Retire** (with a reason). They post to
+    `/mcp/site-questions/{save,approve,retire}` with the person's sign-in
+    (`consoleManage` in `functions/site-questions.js`), which runs the agents' own
+    functions, so the one-owner-page and variant rules, the fact check gate and the
+    one-way sync apply the same. A person's change is a run of its own, so an agent's
+    fact check always comes from another. An edit made to a text that has since changed
+    is refused. The bank stays closed to client writes, and nothing is edited in
+    Elementor or WordPress.
+  - **Approve never skips the fact check** (`approvalFor`): only a text that has been checked
+    and did not fail can be approved. A proposed question whose text passed goes live, by any
+    editor. A held one, or one sent back earlier, is the owner's decision, and only the account
+    owner can give it; the same goes for a waiting retirement or removal from a page, and for a
+    live question whose own text is held. The text
+    being approved is shown in the question asked. Otherwise the menu says why it is off.
+  - **Edit and the web page:** a page change that takes a live question off the website waits as
+    "Removal waiting", and the form refuses it together with new text. New text saved while a
+    retirement or removal waits drops that, and the form asks first. Retiring a question whose
+    change waits drops the change, and the menu asks first too.
+  - **Duplicates** (`#question-bank/duplicates`): Same question on more than one page
+    (each question with every page answering it), Near-duplicates (each pair with its
+    pages and the overlap), No owner page (approved or published questions with no
+    owner page path or WordPress page id), and Flagged as near-duplicates (only when
+    there are any). A question there opens its drawer.
+  - **On a phone** the grid shows the question, its status and the menu, with the other
+    filters above it; nothing scrolls sideways.
+  - Tests: `test/question-bank-core.test.mjs`, the "Support: Question bank" scenarios in
+    `test/ui/console-click.test.mjs`, and the save, approve and retire cases in
+    `test/site-questions.test.mjs` and `test/mcp-server.test.js`.
+- **Fact check gate (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT).** Rob, 22 Dec
+  2026: the bank is the single source of truth and is managed by AI agents;
+  a top-model review must confirm every change is factually correct before it
+  is published, nothing fake goes live, and anything that mentions a
+  competitor or has no source waits for him.
+  - **What is checked:** every new question, every changed question, answer or
+    source, and every retirement of a live question, by Claude Opus or above, in
+    a run other than the writer's. The reviewer opens the sources and checks each
+    claim; the result (`pass`, `fail`, `needs-rob`), reason, model, run and date
+    are stored against a hash of the exact question, answer and sources, so any
+    later edit needs a new check. A question that was never live retires at once.
+    The model and run are declared by the reviewer: the server refuses the
+    writer's own run and a lesser model and keeps both on record, but cannot
+    prove them.
+  - **Sources:** `sources [{kind: help-article | product-doc | external, url,
+    title, publisher}]`, separate from `source` (where the question came from).
+    A Help Centre link in the answer counts only when the reviewer confirms it
+    supports the answer. A pass needs every source to support the answer, and at
+    least one.
+  - **Held for Rob** whatever the check says: the question or answer names a
+    vendor in `visibility-core.js` (`VENDORS`, every alias, whole words, any case,
+    links included; Criteo too, although it is only "also named" in the
+    head-to-head), or a competitor the reviewer listed, or has no source. The
+    reviewer can also refer one. A held change publishes only after a check that
+    did not fail and the owner's approval of that exact text; a rejection carries
+    a comment back to the agent. The decision is made with a console sign-in as the
+    account owner (`POST /mcp/site-questions/decide`), never over MCP; an approval
+    publishes in the same write. How he is asked: "The one review ticket" below.
+  - **The one review ticket (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz).** Rob, 22 Dec
+    2026: it must be very easy to check and confirm.
+    - **What is on it** (`ownerQueue`): every question that is held, fact checked and could be
+      published: a waiting change, a proposed question, or a live question whose own text is
+      held (so the first fact check's `needs-rob` questions are on it too, never one ticket each).
+      The Needs you filter and the ticket use this one list, so they always match.
+    - **One Staff Kanban ticket** (`functions/site-questions-review.js`), assigned to the account
+      owner (the admin whose sign-in carries the `owner` claim), in Backlog, High priority, label
+      `question-bank`. Raised only when something is on the list; new questions join the open one;
+      closed by itself when nothing is left (Completed when the owner decided something, Withdrawn
+      when the agents took it all back). **Deadline:** 2 working days (Sydney) after the oldest
+      question still on it was added. `consoleConfig/siteQuestionsReview {key, busyUntil}` names the
+      ticket and is written in the transaction that raises it, so two are never open. It is
+      worked out again on every write to the bank, after the backfill, after his decisions and
+      hourly. Closed or deleted by hand while questions are held, it is raised again.
+    - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
+      bank): each question with its proposed answer, what changed and the text until now, why it is
+      held, what the fact check said, sources, page, and a link that opens it in Support › Question
+      bank; new and changed ones first, then those on the website now. The stored description is the
+      same list with links, for MCP and search; editing it, or moving the ticket, approves nothing.
+    - **One approve for the lot:** every question starts switched on. Switched off, it is taken out:
+      it stays held and on the ticket. **Send back** needs a comment. One button sends them all
+      (`{items: [{id, hash, decision, comment}]}`, at most 100 a call); only the account owner has
+      the controls. Each is decided by itself: a text that has changed since it was shown is refused
+      and the rest go through. Approved questions publish and sync with nothing more asked; one sent
+      back is in the agent's queue (`check: "failed"`) with the comment.
+    - **A live question** stays on the website whatever is decided: approved, its marks clear;
+      sent back, it is marked Sent back until its text changes.
+    - Every decision is in the question's change history (`decided`), and the ticket's activity says
+      how many were approved and sent back. Tests: `test/site-questions-review.test.js`, TC-QR1 and
+      TC-QR2 in `test/ui/staff-kanban.test.mjs`.
+  - **The live version stays up:** the top-level fields are always the live
+    text; a change to a live question waits in `pending` and replaces it only when
+    cleared, in one transaction. A failed check goes back to the agent. Before
+    publishing, the one-owner-page and variant rules are checked again.
+  - **The strictest result stands, by exact text (22 Dec 2026, after review):**
+    once a text has a `fail`, a `needs-rob` or a competitor a reviewer listed, a
+    later pass of that text changes nothing; only a changed text (fail) or the
+    owner's approval (held) moves it on. The same goes for the marks on live text.
+    Results and decisions are kept per text hash in `verdicts`, so they still count
+    when the text is edited away and back, withdrawn, or added as a new question
+    (which never inherits an approval). The owner can later approve a text he sent
+    back; an approved text that comes back needs no second approval, while one that
+    only passed is checked again. A name a reviewer listed counts in every later
+    text of that question that holds it. Every check is in the history as given.
+  - **Taking a live question off its page** (no page, or from a synced page to one
+    that is not: `takesOffPage`) goes through the same gate as a retirement
+    (`pending.offPage`, its own hash, a call of its own); the text and its approval
+    stay as they are. Order, slugs, industry and moves between synced pages apply at
+    once. An admin turning a page's sync off is not a question change and still
+    unpublishes that page's entries.
+  - **The sync** pushes or unpublishes nothing whose text has no `approval` for its
+    hash (`approvalRefusal`), and takes no live question off a page that still syncs
+    without the `removal` for that move; the website then keeps what it has. The Deploy
+    session's `ph-website/tools/faq-bank-push.mjs` runs the same plan, so it is
+    held to the same rule.
+  - **Industry:** `industry` is one website industry slug or `all-industries`;
+    by default the owner page's, or the only one in `slugs`. Data only.
+  - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, event (created,
+    changed, change-proposed, retire-requested, take-off-requested, reviewed,
+    decided, published, retired, taken-off, withdrawn), before, after, why, by, agent {runId, model}, review,
+    decision, hash}`, written with the change. Members read; only the server writes.
+  - **Existing questions:** a one-off backfill (`ensureGateBackfill`, marker
+    `consoleConfig/siteQuestionsFactCheck`) records what was live as approved
+    (`legacy`), so nothing leaves the website, tags industries and applies the
+    first fact check of the 215 published questions
+    (`site-questions-factcheck.json` in functions/, checked 21 Dec 2026 against the Help
+    Centre: 106 pass, 27 fail, 82 needs Rob) to each entry whose text is still the
+    one checked. A live question that failed, was not checked, has no source or
+    names a competitor is marked, never unpublished.
+  - **On the page:** in an opened question (Passed, Not checked, Held for Rob, Failed,
+    Sent back, No source, Names a competitor), with its industry, sources, last check,
+    waiting change and history; the grid's status cell says what waits.
+  - **Data added to `siteQuestions/{id}`:** `industry, sources, approval {hash, kind
+    (review, owner, legacy, not-live), model, at}, review, decision, author {runId,
+    model, by, at, why}, pending {changes, retire, offPage, author, hash, flag,
+    review, decision}, verdicts [{hash, review, decision}], removal {hash, kind,
+    model, at, pageId}`.
+- **MCP tools:** `list_site_questions`, `get_site_question`,
+  `upsert_site_question`, `retire_site_question`,
+  `record_site_question_review`, `get_duplicate_report`
+  (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
+- No explanatory copy: help is in the info tooltips.
+- **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
+  `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
+  `test/site-questions-sync.test.mjs` and the "Support: Question bank"
+  click-through scenarios).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
+  place questions change, and the console pushes each change to
+  personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the
+  **ph-mcp** user, keyed by `ph_bank_id`. One way only: nothing is read back,
+  and an edit found in WordPress is overwritten from the bank.
+  - **Push on change:** an approved or published entry is created or updated;
+    a retired one is unpublished (a draft, never deleted). Only entries whose
+    owner page is synced (`siteQuestionPages/{wpPageId}.synced`, set by the
+    admin-only `set_site_question_page_sync` once the page's FAQ section is the
+    loop grid; default off) are pushed; the rest are console-only. A proposed
+    entry never leaves the console. An entry that was pushed and then leaves a
+    synced page is unpublished.
+  - **Idempotent and checked:** each push reads the entry back and compares
+    title, content (the console's answer as WordPress's `faq_answer_html()`
+    writes it, `wpAnswerHtml`), owner page, order and status; a mismatch is
+    pushed once more, then the entry is "sync failed" with the reason. An
+    unchanged entry is not pushed again. Failed pushes that were not refusals
+    are retried (pending ones too) at most every 2 minutes, up to 3 times after
+    the first failure. **One push per entry at a time:** before writing to
+    WordPress a run claims a 3-minute lease on the entry's `siteQuestionSync`
+    record in a Firestore transaction; a second run that finds it held pushes
+    nothing for that entry and marks it `requeue`, and the holder then leaves
+    it pending so the next retry pushes the newer text (two racing upserts
+    would otherwise create two ph_faq posts with one bank id). **Only current
+    text is pushed:** a run loads the bank at its start, so after claiming an
+    entry it re-reads that entry and pushes nothing when it changed since
+    (the record goes back to synced if another run already pushed the current
+    text, else pending); after a push it re-reads it again, and an entry
+    edited during the push is left pending, never synced, so the retry sweep
+    sends the newer text. **One bank id,
+    one ph_faq entry:** if a run (a push's read-back, or any run that lists the
+    entry, the daily drift check included) finds a second published ph_faq
+    entry with the same bank id, it keeps one (the one on the owner page, then
+    the lowest post id) and unpublishes the others by post id, logged
+    "Unpublished".
+  - **What starts a run (Cloud Functions in `functions/index.js`; no
+    scheduler job):** `onSiteQuestionWritten`, on a write of
+    `siteQuestions/{questionId}` that changes the question, answer, owner
+    page, order, status or parent, pushes that one entry (skipped when
+    neither its old nor its new owner page is synced and it was never
+    pushed); `onSiteQuestionPageWritten`, on a write of
+    `siteQuestionPages/{pageId}` that turns `synced` on or off, runs the sync
+    for that page; `retrySiteQuestionSyncOnPipelineRun`, on every write of
+    `systemStatus/pipeline` (each backlog automation run, the same document
+    `syncDocMirrorsOnPipelineRun` listens on), runs the retry sweep
+    (`retryIfDue`), which does nothing if it last ran under 2 minutes ago
+    (`consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check
+    runs on the hourly `aceToGa4` call.
+  - **Caches:** after a page's pushes, `POST ph-faq/v1/refresh {owner_page_id}`
+    asks the site to clear the page's Elementor cache and purge the edge cache
+    for the page, `?format=md` and `/llms.txt`, then the three are fetched with
+    a cache-busting query. **The site does not have that route yet** (it
+    belongs to the PH Website project's `faq-entries.php`); until it does, each
+    push records `cacheRefresh: "unavailable"` and the week-long edge cache on
+    `?format=md` can show the old text.
+  - **Drift check:** once a day (on the hourly `aceToGa4` call; this project
+    has no scheduler jobs), every ph_faq entry is compared with the bank: text
+    that differs is overwritten, and an entry with no bank id, or one the bank
+    does not hold, is unpublished, not deleted. Each change is logged.
+  - **Duplicate check before push:** an entry whose question is approved or
+    published on another page, or that has no owner page, is refused before
+    anything is sent (WordPress's own 409 is recorded the same way). Neither is
+    retried.
+  - **Credentials:** the ph-mcp application password in Settings →
+    Integrations & MCP → "PH website sync" (`mediaProviderKeys/phwordpress`,
+    encrypted under `MEDIA_KEYS_ENC_KEY`; never returned by
+    `/mediaKeys/v1/runtime`). Only `ph-mcp:` is accepted on save, its Test
+    checks WordPress signs it in as ph-mcp, and every run checks it again;
+    never the account owner's own account. The board held no such credential
+    before this ticket (the ph-mcp password lived only in the Claude build
+    environments as `PH_WP_MCP_AUTH`), so an admin saves it once; until then
+    pushed entries stay pending with "WordPress credential not set".
+  - **On the page:** an opened question shows its sync state (Synced, Pending, Sync
+    failed with the reason, Console only) and "last synced <time> Sydney"; the header
+    shows "Last sync <time> Sydney" (Sydney time, AEDT/AEST); the **Sync log** view
+    (`#question-bank/sync-log`) lists the newest 30 changes: pushed, unpublished,
+    overwritten, refused, failed, with what changed.
+  - **Data:** `siteQuestionPages/{wpPageId}` `{synced, path, setBy, setAt}`,
+    `siteQuestionSync/{entryId}` `{state, reason, refused, hash, wpPostId,
+    syncedAt, attemptedAt, attempts, cacheRefresh, leaseBy, leaseUntil,
+    requeue}`, `siteQuestionSyncLog/{id}`
+    `{at, kind, entryId, bankId, wpPostId, pageId, reason, changes, by}` and
+    `consoleConfig/siteQuestionSync` `{lastRunAt, lastRunBy, lastError,
+    lastCounts, lastRetryAt, lastDriftAt}`. Members read them; only the server
+    writes them (`firestore.rules`).
+  - **MCP:** `sync_site_questions` (one page or all; `dryRun` lists what would
+    change and writes nothing), `get_sync_status` and
+    `set_site_question_page_sync` (`MCP.md` → "The one-way sync to WordPress").
 
 ## Dashboard — the console's landing page (17 Nov 2026)
 

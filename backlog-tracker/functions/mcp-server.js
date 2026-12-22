@@ -37,6 +37,8 @@
 //   POST /mcp/token               code+PKCE -> access/refresh token
 //   POST /mcp/revoke              token revocation (RFC 7009)
 //   POST /mcp                     the MCP endpoint itself (Streamable HTTP)
+//   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
+//   POST /mcp/site-questions/{save,approve,retire}  an editor manages a question on Support › Question bank
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -53,6 +55,7 @@ const leads = require("./leads");
 const prospects = require("./prospects");
 const visibility = require("./visibility");
 const siteQuestions = require("./site-questions");
+const questionReview = require("./site-questions-review");
 const releaseGroups = require("./release-groups");
 // Staff Kanban's voice agent fill (functions/kanban.js). "unset" until the
 // ANTHROPIC_API_KEY repo secret is added (the deploy workflow writes the
@@ -75,6 +78,7 @@ const approvalRouting = require("./approval-routing");
 const buildOrder = require("./build-order");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("./schedule-time");
+const weeklyVisibility = require("./weekly-visibility");
 const kanbanCore = require("./kanban-core");
 const cardState = require("./card-state");
 const { MCP_APP_MIME, UI_META, BOARD_VIEWS, viewByUri, boardViewHTML } = require("./mcp-app-views.js");
@@ -1831,10 +1835,18 @@ function itemStateFields(id, d, project, itemsById, now = Date.now()) {
   return { state: st.state, stateLine: st.line, waitingOn: st.waitingOn, ageHours: Math.round((st.ageMs / 3600000) * 10) / 10, overdue: st.warn };
 }
 
+// scheduled: true while it waits for its time (in the project's Scheduled panel,
+// not the Backlog column). scheduledRun: what became of its last schedule.
 function scheduleOut(d) {
   const ms = scheduleTime.toMs(d.scheduledBuildAt);
-  if (!Number.isFinite(ms)) return { scheduledBuildAt: null };
+  const run = d.scheduledRun && d.scheduledRun.state ? { scheduledRun: { state: d.scheduledRun.state, ...sydneyTimes(scheduleTime.toMs(d.scheduledRun.at)), by: d.scheduledRun.by || null, reason: d.scheduledRun.reason || null } } : {};
+  const series = d.scheduleSeriesId || (d.weeklyCheck && d.weeklyCheck.kind === weeklyVisibility.KIND ? weeklyVisibility.SERIES_ID : null);
+  if (series) run.scheduleSeriesId = series;
+  if (!Number.isFinite(ms)) return { scheduledBuildAt: null, ...run };
   return {
+    ...run,
+    scheduled: scheduleTime.scheduleWaiting(d),
+    schedulePaused: d.schedulePaused === true,
     scheduledBuildAt: new Date(ms).toISOString(),
     scheduledBuildAtSydney: scheduleTime.sydneyIso(ms),
     scheduledBuildLabel: scheduleTime.formatSydney(ms),
@@ -1842,16 +1854,30 @@ function scheduleOut(d) {
   };
 }
 
+const sydneyTimes = (ms) => (Number.isFinite(ms) ? { at: new Date(ms).toISOString(), sydney: scheduleTime.sydneyIso(ms), label: scheduleTime.formatSydney(ms) } : { at: null, sydney: null, label: null });
+// A project's scheduled tasks, exactly the rows of its Scheduled panel. `items`: the tickets the caller may see.
+async function scheduledTasksOut(projectId, items, now = Date.now()) {
+  const snap = await db().collection("scheduleSeries").where("projectId", "==", projectId).get();
+  const series = [];
+  snap.forEach((doc) => series.push({ ...(doc.data() || {}), id: doc.id }));
+  const runOut = (r) => r && { itemId: r.itemId || null, state: r.state, ...sydneyTimes(r.at), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}) };
+  return scheduleTime.scheduleRows(projectId, items, series, now).map((r) => ({
+    kind: r.kind, title: r.title, whatItDoes: r.what, runs: r.often, itemId: r.itemId, seriesId: r.seriesId, paused: r.paused,
+    nextRun: r.nextAt == null ? null : sydneyTimes(r.nextAt), nextRunLabel: scheduleTime.nextRunText(r, now), running: r.running,
+    lastRun: runOut(r.lastRun), needsLook: r.warn, ...(r.kind === "recurring" ? { frequency: r.frequency, pastRuns: r.runs.slice(0, 10).map(runOut) } : {}),
+  }));
+}
+
 // The scheduledBuildAt argument of create/update_backlog_item → fields, or {error}.
 // "" or null clears it (update only). Only a Backlog ticket, only in the
 // future, and only its owner for an agent ticket.
 function scheduleFields(value, item, session, now = Date.now()) {
-  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null } };
+  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false } };
   if ((item.status || "backlog") !== "backlog") return { error: "Only a Backlog ticket can be scheduled." };
   if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can schedule its build, as only they can start it.` };
   const r = scheduleTime.validateNewSchedule(value, now);
   if (r.error) return { error: `scheduledBuildAt: ${r.error}` };
-  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
 }
 
 function itemSummary(id, d, projects) {
@@ -2746,7 +2772,7 @@ const TOOLS = [
   },
   {
     name: "list_backlog_items",
-    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId.",
+    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2839,6 +2865,9 @@ const TOOLS = [
         }),
       };
       if (archivedHidden) out.archivedHidden = archivedHidden;
+      if (a.projectId && !a.cursor && !needle && (seeAll || membership.isProjectMember(projects.get(a.projectId), session && session.email))) {
+        out.scheduledTasks = await scheduledTasksOut(a.projectId, [...stateItems.values()]);
+      }
       if (read >= MAX_READ_DOCS) {
         out.truncated = true;
         out.note = `Only the first ${MAX_READ_DOCS} tickets were read, so results may be incomplete. Pass projectId to narrow the read.`;
@@ -6087,14 +6116,14 @@ TOOLS.push(...require("./ace-tools").aceTools({ textResult, toolError, audit }))
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
 TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
-// Promote › Conversion Funnel › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
+// Support › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
 // sync_site_questions / get_sync_status / set_site_question_page_sync: the one-way sync to WordPress
 // (functions/site-questions-sync.js), signed in as ph-mcp with the "phwordpress" key (MEDIA_KEYS_ENC_KEY).
 let siteQuestionSyncEngine = null;
 function getSiteQuestionSyncEngine() {
   if (!siteQuestionSyncEngine) {
     const { createSiteQuestionSync, basicFromKeys } = require("./site-questions-sync");
-    siteQuestionSyncEngine = createSiteQuestionSync({ db: db(), getBasic: () => basicFromKeys(db(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: () => siteQuestions.loadAll(db()), loadEntry: (id) => siteQuestions.loadOne(id, db()) });
+    siteQuestionSyncEngine = createSiteQuestionSync({ db: db(), getBasic: () => basicFromKeys(db(), MEDIA_KEYS_ENC_KEY.value()), loadEntries: async () => { await siteQuestions.ensureReady(db()); return siteQuestions.loadAll(db()); }, loadEntry: (id) => siteQuestions.loadOne(id, db()) });
   }
   return siteQuestionSyncEngine;
 }
@@ -6227,17 +6256,17 @@ const PROMPTS = [
 ];
 
 const SERVER_INSTRUCTIONS = [
-  "PH Agent Console: Personalisation Hub's backlog board and help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins also release.",
+  "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
   "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit tickets. Awaiting people: get_ready_for_testing_board, get_approved_for_deployment_board.",
-  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or the project_handover prompt.",
-  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole document (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover versions.",
+  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
+  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover.",
   REPO_WINS,
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
-  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead admin only. Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, sync_site_questions, set_site_question_page_sync.",
+  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync, set_visibility_check_schedule.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, tell the person), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deployment owner); admin: set_phase_skill_bindings (skills runs load); set_advanced_routine_binding; finalise_project / unfreeze_project.",
+  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, say so), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6444,6 +6473,41 @@ async function handleClaimsSync(req, res) {
   res.status(200).json({ email: who.user.email, role: who.user.role, claimUpdated: changed });
 }
 
+// The owner's decision on a held question bank change (site-questions.js, decideQuestion): the
+// account owner signed in to the console, never an agent. {id, hash, decision, comment}, or {items: [those]}.
+async function handleSiteQuestionDecision(req, res) {
+  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
+  if (rateLimited(req, "site-question-decide", 120)) return tooMany(res);
+  const who = await requireConsoleUser(req, "admin");
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  if (!(await isOwnerEmail(who.user.email))) { res.status(403).json({ error: "only the account owner decides on held questions" }); return; }
+  await siteQuestions.ensureReady(db());
+  // {items: [...]}: the review ticket's one approve for the lot, then the ticket is brought up to date.
+  if (req.body && Array.isArray(req.body.items)) {
+    const lot = await questionReview.decideLot(req.body, who.user.email);
+    if (lot.error) { res.status(409).json({ error: lot.error }); return; }
+    res.status(200).json(lot);
+    return;
+  }
+  const out = await siteQuestions.decideQuestion(req.body, who.user.email, db());
+  if (out.error) { res.status(409).json({ error: out.error }); return; }
+  res.status(200).json({ id: out.id, published: out.published, ...out.outcome });
+}
+
+// Edit, approve or retire a question on Support › Question bank (site-questions.js, consoleManage):
+// an editor signed in to the console. Approving a held one is still the account owner's alone.
+async function handleSiteQuestionManage(req, res, action) {
+  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
+  if (rateLimited(req, "site-question-manage", 120)) return tooMany(res);
+  const who = await requireConsoleUser(req, "editor");
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  await siteQuestions.ensureReady(db());
+  const owner = action === "approve" && atLeast(who.user.role, "admin") && await isOwnerEmail(who.user.email);
+  const out = await siteQuestions.consoleManage(action, req.body, who.user.email, { owner }, db());
+  if (out.error) { res.status(409).json({ error: out.error }); return; }
+  res.status(200).json({ id: out.id, ...out.outcome });
+}
+
 // What an agent connection looks like from the console: one row per client
 // a person has connected, backed by their live refresh tokens.
 async function handleMyConnections(req, res) {
@@ -6603,7 +6667,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -6623,6 +6687,10 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/authorize/complete": return await handleAuthorizeComplete(req, res);
       case "/token": return await handleToken(req, res);
       case "/revoke": return await handleRevoke(req, res);
+      case "/site-questions/decide": return await handleSiteQuestionDecision(req, res);
+      case "/site-questions/save": return await handleSiteQuestionManage(req, res, "save");
+      case "/site-questions/approve": return await handleSiteQuestionManage(req, res, "approve");
+      case "/site-questions/retire": return await handleSiteQuestionManage(req, res, "retire");
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);
       case "/me/routine-binding": return await handleMyRoutineBinding(req, res);

@@ -561,12 +561,17 @@ board:
   `fail_testing` and an automatic send-back rebuild the ticket once its
   commits are off the train, with the failure as its brief (not for "Blocking
   a release, not a rebuild"; while a release is closing the rebuild follows
-  the merge, `buildAfterTrain`). After 3 automatic rebuilds, or when a build
-  can't be started at all, the card is flagged waiting on your answer with
-  the reason and an Answer button. Every train test workflow starts the
-  automation when it finishes (`wake-automation`), so nothing waits on
-  GitHub's throttled schedule. See `backlog-tracker/REQUIREMENTS.md` → "A
-  failing ticket heals itself or asks a person".
+  the merge, `buildAfterTrain`). After 3 automatic rebuilds, the same words
+  sent back three times, or a build over the 3-hour limit, the ticket goes to
+  the senior model, not to a person. A build that can't be started or goes
+  silent is started again by itself ("Build not started"), and one stopped by a
+  Claude usage limit shows "Usage limit reached" and restarts when the limit
+  lifts; neither is a question. A build's question gets an Answer button only
+  when the senior model wrote it, with two or three answers to click. Every
+  train test workflow starts the automation when it finishes
+  (`wake-automation`), so nothing waits on GitHub's throttled schedule. See
+  `backlog-tracker/REQUIREMENTS.md` → "A failing ticket heals itself or asks a
+  person" and "Claude usage limits".
 - **Deploy to Main appears only when the whole train is approved** —
   merging the branch ships everything on it, so Ready for Testing has to be
   empty for that project first.

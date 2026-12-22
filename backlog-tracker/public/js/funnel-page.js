@@ -24,8 +24,6 @@
 // Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1): under By industry, per industry
 // whether the site ranks and AI answers name Personalisation Hub for buyer questions,
 // following the page's Industry filter (visibility-section.js, rules in visibility-core.js).
-// Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): under it, every question the website answers, one
-// owner page each, with the duplicate report (question-bank-section.js, rules in site-questions-core.js).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
@@ -37,7 +35,7 @@ import {
   buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
 import { mountVisibilitySection } from "./visibility-section.js";
-import { mountQuestionBankSection } from "./question-bank-section.js";
+import { createSteadyRender } from "./steady-render.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
@@ -55,8 +53,13 @@ const SELECTS = [
 const tip = (text, cls = "") => `<span class="material-symbols-outlined funnel-info${cls ? ` ${cls}` : ""}" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
 
 export function mountFunnelPage({ db, apiHeaders }) {
-  const visibility = mountVisibilitySection({ db, $ });
-  const questionBank = mountQuestionBankSection({ db, $ });
+  // Live data redraws the page without moving it under a scrolling reader (steady-render.js).
+  const steady = createSteadyRender({
+    page: $("funnel-page"), markAttrs: ["data-ind", "data-ai-op", "data-stage", "data-vis-question"],
+    scrollers: ".funnel-ind-scroll, .pd-tabs", skip: ".funnel-sheet, .funnel-sheet-backdrop, .funnel-pop",
+  });
+  const setHtml = steady.setHtml;
+  const visibility = mountVisibilitySection({ db, $, steady });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
   let filter = { ...EMPTY_FILTER, ...presetRange("30d"), compare: false };
@@ -73,16 +76,16 @@ export function mountFunnelPage({ db, apiHeaders }) {
   function start() {
     if (started) return;
     started = true;
-    const watch = (name, apply) => unsubs.push(onSnapshot(collection(db, name), (snap) => { apply(snap.docs.map((d) => ({ id: d.id, data: d.data() }))); render(); },
+    steady.start();
+    const watch = (name, apply) => unsubs.push(onSnapshot(collection(db, name), (snap) => { apply(snap.docs.map((d) => ({ id: d.id, data: d.data() }))); liveRender(); },
       (err) => console.warn("backlog-tracker: funnel", name, err)));
     watch("funnelDaily", (rows) => { web = rows.map((r) => normaliseWebRow(r.id, r.data)); });
     watch("leads", (rows) => { leads = rows.map((r) => normaliseLead(r.id, r.data)).filter((l) => !l.archived && !l.test); });
     watch("prospects", (rows) => { prospects = rows.map((r) => normaliseProspect(r.id, r.data)); });
-    unsubs.push(onSnapshot(doc(db, "consoleConfig", "funnelIngest"), (snap) => { ingest = snap.exists() ? snap.data() : null; render(); },
+    unsubs.push(onSnapshot(doc(db, "consoleConfig", "funnelIngest"), (snap) => { ingest = snap.exists() ? snap.data() : null; liveRender(); },
       (err) => console.warn("backlog-tracker: funnel ingest status", err)));
     loadAce();
     visibility.start();
-    questionBank.start();
   }
   async function loadAce() {
     try {
@@ -92,7 +95,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       opps = Array.isArray(body.opportunities) ? body.opportunities : [];
       aceError = "";
     } catch (err) { opps = []; aceError = `ACE opportunities didn't load: ${err && err.message ? err.message : err}`; }
-    render();
+    liveRender();
   }
 
   // ── Popovers (status, custom dates) and the Filter sheet ─────────────────
@@ -358,18 +361,18 @@ export function mountFunnelPage({ db, apiHeaders }) {
   function renderAccess(ga) {
     const box = $("funnel-access");
     box.hidden = !ga;
-    if (!ga) { box.innerHTML = ""; return; }
+    if (!ga) { setHtml(box, ""); return; }
     const links = ga4AccessLinks(ga);
     const copy = (value, label, t) => `<button type="button" class="btn-ghost funnel-access-btn" data-copy="${esc(value)}" data-label="${esc(label)}" title="${esc(t)}">`
       + `<span class="material-symbols-outlined" aria-hidden="true">content_copy</span><span class="funnel-access-label">${esc(label)}</span></button>`;
     const open = (href, label) => `<a class="btn-ghost funnel-access-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">`
       + `<span class="material-symbols-outlined" aria-hidden="true">open_in_new</span><span>${esc(label)}</span></a>`;
-    box.innerHTML = ga.problem === "api-disabled"
+    setHtml(box, ga.problem === "api-disabled"
       ? open(links.enableApi, "Enable the Data API")
       : (ga.serviceAccount ? copy(ga.serviceAccount, "Copy service account", ga.serviceAccount) : "")
         + (ga.propertyId ? copy(ga.propertyId, "Copy property ID", `GA4 property ${ga.propertyId}`) : "")
         + copy("Viewer", "Copy role", "Viewer")
-        + open(links.propertyAccess, "Open GA4 access management");
+        + open(links.propertyAccess, "Open GA4 access management"));
   }
 
   function syncControls(data) {
@@ -390,9 +393,9 @@ export function mountFunnelPage({ db, apiHeaders }) {
     optionsKey = key;
     const chips = activeFilterChips(filter);
     $("funnel-chips").hidden = chips.length === 0;
-    $("funnel-chips").innerHTML = chips.length === 0 ? ""
+    setHtml($("funnel-chips"), chips.length === 0 ? ""
       : chips.map((c) => `<button type="button" class="funnel-chip" data-clear="${c.key}" title="${esc(c.label)}" aria-label="Remove filter ${esc(c.label)}: ${esc(c.value)}">${esc(c.value)}<span class="material-symbols-outlined" aria-hidden="true">close</span></button>`).join("")
-        + `<button type="button" class="funnel-chip-clear" id="funnel-clear-all">Clear all</button>`;
+        + `<button type="button" class="funnel-chip-clear" id="funnel-clear-all">Clear all</button>`);
     $("funnel-filter-n").hidden = chips.length === 0;
     $("funnel-filter-n").textContent = chips.length ? String(chips.length) : "";
   }
@@ -557,7 +560,10 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<div class="funnel-stage-rates"><b class="funnel-stage-count">${esc(shown(s.count))}</b>${rate}${compare ? change : ""}</div></li>`;
   }
 
-  function render() {
+  // From a listener or a fetch: waits for the reader to stop scrolling. From a person: at once.
+  function liveRender() { steady.whenStill("page", draw); }
+  function render() { steady.keepPlace(draw); }
+  function draw() {
     if (!built) return;
     const aiStatus = ingest && ingest.sources && ingest.sources["ai-agents"];
     const data = { web, ace: joinOpportunities(opps, leads, prospects, web.filter((r) => r.source === "pc-export")), leads: joinLeads(leads, prospects), aiSetUp: !!aiStatus };
@@ -579,7 +585,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
     $("funnel-pill-text").textContent = failed ? (updated ? `Source failed · ${updated}` : "Source failed") : (updated || "Status");
     pill.setAttribute("aria-label", `Data status: ${failed ? "a source failed. " : ""}${updated || ""}`.trim());
     const status = $("funnel-status");
-    status.innerHTML = [updated ? `<div class="funnel-status-updated">${esc(updated)}</div>` : "", ...notes.map((n) => `<div>${esc(n)}</div>`)].join("");
+    setHtml(status, [updated ? `<div class="funnel-status-updated">${esc(updated)}</div>` : "", ...notes.map((n) => `<div>${esc(n)}</div>`)].join(""));
     status.classList.toggle("funnel-status-flag", failed);
     renderAccess(iv.flagged ? iv.ga4Access : null);
     if (pill.hidden) setPop($("funnel-status-pop"), pill, false);
@@ -588,26 +594,25 @@ export function mountFunnelPage({ db, apiHeaders }) {
     const prev = f.prevRange ? ` vs ${rangeText(f.prevRange)}` : filter.compare && !previousRange(filter.from, filter.to) ? " (set both dates to compare)" : "";
     const money = f.hasExportData ? `, ${fmtMoney(revenue.count, revenue.currency)} revenue` : "";
     $("funnel-count").textContent = `${fmtCount(f.stages[0].count)} visitors, ${fmtCount(won.count)} won${money}, ${rangeText(filter)}${prev}${updated ? `. ${updated}` : ""}`;
-    $("funnel-cards").innerHTML = h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join("");
-    $("funnel-ai-body").innerHTML = aiHtml(buildAiTraffic(filter, data, aiOperator), filter.compare);
+    setHtml($("funnel-cards"), h.cards.map((c) => cardHtml(c, filter.compare, h.prevRange)).join(""));
+    setHtml($("funnel-ai-body"), aiHtml(buildAiTraffic(filter, data, aiOperator), filter.compare));
     if (aiMenu && !$("funnel-ai-body").querySelector(`[data-ai-menu="${CSS.escape(aiMenu)}"]`)) closeAiMenu();
-    $("funnel-paid").innerHTML = paidHtml(paid, filter.compare) + channelsHtml(buildChannels(filter, data));
+    setHtml($("funnel-paid"), paidHtml(paid, filter.compare) + channelsHtml(buildChannels(filter, data)));
     // By industry: hidden only when no row has anything to show.
     const ind = buildIndustries(filter, data, iv, indSort);
     const indEmpty = ind.rows.every((r) => ["visitors", "engaged", "tools", "leads", "ace", "aiRequests"].every((k) => !r[k]));
     $("funnel-ind").hidden = indEmpty;
     $("funnel-ind").dataset.mode = ind.mode;
     if (indEmpty) closeIndMenu();
-    $("funnel-ind-body").innerHTML = indEmpty ? "" : industriesHtml(ind, filter.compare);
+    setHtml($("funnel-ind-body"), indEmpty ? "" : industriesHtml(ind, filter.compare));
     $("funnel-empty").hidden = !f.empty;
     $("funnel-empty-text").textContent = !web.length && !opps.length ? "No funnel data yet." : "Nothing matches these filters.";
     const list = $("funnel-stages");
     list.hidden = f.empty;
-    list.innerHTML = f.empty ? "" : f.stages.map((s, i) => stageHtml(s, i, !!f.prevRange, iv.pcExport)).join("");
+    setHtml(list, f.empty ? "" : f.stages.map((s, i) => stageHtml(s, i, !!f.prevRange, iv.pcExport)).join(""));
     visibility.render(filter.industry);
-    questionBank.render();
   }
 
-  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; visibility.stop(); questionBank.stop(); if (built) { closeSheet(); closePops(); } }
+  function stop() { unsubs.forEach((u) => u()); unsubs = []; started = false; steady.stop(); visibility.stop(); if (built) { closeSheet(); closePops(); } }
   return { start, stop, render: () => { build(); render(); } };
 }

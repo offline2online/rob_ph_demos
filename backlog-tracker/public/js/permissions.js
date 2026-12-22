@@ -34,6 +34,8 @@ export const SECTIONS = [
   { key: "license-manager", label: "License Manager", nav: ["#promote-licences-btn"], inherits: "prospects", edit: ["#licences-page [data-editor-only]"] },
   // Support Inbox sits above Help Centre in the Support group and follows its grant until a role sets its own.
   { key: "support-inbox", label: "Support Inbox", nav: ["#support-inbox-btn"], inherits: "faq", edit: ["#support-page [data-editor-only]"] },
+  // Question bank (moved out of the Conversion Funnel) follows the Help Centre's grant until a role sets its own.
+  { key: "question-bank", label: "Question bank", nav: ["#question-bank-btn"], inherits: "faq", edit: ["#question-bank-page [data-editor-only]", "#qb-drawer-backdrop [data-editor-only]"] },
   { key: "faq", label: "Help Centre", nav: ["#faq-articles-btn"],
     edit: ["#fa-new-article-btn", "#faq-new-category-btn", "#fa-save-draft", "#faq-cat-edit-save-btn"] },
   // Documentation (internal docs library) follows the Help Centre's grant until a role sets its own.
@@ -110,9 +112,10 @@ export function firstAllowedSection(levels) {
 // not a section and are never blocked.
 export function sectionForHash(hash) {
   const h = String(hash || "").split("?")[0];
-  if (h === "" || h === "#" || h === "#board") return "agent-board";
+  if (h === "" || h === "#" || h === "#board" || h.startsWith("#scheduled/")) return "agent-board";
   if (h === "#faq-management" || h.startsWith("#faq-article")) return "faq";
   if (h === "#support" || h.startsWith("#support/")) return "support-inbox";
+  if (h === "#question-bank" || h.startsWith("#question-bank/")) return "question-bank";
   if (h === "#documentation" || h.startsWith("#doc/")) return "documentation";
   if (h === "#promote/prospects") return "prospects";
   if (h === "#promote/conversion-funnel") return "conversion-funnel";
@@ -134,7 +137,7 @@ export function sectionForHash(hash) {
 
 // The hash a section opens at, for the redirect.
 export const SECTION_HASH = {
-  "agent-board": "#board", "staff-kanban": "#staff-kanban", concepts: "#concept-incubator", whiteboard: "#whiteboard", promote: "#promote/brand-guidelines", "promote-leads": "#promote/leads", prospects: "#promote/prospects", "conversion-funnel": "#promote/conversion-funnel", "license-manager": "#promote/license-manager", "support-inbox": "#support", faq: "#faq-management", documentation: "#documentation",
+  "agent-board": "#board", "staff-kanban": "#staff-kanban", concepts: "#concept-incubator", whiteboard: "#whiteboard", promote: "#promote/brand-guidelines", "promote-leads": "#promote/leads", prospects: "#promote/prospects", "conversion-funnel": "#promote/conversion-funnel", "license-manager": "#promote/license-manager", "support-inbox": "#support", "question-bank": "#question-bank", faq: "#faq-management", documentation: "#documentation",
   skills: "#settings/skills", releases: "#settings/releases", "project-docs": "", settings: "#settings",
   "user-management": "#settings/user-management/users",
 };
@@ -149,7 +152,7 @@ export function sectionForSettingsPage(page) {
 export const PERMISSION_GROUPS = [
   { label: "Build", keys: ["agent-board", "staff-kanban", "concepts", "whiteboard"] },
   { label: "Promote", keys: ["promote", "promote-leads", "prospects", "conversion-funnel", "license-manager"] },
-  { label: "Support", keys: ["support-inbox", "faq", "documentation"] },
+  { label: "Support", keys: ["support-inbox", "question-bank", "faq", "documentation"] },
   { label: "Settings", keys: ["settings", "user-management", "releases", "skills"] },
   { label: "Other", keys: ["project-docs"] },
 ];

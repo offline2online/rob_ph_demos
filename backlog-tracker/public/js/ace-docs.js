@@ -23,4 +23,8 @@ export async function uploadAceDoc(id, file) {
   return { path: r.fullPath || r.path, url: await getDownloadURL(r) };
 }
 
-export async function removeAceDoc(path) { await deleteObject(ref(getStorage(), path)); }
+// Already gone (removed in another window) counts as removed.
+export async function removeAceDoc(path) {
+  try { await deleteObject(ref(getStorage(), path)); }
+  catch (err) { if (!(err && err.code === "storage/object-not-found")) throw err; }
+}

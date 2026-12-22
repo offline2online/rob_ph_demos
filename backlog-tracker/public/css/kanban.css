@@ -1075,3 +1075,34 @@ html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
 .kb-approval-done { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; color: var(--success, #1a7f37); font-weight: 600; }
 .kb-approval-done .material-symbols-outlined { font-size: 18px; }
 .kb-rich a[target="_blank"] { overflow-wrap: anywhere; }
+
+/* The question bank's review ticket (question-review.js): each held question, and one approve for the lot. */
+.kb-qr-group h4 { margin: 16px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.kb-qr-group ul { margin: 0; padding: 0; list-style: none; }
+.kb-qr-group li { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.kb-qr-pick { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; box-sizing: border-box; cursor: pointer; }
+.kb-qr-pick input { flex: none; margin: 0; }
+.kb-qr-q { font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--text); }
+.kb-qr-what { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.kb-qr-what span { padding: 1px 8px; border-radius: 999px; background: rgba(120, 120, 128, .14); font-size: 12px; font-weight: 500; }
+.kb-qr-what .kb-qr-hold { background: rgba(250, 173, 20, .16); color: #7a4d00; }
+.kb-qr-answer { font-size: 14px; line-height: 1.55; white-space: pre-line; }
+.kb-qr dl { margin: 10px 0 0; font-size: 13px; }
+.kb-qr-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+.kb-qr-row dt { color: var(--text-muted); }
+.kb-qr-row dd { margin: 0; white-space: pre-line; }
+.kb-qr a:not(.btn-ghost) { color: var(--primary-text, var(--primary)); }
+.kb-qr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.kb-qr-acts .btn-ghost { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.kb-qr textarea { width: 100%; margin-top: 8px; box-sizing: border-box; }
+.kb-qr textarea[hidden], .kb-qr-bar[hidden] { display: none; }
+.kb-qr-bar { position: sticky; bottom: calc(48px + env(safe-area-inset-bottom, 0px)); z-index: 2; /* above the ticket's own Save bar */ padding: 10px 0; border-top: 1px solid var(--border); background: var(--ap-card); }
+.kb-qr-bar .btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
+.kb-qr-bar .material-symbols-outlined { font-size: 18px; }
+.kb-qr-said { margin: 6px 0 0; font-size: 13px; }
+.kb-qr-said:empty { display: none; }
+.kb-qr .is-error { color: var(--danger); }
+@media (max-width: 640px) {
+  .kb-qr-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .kb-qr-bar .btn-primary { width: 100%; }
+}

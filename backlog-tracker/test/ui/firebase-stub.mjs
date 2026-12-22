@@ -113,7 +113,14 @@ class Backend {
       col.set(ref.id, next);
     } else throw new Error(`firebase-stub: unknown write ${op}`);
   }
+  // window.__FB_FAIL = { path: "<prefix>", code } refuses, as firestore.rules would, any commit that
+  // writes a path starting with it; { hang: true } leaves the server silent until release() is called.
+  refuse(writes) {
+    const f = globalThis.__FB_FAIL;
+    if (f && !f.hang && writes.some((w) => w.ref.path.startsWith(f.path || ""))) throw Object.assign(new Error(`firebase-stub: refused ${f.path}`), { code: f.code || "permission-denied" });
+  }
   commit(writes) {
+    this.refuse(writes);
     this.commitTime = new Timestamp(this.now += 1000);
     try {
       for (const w of writes) {
@@ -254,6 +261,8 @@ export function writeBatch() {
     commit: async () => { backend().commit(pending); await roundTrip(); },
   };
 }
+// { hang: true } (see refuse): waits here until the test calls release().
+const held = () => (globalThis.__FB_FAIL && globalThis.__FB_FAIL.hang ? new Promise((ok) => { globalThis.__FB_FAIL.release = ok; }) : null);
 // Transactions: reads see the committed state; writes commit together.
 export async function runTransaction(_db, fn) {
   const pending = [];
@@ -265,6 +274,7 @@ export async function runTransaction(_db, fn) {
   };
   const out = await fn(tx);
   await roundTrip();
+  await held();
   backend().commit(pending);
   return out;
 }
@@ -322,7 +332,14 @@ export async function getDownloadURL(r) {
   if (!u) throw new Error(`firebase-stub: no upload at ${r.path}`);
   return u.url;
 }
-export async function deleteObject(r) { const b = backend(); (b.uploads ||= {}); delete b.uploads[r.path]; (b.deleted ||= []).push(r.path); }
+export async function deleteObject(r) {
+  const b = backend();
+  await roundTrip();
+  await held();
+  const f = globalThis.__FB_FAIL;
+  if (f && !f.hang && r.path.startsWith(f.path || "")) throw Object.assign(new Error(`firebase-stub: refused ${r.path}`), { code: "storage/unauthorized" });
+  (b.uploads ||= {}); delete b.uploads[r.path]; (b.deleted ||= []).push(r.path);
+}
 // Listing a folder: the uploads under that path, as items with a name and metadata.
 export async function listAll(r) {
   const prefix = `${r.path}/`;

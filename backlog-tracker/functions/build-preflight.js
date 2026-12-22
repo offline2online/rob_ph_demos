@@ -170,11 +170,12 @@ function silenceReroute(item, next, now = Date.now()) {
   const why = next && next.kind === "quiet" ? "went quiet" : next && next.kind === "legacy" ? "never reported back" : "sent no heartbeat";
   if (fired === "fable" || isVideoWork(it)) {
     const notice = fableNotice(it, now);
+    const wait = noStartWait(it, next, now);
     return {
       action: "requeue", model: "fable",
-      fields: notice ? { startNotice: notice } : {},
-      note: `The ${MODEL_NAMES.fable} build session ${why}. Video and animation work stays on Fable: queued for Fable again now. No other ticket waits on this one.`,
-      notice,
+      fields: { ...wait.fields, ...(notice ? { startNotice: notice } : {}) },
+      note: `The ${MODEL_NAMES.fable} build session ${why}. Video and animation work stays on Fable. ${wait.text} No other ticket waits on this one.`,
+      notice, retryAt: wait.retryAt,
     };
   }
   const prior = activeFallback(it, now);
@@ -192,16 +193,30 @@ function silenceReroute(item, next, now = Date.now()) {
   // starting again from the ticket's own choice, and say so once.
   const notice = noStartNotice(it, now);
   const first = preflightPlan({ ...it, modelFallback: null }, { now }).model;
+  const wait = noStartWait(it, next, now);
   return {
     action: "requeue", model: first,
-    fields: { modelFallback: { from: fired, to: first, at: new Date(now), reason: "no model started; trying again", tried: [] }, ...(notice ? { startNotice: notice } : {}) },
-    note: `No build session has started on any model (${[...tried].map((m) => MODEL_NAMES[m]).join(", ")} tried). Trying again now, and every few minutes, without waiting for anyone.`,
-    notice,
+    fields: { modelFallback: { from: fired, to: first, at: new Date(now), reason: "no model started; trying again", tried: [] }, ...wait.fields, ...(notice ? { startNotice: notice } : {}) },
+    note: `Build not started on any model (${[...tried].map((m) => MODEL_NAMES[m]).join(", ")} tried), and the board cannot read why. ${wait.text} Nothing to answer.`,
+    notice, retryAt: wait.retryAt,
   };
 }
 
+// A build that keeps not starting is tried less and less often: at once, then
+// after 10, 20, 40 and at most 60 minutes (22 Dec 2026: every few minutes for
+// ever used up the very limit it was waiting for). A session that did beat
+// first (kind "quiet") starts the count again.
+const NO_START_GAPS_MS = [0, 10, 20, 40, 60].map((m) => m * 60 * 1000);
+function noStartWait(item, next, now) {
+  if (next && next.atOnce) return { retryAt: null, fields: {}, text: "Trying again now." };
+  const rounds = next && next.kind === "quiet" ? 0 : Number(item.noStartRounds) || 0;
+  const gap = NO_START_GAPS_MS[Math.min(rounds, NO_START_GAPS_MS.length - 1)];
+  const retryAt = gap ? new Date(now + gap) : null;
+  return { retryAt, fields: { noStartRounds: rounds + 1, startRetryAt: retryAt }, text: gap ? `Tried again by itself in ${gap / 60000} minutes.` : "Trying again now." };
+}
+
 // One plain-language notice per waiting spell (startNotice on the card), shown
-// on the card and in Needs attention until a session for the ticket beats.
+// on the card until a session for the ticket beats. It waits on nobody.
 function noticeActive(item, now = Date.now()) {
   const n = item && item.startNotice;
   if (!n || !n.text) return false;
@@ -212,12 +227,12 @@ function noticeActive(item, now = Date.now()) {
 function fableNotice(item, now = Date.now()) {
   if (noticeActive(item, now)) return null;
   return { kind: "fable-wait", at: new Date(now),
-    text: "Waiting for a Fable 5.2 run: video and animation work is only built on Fable, and none has started yet. It is tried again every few minutes by itself; nothing to answer, and no other ticket waits on it." };
+    text: "Waiting for a Fable 5.2 run: video and animation work is only built on Fable, and none has started yet. It is tried again by itself; nothing to answer, and no other ticket waits on it." };
 }
 function noStartNotice(item, now = Date.now()) {
   if (noticeActive(item, now)) return null;
   return { kind: "no-model", at: new Date(now),
-    text: "This ticket's build has not started on any model yet (both Standard and Advanced were tried). It is tried again every few minutes by itself; nothing to answer." };
+    text: "Build not started: no session has started on either model (Standard and Advanced were tried). It is tried again by itself; nothing to answer." };
 }
 
 // The build session found no Fable (it reports buildSession.status "error"
@@ -227,7 +242,7 @@ const FABLE_UNAVAILABLE = "fable-unavailable";
 const FABLE_RETRY_MS = 3 * 60 * 1000;
 function fableWaitPlan(item, now = Date.now()) {
   const it = item || {};
-  if (it.status !== "backlog" || it.patchReady || (it.blocked && it.blocked.reason)) return null;
+  if (it.status !== "backlog" || it.patchReady || it.usageLimit || (it.blocked && it.blocked.reason)) return null;
   const bs = it.buildSession || {};
   if (bs.status !== "error" || !String(bs.errorMessage || "").startsWith(FABLE_UNAVAILABLE)) return null;
   const reported = millis(bs.reportedAt) || millis(bs.finishedAt);
@@ -242,7 +257,7 @@ function fableWaitPlan(item, now = Date.now()) {
 }
 
 module.exports = {
-  MODEL_NAMES, MODEL_IDS, FALLBACK_TTL_MS, NEXT_MODEL, FABLE_UNAVAILABLE, FABLE_RETRY_MS,
+  MODEL_NAMES, MODEL_IDS, FALLBACK_TTL_MS, NEXT_MODEL, NO_START_GAPS_MS, FABLE_UNAVAILABLE, FABLE_RETRY_MS,
   isVideoWork, activeFallback, preflightPlan, preflightRecord, preflightNote, preflightBlock,
   silenceReroute, noticeActive, fableNotice, noStartNotice, fableWaitPlan,
 };

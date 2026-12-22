@@ -79,27 +79,25 @@ const apply = (item, fields) => Object.assign({}, item, fields || {});
     assert.strictEqual(tr.arrivalFields(card).testRound, 1, "no new round");
   });
 
-  await test("the cap: the 3rd counted send-back flags needs-decision instead of rebuilding; clearing it rebuilds; next cap at 5", async () => {
+  await test("the cap: the 3rd send-back by tests or review goes to the senior model, never to a person; next cap at 5", async () => {
     assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7].map(tr.capReached), [false, false, true, false, true, false, true]);
     assert.strictEqual(tr.nextCap(3), 5);
     assert.strictEqual(tr.nextCap(0), 3);
-    // Two earlier counted send-backs, then a person's Failed testing: the
-    // board writes lastFailureReason + rebuildAfterRevert, processRevertFromTrain
+    // Two earlier counted send-backs, then a third: its writer puts lastFailureReason + rebuildAfterRevert, processRevertFromTrain
     // records it and decides.
     let card = { id: "c", status: "backlog", testRound: 3, sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
     card = apply(card, tr.recordSendBack(card, tests(1)));
     card = apply(card, tr.recordSendBack(card, review(2)));
-    const third = { ...card, rebuildAfterRevert: true, lastFailureReason: { category: "Didn't work as described", text: "Still no chip.", action: "failed-testing", at: T(3), who: "tester@example.com" } };
+    const third = { ...card, rebuildAfterRevert: true, lastFailureReason: { category: "tests", summary: "Still no chip", action: "failed-testing", at: T(3) } };
     const p = tr.revertLoopPlan(third, { nowIso: T(4) });
     assert.strictEqual(p.cap, true, "third counted send-back stops");
     assert.strictEqual(p.fields.countedSendBacks, 3);
-    assert.strictEqual(p.block.reason, "needs-decision");
-    assert.strictEqual(p.block.setBy, tr.LOOP_FLAG_SET_BY);
-    assert.match(p.block.note, /^Sent back 3 times\. Decide: rewrite the ticket, split it, or build it on the Advanced model/);
-    assert.match(p.note, /next cap is at 5/);
+    assert.deepStrictEqual([p.block.reason, p.block.kind, p.block.setBy], ["waiting-on-input", "sent-back", tr.LOOP_FLAG_SET_BY]);
+    assert.match(p.block.note, /^Sent back 3 times .*senior model.*Nothing to answer\.$/);
+    assert.doesNotMatch(p.block.note + p.note, /\?/, "no question");
     assert.strictEqual(p.note.split("\n").length, 4, "the headline and the three reasons");
     assert.match(p.note, /1\. .*tests: \[tests\] MCP client/);
-    assert.match(p.note, /3\. .*tester@example\.com: \[Didn't work as described\] Still no chip/);
+    assert.match(p.note, /3\. .*tests: \[tests\] Still no chip/);
     // The flag is cleared and it is rebuilt; the 4th send-back rebuilds.
     card = apply(third, p.fields);
     const fourth = { ...card, rebuildAfterRevert: true, lastFailureReason: { category: "tests", summary: "x", action: "failed-testing", at: T(5) } };
@@ -112,11 +110,49 @@ const apply = (item, fields) => Object.assign({}, item, fields || {});
     assert.strictEqual(p5.fields.sendBacks.slice(-1)[0].by, "review");
   });
 
+  await test("new or changed feedback from a person never brings the cap nearer: rebuilt every time; the same words again do", async () => {
+    let card = { status: "backlog", testRound: 1, sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
+    const send = (n, text, reason = {}) => {
+      const p = tr.revertLoopPlan({ ...card, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text, action: "failed-testing", at: T(n), who: "owner@example.com", ...reason } });
+      card = apply(card, p.fields);
+      return p.cap;
+    };
+    assert.deepStrictEqual([send(1, "Make it blue."), send(2, "Now the label."), send(3, "And the icon."), send(4, "One more: spacing.")], [false, false, false, false]);
+    assert.strictEqual(card.countedSendBacks, 4, "each is still a testing round");
+    assert.strictEqual(tr.capCount(card.sendBacks), 0);
+    // Only the first sentence is stored as the line; a change after it is still a change.
+    assert.strictEqual(send(5, "Make it blue. The border too."), false);
+    assert.strictEqual(tr.capCount(card.sendBacks), 0);
+    assert.deepStrictEqual([send(6, "make it  BLUE"), send(7, "Now the label"), send(8, "And the icon!")], [false, false, true], "the same feedback three times over");
+    // At the cap already, new feedback is not a new cap.
+    assert.strictEqual(send(9, "Something else entirely."), false);
+  });
+
+  await test("Test step 8: the same words three times over go to the senior model on the third, and new feedback between them does not count", async () => {
+    const run = (texts) => {
+      let card = { status: "backlog", testRound: 1, sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
+      return texts.map((text, i) => {
+        const p = tr.revertLoopPlan({ ...card, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text, action: "failed-testing", at: T(i + 1), who: "owner@example.com" } });
+        card = apply(card, p.fields);
+        return p.cap;
+      });
+    };
+    assert.deepStrictEqual(run(["Make it blue.", "Make it blue.", "make it blue"]), [false, false, true]);
+    assert.deepStrictEqual(run(["Make it blue.", "Now the label.", "Make it blue.", "And the icon.", "Make it blue."]), [false, false, false, false, true]);
+    assert.deepStrictEqual(run(["A", "A", "A", "A", "A"]), [false, false, true, false, true], "then again at 5");
+    // The count rises by two on a third telling: a cap passed over still counts.
+    const same = (n) => ({ at: T(n), by: "person", category: "Other", text: "Make it blue." });
+    let card = { status: "backlog", sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
+    for (const e of [tests(1), same(2), same(3), same(4)]) card = apply(card, tr.recordSendBack(card, e));
+    assert.strictEqual(tr.capCount(card.sendBacks), 4);
+    assert.ok(tr.capAt(card, card.sendBacks[3]));
+  });
+
   await test("a send-back already recorded by its writer (MCP, ejectRedCulprits) is not recorded again, and the cap still reads it", async () => {
     let card = { status: "backlog", sendBacks: [], sendBackCount: 0, countedSendBacks: 0 };
-    card = apply(card, tr.recordSendBack(card, person(1)));
-    card = apply(card, tr.recordSendBack(card, person(2)));
-    card = apply(card, tr.recordSendBack(card, { ...person(3), who: "agent@example.com" }));
+    card = apply(card, tr.recordSendBack(card, tests(1)));
+    card = apply(card, tr.recordSendBack(card, tests(2)));
+    card = apply(card, tr.recordSendBack(card, tests(3)));
     const p = tr.revertLoopPlan({ ...card, rebuildAfterRevert: true, lastFailureReason: { category: "Didn't work as described", text: "x", action: "failed-testing", at: T(3) } });
     assert.deepStrictEqual(p.fields, {}, "nothing new to write");
     assert.strictEqual(p.cap, true);

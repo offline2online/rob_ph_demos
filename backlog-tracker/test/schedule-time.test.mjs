@@ -202,6 +202,57 @@ await test("sweep: someone else's schedule on an agent ticket is cleared without
   assert.ok(!projectWrites.some((f) => f.notifyItemIds));
 });
 
+await test("sweep: a paused ticket keeps its time; what became of a schedule is kept on the card", async () => {
+  const stale = new Date(NOW - 25 * 3600e3).toISOString();
+  reset([{ id: "paused", scheduledBuildAt: stale, scheduledBuildBy: "a@ph.example", schedulePaused: true }, { id: "stale", scheduledBuildAt: stale }, { id: "due", scheduledBuildAt: past }, { id: "gone", scheduledBuildAt: past, status: "ready-for-testing" }]);
+  await auto.sweepScheduledBuilds(NOW);
+  await auto.flushBuildRequests();
+  assert.ok(card("paused").scheduledBuildAt);
+  assert.strictEqual(card("stale").scheduledRun.state, "missed");
+  assert.match(card("stale").scheduledRun.reason, /expired/);
+  assert.strictEqual(card("due").scheduledRun.state, "started");
+  assert.ok(card("due").rebuildRequestedAt, "asked for again if this job stops here");
+  assert.strictEqual(card("gone").scheduledRun, undefined, "leaving Backlog is not a failure");
+});
+
+await test("rows: a waiting ticket is a row and off the board; once cleared, dropped or started it is back; failures stay listed", () => {
+  const base = { projectId: "P1", status: "backlog", title: "T", desc: "## Outcome\nDo the thing. Then more.\n\n## Test steps\n1. x" };
+  const rows = (...items) => st.scheduleRows("P1", items.map((i, n) => ({ id: `t${n}`, ...base, ...i })), [], NOW);
+  const states = [
+    [{ scheduledBuildAt: future }, true, true], [{ scheduledBuildAt: future, schedulePaused: true }, true, true], [{ scheduledBuildAt: past, blocked: { reason: "waiting-on-input" } }, true, true],
+    [{ scheduledBuildAt: null }, false, false], [{ scheduledBuildAt: future, patchReady: true }, false, false],
+    [{ scheduledBuildAt: future, lastFire: { status: "started", at: past } }, false, false],
+    [{ scheduledBuildAt: null, scheduledRun: { state: "missed", at: past, settledAt: past, reason: "expired" } }, false, true],
+    [{ scheduledBuildAt: null, scheduledRun: { state: "started", at: past, settledAt: past }, lastFire: { status: "started", at: past }, buildSession: { status: "error", errorMessage: "it broke", finishedAt: future } }, false, true],
+    [{ scheduledBuildAt: null, usageLimit: { since: future }, scheduledRun: { state: "started", at: past, settledAt: past }, lastFire: { status: "started", at: past }, buildSession: { status: "error", errorMessage: "usage-limit: all", finishedAt: future } }, false, false], // restarts by itself
+    [{ status: "ready-for-testing", scheduledRun: { state: "started", at: past, settledAt: past } }, false, false],
+  ];
+  for (const [i, waiting, listed] of states) {
+    const item = { ...base, ...i };
+    assert.strictEqual(st.scheduleWaiting(item), waiting, JSON.stringify(i));
+    assert.strictEqual(rows(i).length, listed ? 1 : 0, JSON.stringify(i));
+    assert.ok(!(st.scheduleWaiting(item) && !rows(i).length), "never hidden from both");
+  }
+  const failed = rows(states[7][0])[0];
+  assert.ok(failed.warn && failed.lastRun.state === "failed" && failed.lastRun.reason === "it broke");
+  assert.strictEqual(failed.what, "Do the thing. Then more.");
+  assert.deepStrictEqual(rows({ scheduledBuildAt: new Date(NOW + 9e6).toISOString(), title: "Late" }, { scheduledBuildAt: future, title: "Soon" }, { projectId: "P2", scheduledBuildAt: future }).map((r) => r.title), ["Soon", "Late"]);
+});
+
+await test("rows: a recurring task just removed keeps its waiting ticket in the panel, never as Once, until it is archived", () => {
+  const off = { id: "wk", projectId: "P1", kind: "visibility", name: "Weekly check", enabled: false, frequency: { every: 1, weekday: "monday", time: "06:40" } };
+  const item = { id: "up", projectId: "P1", status: "backlog", title: "Weekly check: next", scheduledBuildAt: future, scheduleSeriesId: "wk" };
+  const [row, ...more] = st.scheduleRows("P1", [item], [off], NOW);
+  assert.strictEqual(more.length, 0);
+  assert.ok(st.scheduleWaiting(item) && row.removed && row.itemId === "up", "never hidden from both");
+  assert.strictEqual(row.often, "Mondays, 6:40 am");
+  assert.strictEqual(row.nextAt, null);
+  assert.match(st.nextRunText(row, NOW), /schedule was removed/);
+  assert.deepStrictEqual(st.scheduleRows("P1", [{ ...item, status: "archived" }], [off], NOW), []);
+  assert.deepStrictEqual(st.scheduleRows("P1", [{ ...item, scheduledBuildAt: null }], [off], NOW), [], "a started one is on the board");
+  assert.strictEqual(st.scheduleRows("P1", [item], [{ ...off, enabled: true }], NOW)[0].removed, undefined);
+});
+
 await test("wiring: the job runs the sweep before it flushes build requests", () => {
   const src = read("scripts/run-backlog-automation.js");
   const main = src.slice(src.indexOf("await sweepScheduledBuilds();"));

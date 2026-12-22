@@ -613,6 +613,30 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(r.isError, true);
     assert.match(r.content[0].text, /someone\.else@ph\.example/);
     delete env.store.col("backlogItems").get(made.itemId).ownerEmail;
+    // The Scheduled panel's rows (36KDXzYu1f8PehhD51rM), and the series' own settings tool.
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(JSON.parse((await call("get_backlog_item", { itemId: made.itemId })).content[0].text).scheduled, true, "waiting: in the panel, not the column");
+    assert.strictEqual((await call("set_visibility_check_schedule", { paused: true })).isError, true, "admins only");
+    const tool = mcp.__test.TOOLS.find((x) => x.name === "set_visibility_check_schedule");
+    const set = async (args) => JSON.parse((await tool.run(args, { email: TEAMMATE, role: "admin", scopes: ["board.write"] })).content[0].text);
+    const was = await set({});
+    assert.deepStrictEqual([was.enabled, was.paused, was.everyWeeks, was.weekday, was.time, was.changed], [true, false, 1, "monday", "06:40", false]);
+    assert.strictEqual(env.store.col("scheduleSeries").get("weekly-visibility"), undefined, "reading makes nothing");
+    assert.match((await set({ time: "07:00", everyWeeks: 2, paused: true })).runs, /^Every 2 weeks on Monday, 7:00 am, Sydney time \(paused\)$/);
+    const series = env.store.col("scheduleSeries").get("weekly-visibility");
+    assert.deepStrictEqual(series.frequency, { every: 2, weekday: "monday", time: "07:00" });
+    assert.ok(series.paused && series.projectId && series.name, "the whole record is made");
+    await set({ paused: false });
+    assert.ok(env.store.col("scheduleSeries").get("weekly-visibility").resumedAt);
+    series.projectId = env.store.col("scheduleSeries").get("weekly-visibility").projectId = "proj1";
+    const list = JSON.parse((await call("list_backlog_items", { projectId: "proj1", limit: 1 })).content[0].text);
+    const once = list.scheduledTasks.find((x) => x.itemId === made.itemId), weekly = list.scheduledTasks.find((x) => x.kind === "recurring");
+    assert.strictEqual(once.runs, "Once");
+    assert.strictEqual(once.nextRun.sydney, st.sydneyIso(want));
+    assert.strictEqual(weekly.runs, "Every 2 weeks on Monday, 7:00 am");
+    assert.strictEqual(weekly.seriesId, "weekly-visibility");
+    env.store.col("scheduleSeries").delete("weekly-visibility");
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
@@ -1211,7 +1235,7 @@ async function rpc(token, method, params, id = 1) {
     });
     const viewerToken = tok.body.access_token;
     const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
-    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 42, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 4 Omni-channel personalisation and 5 Digital signage for retail");
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 52, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 14 Omni-channel personalisation (ten added by goHunyb85omM2rNY1m70) and 5 Digital signage for retail");
     const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
     assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
     const before = env.store.col("visibilityChecks").size;
@@ -3547,6 +3571,45 @@ async function rpc(token, method, params, id = 1) {
     const user = env.authState.users.get("newhire@ph.example");
     assert.strictEqual(user.customClaims.consoleRole, "editor");
     assert.strictEqual(user.customClaims.consoleEditor, true);
+  });
+
+  await test("only the account owner, signed in to the console, decides on a held question (5ZkQWpBtUpTQusW0MyrT)", async () => {
+    const decide = (token, body) => call({ method: "POST", path: "/mcp/site-questions/decide", body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    const adminToken = signIn("second.admin@ph.example");
+    addConsoleUser("second.admin@ph.example", { role: "admin" });
+    const ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    assert.strictEqual((await decide(null, {})).statusCode, 401);
+    assert.strictEqual((await decide(teammateIdToken, {})).statusCode, 403, "an editor");
+    assert.strictEqual((await decide(adminToken, {})).statusCode, 403, "an admin who is not the owner");
+    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
+    const core = require("../functions/site-questions-core");
+    const doc = env.store.col("siteQuestions").get("held-1");
+    const hash = core.gateOf(core.normaliseEntry("held-1", doc)).hash;
+    assert.strictEqual((await decide(ownerToken, { id: "held-1", hash, decision: "approved" })).statusCode, 409, "not before its fact check");
+    env.store.col("siteQuestions").set("held-1", { ...doc, review: { hash, result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    const ok = await decide(ownerToken, { id: "held-1", hash, decision: "approved" });
+    assert.deepStrictEqual([ok.statusCode, ok.body.published, ok.body.status], [200, true, "published"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("held-1").approval.kind, "owner");
+  });
+
+  await test("an editor signed in to the console manages a question; a viewer cannot (YXo5CdmxpcsFtLGyk5gn)", async () => {
+    const post = (token, action, body, method = "POST") => call({ method, path: `/mcp/site-questions/${action}`, body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    addConsoleUser("reader@ph.example", { role: "viewer" });
+    const viewerToken = signIn("reader@ph.example"), ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    const core = require("../functions/site-questions-core");
+    env.store.col("siteQuestions").set("own-1", { question: "Is it quick to install?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 9, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [] });
+    const hash = () => core.gateOf(core.normaliseEntry("own-1", env.store.col("siteQuestions").get("own-1"))).hash;
+    for (const action of ["save", "approve", "retire"]) {
+      assert.strictEqual((await post(null, action, {})).statusCode, 401, action);
+      assert.strictEqual((await post(viewerToken, action, { id: "own-1", why: "x" })).statusCode, 403, action);
+    }
+    assert.strictEqual((await post(teammateIdToken, "publish", {})).statusCode, 404);
+    const saved = await post(teammateIdToken, "save", { id: "own-1", hash: hash(), answer: "Yes, in a day.", why: "Say how quick" });
+    assert.deepStrictEqual([saved.statusCode, saved.body.id, saved.body.check], [200, "own-1", "held"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("own-1").updatedByEmail, TEAMMATE);
+    env.store.col("siteQuestions").set("own-1", { ...env.store.col("siteQuestions").get("own-1"), review: { hash: hash(), result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    assert.strictEqual((await post(teammateIdToken, "approve", { id: "own-1", hash: hash() })).statusCode, 409, "held: an editor cannot approve it");
+    assert.strictEqual((await post(ownerToken, "approve", { id: "own-1", hash: hash() })).body.status, "approved");
   });
 
   await test("the consoleUsers trigger syncs a custom claim onto the Auth user", async () => {

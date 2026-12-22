@@ -516,8 +516,8 @@ as text until Anthropic switches on its MCP Apps host.
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
-| | `record_visibility_check` (Search & AI visibility: one run's rows) | `list_visibility_questions`, `get_visibility_summary` | | | |
-| | `upsert_site_question`, `retire_site_question`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
+| | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
+| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose, and never a blocker.**
@@ -541,8 +541,7 @@ and an Advanced ticket built without Opus lands with a note. **Video and
 animation work always builds on Fable 5.2** — animation, LinkedIn, website
 and promotional campaign videos, detected from the description even when
 `model` is not set — and never falls back: with no Fable run it stays queued
-for Fable, is retried every few minutes, and one notice goes on the card and
-in Needs attention. Other tickets never wait on it. `list_backlog_items` and
+for Fable, is retried by itself, and one notice goes on the card. Other tickets never wait on it. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
@@ -770,14 +769,27 @@ logged to `mcpAuditLog` under the caller's email.**
   entry by `"person"`, `who` the caller's email, and `sendBackCount` /
   `countedSendBacks` raised; category "Blocking a release, not a rebuild" is
   recorded uncounted), so the automation does not record it again when it
-  reverts the ticket, and applies the loop cap there: the 3rd counted
-  send-back leaves the ticket in Backlog flagged needs-decision instead of
-  rebuilding it. It does not offer the dialog's
+  reverts the ticket, and applies the loop cap there: the 3rd
+  send-back by tests or review passes the ticket to the senior model. New or
+  changed `reason` text from a person never counts towards that; the same text
+  again does, and the third identical send-back passes the ticket on. It does not offer the dialog's
   "it works, but I want something more" choice; file that with
   `create_backlog_item`.
 
 No MCP tool moves a card any other way, and `update_backlog_item` still has
 no `status`.
+
+### Usage limits and questions
+
+`list_backlog_items` and `get_pipeline_health` give the board's own status
+line. "Usage limit reached · restarts Mon 21 Dec, 8:00 pm Sydney time" means a
+Claude usage limit has stopped the ticket: it waits on the automation, restarts
+by itself, and needs no `send_to_build` (which would leave it stopped).
+"Build not started · tried again by itself" means a run never got going and the
+board cannot read why. Neither is in `needsAttention`. "Needs your pick" is the
+only question the pipeline puts to a person: one the senior model wrote, with
+two or three answers. A finished ticket with nothing to deploy ("Live · nothing
+to deploy") is not in `needsAttention`; a failed deploy is.
 
 ### Scheduled builds (Sydney time)
 
@@ -792,6 +804,55 @@ Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
 (UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and `scheduledBuildBy`;
 `whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
 schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
+
+They also return `scheduled` (true: it waits in the project's Scheduled panel, not
+the Backlog column), `schedulePaused` (setting a new time resumes it),
+`scheduledRun` (what became of its last schedule) and `scheduleSeriesId` (the
+recurring task it is a run of). `list_backlog_items` with a `projectId` and no
+`search`, on its first page, adds `scheduledTasks`: the same rows as that panel,
+soonest first, `{kind: "once" | "recurring", title, whatItDoes, runs, itemId,
+seriesId, paused, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
+{itemId, state, at, sydney, label, reason}, needsLook}`, and for a recurring task
+`frequency` and its last 10 `pastRuns`. See `REQUIREMENTS.md` → "The Scheduled
+panel".
+
+### Search & AI: competitors and the target to beat
+
+(22 Dec 2026, ticket goHunyb85omM2rNY1m70; `visibility-core.js`.) What
+`get_visibility_summary` adds per group to "Search & AI visibility over MCP":
+
+- `competitors` (`[{key, name, source, since}]`): the fixed ones (`source`
+  "fixed", `GROUP_VENDORS`), then the top performers in AI answers (`source`
+  "data", `since` the first run they were in): the top 5 by share of AI answers
+  over the last four runs with an AI answer, named in at least two, once those
+  answers cover 5 different questions (`TOP_RULE`). A fixed one in the top 5
+  keeps its place, so fewer are added. Spellings are merged first and an answer
+  counts a vendor once; any entry starting "Salesforce" is Salesforce.
+- `droppedCompetitors`: added before, no longer in the top 5 (`since`, `until`,
+  `history` per run). `ranking`: the ranking itself.
+- **Never added, never a leader**: `EXCLUDED_VENDORS`, the one list to edit:
+  Criteo, Vistar Media, Zitcha, retailers and their own media networks.
+- `targetToBeat`: `{leaders, leader: {n, of, share}, ph: {n, of, share}, gap,
+  previousGap, runs, questions, provisional}` over the same runs. `gap` is the
+  points PH is behind (negative when ahead); `provisional` means too few
+  questions to rank vendors yet.
+- `targetQuestions`: active questions whose latest AI answer names a tracked
+  competitor and not PH, those naming a leader first.
+
+**The weekly optimisation run** is the agent work that improves the website and
+files "Search & AI:" tickets. It is not the weekly rankings run, which only
+measures. For each focus group it:
+
+1. reads `targetToBeat`, and works to get PH above the leader;
+2. works through `targetQuestions` in order, then `absentQuestions`;
+3. writes on each ticket, in the description or a comment, one line per change:
+   `Aimed at: OptiSigns · retail-digital-signage-01` (competitors, then question
+   ids, each separated by commas). `work[].aimedAt` and the Search & AI work list
+   read it back;
+4. compares `gap` with `previousGap` to see whether earlier changes helped.
+
+Tracking a vendor is measurement only: never create a comparison page for it, or
+name it on the website, because it is tracked.
 
 ### Write tools: skills library, help centre, copied documents and limits
 
@@ -957,20 +1018,26 @@ included; nothing is written, not even to `mcpAuditLog`.
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
 `public/js/site-questions-core.js`). The console holds the master copy of every
-question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
-Question bank. **Each question has exactly one owner page**, so pages stop competing
+question answered on personalisationhub.com, shown on Support › Question bank
+(`#question-bank`). **Each question has exactly one owner page**, so pages stop competing
 for the same search; WordPress only displays what the bank holds (the one-way sync
-below pushes it there) and questions are never edited in WordPress. The page is
-read-only: these tools are the only writers.
+below pushes it there) and questions are never edited in WordPress. On the page a
+signed-in editor can also edit, approve or retire a question
+(`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
+same rules and fact check. No MCP tool approves a held change; a proposed question whose
+text passed can be moved to approved with `upsert_site_question`.
 
-- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `includeRetired`):
+- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
   `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
-  ref}, slugs, parentId, section, flag, updatedAt, updatedByEmail}`. With `page` (a
+  ref}, slugs, parentId, section, flag, industry, sources, review, marks, approval,
+  pending, waiting, updatedAt, updatedByEmail}` (the fact check fields are under "The fact
+  check gate" below). With `page` (a
   path such as `/personalisation/`, `/` for home, or a full personalisationhub.com URL)
   it returns that page's questions in the page's order. `answer` is plain text with
   links written `[text](/path/)`; `links` lists them. Retired entries are left out
   unless `includeRetired`.
-- `get_site_question` (viewer; `id`): one entry, plus its variants.
+- `get_site_question` (viewer; `id`): one entry, plus its variants, `hash` (of the text a
+  fact check would cover now) and its change `history`, newest first.
 - `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
   - **One owner page per question**: a question whose normalised text (case,
     punctuation, s/z spelling, contractions such as what's, hyphens, stop words and
@@ -991,8 +1058,13 @@ read-only: these tools are the only writers.
     published question needs `ownerPath`. `source` is set on create and never
     changes: `{kind: "visibility", ref: <visibility question id>}`,
     `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
-- `retire_site_question` (editor; `id`, optional `reason`): retires an entry. It stays
-  in the bank but no longer owns its question. Final; a question with live variants
+  - **Facts**: a new question, or a changed question, answer or source, needs `why` and
+    `runId` (and take `model`), and waits for its fact check (below). `sources`
+    replaces the list; `industry` is an industry slug or `all-industries`.
+    `withdraw: true` drops a waiting change.
+- `retire_site_question` (editor; `id`, `reason`, `runId`): retires an entry. A live one
+  stays on the website until its retirement passes a fact check; one that was never
+  live retires at once. A change that waits on it is dropped. It stays in the bank but no longer owns its question. Final; a question with live variants
   cannot be retired first.
 - `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
   one page, with each page's path, WordPress page id, entry id and status),
@@ -1011,6 +1083,69 @@ read-only: these tools are the only writers.
   `scripts/site-questions-import.mjs`). Only the import writes published entries
   directly, and it is not refused for equal questions: the duplicate report shows them.
 
+#### The fact check gate
+
+(22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`,
+enforced in `functions/site-questions.js`.) Agents add, reword and retire questions on
+their own, but no change reaches the website until the top Claude model (Opus or above)
+has passed its exact text in a run other than the one that wrote it.
+
+- **Writing**: `upsert_site_question` and `retire_site_question` answer with `live`,
+  `waiting`, `check` (`needs-review`, `held`, `failed`, `rejected`, `clear`), `hash`,
+  `holds` and `next` (what happens now). A live question keeps its live version:
+  `question`, `answer`, `sources` and `status` are always the live ones, and `waiting`
+  holds the change. A `status` asked for before the pass is applied when the change clears.
+- **Sources**: `[{kind: "help-article" | "product-doc" | "external", url, title,
+  publisher}]`, at most 10, https only; `publisher` is required for `external`, and
+  `help-article` is a personalisationhub.com/support-centre/ page. They are the facts'
+  sources; `source` is where the question came from. A Help Centre link in the answer
+  counts as a source only when the reviewer lists it in `sourceChecks` as supporting it.
+- **Reviewing**: `list_site_questions {check: "needs-review"}` is the queue. For each,
+  open every source, check every claim, then `record_site_question_review` (editor; `id`,
+  `hash`, `result` `pass` | `fail` | `needs-rob`, `reason`, `model`, `runId`,
+  `sourceChecks: [{url, supports, note}]`, `competitors`: any it names that are not
+  tracked). Refused, with nothing written: a hash that is not the current text's, a model
+  below Opus, the run that wrote the text, and a pass with an unconfirmed source or none.
+  A pass publishes the waiting change at once unless it is held. For a retirement, a pass
+  means taking the question off is right.
+- **What the server can and cannot know**: `model` and `runId` are what the caller says.
+  The server refuses a wrong one and keeps both, with the caller's email, in the history
+  and the audit log. It cannot prove them.
+- **Held for Rob**, whatever the review says: the question or answer names a vendor
+  tracked in `visibility-core.js` (any alias, any group, also in a link) or one the
+  reviewer listed; or it has no source; or the reviewer answered `needs-rob`. **No MCP
+  tool approves a held change**: an agent signs in as its member, so it could approve its
+  own work. The account owner decides, signed in to the console:
+  `POST /mcp/site-questions/decide` (`X-Firebase-ID-Token`; `{id, hash, decision:
+  "approved" | "rejected", comment}`, or `{items: [those]}` for the lot; a rejection needs a
+  comment). An approval covers that exact text, never a failed check, and publishes it.
+- **How Rob is asked**: one Staff Kanban ticket assigned to him (label `question-bank`), raised
+  and kept up to date by the server, lists every question that is held, fact checked and could
+  be published, live ones included. Never raise one yourself or per question; to get a held
+  question on it, record its fact check. Editing, moving or closing that ticket approves nothing.
+  One he sent back is under `check: "failed"`, with his comment in `decision` (`waiting.decision`
+  for a change): change the text.
+- **After any edit** to the question, answer or sources, a new check is needed. Order,
+  slugs, industry and a move between synced pages are not facts: on their own they
+  apply at once.
+- **The strictest result stands** (`verdicts` in `get_site_question`): a later pass of the
+  same text never lifts a `fail`, a `needs-rob` or a competitor a reviewer listed, in the
+  queue or as a mark. Each check is still in the history as given. A failed text needs
+  changing; a held one needs Rob. Results and Rob's decisions follow the exact text: they
+  still count when it is typed again, after `withdraw`, or added as a new question (an
+  approval counts for its own question only). A listed competitor's name also counts in
+  every later text of that question.
+- **Taking a live question off its page** (`ownerPageId: null`, or from a synced page to
+  one that is not) waits like a retirement: `why` and `runId`, a pass in another run, held
+  if it names a competitor or has no source. It is a call of its own, not with a
+  rewording, and `waiting.offPage` is true. Until then it stays on its page.
+- **`marks`** say why a live question needs attention: `failed`, `needs-rob`,
+  `unchecked`, `no-source`, `competitor`. They never take a question off the website.
+- **The backfill** runs once (marker `consoleConfig/siteQuestionsFactCheck`): what was
+  live before the gate stays live (`approval.kind: "legacy"`), every entry gets an
+  industry, and the first fact check (`site-questions-factcheck.json` in functions/)
+  gives each text it checked its sources and result.
+
 #### The one-way sync to WordPress
 
 (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS; `functions/site-questions-sync.js`, rules in
@@ -1025,12 +1160,15 @@ and an edit made in WordPress is overwritten.
   (`siteQuestionPages/{wpPageId}.synced`, set with `set_site_question_page_sync` once
   that page's FAQ section is the ph_faq loop grid). Proposed entries, entries with no
   WordPress page id and entries on pages that are not synced are **console-only**; an
-  entry that was pushed and then leaves a synced page is unpublished.
+  entry that was pushed and then leaves a synced page (a checked change), or whose page
+  stops being synced, is unpublished.
 - **Checked**: each push reads the entry back and compares title, content, owner page,
   order and status. A mismatch is pushed once more; still different, the entry is
   **sync failed** with the reason. A failed push that was not a refusal is retried
   automatically (up to 3 times) on the next retry sweep. One push per entry at a
   time (a lease), current text only; extra posts with one bank id are unpublished.
+- **Fact checked text only**: text (or a retirement, or a move off a synced page) without
+  its approval is refused and the website keeps what it has.
 - **Duplicate check first**: an entry whose question is approved or published on
   another page in the bank, or that has no owner page, is refused before anything is
   sent; WordPress's own duplicate refusal (409) is recorded the same way. Neither is
@@ -1810,18 +1948,19 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
 **inactive, not deleted** (rows and history kept), so the weekly run skips them.
 **Competitors are per group** (`GROUP_VENDORS`):
 
-| Group | Competitors | Also named (not a competitor) |
+| Group | Fixed competitors | Also named (not a competitor) |
 |---|---|---|
 | `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
 | `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
-| `omnichannel-personalisation` | none set yet (PH's own counts only) | none |
+| `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
+
+Added from the data: "Search & AI: competitors and the target to beat".
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
   `{id, industry, industryName, text, active, location}` (country to search
   from, or null). Active only by default: the focus groups' questions.
 - `get_visibility_summary` (viewer; optional `industry`; none = the three focus
-  groups, any other by slug). Per group: `competitors`, `alsoNamed` (`[{key,
-  name}]`); `ranked` (questions in the top 10 on any surface, of those checked),
+  groups, any other by slug). Per group: `competitors`, `alsoNamed`; `ranked` (questions in the top 10 on any surface, of those checked),
   `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
   baselineShare, baselineDate, baselineChange}` (points against the previous
@@ -1832,15 +1971,15 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
   recomputed from `otherVendors`; PH counts null where not checked, as on
-  `web-search`; `competitors` only the group's own, `{}` for Omni-channel
-  personalisation; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  `web-search`; a bare "Fusion" is not Fusion Signage). Criteo is also named
   on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
   `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
-  projectId, status, column, liveDate, groups}`, live first (`liveDate`: UTC day
+  projectId, status, column, liveDate, groups, aimedAt}`, live first (`liveDate`: UTC day
   of `mergedAt`, else of entering Deployed); for `industry`, its own and
-  site-wide; with none, the focus groups' and site-wide. Quote it in the weekly
-  rankings report.
+  site-wide; with none, the focus groups' and site-wide.
+- `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
+  visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
@@ -1848,7 +1987,7 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   `cited` true, false or null; `citedSources` become domains. Any invalid id,
   surface, industry, rank or date refuses the whole call. Row id
   `runDate_surface_questionId`: re-sending a run replaces its rows.
-- Each tool first runs the seed steps, each once under its own marker (42
+- Each tool first runs the seed steps, each once under its own marker (52
   active questions on a fresh database, the focus groups' only; steps and
   baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
   A person's edits and runs are left as they are. Questions are edited on the page.
@@ -1864,6 +2003,6 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   - `[vendor-size]`: a small vendor against larger, venture-backed SaaS vendors.
 
   Example: `notes: "[ops-burden] [vendor-size] Recommended the self-hosted model
-  for data ownership."` These questions compare deployment models: keep vendor
+  for data ownership."` Keep vendor
   names out of the notes' own wording and put any vendors the answer named in
   `otherVendors`, as on every other question.
