@@ -1149,14 +1149,14 @@ async function main() {
   const DOC = (md, extra) => Object.assign({ contentMd: md, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", chars: md.length }, extra || {});
   await check("An editor can save a 300k-char requirements doc", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(300000))));
-  await check("An editor can save an 800k-char requirements doc", "allow", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800000))));
-  await check("A requirements doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800001))));
+  await check("An editor can save a 1,000,000-char requirements doc", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000000))));
+  await check("A requirements doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000001))));
   await check("An editor can save a README doc with its source commit", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("# hi", { sourceCommit: "abc1234", sourcePath: "x/README.md", sha256: "ab".repeat(32) })));
-  await check("A README doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(800001))));
+  await check("A README doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(1000001))));
   await check("Any other doc name under a project is refused", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/notes"), DOC("x")));
   await check("An unknown field on a project doc entry is refused", "deny", () =>
