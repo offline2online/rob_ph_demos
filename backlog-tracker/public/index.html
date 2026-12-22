@@ -82,8 +82,6 @@
   <link rel="modulepreload" href="js/model-suggest.js">
   <link rel="modulepreload" href="js/owner-fire.js">
   <link rel="modulepreload" href="js/schedule-time.js">
-  <link rel="modulepreload" href="js/schedule-panel.js">
-  <link rel="modulepreload" href="js/ap-components.js">
   <link rel="modulepreload" href="js/permissions.js">
   <link rel="modulepreload" href="js/promote-plan.js">
   <link rel="modulepreload" href="js/promote-section.js">
@@ -677,18 +675,6 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <!-- A project's scheduled tasks (js/schedule-panel.js), opened by the clock icon in its header or
-         "#scheduled/<projectId>". Before the ticket and confirm dialogs, which open over it. -->
-    <div class="modal-backdrop lead-drawer-backdrop" id="sched-backdrop" hidden>
-      <aside class="modal-panel lead-drawer sched-panel" id="sched-panel" role="dialog" aria-modal="true" aria-labelledby="sched-title">
-        <div class="modal-header">
-          <div class="lead-sum-head"><h2 id="sched-title">Scheduled</h2><p class="ap-row-sub" id="sched-project"></p></div>
-          <button type="button" class="modal-close" id="sched-close" aria-label="Close">&times;</button>
-        </div>
-        <div id="sched-body"></div>
-      </aside>
     </div>
 
     <div class="modal-backdrop" id="ace-backdrop" hidden></div>
@@ -1455,24 +1441,19 @@
       <div class="funnel-chips" id="funnel-chips" role="group" aria-label="Applied filters" hidden></div>
       <div class="funnel-sr" id="funnel-count" role="status" aria-live="polite"></div>
       <div class="funnel-cards" id="funnel-cards" role="list" aria-label="Headline numbers"></div>
-      <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
-      <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>
+      <section class="funnel-ai" id="funnel-ai" aria-labelledby="funnel-ai-title">
+        <div id="funnel-ai-body"></div>
+        <div class="funnel-pop funnel-ind-pop" id="funnel-ai-pop" role="menu" hidden></div>
+      </section>
+      <!-- By industry (ticket CSmAMuwbwDkJjybn9oct): visitors' industry mix and a sortable table; a row click filters the page. -->
+      <section class="funnel-ind" id="funnel-ind" aria-labelledby="funnel-ind-title" hidden>
+        <div id="funnel-ind-body"></div>
+        <div class="funnel-pop funnel-ind-pop" id="funnel-ind-pop" role="menu" hidden></div>
+      </section>
       <!-- Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1; js/visibility-section.js, rules in js/visibility-core.js):
-           the summary, the grid of tracked questions, then the supporting detail (ticket fNGyjYNDMveisTEYYA2Z). -->
+           per industry, search rank and AI answer mentions of the site's buyer questions, week by week. -->
       <section class="funnel-ai funnel-vis" id="funnel-vis" aria-labelledby="funnel-vis-title">
         <div id="funnel-vis-body"></div>
-        <div class="vis-part" id="funnel-vis-questions" role="group" aria-labelledby="funnel-vis-questions-title" hidden>
-          <div class="vis-part-head"><h4 id="funnel-vis-questions-title">Search questions</h4><span id="funnel-vis-questions-help"></span><span class="vis-of" id="funnel-vis-count" role="status" aria-live="polite"></span></div>
-          <div class="qb-tools" role="group" aria-label="Filters">
-            <div class="vis-filters" id="funnel-vis-filters"></div>
-            <button type="button" class="qb-chip" data-vis-show="losing" aria-pressed="false">Losing <span>0</span></button>
-            <button type="button" class="qb-chip" data-vis-show="unchecked" aria-pressed="false">Not checked <span>0</span></button>
-            <button type="button" class="qb-chip" data-vis-show="inactive" aria-pressed="false">Inactive <span>0</span></button>
-            <button type="button" class="btn-ghost qb-clear" id="funnel-vis-clear" hidden>Clear filters</button>
-          </div>
-          <div id="funnel-vis-grid" class="ag-theme-alpine um-grid prospects-grid qb-grid vis-qgrid" aria-label="Search questions"></div>
-        </div>
-        <div id="funnel-vis-more"></div>
         <div class="funnel-pop funnel-ind-pop" id="funnel-vis-pop" role="menu" hidden></div>
         <form class="funnel-pop vis-form" id="funnel-vis-form" role="dialog" aria-labelledby="funnel-vis-form-title" data-editor-only hidden>
           <h4 id="funnel-vis-form-title">Add question</h4>
@@ -1483,30 +1464,12 @@
           <div class="vis-form-foot"><button type="button" class="btn-ghost" id="funnel-vis-form-cancel">Cancel</button><button type="submit" class="btn-primary" id="funnel-vis-form-save">Save</button></div>
         </form>
       </section>
+      <p class="promote-empty" id="funnel-empty" hidden><span id="funnel-empty-text">No funnel data yet.</span></p>
       <section class="funnel-paid" id="funnel-paid" aria-label="Paid acquisition"></section>
-      <!-- By industry (ticket CSmAMuwbwDkJjybn9oct): visitors' industry mix and a sortable table; a row click filters the page. -->
-      <section class="funnel-ind" id="funnel-ind" aria-labelledby="funnel-ind-title" hidden>
-        <div id="funnel-ind-body"></div>
-        <div class="funnel-pop funnel-ind-pop" id="funnel-ind-pop" role="menu" hidden></div>
-      </section>
-      <section class="funnel-ai" id="funnel-ai" aria-labelledby="funnel-ai-title">
-        <div id="funnel-ai-body"></div>
-        <div class="funnel-pop funnel-ind-pop" id="funnel-ai-pop" role="menu" hidden></div>
-      </section>
+      <ol class="funnel-stages" id="funnel-stages" aria-label="Funnel stages" hidden></ol>
       <div class="funnel-sheet-backdrop" id="funnel-sheet-backdrop" hidden></div>
       <div class="funnel-sheet" id="funnel-sheet" role="dialog" aria-modal="true" aria-labelledby="funnel-sheet-title" hidden></div>
     </section>
-
-    <!-- Conversion Funnel › Search & AI visibility: one question's latest answers, scores and history. -->
-    <div class="modal-backdrop lead-drawer-backdrop" id="vis-drawer-backdrop" hidden>
-      <aside class="modal-panel lead-drawer prospect-drawer qb-drawer" id="vis-drawer" role="dialog" aria-modal="true" aria-labelledby="vis-drawer-title">
-        <div class="modal-header">
-          <div class="lead-sum-head"><h2 id="vis-drawer-title">Question</h2><div class="qb-pills" id="vis-drawer-pills"></div></div>
-          <button type="button" class="modal-close" id="vis-drawer-close" aria-label="Close">&times;</button>
-        </div>
-        <div class="lead-sum-body qb-drawer-body" id="vis-drawer-body"></div>
-      </aside>
-    </div>
 
     <!-- Promote › License Manager (#promote/license-manager): one row per buyer AWS account (ticket
          Rl7ZQICSrSg80xLmTeLv) with its company, licence, trial end, TAM company / lead and onboarding; a

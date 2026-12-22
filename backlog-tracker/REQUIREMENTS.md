@@ -171,32 +171,6 @@ progressAt, passedOverAt }], updatedAt }`, written by the automation's
 service account only (no browser, an admin included). See "The deployment
 train" → "Deploy queue".
 
-### `scheduleSeries/{seriesId}` — a recurring scheduled task (22 Dec 2026)
-
-Ticket 36KDXzYu1f8PehhD51rM. One document per recurring task; its tickets carry
-`scheduleSeriesId`. The Scheduled panel, the next-run step and the missed-week
-check all read it. See "The Scheduled panel" and "The weekly visibility check".
-
-```
-{
-  projectId: string, kind: "visibility", name: string, description: string,
-  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */ },
-  enabled: boolean,             // false: the schedule was removed
-  paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
-  runNowRequestedAt: timestamp | null,
-  updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
-  // Automation only:
-  runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
-  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary }], // newest first, last 60
-  syncedAt: timestamp | null, createdAt: timestamp   // syncedAt < updatedAt: the change is not taken up yet
-}
-```
-
-Every member may read it. Only an admin may change it from a browser, and only
-the first group's `frequency`, `enabled`, `paused` and the request times, stamped
-with their own address and the server's time (`firestore.rules`). Nobody creates
-or deletes one from a browser.
-
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
 {
@@ -284,11 +258,8 @@ copy `public/js/release-groups.js`).
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
-  schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
-  scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
-  scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
   weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check"
-    kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
+    kind: "visibility", catchUp: boolean, at: timestamp,   // the planned start
     dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
     startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
     state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
@@ -5196,8 +5167,6 @@ restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
   named differently the second time (the whole account, then one model). The
   tag goes when a build starts. A build stopped part-way starts again from the
   beginning. A project whose release is closing restarts after the merge.
-  A stopped ticket with a start time of its own ("The Scheduled panel") is left to
-  its schedule.
 - **Comments added during a build** are in it: the fire text and
   `ROUTINE_INSTRUCTIONS.md` tell a session to read the ticket's notes again
   before packaging.
@@ -5546,68 +5515,11 @@ tickets; that ticket gets triggered at that moment."
   schedule and starts when that clears, with one note. A ticket already built
   (`patchReady`), already being built, or no longer in Backlog has its schedule
   cleared with a note and nothing started; so has one still held 24 hours after
-  it fell due ("expired"). A paused ticket (`schedulePaused`) keeps its time and
-  is neither started nor expired. A started or expired schedule is recorded in
-  `scheduledRun`. `rebuildRequestedAt` is stamped in the write that clears the
-  schedule, so a job that stops there is made good by the rebuild sweep.
-- **Where it shows.** A waiting ticket is in the project's Scheduled panel, not
-  in the Backlog column (next section).
+  it fell due ("expired").
 - **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
   conversions and DST refusals, the rules above, the sweep against an
   in-memory Firestore, and the wiring; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
-
-## The Scheduled panel
-
-Ticket 36KDXzYu1f8PehhD51rM (22 Dec 2026): "separate scheduled tasks from the
-normal work on the agent board." The rules are in `public/js/schedule-time.js`
-(`scheduleWaiting`, `scheduleRows`; shared with the MCP server through its
-generated copy), the page in `public/js/schedule-panel.js`.
-
-- **The icon.** Every project header has a clock icon with a tooltip. Its badge
-  is the number of rows in the panel, amber when the latest finished run of any
-  of them failed or was missed, and absent at zero. The Epic view has no project
-  headers, so each project with something scheduled gets its button above the
-  lanes.
-- **The panel** slides in from the right for that project only (the console's
-  side drawer; the whole screen on a phone). It closes with ×, Escape or a click
-  outside. Its address is `#scheduled/<projectId>`, with `?ticket=<id>` to point
-  at one ticket.
-- **One row per task**, soonest first: name, what it does (a series'
-  description, or the start of the ticket's Outcome), how often ("Once" or e.g.
-  "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
-  throughout. A recurring task is one row whatever the number of its tickets; its
-  past runs open in the row, each linking to its ticket.
-- **On the board or in the panel, never neither.** `scheduleWaiting` is the one
-  test: in Backlog, with a start time, not building and not built. The column,
-  its count, the project total, Ready for Dev, Groom Backlog and Select all leave
-  a waiting ticket out (as do the server's whole-column build and groom); search
-  still finds it. A cleared, dropped or started schedule stops it waiting, so the
-  card is back on the board by itself. A flagged waiting ticket shows its flag
-  and, when it asks something, an Answer button in its row.
-- **A one-off whose scheduled run failed or was missed** is back in Backlog and
-  also stays a row, so the badge can say so, until it is given a new time or
-  cleared from the list.
-- **After it starts**, the card carries a small clock icon that opens the panel
-  on that ticket.
-- **⋮ actions**: edit the time (or a recurring task's frequency), run now, pause,
-  resume, remove the schedule.
-  - *Run now*, one-off: its start time becomes now, so it starts once, on the
-    ordinary path. Recurring: one extra run ticket beside the scheduled one, which
-    keeps its time; nothing is added while a run is going or already due.
-  - *Pause*, one-off: the time is kept and nothing starts. Resuming after that
-    time asks for a new one.
-  - *Remove*, one-off: the ticket returns to Backlog. Recurring: the task is
-    switched off and its upcoming ticket archived; switching it on again is
-    `set_visibility_check_schedule {enabled: true}`.
-  - A one-off ticket cannot be turned into a recurring task here.
-- **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
-  owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
-  resuming it); any other ticket, whoever may edit it. A recurring task's tickets
-  belong to nobody, so an admin. Anyone else sees the row and who can change it.
-- **Tests**: `test/schedule-time.test.mjs`, `test/weekly-visibility.test.js`,
-  `test/firestore-rules.test.js`, `test/mcp-server.test.js`, and the
-  console-click scenarios "scheduled panel: …".
 
 ## The weekly visibility check
 
@@ -5619,23 +5531,9 @@ complete, it schedules a new ticket for the following week." Rules in
 - **One ticket a week** in this project, "Weekly search and AI visibility check:
   <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
-  How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
-  changed in the Scheduled panel or with the admin MCP tool
-  `set_visibility_check_schedule`; the upcoming ticket follows it unless a person
-  moved that ticket's time. The automation makes the record once, from the earlier
-  `consoleConfig/weeklyVisibility` setting (not read after that), and earlier run
-  tickets join it (`scheduleSeriesId`).
-- **Paused.** No run is started and no ticket created, and an unstarted run is not
-  a missed week; a run already going finishes. The upcoming ticket keeps its time.
-  On resume, a run whose time has passed moves to the next start; it is never
-  fired late. The series step runs before `sweepScheduledBuilds`, which also
-  refuses a paused series' run by itself. A run that was due but had not begun when
-  the check was paused (a usage limit held it, or its fire was to be retried) gets its time back and
-  waits too; an automatic request never starts a waiting ticket. Removing the check
-  while it is paused cancels the run, never counts it as missed.
-- **Run now** makes one extra ticket (`weeklyCheck.extra`), its id taken from the
-  request, so one click makes one run. It never stands in for the scheduled run,
-  and a row recorded before a run started does not count as that run's.
+  The setting is `consoleConfig/weeklyVisibility` `{enabled, weekday, time}`,
+  changed with the admin MCP tool `set_visibility_check_schedule`; the upcoming
+  ticket follows it unless a person moved that ticket's time.
 - **The first ticket is a catch-up run**, created by the first automation run
   after release and due 20 minutes later (the deploy finishes first).
 - **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
@@ -7971,13 +7869,6 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   of the top; its bar is as wide as Won's. Until the export is set up it
   reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
-- **Page order (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; Rob: "a bit messy", "just
-  scroll, scroll, scroll").** Headline cards, the funnel, Search & AI
-  visibility, then the supporting detail: Paid, By industry, Human vs AI. In
-  the supporting detail the numbers and charts are always open and the tables
-  are folded away under their own heading (`public/js/folds.js`): Visitors by
-  channel, Industry table, AI requests by purpose and operator. Which parts are
-  open is remembered in the browser. Nothing was removed.
 - **Live updates never move the page under the reader (21 Dec 2026, ticket
   D1yPy48nwj1rIV2ztzly; `public/js/steady-render.js`).** The page redraws from
   about ten live listeners. Every section (Search & AI visibility and Question
@@ -7994,9 +7885,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   only when it changes.
 - **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
   in `funnel-core.js`, `#funnel-ind`):** which industries the website's
-  visitors come from and how each converts, in the supporting detail under
-  Search & AI visibility. The mix bar is always shown; the table opens from its
-  heading.
+  visitors come from and how each converts, directly under the headline cards
+  (above the Paid card and the funnel).
   - **Rows:** the nine site industries (Banking, Convenience, Fashion,
     Grocery, Hospitality, Pharmacy, QSR, Retail media, Telco), **Other
     industries** only when a lead or ACE opportunity's industry is none of the
@@ -8046,7 +7936,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 - **Paid card (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu):** ad impressions and
   click-throughs are not funnel steps (most visitors never saw an ad, and
   site visits include organic, direct and referral). They sit in a **Paid**
-  card under Search & AI visibility: **Impressions**, **Clicks**
+  card between the headline cards and the funnel: **Impressions**, **Clicks**
   (`google-ads`), **CTR** (clicks / impressions) and **Paid visitors** (`ga4-site`
   users on the Google Ads channel, who are among the funnel's Visitors), each
   with the change against the previous period when Compare is on (CTR in
@@ -8132,7 +8022,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Headline cards:** "Visitors" is now **Human visitors** (GA4, the same
     figure), followed by **AI agent requests** (the sum of `ai-agents` hits),
     each with its change and sparkline.
-  - **Human vs AI section**, last on the page (`buildAiTraffic` in
+  - **Human vs AI section**, under the headline cards (`buildAiTraffic` in
     `funnel-core.js`): a line chart over the range with human visitors and AI
     agent requests in two tones of the accent on one scale (its tooltip says
     they are different units: people vs requests), plus a third, dashed line,
@@ -8168,21 +8058,23 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   visibility" click-through scenario).** Per website industry and per topic
   set, whether personalisationhub.com ranks in search and whether AI answers
   name Personalisation Hub for the questions buyers in that industry or on that
-  topic ask, week by week, under the funnel.
+  topic ask, week by week, under By industry.
   - **Three focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
     Rob: "our only focus is optimizing for those three").** The section shows
     only Retail media (`retail-media`), Omni-channel personalisation
     (`omnichannel-personalisation`) and Digital signage for retail
     (`retail-digital-signage`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
-    The three category cards of the summary (below) are the tabs, Retail media
-    selected by default; on a phone they stack; arrow keys, Home and End move
-    between them. The
+    Under the heading, a tab bar (the console's `.pd-tabs` underline tabs,
+    teal ink; it scrolls sideways on a phone, the page does not): Retail media |
+    Omni-channel personalisation | Digital signage for retail, Retail media
+    selected by default; arrow keys, Home and End move between tabs. The
     selected tab is kept in the URL, `#promote/conversion-funnel/visibility/<slug>`
     (replaced, not pushed), so it can be linked and survives a reload; a link
     naming any other slug opens Retail media and the URL is corrected
     (`visTabFromHash`; `promote-section.js` → `isFunnelSubRoute` keeps the route
-    when the page opens). Selecting one shows only its group's bars, Fix next and
-    detail, and sets the question grid's Sector filter to it. The page's Industry filter selects
+    when the page opens). A tab holds only its group, in this order: its
+    scorecard, its head-to-head, its weekly trend beside Named instead, its
+    questions and its search and AI work. The page's Industry filter selects
     the Retail media tab when set to Retail media (the only focus group that is
     a website industry); any other industry leaves the tabs as they are, and a
     tab in the URL wins over a filter that has not changed. Connected
@@ -8349,7 +8241,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     Retail Media named in 1 of 3 AI answers, Fuel & Convenience 0 of 2, Grocery
     0 of 1; step 7 adds a 15 Dec run: Retail Media 0 of 4 ranked and 0 of 4
     named, and each topic set 0% ranked, named and cited. Until a tool has run,
-    the section reads "Not checked yet".
+    the section reads "No questions yet".
   - **Shares (per industry, latest run):** **Ranked top 10**: questions with a
     top-10 `siteRank` on any surface, of the questions whose ranking was checked
     (a non-null `siteRank`). **Named in AI answers** / **Site cited**: rows with
@@ -8357,67 +8249,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     the latest run that checked it, and its change is in percentage points
     against the previous run that checked it ("–" with none). Rows count by run,
     whatever the question's current active flag.
-  - **Section layout (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; `visibility-section.js`,
-    its own rules in `visibility-view-core.js`, tests
-    `test/visibility-view-core.test.mjs` and the "summary first" click-through
-    scenario).** Every figure still comes from `visibility-core.js`, which the MCP
-    tools share. Top to bottom:
-    1. **Summary.** The date of the last check, with an amber warning when it is
-       more than 7 days old (`STALE_DAYS`, local calendar days; a category whose own
-       last check is older than that is named even when another's is fresh), and
-       "n questions never checked", a button that filters the grid to them. One
-       card per category: PH's and the leader's share of AI answers, each with
-       its "n of m", the gap, and its change against the previous run's gap:
-       "Closing", "Widening", "Now level", "Now ahead", "Lead growing", "Lead
-       shrinking" or "No change" (nothing with one run). A card reads
-       `targetToBeat` only, so it matches `get_visibility_summary`; its tooltip
-       names every tied leader and the runs covered. For the selected category:
-       **Share of AI answers**, PH ranked with the five vendors named most over
-       the same runs, and **Fix next**, the first three `targetQuestions` (a
-       leader named and not PH first), each opening its side panel.
-    2. **Search questions**, one AG Grid row per tracked question of the three
-       categories (`gridRows`), with the console's header filters: Question,
-       Sector, Who is winning, PH result, a column per competitor, Trend, Last
-       checked and the editors' "⋯" menu (edit, deactivate, reactivate). Sector and
-       Who is winning are also above the grid; the Sector column is hidden while
-       one sector is shown, and always at 640 px and narrower, where the Sector
-       filter above the grid is used instead. While one sector is shown, only that
-       sector's competitors have columns. The
-       **Losing** chip keeps the questions where a competitor is named and PH is
-       not; those are first in the default order too. **Not checked** and, when
-       there are any, **Inactive** are chips as well. A question with no AI answer
-       reads "Not checked", never zero, and sorts last both ways. "–": the vendor
-       is not tracked in that question's sector.
-       - **Score, 0 to 2**, from the question's latest run with an AI answer: 1
-         when an answer names the vendor, plus 1 when one cites its website, the
-         same for PH and every competitor. Where the site ranks is stored for PH
-         only, so it is shown with PH's result and never scored. A cited domain
-         is a vendor's only when its name is exactly one the vendor goes by
-         (`citesVendor`), never a near match. Nothing is estimated.
-       - **Who is winning:** the highest score, ties named; "No one named" at zero.
-       - **Trend:** PH's distance from the best competitor's score against the
-         question's previous run ("–" with one run).
-       - **A row opens a side panel** with the latest answer per surface (result,
-         vendors named, cited sources, notes), every score and every run.
-       - This is the tracked search questions only (`list_visibility_questions`).
-         The website's own questions and answers are in Support › Question bank,
-         which the section's heading links to once.
-    3. **Detail** of the selected category: PH vs competitors by run, always open,
-       then folded away Latest run by surface, Scorecard and weekly trend, Named
-       instead, and Search & AI work.
-  - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
-    one colour and one marker, the same on every card, bar, line, legend and
-    column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
-    The fixed competitors' slots are set by key (`FIXED_SLOTS`); a vendor from the
-    data takes the next slot in the order vendors first came up over all
-    categories, so a later run never moves one. `PALETTE` holds 31 colours, 3:1 or
-    more on white, the first eight and the teal told apart in normal and
-    colour-blind vision; past it new colours are made without repeating
-    (`slotColour`). **Never colour alone:** a marker per vendor, each line's name at
-    its end (kept from overlapping, `endLabels`), and markers on one spot side by
-    side. Pointing at or tapping a legend item brings that line forward. Criteo
-    has no colour, bar, line or column.
-  - **Groups shown:** the three focus groups only, one
+  - **Section:** per industry, three metric cards (share, "n of m · run date",
+    change), the **Weekly trend** chart (every run from the baseline on a date
+    axis, three tones of the accent, 0-100%; see **Trend** below), **Named
+    instead** (vendors named in the industry's AI answers over every run, with
+    how many answers named them and when last) and **Questions** (the latest result per surface: "#7", "Not in
+    top 10", "Not named, not cited"; a question opens to its every run with the
+    vendors and sources named). Groups shown: the three focus groups only, one
     tab each, in tab order — Retail media, Omni-channel personalisation, Digital
     signage for retail (`VIS_FOCUS_GROUPS`), each even with nothing in it yet;
     no other industry or topic set is shown (see **Three focus groups, one tab
@@ -8517,8 +8355,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
       never mentions the vendor on the website.
     On the runs stored by 15 Dec 2026, Digital signage for retail adds OptiSigns,
     ScreenCloud and Yodeck; Omni-channel personalisation is too thin.
-  - **Target to beat (ticket goHunyb85omM2rNY1m70):** on each category's card, the
-    current leader (the tracked competitor AI answers name most;
+  - **Target to beat (ticket goHunyb85omM2rNY1m70):** beside each tab's scorecard, a
+    tile with the current leader (the tracked competitor AI answers name most;
     all of them when equal), its share of AI answers, PH's share and the gap in
     points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
     and the runs covered. It reads the same four-run window as the ranking, so
@@ -8538,25 +8376,28 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     column of the Search & AI work list ("–" when none is recorded).
   - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
-    CmyZ9LwO1iig8O16FmhS):** under the question grid, a block headed "PH vs
+    CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
     competitors" (with one or two competitors it names them, "PH vs Broadsign
-    and onQ Digital"; four names wrap at phone width, so the legend and the
-    tooltip name them). The chart, its legend and its tooltip are always open; the
-    table under them is folded away. It compares PH with that group's own
+    and onQ Digital"; four names wrap at phone width, so the legend, the tooltip
+    and the table name them), always open. It compares PH with that group's own
     competitors. Per run, oldest first, one line
     each for the share of AI answers (rows where `named` was checked) naming
     Personalisation Hub and each of the group's competitors, on Retail media and
     Digital signage for retail Broadsign, onQ Digital, Fusion Signage and Engagis
-    (`vendorShareRuns`), on a time axis, with a legend of those
-    (see **Vendor colours**). Vendors added from the data follow the fixed ones, marked "From data" in
+    (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
+    dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
+    Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
+    by stroke, which comes from the vendor's place in the list, `data-dash` 1 to
+    9). Vendors added from the data follow the fixed ones, marked "From data" in
     the legend, and those that dropped out are named on a quieter line under the
-    chart ("No longer in the top 5: Grocery TV (13 Dec 2026)", each run's count on
-    hover). Under it, folded away as **Latest run by surface**, a small table of the latest run per surface (Answers, PH
+    table ("No longer in the top 5: Grocery TV (13 Dec 2026)", each run's count on
+    hover); then a small table of the latest run per surface (Answers, PH
     named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
     the surface never checks it; it scrolls sideways at phone width). A group
     with no competitors set (none of the three today) shows the same block
-    with PH's line only (the folded table holds PH's named and cited counts), and its heading's
-    tooltip starts "Competitors not set" (no copy under the chart). **Criteo is not
+    with PH's line and PH's named and cited counts only, and its heading's
+    tooltip starts "Competitors not set" (no copy under the chart); its Named
+    instead table is beside the trend as on every tab. **Criteo is not
     in the chart, the legend or the table**, and is counted on Retail media only. Under the table on Retail media, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
     the latest run (the surface's name after each count when there is more than
@@ -8566,20 +8407,31 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page; it is in the summary's `history`. No label carries a "(competitor)"
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
-  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in the
-    folded Scorecard and weekly trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
+  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at the
+    top of each tab, the group's tile (the cross-group row of tiles and the
+    per-group metric cards were replaced by it: the tabs are the groups). The
+    tile: In top 10, Named in AI answers and Cited in AI answers, with the
     latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
-    and red down ("–" with nothing to compare).
+    and red down ("–" with nothing to compare); the baseline date; and the active
+    questions with no run as "n not checked yet", a button that shows the
+    group's absent or not checked questions and moves focus to them ("All
+    checked" when none, "No questions yet" with none).
+  - **Questions (per tab; CmyZ9LwO1iig8O16FmhS):** by default the group's
+    absent or not checked questions: active questions whose latest result on
+    every surface is no top 10, not named and not cited, or that no run has
+    checked yet. A two-button toggle, "Absent or not checked (n)" | "All
+    questions (n)", shows every question of the group (inactive ones with their
+    Inactive pill), each with its "⋯" menu and its history on expand.
   - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
     chart plots every run from the baseline on a time axis (the runs are the
-    weekly checks), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
+    weekly checks), the three shares as lines, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
-  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in
-    the last folded part, the agent tickets doing search and AI work for that
+  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at
+    the foot of each tab, the agent tickets doing search and AI work for that
     group (titles naming it, and site-wide ones: `workForGroup`), picked by the "seo-geo" marker: a
     title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
     tag field, so the title prefix is the marker). Per ticket: the title (a link
@@ -8608,9 +8460,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Editing:** editors get **Add question** (the three focus groups only,
     defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
     accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
-    and **Deactivate** / **Reactivate**; an inactive question leaves the grid's
-    default list and is kept, with its history, under the **Inactive** chip; its side
-    panel carries an Inactive pill. Viewers see neither (`[data-editor-only]`,
+    and **Deactivate** / **Reactivate**; an inactive question stays listed with
+    an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
@@ -10758,7 +10609,9 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     checked, Change waiting, Failed…).
   - **Filters** are the Prospects (TAM) header-row pattern (`public/js/grid-filters.js`,
     shared by both): question text, web page, help article, industry, category and
-    status, plus **Needs you** (the questions held for Rob, `matchesCheck(e, "held")`).
+    status, plus **Needs you** (what Rob is asked about, `ownerQueue`: the same list as his review
+    ticket below; a held question not fact checked yet, or that could not be published, reads
+    "Held for Rob" or "Held, not ready" in the grid and is not in it).
     They combine and are kept in the address
     (`?q=&page=&article=&industry=&category=&status=&needs=you`, commas between values).
   - **Help articles** are read from the links in the answer (`linkedArticles`,
@@ -10790,7 +10643,8 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   - **Approve never skips the fact check** (`approvalFor`): only a text that has been checked
     and did not fail can be approved. A proposed question whose text passed goes live, by any
     editor. A held one, or one sent back earlier, is the owner's decision, and only the account
-    owner can give it; the same goes for a waiting retirement or removal from a page. The text
+    owner can give it; the same goes for a waiting retirement or removal from a page, and for a
+    live question whose own text is held. The text
     being approved is shown in the question asked. Otherwise the menu says why it is off.
   - **Edit and the web page:** a page change that takes a live question off the website waits as
     "Removal waiting", and the form refuses it together with new text. New text saved while a
@@ -10832,8 +10686,39 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     reviewer can also refer one. A held change publishes only after a check that
     did not fail and the owner's approval of that exact text; a rejection carries
     a comment back to the agent. The decision is made with a console sign-in as the
-    account owner (`POST /mcp/site-questions/decide`), never over MCP. The one
-    review ticket for the lot is ticket xwMyb9PcQ5lrsIhMBCTz.
+    account owner (`POST /mcp/site-questions/decide`), never over MCP; an approval
+    publishes in the same write. How he is asked: "The one review ticket" below.
+  - **The one review ticket (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz).** Rob, 22 Dec
+    2026: it must be very easy to check and confirm.
+    - **What is on it** (`ownerQueue`): every question that is held, fact checked and could be
+      published: a waiting change, a proposed question, or a live question whose own text is
+      held (so the first fact check's `needs-rob` questions are on it too, never one ticket each).
+      The Needs you filter and the ticket use this one list, so they always match.
+    - **One Staff Kanban ticket** (`functions/site-questions-review.js`), assigned to the account
+      owner (the admin whose sign-in carries the `owner` claim), in Backlog, High priority, label
+      `question-bank`. Raised only when something is on the list; new questions join the open one;
+      closed by itself when nothing is left (Completed when the owner decided something, Withdrawn
+      when the agents took it all back). **Deadline:** 2 working days (Sydney) after the oldest
+      question still on it was added. `consoleConfig/siteQuestionsReview {key, busyUntil}` names the
+      ticket and is written in the transaction that raises it, so two are never open. It is
+      worked out again on every write to the bank, after the backfill, after his decisions and
+      hourly. Closed or deleted by hand while questions are held, it is raised again.
+    - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
+      bank): each question with its proposed answer, what changed and the text until now, why it is
+      held, what the fact check said, sources, page, and a link that opens it in Support › Question
+      bank; new and changed ones first, then those on the website now. The stored description is the
+      same list with links, for MCP and search; editing it, or moving the ticket, approves nothing.
+    - **One approve for the lot:** every question starts switched on. Switched off, it is taken out:
+      it stays held and on the ticket. **Send back** needs a comment. One button sends them all
+      (`{items: [{id, hash, decision, comment}]}`, at most 100 a call); only the account owner has
+      the controls. Each is decided by itself: a text that has changed since it was shown is refused
+      and the rest go through. Approved questions publish and sync with nothing more asked; one sent
+      back is in the agent's queue (`check: "failed"`) with the comment.
+    - **A live question** stays on the website whatever is decided: approved, its marks clear;
+      sent back, it is marked Sent back until its text changes.
+    - Every decision is in the question's change history (`decided`), and the ticket's activity says
+      how many were approved and sent back. Tests: `test/site-questions-review.test.js`, TC-QR1 and
+      TC-QR2 in `test/ui/staff-kanban.test.mjs`.
   - **The live version stays up:** the top-level fields are always the live
     text; a change to a live question waits in `pending` and replaces it only when
     cleared, in one transaction. A failed check goes back to the agent. Before

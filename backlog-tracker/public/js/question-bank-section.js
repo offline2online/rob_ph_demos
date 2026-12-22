@@ -15,7 +15,7 @@
 // click (the iPad rule).
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { loadAgGrid } from "./docs-grid.js";
-import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader, textModel } from "./grid-filters.js";
+import { ListFilter, ListFloatingFilter, FilterHeader, textModel } from "./grid-filters.js";
 import {
   normaliseEntry, duplicateReport, pageLabel, sourceText, STATUSES, STATUS_LABELS, NEAR_DUPLICATE_THRESHOLD, ALL_INDUSTRIES,
   syncedPageIds, syncStateOf, sydneyTime, SYNC_LABELS, nearDuplicatesOf, questionKey, textHash, approvalFor,
@@ -28,7 +28,7 @@ import {
 import { questionBankHash, emptyFilters, hasFilters, LIST_FILTERS } from "./question-bank-route.js";
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+export const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const icon = (name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
 // A near-duplicate's overlap: "67%", or "50%, contains" when a short question's words are all in the other.
@@ -54,7 +54,7 @@ const iso = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString
 const COLUMN_OF = { page: "page", article: "articles", industry: "industry", category: "categories", status: "status" };
 
 // An answer with its [text](/path/) links as links.
-function answerHtml(answer) {
+export function answerHtml(answer) {
   let out = "", at = 0;
   const text = String(answer || "");
   for (const m of text.matchAll(/\[([^\[\]]+)\]\(([^()\s]+)\)/g)) {
@@ -64,6 +64,36 @@ function answerHtml(answer) {
     at = m.index + m[0].length;
   }
   return out + esc(text.slice(at));
+}
+
+// The header row's filter heading (grid-filters.js), with an info tooltip where a column needs one.
+class HelpHeader extends FilterHeader {
+  init(params) {
+    super.init(params);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+  }
+}
+
+// The same heading for a column with no filter: its name, a sort button and the tooltip.
+class PlainHeader {
+  init(params) {
+    this.params = params;
+    this.el = el("div", "pf-head");
+    this.btn = el("button", "qb-sort"); this.btn.type = "button";
+    this.btn.addEventListener("click", (e) => params.progressSort(e.shiftKey));
+    this.el.append(this.btn);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+    this.paint = () => {
+      const s = params.column.getSort();
+      this.btn.setAttribute("aria-label", `Sort by ${params.displayName}${s ? (s === "asc" ? ", ascending" : ", descending") : ""}`);
+      this.btn.innerHTML = `<span>${esc(params.displayName)}</span>${icon(s === "asc" ? "arrow_upward" : s === "desc" ? "arrow_downward" : "unfold_more")}`;
+    };
+    params.column.addEventListener("sortChanged", this.paint);
+    this.paint();
+  }
+  getGui() { return this.el; }
+  refresh() { return true; }
+  destroy() { this.params.column.removeEventListener("sortChanged", this.paint); }
 }
 
 // deps: db; canEdit(); isOwner() -> promise; apiHeaders(); articles() and articleHidden(a), the
@@ -162,7 +192,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
       }
       return w;
     };
-    const status = (p) => { const w = two(STATUS_LABELS[p.data.status], p.data.waiting, "qb-status"); w.dataset.qbStatus = p.data.status; if (p.data.held) w.dataset.held = "true"; return w; };
+    const status = (p) => { const w = two(STATUS_LABELS[p.data.status], p.data.waiting, "qb-status"); w.dataset.qbStatus = p.data.status; if (p.data.held || p.data.needs) w.dataset.held = "true"; return w; };
     const ai = (p) => { const s = el("span", p.data.ai.tracked ? "qb-line" : "qb-none", aiText(p.data.ai)); s.dataset.qbAi = p.data.ai.tracked ? "tracked" : "none"; return s; };
     const manage = (p) => {
       const b = el("button", "qb-more"); b.type = "button"; b.dataset.qbMenu = p.data.id;
@@ -206,7 +236,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
         rowData: rows, getRowId: (p) => p.data.id,
         // Retired questions stay out, as in list_site_questions, unless the Status filter asks for them.
         isExternalFilterPresent: () => true,
-        doesExternalFilterPass: (n) => (n.data.status !== "retired" || route.filters.status.includes("retired")) && (!route.filters.needs || n.data.held),
+        doesExternalFilterPass: (n) => (n.data.status !== "retired" || route.filters.status.includes("retired")) && (!route.filters.needs || n.data.needs),
         suppressCellFocus: true, suppressColumnVirtualisation: true, tooltipShowDelay: 400,
         headerHeight: 44, getRowHeight: () => (phone.matches ? 72 : 60), domLayout: "autoHeight",
         pagination: true, paginationPageSize: PAGE_SIZE, paginationPageSizeSelector: phone.matches ? false : [25, 50, 100, 250],
@@ -589,7 +619,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
     $("qb-count").innerHTML = `${shown == null ? `<b data-qb-total>${total}</b> question${total === 1 ? "" : "s"}` : `<b data-qb-shown>${shown}</b> of <span data-qb-total>${total}</span> questions`} · <span data-qb-last-sync>${esc(lastRun ? `Last sync ${sydneyTime(lastRun)}` : "Not synced yet")}</span>`;
   }
   function drawTools() {
-    const f = route.filters, n = rows.filter((r) => r.held).length;
+    const f = route.filters, n = rows.filter((r) => r.needs).length;
     $("qb-needs").setAttribute("aria-pressed", String(f.needs));
     $("qb-needs-count").textContent = String(n);
     $("qb-clear").hidden = !hasFilters(f);
