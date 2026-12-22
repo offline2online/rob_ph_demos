@@ -18,13 +18,6 @@
 //   scheduleOwnerOk(item, byEmail)   → who may schedule (owner only for an agent ticket)
 //   scheduleDuePlan(item, project, now, ctx) → what the sweep does with a ticket
 //   scheduleChipText(item, now)      → the card's line, or ""
-//   nextStart(frequency, after, last) → a recurring task's next start
-//   scheduleWaiting(item)            → off the board, in the Scheduled panel
-//   scheduleRows(project, items, series, now) → the panel's rows (also over MCP)
-//
-// A recurring task is a series: one scheduleSeries/{id} document (frequency,
-// enabled, paused, its runs) that the panel, the next-run step and the
-// missed-week check all read (ticket 36KDXzYu1f8PehhD51rM, 22 Dec 2026).
 //
 // Plain ESM with no imports, no DOM and no Firebase. functions/schedule-time.js
 // is its generated CommonJS copy (scripts/gen-schedule-time-cjs.sh);
@@ -148,20 +141,15 @@ export function scheduleDuePlan(item, project, now = Date.now(), ctx = {}) {
   if (!Number.isFinite(at)) return null;
   const when = formatSydney(at);
   if ((item.status || "backlog") !== "backlog") return { action: "drop", reason: `It left Backlog before its scheduled start (${when}), so the schedule was cleared.` };
-  if (!scheduleOwnerOk(item, item.scheduledBuildBy)) return { action: "drop", missed: true, reason: `The scheduled start (${when}) was cleared without starting a build: only this agent ticket's owner can schedule it.` };
-  // Paused: the time is kept and nothing starts. A series resumed after this
-  // time passed is moved to its next start by the series sweep, never fired late.
-  if (item.schedulePaused === true) return null;
-  const series = ctx.series;
-  if (series && !(item.weeklyCheck && item.weeklyCheck.extra) && (series.paused === true || toMs(series.resumedAt) > at)) return null;
+  if (!scheduleOwnerOk(item, item.scheduledBuildBy)) return { action: "drop", reason: `The scheduled start (${when}) was cleared without starting a build: only this agent ticket's owner can schedule it.` };
   if (now < at) return null;
   if (item.patchReady) return { action: "drop", reason: `Its scheduled start (${when}) came after it was already built, so nothing was started.` };
   if (ctx.building) return { action: "drop", reason: `Its scheduled start (${when}) came while it was already being built, so nothing more was started.` };
-  if (now - at > SCHEDULE_STALE_MS) return { action: "drop", missed: true, reason: `The scheduled start (${when}) expired: it was held for over 24 hours, so it was not started. Set a new time or click Ready for Dev.` };
+  if (now - at > SCHEDULE_STALE_MS) return { action: "drop", reason: `The scheduled start (${when}) expired: it was held for over 24 hours, so it was not started. Set a new time or click Ready for Dev.` };
   if (item.blocked && item.blocked.reason) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the ticket is flagged (${item.blocked.reason}); it starts once that is cleared.` };
   // (A weekly check run changes data, not code, so a closing release does not hold it.)
   if (project && project.trainLocked && !item.weeklyCheck) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the project's release is closing; it starts once the release merges.` };
-  if (project && project.finalised) return { action: "drop", missed: true, reason: `The scheduled start (${when}) was cleared: the project is finalised.` };
+  if (project && project.finalised) return { action: "drop", reason: `The scheduled start (${when}) was cleared: the project is finalised.` };
   return { action: "fire", reason: `Started on schedule: set for ${when}${item.scheduledBuildBy ? ` by ${item.scheduledBuildBy}` : ""}.` };
 }
 
@@ -169,154 +157,5 @@ export function scheduleDuePlan(item, project, now = Date.now(), ctx = {}) {
 export function scheduleChipText(item, now = Date.now()) {
   const at = toMs(item && item.scheduledBuildAt);
   if (!Number.isFinite(at) || (item.status || "backlog") !== "backlog") return "";
-  if (item.schedulePaused === true) return `Paused, was to start ${formatSydney(at)}`;
   return at > now ? `Starts ${formatSydney(at)}` : `Due ${formatSydney(at)}, starting shortly`;
 }
-
-// ── Recurring tasks ────────────────────────────────────────────────────────
-export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-export const FREQUENCY_WEEKS = [1, 2, 4];
-export const DEFAULT_FREQUENCY = { every: 1, weekday: "monday", time: "06:40" };
-const DAY_MS = 24 * 60 * 60 * 1000;
-const capital = (s) => s[0].toUpperCase() + s.slice(1);
-
-// 2:00 to 2:59 am does not exist, or happens twice, when Sydney's clocks change.
-export function timeProblem(t) {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ""))) return "time is HH:MM, 24-hour, Sydney time (e.g. 06:40).";
-  return String(t).startsWith("02:") ? "Pick a time outside 2:00 to 2:59 am: Sydney's clocks change then." : "";
-}
-export function normaliseFrequency(f) {
-  const d = f || {};
-  return {
-    every: FREQUENCY_WEEKS.includes(Number(d.every)) ? Number(d.every) : DEFAULT_FREQUENCY.every,
-    weekday: WEEKDAYS.includes(d.weekday) ? d.weekday : DEFAULT_FREQUENCY.weekday,
-    time: timeProblem(d.time) ? DEFAULT_FREQUENCY.time : d.time,
-  };
-}
-const clock12 = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${pad(m)} ${h < 12 ? "am" : "pm"}`; };
-// "Mondays, 6:40 am" or "Every 2 weeks on Monday, 6:40 am".
-export function frequencyText(f) {
-  const n = normaliseFrequency(f);
-  return n.every === 1 ? `${capital(n.weekday)}s, ${clock12(n.time)}` : `Every ${n.every} weeks on ${capital(n.weekday)}, ${clock12(n.time)}`;
-}
-export const sydneyDay = (ms) => toSydneyInputValue(ms).slice(0, 10);
-const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-
-// The first start strictly after `after`; with `every` above 1, also at least
-// that many weeks on from `last`, the previous planned start. Counted in Sydney
-// calendar days, so it stays at the same wall-clock time through daylight saving.
-export function nextStart(frequency, after, last = 0) {
-  const f = normaliseFrequency(frequency);
-  let from = sydneyDay(after);
-  if (f.every > 1 && last > 0) {
-    const earliest = addDays(sydneyDay(last), (f.every - 1) * 7 + 1);
-    if (earliest > from) from = earliest;
-  }
-  for (let i = 0; i <= 7; i++) {
-    const day = addDays(from, i);
-    if (WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] !== f.weekday) continue;
-    const ms = sydneyWallToInstant(`${day}T${f.time}`).ms;
-    if (ms > after) return ms;
-  }
-  throw new Error(`schedule-time: no start found for ${JSON.stringify(f)}`);
-}
-
-// ── The Scheduled panel ────────────────────────────────────────────────────
-const reportedMs = (bs) => toMs(bs.reportedAt) || toMs(bs.finishedAt) || 0;
-function buildRunning(item) {
-  const fire = item.lastFire;
-  if (!fire || fire.status !== "started") return false;
-  const bs = item.buildSession || {};
-  return !((bs.status === "done" || bs.status === "error") && reportedMs(bs) >= (toMs(fire.at) || 0));
-}
-
-// A ticket waiting for its time: it shows in its project's Scheduled panel and
-// not in the Backlog column. Every other ticket is on the board, so a ticket
-// whose schedule is cleared or dropped is back in Backlog by itself.
-export function scheduleWaiting(item) {
-  return !!item && (item.status || "backlog") === "backlog" && Number.isFinite(toMs(item.scheduledBuildAt))
-    && !item.patchReady && !buildRunning(item);
-}
-
-// "What it does": the start of the ticket's Outcome, as plain text.
-export function outcomeLine(desc, max = 160) {
-  const body = (/##\s*Outcome\s*\n([\s\S]*?)(?=\n##\s|$)/i.exec(String(desc || "")) || [])[1] || String(desc || "");
-  const text = body.replace(/^#+\s.*$/gm, " ").replace(/[*_`>#]/g, "").replace(/\s+/g, " ").trim();
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 30)).replace(/[\s,;:.]+$/, "")}…`;
-}
-
-// The last run of a one-off ticket: {state: "running" | "completed" | "failed" | "missed", at, reason} or null.
-// scheduledRun is the automation's record of what became of its schedule.
-function onceRun(item) {
-  const fire = item.lastFire || {};
-  const firedAt = toMs(fire.at) || 0;
-  const run = item.scheduledRun || null;
-  if (run && run.state === "missed" && toMs(run.settledAt) >= firedAt) return { state: "missed", at: toMs(run.at), reason: run.reason || "", itemId: item.id };
-  if (!firedAt) return run ? { state: "running", at: toMs(run.at), reason: "", itemId: item.id } : null;
-  const out = (state, reason = "") => ({ state, at: firedAt, reason, itemId: item.id });
-  if (item.usageLimit) return out("running"); // stopped by a usage limit: its card says so and it restarts by itself
-  if (fire.status === "failed") return out("failed", fire.error ? String(fire.error).slice(0, 300) : "The build could not start.");
-  if (fire.status !== "started" || buildRunning(item)) return out("running");
-  const bs = item.buildSession || {};
-  return bs.status === "error" ? out("failed", bs.errorMessage ? String(bs.errorMessage).slice(0, 300) : "The build stopped with an error.") : out("completed");
-}
-const badRun = (run) => !!run && (run.state === "failed" || run.state === "missed");
-
-export function seriesOf(item, series) {
-  if (!item) return null;
-  return (series || []).find((s) => s.id === item.scheduleSeriesId || (item.weeklyCheck && s.kind && item.weeklyCheck.kind === s.kind)) || null;
-}
-
-// One row per scheduled task of one project, soonest first: each recurring
-// series that is on, each ticket waiting for its time, and a ticket whose
-// scheduled run failed or was missed while it is still in Backlog.
-export function scheduleRows(projectId, items, series, now = Date.now()) {
-  const mine = (items || []).filter((i) => i && i.projectId === projectId);
-  const on = (series || []).filter((s) => s && s.projectId === projectId && s.enabled !== false);
-  const rows = [];
-  for (const s of on) {
-    const cards = mine.filter((i) => seriesOf(i, on) === s && (i.status || "backlog") === "backlog");
-    const waiting = cards.filter(scheduleWaiting).sort((a, b) => toMs(a.scheduledBuildAt) - toMs(b.scheduledBuildAt));
-    const upcoming = waiting.find((i) => !(i.weeklyCheck && i.weeklyCheck.extra)) || null;
-    const extra = waiting.some((i) => i.weeklyCheck && i.weeklyCheck.extra);
-    const runs = (Array.isArray(s.runs) ? s.runs : []).map((r) => ({ itemId: r.itemId, title: r.title || "", state: r.state, at: toMs(r.at), reason: r.reason || "", summary: r.summary || "" }));
-    const paused = s.paused === true;
-    const nextAt = paused ? NaN : upcoming ? toMs(upcoming.scheduledBuildAt) : toMs(s.nextRunAt);
-    const lastRun = runs.find((r) => r.state !== "running") || null;
-    rows.push({
-      id: s.id, kind: "recurring", seriesId: s.id, itemId: upcoming ? upcoming.id : s.nextItemId || null, title: s.name || "", what: s.description || "",
-      often: frequencyText(s.frequency), frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
-      flagged: !!(upcoming && upcoming.blocked && upcoming.blocked.reason),
-      running: runs.some((r) => r.state === "running") || cards.some(buildRunning),
-      starting: extra || toMs(s.runNowRequestedAt) > (toMs(s.runNowHandledAt) || 0),
-      syncing: toMs(s.updatedAt) > (toMs(s.syncedAt) || 0),
-      lastRun, runs, warn: badRun(lastRun), ownerEmail: null, setBy: s.updatedByEmail || null,
-    });
-  }
-  for (const i of mine) {
-    if (seriesOf(i, on)) continue;
-    const waiting = scheduleWaiting(i);
-    const lastRun = onceRun(i);
-    if (!waiting && !(i.scheduledRun && (i.status || "backlog") === "backlog" && !i.patchReady && badRun(lastRun))) continue;
-    const at = toMs(i.scheduledBuildAt);
-    const paused = waiting && i.schedulePaused === true;
-    rows.push({
-      id: i.id, kind: "once", seriesId: null, itemId: i.id, title: i.title || "", what: outcomeLine(i.desc),
-      often: "Once", frequency: null, paused, nextAt: waiting && !paused ? at : null, heldAt: paused ? at : null,
-      flagged: !!(i.blocked && i.blocked.reason), running: false, starting: false, syncing: false,
-      lastRun, runs: lastRun ? [lastRun] : [], warn: badRun(lastRun), ownerEmail: i.ownerEmail || null, setBy: i.scheduledBuildBy || null,
-    });
-  }
-  const order = (r) => (r.nextAt == null ? Infinity : r.nextAt);
-  return rows.sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b)) || a.title.localeCompare(b.title));
-}
-
-export function nextRunText(row, now = Date.now()) {
-  if (row.paused) return row.heldAt ? `Paused, was ${formatSydney(row.heldAt)}` : "Paused";
-  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : "Being set";
-  if (row.nextAt > now) return formatSydney(row.nextAt);
-  return row.flagged ? `Was due ${formatSydney(row.nextAt)}, waiting for its flag to be cleared` : `Due ${formatSydney(row.nextAt)}, starting shortly`;
-}
-export const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };

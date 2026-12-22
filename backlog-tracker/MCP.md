@@ -805,17 +805,6 @@ Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
 `whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
 schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
-They also return `scheduled` (true: it waits in the project's Scheduled panel, not
-the Backlog column), `schedulePaused` (setting a new time resumes it),
-`scheduledRun` (what became of its last schedule) and `scheduleSeriesId` (the
-recurring task it is a run of). `list_backlog_items` with a `projectId` and no
-`search`, on its first page, adds `scheduledTasks`: the same rows as that panel,
-soonest first, `{kind: "once" | "recurring", title, whatItDoes, runs, itemId,
-seriesId, paused, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
-{itemId, state, at, sydney, label, reason}, needsLook}`, and for a recurring task
-`frequency` and its last 10 `pastRuns`. See `REQUIREMENTS.md` → "The Scheduled
-panel".
-
 ### Search & AI: competitors and the target to beat
 
 (22 Dec 2026, ticket goHunyb85omM2rNY1m70; `visibility-core.js`.) What
@@ -1972,8 +1961,8 @@ Added from the data: "Search & AI: competitors and the target to beat".
   projectId, status, column, liveDate, groups, aimedAt}`, live first (`liveDate`: UTC day
   of `mergedAt`, else of entering Deployed); for `industry`, its own and
   site-wide; with none, the focus groups' and site-wide.
-- `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
-  visibility check".
+- `set_visibility_check_schedule` (admin; `weekday?`, `time?`, `enabled?`):
+  `REQUIREMENTS.md` → "The weekly visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
   industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
   up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or

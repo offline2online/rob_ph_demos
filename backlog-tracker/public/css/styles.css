@@ -3393,58 +3393,6 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .owner-badge { color: #0958d9; background: #e6f4ff; border-color: #91caff; }
 /* Scheduled build (k7mrKaRaW5T22u1jhZoG): primary tint, like the PH active state. */
 .schedule-badge { color: #169bc2; background: rgba(22, 155, 194, 0.10); border-color: rgba(22, 155, 194, 0.35); }
-/* The Scheduled panel (36KDXzYu1f8PehhD51rM, js/schedule-panel.js): the header's clock icon and its rows. */
-.sched-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; }
-.sched-btn.icon-btn { justify-content: center; min-width: 36px; min-height: 36px; padding: 6px; flex: none; }
-.sched-btn .material-symbols-outlined, .card-sched-btn .material-symbols-outlined { flex: none; width: 20px; overflow: hidden; font-size: 20px; }
-.card-sched-btn .material-symbols-outlined { width: 16px; font-size: 16px; }
-.card-sched-btn { display: inline-flex; padding: 2px; color: var(--primary-text); }
-.sched-badge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9999px; background: var(--primary-text); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
-.icon-btn .sched-badge { position: absolute; top: -4px; right: -4px; }
-.sched-badge-warn { background: #faad14; color: #333; }
-@media (hover: hover) {
-  .sched-btn::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 240px; max-width: 80vw; padding: 8px 10px; border-radius: 8px; background: #1f2933; color: #fff; font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); opacity: 0; visibility: hidden; pointer-events: none; }
-  .sched-strip .sched-btn::after { right: auto; left: 0; }
-  .sched-btn:hover::after, .sched-btn:focus-visible::after { opacity: 1; visibility: visible; }
-}
-.sched-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-.sched-panel { border-top: 0; }
-.sched-panel #sched-project { margin: 0; }
-.sched-list, .sched-past { list-style: none; margin: 0; padding: 0; }
-.sched-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
-.sched-row-focus { margin: 0 -20px; padding: 12px 20px; background: var(--primary-tint); }
-.sched-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sched-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.sched-row p { margin: 4px 0; }
-.sched-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.sched-link { padding: 0; border: 0; background: none; color: var(--primary-text); font-family: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.sched-link:hover { text-decoration: underline; }
-.sched-menu-btn { min-width: 36px; min-height: 36px; }
-.sched-panel .options-menu-item:disabled { color: var(--text-muted); cursor: default; }
-.sched-state { font-weight: 600; }
-.sched-state-completed { color: var(--success); }
-.sched-state-failed, .sched-state-missed { color: #ad6800; }
-:root[data-theme="dark"] :is(.sched-state-failed, .sched-state-missed) { color: #faad14; }
-.sched-reason { display: block; margin-top: 2px; font-size: 13px; }
-.sched-flag { font-size: 13px; }
-.sched-past-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--primary-text); font: inherit; font-size: 13px; cursor: pointer; }
-.sched-past-btn .material-symbols-outlined { font-size: 18px; }
-.sched-past li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0 8px 22px; font-size: 13px; }
-.sched-past .sched-link { font-size: 13px; }
-.sched-started { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 12px; border-radius: 8px; background: var(--primary-tint); font-size: 13.5px; }
-.sched-empty { margin: 16px 0; color: var(--text-muted); }
-.sched-add { display: inline-flex; align-items: center; gap: 4px; margin-top: 16px; }
-.sched-add .material-symbols-outlined { font-size: 18px; }
-#sched-backdrop:not([hidden]) .sched-panel { animation: ap-drawer-in .22s cubic-bezier(.2, .8, .2, 1); }
-@media (max-width: 640px) {
-  /* Above the phone tab bar, and the whole screen. */
-  #sched-backdrop { z-index: 40; }
-  #sched-backdrop .sched-panel { width: 100%; max-width: 100%; height: 100%; border-radius: 0; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
-  #sched-backdrop:not([hidden]) ~ :is(#ei-backdrop, #rs-backdrop, #qc-backdrop):not([hidden]) { z-index: 41; }
-  .sched-btn.icon-btn, .sched-menu-btn, .sched-past-btn, .sched-add, .sched-strip .sched-btn { min-width: 46px; min-height: 46px; }
-  .sched-list .options-menu-item { min-height: 44px; }
-}
-@media (pointer: coarse) { .sched-btn.icon-btn, .sched-menu-btn, .sched-past-btn { min-width: 44px; min-height: 44px; } }
 .ei-schedule-row { display: flex; gap: 8px; align-items: center; }
 .ei-schedule-row input[type="datetime-local"] { flex: 1; min-width: 0; }
 /* Contract-change review (ZmEWDC40NYOiojehfPjk): the console's warning pill. */

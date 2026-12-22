@@ -1669,7 +1669,7 @@ const scenarios = [
   {
     // Scheduled builds (k7mrKaRaW5T22u1jhZoG): Sydney time on the card and in Edit item;
     // only an agent ticket's owner can schedule it.
-    name: "scheduled build: the panel shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
+    name: "scheduled build: the card shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
     seed: () => {
       const s = only("b1");
       s.docs.backlogItems.b1.scheduledBuildAt = t(SCHEDULE_AT);
@@ -1682,10 +1682,12 @@ const scenarios = [
       const st = await import("../../public/js/schedule-time.js");
       const at = SCHEDULE_AT;
       await c.boardReady();
-      assert.strictEqual(await c.page.locator('.card[data-id="b1"]').count(), 0, "a waiting ticket is not in the Backlog column");
-      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
-      await c.waitText('.sched-row[data-row-id="b1"]', st.formatSydney(at), "the row shows the Sydney time");
-      await c.click('.sched-row[data-row-id="b1"] .sched-name', "open the ticket");
+      const chip = '.card[data-id="b1"] .schedule-badge';
+      await c.visible(chip, "the scheduled chip");
+      assert.match(await c.page.textContent(chip), /^\s*schedule\s*Starts \w{3} \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} (am|pm) AE[DS]T/);
+      assert.ok((await c.page.textContent(chip)).includes(st.formatSydney(at)), "the chip shows the Sydney time");
+      assert.match(await c.page.getAttribute(chip, "title"), /Sydney time/);
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
       const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
@@ -1699,162 +1701,10 @@ const scenarios = [
       assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
       assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
       assert.ok(!("title" in w.data), "only the changed fields are written");
-      await c.hidden("#ei-backdrop");
-      await c.click("#sched-close", "close the panel");
       await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
       await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
-    },
-  },
-  {
-    // The Scheduled panel (36KDXzYu1f8PehhD51rM).
-    name: "scheduled panel: icon and badge, one row per task, edit, pause, run now and remove; closes three ways; has its own address",
-    seed: () => {
-      const s = only("b1", "r1", "a1");
-      const at = SCHEDULE_AT;
-      Object.assign(s.docs.backlogItems.b1, { desc: "## Outcome\nMake the widget purple.\n\n## Test steps\n1. Look", scheduledBuildAt: t(at), scheduledBuildBy: "editor@ph.example" });
-      Object.assign(s.docs.backlogItems.r1, { scheduledRun: { state: "started", at: t(T0), by: "editor@ph.example", settledAt: t(T0) } });
-      s.docs.backlogItems.free = { projectId: PID, title: "Free ticket", desc: "Not scheduled", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
-      s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", scheduledBuildAt: t(at + 60000), scheduledBuildBy: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
-      s.docs.backlogItems.wk = { projectId: PID, title: "Weekly check: next", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduleSeriesId: "weekly", weeklyCheck: { kind: "visibility", state: "open", at: t(at + 120000) }, scheduledBuildAt: t(at + 120000), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
-      s.docs.projects.p2 = { name: "Other Project", createdAt: t(T0) };
-      s.docs.backlogItems.other = { projectId: "p2", title: "Other scheduled", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduledBuildAt: t(at), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
-      s.docs.scheduleSeries = { weekly: { projectId: PID, kind: "visibility", name: "Weekly check", description: "Checks every question.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "wk", nextRunAt: t(at + 120000), updatedAt: t(T0), syncedAt: t(T0),
-        runs: [{ itemId: "a1", title: "Weekly check: last week", state: "missed", at: t(T0), reason: "Google could not be opened", summary: "" }, { itemId: "a0", title: "Weekly check: before", state: "completed", at: t(T0 - 7 * 86400000), reason: "", summary: "Web search: 3 of 3" }] } };
-      s.user = { email: "editor@ph.example", role: "admin" };
-      return s;
-    },
-    async run(c) {
-      const st = await import("../../public/js/schedule-time.js");
-      const col = (id) => c.page.evaluate((i) => globalThis.__fbStub.col("backlogItems").get(i), id);
-      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
-      const row = (id) => `.sched-row[data-row-id="${id}"]`;
-      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
-      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
-      await c.boardReady();
-      c.at("badge and columns");
-      assert.strictEqual((await c.text(`${btn} .sched-badge`)).trim(), "3");
-      assert.ok(await c.page.locator(`${btn} .sched-badge-warn`).count(), "amber: the weekly check's last run was missed");
-      assert.strictEqual((await c.text(`.project[data-project-id="${PID}"] .column[data-col="backlog"] .col-count`)).trim(), "1", "only the unscheduled ticket is counted");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/header-${c.width}.png` });
-      await c.click(btn, "the Scheduled icon");
-      await c.visible("#sched-panel");
-      assert.match(c.page.url(), new RegExp(`#scheduled/${PID}$`));
-      const names = await c.page.locator("#sched-body .sched-row .sched-name").allInnerTexts();
-      assert.deepStrictEqual(names, ["Purple widget", "Their agent ticket", "Weekly check"], "this project's tasks only, soonest first, the weekly one once");
-      const b1 = await c.text(row("b1"));
-      assert.match(b1, /Make the widget purple\./); assert.match(b1, /Once/); assert.ok(b1.includes(st.formatSydney(SCHEDULE_AT))); assert.match(b1, /Not run yet/);
-      const wk = await c.text(row("weekly"));
-      assert.match(wk, /Mondays, 6:40 am/); assert.match(wk, /Missed/); assert.match(wk, /Google could not be opened/);
-      if (c.width <= 640) await until(async () => { const box = await c.page.locator("#sched-panel").boundingBox(); return box && box.x <= 0.5 && box.width >= c.width - 0.5 && box.y <= 0.5; }, "the panel to fill the phone screen");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/panel-${c.width}.png` });
-      await c.click(`${row("weekly")} [data-act="past"]`, "past runs");
-      await c.waitText(`${row("weekly")} .sched-past`, "Weekly check: before");
-      await c.click(`${row("weekly")} .sched-past [data-ticket="a1"]`, "a past run's ticket");
-      await c.visible("#ei-backdrop");
-      await c.page.keyboard.press("Escape");
-      assert.ok(await c.page.isVisible("#sched-panel"), "Escape on the ticket leaves the panel open");
-      if (await c.page.isVisible("#ei-backdrop")) await c.click("#ei-cancel", "close the ticket");
-      await c.click(`${row("theirs")} .sched-menu-btn`, "someone else's agent ticket");
-      await c.waitText(`${row("theirs")} .project-options-menu`, "Only ada@ph.example can change");
-      assert.strictEqual(await c.page.locator(`${row("theirs")} [data-act="edit"]`).count(), 0);
-
-      let n = (await c.writes()).length;
-      await menu("b1", "hold-on");
-      let w = await lastWrite("backlogItems/b1", ++n);
-      assert.strictEqual(w.schedulePaused, true);
-      await c.waitText(row("b1"), "Paused, was");
-      await menu("b1", "hold-off");
-      w = await lastWrite("backlogItems/b1", ++n);
-      assert.strictEqual(w.schedulePaused, false); assert.strictEqual(w.scheduledBuildAt.$ts, SCHEDULE_AT, "its time is kept");
-      await menu("b1", "edit");
-      const wall = st.toSydneyInputValue(SCHEDULE_AT + 86400000);
-      await c.page.fill("#dialog-field-0", wall);
-      await c.click("#dialog-ok", "Save");
-      w = await lastWrite("backlogItems/b1", ++n);
-      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms); assert.strictEqual(w.scheduledBuildBy, "editor@ph.example");
-
-      await menu("weekly", "edit");
-      await c.page.selectOption("#dialog-field-0", "2");
-      await c.page.selectOption("#dialog-field-1", "friday");
-      await c.page.fill("#dialog-field-2", "09:15");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-${c.width}.png` });
-      await c.click("#dialog-ok", "Save");
-      w = await lastWrite("scheduleSeries/weekly", ++n);
-      assert.deepStrictEqual(w.frequency, { every: 2, weekday: "friday", time: "09:15" });
-      await c.waitText(row("weekly"), "Every 2 weeks on Friday, 9:15 am");
-      await menu("weekly", "hold-on");
-      w = await lastWrite("scheduleSeries/weekly", ++n);
-      assert.strictEqual(w.paused, true);
-      await menu("weekly", "hold-off");
-      w = await lastWrite("scheduleSeries/weekly", ++n);
-      assert.strictEqual(w.paused, false); assert.strictEqual(w.resumedAt, "$serverTimestamp");
-      await menu("weekly", "run-now");
-      await c.click("#dialog-ok", "confirm Run now");
-      w = await lastWrite("scheduleSeries/weekly", ++n);
-      assert.strictEqual(w.runNowRequestedAt, "$serverTimestamp"); assert.ok(!("scheduledBuildAt" in w), "the upcoming run is not touched");
-      await c.waitText(row("weekly"), "Starting shortly");
-
-      await menu("b1", "remove");
-      await c.click("#dialog-ok", "confirm Remove");
-      w = await lastWrite("backlogItems/b1", ++n);
-      assert.strictEqual(w.scheduledBuildAt, null);
-      await c.page.waitForSelector('.column[data-col="backlog"] .card[data-id="b1"]', { state: "attached" });
-      assert.strictEqual((await c.page.locator(`${btn} .sched-badge`).textContent()).trim(), "2");
-      await c.click('#sched-body [data-act="add"]', "Schedule a ticket");
-      await c.page.selectOption("#dialog-field-0", "free");
-      await c.page.fill("#dialog-field-1", wall);
-      await c.click("#dialog-ok", "Schedule");
-      w = await lastWrite("backlogItems/free", ++n);
-      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms);
-      await c.page.waitForSelector('.card[data-id="free"]', { state: "detached" });
-      assert.ok((await col("free")).scheduledBuildBy === "editor@ph.example");
-
-      await c.page.keyboard.press("Escape");
-      await c.hidden("#sched-backdrop", "Escape closes it");
-      assert.match(c.page.url(), /#board$/);
-      if (c.width > 640) {
-        await c.click(btn, "open again");
-        await c.page.mouse.click(5, 300);
-        await c.hidden("#sched-backdrop", "a click outside closes it");
-      }
-      await c.click('.card[data-id="r1"] .card-sched-btn', "the clock on a started ticket");
-      await c.waitText("#sched-body .sched-started", "It is now in Ready for Testing");
-      assert.match(c.page.url(), /\?ticket=r1$/);
-      await c.click("#sched-close", "the close button");
-      await c.hidden("#sched-backdrop");
-      await c.page.evaluate(() => { location.hash = "#scheduled/p2"; });
-      await c.waitText("#sched-body", "Other scheduled", "its own address opens it");
-    },
-  },
-  {
-    name: "scheduled panel: empty state, no badge at zero; the Epic view still reaches scheduled tickets; a non-admin can't change a recurring task",
-    seed: () => {
-      const s = only("b1");
-      Object.assign(s.docs.backlogItems.b1, { boardOwnerEmail: "editor@ph.example" });
-      s.docs.projects[PID].memberEmails = ["editor@ph.example"];
-      s.docs.projects.p2 = { name: "Weekly Project", createdAt: t(T0), memberEmails: ["editor@ph.example"] };
-      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "hidden", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      await c.page.selectOption("#board-group-by", "epic");
-      await c.click('.sched-strip .sched-btn[data-project-id="p2"]', "Scheduled in Weekly Project, above the epic lanes");
-      await c.waitText('.sched-row[data-row-id="weekly"]', "Mondays, 6:40 am");
-      await c.click('.sched-row[data-row-id="weekly"] .sched-menu-btn', "⋮");
-      await c.waitText('.sched-row[data-row-id="weekly"] .project-options-menu', "Only an admin can change");
-      await c.page.keyboard.press("Escape"); await c.page.keyboard.press("Escape");
-      await c.hidden("#sched-backdrop");
-      await c.page.selectOption("#board-group-by", "project");
-      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
-      await c.visible(btn);
-      assert.strictEqual(await c.page.locator(`${btn} .sched-badge`).count(), 0, "no badge at zero");
-      await c.click(btn, "the Scheduled icon");
-      await c.waitText("#sched-body", "Nothing is scheduled in this project.");
-      await c.visible('#sched-body [data-act="add"]', "a way to schedule a ticket");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/empty-${c.width}.png` });
     },
   },
   {

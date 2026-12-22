@@ -212,12 +212,6 @@ async function test(name, fn) {
     assert.deepStrictEqual(await sweep(NOW + 49 * MIN), ["a"], "tried again after 30");
   });
 
-  await test("a held ticket given a time of its own is started by its schedule, not when the limit lifts", async () => {
-    reset([{ id: "a", usageLimit: hold(at(-10)), scheduledBuildAt: at(600) }]);
-    await sweep(NOW);
-    assert.strictEqual(card("a").usageLimit, null);
-    assert.ok(!card("a").usageRestartAt);
-  });
   await test("Test step 4: a report that comes after the beat was read as lifted, or names another model, still counts as a failed test", async () => {
     const died = { status: "error", errorMessage: "usage-limit: all; resets unknown" };
     const fire = { buildAttemptId: "p", lastFire: { status: "started", sessionId: "p", at: at(16), buildAttemptId: "p", model: "standard" } };

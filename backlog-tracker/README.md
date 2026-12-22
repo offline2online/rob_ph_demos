@@ -380,16 +380,6 @@ ticket fires on its owner's Routine; only the owner can schedule an agent
 ticket. A flagged ticket or a closing release holds it until that clears (up to
 24 hours). Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
-**Scheduled tasks have their own panel (22 Dec 2026).** The clock icon in each
-project header opens a side panel with that project's scheduled tasks
-(`public/js/schedule-panel.js`; rules in `schedule-time.js`; address
-`#scheduled/<projectId>`). A ticket waiting for its time is there and not in the
-Backlog column; it returns to the board when it starts or its schedule is
-cleared. A recurring task is one record, `scheduleSeries/{id}`, that the panel,
-the next-run step and the missed-week check all read; the weekly visibility
-check is the first. Edit, run now, pause, resume and remove are in each row's ⋮
-menu. Full rules: `REQUIREMENTS.md` → "The Scheduled panel".
-
 ### The weekly visibility check schedules itself (22 Dec 2026)
 
 The weekly search and AI visibility check is a ticket in this project that runs,
@@ -398,9 +388,8 @@ closes itself and is followed by next week's (Mondays 6:40 am Sydney time).
 (`functions/weekly-visibility.js`), so a failed, stalled, dropped or archived run
 only costs that week: the next ticket says "Last weekly check was missed" under
 Needs attention, with the reason in its comments. It is a data run: no patch,
-test or release. An admin changes the day, time or frequency, pauses or
-stops it in the project's Scheduled panel, or with the MCP tool
-`set_visibility_check_schedule`. **It needs `www.google.com`**: the build
+test or release. An admin changes the day and time, or stops it, with the MCP
+tool `set_visibility_check_schedule`. **It needs `www.google.com`**: the build
 environment refused that address on 22 Dec 2026, and until it is allowed
 (claude.ai/code → the environment → Network access → Allowed domains) each run
 records why nothing was checked. Its Routine also needs the PH Agent Console
