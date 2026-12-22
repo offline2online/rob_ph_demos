@@ -435,6 +435,11 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-tabs .pd-tab { flex: 0 0 auto; }
 .vis-panel .vis-score-wrap { margin-bottom: var(--ap-s2); }
 .vis-panel .vis-tile { max-width: 560px; }
+/* goHunyb85omM2rNY1m70: the target to beat beside the scorecard, one above the other when narrow. */
+.vis-tops { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 0 var(--ap-s3); align-items: start; max-width: 1160px; }
+.vis-tops [data-vis-target] th[scope="row"] { overflow-wrap: anywhere; }
+.vis-aims { white-space: normal; min-width: 200px; }
+.vis-aim { display: block; overflow-wrap: anywhere; }
 .vis-tile-of { color: var(--text-muted); font-weight: 400 !important; }
 .vis-qview { margin: 0 0 var(--ap-s1); max-width: 100%; overflow-x: auto; }
 .vis-qview > button { white-space: nowrap; cursor: pointer; font: inherit; font-size: 13px; min-height: 44px; }
@@ -510,16 +515,29 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-chart .vis-base { stroke: var(--text-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .vis-chart .vis-mark line { stroke: var(--text-muted); stroke-width: 1.5; }
 .vis-chart .vis-mark path { fill: var(--text-muted); }
-.vis-chart [data-line="broadsign"] { opacity: .6; } .vis-chart polyline[data-line="broadsign"] { stroke-dasharray: 8 5; }
-.vis-swatch[data-line="broadsign"] { opacity: .6; border-top-style: dashed; }
-.vis-chart [data-line="onq"] { opacity: .35; } .vis-chart polyline[data-line="onq"] { stroke-dasharray: 2 5; }
-.vis-swatch[data-line="onq"] { opacity: .35; border-top-style: dotted; }
-/* Fusion Signage and Engagis (ticket 07c07bsHKzUuJM4b1Cyn): a dash-dot line and a long, thin dash. */
-.vis-chart [data-line="fusion"] { opacity: .8; } .vis-chart polyline[data-line="fusion"] { stroke-dasharray: 10 4 2 4; stroke-width: 1.5; }
-.vis-swatch[data-line="fusion"] { opacity: .8; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px, var(--primary) 8px 9px, transparent 9px 11px); }
-.vis-chart [data-line="engagis"] { opacity: .5; } .vis-chart polyline[data-line="engagis"] { stroke-dasharray: 16 6; stroke-width: 1.5; }
-.vis-swatch[data-line="engagis"] { opacity: .5; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 10px, transparent 10px 14px); }
+.vis-chart [data-dash="1"] { opacity: .6; } .vis-chart polyline[data-dash="1"] { stroke-dasharray: 8 5; }
+.vis-swatch[data-dash="1"] { opacity: .6; border-top-style: dashed; }
+.vis-chart [data-dash="2"] { opacity: .35; } .vis-chart polyline[data-dash="2"] { stroke-dasharray: 2 5; }
+.vis-swatch[data-dash="2"] { opacity: .35; border-top-style: dotted; }
+/* A competitor's stroke comes from its place in the list (1 to 9), since vendors are added from the
+   data (goHunyb85omM2rNY1m70). 3 and 4 (ticket 07c07bsHKzUuJM4b1Cyn): a dash-dot line and a long, thin dash. */
+.vis-chart [data-dash="3"] { opacity: .8; } .vis-chart polyline[data-dash="3"] { stroke-dasharray: 10 4 2 4; stroke-width: 1.5; }
+.vis-swatch[data-dash="3"] { opacity: .8; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px, var(--primary) 8px 9px, transparent 9px 11px); }
+.vis-chart [data-dash="4"] { opacity: .5; } .vis-chart polyline[data-dash="4"] { stroke-dasharray: 16 6; stroke-width: 1.5; }
+.vis-swatch[data-dash="4"] { opacity: .5; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 10px, transparent 10px 14px); }
+/* 5 to 9, the vendors from the data: thinner and lighter again, each with its own dash. */
+.vis-chart [data-dash="5"] { opacity: .7; } .vis-chart polyline[data-dash="5"] { stroke-dasharray: 3 3; stroke-width: 1.5; }
+.vis-swatch[data-dash="5"] { opacity: .7; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 2px, transparent 2px 4px); }
+.vis-chart [data-dash="6"] { opacity: .45; } .vis-chart polyline[data-dash="6"] { stroke-dasharray: 12 3 2 3 2 3; stroke-width: 2; }
+.vis-swatch[data-dash="6"] { opacity: .45; height: 2px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px, var(--primary) 8px 9px, transparent 9px 11px, var(--primary) 11px 12px, transparent 12px 14px); }
+.vis-chart [data-dash="7"] { opacity: .6; } .vis-chart polyline[data-dash="7"] { stroke-dasharray: 20 4; stroke-width: 1.5; }
+.vis-swatch[data-dash="7"] { opacity: .6; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 12px, transparent 12px 14px); }
+.vis-chart [data-dash="8"] { opacity: .35; } .vis-chart polyline[data-dash="8"] { stroke-dasharray: 6 8; stroke-width: 1.5; }
+.vis-swatch[data-dash="8"] { opacity: .35; height: 1.5px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 3px, transparent 3px 7px); }
+.vis-chart [data-dash="9"] { opacity: .45; } .vis-chart polyline[data-dash="9"] { stroke-dasharray: 14 4 6 4; stroke-width: 1; }
+.vis-swatch[data-dash="9"] { opacity: .45; height: 1px; border-top: 0; background: repeating-linear-gradient(90deg, var(--primary) 0 7px, transparent 7px 9px, var(--primary) 9px 12px, transparent 12px 14px); }
 .vis-also { margin: var(--ap-s1) 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.vis-also [tabindex] { overflow-wrap: anywhere; cursor: help; }
 .vis-also .funnel-info { font-size: 16px; }
 .vis-swatch-base { border-top: 1.5px dashed var(--text-muted); }
 .vis-swatch-mark { width: 0; height: 12px; border-top: 0; border-left: 1.5px solid var(--text-muted); }

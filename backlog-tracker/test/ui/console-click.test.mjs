@@ -4816,17 +4816,17 @@ const scenarios = [
       await c.click('#funnel-vis [data-vis-expand="retail-media-04"]', "expand a question");
       await c.visible('#funnel-vis [data-vis-history="retail-media-04"]', "its history");
       assert.strictEqual((await c.text('#funnel-vis [data-vis-question="retail-media-04"] [data-vis-cell="google-ai-overview"]')).trim(), "Named, cited");
-      // Omni-channel personalisation: no competitors set, so PH's own named and cited counts, "Competitors not set" in the tooltip.
+      // Omni-channel personalisation: its four starting competitors (goHunyb85omM2rNY1m70); one question is too thin to add more.
       await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
       await until(async () => (await panel()) === "omnichannel-personalisation", "its panel", 3000);
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/omnichannel-personalisation", "the tab is in the URL");
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "aria-selected"), "true");
       const op = '#funnel-vis [data-vis-h2h="omnichannel-personalisation"]';
-      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "none");
-      assert.match(await c.page.getAttribute(`${op} .funnel-ai-sub .funnel-info`, "title"), /^Competitors not set\./);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub"], "PH's line only");
-      assert.deepStrictEqual(await c.page.$$eval(`${op} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited"]);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1"]);
+      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "set");
+      assert.match(await c.page.getAttribute(`${op} .funnel-ai-sub .funnel-info`, "title"), /naming Dynamic Yield, Emarsys, MoEngage and Salesforce\..*Vendors are added from the data once answers to 5 questions are recorded/);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1", "dynamicyield=0 of 1", "emarsys=0 of 1", "moengage=0 of 1", "salesforce=1 of 1"]);
       assert.strictEqual(await c.page.locator(`${op} [data-vis-also]`).count(), 0, "no Also named line");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-vendor]", (els) => els.map((e) => e.dataset.visVendor)), ["Broadsign", "Salesforce"], "Named instead");
       assert.strictEqual(await qids(), "omnichannel-personalisation-01", "absent: in no top 10, not named, not cited");
@@ -5014,7 +5014,7 @@ const scenarios = [
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
       await c.visible(h2h, "the PH vs competitors block");
-      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-score-wrap")), "it sits under Retail media's scorecard");
+      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-tops")), "it sits under Retail media's scorecard and target to beat");
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
       assert.strictEqual(await c.page.locator(`${h2h} [data-vis-fold]`).count(), 0, "always open, no fold");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
@@ -5072,6 +5072,45 @@ const scenarios = [
       await c.click("#funnel-vis-form-save", "Save");
       const locQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "onQ CMS alternatives for retail media"), "the located question's write", 5000);
       assert.strictEqual(locQ.data.location, "Australia");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // goHunyb85omM2rNY1m70: the top performers in AI answers are tracked beside the fixed competitors, marked "From
+    // data"; one that dropped out is named on a quieter line; the target to beat gives the leaders, both shares and the
+    // gap; an excluded vendor (Criteo, a retailer's own network) is in none of them; the work list says what each
+    // ticket is aimed at.
+    name: "Conversion Funnel: Search & AI visibility - top performers added from the data, one dropped out, the target to beat and what the work is aimed at",
+    seed: () => {
+      const ds = (runDate, n, otherVendors, named = false) => [`${runDate}_google-ai-overview_retail-digital-signage-0${n}`, { runDate, surface: "google-ai-overview", questionId: `retail-digital-signage-0${n}`, industry: "retail-digital-signage", siteRank: null, named, cited: false, otherVendors, citedSources: [] }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`retail-digital-signage-0${n}`, { industry: "retail-digital-signage", text: `Signage question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ...[1, 2, 3, 4, 5].map((n) => ds("2026-12-01", n, n < 3 ? ["Old Co", "Criteo"] : [])),
+          ...["2026-12-08", "2026-12-15"].flatMap((d) => [ds(d, 1, ["OptiSigns", "ScreenCloud", "Yodeck", "Walmart Connect"]), ds(d, 2, ["ScreenCloud", "Walmart Connect", "V1"]), ds(d, 3, ["Yodeck", "OptiSigns", "ScreenCloud", "V2"]), ds(d, 4, ["OptiSigns", "Criteo", "V1", "V2"]), ds(d, 5, ["V1", "V2"], true)]),
+        ]),
+      });
+      s.docs.backlogItems.aim = { projectId: PID, title: "Search & AI: retail signage page", desc: "Aimed at: OptiSigns · retail-digital-signage-01", type: "feature", category: "Website", status: "backlog", createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      const h = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
+      await c.visible(h, "the head-to-head");
+      const legend = await c.page.$$eval(`${h} [data-vis-vendor-line]`, (els) => els.map((e) => `${e.children[1].textContent}${e.querySelector("[data-vis-from-data]") ? "*" : ""}`));
+      assert.deepStrictEqual(legend, ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis", "OptiSigns*", "ScreenCloud*", "V1*", "V2*", "Yodeck*"], "the added vendors are marked, the fixed ones are not; no Criteo or Walmart Connect");
+      const strokes = await c.page.$$eval(`${h} .vis-chart polyline`, (els) => els.map((e) => { const g = getComputedStyle(e); return `${g.strokeDasharray}|${g.strokeWidth}|${g.opacity}`; }));
+      assert.deepStrictEqual([strokes.length, new Set(strokes).size], [10, 10], "every line is drawn differently");
+      assert.strictEqual((await c.text(`${h} [data-vis-dropped-vendor="oldco"]`)).trim(), "Old Co (1 Dec 2026)");
+      assert.match(await c.page.getAttribute(`${h} [data-vis-dropped-vendor="oldco"]`, "title"), /^1 Dec 2026: 2 of 5; 8 Dec 2026: 0 of 5/, "its history is kept");
+      const target = await c.page.$$eval('#funnel-vis [data-vis-target="retail-digital-signage"] [data-vis-target-row]', (els) => els.map((e) => [...e.children].map((x) => x.textContent.trim()).filter(Boolean).join(" | ")));
+      assert.deepStrictEqual(target, ["OptiSigns, ScreenCloud, V1 and V2 | 40% | 6 of 15", "Personalisation Hub | 13.3% | 2 of 15", "Gap | 26.7 pts behind"]);
+      await c.visible('#funnel-vis [data-vis-work-item="aim"]', "the work ticket");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-work-item="aim"] [data-vis-work-aimed]')).trim(), "OptiSigns: Signage question 1");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },

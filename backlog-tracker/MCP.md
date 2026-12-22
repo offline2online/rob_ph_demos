@@ -793,6 +793,44 @@ Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
 `whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
 schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
+### Search & AI: competitors and the target to beat
+
+(22 Dec 2026, ticket goHunyb85omM2rNY1m70; `visibility-core.js`.) What
+`get_visibility_summary` adds per group to "Search & AI visibility over MCP":
+
+- `competitors` (`[{key, name, source, since}]`): the fixed ones (`source`
+  "fixed", `GROUP_VENDORS`), then the top performers in AI answers (`source`
+  "data", `since` the first run they were in): the top 5 by share of AI answers
+  over the last four runs with an AI answer, named in at least two, once those
+  answers cover 5 different questions (`TOP_RULE`). A fixed one in the top 5
+  keeps its place, so fewer are added. Spellings are merged first and an answer
+  counts a vendor once; any entry starting "Salesforce" is Salesforce.
+- `droppedCompetitors`: added before, no longer in the top 5 (`since`, `until`,
+  `history` per run). `ranking`: the ranking itself.
+- **Never added, never a leader**: `EXCLUDED_VENDORS`, the one list to edit:
+  Criteo, Vistar Media, Zitcha, retailers and their own media networks.
+- `targetToBeat`: `{leaders, leader: {n, of, share}, ph: {n, of, share}, gap,
+  previousGap, runs, questions, provisional}` over the same runs. `gap` is the
+  points PH is behind (negative when ahead); `provisional` means too few
+  questions to rank vendors yet.
+- `targetQuestions`: active questions whose latest AI answer names a tracked
+  competitor and not PH, those naming a leader first.
+
+**The weekly optimisation run** is the agent work that improves the website and
+files "Search & AI:" tickets. It is not the weekly rankings run, which only
+measures. For each focus group it:
+
+1. reads `targetToBeat`, and works to get PH above the leader;
+2. works through `targetQuestions` in order, then `absentQuestions`;
+3. writes on each ticket, in the description or a comment, one line per change:
+   `Aimed at: OptiSigns · retail-digital-signage-01` (competitors, then question
+   ids, each separated by commas). `work[].aimedAt` and the Search & AI work list
+   read it back;
+4. compares `gap` with `previousGap` to see whether earlier changes helped.
+
+Tracking a vendor is measurement only: never create a comparison page for it, or
+name it on the website, because it is tracked.
+
 ### Write tools: skills library, help centre, copied documents and limits
 
 **The skills library is organisation-wide, not per-project** — a shared
@@ -1810,18 +1848,19 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
 **inactive, not deleted** (rows and history kept), so the weekly run skips them.
 **Competitors are per group** (`GROUP_VENDORS`):
 
-| Group | Competitors | Also named (not a competitor) |
+| Group | Fixed competitors | Also named (not a competitor) |
 |---|---|---|
 | `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
 | `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
-| `omnichannel-personalisation` | none set yet (PH's own counts only) | none |
+| `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
+
+Added from the data: "Search & AI: competitors and the target to beat".
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
   `{id, industry, industryName, text, active, location}` (country to search
   from, or null). Active only by default: the focus groups' questions.
 - `get_visibility_summary` (viewer; optional `industry`; none = the three focus
-  groups, any other by slug). Per group: `competitors`, `alsoNamed` (`[{key,
-  name}]`); `ranked` (questions in the top 10 on any surface, of those checked),
+  groups, any other by slug). Per group: `competitors`, `alsoNamed`; `ranked` (questions in the top 10 on any surface, of those checked),
   `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
   baselineShare, baselineDate, baselineChange}` (points against the previous
@@ -1832,12 +1871,11 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
   recomputed from `otherVendors`; PH counts null where not checked, as on
-  `web-search`; `competitors` only the group's own, `{}` for Omni-channel
-  personalisation; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  `web-search`; a bare "Fusion" is not Fusion Signage). Criteo is also named
   on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
   `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
-  projectId, status, column, liveDate, groups}`, live first (`liveDate`: UTC day
+  projectId, status, column, liveDate, groups, aimedAt}`, live first (`liveDate`: UTC day
   of `mergedAt`, else of entering Deployed); for `industry`, its own and
   site-wide; with none, the focus groups' and site-wide. Quote it in the weekly
   rankings report.
@@ -1848,7 +1886,7 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
   `cited` true, false or null; `citedSources` become domains. Any invalid id,
   surface, industry, rank or date refuses the whole call. Row id
   `runDate_surface_questionId`: re-sending a run replaces its rows.
-- Each tool first runs the seed steps, each once under its own marker (42
+- Each tool first runs the seed steps, each once under its own marker (52
   active questions on a fresh database, the focus groups' only; steps and
   baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
   A person's edits and runs are left as they are. Questions are edited on the page.

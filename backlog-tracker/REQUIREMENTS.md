@@ -7975,6 +7975,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        deletes no row. After it, a fresh database has 42 active questions (33
        Retail Media, 4 Omni-channel personalisation, 5 Digital signage for
        retail); the counts below are before it.
+    11. `visibilitySeedOmniQuestions` (ticket goHunyb85omM2rNY1m70): ten more
+       Omni-channel personalisation questions, `omnichannel-personalisation-05`
+       to `-14` (`OMNI_QUESTIONS`), active, worded as buyers search, no location,
+       with no rows (the weekly run records their baseline): "Best omnichannel
+       personalization platforms for retailers", "How to use online customer data
+       to personalize the in-store experience", "How to use loyalty data to
+       personalize offers in store and online", "Best customer engagement
+       platform for omnichannel retailers", "Dynamic Yield / Emarsys / MoEngage /
+       Salesforce Marketing Cloud alternatives for retail" (four questions),
+       "Dynamic Yield vs Salesforce Personalization" and "Emarsys vs MoEngage".
+       Each starting competitor is named in one alternatives and one comparison
+       question, so the wording favours none. Create-only. After it, 52 active
+       questions, 14 of them Omni-channel personalisation.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -8018,19 +8031,22 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
     CmyZ9LwO1iig8O16FmhS):** every vendor is defined once in `VENDORS`
     (`{key, name, aliases}`), and `GROUP_VENDORS` in `visibility-core.js` is the
-    one place that says, per focus group, who it is compared against
-    (`competitors`) and who is only counted as also named (`alsoNamed`):
+    one place that says, per focus group, who it is always compared against
+    (`competitors`, the fixed ones; top performers are added from the data, next
+    bullet) and who is only counted as also named (`alsoNamed`):
     - Retail media: competitors Broadsign, onQ Digital, Fusion Signage, Engagis;
       also named Criteo.
     - Digital signage for retail: competitors Broadsign, onQ Digital, Fusion
       Signage, Engagis; nothing also named.
-    - Omni-channel personalisation: no competitors set yet; nothing also named.
-      Adding vendor keys to its `competitors` turns its head-to-head on, history
-      included, with no other change.
+    - Omni-channel personalisation: competitors Dynamic Yield, Emarsys, MoEngage
+      and Salesforce (Rob, 22 Dec 2026); nothing also named. "Salesforce
+      Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud" and
+      its other products count as Salesforce; "SAP Emarsys" and "SAP Engagement
+      Cloud" (its 2026 name) as Emarsys.
     A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
     `ALSO_NAMED` remain as Retail media's lists for callers that read them.
     **Broadsign, onQ Digital, Fusion Signage and
-    Engagis are the four tracked competitors** (Rob, 16 Dec 2026: onQ
+    Engagis are the four fixed competitors of Retail media and Digital signage for retail** (Rob, 16 Dec 2026: onQ
     Digital publishes head-to-head pages against Fusion Signage and Engagis;
     Vistar Media is not tracked). For onQ Digital (onQ Digital Group,
     onqdigitalgroup.com.au, Melbourne: screens, its own onQ CMS, a programmatic
@@ -8062,6 +8078,57 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     one release whatever the group's lists (`DEPRECATED_NAMED_FIELDS`). The
     counts are recomputed from the stored `otherVendors`, so a list edited later
     applies to every run already recorded.
+  - **Top performers added from the data (ticket goHunyb85omM2rNY1m70; Rob, 22 Dec
+    2026: track PH against the vendors that perform best in AI answers).** After
+    every run each focus group's vendors are ranked by share of AI answers (rows
+    where `named` was checked, whatever the surface) over the last four runs
+    that have an AI answer (a run where none showed does not use up a place). The
+    top 5, named in at least two of those answers, are tracked beside the fixed
+    competitors, everywhere a competitor is counted (`TOP_RULE`, `rankVendors`,
+    `trackedVendors` in `visibility-core.js`):
+    - A fixed competitor in the top 5 holds its place there, so fewer are added.
+      Equal shares go to the vendor named more in the latest run, then by name.
+    - With answers to fewer than 5 different questions the group is too thin to
+      rank and nothing is added; asking the same few again does not help.
+    - Spellings are merged before counting, and an answer counts a vendor once:
+      fixed competitors by their aliases (any entry whose first word is
+      "Salesforce" is Salesforce), the rest by `VENDOR_SPELLINGS` and by
+      name with case and punctuation ignored ("Screen Cloud" is ScreenCloud).
+    - Each tracked vendor carries `source`: "fixed", or "data" with `since`, the
+      first run it was in the top 5. One that leaves the top 5 is no longer a
+      competitor; it is listed as dropped with `since`, `until` and its count in
+      every run, and comes back by itself if it returns.
+    - **Never added:** `EXCLUDED_VENDORS`, the one list to edit: Criteo (stays also
+      named), Vistar Media, Zitcha, retailers and their own media networks (Walmart
+      Connect, Roundel, Best Buy Ads, Kroger Precision Marketing, Tesco Media,
+      Amazon Ads, Instacart Ads and others; they are not vendors) and
+      Personalisation Hub itself. Instacart Carrot Ads is sold to retailers, so it
+      is a vendor. An excluded name is not ranked, added or a leader.
+    - It is computed from the stored rows, never stored, so the page and
+      `get_visibility_summary` agree and an edited list applies to every run.
+    - Tracking a vendor is measurement only: it creates no comparison page and
+      never mentions the vendor on the website.
+    On the runs stored by 15 Dec 2026, Digital signage for retail adds OptiSigns,
+    ScreenCloud and Yodeck; Omni-channel personalisation is too thin.
+  - **Target to beat (ticket goHunyb85omM2rNY1m70):** beside each tab's scorecard, a
+    tile with the current leader (the tracked competitor AI answers name most;
+    all of them when equal), its share of AI answers, PH's share and the gap in
+    points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
+    and the runs covered. It reads the same four-run window as the ranking, so
+    PH's share can differ from the scorecard's, which is the latest run only (the
+    tooltip says so). It shows while a group is too thin to rank too
+    (`provisional`). `targetToBeat` in the summary holds the same numbers and the
+    previous run's gap (`previousGap`), and `targetQuestions` lists where to work
+    first: active questions whose latest AI answer names a tracked competitor and
+    not PH, those naming a leader first.
+  - **Optimisation follows the gap (ticket goHunyb85omM2rNY1m70):** the weekly
+    optimisation run reads `targetToBeat`, works through `targetQuestions` in
+    order, and records on each "Search & AI:" ticket, one line per change, `Aimed
+    at: <competitor, ...> · <question id, ...>` (`MCP.md` → "Search & AI:
+    competitors and the target to beat"). It is the agent work that improves the
+    website; the weekly rankings run only measures. `aimedAtOf` reads the lines back from the ticket's
+    description and comments: `aimedAt` in the summary's `work`, and the "Aimed at"
+    column of the Search & AI work list ("–" when none is recorded).
   - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
     CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
@@ -8075,10 +8142,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
     dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
     Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
-    by stroke); then a small table of the latest run per surface (Answers, PH
+    by stroke, which comes from the vendor's place in the list, `data-dash` 1 to
+    9). Vendors added from the data follow the fixed ones, marked "From data" in
+    the legend, and those that dropped out are named on a quieter line under the
+    table ("No longer in the top 5: Grocery TV (13 Dec 2026)", each run's count on
+    hover); then a small table of the latest run per surface (Answers, PH
     named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
     the surface never checks it; it scrolls sideways at phone width). A group
-    with no competitors set (Omni-channel personalisation) shows the same block
+    with no competitors set (none of the three today) shows the same block
     with PH's line and PH's named and cited counts only, and its heading's
     tooltip starts "Competitors not set" (no copy under the chart); its Named
     instead table is beside the trend as on every tab. **Criteo is not
@@ -8122,7 +8193,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
     and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
-    entered Deployed, `statusEnteredAt`). An archived ticket is listed only
+    entered Deployed, `statusEnteredAt`), and what it is aimed at. An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
     of every group the title names, or of every group for site-wide work
@@ -8153,7 +8224,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     groups only, in tab order (any other group when asked for by its slug), and
     `list_visibility_questions` (active questions, its default) lists only their
     questions. The summary lists the active questions where the site is absent, for
-    the weekly blog routine's content gaps, and per group `competitors` and
+    the weekly blog routine's content gaps, and per group `targetToBeat`, `targetQuestions`, `competitors` (with
+    `source`), `droppedCompetitors`, `ranking` and
     `alsoNamed` (`[{key, name}]`, from `GROUP_VENDORS`) and `headToHead`: the
     same counts per surface for the latest run and every run: PH (`brandNamed`,
     `brandCited`) and that group's competitors (`competitors: {key: count}`)
