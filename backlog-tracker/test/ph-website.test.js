@@ -113,7 +113,7 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (Ln0LKfIbrUTiRubxMAtq): the in-store retail media statistics page: the weekly source check against a stub web (real
 // data files nothing; a broken URL or changed quote in a test copy files one ticket in the dry run), the quarterly rule, the data build,
-// the workflow file to install and the Elementor link lines (no network).
+// no workflow file left to copy and the Elementor link lines (no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "stats-check.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (HUjKekXDdgYX69DEh6wy): the industry pages' signage H2s, FAQ mounts, connected band and Home's white label links

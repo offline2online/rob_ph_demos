@@ -57,6 +57,7 @@ const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordP
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
+const statsCheck = require("./stats-check-sweep");
 const { syncProjectDocs, syncAllProjectDocs, resolveRepoFolder } = require("./docs-sync-lib");
 const { syncMirroredInterfaces } = require("./interface-mirror-lib");
 const { hasIntakePlaceholder } = require("../functions/intake");
@@ -9100,6 +9101,40 @@ async function sweepContextBackfill({ gh = (args) => run("gh", args) } = {}) {
   return plan;
 }
 
+// The weekly source check of the statistics page: schedule, retries and the
+// marker are in scripts/stats-check-sweep.js. Runs last, after the run's
+// health is recorded, and never fails the run.
+async function weeklyStatsCheck() {
+  try {
+    const url = `${FIRESTORE_BASE}/${statsCheck.STATS_MARKER}`;
+    await statsCheck.sweepStatsCheck({
+      getMarker: async () => {
+        const res = await fetch(url, { headers: await firestoreHeaders() });
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`GET ${statsCheck.STATS_MARKER} failed: ${res.status} ${await res.text()}`);
+        return fdoc((await res.json()).fields || {});
+      },
+      putMarker: async (fields) => {
+        const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+        const res = await fetch(`${url}?${mask}`, { method: "PATCH", headers: await firestoreHeaders(), body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }) });
+        if (!res.ok) throw new Error(`PATCH ${statsCheck.STATS_MARKER} failed: ${res.status} ${await res.text()}`);
+      },
+      // The check runs with a board token, so it runs main's copy, never a train's.
+      token: async () => { run("git", ["checkout", "main", "--quiet"]); return getAccessToken(); },
+      openTickets: () => runQuery({
+        from: [{ collectionId: "backlogItems" }],
+        where: { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: statsCheck.PH_WEBSITE_PROJECT_ID } } },
+        select: { fields: ["title", "status"].map((fieldPath) => ({ fieldPath })) },
+      }),
+      createTicket: createFixTicket,
+      scrub: scrubSecrets,
+      runUrl: process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
+    });
+  } catch (err) {
+    console.log(`[stats-check] failed: ${scrubSecrets(err.message)}`);
+  }
+}
+
 async function reconcileDeployStatuses() {
   const byConclusion = (value) => runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -9878,6 +9913,8 @@ async function main() {
   await syncDocsWhenMainMoves();
 
   await recordPipelineHealth("success");
+
+  await weeklyStatsCheck();
 }
 
 // Guarded so this file can be `require()`d (e.g. from a test that only
@@ -9904,6 +9941,8 @@ module.exports = {
   sweepStuckTrains,
   // test/context-backfill-dispatch.test.js — the search index is re-built after a pipeline deploy
   contextBackfillPlan, sweepContextBackfill, CONTEXT_BACKFILL_WORKFLOW,
+  // test/stats-check-sweep.test.js — the statistics page's weekly source check
+  weeklyStatsCheck,
   // test/self-heal.test.js — rebuild, wait for the release, or ask a person
   dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, getDependency,
   // test/contract-review.test.js — contract-change review flags
