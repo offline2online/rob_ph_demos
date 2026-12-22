@@ -40,6 +40,14 @@ assert.strictEqual(row({ sources: src, ...pending({ retire: true }) }).waiting, 
 assert.strictEqual(row({ sources: src, ...pending({ changes: { ownerPageId: null }, offPage: true }) }).waiting, "Removal waiting");
 assert.deepStrictEqual([row({ status: "proposed" }).waiting, row({ status: "proposed" }).held], ["Held for Rob", true]);
 assert.strictEqual(row({ status: "retired" }).waiting, "");
+// What Rob is asked about (ownerQueue): held and fact checked, a live question's own text included.
+const judged = (d, more = {}) => { const hash = textHash(entry(d)); return row({ ...d, review: { hash, result: "needs-rob", reason: "r", model: "m", runId: "r" }, ...(more.decision ? { decision: { hash, by: "o", at: "2026-12-22T00:00:00Z", ...more } } : {}) }); };
+assert.strictEqual(row({ status: "proposed" }).needs, false, "not checked yet");
+assert.deepStrictEqual([judged({ status: "proposed" }).waiting, judged({ status: "proposed" }).needs], ["Held for Rob", true]);
+assert.deepStrictEqual([judged({ status: "proposed", ownerPath: "" }).waiting, judged({ status: "proposed", ownerPath: "" }).needs], ["Held, not ready", false]);
+assert.deepStrictEqual([judged({}).waiting, judged({}).needs, judged({}).held], ["Needs Rob", true, false]);
+assert.deepStrictEqual([judged({}, { decision: "rejected", comment: "x" }).waiting, judged({}, { decision: "rejected", comment: "x" }).needs], ["Sent back", false]);
+assert.deepStrictEqual([judged({}, { decision: "approved" }).waiting, judged({}, { decision: "approved" }).needs], ["", false]);
 assert.deepStrictEqual(row({ slugs: ["banking", "omnichannel-personalisation"] }).categories, ["omnichannel-personalisation"]);
 assert.strictEqual(row({ ownerPath: "" }).page, NO_PAGE);
 

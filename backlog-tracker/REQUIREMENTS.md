@@ -10609,7 +10609,9 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     checked, Change waiting, Failed…).
   - **Filters** are the Prospects (TAM) header-row pattern (`public/js/grid-filters.js`,
     shared by both): question text, web page, help article, industry, category and
-    status, plus **Needs you** (the questions held for Rob, `matchesCheck(e, "held")`).
+    status, plus **Needs you** (what Rob is asked about, `ownerQueue`: the same list as his review
+    ticket below; a held question not fact checked yet, or that could not be published, reads
+    "Held for Rob" or "Held, not ready" in the grid and is not in it).
     They combine and are kept in the address
     (`?q=&page=&article=&industry=&category=&status=&needs=you`, commas between values).
   - **Help articles** are read from the links in the answer (`linkedArticles`,
@@ -10641,7 +10643,8 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   - **Approve never skips the fact check** (`approvalFor`): only a text that has been checked
     and did not fail can be approved. A proposed question whose text passed goes live, by any
     editor. A held one, or one sent back earlier, is the owner's decision, and only the account
-    owner can give it; the same goes for a waiting retirement or removal from a page. The text
+    owner can give it; the same goes for a waiting retirement or removal from a page, and for a
+    live question whose own text is held. The text
     being approved is shown in the question asked. Otherwise the menu says why it is off.
   - **Edit and the web page:** a page change that takes a live question off the website waits as
     "Removal waiting", and the form refuses it together with new text. New text saved while a
@@ -10683,8 +10686,39 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     reviewer can also refer one. A held change publishes only after a check that
     did not fail and the owner's approval of that exact text; a rejection carries
     a comment back to the agent. The decision is made with a console sign-in as the
-    account owner (`POST /mcp/site-questions/decide`), never over MCP. The one
-    review ticket for the lot is ticket xwMyb9PcQ5lrsIhMBCTz.
+    account owner (`POST /mcp/site-questions/decide`), never over MCP; an approval
+    publishes in the same write. How he is asked: "The one review ticket" below.
+  - **The one review ticket (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz).** Rob, 22 Dec
+    2026: it must be very easy to check and confirm.
+    - **What is on it** (`ownerQueue`): every question that is held, fact checked and could be
+      published: a waiting change, a proposed question, or a live question whose own text is
+      held (so the first fact check's `needs-rob` questions are on it too, never one ticket each).
+      The Needs you filter and the ticket use this one list, so they always match.
+    - **One Staff Kanban ticket** (`functions/site-questions-review.js`), assigned to the account
+      owner (the admin whose sign-in carries the `owner` claim), in Backlog, High priority, label
+      `question-bank`. Raised only when something is on the list; new questions join the open one;
+      closed by itself when nothing is left (Completed when the owner decided something, Withdrawn
+      when the agents took it all back). **Deadline:** 2 working days (Sydney) after the oldest
+      question still on it was added. `consoleConfig/siteQuestionsReview {key, busyUntil}` names the
+      ticket and is written in the transaction that raises it, so two are never open. It is
+      worked out again on every write to the bank, after the backfill, after his decisions and
+      hourly. Closed or deleted by hand while questions are held, it is raised again.
+    - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
+      bank): each question with its proposed answer, what changed and the text until now, why it is
+      held, what the fact check said, sources, page, and a link that opens it in Support › Question
+      bank; new and changed ones first, then those on the website now. The stored description is the
+      same list with links, for MCP and search; editing it, or moving the ticket, approves nothing.
+    - **One approve for the lot:** every question starts switched on. Switched off, it is taken out:
+      it stays held and on the ticket. **Send back** needs a comment. One button sends them all
+      (`{items: [{id, hash, decision, comment}]}`, at most 100 a call); only the account owner has
+      the controls. Each is decided by itself: a text that has changed since it was shown is refused
+      and the rest go through. Approved questions publish and sync with nothing more asked; one sent
+      back is in the agent's queue (`check: "failed"`) with the comment.
+    - **A live question** stays on the website whatever is decided: approved, its marks clear;
+      sent back, it is marked Sent back until its text changes.
+    - Every decision is in the question's change history (`decided`), and the ticket's activity says
+      how many were approved and sent back. Tests: `test/site-questions-review.test.js`, TC-QR1 and
+      TC-QR2 in `test/ui/staff-kanban.test.mjs`.
   - **The live version stays up:** the top-level fields are always the live
     text; a change to a live question waits in `pending` and replaces it only when
     cleared, in one transaction. A failed check goes back to the agent. Before

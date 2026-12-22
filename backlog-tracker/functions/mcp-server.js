@@ -55,6 +55,7 @@ const leads = require("./leads");
 const prospects = require("./prospects");
 const visibility = require("./visibility");
 const siteQuestions = require("./site-questions");
+const questionReview = require("./site-questions-review");
 const releaseGroups = require("./release-groups");
 // Staff Kanban's voice agent fill (functions/kanban.js). "unset" until the
 // ANTHROPIC_API_KEY repo secret is added (the deploy workflow writes the
@@ -6447,7 +6448,7 @@ async function handleClaimsSync(req, res) {
 }
 
 // The owner's decision on a held question bank change (site-questions.js, decideQuestion): the
-// account owner signed in to the console, never an agent. {id, hash, decision, comment}.
+// account owner signed in to the console, never an agent. {id, hash, decision, comment}, or {items: [those]}.
 async function handleSiteQuestionDecision(req, res) {
   if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
   if (rateLimited(req, "site-question-decide", 120)) return tooMany(res);
@@ -6455,6 +6456,13 @@ async function handleSiteQuestionDecision(req, res) {
   if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
   if (!(await isOwnerEmail(who.user.email))) { res.status(403).json({ error: "only the account owner decides on held questions" }); return; }
   await siteQuestions.ensureReady(db());
+  // {items: [...]}: the review ticket's one approve for the lot, then the ticket is brought up to date.
+  if (req.body && Array.isArray(req.body.items)) {
+    const lot = await questionReview.decideLot(req.body, who.user.email);
+    if (lot.error) { res.status(409).json({ error: lot.error }); return; }
+    res.status(200).json(lot);
+    return;
+  }
   const out = await siteQuestions.decideQuestion(req.body, who.user.email, db());
   if (out.error) { res.status(409).json({ error: out.error }); return; }
   res.status(200).json({ id: out.id, published: out.published, ...out.outcome });

@@ -3089,6 +3089,9 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // The architecture page's draw.io sync (drawio-doc.js), in case the
     // pipeline trigger above has been quiet.
     try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }
+    // Question bank: the review ticket, for what no question's own write shows (a newly tracked competitor, a
+    // ticket closed or deleted by hand, a change missed).
+    await require("./site-questions-review").keepQuietly("hourly");
     // Question bank → WordPress: the daily drift check (site-questions-sync.js), once a day.
     try { const out = await getSiteQuestionSync().driftIfDue(); if (!out.skipped) logger.info("question bank drift check", out); } catch (err) { logger.error("question bank drift check failed", { error: String((err && err.message) || err) }); }
   }
@@ -3158,6 +3161,9 @@ const SQ_SYNC_OPTS = { secrets: [MEDIA_KEYS_ENC_KEY], timeoutSeconds: 300, maxIn
 exports.onSiteQuestionWritten = onDocumentWritten({ document: "siteQuestions/{questionId}", ...SQ_SYNC_OPTS }, async (event) => {
   const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
   const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  // The one Staff Kanban ticket of questions held for the owner (site-questions-review.js). Before the exits
+  // below: what holds a question changes nothing WordPress shows.
+  await require("./site-questions-review").keepQuietly("change");
   if (!after) return;
   // Only what WordPress shows: question, answer, owner page, order, status, parent.
   const keys = ["question", "answer", "ownerPageId", "order", "status", "parentId"];

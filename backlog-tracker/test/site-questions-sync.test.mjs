@@ -13,6 +13,7 @@ let stubDb = null;
 const origLoad = Module._load;
 Module._load = function (request, ...rest) {
   if (request === "firebase-admin/firestore") return { FieldValue: { serverTimestamp: () => "2026-12-16T04:00:00.000Z" }, getFirestore: () => stubDb };
+  if (request === "./site-questions-review") return { keepQuietly: async () => {} }; // the owner's ticket: site-questions-review.test.js
   return origLoad.call(this, request, ...rest);
 };
 const { createSiteQuestionSync, createWpClient, basicFromKeys, NO_CREDENTIAL } = require("../functions/site-questions-sync.js");

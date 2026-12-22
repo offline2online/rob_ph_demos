@@ -16,6 +16,7 @@ let stubDb = null;
 const origLoad = Module._load;
 Module._load = function (request, ...rest) {
   if (request === "firebase-admin/firestore") return { FieldValue: { serverTimestamp: () => "SERVER_TS" }, getFirestore: () => stubDb };
+  if (request === "./site-questions-review") return { keepQuietly: async () => {} }; // the owner's ticket: site-questions-review.test.js
   return origLoad.call(this, request, ...rest);
 };
 const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, consoleManage, historyOf } = require("../functions/site-questions.js");

@@ -1,7 +1,7 @@
 // What Support › Question bank shows about each question (question-bank-section.js), worked out from
 // the bank (site-questions-core.js), the console's Help Centre articles and the weekly search and AI
 // checks (visibility-core.js). Pure: no page, no database (tested in test/question-bank-core.test.mjs).
-import { answerLinks, gateOf, isWaiting, matchesCheck, pageLabel, questionKey, GATE_LABELS } from "./site-questions-core.js";
+import { answerLinks, gateOf, isWaiting, marksOf, matchesCheck, ownerQueue, pageLabel, questionKey, GATE_LABELS, MARK_LABELS } from "./site-questions-core.js";
 import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText } from "./visibility-core.js";
 
 const SITE = "https://personalisationhub.com";
@@ -89,18 +89,22 @@ export function aiText(ai) {
 
 // ── The rows ─────────────────────────────────────────────────────────────────
 export const waitingLabel = (p) => (p.retire ? "Retirement waiting" : p.offPage ? "Removal waiting" : "Change waiting");
-// What the Status cell adds: where the change that waits stands, or "".
-function waitingText(e) {
-  if (e.status === "retired" || !isWaiting(e)) return "";
-  const { state } = gateOf(e);
+// What the Status cell adds: where the change that waits stands; for a live question with none, that its
+// own text is held for Rob or was sent back; or "". `needs`: is it one Rob is asked about (ownerQueue)?
+function waitingText(e, needs) {
+  if (e.status === "retired") return "";
+  if (!isWaiting(e)) return needs ? MARK_LABELS["needs-rob"] : marksOf(e).includes("rejected") ? MARK_LABELS.rejected : "";
+  const { state, readyForDecision } = gateOf(e);
+  if (readyForDecision && !needs) return "Held, not ready"; // checked, but it could not be published
   return e.pending && ["needs-review", "clear"].includes(state) ? waitingLabel(e.pending) : GATE_LABELS[state];
 }
 export const byWhom = (email) => (email === "seed" ? "the import" : String(email || ""));
 export function bankRows(entries, { articles, visibility }) {
+  const asked = new Set(ownerQueue(entries).map((e) => e.id));
   return entries.map((e) => ({
     id: e.id, question: e.question, page: e.ownerPath || NO_PAGE, pageLabel: e.ownerPath ? pageLabel(e.ownerPath) : "No page",
     articles: linkedArticles(e.answer, articles), industry: e.industry, categories: categoriesOf(e),
-    status: e.status, waiting: waitingText(e), held: matchesCheck(e, "held"), ai: aiPerformance(e, visibility),
+    status: e.status, waiting: waitingText(e, asked.has(e.id)), held: matchesCheck(e, "held"), needs: asked.has(e.id), ai: aiPerformance(e, visibility),
     sources: e.sources, updatedAt: e.updatedAt || "", updatedBy: byWhom(e.updatedByEmail),
   }));
 }

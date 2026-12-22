@@ -76,6 +76,8 @@ export function taskFromDoc(id, d) {
     links: Array.isArray(d.links) ? d.links : [],
     // An admin's unlock of a locked ticket (yrjTyVBTfy09asCsoxqN); the server clears it.
     lockOverride: d.lockOverride && typeof d.lockOverride === "object" ? d.lockOverride : null,
+    // The question bank's review ticket (KB-TASK-12b): written by the server only.
+    questionReview: d.questionReview && typeof d.questionReview === "object" ? d.questionReview : null,
     flagged: !!d.flagged,
     needsMoreWork: normNeedsWork(d.needsMoreWork),
     watchers: Array.isArray(d.watchers) ? d.watchers : [],

@@ -10261,6 +10261,8 @@ function loadStaffKanban() {
         projects: () => projects,
         interfaces: () => interfaces,
         confirm: (message, opts) => showConfirmDialog(message, opts),
+        // The question bank's review ticket: its approve panel (question-review.js).
+        questionReview: (el, opts) => import("./question-review.js").then((m) => m.mountQuestionReview(el, { db, isOwner: signedInAsOwner, apiHeaders: consoleApiHeaders, ...opts })),
         go: (sub, params) => {
           const qs = params ? new URLSearchParams(params).toString() : "";
           setRouteHash(`#staff-kanban${sub ? "/" + sub : ""}${qs ? "?" + qs : ""}`);

@@ -30,7 +30,7 @@
     "test:editor": "node ui/run-ui.mjs faq-editor-load.test.mjs",
     "test:preview-url": "node preview-url-page.test.js",
     "test:preview-url-pin": "node preview-url-pin.test.js",
-    "test:auth-gate": "node auth-gate.test.mjs",
+    "test:auth-gate": "node auth-gate.test.mjs && node site-questions-review.test.js",
     "test:routine-binding": "node routine-binding-trigger.test.js && node owner-firing.test.js && node contract-review.test.js && node owner-fire.test.mjs && npm run test:skill-history"
   },
   "devDependencies": {

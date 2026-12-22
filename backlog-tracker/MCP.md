@@ -1106,8 +1106,14 @@ has passed its exact text in a run other than the one that wrote it.
   tool approves a held change**: an agent signs in as its member, so it could approve its
   own work. The account owner decides, signed in to the console:
   `POST /mcp/site-questions/decide` (`X-Firebase-ID-Token`; `{id, hash, decision:
-  "approved" | "rejected", comment}`; a rejection needs a comment). An approval covers
-  that exact text, and never a failed check.
+  "approved" | "rejected", comment}`, or `{items: [those]}` for the lot; a rejection needs a
+  comment). An approval covers that exact text, never a failed check, and publishes it.
+- **How Rob is asked**: one Staff Kanban ticket assigned to him (label `question-bank`), raised
+  and kept up to date by the server, lists every question that is held, fact checked and could
+  be published, live ones included. Never raise one yourself or per question; to get a held
+  question on it, record its fact check. Editing, moving or closing that ticket approves nothing.
+  One he sent back is under `check: "failed"`, with his comment in `decision` (`waiting.decision`
+  for a change): change the text.
 - **After any edit** to the question, answer or sources, a new check is needed. Order,
   slugs, industry and a move between synced pages are not facts: on their own they
   apply at once.

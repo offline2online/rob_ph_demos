@@ -20,7 +20,8 @@
 // question waits in `pending` and the live text stays; publishIfClear moves it over once its exact
 // text has a pass and nothing holds it. decideQuestion (the owner's approve or reject of a held
 // change) is NOT an MCP tool: an agent signs in as its member, so the owner's own agents could
-// approve what they wrote. It is reached with a console sign-in only (POST /mcp/site-questions/decide).
+// approve what they wrote. It is reached with a console sign-in only (POST /mcp/site-questions/decide), one
+// at a time or for the lot (decideQuestions, from the review ticket: site-questions-review.js).
 // A person manages a question on the page with a console sign-in too (consoleManage, ticket
 // YXo5CdmxpcsFtLGyk5gn; POST /mcp/site-questions/save, /approve and /retire): the same functions, so
 // the same rules, fact check and sync as an agent's change.
@@ -144,6 +145,8 @@ async function ensureGateBackfill(store = db()) {
     })));
   }
   await marker.set({ doneAt: FieldValue.serverTimestamp(), entries: docs.length, legacy, checked });
+  // What the first fact check held goes to the owner on the one review ticket, never one each.
+  await require("./site-questions-review").keepQuietly("backfill");
   return { done: true, legacy, checked };
 }
 // The import, then the backfill: every reader of the bank goes through here.
@@ -285,27 +288,59 @@ async function reviewQuestion(args, by, store = db()) {
   return { id: out.entry.id, published: out.published, entry: out.entry, review: out.review, marks: out.entry.status === "retired" ? [] : core.marksOf(out.entry), outcome: outcomeOf(out.entry, out.blockers) };
 }
 
-// The owner's decision on a held change, bound to the exact text shown. Console sign-in only.
-async function decideQuestion(args, by, store = db()) {
+// The owner's decision on a held text, bound to the exact text shown. Console sign-in only. An approval
+// publishes in the same write: a waiting change replaces the live version, a proposed question goes live.
+// For a live question whose own text is held it clears its marks, or marks it sent back; the website and
+// its approval stay as they are. `bank`: every entry, when the caller has read them.
+async function decideQuestion(args, by, store = db(), bank = null) {
   const a = args || {};
   const decision = String(a.decision || ""), comment = need(a.comment, core.GATE_LIMITS.comment);
   if (!["approved", "rejected"].includes(decision)) return { error: "decision is approved or rejected." };
   if (decision === "rejected" && !comment) return { error: "A rejected change needs a comment for the agent." };
-  const all = await loadAll(store);
+  const all = bank || await loadAll(store);
   const out = await mutate(store, String(a.id || ""), (e) => {
-    const g = core.isWaiting(e) ? core.gateOf(e) : null;
+    const now = core.gateOf(e), g = core.isWaiting(e) || (e.status !== "retired" && now.review) ? now : null;
     // Held, or sent back earlier and now approved after all.
     const open = g && (g.state === "held" || (g.state === "rejected" && decision === "approved"));
     if (!open) return { error: `${e.id} has nothing held for a decision.` };
     if (String(a.hash || "") !== g.hash) return { error: STALE };
     if (decision === "approved" && !g.review) return { error: "It has not been fact checked yet." };
     const d = { hash: g.hash, decision, comment, by, at: new Date().toISOString() };
-    const onChange = e.pending && core.textHash(e) !== g.hash;
-    const pub = publishIfClear(e, onChange ? { pending: { ...e.pending, decision: d } } : { decision: d }, all.map((o) => (o.id === e.id ? e : o)), by);
+    const onChange = e.pending && core.textHash(e) !== g.hash, rest = all.map((o) => (o.id === e.id ? e : o));
+    let set = onChange ? { pending: { ...e.pending, decision: d } } : { decision: d };
+    if (decision === "approved" && e.status === "proposed" && !e.pending) {
+      const r = core.entryFromInput({ status: "approved" }, e, rest);
+      if (r.errors.length) return { error: r.errors.join(" ") };
+      set = { ...core.planUpsert(e, r.fields, r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null, null).set, decision: d };
+    }
+    const pub = publishIfClear(e, set, rest, by);
     return { set: { ...pub.set, ...(pub.events.length ? stampOf(by) : {}) }, events: [{ event: "decided", by, decision: d, review: g.review, hash: g.hash }, ...pub.events], entry: pub.entry, published: pub.events.length > 0, blockers: pub.blockers };
   });
   if (out.error) return out;
   return { id: out.entry.id, published: out.published, entry: out.entry, outcome: outcomeOf(out.entry, out.blockers) };
+}
+
+// The owner's decisions on the review ticket, sent together: {items: [{id, hash, decision, comment}]}. Each
+// is decided by itself, so one refused (its text has changed) leaves the rest. -> {error} | {results: [{id,
+// decision, published, error}]}, in the order given; error is "" when it was saved.
+const MAX_DECISIONS = 100;
+async function decideQuestions(body, by, store = db()) {
+  const items = body && Array.isArray(body.items) ? body.items.map((x) => (x && typeof x === "object" ? x : {})) : [];
+  if (!items.length || items.length > MAX_DECISIONS) return { error: `Send 1 to ${MAX_DECISIONS} decisions.` };
+  if (new Set(items.map((x) => String(x.id || ""))).size !== items.length) return { error: "Each question is decided once." };
+  let all = await loadAll(store);
+  const results = [];
+  for (const x of items) {
+    const id = String(x.id || "");
+    let out;
+    try { out = id ? await decideQuestion(x, by, store, all) : { error: "id is required." }; } catch (err) {
+      require("firebase-functions/logger").error("question bank decision failed", { id, error: String((err && err.stack) || err) });
+      out = { error: "It could not be saved. Try again." };
+    }
+    if (!out.error) all = all.map((o) => (o.id === id ? out.entry : o));
+    results.push({ id, decision: String(x.decision || ""), published: Boolean(out.published), error: out.error || "" });
+  }
+  return { results };
 }
 
 // Approve on the page, for the exact text shown (hash): approvalFor says who may. A proposed question whose
@@ -317,11 +352,7 @@ async function approveQuestion(args, by, { owner = false } = {}, store = db()) {
   const can = core.approvalFor(e, { owner });
   if (!can.can) return { error: can.why };
   if (String(a.hash || "") !== core.gateOf(e).hash) return { error: STALE };
-  // The decision first: were the second write to fail, the question would be approved and not live yet.
-  let out = null;
-  if (can.decide) out = await decideQuestion({ id, hash: a.hash, decision: "approved" }, by, store);
-  if (!(out && out.error) && e.status === "proposed" && !e.pending) out = await saveQuestion({ id, status: "approved", baseHash: a.hash }, by, store);
-  return out;
+  return can.decide ? decideQuestion({ id, hash: a.hash, decision: "approved" }, by, store) : saveQuestion({ id, status: "approved", baseHash: a.hash }, by, store);
 }
 
 // What a signed-in editor may do to a question on the page. -> {error} | {id, outcome}
@@ -443,7 +474,7 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The question bank (Support › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The question bank (Support › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -572,4 +603,4 @@ function siteQuestionTools(h) {
   ];
 }
 
-module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, approveQuestion, consoleManage, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };
+module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, decideQuestions, approveQuestion, consoleManage, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };

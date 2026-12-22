@@ -106,7 +106,7 @@ const SOURCE_TYPES = ["help-article", "product-doc", "external"];
 const SOURCE_TYPE_LABELS = { "help-article": "Help article", "product-doc": "Product documentation", external: "External" };
 const REVIEW_RESULTS = ["pass", "fail", "needs-rob"];
 const GATE_LABELS = { clear: "Passed", "needs-review": "Not checked", held: "Held for Rob", failed: "Failed", rejected: "Sent back" };
-const MARK_LABELS = { failed: "Failed", "needs-rob": "Needs Rob", "no-source": "No source", competitor: "Names a competitor", unchecked: "Not checked" };
+const MARK_LABELS = { failed: "Failed", "needs-rob": "Needs Rob", "no-source": "No source", competitor: "Names a competitor", unchecked: "Not checked", rejected: "Sent back" };
 const GATE_LIMITS = { sources: 10, url: 500, title: 200, publisher: 120, why: 500, reason: 1000, runId: 120, model: 80, checks: 20, note: 300, competitors: 10, comment: 1000 };
 const HELP_CENTRE_RE = /^https:\/\/(?:www\.)?personalisationhub\.com\/support-centre\/[^\s]+$/i;
 // Other companies whose name holds a tracked vendor's alias (visibility-core.js, VENDORS).
@@ -410,11 +410,15 @@ function gateOf(e) {
   return { state, hash: textHash(c), review, decision, holds, readyForDecision: state === "held" && Boolean(review) };
 }
 // What the last check of the top-level text says about it, for a live question: [] when it passed
-// with a source and no competitor; else "failed", "needs-rob", "unchecked", "no-source", "competitor".
-// Marks never take a question off the website.
+// with a source and no competitor, or the owner approved that text; else "failed", "rejected" (the owner
+// sent it back), "needs-rob", "unchecked", "no-source", "competitor". Marks never take a question off the website.
 function marksOf(e) {
-  const review = reviewOf({ ...e, pending: null });
+  const own = { ...e, pending: null }, review = reviewOf(own), decision = decisionOf(own);
   const out = [];
+  if (decision && review && review.result !== "fail") {
+    if (decision.decision === "approved") return out;
+    out.push("rejected");
+  }
   if (!review) out.push("unchecked");
   else if (review.result === "fail") out.push("failed");
   else if (review.result === "needs-rob") out.push("needs-rob");
@@ -433,7 +437,7 @@ function matchesCheck(e, check) {
   if (check === "needs-review") return needsReview(e);
   if (check === "waiting") return isWaiting(e);
   if (check === "held") return Boolean(gate && gate.state === "held");
-  if (check === "failed") return gate ? ["failed", "rejected"].includes(gate.state) : marks.includes("failed");
+  if (check === "failed") return gate ? ["failed", "rejected"].includes(gate.state) : marks.includes("failed") || marks.includes("rejected");
   if (check === "passed") return !marks.length;
   return marks.includes(check) || Boolean(gate && gate.holds.some((h) => h.kind === check));
 }
@@ -493,14 +497,41 @@ function publishBlockers(e, all) {
   return out;
 }
 
+// ── What waits for the owner (ticket xwMyb9PcQ5lrsIhMBCTz) ───────────────────────────────────────
+// The questions the owner is asked about: held, fact checked, and able to be published once approved. A
+// waiting change, a proposed question, or a live question whose own text is held (its approval clears its
+// marks; the website does not change). The "Needs you" filter, the Staff Kanban review ticket
+// (functions/site-questions-review.js) and its review panel (question-review.js) all read this one list.
+function ownerQueue(all) {
+  return sortEntries(all.filter((e) => e.status !== "retired" && gateOf(e).readyForDecision && !(isWaiting(e) && publishBlockers(e, all).length)));
+}
+const HOLD_LABELS = { competitor: "Names a competitor", "no-source": "No source", "needs-rob": "Referred by the fact check" };
+// One of those as the owner is shown it, bound to its exact text by `hash`.
+//   kind: "new" | "change" | "retire" | "off-page" | "live" (on the website already, nothing changes)
+//   changed: the text fields that differ from the live version, of question, answer, sources; `live`: that version
+function reviewItem(e) {
+  const c = candidateOf(e), g = gateOf(e), p = e.pending, author = authorOf(e), live = LIVE.includes(e.status);
+  const kind = !live ? "new" : !p ? "live" : p.retire ? "retire" : p.offPage ? "off-page" : "change";
+  const changed = kind === "change" ? ["question", "answer", "sources"].filter((k) => !same(e[k], c[k])) : [];
+  return {
+    id: e.id, hash: g.hash, kind, changed, live: { question: e.question, answer: e.answer, sources: e.sources },
+    question: c.question, answer: c.answer, sources: c.sources, links: helpLinks(c.answer), page: kind === "off-page" ? e.ownerPath : c.ownerPath,
+    holds: g.holds.map((h) => HOLD_LABELS[h.kind]), reason: g.review ? g.review.reason : "", why: kind !== "live" && author ? author.why : "",
+  };
+}
+function reviewItemTitle(x) {
+  const page = pageLabel(x.page) || "its page";
+  return { new: "New question", change: `Changed: ${x.changed.join(", ") || "details"}`, retire: `Retire: comes off ${page}`, "off-page": `Comes off ${page}`, live: "On the website now, no change" }[x.kind];
+}
+
 // Can a person approve this question on the page, and does that take the owner's decision (decide)?
 // Only a text that has been checked and did not fail: a proposed question that passed goes live; a held
-// or sent back one takes the account owner. It never replaces the check. -> {can, decide, why}
+// or sent back one, a live one included, takes the account owner. It never replaces the check. -> {can, decide, why}
 function approvalFor(e, { owner = false } = {}) {
   const no = (why) => ({ can: false, decide: false, why });
   if (e.status === "retired") return no("It is retired.");
-  if (!isWaiting(e)) return no("Nothing is waiting for approval.");
   const g = gateOf(e);
+  if (!isWaiting(e) && !(g.review && ["held", "rejected"].includes(g.state))) return no("Nothing is waiting for approval.");
   if (g.state === "failed") return no("It failed its fact check.");
   if (!g.review) return no("It has not been fact checked yet.");
   if (g.state !== "clear") return owner ? { can: true, decide: true, why: "" } : no(g.state === "held" ? "It is held for the account owner." : "It was sent back for changes.");
@@ -957,4 +988,4 @@ function syncStateOf(e, record, synced) {
   return { state, reason: str(r.reason), syncedAt: r.syncedAt || null, cacheRefresh: r.cacheRefresh || null };
 }
 
-module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, sydneyTime, syncStateOf };
+module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, ownerQueue, HOLD_LABELS, reviewItem, reviewItemTitle, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, sydneyTime, syncStateOf };

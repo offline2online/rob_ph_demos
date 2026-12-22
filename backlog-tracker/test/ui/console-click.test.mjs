@@ -4962,7 +4962,14 @@ const scenarios = [
     // combine and stay in the URL, Needs you, linked articles with a missing or unpublished one flagged, AI performance
     // only where a question is tied to a visibility question, the drawer, the duplicate report and the sync log.
     name: "Support: Question bank - grid, combined filters in the URL, linked help articles, AI performance, question detail, duplicates and sync log",
-    seed: () => questionBankSeed(),
+    seed: () => {
+      const s = questionBankSeed();
+      for (const id of ["home-01", "personalisation-01", "q-new", "ai-agents-01"]) {
+        const d = s.docs.siteQuestions[id], hash = siteQuestions.gateOf(siteQuestions.normaliseEntry(id, d)).hash;
+        (d.pending || d).review = { hash, result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      }
+      return s;
+    },
     async run(c) {
       await c.boardReady();
       const menu = await c.page.$$eval('[data-nav-group="publish"] .nav-drawer-item', (els) => els.map((e) => e.id));
@@ -5012,7 +5019,9 @@ const scenarios = [
       // Test step 5.
       assert.strictEqual((await c.text("#qb-needs-count")).trim(), "4");
       await c.click("#qb-needs", "Needs you");
-      await shows(["home-01", "personalisation-01", "q-new", "q-short"], "only the questions held for Rob");
+      // xwMyb9PcQ5lrsIhMBCTz: held and fact checked, a live question included, as on the review ticket; q-short is held but not checked yet.
+      await shows(["ai-agents-01", "home-01", "personalisation-01", "q-new"], "only the questions Rob is asked about");
+      assert.match(await c.text(`${G} [row-id="ai-agents-01"] [data-qb-status]`), /Published\s+Needs Rob/);
       assert.strictEqual(await hash(), "#question-bank?needs=you");
       // Test step 6.
       await c.click(`${G} [data-qb-open="home-01"]`, "open a question");
