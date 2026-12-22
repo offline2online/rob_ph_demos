@@ -29,6 +29,7 @@ import { clearFirestoreLocalCache } from "./local-cache.js";
 import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.js";
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
+import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
 import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
@@ -659,7 +660,7 @@ function toggleColumnCollapsed(pid, colKey) {
 // so there's no stale-DOM-node bookkeeping to worry about; it just starts
 // closed again after any state change, which is the safe default anyway.
 function closeAllOptionMenus() {
-  document.querySelectorAll(".project-options-menu, .faq-article-options-menu").forEach((m) => { m.hidden = true; });
+  document.querySelectorAll(".project-options-menu, .faq-article-options-menu, .ticket-options-menu").forEach((m) => { m.hidden = true; });
 }
 function toggleOptionMenu(btn) {
   const menu = btn.nextElementSibling;
@@ -668,7 +669,7 @@ function toggleOptionMenu(btn) {
   menu.hidden = !wasHidden;
 }
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".project-options, .faq-article-options")) closeAllOptionMenus();
+  if (!e.target.closest(".project-options, .faq-article-options, .ticket-options")) closeAllOptionMenus();
 });
 
 // ── The Scheduled panel (36KDXzYu1f8PehhD51rM, schedule-panel.js) ─────────
@@ -6193,9 +6194,10 @@ function noteAuthorLabel(author) {
 function eiNoteRowHTML(note) {
   const who = noteAuthorLabel(note.author);
   const face = note.author && note.author !== "claude" && note.author !== "viewer" ? avatarHTML(note.author, 24) : "";
+  const tag = noteTag(note);
   return `<div class="ei-note-row">
-    <div class="ei-note-meta">${face}<b>${escapeHTML(who)}</b><span>${escapeHTML(formatNoteAt(note.at))}</span></div>
-    <p class="ei-note-text">${escapeHTML(note.text)}</p>
+    <div class="ei-note-meta">${face}<b>${escapeHTML(tag.label ? `${who} · ${tag.label}` : who)}</b><span>${escapeHTML(formatNoteAt(note.at))}</span></div>
+    <p class="ei-note-text">${escapeHTML(tag.text)}</p>
   </div>`;
 }
 
@@ -6257,7 +6259,30 @@ function renderEiNotes() {
   // sent back and why (rejection-summary.js), so nobody reads every comment
   // to find out.
   document.getElementById("ei-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("ei-standing").innerHTML = ticketStandingHTML(item);
 }
+// Where the ticket stands, first thing above its comments (9Gxdfdteegh4JzjnJ1La).
+function ticketStandingHTML(item) {
+  if (!item) return "";
+  return standingHTML(cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) }));
+}
+// "View agent context" in a ticket's ⋮ menu: the agents' working file, read-only.
+const ticketContextView = createTicketContextView({
+  renderMarkdown,
+  titleOf: (id) => (allItems.find((i) => i.id === id) || {}).title || "",
+  readState: async (id) => {
+    const snap = await getDoc(doc(db, "backlogItems", id, "context", "state"));
+    return snap.exists() ? snap.data() : null;
+  },
+  readHistory: async (id) => (await getDocs(query(collection(db, "backlogItems", id, "contextHistory"), orderBy("at", "asc")))).docs.map((d) => d.data()),
+});
+document.querySelectorAll(".ticket-options-btn").forEach((btn) => btn.addEventListener("click", () => toggleOptionMenu(btn)));
+[["ei", () => editingItemId], ["qc", () => quickCommentItemId]].forEach(([k, itemId]) => {
+  document.getElementById(`${k}-view-context`).addEventListener("click", () => {
+    closeAllOptionMenus();
+    if (itemId()) ticketContextView.open(itemId(), document.getElementById(`${k}-options-btn`));
+  });
+});
 
 // Attachments — see uploadItemAttachment/removeItemAttachment above. Image
 // attachments render as a clickable thumbnail (opens the full-size file in a
@@ -6686,6 +6711,7 @@ function renderQcNotes() {
     ? notes.slice().reverse().map(eiNoteRowHTML).join("")
     : '<p class="interface-row-empty">No comments yet.</p>';
   document.getElementById("qc-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("qc-standing").innerHTML = ticketStandingHTML(item);
   // The count in the title is read from the same array the card's badge
   // counts, so the two can't disagree.
   qcTitle.textContent = notes.length ? `Comments (${notes.length})` : "Comments";

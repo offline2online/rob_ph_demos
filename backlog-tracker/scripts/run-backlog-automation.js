@@ -70,6 +70,7 @@ const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallback
 const buildPreflight = require("../functions/build-preflight");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
+const ticketContext = require("../functions/ticket-context");
 const usageLimits = require("../functions/usage-limits");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
 const contractReview = require("../functions/contract-review");
@@ -248,18 +249,33 @@ function notesCommitWrite(docName, newNotes, otherFields = {}) {
 // note replaces (first, so a replaced entry and its successor are never both
 // stored), then notesCommitWrite. Writes in one commit apply in order and
 // atomically.
+//
+// Comments are for people (9Gxdfdteegh4JzjnJ1La): a note over 2 lines or 160
+// characters is stored short, and its full text goes to the ticket's context
+// history in the same commit (functions/ticket-context.js). The entry in memory
+// keeps the full text for the rest of the run; storedNote is what the card holds.
+const storedNotes = new WeakMap();
+const storedNote = (n) => storedNotes.get(n) || n;
 function notesCommitWrites(docName, newNotes, otherFields = {}) {
   const removed = [];
-  for (const n of newNotes || []) for (const r of replacedNotes.get(n) || []) if (!removed.includes(r)) removed.push(r);
+  for (const n of newNotes || []) for (const r of (replacedNotes.get(n) || []).map(storedNote)) if (!removed.includes(r)) removed.push(r);
   const writes = [];
+  const history = [];
+  const stored = (newNotes || []).map((n) => {
+    const short = ticketContext.shortenNote(n);
+    if (!short) return n;
+    storedNotes.set(n, short.note);
+    for (const e of short.entries) history.push({ update: { name: `${docName}/${ticketContext.HISTORY_COLLECTION}/${e.id}`, fields: updateFields(e.data) }, updateMask: { fieldPaths: Object.keys(e.data) } });
+    return short.note;
+  });
   if (removed.length) {
     writes.push({
       transform: { document: docName, fieldTransforms: [{ fieldPath: "notes", removeAllFromArray: { values: removed.map(tv) } }] },
       currentDocument: { exists: true },
     });
   }
-  writes.push(notesCommitWrite(docName, newNotes, otherFields));
-  return writes;
+  writes.push(notesCommitWrite(docName, stored, otherFields));
+  return writes.concat(history);
 }
 
 async function patchItem(itemId, fields) {
@@ -1934,7 +1950,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       if (!plan) continue;
       if (plan.action === "wait") {
         const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
-        if (prev && prev.text === plan.reason) continue;
+        if (ticketContext.isNoteOf(prev, plan.reason)) continue;
         const notes = await appendNote(item, plan.reason, { key: "schedule-wait" });
         await patchItem(item.id, { notes, updatedAt: new Date().toISOString() });
         console.log(`[schedule] ${item.id}: due but held — ${plan.reason}`);
@@ -9996,7 +10012,7 @@ module.exports = {
   // test/train-rerun.test.js — a failed train test is re-run once before anyone acts on it
   trainRunVerdict, culpritAction, rerunTrainRun, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
   // test/train-base-check.test.js — a ticket is never sent back for a failure main already has
-  baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
+  baseCheckingNote, heldForMainNote, baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
   // …and train-base/* branches are deleted once they are done with
   baseRefsToPrune, pruneBaseRefs, BASE_REF_MAX_AGE_MS, BASE_REF_SETTLE_MS, dispatchOnSha,
   // test/flaky-ledger.test.js — flakes are counted on the board and ticketed at three in seven days

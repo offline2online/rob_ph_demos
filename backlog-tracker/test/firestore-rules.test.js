@@ -837,6 +837,27 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1/patchParts/2"), { patchFiles: [{ path: "x.js", content: "evil" }] }));
   await check("A human editor CANNOT change patchPartCount", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { patchPartCount: 2 }, { merge: true }));
+  // Ticket context (9Gxdfdteegh4JzjnJ1La): read by whoever may read the ticket, written by the automation user only.
+  await check("The Routine can write a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "x", updatedBy: "claude" }));
+  await check("The Routine can rewrite a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "y", updatedBy: "claude" }));
+  await check("The Routine can append to a ticket's context history", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "x" }));
+  await check("Nobody changes a history entry, the Routine included", "deny", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "y" }));
+  await check("Nobody deletes a history entry", "deny", () => deleteDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1")));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxMine"), { ...ITEM, boardOwnerEmail: MEMBER.claims.email });
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxTheirs"), { ...ITEM, boardOwnerEmail: "someone-else@ph.example" });
+  });
+  for (const path of ["context/state", "contextHistory/e1"]) {
+    await check(`A member can read ${path} of their own ticket`, "allow", () => getDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`)));
+    await check(`A member CANNOT read ${path} of a ticket they cannot see`, "deny", () => getDoc(doc(as(MEMBER), `backlogItems/ctxTheirs/${path}`)));
+    await check(`A member CANNOT write ${path}`, "deny", () => setDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`), { current: "x", text: "x" }));
+  }
+  await check("A member can list the history of their own ticket", "allow", () => getDocs(collection(as(MEMBER), "backlogItems/ctxMine/contextHistory")));
+  await check("A member CANNOT list the history of a ticket they cannot see", "deny", () => getDocs(collection(as(MEMBER), "backlogItems/ctxTheirs/contextHistory")));
   // Agent tickets (xFzQgynkoMdV33iWJFZq): whose own Claude account a ticket
   // fires under is set by the server only, never from a browser.
   await check("A human editor CANNOT tag a ticket with an owner (ownerEmail)", "deny", () =>
