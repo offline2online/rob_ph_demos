@@ -1476,6 +1476,18 @@
                 </select>
               </div>
             </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Greeting</label>
+                <input type="text" id="tplGreetingTitle" maxlength="60" placeholder="Hey {name}!">
+                <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">{name} becomes the visitor&rsquo;s first name. Leave blank for the standard wording.</span>
+              </div>
+              <div class="form-group">
+                <label>Greeting Tagline</label>
+                <input type="text" id="tplGreetingTagline" maxlength="60" placeholder="Picked just for you">
+                <span style="font-size:11px;color:var(--text2);margin-top:4px;display:block;">Shown when the board has items chosen for that visitor.</span>
+              </div>
+            </div>
 
             <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
               <button class="btn btn-ghost btn-sm" onclick="closeTplEditor()">Cancel</button>
@@ -5472,6 +5484,8 @@ function openNewTemplateEditor() {
       setValue('tplCampaignMode', d.campaignMode);
       setValue('tplShowStoreName', d.showStoreName || 'true');
       setValue('tplPersonalGreeting', d.personalGreeting || 'true');
+      document.getElementById('tplGreetingTitle').value = '';
+      document.getElementById('tplGreetingTagline').value = '';
       setValue('tplDayOrder', d.dayOrder || 'current');
       if (document.getElementById('tplHeroSize'))            setValue('tplHeroSize', d.heroSize || 'balanced');
       _loadBoardLook({});
@@ -5716,6 +5730,8 @@ function openEditTemplateEditor(tplId) {
   document.getElementById('tplCampaignMode').value    = tpl.campaignMode || 'override';
   if (document.getElementById('tplShowStoreName'))    document.getElementById('tplShowStoreName').value    = tpl.showStoreName !== false ? 'true' : 'false';
   if (document.getElementById('tplPersonalGreeting')) document.getElementById('tplPersonalGreeting').value = tpl.personalGreeting !== false ? 'true' : 'false';
+  document.getElementById('tplGreetingTitle').value   = tpl.greetingTitle || '';
+  document.getElementById('tplGreetingTagline').value = tpl.greetingTagline || '';
   if (document.getElementById('tplDayOrder'))         document.getElementById('tplDayOrder').value         = tpl.dayOrder || 'current';
   _tplSelectedTypes = Array.isArray(tpl.menuTypes) ? [...tpl.menuTypes] : [];
   _updateTplTypeLabel();
@@ -5986,6 +6002,8 @@ function saveTemplate() {
     campaignMode:   document.getElementById('tplCampaignMode').value || 'override',
     showStoreName:  document.getElementById('tplShowStoreName')?.value !== 'false',
     personalGreeting: document.getElementById('tplPersonalGreeting')?.value !== 'false',
+    greetingTitle:   document.getElementById('tplGreetingTitle').value.trim(),
+    greetingTagline: document.getElementById('tplGreetingTagline').value.trim(),
     menuTypes:      [..._tplSelectedTypes],
     categoriesToPresent: [..._tplSelectedCategories],
     dayOrder:       document.getElementById('tplDayOrder')?.value || 'current',

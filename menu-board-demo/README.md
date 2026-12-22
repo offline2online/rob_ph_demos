@@ -70,11 +70,17 @@ Hub platform" before debugging a screenshot.
   menu. To withdraw one, replace its line with `None` so later ids don't shift.
   `mock-7eleven-{api,store-hours,languages}.json` are its `?mockapi=` files.
   Prices are sample prices, not a 7-Eleven price list. Store code `7E-001`.
+- **The live setup holds 7-Eleven only.** KFC was taken out on 22 Dec 2026 and
+  saved in `brand-backups/kfc.json` (products with photos, offer boards, store
+  picks). `brand_archive.py` does `save`, `remove` and `restore` for any brand;
+  nothing is written without `--go`. To bring KFC back:
+  `python3 brand_archive.py restore brand-backups/kfc.json --go`
 - **Bright panels look** (`boardLook: "panels"` on a Classic Menu Board or
   Local Feature Highlight; HQ Admin ▸ Offer Boards ▸ Board Look). One category
   per screen — title band, lead deal with an oversized price, up to six more
   products — or one offer per screen on white boards. Any brand can use it;
-  7-Eleven does. See REQUIREMENTS.md → "Bright panels look".
+  7-Eleven does. For a recognised visitor it shows a greeting by name and
+  their picks together. See REQUIREMENTS.md → "Bright panels look".
 - `fonts/` (Noto subsets for Languages On Shift), `images/` (sample product
   images).
 - `serve.js`, `serve.py`, `serve.sh` — local dev servers (for local use

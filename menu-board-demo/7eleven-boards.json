@@ -156,7 +156,9 @@
           "title": "dips",
           "tagline": "make it saucy"
         }
-      ]
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
     },
     {
       "headerLogoType": "none",
@@ -215,7 +217,9 @@
           "title": "pizza meal deals",
           "tagline": "baked fresh 24/7"
         }
-      ]
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
     },
     {
       "headerLogoType": "none",
@@ -274,7 +278,9 @@
           "title": "breakfast",
           "tagline": "kickstart your day"
         }
-      ]
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
     },
     {
       "dayOrder": "current",
@@ -536,7 +542,9 @@
       },
       "id": "7e-tpl-5",
       "campaignMode": "override",
-      "boardLook": "panels"
+      "boardLook": "panels",
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
     },
     {
       "losEnterStyle": "fade",
