@@ -951,8 +951,12 @@
     .pnl-row .p s { font-weight: 500; font-size: .62em; color: var(--item-desc); margin-right: .35em; }
     .few .pnl-row { font-size: calc(var(--u) * 1.4); }
     .few .pnl-row .p { font-size: calc(var(--u) * 2.7); }
-    .pnl-cell .oos, .pnl-lead .oos { position: absolute; z-index: 3; left: 50%; top: 40%; transform: translate(-50%,-50%) rotate(-10deg); }
-    .pnl-cell.is-oos .pnl-img, .pnl-lead.is-oos .pnl-img { opacity: .35; }
+    .pnl-img .oos { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-10deg); }
+    .board.panels .oos { --oos: 3.1; white-space: nowrap; line-height: 1.15; }
+    .board.panels .pnl-lead .oos { --oos: 3.5; }
+    .board.panels .few .oos, .board.panels .pick .oos { --oos: 4.4; }
+    .board.panels.portrait .few .pnl-cell .oos, .board.panels.portrait .pick .oos { --oos: 4; }
+    .is-oos .pnl-img > :not(.oos) { opacity: .35; }
     .pnl-foot { flex: none; padding: calc(var(--u) * .5) calc(var(--u) * 2) calc(var(--u) * .7); font: 400 calc(var(--u) * .85)/1.3 'Inter',sans-serif; color: var(--item-desc); text-align: center; min-height: calc(var(--u) * 1.8); }
     /* One offer, full screen, on white-painted boards */
     .offer1 { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 50% 1fr; align-items: center; overflow: hidden; background: var(--cream); }
@@ -988,8 +992,6 @@
     .pick-name { font: 300 calc(var(--u) * 2.9)/1.05 'Londrina Solid','Oswald',sans-serif; text-transform: uppercase; color: var(--item-color); min-height: 2.1em; display: flex; align-items: center; text-wrap: balance; }
     .pick-price { font: 800 calc(var(--u) * 6)/1 'Rokkitt','Oswald',serif; color: var(--accent); letter-spacing: -.03em; }
     .pick-price s { font: 500 .28em/1 'Inter',sans-serif; letter-spacing: 0; color: var(--item-desc); margin-left: .5em; vertical-align: middle; }
-    .pick .oos { position: absolute; z-index: 3; left: 50%; top: 42%; transform: translate(-50%,-50%) rotate(-10deg); }
-    .pick.is-oos .pnl-img { opacity: .35; }
     .board.panels.portrait .hi { flex-basis: calc(var(--u) * 19); }
     .board.panels.portrait .pick { display: grid; grid-template-columns: 52% 1fr; grid-template-rows: 1fr auto auto auto 1fr; column-gap: calc(var(--u) * 1.5); justify-items: center; }
     .board.panels.portrait .pick + .pick { border-left: 0; border-top: calc(var(--u) * .16) solid var(--item-color); }
@@ -2737,7 +2739,13 @@ function panelMediaHtml(item, src, mediaTag, sticker) {
   return `<div class="pnl-img">${src.src ? mediaTag(src.src, item.name, 'pnl-noimg', '🍽️', src.isVideo, src.fallbackSrc) : '<div class="pnl-noimg">🍽️</div>'}${sticker || ''}</div>`;
 }
 
-const panelOosHtml = item => isOos(item.sku) ? `<div class="oos oos-stamp" style="${badgeStyleForTemplateId('soldOut')}"><div class="oos-stamp-text">SOLD OUT</div></div>` : '';
+// Sized to the panel it sits on (--oos, below) rather than to a grid tile. The
+// Sold Out badge's own size setting (HQ Admin) still makes it smaller or larger.
+const panelOosSize = () => {
+  const k = { small: .8, large: 1.2 }[getBadgeTemplateById('soldOut').size] || 1;
+  return `font-size:calc(var(--u) * var(--oos) * ${k});padding:.18em .5em;`;
+};
+const panelOosHtml = item => isOos(item.sku) ? `<div class="oos oos-stamp" style="${badgeStyleForTemplateId('soldOut')}${panelOosSize()}"><div class="oos-stamp-text">SOLD OUT</div></div>` : '';
 
 // The item that leads its category's screen: the top Featured one, else the
 // first on offer, else the first. Something sold out never leads.
@@ -2777,9 +2785,9 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
     const p = panelPrice(item, currency);
     const cls = `pnl-cell${k < cols ? ' r1' : ''}${k % cols === 0 ? ' c1' : ''}${isOos(item.sku) ? ' is-oos' : ''}`;
     const fullPrice = n => n.includes('.') ? n : n + '.00';
-    return `<div class="${cls}">${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item))}
+    return `<div class="${cls}">${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item) + panelOosHtml(item))}
       <div class="pnl-name">${esc(item.name)}</div>${locationBadgeHtml(item)}
-      <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${fullPrice(p.was)}</s>` : ''}${fullPrice(p.now)}</span></div>${panelOosHtml(item)}</div>`;
+      <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${fullPrice(p.was)}</s>` : ''}${fullPrice(p.now)}</span></div></div>`;
   }).join('');
   return `
     ${tpl.showHeader === false ? '' : `<div class="pnl-head">${PANEL_RINGS}
@@ -2789,10 +2797,10 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
     <div class="pnl-body${rest.length ? (rows === 1 ? ' few' : '') : ' solo'}">
       <div class="pnl-lead${isOos(lead.sku) ? ' is-oos' : ''}">
         <div class="pnl-big"><span class="sm">${currency}</span><span>${esc(whole)}</span>${cents ? `<span class="ct">${esc(cents)}</span>` : ''}</div>
-        ${panelMediaHtml(lead, { src: imageFor(lead) }, mediaTag, stickerHtml(lead))}
+        ${panelMediaHtml(lead, { src: imageFor(lead) }, mediaTag, stickerHtml(lead) + panelOosHtml(lead))}
         <div class="pnl-lead-name">${esc(lead.name).replace(/ &amp; /g, ' <i>&amp;</i> ')}</div>
         <div class="pnl-lead-sub">${price.was ? `<div class="pnl-was">was <s>${esc(price.was)}</s></div>` : ''}
-          <div class="pnl-lead-desc">${esc(lead.description || '')}${nutrition(lead)}</div>${locationBadgeHtml(lead)}</div>${panelOosHtml(lead)}
+          <div class="pnl-lead-desc">${esc(lead.description || '')}${nutrition(lead)}</div>${locationBadgeHtml(lead)}</div>
       </div>
       ${rest.length ? `<div class="pnl-grid" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr))">${cells}</div>` : ''}
     </div>
@@ -2891,9 +2899,9 @@ function picksHtml(picks, currency, imageFor, mediaTag) {
     const price = panelPrice(item, currency);
     return `<div class="pick${isOos(item.sku) ? ' is-oos' : ''}">
       <div class="pick-label">Picked for ${esc(_campaignFirstName)}</div>
-      ${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item))}
+      ${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item) + panelOosHtml(item))}
       <div class="pick-name"><span>${esc(item.name)}</span></div>
-      <div class="pick-price">${esc(price.now)}${price.was ? `<s>${esc(price.was)}</s>` : ''}</div>${panelOosHtml(item)}</div>`;
+      <div class="pick-price">${esc(price.now)}${price.was ? `<s>${esc(price.was)}</s>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
 
@@ -3430,7 +3438,7 @@ function _renderUnsafe() {
           </div>
           ${locationNote}
         </div>
-        <div class="oos-overlay"><div class="oos-stamp" style="${badgeStyleForTemplateId('soldOut')}"><div class="oos-stamp-text">SOLD OUT</div></div></div>
+        <div class="oos-overlay"><div class="oos-stamp" style="${badgeStyleForTemplateId('soldOut', 1.6)}"><div class="oos-stamp-text">SOLD OUT</div></div></div>
       </div>`;
   }
 
