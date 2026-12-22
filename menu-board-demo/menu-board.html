@@ -1037,8 +1037,8 @@ const SCREEN_LOCK = urlParams.get('screen') ? parseInt(urlParams.get('screen'), 
 const DEVICE_UDID = (urlParams.get('device')  || '').trim();
 const ORIENTATION = urlParams.get('orientation') || 'portrait';
 const BRAND_ID    = (urlParams.get('brand')    || '').trim();
-// The loading / invalid-URL screens carry KFC artwork; any other named brand gets a neutral version.
-const _isOtherBrand = !!BRAND_ID && !/^kfc\b/i.test(BRAND_ID);
+// The loading / invalid-URL screens carry KFC artwork for ?brand=KFC only; everything else gets a neutral version.
+const _isOtherBrand = !/^kfc\b/i.test(BRAND_ID || '');
 const MOCK_API_FILE = urlParams.get('mockapi') || null;
 const DEBUG_MODE    = urlParams.get('debug') === '1';
 // Test SKUs — inject campaign SKUs via URL without needing the live PH API
@@ -3806,7 +3806,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // brand other than KFC must not flash KFC's logo or red while its data loads.
   (function () {
     var b = (new URLSearchParams(location.search).get('brand') || '').trim();
-    if (!b || /^kfc\b/i.test(b)) return;
+    if (/^kfc\b/i.test(b || '')) return;
     var svg = document.querySelector('#boardRoot .board-empty svg');
     if (svg) svg.remove();
     ['--green', '--green-dark', '--cat-bar-bg', '--price-color', '--header-text', '--accent'].forEach(function (v) {

@@ -70,6 +70,11 @@ Hub platform" before debugging a screenshot.
   menu. To withdraw one, replace its line with `None` so later ids don't shift.
   `mock-7eleven-{api,store-hours,languages}.json` are its `?mockapi=` files.
   Prices are sample prices, not a 7-Eleven price list. Store code `7E-001`.
+- **The live setup holds 7-Eleven only.** KFC was taken out on 22 Dec 2026 and
+  saved in `brand-backups/kfc.json` (products with photos, offer boards, store
+  picks). `brand_archive.py` does `save`, `remove` and `restore` for any brand;
+  nothing is written without `--go`. To bring KFC back:
+  `python3 brand_archive.py restore brand-backups/kfc.json --go`
 - **Bright panels look** (`boardLook: "panels"` on a Classic Menu Board or
   Local Feature Highlight; HQ Admin ▸ Offer Boards ▸ Board Look). One category
   per screen — title band, lead deal with an oversized price, up to six more
