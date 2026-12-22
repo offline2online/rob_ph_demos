@@ -16,6 +16,7 @@ Elementor V4 elements styled with the industry pages' global classes (the same e
 | `ph-omni-first-party` | "Your data stays yours" with the animated first-party data diagram (`ph-omni-data`): everything inside the retailer's own cloud |
 | `ph-omni-walkthrough` | The guided walkthrough (`ph-omni-tour`) with its three steps as text above it |
 | `ph-omni-connect` | The four online and in-store points, once each, numbered 1 to 4 (the carousel repeated them) |
+| `ph-omni-howto` (ticket 3P41p97Ib8sk3PFBzyfH, not in the file above) | Two answers as numbered steps: using online customer data in store, and using loyalty data for offers in store and online; one link to /best-omnichannel-personalisation-platforms/. From `elementor/personalisation-howto.json`, added by `tools/omni-platform-pages.mjs` |
 | `ph-omni-features` | The six feature cards |
 | `ph-omni-related` | Links to /digital-signage/, /white-label-retail-media-platform/, /industries/retail-media/ and /store-sites/ with descriptive anchor text |
 | `ph-omni-industries` | A link to each industry page and to /industries/ |
