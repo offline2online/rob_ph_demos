@@ -305,7 +305,7 @@ export function withMapping(list) {
   });
 }
 
-export function mountProspectsPage({ db, auth, canEdit, askName }) {
+export function mountProspectsPage({ db, auth, canEdit, askName, runDelete }) {
   // The console's API headers (the same as app.js's consoleApiHeaders), for the detail view's Enrich button.
   const apiHeaders = async () => {
     const user = auth.currentUser;
@@ -519,7 +519,7 @@ export function mountProspectsPage({ db, auth, canEdit, askName }) {
   // ── Company detail view ──────────────────────────────────────────────────
   let contactsUi = null;
   const detailUi = mountProspectDetail({
-    db, root: $("prospect-detail"), canEdit, me, say, apiHeaders,
+    db, root: $("prospect-detail"), canEdit, me, say, apiHeaders, runDelete,
     getRow: (id) => rows.find((x) => x.id === id) || null,
     getCompanyRows: (key) => rows.filter((x) => slugId(x.name) === key),
     onAllFields: (id) => openDrawer(id, null),
@@ -570,7 +570,7 @@ export function mountProspectsPage({ db, auth, canEdit, askName }) {
 
   // ── Contacts ─────────────────────────────────────────────────────────────
   contactsUi = mountProspectContacts({
-    db, canEdit, me, say,
+    db, canEdit, me, say, runDelete,
     getProspects: () => rows,
     openCompany: (id) => openDetail(id, "contacts"),
     onChange: () => detailUi.refresh(),

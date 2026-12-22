@@ -19,7 +19,7 @@
 //
 // Every control is a <button>, a link or a form control acting on click (the iPad rule).
 import {
-  collection, doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, writeBatch,
+  collection, doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, writeBatch, runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { loadAgGrid } from "./docs-grid.js";
 import {
@@ -33,7 +33,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const errText = (e) => (e && e.message ? e.message : String(e));
 
-export function mountProspectContacts({ db, canEdit, me, say, getProspects, openCompany, onChange }) {
+export function mountProspectContacts({ db, canEdit, me, say, getProspects, openCompany, onChange, runDelete }) {
   const panel = $("prospects-contacts");
   const host = $("pct-grid");
   let contacts = [];        // every document, removed ones included
@@ -227,7 +227,7 @@ export function mountProspectContacts({ db, canEdit, me, say, getProspects, open
     return ref.id;
   }
   async function save() {
-    if (!canEdit()) return;
+    if (!canEdit() || removing) return; // the status line already says it is being removed
     const prospect = prospectById($("pctf-company").value);
     const cur = editId ? contacts.find((x) => x.id === editId) : null;
     const r = contactFromInput({
@@ -253,17 +253,29 @@ export function mountProspectContacts({ db, canEdit, me, say, getProspects, open
       highlight(id);
     } catch (e) { setStatus(`Couldn't save: ${errText(e)}`, true); }
   }
+  let removing = false;
   $("pct-remove").addEventListener("click", async () => {
     const b = $("pct-remove");
     if (!editId || !canEdit()) return;
     if (!b.dataset.armed) { b.dataset.armed = "1"; b.lastChild.textContent = "Click again to remove"; return; }
-    const c = contacts.find((x) => x.id === editId);
-    try {
+    const id = editId, c = contacts.find((x) => x.id === id);
+    delete b.dataset.armed; b.lastChild.textContent = "Remove";
+    // Open until the server has it (delete-flow.js).
+    await runDelete({
+      key: `${CONTACTS_COLLECTION}/${id}`, button: b,
+      onStart: () => { removing = true; setStatus("Removing…"); },
+      onSettle: () => { removing = false; if (editId === id) setStatus(""); },
       // Kept as a removed record, so the spreadsheet import doesn't bring it back.
-      await updateDoc(doc(db, CONTACTS_COLLECTION, editId), { removed: true, updatedAt: serverTimestamp(), updatedByEmail: me() });
-      say(`Removed ${c ? c.name : "the contact"}.`);
-      closeDrawer();
-    } catch (e) { setStatus(`Couldn't remove: ${errText(e)}`, true); }
+      remove: () => runTransaction(db, async (tx) => { tx.update(doc(db, CONTACTS_COLLECTION, id), { removed: true, updatedAt: serverTimestamp(), updatedByEmail: me() }); }),
+      after: () => {
+        contacts = contacts.map((x) => (x.id === id ? { ...x, removed: true } : x));
+        paint();
+        if (onChange) onChange();
+        say(`Removed ${c ? c.name : "the contact"}.`);
+        if (editId === id) closeDrawer();
+      },
+      busyText: "Removing contact…", doneText: "Contact removed", failTitle: "Contact not removed", kept: "Nothing was removed",
+    });
   });
 
   // ── Add contact / Add from URL ─────────────────────────────────────────

@@ -22,7 +22,7 @@
 //
 // Every control is a <button> or link and acts on click (the iPad rule); the
 // forms are plain <form>s that submit with a button.
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   BUYING_ROLES, roleLabel, AWS_ROLES, awsRoleLabel, ENGAGEMENTS, engagementLabel, DOC_KINDS, docKindLabel,
   buildTree, countRoles, leadOverlay, leadGaps, awsTeamWithAce, awsEngagement, groupDocuments, nextVersion, sharedWithAws,
@@ -38,7 +38,7 @@ const fmtDate = (iso) => { const t = Date.parse(iso); return Number.isNaN(t) ? "
 const icon = (n) => `<span class="material-symbols-outlined" aria-hidden="true">${n}</span>`;
 const val = (form, name) => (form.elements[name] ? form.elements[name].value : "");
 
-export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyRows, onClose, onAllFields, say, apiHeaders, getContacts, onAddContact, onOpenContact }) {
+export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyRows, onClose, onAllFields, say, apiHeaders, getContacts, onAddContact, onOpenContact, runDelete }) {
   let id = "";          // the country record that was opened
   let ckey = "";        // its company's shared-detail document id
   let data = null;      // the company's detail, null until the first snapshot
@@ -432,18 +432,43 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
     }
   }
 
-  function remove(form) {
-    const d = detail(), kind = form.dataset.form, fid = form.dataset.id;
-    if (!fid) return;
+  // Takes one person, AWS contact or document off the company's detail as it is given.
+  function without(d, kind, fid) {
     if (kind === "person") {
       // The people who reported to them move up a level.
       const gone = d.people.find((p) => p.id === fid);
       const people = d.people.filter((p) => p.id !== fid).map((p) => (p.reportsTo === fid ? { ...p, reportsTo: gone ? gone.reportsTo : "" } : p));
-      const awsTeam = d.awsTeam.map((m) => ({ ...m, engages: m.engages.filter((x) => x !== fid) }));
-      return save({ ...d, people, awsTeam }, null, "Removed.");
+      return { ...d, people, awsTeam: d.awsTeam.map((m) => ({ ...m, engages: m.engages.filter((x) => x !== fid) })) };
     }
-    if (kind === "aws") return save({ ...d, awsTeam: d.awsTeam.filter((m) => m.id !== fid) }, null, "Removed.");
-    if (kind === "doc") return save({ ...d, documents: d.documents.filter((x) => x.id !== fid) }, null, "Removed.");
+    if (kind === "aws") return { ...d, awsTeam: d.awsTeam.filter((m) => m.id !== fid) };
+    return { ...d, documents: d.documents.filter((x) => x.id !== fid) };
+  }
+  // The form stays open until the server has done it (delete-flow.js). Taken off the server's own copy,
+  // so what somebody else added meanwhile is kept.
+  function remove(form, button) {
+    const kind = form.dataset.form, fid = form.dataset.id, key = ckey, was = editing;
+    if (!fid || !key) return;
+    const what = { person: "Person", aws: "AWS contact", doc: "Document" }[kind];
+    const submitBtn = form.querySelector('[type="submit"]');
+    let left = null;
+    return runDelete({
+      key: `${COMPANY_COLLECTION}/${key}/${kind}/${fid}`, button,
+      onStart: () => { if (submitBtn) submitBtn.disabled = true; },
+      onSettle: () => { if (submitBtn) submitBtn.disabled = false; },
+      remove: () => runTransaction(db, async (tx) => {
+        const ref = doc(db, COMPANY_COLLECTION, key);
+        const snap = await tx.get(ref);
+        left = without(normaliseDetail(snap.exists() ? snap.data() : {}), kind, fid);
+        tx.set(ref, { ...(snap.exists() ? snap.data() : {}), ...detailForSave(left), updatedAt: serverTimestamp(), updatedByEmail: me() });
+      }),
+      after: () => {
+        if (ckey !== key) return; // another company was opened meanwhile
+        data = normaliseDetail(left); // the listener hears of it a moment later
+        if (editing === was) editing = null;
+        if (!editing) render();
+      },
+      busyText: `Removing ${kind === "aws" ? what : what.toLowerCase()}…`, doneText: `${what} removed`, failTitle: `${what} not removed`, kept: "Nothing was removed",
+    });
   }
 
   root.addEventListener("submit", (e) => { e.preventDefault(); if (canEdit()) submit(e.target); });
@@ -475,7 +500,8 @@ export function mountProspectDetail({ db, root, canEdit, me, getRow, getCompanyR
     if (act === "remove" && canEdit()) {
       const form = b.closest("form");
       if (!b.dataset.armed) { b.dataset.armed = "1"; b.lastChild.textContent = "Click again to remove"; return; }
-      remove(form);
+      delete b.dataset.armed; b.lastChild.textContent = "Remove";
+      remove(form, b);
     }
   });
   // Logos for the website walkthrough: Find logos again and a checked upload (functions/lead-enrich.js).

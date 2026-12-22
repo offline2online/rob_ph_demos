@@ -2591,7 +2591,7 @@ const E = {
     await fc.setFiles(file); await sleep(500);
     if (!(await E.photoError(p))) await E.closeProfile(p);
   },
-  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await sleep(300); await E.closeProfile(p); },
+  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) { await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await until(() => p.$eval("#dialog-backdrop", (e) => !e.hidden), "the question"); await p.evaluate(() => document.getElementById("dialog-ok").click()); } await sleep(300); await E.closeProfile(p); },
   photoError: (p) => p.$eval("#profile-photo-error", (e) => (e.hidden ? "" : e.textContent)).catch(() => ""),
   photoWrites: (p) => p.evaluate(() => JSON.stringify([Object.keys(globalThis.__fbStub.uploads || {}), globalThis.__fbStub.writes.filter((w) => /^(consoleUsers|memberDirectory)\//.test(w.path)).length])),
   // The page crops with avatarBlobFromFile (256 px square JPEG): run it on the same bytes.

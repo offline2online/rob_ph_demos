@@ -547,12 +547,24 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return res;
   }
 
+  // Collects a batch's writes and commits them in a transaction: unlike a batch, it takes nothing off
+  // the board until the server has agreed, and it fails when offline instead of being sent later.
+  function collectWrites() {
+    const ops = [];
+    return {
+      set: (...a) => { ops.push(["set", a]); },
+      update: (...a) => { ops.push(["update", a]); },
+      delete: (...a) => { ops.push(["delete", a]); },
+      commit: () => runTransaction(db, async (tx) => { for (const [op, a] of ops) tx[op](...a); }),
+    };
+  }
+
   // Deleting an epic unlinks its children (KB-TASK-7).
   async function deleteTask(key) {
     const kids = await fetchChildren(key);
-    const b = writeBatch(db);
-    // The tickets it was linked to forget it.
     const own = (await fetchTask(key).catch(() => null)) || full.get(key) || {};
+    const b = collectWrites();
+    // The tickets it was linked to forget it.
     await linkOps(b, key, own.links || [], []);
     for (const k of kids) {
       b.update(doc(db, "kanbanTasks", k.key), { epic: "", ...stamp() });
@@ -564,6 +576,18 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     await b.commit();
     tasks.delete(key); extra.delete(key); full.delete(key); sources.delete(key); bump();
     changed("tasks");
+  }
+
+  // Takes a ticket out of its epic or parent, on the server first (the same rule as a delete).
+  async function removeFromParent(key, parentKey, kind) {
+    const cur = await ensure(key);
+    const b = collectWrites();
+    b.update(doc(db, "kanbanTasks", key), { epic: "", ...stamp() });
+    cardOps(b, key, cur, { epic: "" });
+    activityOps(b, key, [`removed from ${kind} ${parentKey}`]);
+    await b.commit();
+    for (const m of [tasks, extra, full]) if (m.has(key)) m.set(key, { ...m.get(key), epic: "" });
+    bump(); changed("tasks");
   }
 
   // via: "voice" marks a comment that was dictated (KB-VOICE-1), so its author is shown it to check.
@@ -590,7 +614,7 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
   }
   // Delete a comment: its author, or an admin for anyone's (the rules check which).
   async function deleteComment(key, id) {
-    const b = writeBatch(db);
+    const b = collectWrites();
     b.delete(doc(db, "kanbanTasks", key, "comments", id));
     b.update(doc(db, "kanbanTasks", key), { commentCount: increment(-1), ...stamp() });
     const cur = await ensure(key);
@@ -689,6 +713,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

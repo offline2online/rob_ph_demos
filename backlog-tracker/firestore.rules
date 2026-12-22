@@ -707,8 +707,9 @@ service cloud.firestore {
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,
-      // never deleted, from a browser.
-      allow delete: if isEditor() && (isBoardAutomation() || (resource.data.status == "backlog" && (isAdmin() || ownsTicket(resource.data))));
+      // never deleted, from a browser. Nor is one whose build is packaged and
+      // about to land (patchReady): the page says so, and this holds it.
+      allow delete: if isEditor() && (isBoardAutomation() || (resource.data.status == "backlog" && resource.data.get("patchReady", false) != true && (isAdmin() || ownsTicket(resource.data))));
 
       // The overflow of a patch too big for one document (1 MiB): the
       // Routine session writes patchFiles beyond what fits on the card here,

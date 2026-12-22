@@ -34,7 +34,7 @@ const ROW_HEIGHT = 56;
 const accountLabel = (r) => (r.own ? PH_OWN_LABEL : r.company || (r.awsAccountId ? `AWS account ${r.awsAccountId}` : "this account"));
 const agreementTitle = (s) => { const v = String(s || "").toLowerCase(); return v ? v.charAt(0).toUpperCase() + v.slice(1) : "Unknown"; };
 
-export function mountLicencesPage({ db, canEdit = () => false, apiHeaders, openLead = () => {} }) {
+export function mountLicencesPage({ db, canEdit = () => false, apiHeaders, openLead = () => {}, runDelete }) {
   let licences = [], terms = [], accounts = [], prospects = [], companies = [], leads = [], syncDoc = null;
   let all = { rows: [], review: [], noAccount: [] }, shown = [], tab = "all", busy = "", notice = "", failure = "", openTerms = "";
   let figure = "", showAll = false, hideOwn = false, query = "", naming = "";
@@ -118,9 +118,22 @@ export function mountLicencesPage({ db, canEdit = () => false, apiHeaders, openL
     const l = leads.find((x) => x.id === leadId);
     saveAccount(accountId, { leadId }, `Linked to the lead ${l && l.company && l.company.name ? l.company.name : ""}.`.replace(" .", "."));
   }
-  function unlink(row) {
-    if (row.manual === "account") { saveAccount(row.awsAccountId, { prospectId: "", leadId: "" }, "Link removed."); return; }
-    if (row.manual === "agreement") act("link", () => Promise.all(row.manualAgreementIds.map((id) => post("link", { agreementId: id, prospectId: "" }))), "Link removed.", "Couldn't unlink");
+  // Easy to put back, so it doesn't ask; the link stays on the page until the server has removed it (delete-flow.js).
+  function unlink(row, button) {
+    if (!row.manual || busy) return;
+    const accountId = row.awsAccountId;
+    return runDelete({
+      key: `licences/${row.id}/link`, button,
+      onStart: () => { failure = ""; notice = ""; },
+      remove: () => (row.manual === "account"
+        ? post("account", { accountId, prospectId: "", leadId: "" })
+        : Promise.all(row.manualAgreementIds.map((id) => post("link", { agreementId: id, prospectId: "" })))),
+      after: () => {
+        if (row.manual === "account") accounts = accounts.map((a) => (a.accountId === accountId ? { ...a, prospectId: "", leadId: "" } : a));
+        notice = "Link removed."; render();
+      },
+      busyText: "Removing link…", doneText: "Link removed", failTitle: "Couldn't unlink", kept: "The link is still there",
+    });
   }
   async function copyId(id) {
     try { await navigator.clipboard.writeText(id); notice = `Copied AWS account ID ${id}.`; }
@@ -340,7 +353,7 @@ export function mountLicencesPage({ db, canEdit = () => false, apiHeaders, openL
     if (a === "lead") { openLead(b.dataset.leadId); return; }
     if (a === "terms") { showTerms(b.dataset.terms); return; }
     if (a === "name") { startNaming(b.dataset.row); return; }
-    if (a === "unlink") { const r = row(b.dataset.row); if (r) unlink(r); return; }
+    if (a === "unlink") { const r = row(b.dataset.row); if (r) unlink(r, b); return; }
     if (a === "link-tam" || a === "link-lead") {
       const sel = $(b.dataset.pick);
       if (!sel || !sel.value) { failure = a === "link-tam" ? "Choose a TAM company to link to." : "Choose a lead to link to."; notice = ""; render(); return; }

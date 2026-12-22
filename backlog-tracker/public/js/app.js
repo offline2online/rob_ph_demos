@@ -12,8 +12,8 @@
 
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
 import {
-  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, collectionGroup, addDoc, updateDoc, deleteDoc, setDoc, doc, getDoc, getDocs,
-  onSnapshot, query, orderBy, where, serverTimestamp, writeBatch, arrayUnion, deleteField,
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, collectionGroup, addDoc, updateDoc, setDoc, doc, getDoc, getDocs,
+  onSnapshot, query, orderBy, where, serverTimestamp, writeBatch, arrayUnion, deleteField, runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import {
   getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject,
@@ -22,6 +22,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut, sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { createDeleteFlow, createReleaseGate, ticketDeleteRefusal } from "./delete-flow.js";
 import { newBoardId, boardUrl } from "./whiteboard-core.js";
 import { APP_VERSION } from "./version.js";
 import { clearFirestoreLocalCache } from "./local-cache.js";
@@ -366,8 +367,13 @@ dialogBackdrop.addEventListener("click", (e) => { if (e.target === dialogBackdro
 document.getElementById("dialog-close").addEventListener("click", () => closeDialogWith(null));
 document.addEventListener("keydown", (e) => {
   if (dialogBackdrop.hidden) return;
-  if (e.key === "Escape") { closeDialogWith(null); return; }
+  // Only this dialog closes: the ticket or page underneath has its own Escape.
+  if (e.key === "Escape") { closeDialogWith(null); e.stopImmediatePropagation(); return; }
   if (e.key === "Enter" && document.activeElement && document.activeElement.tagName !== "TEXTAREA") {
+    // Held down since the press that opened this dialog: not an answer to it.
+    if (e.repeat) { e.preventDefault(); return; }
+    // Enter on Cancel or × is that button's own press, never OK.
+    if (document.activeElement === dialogCancelBtn || document.activeElement.id === "dialog-close") return;
     e.preventDefault();
     submitDialog();
   }
@@ -398,6 +404,63 @@ function showPromptDialog(message, defaultValue = "", opts = {}) {
 // cancelled/closed.
 function showFieldDialog({ title, message, fields, okLabel, cancelLabel }) {
   return openDialog({ title, message, fields, okLabel, cancelLabel, showCancel: true });
+}
+
+// ── Deleting (delete-flow.js, HYNXQVbh0YKAHkSxXGfZ) ──────────────────────
+const deleteFlow = createDeleteFlow({ alert: (m, opts) => showAlert(m, opts) });
+const whenReleased = createReleaseGate();
+// What this tab has deleted. The listener hears of it a moment after the server has answered, and
+// a change to another document can arrive first: until the listener agrees, these stay off the page.
+const deletedPaths = new Set();
+function withoutDeleted(collectionName, rows) {
+  if (!deletedPaths.size) return rows;
+  const listed = new Set(rows.map((x) => `${collectionName}/${x.id}`));
+  for (const p of [...deletedPaths]) if (p.startsWith(`${collectionName}/`) && !listed.has(p)) deletedPaths.delete(p);
+  return rows.filter((x) => !deletedPaths.has(`${collectionName}/${x.id}`));
+}
+async function deleteOnServer(collectionName, id, more) {
+  await runTransaction(db, async (tx) => {
+    if (more) more(tx);
+    tx.delete(doc(db, collectionName, id));
+  });
+  deletedPaths.add(`${collectionName}/${id}`);
+}
+// One document of a list page: ask, delete on the server, then take it off the page.
+// dropFromList() knows which array and which page each collection feeds.
+async function deleteDocument(collectionName, id, { name, ask, button = null, row = null, more = null, before = null, after = null, what = "" }) {
+  const key = `${collectionName}/${id}`;
+  if (deleteFlow.isRunning(key)) return false;
+  const [message, opts] = ask || deleteQuestion(name);
+  if (!(await showConfirmDialog(message, { okLabel: "Delete", danger: true, ...opts }))) return false;
+  return deleteFlow.run({
+    key, button, row,
+    remove: async () => { if (before) await before(); await deleteOnServer(collectionName, id, more); },
+    after: () => { dropFromList(collectionName); if (after) after(); },
+    doneText: what ? `${what} deleted` : "Deleted", failTitle: what ? `${what} not deleted` : "Not deleted",
+  });
+}
+function dropFromList(collectionName) {
+  const keep = (rows) => rows.filter((x) => !deletedPaths.has(`${collectionName}/${x.id}`));
+  if (collectionName === "projectDocs") { projectDocs = keep(projectDocs); if (docsProjectId) renderDocsPage(); renderPromotePage(); }
+  else if (collectionName === "interfaces") { interfaces = keep(interfaces); render(); if (docsProjectId) renderDocsPage(); if (conceptDetailId) renderConceptDetailPage(); }
+  else if (collectionName === "concepts") { concepts = keep(concepts); if (!conceptIncubatorPage.hidden) renderConceptIncubatorPage(); }
+  else if (collectionName === "skills") { skills = keep(skills); if (!skillsPage.hidden) renderSkillsPage(); renderSettingsGrids(); }
+  else if (collectionName === "faqCategories") { faqCategories = keep(faqCategories); if (!faqArticlesPage.hidden) renderFaqArticlesPage(); }
+  else if (collectionName === "faqArticles") { faqArticles = keep(faqArticles); if (!faqArticlesPage.hidden) renderFaqArticlesPage(); if (!faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage(); renderReleaseAuditPage(); }
+  else if (collectionName === "docCategories") { docCategories = keep(docCategories); refreshDocumentationViews(); }
+  else if (collectionName === "docArticles") { docArticles = keep(docArticles); refreshDocumentationViews(); }
+}
+const deleteQuestion = (name) => [`Delete "${name || "this item"}"? This can't be undone.`, { title: "Delete", okLabel: "Delete", danger: true }];
+
+// Tickets whose delete is on its way: their cards say so, through any redraw.
+const deletingTickets = new Set();
+function markDeletingCards(ids) {
+  for (const id of ids) document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"]`).forEach((c) => {
+    c.classList.add("is-deleting");
+    c.setAttribute("aria-busy", "true");
+    const b = c.querySelector(".delete-btn");
+    if (b) b.disabled = true;
+  });
 }
 
 let allItems = [];
@@ -858,6 +921,25 @@ function cardAgeHTML(item, st, now = Date.now()) {
   return `<span class="card-age${st.warn ? " card-age-warn" : ""}" title="${escapeHTML(`In this column since ${new Date(entered).toLocaleString()}`)}">${escapeHTML(label)}</span>`;
 }
 
+// Sent to Claude and not packaged yet (see cardHTML, "A Backlog card locks while a fix is in flight").
+function isSentToClaudeItem(item) {
+  const routineForCard = projects.find((p) => p.id === (item && item.projectId || GENERAL_PROJECT_ID));
+  const cardRoutine = routineForCard && routineForCard.notifyRoutine;
+  const cardRoutineFiredMs = cardRoutine ? tsMillis(cardRoutine.firedAt) : 0;
+  // A card whose own session is still sending heartbeats stays locked past
+  // the stall window: it is building, not crashed.
+  const cardRoutineStale = cardRoutine?.status === "in-progress" && cardRoutineFiredMs && (Date.now() - cardRoutineFiredMs) > NOTIFY_ROUTINE_STALE_MS && !buildBeating(item);
+  return !!item && (item.status || "backlog") === "backlog" && !item.patchReady
+    && !projectInDeployPhase(routineForCard)
+    && cardRoutine?.status === "in-progress" && !cardRoutineStale
+    && (cardRoutine.sentItemIds || []).includes(item.id)
+    // Per-item: this card's own session has reported, whatever the others do.
+    && !(cardRoutine.mode === "per-item" && perItemBuildFinished(item, cardRoutine));
+}
+// A build is under way: sent, packaged and about to land, or its session is still reporting in.
+const isBeingBuilt = (item) => !!item && (item.status || "backlog") === "backlog" && (!!item.patchReady || isSentToClaudeItem(item)
+  || (buildBeating(item) && !(["done", "error"].includes(item.buildSession.status) && anyMillis(item.buildSession.finishedAt) >= anyMillis(item.buildSession.heartbeatAt))));
+
 function cardHTML(item) {
   const idx = COL_KEYS.indexOf(item.status);
   const cardSt = cardStateFor(item);
@@ -904,18 +986,7 @@ function cardHTML(item) {
   // check as notifyClaudeButtonHTML's own isStale, so this unlocks on its
   // own if a fired session never reports back, rather than staying locked
   // forever on a crashed run.
-  const routineForCard = projects.find((p) => p.id === pid);
-  const cardRoutine = routineForCard && routineForCard.notifyRoutine;
-  const cardRoutineFiredMs = cardRoutine ? tsMillis(cardRoutine.firedAt) : 0;
-  // A card whose own session is still sending heartbeats stays locked past
-  // the stall window: it is building, not crashed.
-  const cardRoutineStale = cardRoutine?.status === "in-progress" && cardRoutineFiredMs && (Date.now() - cardRoutineFiredMs) > NOTIFY_ROUTINE_STALE_MS && !buildBeating(item);
-  const isSentToClaude = isBacklog && !isInDevelopment
-    && !projectInDeployPhase(routineForCard)
-    && cardRoutine?.status === "in-progress" && !cardRoutineStale
-    && (cardRoutine.sentItemIds || []).includes(item.id)
-    // Per-item: this card's own session has reported, whatever the others do.
-    && !(cardRoutine.mode === "per-item" && perItemBuildFinished(item, cardRoutine));
+  const isSentToClaude = isSentToClaudeItem(item);
   // Mirrors isInDevelopment above but for the opposite end of the pipeline:
   // once the Routine has confirmed a ready-to-publish item's PR is green
   // and mergeable and written mergeReady (see ROUTINE_INSTRUCTIONS.md's
@@ -944,7 +1015,7 @@ function cardHTML(item) {
   // carrying commit instead (carriedByCommit), so here it is a train card.
   const noDeploy = isNoDeployCard(item);
   const noDeployPending = noDeploy && (isTesting || isLiveBranch);
-  const canDelete = isBacklog && !isInDevelopment && !isSentToClaude;
+  const deleting = deletingTickets.has(item.id);
 
   // Backlog cards select for "Ready for Dev"; Ready for Testing cards
   // (except noDeploymentRequired ones, which skip the feature-branch step
@@ -976,8 +1047,9 @@ function cardHTML(item) {
   const leftBtn = (canLeft && !isLocked)
     ? `<button type="button" class="icon-btn move-btn" data-id="${item.id}" data-dir="-1" title="Move back">&larr;</button>`
     : "";
-  const deleteBtn = canDelete
-    ? `<button type="button" class="icon-btn delete-btn" data-id="${item.id}" title="Remove">&times;</button>`
+  // Kept on a locked Backlog card, where a press says why it can't be deleted.
+  const deleteBtn = isBacklog
+    ? `<button type="button" class="icon-btn delete-btn" data-id="${item.id}" title="Delete ticket" aria-label="Delete ${escapeHTML(item.title || "ticket")}"${deleting ? ' disabled aria-busy="true"' : ""}><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>`
     : "";
   // A card flagged noDeploymentRequired (see the Edit item modal) has no
   // code to push — e.g. a Firestore-only data/config change — so there's
@@ -1287,7 +1359,7 @@ function cardHTML(item) {
     }">&#128172;${commentCount ? ` <span class="options-menu-count">${commentCount}</span>` : ""}</button>`;
 
   return `
-    <article class="card${isLocked ? " card-in-development" : ""}" data-id="${item.id}">
+    <article class="card${isLocked ? " card-in-development" : ""}${deleting ? " is-deleting" : ""}"${deleting ? ' aria-busy="true"' : ""} data-id="${item.id}">
       <div class="card-top">
         <div class="card-top-left">
           ${selectCb}
@@ -2852,7 +2924,7 @@ function columnCardsHTML(listItems) {
 // its own column, never deleted.
 function selectedBacklogIds(pid) {
   const sel = getSelectedSet(pid);
-  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && sel.has(i.id)).map((i) => i.id);
+  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && sel.has(i.id) && !isBeingBuilt(i)).map((i) => i.id);
 }
 function backlogBulkBarHTML(pid) {
   const n = selectedBacklogIds(pid).length;
@@ -2866,18 +2938,20 @@ function backlogBulkBarHTML(pid) {
 async function bulkBacklogAction(pid, del) {
   const ids = selectedBacklogIds(pid);
   if (!ids.length) return;
+  if (del) {
+    const refused = ids.map((id) => ticketRefusal(items.find((x) => x.id === id))).find(Boolean);
+    if (refused) { await showAlert(`${refused.text} Untick it to delete the others.`, { title: "Not deleted" }); return; }
+  }
   const n = ids.length, noun = `ticket${n === 1 ? "" : "s"}`;
   const ok = await showConfirmDialog(
     del ? `Delete ${n} selected ${noun}? This cannot be undone.` : `Archive ${n} selected ${noun}? They move to this project's Archived tickets, where each can be restored.`,
     { title: del ? "Delete selected" : "Archive selected", okLabel: del ? "Delete" : "Archive", danger: del }
   );
   if (!ok) return;
+  if (del) { await deleteTickets(ids); return; }
   const batch = writeBatch(db);
-  ids.forEach((id) => {
-    if (del) batch.delete(doc(db, "backlogItems", id));
-    else batch.update(doc(db, "backlogItems", id), { status: "archived", archivedAt: serverTimestamp() });
-  });
-  await batch.commit();
+  ids.forEach((id) => batch.update(doc(db, "backlogItems", id), { status: "archived", archivedAt: serverTimestamp() }));
+  if (!(await savedOrSaid(batch.commit(), "archive"))) return;
   getSelectedSet(pid).clear();
   render();
 }
@@ -3532,10 +3606,12 @@ document.getElementById("needs-attention")?.addEventListener("click", (e) => {
 function render() {
   if (renderScheduled) return;
   renderScheduled = true;
-  requestAnimationFrame(() => {
+  // Held while a button is pressed (createReleaseGate): replacing the board
+  // under the pointer sent the click to the page instead, and nothing happened.
+  requestAnimationFrame(() => whenReleased("board", () => {
     renderScheduled = false;
     renderNow();
-  });
+  }));
 }
 
 document.getElementById("board-type-filter").addEventListener("change", () => render());
@@ -4269,11 +4345,13 @@ function watchItems(onSnap, onError) {
 }
 watchItems((snap, scopedRows) => {
   markLive("backlogItems", snap);
-  liveItems = scopedRows || snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc"));
+  // A ticket this tab deleted leaves the archive as it was, so it is not a reason to read it again.
+  const archiveMoved = snap.docChanges().some((c) => c.type !== "modified" && !(c.type === "removed" && deletedPaths.has(`backlogItems/${c.doc.id}`)));
+  liveItems = withoutDeleted("backlogItems", scopedRows || snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).sort(byMillis("createdAt", "desc")));
   rebuildAllItems();
   // A card archived, restored or created moves the archived counts; the first
   // snapshot is just the initial load, which the stats read already covers.
-  if (!SCOPED_BOARD && !itemsFirstSnapshot && !snap.metadata.fromCache && snap.docChanges().some((c) => c.type !== "modified")) scheduleArchivedRefresh();
+  if (!SCOPED_BOARD && !itemsFirstSnapshot && !snap.metadata.fromCache && archiveMoved) scheduleArchivedRefresh();
   if (!snap.metadata.fromCache || !snap.empty) itemsFirstSnapshot = false;
   render();
   if (archiveProjectId) renderArchivePage();
@@ -4282,8 +4360,10 @@ watchItems((snap, scopedRows) => {
   if (archivedProjectsPage && !archivedProjectsPage.hidden) renderArchivedProjectsPage();
   // The review page's "goes live when…" hint tracks the source tickets' status.
   if (typeof faqRevisionReviewPage !== "undefined" && faqRevisionReviewPage && !faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage();
-  if (editingItemId) { renderEiNotes(); renderEiAttachments(); }
-  if (quickCommentItemId) renderQcNotes();
+  whenReleased("open-ticket", () => {
+    if (editingItemId) { renderEiNotes(); renderEiAttachments(); }
+    if (quickCommentItemId) renderQcNotes();
+  });
   // The health strip's own "newest testVersion on the board" segment is
   // derived from allItems, not from systemStatus itself — refresh it here
   // too, not just from the systemStatus listener below.
@@ -4368,7 +4448,7 @@ function syncScopedArtifactListeners() {
 
 onSnapshot(interfacesRef, (snap) => {
   markLive("interfaces", snap);
-  interfaces = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  interfaces = withoutDeleted("interfaces", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   render();
   if (docsProjectId) renderDocsPage();
   if (conceptDetailId) renderConceptDetailPage();
@@ -4403,14 +4483,14 @@ onSnapshot(query(releasesRef, orderBy("order", "asc")), (snap) => {
 
 const startProjectDocsListener = () => onSnapshot(projectDocsRef, (snap) => {
   markLive("projectDocs", snap);
-  projectDocs = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  projectDocs = withoutDeleted("projectDocs", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (docsProjectId) renderDocsPage();
   renderPromotePage();
 }, onListenerError("projectDocs"));
 
 const startSkillsListener = () => onSnapshot(query(skillsRef, orderBy("name", "asc")), (snap) => {
   markLive("skills", snap);
-  skills = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  skills = withoutDeleted("skills", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (skillsPage && !skillsPage.hidden) renderSkillsPage();
   renderSettingsGrids();
 }, onListenerError("skills"));
@@ -4419,7 +4499,7 @@ const startConceptsListener = () => onSnapshot(SCOPED_BOARD
   ? query(conceptsRef, where("accessEmails", "array-contains", myEmail()))
   : query(conceptsRef, orderBy("updatedAt", "desc")), (snap) => {
   markLive("concepts", snap);
-  concepts = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  concepts = withoutDeleted("concepts", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (SCOPED_BOARD) concepts.sort(byMillis("updatedAt", "desc"));
   if (conceptIncubatorPage && !conceptIncubatorPage.hidden) renderConceptIncubatorPage();
   resolvePendingConceptRoute();
@@ -4499,7 +4579,7 @@ async function moveItem(id, dir) {
       fields.testVersion = APP_VERSION;
     }
   }
-  await updateDoc(doc(db, "backlogItems", id), fields);
+  await savedOrSaid(updateDoc(doc(db, "backlogItems", id), fields), "move this ticket");
 }
 
 // The one other legitimate way to reach published-live besides
@@ -4523,8 +4603,67 @@ async function confirmTestedNoDeploy(id) {
   });
 }
 
-async function removeItem(id) {
-  await deleteDoc(doc(db, "backlogItems", id));
+// Why the signed-in person can't delete this ticket, or null (delete-flow.js).
+const ticketRefusal = (item) => ticketDeleteRefusal(item, { building: isBeingBuilt(item), email: myEmail(), isAdmin: !SCOPED_BOARD || isConsoleAdmin() });
+
+// Deletes Backlog tickets in one go: all of them or none. Each is read again on the server first, so
+// a ticket whose build started, or that moved on, a second ago is refused with the reason.
+async function deleteTickets(ids) {
+  if (ids.some((id) => deletingTickets.has(id))) return false;
+  const one = ids.length === 1;
+  const remove = () => runTransaction(db, async (tx) => {
+    const refs = ids.map((id) => doc(db, "backlogItems", id));
+    const snaps = await Promise.all(refs.map((ref) => tx.get(ref)));
+    snaps.forEach((snap) => {
+      const no = snap.exists() ? ticketRefusal({ id: snap.id, ...snap.data() }) : null;
+      if (no) throw Object.assign(new Error("refused"), { plain: no.text });
+    });
+    snaps.forEach((snap, i) => { if (snap.exists()) tx.delete(refs[i]); });
+  }).then(() => ids.forEach((id) => deletedPaths.add(`backlogItems/${id}`)));
+  ids.forEach((id) => deletingTickets.add(id));
+  return deleteFlow.run({
+      key: `backlogItems/${ids[0]}`, remove,
+      busyText: one ? "Deleting ticket…" : `Deleting ${ids.length} tickets…`,
+      doneText: one ? "Ticket deleted" : `${ids.length} tickets deleted`,
+      onStart: () => { markDeletingCards(ids); syncEiDelete(); },
+      onSettle: () => { ids.forEach((id) => deletingTickets.delete(id)); syncEiDelete(); render(); },
+      after: () => {
+        liveItems = liveItems.filter((i) => !ids.includes(i.id));
+        archivedItems = archivedItems.filter((i) => !ids.includes(i.id));
+        rebuildAllItems();
+        Object.values(selectedNotifyIds).forEach((sel) => ids.forEach((id) => sel.delete(id)));
+        if (ids.includes(editingItemId)) closeEditItemModal();
+        if (ids.includes(quickCommentItemId)) closeQuickCommentModal();
+      },
+  });
+}
+
+// The bin on a card, and the one in an open ticket.
+async function askDeleteTicket(id) {
+  if (deletingTickets.has(id)) return;
+  const item = allItems.find((i) => i.id === id);
+  if (!item) { await showAlert("This ticket has already been deleted, or it is no longer on your board.", { title: "Not deleted" }); return; }
+  const no = ticketRefusal(item);
+  if (no) {
+    if (!no.archive) { await showAlert(no.text, { title: "This ticket can't be deleted" }); return; }
+    if (await showConfirmDialog(no.text, { title: "This ticket can't be deleted", okLabel: "Archive instead", cancelLabel: "Close" })) {
+      if (await archiveItem(id) && editingItemId === id) closeEditItemModal();
+    }
+    return;
+  }
+  const kept = [[(item.notes || []).length, "comment"], [(item.attachments || []).length, "attachment"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n === 1 ? "" : "s"}`).join(" and ");
+  if (!(await showConfirmDialog(`Delete "${item.title || "this ticket"}"?${kept ? ` This also deletes ${kept}.` : ""} This can't be undone.`, { title: "Delete ticket", okLabel: "Delete", danger: true }))) return;
+  await deleteTickets([id]);
+}
+
+// Awaits a write and says so when it fails: true when it was saved. Every board action that used
+// to fire and forget its write goes through it, so a refused one is never silent.
+async function savedOrSaid(promise, verb) {
+  try { await promise; return true; } catch (err) {
+    console.warn(`backlog-tracker: couldn't ${verb}`, err);
+    await showAlert(describeSaveError(err, []), { title: `Couldn't ${verb}` });
+    return false;
+  }
 }
 
 // "Failed testing" (xYAk2oIFgbkvHikhufaT) — the reject half of a test pass,
@@ -4706,10 +4845,10 @@ async function requestRevertNow(id, item) {
 }
 
 async function archiveItem(id) {
-  await updateDoc(doc(db, "backlogItems", id), {
+  return savedOrSaid(updateDoc(doc(db, "backlogItems", id), {
     status: "archived",
     archivedAt: serverTimestamp(),
-  });
+  }), "archive this ticket");
 }
 
 // Archives every ticked Merged to Main (Live) card of a project in one batch.
@@ -4727,7 +4866,7 @@ async function archiveSelected(pid) {
     status: "archived",
     archivedAt: serverTimestamp(),
   }));
-  await batch.commit();
+  if (!(await savedOrSaid(batch.commit(), "archive"))) return;
   sel.clear();
   render();
 }
@@ -4880,21 +5019,21 @@ async function uploadItemAttachment(id, file, type) {
 
 // Filters the array down rather than arrayRemove(), which needs an
 // exact-match object (including the `uploadedAt` Date, which doesn't
-// round-trip identically) — same reasoning as any other "remove one entry
-// from a stored array of objects" write in this app.
+// round-trip identically). Read and written in one transaction, so a file
+// somebody else attached meanwhile is never dropped with it.
 async function removeItemAttachment(id, attachment) {
-  const item = allItems.find((i) => i.id === id);
-  if (!item) return;
-  const remaining = (item.attachments || []).filter((a) => a.path !== attachment.path);
-  await updateDoc(doc(db, "backlogItems", id), { attachments: remaining, updatedAt: serverTimestamp() });
-  try {
-    await deleteObject(storageRef(storage, attachment.path));
-  } catch (err) {
-    // The Firestore write above is what the UI reflects; a failure here
-    // just leaves an orphaned file in Storage (harmless, not user-visible)
-    // rather than something worth surfacing as an error.
-    console.warn("backlog-tracker: couldn't delete attachment from Storage", err);
-  }
+  const ref = doc(db, "backlogItems", id);
+  let remaining = [];
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw Object.assign(new Error("no such ticket"), { plain: "This ticket has been deleted." });
+    remaining = (snap.data().attachments || []).filter((a) => a.path !== attachment.path);
+    tx.update(ref, { attachments: remaining, updatedAt: serverTimestamp() });
+  });
+  // The ticket is what the page shows; a failure here only leaves a file in
+  // Storage that nothing links to.
+  deleteObject(storageRef(storage, attachment.path)).catch((err) => console.warn("backlog-tracker: couldn't delete attachment from Storage", err));
+  return remaining;
 }
 
 // Client-side mirror of run-backlog-automation.js's deployBranchForName —
@@ -5353,10 +5492,6 @@ async function updateProjectDoc(id, name, contentMd) {
   }, { merge: true });
 }
 
-async function deleteProjectDoc(id) {
-  await deleteDoc(doc(db, "projectDocs", id));
-}
-
 // Per-project addendum to the Notify Claude Routine's own fixed prompt —
 // prepended to the fire request's `text` by notifyOnProjectReadyForReview
 // (see functions/index.js) so one project can hand the Routine extra
@@ -5555,8 +5690,12 @@ async function repointInterfaces(from, to, reason) {
   }
 }
 
-async function deleteInterface(id) {
-  await deleteDoc(doc(db, "interfaces", id));
+async function deleteInterface(id, button) {
+  const f = interfaces.find((x) => x.id === id);
+  await deleteDocument("interfaces", id, {
+    ask: [`Delete the interface "${(f && f.name) || "this interface"}"? Both of its projects lose it. This can't be undone.`, { title: "Delete interface" }],
+    what: "Interface", button,
+  });
 }
 
 function startEditingProjectName(pid) {
@@ -5679,7 +5818,7 @@ projectsRoot.addEventListener("click", async (e) => {
     return;
   }
   const delBtn = e.target.closest(".delete-btn");
-  if (delBtn) { removeItem(delBtn.dataset.id); return; }
+  if (delBtn) { askDeleteTicket(delBtn.dataset.id); return; }
   const archBtn = e.target.closest(".archive-btn");
   if (archBtn) { archiveItem(archBtn.dataset.id); return; }
   const revertBtn = e.target.closest(".revert-btn");
@@ -5913,10 +6052,36 @@ eiDepsResults.addEventListener("click", (e) => {
 });
 eiDepsChips.addEventListener("click", (e) => {
   const btn = e.target.closest(".ei-dep-remove");
-  if (!btn) return;
-  eiDeps = eiDeps.filter((x) => x !== btn.dataset.depId);
+  if (!btn || !editingItemId) return;
+  const id = editingItemId, dep = btn.dataset.depId;
+  const drop = () => {
+    if (editingItemId !== id) return;
+    eiDeps = eiDeps.filter((x) => x !== dep);
+    setEiDepsError("");
+    renderEiDeps();
+  };
+  const saved = ((allItems.find((i) => i.id === id) || {}).dependsOnItemIds || []).includes(dep);
+  if (!saved) { drop(); return; } // picked in this dialog and not saved yet
+  // Removing takes effect at once, like an attachment; other edits still wait for Save.
   setEiDepsError("");
-  renderEiDeps();
+  let left = [];
+  deleteFlow.run({
+    key: `dependency/${id}/${dep}`, button: btn, row: btn.closest(".ei-dep-chip"),
+    remove: () => runTransaction(db, async (tx) => {
+      const ref = doc(db, "backlogItems", id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw Object.assign(new Error("no such ticket"), { plain: "This ticket has been deleted." });
+      left = (snap.data().dependsOnItemIds || []).filter((x) => x !== dep);
+      tx.update(ref, { dependsOnItemIds: left, updatedAt: serverTimestamp() });
+    }),
+    after: () => {
+      patchLocalTicket(id, { dependsOnItemIds: left });
+      if (editingItemId === id && eiLoadedSnapshot) eiLoadedSnapshot.dependsOnItemIds = left.join(",");
+      drop();
+      render();
+    },
+    busyText: "Removing dependency…", doneText: "Dependency removed", failTitle: "Dependency not removed",
+  });
 });
 
 eiCategorySelect.innerHTML = CATEGORIES.map((c) => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
@@ -6031,7 +6196,7 @@ function eiAttachmentItemHTML(att, idx) {
       <span class="ei-attachment-name" title="${label}">${label}</span>
       <a href="${escapeHTML(safeHttpUrl(att.url))}" target="_blank" rel="noopener" class="ei-attachment-open-link">Open</a>
     </div>
-    <button type="button" class="icon-btn ei-attachment-remove-btn" data-idx="${idx}" title="Remove attachment">&times;</button>
+    <button type="button" class="icon-btn ei-attachment-remove-btn" data-idx="${idx}" data-path="${escapeHTML(att.path || "")}" title="Remove attachment" aria-label="Remove ${label}">&times;</button>
   </div>`;
 }
 
@@ -6042,6 +6207,12 @@ function renderEiAttachments() {
   eiAttachmentsList.innerHTML = attachments.length
     ? attachments.map((a, idx) => eiAttachmentItemHTML(a, idx)).join("")
     : '<p class="interface-row-empty">No attachments yet.</p>';
+}
+
+// What the server has just confirmed, shown without waiting for the listener.
+function patchLocalTicket(id, fields) {
+  for (const list of [liveItems, archivedItems]) { const i = list.findIndex((x) => x.id === id); if (i >= 0) list[i] = { ...list[i], ...fields }; }
+  rebuildAllItems();
 }
 
 function setEiAttachHint(text) {
@@ -6101,6 +6272,7 @@ function openEditItemModal(id) {
   renderEiNotes();
   renderEiAttachments();
   setEiAttachHint("");
+  syncEiDelete();
   eiBackdrop.hidden = false;
   eiTitleInput.focus();
 }
@@ -6144,6 +6316,14 @@ function closeEditItemModal() {
   editingItemId = null;
 }
 
+const eiDeleteBtn = document.getElementById("ei-delete");
+function syncEiDelete() {
+  const busy = !!editingItemId && deletingTickets.has(editingItemId);
+  eiDeleteBtn.disabled = busy;
+  eiDeleteBtn.setAttribute("aria-busy", String(busy));
+  eiBackdrop.querySelector(".modal-panel").classList.toggle("is-deleting", busy);
+}
+eiDeleteBtn.addEventListener("click", () => { if (editingItemId) askDeleteTicket(editingItemId); });
 document.getElementById("ei-close").addEventListener("click", closeEditItemModal);
 document.getElementById("ei-cancel").addEventListener("click", closeEditItemModal);
 eiBackdrop.addEventListener("click", (e) => { if (e.target === eiBackdrop) closeEditItemModal(); });
@@ -6183,6 +6363,7 @@ document.getElementById("ei-save").addEventListener("click", async () => {
   eiSaving = true;
   const saveBtn = document.getElementById("ei-save");
   saveBtn.disabled = true;
+  saveBtn.textContent = "Saving…";
   try {
     await updateItemDetails(editingItemId, changed);
   } catch (err) {
@@ -6194,6 +6375,7 @@ document.getElementById("ei-save").addEventListener("click", async () => {
   } finally {
     eiSaving = false;
     saveBtn.disabled = false;
+    saveBtn.textContent = "Save changes";
   }
   closeEditItemModal();
 });
@@ -6217,7 +6399,16 @@ eiAttachmentsList.addEventListener("click", async (e) => {
   const att = item && (item.attachments || [])[Number(btn.dataset.idx)];
   if (!att) return;
   if (!(await showConfirmDialog(`Remove "${att.name || "this attachment"}"?`, { title: "Remove attachment", okLabel: "Remove", danger: true }))) return;
-  removeItemAttachment(editingItemId, att);
+  const id = item.id;
+  let remaining = null;
+  // The dialog may have been closed, or the list redrawn, while the question was open.
+  const row = [...eiAttachmentsList.querySelectorAll(".ei-attachment-remove-btn")].find((b) => b.dataset.path === (att.path || ""));
+  await deleteFlow.run({
+    key: `attachment/${id}/${att.path}`, button: row || null, row: row ? row.closest(".ei-attachment-item") : null,
+    remove: async () => { remaining = await removeItemAttachment(id, att); },
+    after: () => { patchLocalTicket(id, { attachments: remaining }); if (editingItemId === id) renderEiAttachments(); render(); },
+    busyText: "Removing attachment…", doneText: "Attachment removed", failTitle: "Attachment not removed",
+  });
 });
 
 // Screenshot-picker + screen-recording (getDisplayMedia + MediaRecorder, no
@@ -8278,12 +8469,15 @@ document.getElementById("docs-routine-save").addEventListener("click", async () 
 document.getElementById("docs-routine-clear").addEventListener("click", async () => {
   if (!docsProjectId || !isConsoleAdmin()) return;
   if (!(await showConfirmDialog("Its builds, reviews and deploys go back to the clicker's own Routine, or the shared one.", { title: "Remove the project Routine?", okLabel: "Remove", danger: true }))) return;
-  try {
-    await deleteDoc(doc(db, "projectRoutineBindings", docsProjectId));
-    await setDoc(doc(db, "projects", docsProjectId), { routineBoundAt: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
-  } catch (err) {
-    await showAlert(describeSaveError(err, []));
-  }
+  const pid = docsProjectId;
+  await deleteFlow.run({
+    key: `projectRoutineBindings/${pid}`, button: document.getElementById("docs-routine-clear"),
+    remove: () => runTransaction(db, async (tx) => {
+      tx.delete(doc(db, "projectRoutineBindings", pid));
+      tx.set(doc(db, "projects", pid), { routineBoundAt: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+    }),
+    busyText: "Removing Routine…", doneText: "Project Routine removed", failTitle: "Routine not removed",
+  });
 });
 
 // Re-reads docs/{kind}.sourcePath just before a save, so a box that became a
@@ -8322,18 +8516,20 @@ document.getElementById("docs-interfaces-list").addEventListener("click", (e) =>
   const editBtn = e.target.closest(".interface-edit-btn");
   if (editBtn) { openInterfaceModal(editBtn.dataset.id, editBtn.dataset.anchorId); return; }
   const delBtn = e.target.closest(".interface-delete-btn");
-  if (delBtn) { deleteInterface(delBtn.dataset.id); return; }
+  if (delBtn) { deleteInterface(delBtn.dataset.id, delBtn); return; }
 });
 document.getElementById("docs-extra-docs-list").addEventListener("click", (e) => {
   const editBtn = e.target.closest(".doc-edit-btn");
   if (editBtn) { openDocModal(editBtn.dataset.id); return; }
   const delBtn = e.target.closest(".doc-delete-btn");
-  if (delBtn) { confirmDeleteProjectDoc(delBtn.dataset.id); return; }
+  if (delBtn) { confirmDeleteProjectDoc(delBtn.dataset.id, delBtn); return; }
 });
-async function confirmDeleteProjectDoc(id) {
+async function confirmDeleteProjectDoc(id, button) {
   const d = projectDocs.find((x) => x.id === id);
-  if (d && isMirror(d) && !(await showConfirmDialog(mirrorDeleteWarning(d), { okLabel: "Delete", danger: true }))) return;
-  deleteProjectDoc(id);
+  await deleteDocument("projectDocs", id, {
+    ask: [d && isMirror(d) ? mirrorDeleteWarning(d) : `Delete the document "${(d && d.name) || "this document"}"? This can't be undone.`, { title: "Delete document" }],
+    what: "Document", button,
+  });
 }
 
 // ── Additional document modal — shared "add" and "edit" flow, anchored to
@@ -8606,8 +8802,11 @@ async function addConceptComment(id, text) {
     updatedAt: serverTimestamp(),
   });
 }
-async function deleteConcept(id) {
-  await deleteDoc(doc(db, "concepts", id));
+async function deleteConcept(c, { button, after } = {}) {
+  return deleteDocument("concepts", c.id, {
+    ask: [`Delete the concept "${c.name}"? This can't be undone.`, { title: "Delete concept" }],
+    what: "Concept", button, after,
+  });
 }
 
 // One-click promote: carries the concept's README/requirements across onto a
@@ -8783,7 +8982,7 @@ function conceptCardHTML(c) {
           ${artifactLink}
         </div>
         <div class="skill-card-actions" data-editor-only>
-          <button type="button" class="icon-btn concept-delete-icon-btn" data-id="${c.id}" title="Delete"${c.status === "promoted" ? " disabled" : ""}><span class="material-symbols-outlined">delete</span></button>
+          <button type="button" class="icon-btn concept-delete-icon-btn" data-id="${c.id}" title="Delete" aria-label="Delete ${escapeHTML(c.name || "concept")}"><span class="material-symbols-outlined">delete</span></button>
         </div>
       </div>
     </div>`;
@@ -9415,15 +9614,15 @@ document.getElementById("concept-critiques-list").addEventListener("click", asyn
 });
 
 document.getElementById("concept-incubator-btn").addEventListener("click", () => { closeNavDrawer(); openConceptIncubatorPage(); });
+const PROMOTED_CONCEPT_KEPT = "This concept was promoted to a project, so it is kept as that project's history and can't be deleted.";
 document.getElementById("concept-incubator-list").addEventListener("click", async (e) => {
   const delBtn = e.target.closest(".concept-delete-icon-btn");
   if (delBtn) {
-    if (delBtn.disabled) return;
     if (!(await requireConceptEditor())) return;
     const c = concepts.find((x) => x.id === delBtn.dataset.id);
-    if (!c || c.status === "promoted") return;
-    if (!(await showConfirmDialog(`Delete concept "${c.name}"? This can't be undone.`))) return;
-    await deleteConcept(delBtn.dataset.id);
+    if (!c) return;
+    if (c.status === "promoted") { await showAlert(PROMOTED_CONCEPT_KEPT, { title: "This concept can't be deleted" }); return; }
+    await deleteConcept(c, { button: delBtn });
     return;
   }
   const readmeLink = e.target.closest(".concept-readme-card-link");
@@ -9442,7 +9641,7 @@ document.getElementById("concept-interfaces-list").addEventListener("click", (e)
   const editBtn = e.target.closest(".interface-edit-btn");
   if (editBtn) { openInterfaceModal(editBtn.dataset.id, editBtn.dataset.anchorId); return; }
   const delBtn = e.target.closest(".interface-delete-btn");
-  if (delBtn) { deleteInterface(delBtn.dataset.id); return; }
+  if (delBtn) { deleteInterface(delBtn.dataset.id, delBtn); return; }
 });
 document.getElementById("concept-description-save").addEventListener("click", async () => {
   if (!conceptDetailId) return;
@@ -9478,12 +9677,12 @@ document.getElementById("concept-delete-btn").addEventListener("click", async ()
   if (!conceptDetailId) return;
   if (!(await requireConceptEditor())) return;
   const c = concepts.find((x) => x.id === conceptDetailId);
-  if (!c || c.status === "promoted") return;
-  if (!(await showConfirmDialog(`Delete concept "${c.name}"? This can't be undone.`))) return;
-  const id = conceptDetailId;
-  closeConceptDetailPage();
-  openConceptIncubatorPage();
-  await deleteConcept(id);
+  if (!c) return;
+  if (c.status === "promoted") { await showAlert(PROMOTED_CONCEPT_KEPT, { title: "This concept can't be deleted" }); return; }
+  await deleteConcept(c, {
+    button: document.getElementById("concept-delete-btn"),
+    after: () => { if (conceptDetailId === c.id) { closeConceptDetailPage(); openConceptIncubatorPage(); } },
+  });
 });
 
 // ── New concept modal — name only; README/requirements/discussion are
@@ -9991,7 +10190,7 @@ async function auditAct(action, kind, id) {
   if (kind === "retire") { if (a.retireProposal) await (action === "approve" ? approveRetirement(id, a) : rejectRetirement(id, a)); return; }
   if (!a.pendingRevision) return;
   if (action === "approve") await approveFaqRevisionNow(id, a);
-  else if (a.pendingRevision.isNew) { await deleteDoc(doc(db, "faqArticles", id)); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title, note: "New article draft deleted" }); }
+  else if (a.pendingRevision.isNew) { await deleteOnServer("faqArticles", id); dropFromList("faqArticles"); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title, note: "New article draft deleted" }); }
   else { await setDoc(doc(db, "faqArticles", id), { pendingRevision: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true }); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title || a.title }); }
 }
 
@@ -10196,7 +10395,7 @@ function skillCardHTML(s) {
         </div>
         <div class="skill-card-actions" data-editor-only>
           <button type="button" class="icon-btn skill-edit-btn" data-id="${s.id}" title="Edit"><span class="material-symbols-outlined">edit</span></button>
-          <button type="button" class="icon-btn skill-delete-btn" data-id="${s.id}" title="Delete"><span class="material-symbols-outlined">delete</span></button>
+          <button type="button" class="icon-btn skill-delete-btn" data-id="${s.id}" title="Delete" aria-label="Delete ${escapeHTML(s.name || s.slug || "skill")}"><span class="material-symbols-outlined">delete</span></button>
         </div>
       </div>
       <details class="skill-card-files">
@@ -10366,7 +10565,7 @@ document.getElementById("skills-list").addEventListener("click", (e) => {
   const editBtn = e.target.closest(".skill-edit-btn");
   if (editBtn) { openSkillModal(editBtn.dataset.id); return; }
   const delBtn = e.target.closest(".skill-delete-btn");
-  if (delBtn) { deleteSkillWithConfirm(delBtn.dataset.id); return; }
+  if (delBtn) { deleteSkillWithConfirm(delBtn.dataset.id, delBtn); return; }
   const historyBtn = e.target.closest(".skill-history-toggle-btn");
   if (historyBtn) { toggleSkillHistory(historyBtn.dataset.id); return; }
   const diffBtn = e.target.closest(".skill-history-diff-btn");
@@ -10427,12 +10626,14 @@ async function reportSkillMiss(id) {
   });
 }
 
-async function deleteSkillWithConfirm(id) {
+async function deleteSkillWithConfirm(id, button) {
   if (!(await requireSkillEditor())) return;
   const s = skills.find((x) => x.id === id);
   const label = s ? s.name : "this skill";
-  if (!(await showConfirmDialog(`Delete "${label}"? This can't be undone from the console (a developer can still recover it from docRevisions).`, { title: "Delete skill", okLabel: "Delete", danger: true }))) return;
-  await deleteDoc(doc(db, "skills", id));
+  await deleteDocument("skills", id, {
+    ask: [`Delete "${label}"? This can't be undone from the console (a developer can still recover it from docRevisions).`, { title: "Delete skill" }],
+    what: "Skill", button,
+  });
 }
 
 // ── Add/Edit skill modal ─────────────────────────────────────────────────
@@ -11612,17 +11813,20 @@ async function saveFaqCategory(id, name, icon, description, hiddenFromWebsite) {
   }, { merge: true });
 }
 
-async function deleteFaqCategoryIfEmpty(id) {
-  if (!(await requireFaqEditor())) return;
+async function deleteFaqCategoryIfEmpty(id, button) {
+  if (!(await requireFaqEditor())) return false;
   if (faqArticles.some((a) => a.categoryId === id)) {
-    await showAlert("This category still has articles in it — move or delete those first.");
-    return;
+    await showAlert("This category still has articles in it — move or delete those first.", { title: "Not deleted" });
+    return false;
   }
-  // Same tombstone as an article (see faqTombstone below): the Freshdesk
+  // Same tombstone as an article (see faqTombstoneIn below): the Freshdesk
   // seed creates categories too, and would otherwise bring a deleted one back.
   const c = faqCategories.find((x) => x.id === id);
-  await faqTombstone("faqDeletedCategories", id, { name: (c && c.name) || "" });
-  await deleteDoc(doc(db, "faqCategories", id));
+  return deleteDocument("faqCategories", id, {
+    ask: [`Delete "${(c && c.name) || "this category"}"? This can't be undone.`, { title: "Delete category" }],
+    what: "Category", button,
+    more: (tx) => faqTombstoneIn(tx, "faqDeletedCategories", id, { name: (c && c.name) || "" }),
+  });
 }
 
 // Returns the saved article's id (the one passed in, or the newly-created
@@ -11641,7 +11845,7 @@ async function saveFaqArticle(id, data) {
   return ref.id;
 }
 
-// Deleting writes a tombstone first (faqDeletedArticles/<id>), then removes
+// Deleting writes a tombstone (faqDeletedArticles/<id>) with the removal of
 // the article. seed-faq-data.js and faq-sync.js both refuse to recreate a
 // tombstoned id, which is what finally stops a deleted article coming back
 // on the next deploy or repo → Firestore sync: on 25 Sep 2026 the seed's
@@ -11651,20 +11855,25 @@ async function saveFaqArticle(id, data) {
 // permanent by design (firestore.rules: an editor may create or refresh
 // one, nobody may delete one); restoring an article deliberately means
 // removing its tombstone with the service account first.
-async function faqTombstone(collectionName, id, extra) {
-  await setDoc(doc(db, collectionName, id), {
+// In the same commit as the delete, so neither can happen without the other.
+function faqTombstoneIn(tx, collectionName, id, extra) {
+  tx.set(doc(db, collectionName, id), {
     ...extra,
     deletedAt: serverTimestamp(),
     deletedBy: (auth.currentUser && auth.currentUser.email) || null,
   });
 }
-async function deleteFaqArticle(id) {
-  if (!(await requireFaqEditor())) return;
+// Asks, deletes, and resolves true once the article has really gone.
+async function deleteFaqArticle(id, { button = null, ask = null, after = null } = {}) {
+  if (!(await requireFaqEditor())) return false;
   // Documentation has no export or seed to resurrect a document, so no tombstone.
-  if (faLibrary === "docs") { await deleteDoc(doc(db, "docArticles", id)); return; }
-  const a = faqArticles.find((x) => x.id === id);
-  await faqTombstone("faqDeletedArticles", id, { title: (a && a.title) || "", categoryId: (a && a.categoryId) || "" });
-  await deleteDoc(doc(db, "faqArticles", id));
+  const inDocs = faLibrary === "docs";
+  const a = (inDocs ? docArticles : faqArticles).find((x) => x.id === id);
+  return deleteDocument(inDocs ? "docArticles" : "faqArticles", id, {
+    ask: ask || [`Delete "${(a && a.title) || (inDocs ? "this document" : "this article")}"? This can't be undone.`, { title: inDocs ? "Delete document" : "Delete article" }],
+    what: inDocs ? "Document" : "Article", button, after,
+    more: inDocs ? null : (tx) => faqTombstoneIn(tx, "faqDeletedArticles", id, { title: (a && a.title) || "", categoryId: (a && a.categoryId) || "" }),
+  });
 }
 
 async function toggleFaqArticleStatus(id) {
@@ -11687,13 +11896,13 @@ async function toggleFaqArticleReview(id) {
 
 const startFaqCategoriesListener = () => onSnapshot(query(faqCategoriesRef, orderBy("order", "asc")), (snap) => {
   markLive("faqCategories", snap);
-  faqCategories = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  faqCategories = withoutDeleted("faqCategories", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (!faqArticlesPage.hidden) renderFaqArticlesPage();
 }, onListenerError("faqCategories"));
 
 const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy("order", "asc")), (snap) => {
   markLive("faqArticles", snap);
-  faqArticles = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  faqArticles = withoutDeleted("faqArticles", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   if (!faqArticlesPage.hidden) renderFaqArticlesPage();
   if (!faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage();
   renderReleaseAuditPage();
@@ -11703,12 +11912,12 @@ const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy(
 // document bodies are downloaded once, when the page or a document opens.
 const startDocCategoriesListener = () => onSnapshot(query(collection(db, "docCategories"), orderBy("order", "asc")), (snap) => {
   markLive("docCategories", snap);
-  docCategories = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  docCategories = withoutDeleted("docCategories", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   refreshDocumentationViews();
 }, onListenerError("docCategories"));
 const startDocArticlesListener = () => onSnapshot(query(collection(db, "docArticles"), orderBy("order", "asc")), (snap) => {
   markLive("docArticles", snap);
-  docArticles = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  docArticles = withoutDeleted("docArticles", snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
   refreshDocumentationViews();
   resolvePendingDocRoute();
 }, onListenerError("docArticles"));
@@ -11890,19 +12099,23 @@ async function addProjectToReleaseGroup(groupId, pid) {
   await batch.commit();
   releaseGroupStatus(`${projectNameOf(pid)} now ships with ${group.name || groupId}.`);
 }
-async function removeProjectFromReleaseGroup(groupId, pid) {
+async function removeProjectFromReleaseGroup(groupId, pid, button) {
   if (!isConsoleAdmin()) return;
   const group = releaseGroupsList.find((g) => g.id === groupId);
   if (!group) return;
   const refusal = releaseGroupRefusal(group, pid);
   if (refusal) { releaseGroupStatus(refusal, true); return; }
   const left = (group.projectIds || []).filter((id) => id !== pid);
-  const batch = writeBatch(db);
-  // Back on its own deployBranch, which was never changed.
-  batch.set(doc(db, "projects", pid), { releaseGroupId: deleteField() }, { merge: true });
-  batch.set(doc(db, "releaseGroups", groupId), { projectIds: left, updatedAt: serverTimestamp() }, { merge: true });
-  await batch.commit();
-  releaseGroupStatus(`${projectNameOf(pid)} has its own train again.`);
+  await deleteFlow.run({
+    key: `releaseGroups/${groupId}/${pid}`, button, row: button ? button.closest(".release-group-member") : null,
+    remove: () => runTransaction(db, async (tx) => {
+      // Back on its own deployBranch, which was never changed.
+      tx.set(doc(db, "projects", pid), { releaseGroupId: deleteField() }, { merge: true });
+      tx.set(doc(db, "releaseGroups", groupId), { projectIds: left, updatedAt: serverTimestamp() }, { merge: true });
+    }),
+    after: () => releaseGroupStatus(`${projectNameOf(pid)} has its own train again.`),
+    busyText: "Removing project…", doneText: "Project removed from the group", failTitle: "Project not removed",
+  });
 }
 async function createReleaseGroup(name, branch, pid) {
   if (!isConsoleAdmin()) return;
@@ -11939,7 +12152,7 @@ document.getElementById("release-group-new-form")?.addEventListener("submit", (e
 document.getElementById("settings-release-groups")?.addEventListener("click", (e) => {
   const rm = e.target.closest(".release-group-remove-btn");
   if (rm) {
-    removeProjectFromReleaseGroup(rm.dataset.groupId, rm.dataset.projectId)
+    removeProjectFromReleaseGroup(rm.dataset.groupId, rm.dataset.projectId, rm)
       .catch((err) => releaseGroupStatus(`Couldn't remove it: ${err.message || err}`, true));
     return;
   }
@@ -12119,15 +12332,35 @@ function photoSaveError(err) {
   return new Error(`Couldn't save the photo: ${(err && err.message) || String(err)}${code ? ` (${code})` : ""}`);
 }
 
+// Asks, then takes the photo off the member's record, and only then deletes the file: the record is
+// what every page shows, so a failure leaves the photo as it was, never a broken picture.
+async function removeMemberPhoto(email, button) {
+  const e = normEmail(email);
+  const mine = e === normEmail(auth.currentUser && auth.currentUser.email);
+  const m = getAvatarMember(e) || teamRowsCache.find((x) => normEmail(x.email || x.id) === e);
+  if (!(m && m.photoUrl)) { await showAlert(`${mine ? "You have" : `${email} has`} no uploaded photo to remove.`, { title: "No photo" }); return false; }
+  if (!(await showConfirmDialog(`Remove ${mine ? "your" : `${email}'s`} photo? The picture is deleted for good. ${mine ? "Your" : "Their"} Google photo or initials show instead.`, { title: "Remove photo", okLabel: "Remove", danger: true }))) return false;
+  let fileLeft = false;
+  return deleteFlow.run({
+    key: `avatars/${e}`, button,
+    remove: async () => {
+      await runTransaction(db, async (tx) => { tx.update(doc(db, "consoleUsers", e), { photoUrl: "", photoUpdatedAt: serverTimestamp() }); });
+      try { await deleteObject(storageRef(storage, `avatars/${e}.jpg`)); }
+      catch (err) {
+        if (err && err.code === "storage/object-not-found") return;
+        fileLeft = true;
+        console.warn("backlog-tracker: couldn't delete avatar file", err);
+      }
+    },
+    after: () => setAvatarMember(e, { ...m, photoUrl: "" }),
+    busyText: "Removing photo…", failTitle: "Photo not removed", kept: "The photo is still there",
+    doneText: () => (fileLeft ? "Photo removed. Its file couldn't be deleted; the next upload replaces it." : "Photo removed"),
+  });
+}
+
 async function setMemberPhoto(email, file) {
   const e = normEmail(email);
   const path = `avatars/${e}.jpg`;
-  if (!file) {
-    try { await deleteObject(storageRef(storage, path)); } catch (err) { console.warn("backlog-tracker: couldn't delete avatar file", err); }
-    try { await saveMemberPhotoFields(e, { photoUrl: "", photoUpdatedAt: serverTimestamp() }); }
-    catch (err) { throw photoSaveError(err); }
-    return;
-  }
   const problem = checkAvatarFile(file);
   if (problem) throw new Error(problem);
   let blob;
@@ -12215,11 +12448,12 @@ document.getElementById("profile-photo-upload")?.addEventListener("click", () =>
     try { await setMemberPhoto(me, file); } catch (err) { showProfilePhotoError(err && err.message ? err.message : String(err)); }
   });
 });
-document.getElementById("profile-photo-remove")?.addEventListener("click", async () => {
+document.getElementById("profile-photo-remove")?.addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
   showProfilePhotoError("");
   const me = auth.currentUser && auth.currentUser.email;
   if (!me) return;
-  try { await setMemberPhoto(me, null); } catch (err) { showProfilePhotoError(err && err.message ? err.message : String(err)); }
+  if (await removeMemberPhoto(me, btn)) renderProfileMenuPhoto();
 });
 onAuthStateChanged(auth, (user) => {
   if (!user || !user.email) return;
@@ -12363,7 +12597,7 @@ async function setUsersActive(emails, active) {
   try {
     for (const email of emails) {
       await saveTeamMember(email, { disabled: !active });
-      if (!active) await revokeAgentConnections(email, null, { quiet: true });
+      if (!active) await revokeQuietly(email);
     }
   } catch (err) {
     showUsersGridError(`Couldn't update those users: ${err && err.message ? err.message : err}`);
@@ -12532,9 +12766,7 @@ async function deleteRole(id) {
     await openDialog({ title: "Role in use", message: `${r.name} is assigned to ${inUse} user${inUse === 1 ? "" : "s"}. Reassign ${inUse === 1 ? "them" : "those users"} on the Users page before deleting this role.`, okLabel: "OK", showCancel: false });
     return;
   }
-  if (!(await showConfirmDialog(`Delete the role "${r.name}"? This can't be undone.`))) return;
-  try { await deleteDoc(doc(db, "roles", id)); } catch (err) { showRolesError(`Couldn't delete the role: ${err.message || err}`); }
-  await loadRoles();
+  if (await deleteDocument("roles", id, { ask: [`Delete the role "${r.name}"? This can't be undone.`, { title: "Delete role" }], what: "Role" })) await loadRoles();
 }
 document.getElementById("roles-create")?.addEventListener("click", createRole);
 document.getElementById("roles-search")?.addEventListener("input", (e) => { if (rolesGrid) rolesGrid.search(e.target.value); });
@@ -12726,7 +12958,7 @@ function ensureProspectsUi() {
   if (prospectsUi) return Promise.resolve(prospectsUi);
   if (!prospectsUiLoading) {
     prospectsUiLoading = import(`./prospects-page.js${pageRetrySuffix("prospects")}`).then(({ mountProspectsPage }) => {
-      prospectsUi = mountProspectsPage({ db, auth, canEdit: () => canEditSection("prospects"), askName: (m) => showPromptDialog(m, "", { title: "Save filter", okLabel: "Save" }) });
+      prospectsUi = mountProspectsPage({ db, auth, canEdit: () => canEditSection("prospects"), askName: (m) => showPromptDialog(m, "", { title: "Save filter", okLabel: "Save" }), runDelete: (o) => deleteFlow.run(o) });
       return prospectsUi;
     });
   }
@@ -12752,7 +12984,7 @@ function ensureLicencesUi() {
   if (licencesUi) return Promise.resolve(licencesUi);
   if (!licencesUiLoading) {
     licencesUiLoading = import(`./licences-page.js${pageRetrySuffix("license-manager")}`).then(({ mountLicencesPage }) => {
-      licencesUi = mountLicencesPage({ db, canEdit: () => canEditSection("license-manager"), apiHeaders: consoleApiHeaders, openLead: (id) => { openPromotePage("leads"); ensureLeadsUi().then((ui) => ui.open(id)).catch((err) => console.warn("backlog-tracker: open lead", err)); } });
+      licencesUi = mountLicencesPage({ db, runDelete: (o) => deleteFlow.run(o), canEdit: () => canEditSection("license-manager"), apiHeaders: consoleApiHeaders, openLead: (id) => { openPromotePage("leads"); ensureLeadsUi().then((ui) => ui.open(id)).catch((err) => console.warn("backlog-tracker: open lead", err)); } });
       return licencesUi;
     });
   }
@@ -12765,7 +12997,7 @@ function ensureLeadsUi() {
   if (leadsUi) return Promise.resolve(leadsUi);
   if (!leadsUiLoading) {
     leadsUiLoading = import(`./leads-page.js${pageRetrySuffix("leads")}`).then(({ mountLeadsPage }) => {
-      leadsUi = mountLeadsPage({ db, auth, canEdit: () => canEditSection("promote"), apiHeaders: consoleApiHeaders, alert: (m, opts) => showAlert(m, opts), confirm: (m, opts) => showConfirmDialog(m, opts) });
+      leadsUi = mountLeadsPage({ db, auth, canEdit: () => canEditSection("promote"), apiHeaders: consoleApiHeaders, alert: (m, opts) => showAlert(m, opts), confirm: (m, opts) => showConfirmDialog(m, opts), runDelete: (o) => deleteFlow.run(o) });
       return leadsUi;
     });
   }
@@ -12966,6 +13198,7 @@ function ensureDocsUi() {
         newDoc: (categoryId) => openFaqArticleEditorPage(null, { library: "docs", categoryId }),
         alert: (m) => showAlert(m),
         confirm: (m, opts) => showConfirmDialog(m, opts),
+        deleteCategory: (c) => deleteDocument("docCategories", c.id, { ask: [`Delete "${c.name}"? This can't be undone.`, { title: "Delete section" }], what: "Section" }),
         prompt: (m, v, opts) => showPromptDialog(m, v, opts),
         fields: (opts) => showFieldDialog(opts),
       });
@@ -13109,7 +13342,7 @@ function ensureSupportUi() {
       supportUi = mountSupportPage({
         db, canEdit: () => canEditSection("support-inbox"), apiHeaders: consoleApiHeaders,
         go: (hash) => { setRouteHash(hash); applyRouteFromHash(); },
-        alert: (m) => showAlert(m), confirm: (m, opts) => showConfirmDialog(m, opts),
+        alert: (m) => showAlert(m), confirm: (m, opts) => showConfirmDialog(m, opts), runDelete: (o) => deleteFlow.run(o),
         openSettings: () => { setRouteHash("#settings/support"); applyRouteFromHash(); },
         openKanbanTicket: (key) => {
           openStaffKanbanPage("", new URLSearchParams());
@@ -13161,7 +13394,7 @@ function loadSupportSettings() {
   // Mounted once: the pane can be asked to load again while the module is still arriving.
   if (!supportSettingsUi) {
     supportSettingsUi = import("./support-page.js").then(({ mountSupportSettings }) =>
-      mountSupportSettings({ host, db, apiHeaders: consoleApiHeaders, isAdmin: isConsoleAdmin, alert: (m) => showAlert(m), confirm: (m, opts) => showConfirmDialog(m, opts) }));
+      mountSupportSettings({ host, db, apiHeaders: consoleApiHeaders, isAdmin: isConsoleAdmin, alert: (m) => showAlert(m), confirm: (m, opts) => showConfirmDialog(m, opts), runDelete: (o) => deleteFlow.run(o) }));
     supportSettingsUi.catch(() => { supportSettingsUi = null; });
   }
   supportSettingsUi.then((ui) => ui.load(returned)).catch((err) => { host.innerHTML = `<p class="interface-row-empty">The support inbox settings couldn't open: ${escapeHTML((err && err.message) || String(err))}</p>`; });
@@ -13311,7 +13544,7 @@ document.getElementById("um-manage")?.addEventListener("click", async (e) => {
     // Turning it off only stops NEW calls being authorised at the next
     // check; existing tokens are also killed so nothing keeps working on a
     // cached credential.
-    if (!turningOn) await revokeAgentConnections(email, null, { quiet: true });
+    if (!turningOn) await revokeQuietly(email);
     await loadTeamMembers();
     openTeamManagePanel(email);
     return;
@@ -13337,8 +13570,7 @@ document.getElementById("um-manage")?.addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("[data-team-photo-clear]")) {
-    try { await setMemberPhoto(email, null); await loadTeamMembers(); }
-    catch (err) { await showAlert(err && err.message ? err.message : String(err)); }
+    if (await removeMemberPhoto(email, e.target.closest("[data-team-photo-clear]"))) await loadTeamMembers();
     return;
   }
 
@@ -13365,37 +13597,49 @@ document.getElementById("um-manage")?.addEventListener("click", async (e) => {
   }
 
   if (e.target.closest("[data-team-revoke]")) {
-    await revokeAgentConnections(email, null);
+    await disconnectAgents(email, null, e.target.closest("[data-team-revoke]"));
     return;
   }
 
   if (e.target.closest("[data-team-remove]")) {
-    const ok = await showConfirmDialog(`Remove ${email} from the PH Agent Console? They lose access to the board and any agent they've connected, immediately.`);
+    const ok = await showConfirmDialog(`Remove ${email} from the PH Agent Console? They lose access to the board and any agent they've connected, immediately.`, { title: "Remove user", okLabel: "Remove", danger: true });
     if (!ok) return;
-    try {
-      await revokeAgentConnections(email, null, { quiet: true });
-      await deleteDoc(doc(db, "consoleUsers", email));
-      closeTeamAddModal();
-      await loadTeamMembers();
-    } catch (err) {
-      await showAlert(`Couldn't remove them: ${err && err.message ? err.message : err}`);
-    }
+    const gone = await deleteFlow.run({
+      key: `consoleUsers/${email}`, button: e.target.closest("[data-team-remove]"),
+      // Straight through a transaction: the row may be added again later, so it leaves no "deleted" mark.
+      remove: async () => {
+        await revokeQuietly(email);
+        await runTransaction(db, async (tx) => { tx.delete(doc(db, "consoleUsers", email)); });
+      },
+      after: () => closeTeamAddModal(),
+      busyText: "Removing user…", doneText: "User removed", failTitle: "User not removed",
+    });
+    if (gone) await loadTeamMembers();
   }
 });
 
-async function revokeAgentConnections(email, clientId, { quiet = false } = {}) {
-  try {
-    const resp = await fetch("/mcp/me/connections", {
-      method: "POST", headers: await consoleApiHeaders(),
-      body: JSON.stringify(Object.assign({}, email ? { email } : {}, clientId ? { clientId } : {})),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-    if (!quiet) await showAlert(data.revoked ? `Disconnected ${data.revoked} agent token${data.revoked === 1 ? "" : "s"}. Reconnecting just means signing in again.` : "There were no active agent connections to disconnect.");
-    await loadMyAgentConnections();
-  } catch (err) {
-    if (!quiet) await showAlert(`Couldn't disconnect: ${err && err.message ? err.message : err}`);
-  }
+async function revokeAgentConnections(email, clientId) {
+  const resp = await fetch("/mcp/me/connections", {
+    method: "POST", headers: await consoleApiHeaders(),
+    body: JSON.stringify(Object.assign({}, email ? { email } : {}, clientId ? { clientId } : {})),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+  return data;
+}
+// Part of a bigger change (removed, deactivated, agent turned off), which refuses their tokens by itself.
+const revokeQuietly = (email) => revokeAgentConnections(email, null).catch((err) => console.warn("backlog-tracker: couldn't disconnect their agents", err));
+// Signing in again puts it back, so it doesn't ask first.
+async function disconnectAgents(email, clientId, button) {
+  let data = {};
+  const done = await deleteFlow.run({
+    key: `connections/${email || "me"}/${clientId || "all"}`, button, row: button && button.closest(".mcp-connection-row"),
+    remove: async () => { data = await revokeAgentConnections(email, clientId); },
+    busyText: "Disconnecting…", doneText: "Disconnected", failTitle: "Not disconnected", kept: "Nothing was disconnected",
+  });
+  if (!done) return;
+  await loadMyAgentConnections();
+  await showAlert(data.revoked ? `Disconnected ${data.revoked} agent token${data.revoked === 1 ? "" : "s"}. Reconnecting just means signing in again.` : "There were no active agent connections to disconnect.");
 }
 
 // Every member's own view: which agents they have connected, and a way to
@@ -13422,7 +13666,7 @@ async function loadMyAgentConnections() {
 document.getElementById("mcp-connections")?.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-mcp-disconnect]");
   if (!btn) return;
-  await revokeAgentConnections(null, btn.dataset.mcpDisconnect);
+  await disconnectAgents(null, btn.dataset.mcpDisconnect, btn);
 });
 
 document.getElementById("mcp-refresh-connections")?.addEventListener("click", loadMyAgentConnections);
@@ -13514,8 +13758,12 @@ document.getElementById("routine-binding-clear")?.addEventListener("click", asyn
   const ok = await showConfirmDialog("Disconnect your personal Claude Routine? Your clicks go back to the shared project Routine, and agent tickets you own can't be started until you connect one again.", { title: "Disconnect Routine", okLabel: "Disconnect", danger: true });
   if (!ok) return;
   const errEl = document.getElementById("routine-binding-error");
-  try { await saveRoutineBinding("", ""); }
-  catch (err) { if (errEl) errEl.textContent = err && err.message ? err.message : String(err); }
+  if (errEl) errEl.textContent = "";
+  await deleteFlow.run({
+    key: "me/routine-binding", button: document.getElementById("routine-binding-clear"),
+    remove: () => saveRoutineBinding("", ""),
+    busyText: "Disconnecting Routine…", doneText: "Routine disconnected", failTitle: "Routine not disconnected", kept: "Your Routine is still connected",
+  });
 });
 
 // ── Settings → Media Studio API keys ─────────────────────────────────────
@@ -13834,7 +14082,7 @@ document.getElementById("media-keys-list")?.addEventListener("click", async (e) 
       if (!r.ok) await showAlert(`${label}: ${r.message}`);
     } else if (act === "remove-key") {
       if (!(await showConfirmDialog(`Remove the ${label} key? Media Studio stops being able to use it until someone saves a new one.`, { title: "Remove key", okLabel: "Remove", danger: true }))) return;
-      await mediaKeysCall(`keys/${provider}`, { method: "DELETE" });
+      await deleteFlow.run({ key: `mediaKeys/${provider}`, button: btn, remove: () => mediaKeysCall(`keys/${provider}`, { method: "DELETE" }), busyText: "Removing key…", doneText: `${label} key removed`, failTitle: "Key not removed" });
       await loadMediaKeys();
     }
   } catch (err) {
@@ -13922,7 +14170,7 @@ function faqArticlesUnder(categoryId) {
 // articles with no product/program assigned yet.
 function faqProgramKeys() {
   const keys = new Set(faqArticles.map((a) => a.programId || ""));
-  if (keys.size === 0) keys.add("");
+  if (keys.size === 0 || faqTopCategories().some(faqIsEmptyCategory)) keys.add("");
   return [...keys].sort((a, b) => {
     if (!a) return 1;           // unassigned always last — it is a gap, not a product
     if (!b) return -1;
@@ -13960,9 +14208,14 @@ function toggleFaqTreeOpen(key) {
   renderFaqTree();
 }
 
+// A category with nothing in it belongs to no program, so it is listed under the
+// unassigned one: hidden, it could not be opened, filled or deleted, and only an
+// empty category can be deleted.
+const faqIsEmptyCategory = (c) => faqArticlesUnder(c.id).length === 0;
 function faqCategoriesForProgram(programKey) {
-  return faqTopCategories().filter((c) =>
-    faqArticlesUnder(c.id).some((a) => (a.programId || "") === programKey));
+  return faqTopCategories().filter((c) => (faqIsEmptyCategory(c)
+    ? programKey === ""
+    : faqArticlesUnder(c.id).some((a) => (a.programId || "") === programKey)));
 }
 
 function faqTreeRowHTML({ depth, icon, name, count, selected, open, dragKind, dragId, nodeAttrs, addLabel, hidden }) {
@@ -14177,9 +14430,7 @@ document.getElementById("faq-cat-edit-delete-btn").addEventListener("click", asy
     await showAlert("This category still has sub-categories in it — move or delete those first.");
     return;
   }
-  if (!(await showConfirmDialog(`Delete "${cat.name}"? This can't be undone.`, { title: "Delete category" }))) return;
-  await deleteFaqCategoryIfEmpty(id);
-  if (!faqUser) return; // sign-in was declined — nothing was deleted
+  if (!(await deleteFaqCategoryIfEmpty(id, document.getElementById("faq-cat-edit-delete-btn")))) return; // nothing was deleted
   formEl.hidden = true;
   if (faqTreeSelection && faqTreeSelection.categoryId === id) faqTreeSelection = null;
   renderFaqTree();
@@ -14562,7 +14813,7 @@ function wireFaqArticleRowInteractions(containerId) {
     if (e.target.closest(".faq-article-review-revision")) { closeAllOptionMenus(); openFaqRevisionReviewPage(id); return; }
     if (e.target.closest(".faq-article-revert-revision")) { closeAllOptionMenus(); revertFaqArticleRevision(id); return; }
     if (e.target.closest(".faq-article-delete")) {
-      if (await showConfirmDialog("Delete this article? This can't be undone.", { title: "Delete article", okLabel: "Delete", danger: true })) deleteFaqArticle(id);
+      deleteFaqArticle(id, { button: e.target.closest(".faq-article-delete") });
     }
   });
   container.addEventListener("keydown", (e) => {
@@ -15707,10 +15958,8 @@ document.getElementById("fa-new-article-btn").addEventListener("click", async ()
 document.getElementById("fa-cancel").addEventListener("click", () => backToFaqArticleList());
 faDeleteBtn.addEventListener("click", async () => {
   if (!editingFaqArticleId) return;
-  if (await showConfirmDialog("Delete this article? This can't be undone.", { title: "Delete article", okLabel: "Delete", danger: true })) {
-    await deleteFaqArticle(editingFaqArticleId);
-    backToFaqArticleList({ toList: true });
-  }
+  const id = editingFaqArticleId;
+  await deleteFaqArticle(id, { button: faDeleteBtn, after: () => { if (editingFaqArticleId === id && !faqArticleEditorPage.hidden) backToFaqArticleList({ toList: true }); } });
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || faqArticleEditorPage.hidden) return;
@@ -16161,8 +16410,7 @@ async function rejectFaqRevision(id) {
   if (!a || !a.pendingRevision) return;
   const rev = a.pendingRevision;
   if (rev.isNew) {
-    if (!(await showConfirmDialog("This proposal created a brand-new draft article. Rejecting deletes the draft entirely. Continue?", { title: "Reject new article", okLabel: "Delete draft", danger: true }))) return;
-    await deleteDoc(doc(db, "faqArticles", id));
+    if (!(await deleteDocument("faqArticles", id, { ask: ["This proposal created a brand-new draft article. Rejecting deletes the draft entirely. Continue?", { title: "Reject new article", okLabel: "Delete draft" }], what: "Draft" }))) return;
     await logReleaseAudit(rev.sourceReleaseId, { type: "rejected", articleId: id, title: rev.title || a.title, note: "New article draft deleted" });
     return;
   }
