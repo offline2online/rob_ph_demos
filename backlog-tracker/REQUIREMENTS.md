@@ -8412,12 +8412,88 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     (approved or published questions with no owner page path or WordPress page
     id), and Flagged as near-duplicates (only when there are any). Then **By
     page**, one fold per owner page (home first, then by path, with the WordPress
-    page id), listing its questions in order with status and source. A question
+    page id), listing its questions in order with status, source and fact check. A question
     opens to its answer (links clickable, slugs, last updated and by whom).
     Folded by default except Same question on more than one page. Read-only: no
     controls write.
+  - **Fact check gate (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT).** Rob, 22 Dec
+    2026: the bank is the single source of truth and is managed by AI agents;
+    a top-model review must confirm every change is factually correct before it
+    is published, nothing fake goes live, and anything that mentions a
+    competitor or has no source waits for him.
+    - **What is checked:** every new question, every changed question, answer or
+      source, and every retirement of a live question, by Claude Opus or above, in
+      a run other than the writer's. The reviewer opens the sources and checks each
+      claim; the result (`pass`, `fail`, `needs-rob`), reason, model, run and date
+      are stored against a hash of the exact question, answer and sources, so any
+      later edit needs a new check. A question that was never live retires at once.
+      The model and run are declared by the reviewer: the server refuses the
+      writer's own run and a lesser model and keeps both on record, but cannot
+      prove them.
+    - **Sources:** `sources [{kind: help-article | product-doc | external, url,
+      title, publisher}]`, separate from `source` (where the question came from).
+      A Help Centre link in the answer counts only when the reviewer confirms it
+      supports the answer. A pass needs every source to support the answer, and at
+      least one.
+    - **Held for Rob** whatever the check says: the question or answer names a
+      vendor in `visibility-core.js` (`VENDORS`, every alias, whole words, any case,
+      links included; Criteo too, although it is only "also named" in the
+      head-to-head), or a competitor the reviewer listed, or has no source. The
+      reviewer can also refer one. A held change publishes only after a check that
+      did not fail and the owner's approval of that exact text; a rejection carries
+      a comment back to the agent. The decision is made with a console sign-in as the
+      account owner (`POST /mcp/site-questions/decide`), never over MCP. The one
+      review ticket and its approve button are ticket xwMyb9PcQ5lrsIhMBCTz.
+    - **The live version stays up:** the top-level fields are always the live
+      text; a change to a live question waits in `pending` and replaces it only when
+      cleared, in one transaction. A failed check goes back to the agent. Before
+      publishing, the one-owner-page and variant rules are checked again.
+    - **The strictest result stands, by exact text (22 Dec 2026, after review):**
+      once a text has a `fail`, a `needs-rob` or a competitor a reviewer listed, a
+      later pass of that text changes nothing; only a changed text (fail) or the
+      owner's approval (held) moves it on. The same goes for the marks on live text.
+      Results and decisions are kept per text hash in `verdicts`, so they still count
+      when the text is edited away and back, withdrawn, or added as a new question
+      (which never inherits an approval). The owner can later approve a text he sent
+      back; an approved text that comes back needs no second approval, while one that
+      only passed is checked again. A name a reviewer listed counts in every later
+      text of that question that holds it. Every check is in the history as given.
+    - **Taking a live question off its page** (no page, or from a synced page to one
+      that is not: `takesOffPage`) goes through the same gate as a retirement
+      (`pending.offPage`, its own hash, a call of its own); the text and its approval
+      stay as they are. Order, slugs, industry and moves between synced pages apply at
+      once. An admin turning a page's sync off is not a question change and still
+      unpublishes that page's entries.
+    - **The sync** pushes or unpublishes nothing whose text has no `approval` for its
+      hash (`approvalRefusal`), and takes no live question off a page that still syncs
+      without the `removal` for that move; the website then keeps what it has. The Deploy
+      session's `ph-website/tools/faq-bank-push.mjs` runs the same plan, so it is
+      held to the same rule.
+    - **Industry:** `industry` is one website industry slug or `all-industries`;
+      by default the owner page's, or the only one in `slugs`. Data only.
+    - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, event (created,
+      changed, change-proposed, retire-requested, take-off-requested, reviewed,
+      decided, published, retired, taken-off, withdrawn), before, after, why, by, agent {runId, model}, review,
+      decision, hash}`, written with the change. Members read; only the server writes.
+    - **Existing questions:** a one-off backfill (`ensureGateBackfill`, marker
+      `consoleConfig/siteQuestionsFactCheck`) records what was live as approved
+      (`legacy`), so nothing leaves the website, tags industries and applies the
+      first fact check of the 215 published questions
+      (`site-questions-factcheck.json` in functions/, checked 21 Dec 2026 against the Help
+      Centre: 106 pass, 27 fail, 82 needs Rob) to each entry whose text is still the
+      one checked. A live question that failed, was not checked, has no source or
+      names a competitor is marked, never unpublished.
+    - **On the page:** a Fact check column (Passed, Not checked, Held for Rob, Failed,
+      Sent back, No source, Names a competitor, and Change waiting), and in an opened
+      question its industry, sources, last check, waiting change and history.
+    - **Data added to `siteQuestions/{id}`:** `industry, sources, approval {hash, kind
+      (review, owner, legacy, not-live), model, at}, review, decision, author {runId,
+      model, by, at, why}, pending {changes, retire, offPage, author, hash, flag,
+      review, decision}, verdicts [{hash, review, decision}], removal {hash, kind,
+      model, at, pageId}`.
   - **MCP tools:** `list_site_questions`, `get_site_question`,
-    `upsert_site_question`, `retire_site_question`, `get_duplicate_report`
+    `upsert_site_question`, `retire_site_question`,
+    `record_site_question_review`, `get_duplicate_report`
     (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
   - No explanatory copy: help is in the info tooltips.
   - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
