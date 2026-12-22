@@ -995,11 +995,13 @@ included; nothing is written, not even to `mcpAuditLog`.
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
 `public/js/site-questions-core.js`). The console holds the master copy of every
-question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
-Question bank. **Each question has exactly one owner page**, so pages stop competing
+question answered on personalisationhub.com, shown on Support › Question bank
+(`#question-bank`). **Each question has exactly one owner page**, so pages stop competing
 for the same search; WordPress only displays what the bank holds (the one-way sync
-below pushes it there) and questions are never edited in WordPress. The page is
-read-only: these tools are the only writers.
+below pushes it there) and questions are never edited in WordPress. On the page a
+signed-in editor can also edit, approve or retire a question
+(`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
+same rules and fact check. No MCP tool approves.
 
 - `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
   `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,

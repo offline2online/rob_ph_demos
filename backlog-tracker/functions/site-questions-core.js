@@ -1,7 +1,7 @@
 // GENERATED from public/js/site-questions-core.js by test/site-questions-core-copy.mjs.
 // Do not edit: change the source and run  node test/site-questions-core-copy.mjs --write
 "use strict";
-// Promote › Conversion Funnel › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the master copy of
+// Support › Question bank (ticket T0b8wsoUHxdQnsJwr4Hm): the master copy of
 // every question answered on personalisationhub.com. Each question has exactly one owner page,
 // so pages stop competing with each other for the same search; WordPress only displays what the
 // console holds (pushed one way by functions/site-questions-sync.js, planSync below), and questions are never
@@ -493,6 +493,21 @@ function publishBlockers(e, all) {
   return out;
 }
 
+// Can a person approve this question on the page, and does that take the owner's decision (decide)?
+// Only a text that has been checked and did not fail: a proposed question that passed goes live; a held
+// or sent back one takes the account owner. It never replaces the check. -> {can, decide, why}
+function approvalFor(e, { owner = false } = {}) {
+  const no = (why) => ({ can: false, decide: false, why });
+  if (e.status === "retired") return no("It is retired.");
+  if (!isWaiting(e)) return no("Nothing is waiting for approval.");
+  const g = gateOf(e);
+  if (g.state === "failed") return no("It failed its fact check.");
+  if (!g.review) return no("It has not been fact checked yet.");
+  if (g.state !== "clear") return owner ? { can: true, decide: true, why: "" } : no(g.state === "held" ? "It is held for the account owner." : "It was sent back for changes.");
+  if (e.pending) return no("It is approved but cannot be published yet.");
+  return { can: true, decide: false, why: "" };
+}
+
 // The write for an upsert: `fields` from entryFromInput over candidateOf(existing).
 // -> {error} | {set (fields to store), textChanged, offPage, before, after}. `author` {runId, model, by, at, why};
 // `synced` the synced page ids (a move off the website waits: takesOffPage).
@@ -942,4 +957,4 @@ function syncStateOf(e, record, synced) {
   return { state, reason: str(r.reason), syncedAt: r.syncedAt || null, cacheRefresh: r.cacheRefresh || null };
 }
 
-module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, sydneyTime, syncStateOf };
+module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, sydneyTime, syncStateOf };

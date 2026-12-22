@@ -70,9 +70,9 @@ try {
     await run(`inbox and ticket ${theme} @${width}px`, { seed: seedFor("editor"), width, height: 900, hash: "#support" }, async (page, o) => {
       if (theme === "dark") await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
       await until(() => page.locator("#support-page .support-row").count(), "the ticket list", 15000);
-      // The menu: Support Inbox directly above Help Centre, marked as the current page.
+      // The menu: Support Inbox, Question bank, then Help Centre, marked as the current page.
       const nav = await page.evaluate(() => [...document.querySelectorAll('[data-nav-group="publish"] .nav-drawer-item')].map((b) => [b.id, b.getAttribute("aria-current")]));
-      assert.deepStrictEqual(nav, [["support-inbox-btn", "page"], ["faq-articles-btn", null], ["documentation-btn", null]]);
+      assert.deepStrictEqual(nav, [["support-inbox-btn", "page"], ["question-bank-btn", null], ["faq-articles-btn", null], ["documentation-btn", null]]);
       // Queues and counts; the default queue shows who needs a person, high value first.
       const counts = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".support-queue")].map((b) => [b.dataset.supportQueue, b.querySelector(".support-queue-count").textContent])));
       assert.deepStrictEqual(counts, { "needs-person": "2", "ai-drafts": "1", "to-sort": "1", pending: "1", resolved: "2", spam: "1", all: "7" });
