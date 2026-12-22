@@ -519,23 +519,6 @@ async function click(db, mod, extra = {}) {
     assert.match(r.error, /401/);
   });
 
-  await test("a build's fire text opens with the ticket's current state, and gives a comment relayed over MCP in full", async () => {
-    const mod = loadIndex(makeFakeDb(seed()), secrets);
-    const sent = [];
-    const fetchImpl = async (url, o) => { sent.push(JSON.parse(o.body).text); return { ok: true, status: 200, json: async () => ({ claude_code_session_id: "s" }) }; };
-    const items = [{ id: "a", title: "A", desc: "Outcome", notes: [{ author: "sam@ph.example", via: "mcp", text: "DECIDED: short" }], dependsOnItemIds: ["dep1"] }];
-    const full = `DECIDED: ${"keep one list, ".repeat(150)}end of decision`;
-    const fire = (contextFor) => mod.__test.fireBuildSessionsPerItem({ items, fireUrl: "https://fire.test", token: "t", projectId: "p", projectName: "P", prefix: "", suffix: "", fetchImpl, spacingMs: 0, contextFor });
-    await fire(async () => ({ state: { current: "Left: the tablet view." }, notes: [{ ...items[0].notes[0], text: full, full: true }] }));
-    assert.match(sent[0], /=== TICKET CONTEXT \(read first\) ===\nCurrent state[^\n]*\nLeft: the tablet view\./);
-    assert.ok(sent[0].indexOf("TICKET CONTEXT") < sent[0].indexOf("Comments on this ticket"));
-    assert.ok(sent[0].includes("end of decision"));
-    assert.ok(sent[0].includes("backlogItems/dep1/context/state"));
-    const [r] = await fire(async () => { throw new Error("unreadable"); });
-    assert.strictEqual(r.sessionId, "s", "a context that cannot be read never stops a build");
-    assert.match(sent[1], /DECIDED: short/);
-  });
-
   await test("itemNotesBlock keeps the newest comments and truncates long ones", async () => {
     const mod = loadIndex(makeFakeDb(seed()), secrets);
     const notes = Array.from({ length: 20 }, (_, i) => ({ author: "x", text: i === 19 ? "y".repeat(3000) : `n${i}`, at: "t" }));

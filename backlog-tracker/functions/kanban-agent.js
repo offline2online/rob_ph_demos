@@ -219,7 +219,7 @@ async function fileAgentTickets({ me, key, t, projectId, tickets, h }) {
       modelSuggested: { model: suggestion.model, reasons: suggestion.reasons.map((r) => ({ key: r.key, text: r.text })), version: suggestion.version },
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-      notes: [{ author: me, via: "board", text: `Sent to my agents from Staff Kanban ticket ${key} (${url}).${suggestion.model === "advanced" ? ` Advanced model: ${suggestion.reasons.map((r) => r.text).join(", ")}.` : ""}`, at: new Date() }],
+      notes: [{ author: me, text: `Sent to my agents from Staff Kanban ticket ${key} (${url}).${suggestion.model === "advanced" ? ` Advanced model: ${suggestion.reasons.map((r) => r.text).join(", ")}.` : ""}`, at: new Date() }],
     };
     if (epicKey) data.epicKey = epicKey;
     if (attachments.length) data.kanbanAttachments = attachments;

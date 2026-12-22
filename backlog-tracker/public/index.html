@@ -89,7 +89,6 @@
   <link rel="modulepreload" href="js/promote-section.js">
   <link rel="modulepreload" href="js/quill-loader.js">
   <link rel="modulepreload" href="js/rejection-summary.js">
-  <link rel="modulepreload" href="js/ticket-context-view.js">
   <link rel="modulepreload" href="js/release-audit.js">
   <link rel="modulepreload" href="js/release-groups.js">
   <link rel="modulepreload" href="js/roles.js">
@@ -718,12 +717,6 @@
       <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="ei-title">
         <div class="modal-header">
           <h2 id="ei-title">Edit item</h2>
-          <div class="ticket-options">
-            <button type="button" class="icon-btn ticket-options-btn" id="ei-options-btn" aria-haspopup="true" title="More options" aria-label="More options for this ticket"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
-            <div class="ticket-options-menu" hidden>
-              <button type="button" class="options-menu-item ticket-context-btn" id="ei-view-context">View agent context</button>
-            </div>
-          </div>
           <button type="button" class="icon-btn ei-delete" id="ei-delete" title="Delete ticket" aria-label="Delete ticket"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
           <button type="button" class="modal-close" id="ei-close" aria-label="Close">&times;</button>
         </div>
@@ -829,7 +822,6 @@
 
         <div class="ei-comments-block">
           <h3>Comments</h3>
-          <div id="ei-standing"></div>
           <div id="ei-rejection-summary"></div>
           <div id="ei-notes-list" class="ei-notes-list"></div>
           <div class="desc-wrap">
@@ -856,12 +848,6 @@
       <div class="modal-panel qc-panel" role="dialog" aria-modal="true" aria-labelledby="qc-title">
         <div class="modal-header">
           <h2 id="qc-title">Comments</h2>
-          <div class="ticket-options">
-            <button type="button" class="icon-btn ticket-options-btn" id="qc-options-btn" aria-haspopup="true" title="More options" aria-label="More options for this ticket"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
-            <div class="ticket-options-menu" hidden>
-              <button type="button" class="options-menu-item ticket-context-btn" id="qc-view-context">View agent context</button>
-            </div>
-          </div>
           <button type="button" class="modal-close" id="qc-close" aria-label="Close">&times;</button>
         </div>
         <!-- The thread itself, above the composer: the comment icon on a
@@ -870,7 +856,6 @@
              the ticket — including Claude's own notes, which are where the
              reasoning for a change lives. Same row markup and styling as
              the Edit item modal's own comments block. -->
-        <div id="qc-standing"></div>
         <div id="qc-rejection-summary"></div>
         <div id="qc-notes-list" class="ei-notes-list qc-notes-list"></div>
         <div class="desc-wrap" id="qc-composer">
@@ -904,28 +889,6 @@
             <button type="button" class="btn-primary" id="qc-submit">Add comment</button>
           </div>
         </div>
-      </div>
-    </div>
-
-    <!-- The ticket's agent context, read-only (ticket-context-view.js): opened
-         from the ⋮ menu of the two ticket dialogs, and loaded only then. After
-         both of them, so it lies on top. -->
-    <div class="modal-backdrop" id="tc-backdrop" hidden>
-      <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="tc-title">
-        <div class="modal-header">
-          <h2 id="tc-title">Agent context</h2>
-          <button type="button" class="modal-close" id="tc-close" aria-label="Close">&times;</button>
-        </div>
-        <p class="tc-ticket" id="tc-ticket"></p>
-        <h3>Current state</h3>
-        <div id="tc-state" class="tc-body"></div>
-        <section class="ei-pipeline">
-          <button type="button" class="ei-pipeline-toggle" id="tc-history-toggle" aria-expanded="false" aria-controls="tc-history">
-            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
-            <span class="ei-pipeline-title">History</span>
-          </button>
-          <div class="ei-pipeline-body tc-body" id="tc-history" hidden></div>
-        </section>
       </div>
     </div>
 

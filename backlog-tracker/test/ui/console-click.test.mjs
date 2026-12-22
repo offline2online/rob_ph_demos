@@ -1934,58 +1934,6 @@ const scenarios = [
     },
   },
   {
-    // Ticket context (9Gxdfdteegh4JzjnJ1La): people see where the ticket stands and short comments; the agents'
-    // file is loaded only from the ⋮ menu, and is read-only.
-    name: "Ticket context: standing line above the comments; ⋮ → View agent context opens the file read-only, from both ticket dialogs",
-    seed: () => {
-      const s = only("b1");
-      s.docs.backlogItems.b1.notes = [{ author: "claude", text: "[build] The widget is purple.\nNext: it lands for testing.", at: "2026-12-22T00:02:00.000Z", contextId: "n-1" }];
-      s.docs["backlogItems/b1/context"] = { state: { current: "## Left to do\nThe tablet view.", updatedBy: "claude", updatedAt: t(T0) } };
-      s.docs["backlogItems/b1/contextHistory"] = {
-        "n-2": { at: t(T0 + 2000), author: "claude", kind: "build", text: "Second entry: `npm test` passed" },
-        "n-1": { at: t(T0 + 1000), author: "claude", kind: "pre-flight", text: "First entry <img src=x onerror=alert(1)>" },
-      };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      const box = (sel) => c.page.locator(sel).boundingBox();
-      for (const [open, k] of [['.card[data-id="b1"] .edit-item-btn', "ei"], ['.card[data-id="b1"] .quick-comment-btn', "qc"]]) {
-        await c.click(open, `open the ${k} dialog`);
-        await c.visible(`#${k}-backdrop`);
-        const standing = await c.page.innerText(`#${k}-standing`);
-        assert.ok(standing.trim() && standing.trim().split(/\n+/).length <= 2, `one or two lines, got ${JSON.stringify(standing)}`);
-        assert.ok((await box(`#${k}-standing`)).y < (await box(`#${k}-notes-list`)).y, "above the comments");
-        const thread = await c.page.innerText(`#${k}-notes-list`);
-        assert.match(thread, /Claude · Build/);
-        assert.ok(!thread.includes("[build]"), "the tag is shown as a word");
-        assert.ok(!(await c.page.innerText(`#${k}-backdrop`)).includes("The tablet view"), "no context on the ticket itself");
-        assert.strictEqual(await c.page.isVisible(`#${k}-view-context`), false, "the menu starts closed");
-        await c.click(`#${k}-options-btn`, "⋮");
-        await c.visible(`#${k}-view-context`);
-        const m = await box(`#${k}-view-context`);
-        assert.ok(m.x >= 0 && m.x + m.width <= c.width, "the menu fits the screen");
-        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-menu-${c.width}.png` });
-        await c.click(`#${k}-view-context`, "View agent context");
-        await c.visible("#tc-backdrop");
-        await c.waitText("#tc-state", "The tablet view.", "the current state");
-        assert.strictEqual(await c.page.isVisible("#tc-history"), false, "the history is folded");
-        await c.click("#tc-history-toggle", "History");
-        await c.waitText("#tc-history", "Second entry", "the history");
-        const past = await c.page.innerText("#tc-history");
-        assert.ok(past.indexOf("First entry") < past.indexOf("Second entry"), "oldest first");
-        assert.strictEqual(await c.page.locator("#tc-history img").count(), 0, "text is never markup");
-        assert.strictEqual(await c.page.locator("#tc-backdrop input, #tc-backdrop textarea, #tc-backdrop select, #tc-backdrop [contenteditable]").count(), 0, "read-only");
-        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-context-${c.width}.png` });
-        await c.page.keyboard.press("Escape");
-        await until(async () => !(await c.page.isVisible("#tc-backdrop")), "Escape to close the context");
-        assert.strictEqual(await c.page.isVisible(`#${k}-backdrop`), true, "and only the context");
-        await c.click(`#${k}-close`, "Close");
-      }
-      assert.deepStrictEqual((await c.page.evaluate(() => globalThis.__fbStub.writes)).filter((w) => w.path.startsWith("backlogItems/")), [], "nothing was written");
-    },
-  },
-  {
     name: "Model: a Fable card shows its chip and build log; Edit item keeps Fable and can set it",
     seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { model: "fable", modelAuto: false, builtByModel: "claude-fable-5-2" }); return s; },
     async run(c) {
