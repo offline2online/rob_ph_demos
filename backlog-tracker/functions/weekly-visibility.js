@@ -2,8 +2,12 @@
 // The weekly search and AI visibility check, as a ticket that schedules itself
 // (ticket mtJeb2vTSrLvt3oFeniY, 22 Dec 2026).
 //
-// One ticket in PROJECT_ID runs per week (Mondays 6:40 am Sydney time unless
-// consoleConfig/weeklyVisibility says otherwise). It changes data, not code: the
+// One ticket in PROJECT_ID runs per week (Mondays 6:40 am Sydney time unless its
+// series record, scheduleSeries/weekly-visibility, says otherwise; ticket
+// 36KDXzYu1f8PehhD51rM). That record holds the frequency, whether it is on or
+// paused, and its runs; the Scheduled panel, the next-run step and the missed-week
+// check all read it. It is made once from the older consoleConfig/weeklyVisibility
+// setting, which nothing reads after that. The check changes data, not code: the
 // session records rows with record_visibility_check and reports on its card; the
 // automation (scripts/run-backlog-automation.js → sweepWeeklyVisibility) counts
 // what was really stored, writes the result comment, closes the ticket (straight to
@@ -12,7 +16,7 @@
 // so a run that fails, stalls, is dropped or is archived cannot break it.
 //
 // backlogItems.weeklyCheck (a pipeline field) marks these tickets:
-//   { kind: "visibility", catchUp, at (the planned start),
+//   { kind: "visibility", catchUp, extra (a "Run now" run), at (the planned start),
 //     dueAt      the start time it had when the scheduler took it (a person may have moved it)
 //     startedAt  its first session's start; its Sydney day is the run's date, restarts included
 //     state: "open" | "completed" | "missed" | "cancelled",
@@ -27,9 +31,13 @@ const { BUILD_CEILING_MS } = require("./notify-routine");
 
 const KIND = "visibility";
 const PROJECT_ID = "oTcLAbnhUUO2S7NkbsuV"; // Backlog Tracker & FAQs
-const SETTINGS_DOC = "weeklyVisibility"; // consoleConfig/{this}
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const DEFAULTS = { enabled: true, weekday: "monday", time: "06:40" };
+const SETTINGS_DOC = "weeklyVisibility"; // consoleConfig/{this}: the setting before the series record
+const SERIES_ID = "weekly-visibility"; // scheduleSeries/{this}
+const SERIES_NAME = "Weekly search and AI visibility check";
+const SERIES_DESCRIPTION = "Checks every active question on Google web search and Google's AI answer, and records the results.";
+const RUNS_KEPT = 60;
+const WEEKDAYS = st.WEEKDAYS;
+const DEFAULTS = { enabled: true, paused: false, resumedAt: null, ...st.DEFAULT_FREQUENCY };
 const SURFACES = ["web-search", "google-ai-overview"]; // the names the 15 Dec 2026 baseline used
 const SURFACE_TEXT = { "web-search": "Google web search", "google-ai-overview": "Google's AI answer" };
 // A run not finished this long after its start is missed. The scheduler drops a
@@ -40,44 +48,36 @@ const CATCH_UP_DELAY_MS = 20 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_REASON = "The run gave no reason.";
 
-const timeOk = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ""));
-// 2:00 to 2:59 am does not exist, or happens twice, when Sydney's clocks change.
-const timeProblem = (t) => (!timeOk(t) ? "time is HH:MM, 24-hour, Sydney time (e.g. 06:40)."
-  : String(t).startsWith("02:") ? "Pick a time outside 2:00 to 2:59 am: Sydney's clocks change then." : "");
+const { timeProblem, nextStart, sydneyDay } = st;
 
-function settingsFrom(doc) {
-  const d = doc || {};
-  return {
-    enabled: d.enabled !== false,
-    weekday: WEEKDAYS.includes(d.weekday) ? d.weekday : DEFAULTS.weekday,
-    time: timeProblem(d.time) ? DEFAULTS.time : d.time,
-  };
+// What the rules below read, from the series record.
+function settingsFrom(series) {
+  const d = series || {};
+  return { enabled: d.enabled !== false, paused: d.paused === true, resumedAt: d.resumedAt || null, ...st.normaliseFrequency(d.frequency) };
 }
-const settingsText = (s) => `${s.weekday[0].toUpperCase()}${s.weekday.slice(1)}s at ${s.time}, Sydney time`;
-
-const sydneyDay = (ms) => st.toSydneyInputValue(ms).slice(0, 10);
-const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-
-// The first planned start strictly after `after`. Counted in Sydney calendar days, so
-// it stays at the same wall-clock time through daylight saving.
-function nextStart(settings, after) {
-  const today = sydneyDay(after);
-  for (let i = 0; i <= 7; i++) {
-    const day = addDays(today, i);
-    if (WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] !== settings.weekday) continue;
-    const ms = st.sydneyWallToInstant(`${day}T${settings.time}`).ms;
-    if (ms > after) return ms;
-  }
-  throw new Error(`weekly-visibility: no start found for ${JSON.stringify(settings)}`);
+const settingsText = (s) => `${st.frequencyText(s)}, Sydney time`;
+// The record as first made: from the older setting ({enabled, weekday, time}), or the default.
+function seriesFrom(legacy, now) {
+  const d = legacy || {};
+  const stamp = new Date(now);
+  return {
+    projectId: PROJECT_ID, kind: KIND, name: SERIES_NAME, description: SERIES_DESCRIPTION,
+    frequency: st.normaliseFrequency({ every: 1, weekday: d.weekday, time: d.time }),
+    enabled: d.enabled !== false, paused: false, pausedAt: null, resumedAt: null,
+    runNowRequestedAt: null, runNowHandledAt: null, nextItemId: null, nextRunAt: null, runs: [],
+    createdAt: stamp, updatedAt: stamp, updatedByEmail: null, syncedAt: null,
+  };
 }
 
 const isWeekly = (item) => !!(item && item.weeklyCheck && item.weeklyCheck.kind === KIND);
 const isOpen = (c) => !["completed", "missed", "cancelled"].includes(c.weeklyCheck.state);
 // The latest fire that started a session (a silent run is started again, so this moves).
 const lastStartAt = (c) => st.toMs(c.lastFire && c.lastFire.sessionId ? c.lastFire.at : null);
-const hasStarted = (c) => !!(st.toMs(c.weeklyCheck.startedAt) || lastStartAt(c));
+const firstStartAt = (c) => st.toMs(c.weeklyCheck.startedAt) || lastStartAt(c);
+const hasStarted = (c) => !!firstStartAt(c);
+const isRegular = (c) => !c.weeklyCheck.extra;
 // The run's one date, set by its first start: a run restarted after midnight keeps it.
-const runDateOf = (c, now) => { const ms = st.toMs(c.weeklyCheck.startedAt) || lastStartAt(c) || now; return ms ? sydneyDay(ms) : null; };
+const runDateOf = (c, now) => { const ms = firstStartAt(c) || now; return ms ? sydneyDay(ms) : null; };
 // When this run is due: its plan, or a later time a person gave it on the card. The
 // scheduler clears scheduledBuildAt as it starts the ticket and keeps it as dueAt. Never
 // counted from the last start: a run that keeps being restarted would never be missed.
@@ -109,7 +109,7 @@ function runOutcome(c, now) {
 }
 
 const longDate = (ms) => st.formatSydney(ms).replace(/^\w+ /, "").replace(/,.*$/, "");
-function titleFor(at, catchUp) { return `Weekly search and AI visibility check: ${catchUp ? "catch-up, " : ""}${longDate(at)}`; }
+function titleFor(at, catchUp, extra = false) { return `${SERIES_NAME}: ${catchUp ? "catch-up, " : extra ? "extra run, " : ""}${longDate(at)}`; }
 // One id per planned day, so writing the same week's ticket twice is refused by Firestore.
 function idFor(at, catchUp, taken = new Set()) {
   const base = `weekly-visibility-${catchUp ? "catch-up" : sydneyDay(at)}`;
@@ -136,17 +136,19 @@ The routine instructions, "The weekly visibility run".`;
 }
 
 // The whole new ticket. `missed`: {count, reason} when the run before it was missed.
-function ticketFor({ at, catchUp = false, missed = null, taken, now }) {
+function ticketFor({ at, catchUp = false, extraFor = null, missed = null, taken, now }) {
   const stamp = new Date(now);
   const missedText = missed ? `The last ${missed.count > 1 ? `${missed.count} weekly visibility checks were` : "weekly visibility check was"} missed. Latest reason: ${missed.reason.replace(/\.$/, "")}.` : null;
   return {
-    id: idFor(at, catchUp, taken),
+    // An extra run's id is its request, so handling one click twice makes one ticket.
+    id: extraFor ? `weekly-visibility-now-${extraFor}` : idFor(at, catchUp, taken),
     fields: {
-      projectId: PROJECT_ID, title: titleFor(at, catchUp), desc: descFor(catchUp),
+      projectId: PROJECT_ID, title: titleFor(at, catchUp, !!extraFor), desc: descFor(catchUp),
       type: "feature", status: "backlog", category: "Backend / Infrastructure",
       model: "standard", modelAuto: false,
       scheduledBuildAt: new Date(at), scheduledBuildBy: null,
-      weeklyCheck: { kind: KIND, catchUp, at: new Date(at), state: "open" },
+      scheduleSeriesId: SERIES_ID,
+      weeklyCheck: { kind: KIND, catchUp, ...(extraFor ? { extra: true } : {}), at: new Date(at), state: "open" },
       ...(missed ? { startNotice: { kind: "weekly-missed", text: missedText, at: stamp }, notes: [{ author: "backlog-automation", text: missedText, at: stamp.toISOString() }] } : {}),
       createdByEmail: "backlog-automation", createdVia: "automation", createdAt: stamp, updatedAt: stamp,
     },
@@ -156,39 +158,90 @@ function ticketFor({ at, catchUp = false, missed = null, taken, now }) {
 // Everything one sweep does. `cards` is every ticket carrying weeklyCheck, archived
 // ones included. The order matters: settle what ended, then make sure one is upcoming.
 //   settle: [{card, action: "finish" | "missed", reason}]
-//   cancel: [card]            the check was switched off
-//   move:   [{card, at}]      the setting changed
-//   needsNext: true when no ticket is left open after `settle`
+//   cancel: [{card, reason}]  switched off, or its ticket was removed while paused
+//   hold:   [{card, at}]  paused before a run that was already due had begun
+//   move:   [{card, at, resumed}]  the frequency changed, or its time passed while paused
+//   needsNext: true when no regular ticket is left open after `settle`
+// Paused: a run already going is settled as usual; the upcoming ticket keeps its
+// time, is not started (scheduleDuePlan) and is never a missed week; none is created.
 function sweepPlan(cards, settings, now) {
   const open = (cards || []).filter((c) => isWeekly(c) && isOpen(c));
-  const out = { settle: [], cancel: [], move: [], needsNext: false };
+  const out = { settle: [], cancel: [], hold: [], move: [], needsNext: false };
+  const next = (card) => { const last = lastPlanned(cards.filter((c) => c !== card)); return nextStart(settings, Math.max(now, last), last); };
   let left = 0;
   for (const card of open) {
+    const started = hasStarted(card);
+    if (settings.enabled && !started && isRegular(card)) {
+      if (settings.paused) {
+        if ((card.status || "backlog") !== "backlog") out.cancel.push({ card, reason: "This run's ticket left Backlog while the weekly check was paused, so it was cancelled. It is not a missed week." });
+        else {
+          left++;
+          // Taken by the scheduler but never begun (a usage limit held it, say): its time goes back, so nothing starts it while paused.
+          if (!st.toMs(card.scheduledBuildAt)) out.hold.push({ card, at: dueAt(card) });
+        }
+        continue;
+      }
+      // Its time passed while the check was paused: it moves to the next start instead of being missed.
+      const due = dueAt(card);
+      if ((card.status || "backlog") === "backlog" && due <= now && st.toMs(settings.resumedAt) > due) { left++; out.move.push({ card, at: next(card), resumed: true }); continue; }
+    }
+    // Before runOutcome: a week that passed while paused is not missed when the check is then removed.
+    if (!settings.enabled && !started) { out.cancel.push({ card, reason: "The weekly check was switched off, so this run was cancelled." }); continue; }
     const o = runOutcome(card, now);
     if (o) { out.settle.push({ card, ...o }); continue; }
-    const started = hasStarted(card);
     const planned = st.toMs(card.weeklyCheck.at);
-    if (!settings.enabled && !started) { out.cancel.push(card); continue; }
+    if (!isRegular(card)) continue;
     left++;
-    // Follow the setting, unless a person moved this ticket's time by hand.
+    // Follow the frequency, unless a person moved this ticket's time by hand.
     if (!started && !card.weeklyCheck.catchUp && planned > now && st.toMs(card.scheduledBuildAt) === planned) {
-      const at = nextStart(settings, now);
-      const lastDone = lastPlanned(cards.filter((c) => c !== card));
-      const want = at > lastDone ? at : nextStart(settings, lastDone);
-      if (want !== planned) out.move.push({ card, at: want });
+      const want = next(card);
+      if (want !== planned) out.move.push({ card, at: want, resumed: false });
     }
   }
-  out.needsNext = settings.enabled && left === 0;
+  out.needsNext = settings.enabled && !settings.paused && left === 0;
   return out;
 }
-const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isWeekly(c) && !c.weeklyCheck.catchUp && c.weeklyCheck.state !== "cancelled").map((c) => st.toMs(c.weeklyCheck.at) || 0));
+const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isWeekly(c) && isRegular(c) && !c.weeklyCheck.catchUp && c.weeklyCheck.state !== "cancelled").map((c) => st.toMs(c.weeklyCheck.at) || 0));
 
 // The ticket to create when needsNext. The very first is the catch-up run.
 function nextTicket(cards, settings, now, missed = null) {
   const mine = (cards || []).filter(isWeekly);
   const taken = new Set(mine.map((c) => c.id));
   if (!mine.length) return ticketFor({ at: now + CATCH_UP_DELAY_MS, catchUp: true, taken, now });
-  return ticketFor({ at: nextStart(settings, Math.max(now, lastPlanned(mine))), missed, taken, now });
+  const last = lastPlanned(mine);
+  return ticketFor({ at: nextStart(settings, Math.max(now, last), last), missed, taken, now });
+}
+
+// "Run now": one extra ticket, due at once, beside the upcoming one, which keeps
+// its time. null when there is no new request; {ticket: null} when a run is
+// already going or about to start, so nothing more is made.
+function runNowPlan(cards, series, now) {
+  const asked = st.toMs(series && series.runNowRequestedAt);
+  if (!Number.isFinite(asked) || asked <= (st.toMs(series.runNowHandledAt) || 0)) return null;
+  const busy = (cards || []).some((c) => isWeekly(c) && isOpen(c) && (hasStarted(c) || c.weeklyCheck.extra || c.weeklyCheck.catchUp || (!series.paused && dueAt(c) <= now)));
+  if (busy || series.enabled === false) return { asked, ticket: null };
+  return { asked, ticket: ticketFor({ at: now, extraFor: asked, now }) };
+}
+
+// The automation's half of the series record: the next run and the runs so far,
+// newest first. A run whose ticket was deleted keeps its line.
+function seriesState(cards, series, settings) {
+  const mine = (cards || []).filter(isWeekly);
+  const upcoming = mine.find((c) => isOpen(c) && isRegular(c) && !hasStarted(c) && (c.status || "backlog") === "backlog" && c.scheduledBuildAt);
+  const fromCards = mine.filter((c) => (isOpen(c) ? hasStarted(c) : c.weeklyCheck.state !== "cancelled")).map((c) => {
+    const w = c.weeklyCheck;
+    const surfaces = w.result && Array.isArray(w.result.surfaces) ? w.result.surfaces : [];
+    return {
+      itemId: c.id, title: c.title || "", state: isOpen(c) ? "running" : w.state, at: new Date(firstStartAt(c) || st.toMs(w.at)),
+      reason: w.state === "missed" ? String(w.missedReason || "").slice(0, 300) : "",
+      summary: w.state === "completed" ? surfaces.map((x) => `${SURFACE_TEXT[x.surface] || x.surface}: ${x.checked} of ${x.of} questions checked`).join(". ") : "",
+    };
+  });
+  const have = new Set(mine.map((c) => c.id));
+  const kept = (Array.isArray(series.runs) ? series.runs : []).filter((r) => r && r.itemId && r.state !== "running" && !have.has(r.itemId)).map((r) => ({ ...r, at: new Date(st.toMs(r.at)) }));
+  const runs = [...fromCards, ...kept].sort((a, b) => b.at - a.at).slice(0, RUNS_KEPT);
+  const nextAt = upcoming && settings.enabled && !settings.paused ? new Date(st.toMs(upcoming.scheduledBuildAt)) : null;
+  return { nextItemId: upcoming ? upcoming.id : null, nextRunAt: nextAt, runs };
 }
 
 // ── The result ─────────────────────────────────────────────────────────────
@@ -196,7 +249,7 @@ function nextTicket(cards, settings, now, missed = null) {
 function runResult({ card, questions, checks }) {
   const w = card.weeklyCheck;
   const runDate = runDateOf(card);
-  const since = st.toMs(w.startedAt); // a check someone made earlier that day is not this run's
+  const since = st.toMs(w.startedAt); // a check made earlier that day (by a person, or by another run) is not this run's
   const active = questions.filter((q) => q.active && core.isFocusGroup(q.industry));
   const have = new Set(runDate ? checks.filter((c) => c.runDate === runDate && !(st.toMs(c.recordedAt) < since)).map((c) => `${c.surface}|${c.questionId}`) : []);
   const reasons = new Map((Array.isArray(w.unchecked) ? w.unchecked : []).filter(Boolean)
@@ -212,7 +265,7 @@ function runResult({ card, questions, checks }) {
 
 // How many runs in a row ended missed, newest first (a cancelled one is not a miss).
 function missedInARow(cards) {
-  const ended = cards.filter((c) => isWeekly(c) && ["completed", "missed"].includes(c.weeklyCheck.state))
+  const ended = cards.filter((c) => isWeekly(c) && isRegular(c) && ["completed", "missed"].includes(c.weeklyCheck.state))
     .sort((a, b) => st.toMs(b.weeklyCheck.at) - st.toMs(a.weeklyCheck.at));
   const n = ended.findIndex((c) => c.weeklyCheck.state === "completed");
   return n < 0 ? ended.length : n;
@@ -236,17 +289,19 @@ function missedLines(missed) {
     return `- ${SURFACE_TEXT[surface]}, ${ids.length} question${ids.length === 1 ? "" : "s"}: ${reason.join("|").replace(/\.$/, "")}. (${ids.join(", ")})`;
   });
 }
+// An extra run that did not finish is not a missed week.
+const missedText = (reason, extra) => (extra ? `This extra run did not finish: ${reason}. The next scheduled run is not affected.` : `This week's check was missed: ${reason}.`);
 // `missedReason`: why the run ended early; the rows it saved first are still reported.
-function resultComment(result, questions, checks, missedReason = null) {
-  if (missedReason && !result.checkedAny) return `This week's check was missed: ${missedReason}. Nothing had been checked by then.`;
+function resultComment(result, questions, checks, missedReason = null, extra = false) {
+  if (missedReason && !result.checkedAny) return `${missedText(missedReason, extra)} Nothing had been checked by then.`;
   const lines = [result.surfaces.map((s) => `${SURFACE_TEXT[s.surface]}: ${s.checked} of ${s.of} questions checked`).join(". ") + "."];
   if (result.checkedAny) {
-    lines[0] = missedReason ? `This week's check was missed: ${missedReason}. What it saved for ${result.runDate} before that is kept. ${lines[0]}`
-      : `Weekly check of ${result.runDate} finished. ${lines[0]}`;
+    lines[0] = missedReason ? `${missedText(missedReason, extra)} What it saved for ${result.runDate} before that is kept. ${lines[0]}`
+      : `${extra ? "Extra" : "Weekly"} check of ${result.runDate} finished. ${lines[0]}`;
     for (const g of core.visibilitySummary(questions, checks, "")) {
       lines.push(`- ${g.name}: ${[metricText("in the top 10", g.ranked, result.runDate), metricText("named", g.named, result.runDate), metricText("cited", g.cited, result.runDate)].join("; ")}.`);
     }
-  } else lines[0] = `Nothing was checked this week, so no result was recorded. ${lines[0]}`;
+  } else lines[0] = `Nothing was checked ${extra ? "in this extra run" : "this week"}, so no result was recorded. ${lines[0]}`;
   if (result.missed.length) lines.push("Not checked:", ...missedLines(result.missed));
   return lines.join("\n");
 }
@@ -272,11 +327,8 @@ When you finish, PATCH backlogItems/${id} once with weeklyCheck.unchecked, build
 // ticket or fire): merged into weeklyCheck, never replaced by a restart.
 const firstStart = (item, fired) => (isWeekly(item) && fired.sessionId && !item.weeklyCheck.startedAt ? { weeklyCheck: { startedAt: fired.startedAt } } : {});
 
-// A whole-column Ready for Dev click names no tickets: it must not run next Monday's check today.
-const heldForItsTime = (item, now) => isWeekly(item) && st.toMs(item.scheduledBuildAt) > now;
-
 module.exports = {
-  KIND, PROJECT_ID, SETTINGS_DOC, WEEKDAYS, DEFAULTS, SURFACES, RUN_DEADLINE_MS, CATCH_UP_DELAY_MS, NO_REASON,
-  timeProblem, settingsFrom, settingsText, nextStart, isWeekly, hasStarted, titleFor, runOutcome, ticketFor, sweepPlan, nextTicket,
-  missedInARow, runResult, resultComment, fireText, firstStart, heldForItsTime,
+  KIND, PROJECT_ID, SETTINGS_DOC, SERIES_ID, WEEKDAYS, DEFAULTS, SURFACES, RUN_DEADLINE_MS, CATCH_UP_DELAY_MS, NO_REASON,
+  timeProblem, settingsFrom, settingsText, seriesFrom, nextStart, isWeekly, hasStarted, titleFor, runOutcome, ticketFor, sweepPlan, nextTicket, runNowPlan, seriesState, isRegular,
+  missedInARow, runResult, missedText, resultComment, fireText, firstStart,
 };

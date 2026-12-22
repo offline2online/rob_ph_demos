@@ -80,6 +80,10 @@ const card = (id) => auto.fdoc(docs.get(`backlogItems/${id}`));
 const patch = (id, v) => put(`backlogItems/${id}`, { ...asDates(card(id)), ...v });
 // Timestamps read back as text; keep them timestamps when a test rewrites a card.
 const asDates = (c) => ({ ...c, scheduledBuildAt: c.scheduledBuildAt && new Date(c.scheduledBuildAt), weeklyCheck: { ...c.weeklyCheck, ...Object.fromEntries(["at", "dueAt", "startedAt"].filter((k) => c.weeklyCheck[k]).map((k) => [k, new Date(c.weeklyCheck[k])])) } });
+const series = () => auto.fdoc(docs.get("scheduleSeries/weekly-visibility"));
+// A person's change to the series, as the panel writes it.
+let changes = 0;
+const change = (v, at = NOW + ++changes) => Object.assign(docs.get("scheduleSeries/weekly-visibility"), Object.fromEntries(Object.entries({ ...v, updatedAt: new Date(at) }).map(([k, x]) => [k, auto.tv(x)])));
 const ids = () => [...docs.keys()].filter((k) => k.startsWith("backlogItems/")).map((k) => k.slice(13));
 const upcoming = () => ids().filter((id) => card(id).status === "backlog");
 const lastNote = (id) => card(id).notes[card(id).notes.length - 1].text;
@@ -127,7 +131,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
   });
   await test("the setting: defaults, and a time the clocks skip is refused", () => {
     assert.deepStrictEqual(w.settingsFrom(null), w.DEFAULTS);
-    assert.deepStrictEqual(w.settingsFrom({ weekday: "friday", time: "9:00", enabled: false }), { enabled: false, weekday: "friday", time: "06:40" });
+    assert.deepStrictEqual(w.settingsFrom({ frequency: { weekday: "friday", time: "9:00" }, enabled: false }), { ...w.DEFAULTS, enabled: false, weekday: "friday" });
     assert.match(w.timeProblem("02:30"), /clocks change/);
     assert.match(w.timeProblem("25:00"), /HH:MM/);
     assert.strictEqual(w.timeProblem("06:40"), "");
@@ -330,17 +334,170 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     patch(id, { status: "archived" });
     await auto.sweepWeeklyVisibility(NOW);
     const up = "weekly-visibility-2026-12-28";
-    put("consoleConfig/weeklyVisibility", { weekday: "wednesday", time: "07:15" });
+    change({ frequency: { every: 1, weekday: "wednesday", time: "07:15" } });
     await auto.sweepWeeklyVisibility(NOW + 60e3);
     assert.strictEqual(st.formatSydney(Date.parse(card(up).scheduledBuildAt)), "Wed 23 Dec 2026, 7:15 am AEDT");
     assert.match(card(up).title, /23 Dec 2026$/);
-    put("consoleConfig/weeklyVisibility", { enabled: false });
+    change({ enabled: false });
     await auto.sweepWeeklyVisibility(NOW + 120e3);
     assert.deepStrictEqual(upcoming(), []);
     assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 180e3), null);
-    put("consoleConfig/weeklyVisibility", { enabled: true });
+    change({ enabled: true, frequency: { every: 1, weekday: "monday", time: "06:40" } });
     assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 240e3), "weekly-visibility-2026-12-28-2");
     assert.strictEqual(Date.parse(card("weekly-visibility-2026-12-28-2").scheduledBuildAt), MONDAY);
+  });
+  // One regular ticket upcoming for Monday, nothing running.
+  async function upcomingMonday() {
+    const id = await firstRun();
+    patch(id, { status: "archived" });
+    await auto.sweepWeeklyVisibility(NOW);
+    return "weekly-visibility-2026-12-28";
+  }
+  await test("the series record: made once from the older setting, runs made before it join it, nothing is doubled or lost", async () => {
+    docs.clear(); seedQuestions();
+    put("consoleConfig/weeklyVisibility", { weekday: "tuesday", time: "08:00" });
+    const { id, fields } = w.nextTicket([], w.DEFAULTS, NOW);
+    const { scheduleSeriesId, ...old } = fields; // as the first version made it
+    put(`backlogItems/${id}`, old);
+    await auto.sweepWeeklyVisibility(NOW + 60e3);
+    assert.deepStrictEqual(ids(), [id]);
+    assert.strictEqual(card(id).scheduleSeriesId, "weekly-visibility");
+    assert.deepStrictEqual(series().frequency, { every: 1, weekday: "tuesday", time: "08:00" });
+    assert.strictEqual(series().projectId, w.PROJECT_ID);
+    assert.strictEqual(series().nextItemId, id);
+    assert.strictEqual(Date.parse(series().nextRunAt), Date.parse(card(id).scheduledBuildAt));
+    assert.ok(Date.parse(series().syncedAt) >= Date.parse(series().updatedAt));
+    put("consoleConfig/weeklyVisibility", { enabled: false });
+    await auto.sweepWeeklyVisibility(NOW + 120e3);
+    assert.strictEqual(card(id).status, "backlog", "the older setting is not read again");
+  });
+  await test("paused: the upcoming run is not started, not missed and not followed by another; resume sets exactly one next run", async () => {
+    const up = await upcomingMonday();
+    change({ paused: true });
+    for (const at of [MONDAY + 60e3, MONDAY + 2 * DAY, MONDAY + 9 * DAY]) {
+      await auto.sweepWeeklyVisibility(at);
+      await auto.sweepScheduledBuilds(at);
+    }
+    assert.deepStrictEqual(upcoming(), [up]);
+    assert.strictEqual(card(up).weeklyCheck.state, "open");
+    assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY, "kept, not started or dropped");
+    assert.strictEqual(series().nextRunAt, null);
+    const back = MONDAY + 9 * DAY + HOUR; // Wed 6 Jan 2027
+    change({ paused: false, resumedAt: new Date(back) }, back);
+    await auto.sweepScheduledBuilds(back + 1000); // whichever step runs first
+    assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY, "never fired late");
+    await auto.sweepWeeklyVisibility(back + 1000);
+    await auto.sweepScheduledBuilds(back + 2000);
+    await auto.sweepWeeklyVisibility(back + 60e3);
+    assert.deepStrictEqual(upcoming(), [up]);
+    assert.strictEqual(st.formatSydney(Date.parse(card(up).scheduledBuildAt)), "Mon 11 Jan 2027, 6:40 am AEDT");
+    assert.match(card(up).title, /11 Jan 2027$/);
+    assert.strictEqual(card(up).startNotice === undefined || !/2 weekly/.test(card(up).startNotice.text), true);
+  });
+  await test("paused after its time came but before it began (a usage limit held it): it is put back, not started and not missed", async () => {
+    const up = await upcomingMonday();
+    await auto.sweepScheduledBuilds(MONDAY + 60e3);
+    patch(up, { usageLimit: { since: new Date(MONDAY + 90e3), models: ["all"], accounts: {}, resetsAt: null }, rebuildRequestedAt: null });
+    change({ paused: true });
+    await auto.sweepWeeklyVisibility(MONDAY + 2 * HOUR);
+    assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY);
+    assert.strictEqual(card(up).usageLimit, null);
+    await auto.sweepWeeklyVisibility(MONDAY + 2 * DAY);
+    await auto.sweepScheduledBuilds(MONDAY + 2 * DAY);
+    assert.strictEqual(card(up).weeklyCheck.state, "open");
+    const back = MONDAY + 2 * DAY + HOUR;
+    change({ paused: false, resumedAt: new Date(back) }, back);
+    await auto.sweepWeeklyVisibility(back + 1000);
+    assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY + 7 * DAY);
+    assert.deepStrictEqual(upcoming(), [up]);
+  });
+  await test("removed while paused, after a run's time passed: cancelled, never a missed week", async () => {
+    const up = await upcomingMonday();
+    change({ paused: true });
+    await auto.sweepWeeklyVisibility(MONDAY + HOUR);
+    change({ enabled: false });
+    await auto.sweepWeeklyVisibility(MONDAY + 3 * DAY);
+    assert.strictEqual(card(up).weeklyCheck.state, "cancelled");
+    assert.ok(!series().runs.some((r) => r.itemId === up));
+  });
+  await test("Run now as the scheduled run falls due starts one run, not two", async () => {
+    const up = await upcomingMonday();
+    change({ runNowRequestedAt: new Date(MONDAY - 60e3) });
+    await auto.sweepWeeklyVisibility(MONDAY + 1000);
+    await auto.sweepScheduledBuilds(MONDAY + 1000);
+    assert.deepStrictEqual(upcoming(), [up]);
+    assert.strictEqual(Date.parse(series().runNowHandledAt), MONDAY - 60e3);
+  });
+  await test("a fire waiting to be retried does not start a ticket that has its time back", () => {
+    const at = new Date(NOW - HOUR).toISOString();
+    const item = { status: "backlog", rebuildRequestedAt: at, lastFire: { status: "retrying", at, nextAttemptAt: at } };
+    assert.deepStrictEqual([auto.fireRetryDue(item, NOW), auto.rebuildRequestOutcome(item, NOW)], [true, "retry"]);
+    const held = { ...item, scheduledBuildAt: at };
+    assert.deepStrictEqual([auto.fireRetryDue(held, NOW), auto.rebuildRequestOutcome(held, NOW)], [false, "clear"]);
+    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /isAutomaticBuildRequest\(after\)\) items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\)\)/);
+  });
+  await test("an extra run that fails is not called a missed week", () => {
+    const none = { checkedAny: false, surfaces: [], missed: [], runDate: null };
+    assert.strictEqual(w.resultComment(none, [], [], "it broke", true), "This extra run did not finish: it broke. The next scheduled run is not affected. Nothing had been checked by then.");
+    assert.match(w.resultComment(none, [], [], "it broke"), /^This week's check was missed: it broke\./);
+  });
+  await test("paused while a run is going: it finishes, nothing follows until resume, and an archived ticket is not a missed week", async () => {
+    const id = await firstRun();
+    row("2026-12-22", "web-search", "retail-media-01");
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, runDate: "2026-12-22" }) });
+    change({ paused: true });
+    await auto.sweepWeeklyVisibility(NOW + 3 * HOUR);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    assert.deepStrictEqual(upcoming(), []);
+    change({ paused: false, resumedAt: new Date(NOW + 4 * HOUR) });
+    await auto.sweepWeeklyVisibility(NOW + 4 * HOUR);
+    assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-28"]);
+    change({ paused: true });
+    patch("weekly-visibility-2026-12-28", { status: "archived" });
+    await auto.sweepWeeklyVisibility(NOW + 5 * HOUR);
+    assert.strictEqual(card("weekly-visibility-2026-12-28").weeklyCheck.state, "cancelled");
+    change({ paused: false, resumedAt: new Date(NOW + 6 * HOUR) });
+    await auto.sweepWeeklyVisibility(NOW + 6 * HOUR);
+    assert.strictEqual(upcoming().length, 1);
+    assert.strictEqual(card(upcoming()[0]).startNotice, undefined);
+  });
+  await test("Run now: one extra run, even paused; the scheduled one keeps its time and its own result; a second click while it runs adds nothing", async () => {
+    const up = await upcomingMonday();
+    const at = MONDAY - 2 * HOUR; // the same Sydney day as the scheduled run
+    change({ paused: true, runNowRequestedAt: new Date(at) });
+    await auto.sweepWeeklyVisibility(at + 1000);
+    await auto.sweepWeeklyVisibility(at + 2000);
+    const extra = upcoming().filter((x) => x !== up);
+    assert.deepStrictEqual(extra, [`weekly-visibility-now-${at}`]);
+    assert.strictEqual(card(extra[0]).weeklyCheck.extra, true);
+    await auto.sweepScheduledBuilds(at + 3000);
+    assert.strictEqual(card(extra[0]).scheduledBuildAt, null, "started");
+    assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY);
+    patch(extra[0], fired(at + 4000));
+    change({ paused: false, resumedAt: new Date(at + 4500), runNowRequestedAt: new Date(at + 5000) });
+    await auto.sweepWeeklyVisibility(at + 6000);
+    assert.strictEqual(upcoming().length, 2, "already running: nothing more");
+    row("2026-12-28", "web-search", "retail-media-01", { recordedAt: new Date(at + HOUR) });
+    patch(extra[0], done(at + HOUR, { ...asDates(card(extra[0])).weeklyCheck, runDate: "2026-12-28" }));
+    await auto.sweepWeeklyVisibility(at + HOUR + 1000);
+    assert.strictEqual(card(extra[0]).weeklyCheck.state, "completed");
+    assert.deepStrictEqual(upcoming(), [up], "the scheduled run is still the only one upcoming");
+    // The scheduled run that records nothing does not complete on the extra's rows.
+    patch(up, { ...fired(MONDAY), ...done(MONDAY + HOUR, { ...asDates(card(up)).weeklyCheck, startedAt: new Date(MONDAY) }) });
+    await auto.sweepWeeklyVisibility(MONDAY + HOUR + 1000);
+    assert.strictEqual(card(up).weeklyCheck.state, "missed");
+    assert.deepStrictEqual(upcoming(), ["weekly-visibility-2027-01-04"]);
+    assert.deepStrictEqual(series().runs.map((x) => x.state), ["missed", "completed", "missed"], "newest first");
+    const rows = st.scheduleRows(w.PROJECT_ID, ids().map((x) => ({ id: x, ...card(x) })).filter((c) => c.status !== "archived"), [{ id: "weekly-visibility", ...series() }], MONDAY + 2 * HOUR);
+    assert.strictEqual(rows.length, 1, "one row, not one per week");
+    assert.ok(rows[0].warn);
+    assert.strictEqual(rows[0].nextAt, MONDAY + 7 * DAY);
+  });
+  await test("every 2 weeks counts from the last planned run", async () => {
+    const two = { ...w.DEFAULTS, every: 2 };
+    assert.strictEqual(w.nextStart(two, MONDAY + DAY, MONDAY), MONDAY + 14 * DAY);
+    assert.strictEqual(w.nextStart(two, NOW), MONDAY);
+    assert.strictEqual(st.formatSydney(w.nextStart(two, Date.parse("2027-03-29T00:00:00Z"), Date.parse("2027-03-28T19:40:00Z"))), "Mon 12 Apr 2027, 6:40 am AEST");
   });
   await test("a patch handed over on a run never lands, and ending without one is not a stuck build", async () => {
     const id = await firstRun();
@@ -355,9 +512,8 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
   await test("the run gets its own text, and a whole-column click leaves an upcoming run alone", async () => {
     const { id, fields } = w.nextTicket([], w.DEFAULTS, NOW);
     const item = { id, ...fields };
-    assert.ok(w.heldForItsTime(item, NOW));
-    assert.ok(!w.heldForItsTime(item, NOW + DAY));
-    assert.ok(!w.heldForItsTime({ scheduledBuildAt: NOW + DAY }, NOW));
+    assert.ok(st.scheduleWaiting(item));
+    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\)\);/);
     const { fireBuildSessionsPerItem } = loadIndex().__test;
     const sent = [];
     const out = await fireBuildSessionsPerItem({

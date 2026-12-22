@@ -1420,8 +1420,9 @@ async function sweepUsageLimits(now = Date.now()) {
   for (const item of held) {
     try {
       const since = timeMs(item.usageLimit.since);
-      // Settled otherwise, or put back from the archive long after: no build.
-      if (item.patchReady || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
+      // Settled otherwise, given a time of its own (its schedule starts it), or put
+      // back from the archive long after: no build.
+      if (item.patchReady || scheduleTime.scheduleWaiting(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
       if (usageLimits.ms(item.buildSession && item.buildSession.heartbeatAt) > since && usageLimits.probeOutcome({ probe: { itemId: item.id, at: item.usageLimit.since } }, item, now) === "lifted") {
         await patchItem(item.id, { usageLimit: null }); // the test build is running
         continue;
@@ -1587,6 +1588,7 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   const fire = item.lastFire;
   const started = !!(fire && fire.sessionId && timeMs(fire.at) >= requested);
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
+  if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
   if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
   const blocked = !!(item.blocked && item.blocked.reason);
@@ -1624,7 +1626,7 @@ function ceilingBlock(text, nowIso = new Date().toISOString()) {
 // the time to try again; the sweep re-requests it once that time has passed.
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
-  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady &&
+  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
     !item.usageLimit && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
@@ -1907,20 +1909,27 @@ async function sweepModelWaits(now = Date.now()) {
 // build, so an overlapping run cannot start it twice. A ticket that is
 // flagged, or whose release is closing, keeps its schedule and starts when
 // that clears (one keyed note); after 24 hours it is dropped with a note.
-// The rules are in functions/schedule-time.js (scheduleDuePlan).
+// The rules are in functions/schedule-time.js (scheduleDuePlan). A paused ticket,
+// or a run of a paused series (scheduleSeries/{id}), keeps its time and waits.
+// What became of the schedule is kept on the card (scheduledRun): the clock icon
+// and the Scheduled panel read it after scheduledBuildAt is cleared.
 async function sweepScheduledBuilds(now = Date.now()) {
   const scheduled = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "scheduledBuildAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
   });
   const projects = new Map();
+  const series = new Map();
   for (const item of scheduled) {
     try {
+      const seriesId = item.scheduleSeriesId || (weekly.isWeekly(item) ? weekly.SERIES_ID : null);
+      // A series that cannot be read throws: its run waits for the next pass rather than starting while paused.
+      if (seriesId && !series.has(seriesId)) series.set(seriesId, await getDocOrNull(`scheduleSeries/${seriesId}`));
       if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
       const project = projects.get(item.projectId);
       const bs = item.buildSession || {};
       const building = !!(item.lastFire && item.lastFire.status === "started" && bs.status !== "done" && bs.status !== "error");
-      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building });
+      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building, series: series.get(seriesId) || null });
       if (!plan) continue;
       if (plan.action === "wait") {
         const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
@@ -1933,7 +1942,11 @@ async function sweepScheduledBuilds(now = Date.now()) {
       const notes = await appendNote(item, plan.reason);
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
-      await patchItem(item.id, { scheduledBuildAt: null, ...due, notes, updatedAt: new Date().toISOString() });
+      const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
+      const scheduledRun = run && !seriesId ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
+      // rebuildRequestedAt in the same write: if this job stops before it asks for
+      // the build, sweepRebuildRequests sees the request and asks again.
+      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
@@ -1959,27 +1972,35 @@ async function getDocOrNull(docPath) {
   return fdoc((await res.json()).fields);
 }
 // Create-only: false when a document with this id already exists.
-async function createItem(id, fields) {
-  const res = await fetch(`${FIRESTORE_BASE}/backlogItems?documentId=${encodeURIComponent(id)}`, {
+async function createItem(id, fields, collection = "backlogItems") {
+  const res = await fetch(`${FIRESTORE_BASE}/${collection}?documentId=${encodeURIComponent(id)}`, {
     method: "POST", headers: await firestoreHeaders(),
     body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
   });
   if (res.status === 409) return false;
-  if (!res.ok) throw new Error(`create backlogItems/${id} failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`create ${collection}/${id} failed: ${res.status} ${await res.text()}`);
   return true;
 }
 // Each weeklyCheck entry on its own path, so a running session's report is never overwritten.
 const weeklyPatch = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`weeklyCheck.${k}`, v]));
+async function patchDocFields(docPath, fields) {
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}?${mask}&currentDocument.exists=true`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (!res.ok) throw new Error(`PATCH ${docPath} failed: ${res.status} ${await res.text()}`);
+}
 async function settleWeeklyRun(card, action, reason, now) {
   const stamp = new Date(now);
   let result = null;
-  let text = `This week's check was missed: ${reason}.`;
+  let text = weekly.missedText(reason, !!card.weeklyCheck.extra);
   // A run that broke or stalled may have saved rows first, so those are counted too.
   if (action === "finish" || weekly.hasStarted(card)) {
     const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
     const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
     result = weekly.runResult({ card, questions, checks });
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null);
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra);
     if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
   const completed = action === "finish" && result.checkedAny;
@@ -1995,15 +2016,30 @@ async function settleWeeklyRun(card, action, reason, now) {
     notes, updatedAt: stamp.toISOString(),
   });
   card.weeklyCheck = { ...card.weeklyCheck, ...ended };
+  card.status = completed ? "published-live" : "archived";
   console.log(`[weekly-visibility] ${card.id}: ${completed ? "completed" : `missed, ${reason}`}`);
   return completed;
 }
 async function sweepWeeklyVisibility(now = Date.now()) {
-  const settings = weekly.settingsFrom(await getDocOrNull(`consoleConfig/${weekly.SETTINGS_DOC}`));
+  // The series record: made once, from the older setting. A create that finds one
+  // already there (another pass, or the MCP tool) reads that one.
+  const seriesPath = `scheduleSeries/${weekly.SERIES_ID}`;
+  let series = await getDocOrNull(seriesPath);
+  if (!series) {
+    await createItem(weekly.SERIES_ID, weekly.seriesFrom(await getDocOrNull(`consoleConfig/${weekly.SETTINGS_DOC}`), now), "scheduleSeries");
+    series = await getDocOrNull(seriesPath);
+    if (!series) throw new Error("the series record could not be read back");
+  }
+  const settings = weekly.settingsFrom(series);
   const cards = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "weeklyCheck.kind" }, op: "EQUAL", value: { stringValue: weekly.KIND } } },
   });
+  // Runs made before the series record existed join it.
+  for (const c of cards.filter((x) => x.scheduleSeriesId !== weekly.SERIES_ID)) {
+    await patchItem(c.id, { scheduleSeriesId: weekly.SERIES_ID });
+    c.scheduleSeriesId = weekly.SERIES_ID;
+  }
   const plan = weekly.sweepPlan(cards, settings, now);
   // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
   let completedNow = null;
@@ -2014,19 +2050,45 @@ async function sweepWeeklyVisibility(now = Date.now()) {
       await patchItem(c.id, { status: "archived", archivedAt: new Date(now), updatedAt: new Date(now).toISOString() });
     }
   }
-  for (const c of plan.cancel) {
-    const notes = await appendNote(c, "The weekly check was switched off, so this run was cancelled.");
+  for (const { card: c, reason } of plan.cancel) {
+    const notes = await appendNote(c, reason);
     await patchItem(c.id, { ...weeklyPatch({ state: "cancelled", settledAt: new Date(now) }), scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(c, { status: "archived", scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, state: "cancelled" } });
+  }
+  for (const h of plan.hold) {
+    await patchItem(h.card.id, { scheduledBuildAt: new Date(h.at), usageLimit: null, usageRestartAt: null, rebuildRequestedAt: null, startRetryAt: null, updatedAt: new Date(now).toISOString() });
+    h.card.scheduledBuildAt = h.at;
   }
   for (const m of plan.move) {
-    const notes = await appendNote(m.card, `The weekly check's time was changed: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
-    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, false), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    const notes = await appendNote(m.card, `${m.resumed ? "The weekly check was resumed after this run's time had passed" : "The weekly check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
   }
-  if (!plan.needsNext) return null;
+  // Run now: before the next-run step, so it never stands in for the scheduled run.
+  const asked = weekly.runNowPlan(cards, series, now);
+  if (asked) {
+    if (asked.ticket && await createItem(asked.ticket.id, asked.ticket.fields)) cards.push({ id: asked.ticket.id, ...asked.ticket.fields });
+    await patchDocFields(seriesPath, { runNowHandledAt: new Date(asked.asked) });
+    console.log(`[weekly-visibility] run now: ${asked.ticket ? `created ${asked.ticket.id}` : "a run is already going, nothing created"}`);
+  }
+  const made = plan.needsNext ? await createNextWeeklyRun(cards, settings, now) : null;
+  await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings), now);
+  return made;
+}
+// Writes the automation's half of the record only when it changed, or to say a
+// person's change has been taken up (syncedAt; it never touches updatedAt).
+async function syncSeries(seriesPath, series, state, now) {
+  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || ""])]);
+  if (plain(state) === plain(series) && timeMs(series.syncedAt) >= timeMs(series.updatedAt)) return;
+  // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
+  await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });
+}
+async function createNextWeeklyRun(cards, settings, now) {
   const count = weekly.missedInARow(cards);
-  const last = cards.filter((c) => c.weeklyCheck.state === "missed").sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
+  const last = cards.filter((c) => c.weeklyCheck.state === "missed" && weekly.isRegular(c)).sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
   const next = weekly.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
   const made = await createItem(next.id, next.fields);
+  if (made) cards.push({ id: next.id, ...next.fields });
   console.log(`[weekly-visibility] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
   return made ? next.id : null;
 }
@@ -9634,15 +9696,16 @@ async function main() {
   } catch (err) {
     console.error(`[deferred-build] sweep failed: ${err.message}`);
   }
-  try {
-    await sweepScheduledBuilds();
-  } catch (err) {
-    console.error(`[schedule] sweep failed: ${err.message}`);
-  }
+  // The series first: it moves a resumed run and makes a "Run now" ticket, which the next step starts.
   try {
     await sweepWeeklyVisibility();
   } catch (err) {
     console.error(`[weekly-visibility] sweep failed: ${err.message}`);
+  }
+  try {
+    await sweepScheduledBuilds();
+  } catch (err) {
+    console.error(`[schedule] sweep failed: ${err.message}`);
   }
   try {
     await sweepModelSuggestions();

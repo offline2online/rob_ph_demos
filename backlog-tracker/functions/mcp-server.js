@@ -77,6 +77,7 @@ const approvalRouting = require("./approval-routing");
 const buildOrder = require("./build-order");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("./schedule-time");
+const weeklyVisibility = require("./weekly-visibility");
 const kanbanCore = require("./kanban-core");
 const cardState = require("./card-state");
 const { MCP_APP_MIME, UI_META, BOARD_VIEWS, viewByUri, boardViewHTML } = require("./mcp-app-views.js");
@@ -1833,10 +1834,18 @@ function itemStateFields(id, d, project, itemsById, now = Date.now()) {
   return { state: st.state, stateLine: st.line, waitingOn: st.waitingOn, ageHours: Math.round((st.ageMs / 3600000) * 10) / 10, overdue: st.warn };
 }
 
+// scheduled: true while it waits for its time (in the project's Scheduled panel,
+// not the Backlog column). scheduledRun: what became of its last schedule.
 function scheduleOut(d) {
   const ms = scheduleTime.toMs(d.scheduledBuildAt);
-  if (!Number.isFinite(ms)) return { scheduledBuildAt: null };
+  const run = d.scheduledRun && d.scheduledRun.state ? { scheduledRun: { state: d.scheduledRun.state, ...sydneyTimes(scheduleTime.toMs(d.scheduledRun.at)), by: d.scheduledRun.by || null, reason: d.scheduledRun.reason || null } } : {};
+  const series = d.scheduleSeriesId || (d.weeklyCheck && d.weeklyCheck.kind === weeklyVisibility.KIND ? weeklyVisibility.SERIES_ID : null);
+  if (series) run.scheduleSeriesId = series;
+  if (!Number.isFinite(ms)) return { scheduledBuildAt: null, ...run };
   return {
+    ...run,
+    scheduled: scheduleTime.scheduleWaiting(d),
+    schedulePaused: d.schedulePaused === true,
     scheduledBuildAt: new Date(ms).toISOString(),
     scheduledBuildAtSydney: scheduleTime.sydneyIso(ms),
     scheduledBuildLabel: scheduleTime.formatSydney(ms),
@@ -1844,16 +1853,30 @@ function scheduleOut(d) {
   };
 }
 
+const sydneyTimes = (ms) => (Number.isFinite(ms) ? { at: new Date(ms).toISOString(), sydney: scheduleTime.sydneyIso(ms), label: scheduleTime.formatSydney(ms) } : { at: null, sydney: null, label: null });
+// A project's scheduled tasks, exactly the rows of its Scheduled panel. `items`: the tickets the caller may see.
+async function scheduledTasksOut(projectId, items, now = Date.now()) {
+  const snap = await db().collection("scheduleSeries").where("projectId", "==", projectId).get();
+  const series = [];
+  snap.forEach((doc) => series.push({ ...(doc.data() || {}), id: doc.id }));
+  const runOut = (r) => r && { itemId: r.itemId || null, state: r.state, ...sydneyTimes(r.at), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}) };
+  return scheduleTime.scheduleRows(projectId, items, series, now).map((r) => ({
+    kind: r.kind, title: r.title, whatItDoes: r.what, runs: r.often, itemId: r.itemId, seriesId: r.seriesId, paused: r.paused,
+    nextRun: r.nextAt == null ? null : sydneyTimes(r.nextAt), nextRunLabel: scheduleTime.nextRunText(r, now), running: r.running,
+    lastRun: runOut(r.lastRun), needsLook: r.warn, ...(r.kind === "recurring" ? { frequency: r.frequency, pastRuns: r.runs.slice(0, 10).map(runOut) } : {}),
+  }));
+}
+
 // The scheduledBuildAt argument of create/update_backlog_item → fields, or {error}.
 // "" or null clears it (update only). Only a Backlog ticket, only in the
 // future, and only its owner for an agent ticket.
 function scheduleFields(value, item, session, now = Date.now()) {
-  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null } };
+  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false } };
   if ((item.status || "backlog") !== "backlog") return { error: "Only a Backlog ticket can be scheduled." };
   if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can schedule its build, as only they can start it.` };
   const r = scheduleTime.validateNewSchedule(value, now);
   if (r.error) return { error: `scheduledBuildAt: ${r.error}` };
-  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
 }
 
 function itemSummary(id, d, projects) {
@@ -2748,7 +2771,7 @@ const TOOLS = [
   },
   {
     name: "list_backlog_items",
-    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId.",
+    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2841,6 +2864,9 @@ const TOOLS = [
         }),
       };
       if (archivedHidden) out.archivedHidden = archivedHidden;
+      if (a.projectId && !a.cursor && !needle && (seeAll || membership.isProjectMember(projects.get(a.projectId), session && session.email))) {
+        out.scheduledTasks = await scheduledTasksOut(a.projectId, [...stateItems.values()]);
+      }
       if (read >= MAX_READ_DOCS) {
         out.truncated = true;
         out.note = `Only the first ${MAX_READ_DOCS} tickets were read, so results may be incomplete. Pass projectId to narrow the read.`;

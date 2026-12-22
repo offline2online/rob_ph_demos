@@ -852,6 +852,36 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "ada@ph.example" }, { merge: true }));
   await check("A human editor can clear a schedule", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: null, scheduledBuildBy: null }, { merge: true }));
+  // The Scheduled panel (36KDXzYu1f8PehhD51rM): pausing names the caller; an agent
+  // ticket's schedule is its owner's alone, an admin's included (iSched is sam's).
+  const AT = new Date("2030-01-01T00:00:00Z");
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "backlogItems/iSched"), { ...ITEM, status: "backlog", ownerEmail: "sam@ph.example", boardOwnerEmail: "sam@ph.example", scheduledBuildAt: null }));
+  await check("The owner can schedule and pause their agent ticket", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledBuildAt: AT, scheduledBuildBy: "sam@ph.example", schedulePaused: true }, { merge: true }));
+  await check("An admin CANNOT move someone else's agent ticket's schedule, keeping the owner's name", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { scheduledBuildAt: new Date("2026-01-01T00:00:00Z") }, { merge: true }));
+  await check("An admin CANNOT resume someone else's agent ticket", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { schedulePaused: false, scheduledBuildBy: "ada@ph.example" }, { merge: true }));
+  await check("A person CANNOT write what became of a schedule, or make a ticket a run of a series", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: { state: "started", at: AT } }, { merge: true }));
+  await check("A person CANNOT set scheduleSeriesId", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduleSeriesId: "weekly-visibility" }, { merge: true }));
+  await check("The automation records what became of a schedule", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/iSched"), { scheduledRun: { state: "missed", at: AT }, scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false }, { merge: true }));
+  await check("A person can dismiss it", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: null }, { merge: true }));
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "scheduleSeries/s1"), { projectId: "p1", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null }));
+  const byAda = { updatedAt: serverTimestamp(), updatedByEmail: "ada@ph.example" };
+  const series = (who, patch) => () => updateDoc(doc(as(who), "scheduleSeries/s1"), patch);
+  await check("A member can read a recurring task", "allow", () => getDoc(doc(as(MEMBER), "scheduleSeries/s1")));
+  await check("An admin can change its frequency", "allow", series(TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "friday", time: "09:15" } }));
+  await check("An admin can pause it", "allow", series(TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
+  await check("An admin can ask for a run now", "allow", series(TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
+  await check("An editor CANNOT change a recurring task", "deny", series(MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("An admin CANNOT write its runs", "deny", series(TEAM_ADMIN, { ...byAda, runs: [{ state: "completed" }] }));
+  await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
+  await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
   // Contract-change review (ZmEWDC40NYOiojehfPjk): the automation flags a
   // dependent; no browser can set, fake or dismiss the flag.
   await check("A human editor CANNOT set contractReview", "deny", () =>

@@ -82,6 +82,8 @@
   <link rel="modulepreload" href="js/model-suggest.js">
   <link rel="modulepreload" href="js/owner-fire.js">
   <link rel="modulepreload" href="js/schedule-time.js">
+  <link rel="modulepreload" href="js/schedule-panel.js">
+  <link rel="modulepreload" href="js/ap-components.js">
   <link rel="modulepreload" href="js/permissions.js">
   <link rel="modulepreload" href="js/promote-plan.js">
   <link rel="modulepreload" href="js/promote-section.js">
@@ -675,6 +677,18 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- A project's scheduled tasks (js/schedule-panel.js), opened by the clock icon in its header or
+         "#scheduled/<projectId>". Before the ticket and confirm dialogs, which open over it. -->
+    <div class="modal-backdrop lead-drawer-backdrop" id="sched-backdrop" hidden>
+      <aside class="modal-panel lead-drawer sched-panel" id="sched-panel" role="dialog" aria-modal="true" aria-labelledby="sched-title">
+        <div class="modal-header">
+          <div class="lead-sum-head"><h2 id="sched-title">Scheduled</h2><p class="ap-row-sub" id="sched-project"></p></div>
+          <button type="button" class="modal-close" id="sched-close" aria-label="Close">&times;</button>
+        </div>
+        <div id="sched-body"></div>
+      </aside>
     </div>
 
     <div class="modal-backdrop" id="ace-backdrop" hidden></div>
