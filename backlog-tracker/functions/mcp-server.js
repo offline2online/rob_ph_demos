@@ -1065,6 +1065,7 @@ const testRounds = require("./test-rounds");
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
 const docLibrary = require("./documentation-library");
+const ticketContext = require("./ticket-context");
 
 const CATEGORIES = [
   "Pricing & Offers", "Product Assets", "HQ Admin", "Retail Admin",
@@ -2119,6 +2120,8 @@ function itemDetail(id, d, projects) {
       at: tsToISO(n && n.at) || (n && typeof n.at === "string" ? n.at : null),
       // An automation note that is one event updated in place (Flow 6/9)
       // carries its key and when the event started; other notes are as before.
+      // A comment shortened on the way in: get_ticket_context has its full text.
+      ...(n && n.contextId ? { shortened: true } : {}),
       ...(n && typeof n.key === "string" && n.key ? { key: n.key, firstAt: tsToISO(n.firstAt) || (typeof n.firstAt === "string" ? n.firstAt : null) } : {}),
     })),
   });
@@ -2141,6 +2144,10 @@ const FAILED_TESTING_CATEGORIES = [
   "Blocking a release, not a rebuild",
   "Other",
 ];
+
+// One page of a ticket's context history (get_ticket_context).
+const CONTEXT_PAGE_CHARS = 60000;
+const CONTEXT_CLOSED = "This ticket is live, so its agent context is closed: the current state is the final summary. New work on it belongs in a new ticket.";
 
 async function audit(session, tool, detail) {
   try {
@@ -3320,28 +3327,134 @@ const TOOLS = [
     },
   },
   {
-    name: "add_item_comment",
-    description: "Add a comment to a ticket. It shows on the board's own comment thread, labelled with your email, exactly like a comment typed there.",
+    name: "get_ticket_context",
+    description: "A ticket's agent context file: the full working context agents keep, apart from the short comments people read. Returns the current state (what is being done, decisions, what is left, files touched, open risks), which is where a new agent starts. history: true also returns the dated history, oldest first (pre-flight, advisor, build, docs impact, review log, test evidence), a page at a time: pass nextCursor back as cursor until it is null. closed is true once the ticket went live; its current state is then the final summary.",
+    scope: "board.read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string", description: "Ticket id." },
+        history: { type: "boolean", description: "Also return the history. Default false: the current state only." },
+        cursor: { type: "string", description: "nextCursor from the previous history page." },
+      },
+      required: ["itemId"], additionalProperties: false,
+    },
+    async run(args) {
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const snap = await ref.get();
+      if (!snap.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      const item = snap.data() || {};
+      const state = (await ticketContext.readState(db(), ref.id)) || {};
+      const out = {
+        itemId: ref.id, title: item.title || null, status: item.status || "backlog", closed: state.closed === true,
+        currentState: state.current || null, updatedAt: tsToISO(state.updatedAt), updatedBy: state.updatedBy || null,
+      };
+      if (args.history !== true && !args.cursor) return textResult(out);
+      const from = args.cursor ? Number(args.cursor) : 0;
+      if (!Number.isInteger(from) || from < 0) return toolError(CURSOR_INVALID);
+      const rows = [];
+      (await ref.collection(ticketContext.HISTORY_COLLECTION).get()).forEach((d) => rows.push({ id: d.id, ...(d.data() || {}) }));
+      // The order things were said in; the parts of one long entry stay together, in order.
+      rows.sort((a, b) => tsToMillis(a.at) - tsToMillis(b.at) || (a.id < b.id ? -1 : 1));
+      const page = [];
+      let chars = 0;
+      for (const r of rows.slice(from)) {
+        if (page.length && chars + String(r.text || "").length > CONTEXT_PAGE_CHARS) break;
+        chars += String(r.text || "").length;
+        page.push({ at: tsToISO(r.at), author: r.author || null, kind: r.kind || "note", ...(r.parts ? { part: r.part, parts: r.parts } : {}), text: r.text || "" });
+      }
+      const next = from + page.length;
+      return textResult({ ...out, historyTotal: rows.length, history: page, nextCursor: next < rows.length ? String(next) : null });
+    },
+  },
+  {
+    name: "set_ticket_state",
+    description: "Rewrite the current state at the top of a ticket's agent context file. Send the whole text in Markdown: what is being done, decisions, what is left, files touched, open risks. It must be enough for a new agent to carry on from alone. Read it first with get_ticket_context and pass its updatedAt as expectedUpdatedAt, so a state another session wrote meanwhile is not replaced unseen. The version it replaces is kept in the history. Refused once the ticket is live (the file is closed), and on another member's agent ticket (append_ticket_context stays open).",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
-        itemId: { type: "string" },
-        text: { type: "string", description: "The comment. Up to 4000 characters." },
+        itemId: { type: "string", description: "Ticket id." },
+        currentState: { type: "string", description: `The whole current state, in Markdown. Up to ${ticketContext.STATE_MAX_CHARS} characters; put detail in the history.` },
+        expectedUpdatedAt: { type: "string", description: "Optional: updatedAt as you read it. Refused if the state has changed since." },
+      },
+      required: ["itemId", "currentState"], additionalProperties: false,
+    },
+    async run(args, session) {
+      const current = String(args.currentState || "").trim();
+      if (!current) return toolError("currentState is required.");
+      if (current.length > ticketContext.STATE_MAX_CHARS) return toolError(`currentState is ${current.length} characters; the limit is ${ticketContext.STATE_MAX_CHARS}. Move the detail to the history with append_ticket_context and keep here what the next agent needs.`);
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const ticket = await ref.get();
+      if (!ticket.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      const ownerRefusal = ownerFiring.ownerEditRefusal(ticket.data() || {}, session.email, "rewrite the current state of");
+      if (ownerRefusal) return toolError(ownerRefusal);
+      const refusal = await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ticketContext.stateRef(ref));
+        const before = snap.exists ? snap.data() || {} : {};
+        if (before.closed === true) return CONTEXT_CLOSED;
+        if (args.expectedUpdatedAt && tsToISO(before.updatedAt) !== args.expectedUpdatedAt) return `The current state was rewritten ${tsToISO(before.updatedAt) || "never"} by ${before.updatedBy || "nobody"}, after you read it. Read it again with get_ticket_context, merge, and send the whole text.`;
+        for (const e of ticketContext.archivedState(before)) tx.set(ticketContext.historyRef(ref, e.id), e.data);
+        tx.set(ticketContext.stateRef(ref), { current, updatedAt: FieldValue.serverTimestamp(), updatedBy: session.email }, { merge: true });
+        return null;
+      });
+      if (refusal) return toolError(refusal);
+      await audit(session, "set_ticket_state", { itemId: ref.id, chars: current.length });
+      return textResult({ saved: true, itemId: ref.id, updatedAt: tsToISO(((await ticketContext.readState(db(), ref.id)) || {}).updatedAt) });
+    },
+  },
+  {
+    name: "append_ticket_context",
+    description: "Add one dated entry to the history of a ticket's agent context file: a full pre-flight, advisor answer, build report, docs impact, review log or test evidence. Any length. Entries are never changed or removed, and two sessions can append at the same moment. People do not see it on the board: leave them a short comment with add_item_comment. Refused once the ticket is live (the file is closed).",
+    scope: "board.write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string", description: "Ticket id." },
+        text: { type: "string", description: "The entry, in Markdown." },
+        kind: { type: "string", enum: ["build", "docs-impact", "ph-reviewer", "advisor", "pre-flight", "spec-sync-check", "note"], description: "What it is. Default: read from a [tag] at the start of the text, else note." },
       },
       required: ["itemId", "text"], additionalProperties: false,
     },
     async run(args, session) {
       const text = String(args.text || "").trim();
       if (!text) return toolError("text is required.");
-      if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      if (!(await ref.get()).exists) return toolError(`No ticket with id ${args.itemId}.`);
+      if (((await ticketContext.readState(db(), ref.id)) || {}).closed === true) return toolError(CONTEXT_CLOSED);
+      const kind = args.kind || ticketContext.kindOf({ text, author: session.email });
+      const batch = db().batch();
+      // A fresh id per call: two sessions never write the same document.
+      const entries = ticketContext.entryDocs(ticketContext.historyRef(ref).id, { at: new Date(), author: session.email, kind, text });
+      for (const e of entries) batch.set(ticketContext.historyRef(ref, e.id), e.data);
+      await batch.commit();
+      await audit(session, "append_ticket_context", { itemId: ref.id, kind, chars: text.length });
+      return textResult({ added: true, itemId: ref.id, kind, chars: text.length });
+    },
+  },
+  {
+    name: "add_item_comment",
+    description: "Add a comment to a ticket. It shows on the board's own comment thread, labelled with your email, exactly like a comment typed there. Comments are for people: at most 2 lines and 160 characters, in plain words, saying what happened and what happens next, with no commit ids, file lists, model ids or test logs. A longer one is not refused: its full text goes to the ticket's agent context history and the thread shows a short version. Put working detail there yourself with append_ticket_context.",
+    scope: "board.write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string" },
+        text: { type: "string", description: "The comment. Over 2 lines or 160 characters it is shortened and kept in full in the agent context." },
+      },
+      required: ["itemId", "text"], additionalProperties: false,
+    },
+    async run(args, session) {
+      const text = String(args.text || "").trim();
+      if (!text) return toolError("text is required.");
       const ref = db().collection("backlogItems").doc(String(args.itemId));
       const snap = await ref.get();
       if (!snap.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text, at: new Date() });
       // A plain Date, not serverTimestamp(): Firestore rejects the sentinel
       // inside arrayUnion — same reason app.js's addItemComment uses one.
       const upd = {
-        notes: FieldValue.arrayUnion({ author: session.email, text, at: new Date() }),
+        notes: FieldValue.arrayUnion(stored.note),
         updatedAt: FieldValue.serverTimestamp(),
       };
       // A newer comment from anyone other than whoever set the blocked flag
@@ -3349,9 +3462,16 @@ const TOOLS = [
       const cur = snap.data() || {};
       const clearedBlocked = !!(cur.blocked && cur.blocked.reason && cur.blocked.setBy !== session.email && !isIntakeFlag(cur.blocked));
       if (clearedBlocked) upd.blocked = null;
-      await ref.update(upd);
+      // The full text and its short form in one commit: never one without the other.
+      const batch = db().batch();
+      batch.update(ref, upd);
+      stored.write(batch);
+      await batch.commit();
       await audit(session, "add_item_comment", { itemId: ref.id, chars: text.length });
-      return textResult({ added: true, itemId: ref.id, author: session.email });
+      return textResult({
+        added: true, itemId: ref.id, author: session.email,
+        ...(stored.shortened ? { shortened: true, comment: stored.note.text, note: "The comment was over 2 lines or 160 characters. The thread shows this short version; the full text is in the ticket's agent context history (get_ticket_context, history: true)." } : {}),
+      });
     },
   },
   // ── Composable UI: review the pipeline's two "waiting on a human" columns
@@ -3856,14 +3976,17 @@ const TOOLS = [
         // Testing rounds: the send-back is recorded here; the automation
         // applies the loop cap when it takes the ticket off the train.
         const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text });
-        batch.update(db().collection("backlogItems").doc(id), {
+        const ref = db().collection("backlogItems").doc(id);
+        const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text: `Failed testing [${category}] (via MCP): ${text}`, at });
+        stored.write(batch);
+        batch.update(ref, {
           status: "backlog",
           revertRequested: true,
           // The automation queues the rebuild once the revert has landed.
           rebuildAfterRevert: true,
           ...(loop || {}),
           lastFailureReason: { category, text, action: "failed-testing", at, who: session.email },
-          notes: FieldValue.arrayUnion({ author: session.email, text: `Failed testing [${category}] (via MCP): ${text}`, at }),
+          notes: FieldValue.arrayUnion(stored.note),
           updatedAt: FieldValue.serverTimestamp(),
         });
       });
@@ -6256,16 +6379,16 @@ const PROMPTS = [
 
 const SERVER_INSTRUCTIONS = [
   "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
-  "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit tickets. Awaiting people: get_ready_for_testing_board, get_approved_for_deployment_board.",
+  "Tickets: list_projects, list_backlog_items, get_backlog_item. Context: get_ticket_context, set_ticket_state, append_ticket_context. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit. Boards: get_ready_for_testing_board, get_approved_for_deployment_board.",
   "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
   "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover.",
   REPO_WINS,
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
-  "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
+  "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item; agents can still create and assign staff tasks.",
   "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync, set_visibility_check_schedule.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, say so), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project.",
+  "Release: other card moves and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. By ticket id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green: acknowledgeTests, say so), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6876,7 +6999,12 @@ function aidanImprovements() {
     // update(), not a merge: a ticket deleted meanwhile is not recreated (the
     // call fails, and reflect logs it).
     async comment(itemId, text) {
-      await items().doc(String(itemId)).update({ notes: FieldValue.arrayUnion({ author: "aidan", text: String(text || "").slice(0, 4000), at: new Date() }), updatedAt: FieldValue.serverTimestamp() });
+      const ref = items().doc(String(itemId));
+      const stored = ticketContext.prepareNote(ref, { author: "aidan", text: String(text || "").slice(0, 4000), at: new Date() });
+      const batch = db().batch();
+      batch.update(ref, { notes: FieldValue.arrayUnion(stored.note), updatedAt: FieldValue.serverTimestamp() });
+      stored.write(batch);
+      await batch.commit();
       return { ok: true, itemId: String(itemId), board: `${PUBLIC_ORIGIN}/#item-${itemId}` };
     },
   };

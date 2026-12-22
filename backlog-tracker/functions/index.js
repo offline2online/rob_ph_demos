@@ -21,6 +21,7 @@ const { shouldStampReportedAt, inFlightItemIds } = require("./notify-routine");
 const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
 const { createHelpApi } = require("./help-search");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
+const ticketContext = require("./ticket-context");
 const { advancePackageQueue } = require("./package-queue");
 const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseModelRequirement } = require("./model-requirement");
 // Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): the model each build fires on is
@@ -353,7 +354,10 @@ function itemNotesBlock(item, { max = 12, maxChars = 1500 } = {}) {
   if (!human.length) return "";
   const lines = human.slice(-max).map((n) => {
     const at = n.at && typeof n.at.toDate === "function" ? n.at.toDate().toISOString() : (n.at || "");
-    const text = n.text.length > maxChars ? `${n.text.slice(0, maxChars)}…` : n.text;
+    // An agent's comment read back in full (ticket-context.js fullNotes) may hold
+    // a decision relayed for a person: it gets more room than a stored one.
+    const cap = n.full ? 4000 : maxChars;
+    const text = n.text.length > cap ? `${n.text.slice(0, cap)}…` : n.text;
     return `- ${n.author || "unknown"}${at ? ` (${at})` : ""}: ${text}`;
   });
   return `\n\nComments on this ticket (oldest first; a decision recorded here is binding):\n${lines.join("\n")}`;
@@ -378,12 +382,12 @@ function heartbeatHint(itemId, buildAttemptId) {
   return `\n\nHEARTBEAT — build attempt ${buildAttemptId}. PATCH backlogItems/${itemId} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading", "building", "testing" or "packaging") and buildSession.attemptId "${buildAttemptId}" — an updateMask of exactly those three field paths — as your first action, at each phase change, and at least every 10 minutes while a long command runs (start the command in the background and beat while you wait). No first heartbeat within 6 minutes, or none for 20, and this session is treated as dead and the ticket is started again (re-routed to the next best model); a session that keeps beating is never restarted, up to 3 hours, when the senior model takes the ticket. If a Claude usage limit stops this build, say so before you stop: buildSession.status "error" with buildSession.errorMessage "usage-limit: <model>; resets <the reset time Claude gave, as ISO 8601 with its offset, or unknown>" (never for any other failure). If only the advisor or another subagent was refused for a usage limit, PATCH buildSession.usageLimit {model, resetsAt, at} and carry on (ROUTINE_INSTRUCTIONS.md → "Usage limits"). Immediately before packaging, read the card again: first its notes, and build in every comment a person added since you started (say in the [build] note which); if its buildAttemptId is no longer "${buildAttemptId}", or it has gained a deployCommit since you started, another session has this ticket — do NOT set patchReady and do NOT write buildSession (not even status "done": the record is that session's now); append what you found as a note and stop. Otherwise send patchAttemptId "${buildAttemptId}" in the same PATCH as patchFiles (a patch from a superseded attempt is refused). ROUTINE_INSTRUCTIONS.md → "Heartbeat and build attempt".`;
 }
 
-function perItemFireText({ item, siblings, projectId, projectName, prefix = "", suffix = "", buildAttemptId = null, builtOn = [], requiredConnectors = [], plan = null }) {
+function perItemFireText({ item, siblings, projectId, projectName, prefix = "", suffix = "", buildAttemptId = null, builtOn = [], requiredConnectors = [], plan = null, contextState = null }) {
   const others = siblings.filter((s) => s.id !== item.id);
   const siblingBlock = others.length
     ? `\n\nThis ticket is ONE of ${siblings.length} sent together; each of the others is being built right now by its own parallel session, so do not build, edit or re-title them here:\n${others.map((s) => `- ${s.id}: ${s.title}`).join("\n")}\nIf this ticket genuinely cannot be built until one of them has landed (it needs code that ticket adds), do not leave it in Backlog with only a note: set dependsOnItemIds to those ids and blocked to {reason: "waiting-on-dependency", note: "Waiting for: <ticket titles>"} (plain English, no ticket ids; never use waiting-on-input for a dependency, it is not a question and shows an Answer button) — the automation clears the flag and starts this ticket again by itself the moment they reach Ready for Testing. Read ROUTINE_INSTRUCTIONS.md → "Parallel builds" before packaging.`
     : "";
-  return `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${itemNotesBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
+  return `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${itemNotesBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
 }
 
 // The rule builds skip most: three of six Retail Media Insights builds on
@@ -499,7 +503,7 @@ function makeUsageGate({ caps = {}, accountFor, now = () => Date.now() }) {
   };
 }
 
-async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], planFor = null, usageGate = null, fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
+async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor = null, projectId, projectName, prefix, suffix, builtOnById = {}, skillsForItem = null, requiredConnectors = [], planFor = null, usageGate = null, contextFor = null, fetchImpl = fetch, concurrency = FANOUT_CONCURRENCY, spacingMs = Number(process.env.FIRE_SPACING_MS ?? FIRE_SPACING_MS) }) {
   const results = new Array(items.length);
   let next = 0;
   let throttled = false;
@@ -517,6 +521,12 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
       const skills = skillsForItem && !weeklyVisibility.isWeekly(item) ? skillsForItem(item) : [];
+      // The ticket's context file (ticket-context.js): its current state, and any
+      // shortened agent comment in full. Without it the build still starts.
+      const file = contextFor && !weeklyVisibility.isWeekly(item) ? await contextFor(item).catch((err) => {
+        logger.error("Couldn't read a ticket's context for its build", { itemId: item.id, error: err instanceof Error ? err.message : String(err) });
+        return null;
+      }) : null;
       // The advisor pre-flight's pick: the model this build fires on and why.
       const picked = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
       // Usage limits (Faw9GxbibepaXQxZoidk): a model that is capped is not
@@ -533,7 +543,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
         const buildAttemptId = newBuildAttemptId();
         const startedAt = new Date();
         // The weekly visibility check runs no build: its own text, no skills.
-        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix }) : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
+        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix }) : perItemFireText({ item: file ? { ...item, notes: file.notes } : item, contextState: file && file.state, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
         // An owner-tagged ticket fires through its owner's own binding
         // (functions/owner-firing.js); everything else through fireUrl/token.
         const creds = (credentialsFor && credentialsFor(item, plan.model)) || { fireUrl, token };
@@ -829,7 +839,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       });
       const fired = await fireBuildSessionsPerItem({
         items, fireUrl, token, credentialsFor, projectId: event.params.projectId, projectName,
-        prefix: projectPromptBlock, suffix: boardAccessBlock(), builtOnById,
+        prefix: projectPromptBlock, suffix: boardAccessBlock(), builtOnById, contextFor: async (item) => ({ state: await ticketContext.readState(db, item.id), notes: await ticketContext.fullNotes(db, item) }),
         skillsForItem, requiredConnectors: after.requiredConnectors, planFor, usageGate,
       });
       for (const [id, cap] of Object.entries(usageGate.found)) {
@@ -1134,7 +1144,7 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
         `${projectPromptBlock}${skillsBlock}=== DEPLOY REQUEST for "${projectName}" (projectId: ${event.params.projectId}) on the Backlog Tracker & FAQs board ===\n` +
         trainLine +
         `These ${items.length} item${items.length === 1 ? "" : "s"} are already implemented, tested, and confirmed "Approved for Deployment" (ready-to-publish). Do NOT investigate, re-implement, or re-test them — follow ROUTINE_INSTRUCTIONS.md's "Notify Claude — Deploy" flow section for exactly what to do with each one. The deploy no longer touches the help centre (that is audited once per release, when it goes live on AWS Marketplace). Item descriptions are not included; read any card from Firestore (backlogItems/<id>) if you need it.\n\n` +
-        `Items:\n${itemLines}${selfReportHint}${boardAccessBlock()}`);
+        `Items:\n${itemLines}${ticketContext.SESSION_CONTEXT_LINE}${selfReportHint}${boardAccessBlock()}`);
       const text = built.text;
       if (built.error) {
         fireError = built.error;
@@ -1560,7 +1570,7 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
         `This is the post-build code-review gate, not an investigate-and-fix request. Load the ph-reviewer skill (skills/{skillId} where slug == "ph-reviewer") and follow ROUTINE_INSTRUCTIONS.md's own "Review Batch" flow section. Review the ${batch.length} ticket${batch.length === 1 ? "" : "s"} below together as one batch. This gate expects the most capable model (latest Claude Opus): state which model this session runs as in the review log and flag it there if it is a lesser one. Each ticket below carries its own Model requirement: a ticket marked Advanced is reviewed on Claude Opus only (delegate its review to an Opus subagent if this session is not Opus; if none is available, write reviewStatus "blocked" with reviewReason "model-unavailable: needs Claude Opus" and leave it unreviewed), a ticket marked Fable is reviewed on Claude Fable 5.2 only, the same way (its tag says how), and every reviewed ticket gets reviewedByModel set to the exact model id that reviewed it, as ROUTINE_INSTRUCTIONS.md → "Per-ticket model requirement" says. Test each ticket against its own Outcome and Test steps, check docs against code, and apply the bounce cap, all as set out in the Review Batch flow. Only a kick-back changes a ticket's status, exactly as that flow describes.\n\n` +
         ownerLine +
         (automatic ? `This review was requested automatically when these tickets landed (they are Advanced, or touch security or the release pipeline), before the Ready for Testing hand-off presents them. Review only the tickets listed here; a kick-back counts as a send-back.\n\n` : "") +
-        `${batch.length} built, not-yet-reviewed ticket${batch.length === 1 ? "" : "s"} on ${after.deployBranch || "the integration branch"}:\n${itemLines}${selfReportHint}${boardAccessBlock()}`;
+        `${batch.length} built, not-yet-reviewed ticket${batch.length === 1 ? "" : "s"} on ${after.deployBranch || "the integration branch"}:\n${itemLines}${ticketContext.SESSION_CONTEXT_LINE}${selfReportHint}${boardAccessBlock()}`;
     };
 
     for (const group of fireable) {
@@ -2462,6 +2472,29 @@ exports.onBacklogItemPatchFilesOffload = onDocumentWritten("backlogItems/{itemId
     // only the egress saving that waits for the next write.
     logger.error(`[patch-offload] ${event.params.itemId}: ${err.message}`);
   }
+});
+
+// Ticket context (9Gxdfdteegh4JzjnJ1La, ticket-context.js): an agent's comment
+// over 2 lines or 160 characters keeps a short version on the card and its full
+// text in backlogItems/{id}/contextHistory, whoever wrote it and however; a
+// ticket going live gets its final summary and its file closes. The write this
+// makes comes back here with nothing left to shorten, so it never loops.
+exports.onBacklogItemContext = onDocumentWritten("backlogItems/{itemId}", async (event) => {
+  const read = (s) => (s && s.exists ? s.data() : null);
+  await ticketContext.onTicketWritten(getFirestore(), FieldValue, event.params.itemId, read(event.data && event.data.before), read(event.data && event.data.after), logger);
+});
+// A rewritten current state keeps the version it replaced in the history.
+exports.onTicketContextState = onDocumentWritten("backlogItems/{itemId}/context/{docId}", async (event) => {
+  const read = (s) => (s && s.exists ? s.data() : null);
+  if (event.params.docId !== ticketContext.STATE_DOC) return;
+  await ticketContext.archiveReplacedState(getFirestore(), event.params.itemId, read(event.data && event.data.before), read(event.data && event.data.after));
+});
+// The tickets already on the board, once, a few per pipeline run.
+exports.backfillTicketContextOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", timeoutSeconds: 300, memory: "1GiB", maxInstances: 1 }, async () => {
+  try {
+    const out = await ticketContext.backfill(getFirestore(), FieldValue, { logger });
+    if (!out.skipped) logger.info("ticket context backfill", out);
+  } catch (err) { logger.error("ticket context backfill failed", { error: String((err && err.message) || err) }); }
 });
 
 // Fixes "Ready for Dev CTA stays hidden after all train tickets are
@@ -3386,6 +3419,7 @@ function contextTrigger(name, opts) {
   });
 }
 exports.contextIndexTicket = contextTrigger("contextIndexTicket");
+exports.contextIndexTicketFile = contextTrigger("contextIndexTicketFile");
 exports.contextIndexKanbanTask = contextTrigger("contextIndexKanbanTask");
 exports.contextIndexKanbanComment = contextTrigger("contextIndexKanbanComment");
 exports.contextIndexProject = contextTrigger("contextIndexProject");
