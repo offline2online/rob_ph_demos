@@ -28,6 +28,7 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 const buildPreflight = require("./build-preflight");
 const usageLimits = require("./usage-limits");
 const scheduleTime = require("./schedule-time");
+const weeklyVisibility = require("./weekly-visibility");
 const modelSuggest = require("./model-suggest");
 const skillBindings = require("./skill-bindings");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk): a flagged ticket's
@@ -515,7 +516,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       if (throttled) { deferNow(); continue; }
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
-      const skills = skillsForItem ? skillsForItem(item) : [];
+      const skills = skillsForItem && !weeklyVisibility.isWeekly(item) ? skillsForItem(item) : [];
       // The advisor pre-flight's pick: the model this build fires on and why.
       const picked = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
       // Usage limits (Faw9GxbibepaXQxZoidk): a model that is capped is not
@@ -530,7 +531,9 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
         }
         const plan = gate.plan;
         const buildAttemptId = newBuildAttemptId();
-        const text = perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
+        const startedAt = new Date();
+        // The weekly visibility check runs no build: its own text, no skills.
+        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix }) : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
         // An owner-tagged ticket fires through its owner's own binding
         // (functions/owner-firing.js); everything else through fireUrl/token.
         const creds = (credentialsFor && credentialsFor(item, plan.model)) || { fireUrl, token };
@@ -539,7 +542,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
           if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
           if (r.error && usageGate && usageGate.refused(item, plan.model, r)) continue;
           if (r.status === 429) throttled = true;
-          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...(r.sessionId ? { buildAttemptId, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), ...(usageGate ? { account: usageGate.accountFor(item, plan.model) } : {}), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
+          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), ...(usageGate ? { account: usageGate.accountFor(item, plan.model) } : {}), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err);
           logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
@@ -602,6 +605,9 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
       const wantedIds = new Set(after.notifyItemIds);
       items = items.filter((i) => wantedIds.has(i.id));
+    } else {
+      // A whole-column click must not run next Monday's check today.
+      items = items.filter((i) => !weeklyVisibility.heldForItsTime(i, Date.now()));
     }
 
     // Never a second session for a ticket an earlier click is still building
@@ -866,7 +872,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           // The tag goes when a build starts. For a test build, one fired while
           // the limit still stands, that is its first heartbeat (sweepUsageLimits).
           const testing = item && item.usageLimit && usageLimits.capsOn(usageCaps, f.account, f.model).length > 0;
-          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(f.sessionId && item && item.usageLimit && !testing ? { usageLimit: null } : {}), ...(f.sessionId && item && item.startRetryAt ? { startRetryAt: null } : {}), ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...preflight }, { merge: true });
+          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(f.sessionId && item && item.usageLimit && !testing ? { usageLimit: null } : {}), ...(f.sessionId && item && item.startRetryAt ? { startRetryAt: null } : {}), ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...weeklyVisibility.firstStart(item, f), ...preflight }, { merge: true });
         } catch (err) {
           logger.error("Couldn't record the fire outcome on the card", { projectId: event.params.projectId, itemId: f.itemId, error: err instanceof Error ? err.message : String(err) });
         }

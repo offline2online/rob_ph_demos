@@ -251,13 +251,21 @@ copy `public/js/release-groups.js`).
   usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
   usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
   usageReportSeenAt?: timestamp, startRetryAt?: timestamp | null, noStartRounds?: number, oldFlagClearedAt?: timestamp, // 22 Dec 2026 — a session's limit report already read; when a build that would not start is tried next, and how many rounds it has had; the once-only clearing of an old self-heal / never-ran / send-back flag
-  startNotice?: { kind: "fable-wait" | "no-model", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, or no model has started. Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card until a later buildSession.heartbeatAt or reportedAt; in Needs attention only once it is a day old
+  startNotice?: { kind: "fable-wait" | "no-model" | "weekly-missed", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, no model has started, or the last weekly visibility check was missed (functions/weekly-visibility.js). Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card until a later buildSession.heartbeatAt or reportedAt; in Needs attention only once it is a day old (a missed weekly check at once)
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
   autoReview?: { commit: string, requestedAt: timestamp }, // the landed commit an automatic review was requested for (one per commit). Pipeline field
   toolsRetries?: number,        // the one automatic retry of a tools-unavailable ticket, after the project got its own Routine. Pipeline field
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
+  weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check"
+    kind: "visibility", catchUp: boolean, at: timestamp,   // the planned start
+    dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
+    startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
+    state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
+    unchecked?: [{ questionId: string, surface: string, reason: string }],   // the session's report
+    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], missedCount: number }
+  },
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
     commit: string, files: string[], summary: string, flaggedAt: string   // ISO
@@ -5513,6 +5521,75 @@ tickets; that ticket gets triggered at that moment."
   in-memory Firestore, and the wiring; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
 
+## The weekly visibility check
+
+Ticket mtJeb2vTSrLvt3oFeniY (22 Dec 2026): "Each week, when that ticket is
+complete, it schedules a new ticket for the following week." Rules in
+`functions/weekly-visibility.js`; `sweepWeeklyVisibility`
+(`scripts/run-backlog-automation.js`) applies them on every automation run.
+
+- **One ticket a week** in this project, "Weekly search and AI visibility check:
+  <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
+  Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
+  The setting is `consoleConfig/weeklyVisibility` `{enabled, weekday, time}`,
+  changed with the admin MCP tool `set_visibility_check_schedule`; the upcoming
+  ticket follows it unless a person moved that ticket's time.
+- **The first ticket is a catch-up run**, created by the first automation run
+  after release and due 20 minutes later (the deploy finishes first).
+- **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
+  run") checks every active focus-group question on `web-search` and
+  `google-ai-overview`, never-checked questions first, and records rows with
+  `record_visibility_check`. It gets no skills, tests or patch instructions, and
+  a patch on such a ticket is never landed.
+- **Never an invented result.** A question that could not be opened, or whose AI
+  answer did not show, has no row and a reason. The result is counted from the
+  stored rows for the run's date, not from what the session says.
+- **One date per run**: the Sydney day of its first start (`weeklyCheck.startedAt`),
+  given to the session in its text. A restart, even after midnight, keeps it; rows
+  under another date are not counted.
+- **It closes itself.** With at least one result: a comment (checked and missed
+  per surface, change per group since the run before, reasons), then straight to
+  Merged to Main as `noDeploymentRequired`, never through Ready for Testing or
+  the train; the finished run before it is archived. No Staff Kanban ticket.
+- **A missed week** is a run that reported an error, checked nothing, was
+  archived or moved, or had not finished 24 hours after its time (stalled,
+  flagged, or dropped by the scheduler). It is archived with the reason and a
+  count of any results it saved first (they are kept), and the
+  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last weekly check
+  was missed", Needs attention) with the count of misses in a row and the latest
+  reason, also as a comment. A missed week is not run again.
+- **The 24 hours count from the time the run was really due**: the later of its
+  planned time and any time a person gave it on the card. The scheduler clears
+  `scheduledBuildAt` when it starts a ticket, so it writes that time to
+  `weeklyCheck.dueAt` in the same step. They never count from the last start: a
+  silent run is started again every few minutes and would never be missed. A run
+  first started late in that day still gets three hours from its first start.
+- **A Claude usage limit is not a miss.** The run stops with the tag and starts
+  again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
+  release does not hold its restart.
+- **Exactly one upcoming ticket.** The automation creates it, never the session,
+  only when no run is open, with an id made from the planned day and a
+  create-only write, so repeating the step creates nothing. A deleted ticket is
+  replaced; switching the check off is how it stops.
+- **It holds up nothing**: it joins no build lane, a closing release does not
+  hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
+  upcoming run alone.
+- **Google access (open, 22 Dec 2026).** The build session's network settings
+  refused `www.google.com`. Options: (1) allow `www.google.com` in the build
+  environment, the only one that continues the 15 Dec baseline unattended,
+  though Google may still show a robot check to a cloud address; (2) a person
+  runs it from their own browser, faithful but not unattended; (3) a paid search
+  results API, reliable but a different source, so its rows need their own
+  surface name and trend. Until then every run records why nothing was checked.
+- **The PH Agent Console connector.** Results can be saved only with
+  `record_visibility_check`, so the Routine that runs this project's Standard
+  tickets needs that connector attached at claude.ai/code/routines. Without it
+  the run records that as the reason and nothing is checked.
+- **No second weekly run.** The "Monday rankings run" these docs mention has no
+  code or schedule in this repo; a Routine at claude.ai can only be switched off
+  there, by its owner.
+- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`).
+
 ## Project membership and per-user visibility
 
 (1 Dec 2026, ticket IQWYNe5Izp2woiYNZyT9.) Staff no longer see the account
@@ -8387,7 +8464,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     an Inactive pill and its history. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
-    `record_visibility_check` (editor): `MCP.md` → "Search & AI visibility over
+    `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
+    "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
     MCP". With no `industry`, `get_visibility_summary` returns the three focus
     groups only, in tab order (any other group when asked for by its slug), and
     `list_visibility_questions` (active questions, its default) lists only their

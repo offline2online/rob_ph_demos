@@ -365,6 +365,7 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     const at = toMillis(notice.at);
     const bs = it.buildSession || {};
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
+      if (notice.kind === "weekly-missed") return result("start-notice", "Last weekly check was missed · reason in the comments", "decision", at, now);
       const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started · tried again by itself";
       return result("start-notice", line, "automation", at, now, { threshold: "backlog-blocked" });
     }

@@ -105,8 +105,9 @@ await test("the nine industries are the funnel's industries, by slug and name", 
   assert.strictEqual(core.industrySlugOf("Groceries"), "");
 });
 
-await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check (write)", () => {
-  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"]]);
+await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check and set_visibility_check_schedule (write)", () => {
+  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"], ["set_visibility_check_schedule", "board.write"]]);
+  assert.strictEqual(tools.set_visibility_check_schedule.role, "admin");
 });
 
 const snapshot = (db) => JSON.stringify([db.state.visibilityQuestions, db.state.visibilityChecks, db.state.consoleConfig]);

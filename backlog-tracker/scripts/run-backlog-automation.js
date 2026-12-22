@@ -77,6 +77,9 @@ const deployQueue = require("../functions/deploy-queue");
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
+// The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
+const weekly = require("../functions/weekly-visibility");
+const visibilityCore = require("../functions/visibility-core");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -209,6 +212,19 @@ const noteKeys = {
   revert: (sha) => `revert:${sha}`,
 };
 
+const updateFields = (fields) => {
+  // Plain fields -> Firestore fields. A key may be a path ("weeklyCheck.dueAt"):
+  // with the same path in the updateMask, only that entry of the map is written.
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) {
+    const parts = k.split(".");
+    let at = out;
+    for (const p of parts.slice(0, -1)) at = (at[p] = at[p] || { mapValue: { fields: {} } }).mapValue.fields;
+    at[parts[parts.length - 1]] = tv(v);
+  }
+  return out;
+};
+
 // The one Write for `documents:commit`. With other fields: an update whose
 // mask omits `notes` plus a notes transform. Notes only: a bare transform
 // (a Write is one of update/delete/transform, and an update with an empty
@@ -220,7 +236,7 @@ function notesCommitWrite(docName, newNotes, otherFields = {}) {
   const names = Object.keys(otherFields);
   if (!names.length) return { transform: { document: docName, fieldTransforms: [transform] }, currentDocument: { exists: true } };
   return {
-    update: { name: docName, fields: Object.fromEntries(names.map((k) => [k, tv(otherFields[k])])) },
+    update: { name: docName, fields: updateFields(otherFields) },
     updateMask: { fieldPaths: names },
     updateTransforms: [transform],
     currentDocument: { exists: true },
@@ -263,7 +279,7 @@ async function patchItem(itemId, fields) {
   const res = await fetch(`${FIRESTORE_BASE}/backlogItems/${itemId}?${fieldPaths}`, {
     method: "PATCH",
     headers: await firestoreHeaders(),
-    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+    body: JSON.stringify({ fields: updateFields(fields) }),
   });
   if (!res.ok) throw new Error(`PATCH ${itemId} failed: ${res.status} ${await res.text()}`);
 }
@@ -1337,6 +1353,8 @@ async function putUsageCap(id, cap) {
   });
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
+// A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
+const waitsForTrain = (item, project) => !!project.trainLocked && !weekly.isWeekly(item);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -1379,8 +1397,8 @@ async function sweepUsageLimits(now = Date.now()) {
         await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), usageLimit: item.usageLimit, updatedAt: new Date(now).toISOString() });
         continue;
       }
-      await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(project.trainLocked ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
-      if (!project.trainLocked) queueBuildRequest(project, item.id);
+      await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waitsForTrain(item, project) ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
+      if (!waitsForTrain(item, project)) queueBuildRequest(project, item.id);
       console.log(`[usage-limit] ${item.id}: its session reported a limit (${limit.models.join(", ")})`);
     } catch (err) {
       console.error(`[usage-limit] ${item.id}: ${err.message}`);
@@ -1412,7 +1430,7 @@ async function sweepUsageLimits(now = Date.now()) {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const free = usageLimits.canRestart(item, caps, now);
-      if (project.trainLocked) {
+      if (waitsForTrain(item, project)) {
         if (free) await patchItem(item.id, { usageLimit: null, buildAfterTrain: true });
         continue;
       }
@@ -1620,7 +1638,7 @@ async function sweepRebuildRequests() {
     try {
       if (outcome === "retry") {
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || project.trainLocked) continue; // asked again once the release has merged
+        if (!project || waitsForTrain(item, project)) continue; // asked again once the release has merged
         const n = (Number(item.rebuildStartRetries) || 0) + 1;
         const notes = await appendNote(item, `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started. Requesting it again (attempt ${n} of ${REBUILD_START_RETRIES}).`);
         await patchItem(item.id, { rebuildStartRetries: n, notes, updatedAt: new Date().toISOString() });
@@ -1635,7 +1653,7 @@ async function sweepRebuildRequests() {
         // asked for again at once, with one notice, instead of a
         // waiting-on-input flag with "nothing to answer".
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || project.trainLocked) continue;
+        if (!project || waitsForTrain(item, project)) continue;
         const plan = buildPreflight.silenceReroute(item, { kind: "legacy", atOnce: true });
         const text = `${rebuildNeverStartedNote(item).replace(" It is tried again by itself; nothing to answer.", "")} ${plan.note}`;
         const notes = await appendNote(item, text);
@@ -1656,7 +1674,7 @@ async function sweepRebuildRequests() {
   });
   for (const item of retrying.filter((i) => fireRetryDue(i))) {
     const project = await getProject(item.projectId).catch(() => null);
-    if (!project || project.trainLocked) continue;
+    if (!project || waitsForTrain(item, project)) continue;
     queueBuildRequest(project, item.id, { retry: true });
     console.log(`[rebuild] ${item.id}: retrying a build session that could not be started`);
   }
@@ -1804,7 +1822,7 @@ async function sweepSilentBuildSessions(now = Date.now()) {
       // by the gate in functions/index.js. It used to be restarted once on the same model and
       // then flagged waiting-on-input "never-ran", which is how an urgent
       // PH Website ticket sat for an hour on 20 Dec 2026.
-      if (!project || project.trainLocked) continue;
+      if (!project || waitsForTrain(item, project)) continue;
       const retryAt = timeMs(item.startRetryAt);
       if (retryAt > now) continue; // waiting for its next try
       if (retryAt) {
@@ -1913,7 +1931,9 @@ async function sweepScheduledBuilds(now = Date.now()) {
         continue;
       }
       const notes = await appendNote(item, plan.reason);
-      await patchItem(item.id, { scheduledBuildAt: null, notes, updatedAt: new Date().toISOString() });
+      // A weekly check run keeps the time it was really due: its 24 hours count from it.
+      const due = weekly.isWeekly(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
+      await patchItem(item.id, { scheduledBuildAt: null, ...due, notes, updatedAt: new Date().toISOString() });
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
@@ -1924,6 +1944,91 @@ async function sweepScheduledBuilds(now = Date.now()) {
       console.error(`[schedule] ${item.id}: ${err.message}`);
     }
   }
+}
+
+// ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
+// One ticket a week that runs a check and closes itself; the rules are in
+// functions/weekly-visibility.js. Every run of this job: settle what ended
+// (finished, failed, stalled, dropped or archived), then make sure one ticket is
+// upcoming. The session never creates it, so a bad week cannot end the chain,
+// and running this twice finds the ticket the first pass made.
+async function getDocOrNull(docPath) {
+  const res = await fetch(`${FIRESTORE_BASE}/${docPath}`, { headers: await firestoreHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET ${docPath} failed: ${res.status} ${await res.text()}`);
+  return fdoc((await res.json()).fields);
+}
+// Create-only: false when a document with this id already exists.
+async function createItem(id, fields) {
+  const res = await fetch(`${FIRESTORE_BASE}/backlogItems?documentId=${encodeURIComponent(id)}`, {
+    method: "POST", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (res.status === 409) return false;
+  if (!res.ok) throw new Error(`create backlogItems/${id} failed: ${res.status} ${await res.text()}`);
+  return true;
+}
+// Each weeklyCheck entry on its own path, so a running session's report is never overwritten.
+const weeklyPatch = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`weeklyCheck.${k}`, v]));
+async function settleWeeklyRun(card, action, reason, now) {
+  const stamp = new Date(now);
+  let result = null;
+  let text = `This week's check was missed: ${reason}.`;
+  // A run that broke or stalled may have saved rows first, so those are counted too.
+  if (action === "finish" || weekly.hasStarted(card)) {
+    const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
+    const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
+    result = weekly.runResult({ card, questions, checks });
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null);
+    if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
+  }
+  const completed = action === "finish" && result.checkedAny;
+  const ended = {
+    state: completed ? "completed" : "missed", settledAt: stamp,
+    missedReason: completed ? null : reason,
+    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length } } : {}),
+  };
+  const notes = await appendNote(card, text);
+  await patchItem(card.id, {
+    ...weeklyPatch(ended), usageLimit: null, usageRestartAt: null, startRetryAt: null, scheduledBuildAt: null, rebuildRequestedAt: null, buildAfterTrain: false, blocked: null, patchReady: false,
+    ...(completed ? { status: "published-live", noDeploymentRequired: true } : { status: "archived", archivedAt: stamp }),
+    notes, updatedAt: stamp.toISOString(),
+  });
+  card.weeklyCheck = { ...card.weeklyCheck, ...ended };
+  console.log(`[weekly-visibility] ${card.id}: ${completed ? "completed" : `missed, ${reason}`}`);
+  return completed;
+}
+async function sweepWeeklyVisibility(now = Date.now()) {
+  const settings = weekly.settingsFrom(await getDocOrNull(`consoleConfig/${weekly.SETTINGS_DOC}`));
+  const cards = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "weeklyCheck.kind" }, op: "EQUAL", value: { stringValue: weekly.KIND } } },
+  });
+  const plan = weekly.sweepPlan(cards, settings, now);
+  // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
+  let completedNow = null;
+  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now)) completedNow = s.card;
+  // The board keeps the latest finished run only.
+  if (completedNow) {
+    for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {
+      await patchItem(c.id, { status: "archived", archivedAt: new Date(now), updatedAt: new Date(now).toISOString() });
+    }
+  }
+  for (const c of plan.cancel) {
+    const notes = await appendNote(c, "The weekly check was switched off, so this run was cancelled.");
+    await patchItem(c.id, { ...weeklyPatch({ state: "cancelled", settledAt: new Date(now) }), scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+  }
+  for (const m of plan.move) {
+    const notes = await appendNote(m.card, `The weekly check's time was changed: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, false), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+  }
+  if (!plan.needsNext) return null;
+  const count = weekly.missedInARow(cards);
+  const last = cards.filter((c) => c.weeklyCheck.state === "missed").sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
+  const next = weekly.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
+  const made = await createItem(next.id, next.fields);
+  console.log(`[weekly-visibility] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
+  return made ? next.id : null;
 }
 
 async function getItem(itemId) {
@@ -6189,6 +6294,12 @@ async function leaveDeployQueue(projectId) {
 
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
+  // A weekly check run changes data, never code: nothing it hands over lands.
+  if (weekly.isWeekly(item)) {
+    const notes = await appendNote(item, "A patch was handed over on a weekly check run and was not used: these runs change data, not code.");
+    await patchItem(item.id, { patchReady: false, notes, updatedAt: new Date().toISOString() });
+    return;
+  }
   item = { ...item, patchFiles: await patchFilesFor(item) };
   if (!Array.isArray(item.patchFiles) || item.patchFiles.length === 0) {
     console.log(`[apply-patch] ${item.id}: no patchFiles present, leaving patchReady set for a human to check`);
@@ -9529,6 +9640,11 @@ async function main() {
     console.error(`[schedule] sweep failed: ${err.message}`);
   }
   try {
+    await sweepWeeklyVisibility();
+  } catch (err) {
+    console.error(`[weekly-visibility] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepModelSuggestions();
   } catch (err) {
     console.error(`[model-suggest] sweep failed: ${err.message}`);
@@ -9796,7 +9912,7 @@ module.exports = {
   patchBaseFor, dependenciesLanded, buildRequestFields, migrationNumberClashes,
   // test/rebuild-requests.test.js — a requested rebuild either starts or the card says it didn't
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
-  sweepScheduledBuilds,
+  sweepScheduledBuilds, sweepWeeklyVisibility,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
