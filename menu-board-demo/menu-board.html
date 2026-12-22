@@ -932,7 +932,7 @@
     .pnl-big .sm { font-size: .42em; line-height: 1; margin: .1em .04em 0 0; }
     .pnl-big .ct { font-size: .38em; line-height: 1; margin: .12em 0 0 .08em; letter-spacing: 0; }
     .pnl-lead-name { font: 800 calc(var(--u) * 2.9)/1 'Rokkitt','Oswald',serif; text-transform: uppercase; color: var(--accent); margin-top: calc(var(--u) * .7); }
-    .pnl-lead-name i { font-style: normal; color: var(--cat-bar-bg); }
+    .pnl-lead-name i, .pnl-name i { font-style: normal; color: var(--cat-bar-bg); }
     .pnl-was { font: 500 calc(var(--u) * 1.5)/1.2 'Inter',sans-serif; color: var(--item-desc); }
     .pnl-lead-desc { font: 500 calc(var(--u) * 1.15)/1.25 'Inter',sans-serif; color: var(--item-desc); margin-top: calc(var(--u) * .4); }
     .board.panels.portrait .pnl-body:not(.solo) .pnl-lead { display: grid; grid-template-columns: 42% 1fr; grid-template-rows: 1fr auto auto auto 1fr; align-items: center; justify-items: center; border-bottom: 1px solid #d9dcdf; }
@@ -943,14 +943,16 @@
     .pnl-cell { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; text-align: center; padding: calc(var(--u) * .7) calc(var(--u) * 1.1); border-left: 1px solid #d9dcdf; border-top: 1px solid #d9dcdf; }
     .pnl-cell.r1 { border-top: 0; }
     .board.panels.portrait .pnl-cell.c1 { border-left: 0; }
-    .pnl-name { font: 300 calc(var(--u) * 2.15)/1.05 'Londrina Solid','Oswald',sans-serif; text-transform: uppercase; letter-spacing: .02em; color: var(--item-color); margin-top: calc(var(--u) * .5); }
-    .few .pnl-name { font-size: calc(var(--u) * 3); }
+    .pnl-name { font: 800 calc(var(--u) * 1.75)/1.04 'Rokkitt','Oswald',serif; text-transform: uppercase; text-wrap: balance; color: var(--accent); margin-top: calc(var(--u) * .5); }
+    .few .pnl-name { font-size: calc(var(--u) * 2.3); }
     .pnl-row { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: calc(var(--u) * .8); margin-top: calc(var(--u) * .45); font: 500 calc(var(--u) * 1.1)/1.2 'Inter',sans-serif; color: var(--item-desc); text-align: left; }
     .pnl-row .d { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .pnl-row .p { flex: none; font-weight: 700; font-size: calc(var(--u) * 1.9); color: var(--price-color); }
-    .pnl-row .p s { font-weight: 500; font-size: .62em; color: var(--item-desc); margin-right: .35em; }
+    .pnl-row .p { flex: none; display: flex; align-items: flex-end; gap: calc(var(--u) * .5); }
+    .pnl-row .pnl-big { font-size: calc(var(--u) * 4.7); letter-spacing: -.03em; }
+    .pnl-row .pnl-big .sm, .pnl-row .pnl-big .ct { font-size: .52em; margin-top: .04em; }
+    .pnl-row .p s { font-weight: 500; color: var(--item-desc); }
     .few .pnl-row { font-size: calc(var(--u) * 1.4); }
-    .few .pnl-row .p { font-size: calc(var(--u) * 2.7); }
+    .few .pnl-row .pnl-big { font-size: calc(var(--u) * 6.4); }
     .pnl-img .oos { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-10deg); }
     .board.panels .oos { --oos: 3.1; white-space: nowrap; line-height: 1.15; }
     .board.panels .pnl-lead .oos { --oos: 3.5; }
@@ -2771,6 +2773,13 @@ function panelScreens(items, perScreen) {
   return screens;
 }
 
+// One price and one name style for every tile; only the size differs (CSS).
+function panelBigPrice(amount, currency) {
+  const [whole, cents] = amount.slice(currency.length).split('.');
+  return `<div class="pnl-big"><span class="sm">${esc(currency)}</span><span>${esc(whole)}</span>${cents ? `<span class="ct">${esc(cents)}</span>` : ''}</div>`;
+}
+const panelName = item => esc(item.name).replace(/ &amp; /g, ' <i>&amp;</i> ');
+
 function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
   const copy = (tpl.panelCopy || []).find(c => (c.category || '').toLowerCase() === screen.category.toLowerCase()) || {};
   const [lead, ...rest] = screen.items;
@@ -2779,15 +2788,13 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
   const cols = rest.length === 4 ? 2 : Math.min(rest.length, maxCols);
   const rows = Math.ceil(rest.length / (cols || 1));
   const price = panelPrice(lead, currency);
-  const [whole, cents] = price.now.slice(currency.length).split('.');
   const nutrition = i => i.calories != null ? ` · ${esc(String(i.calories))} cal` : '';
   const cells = rest.map((item, k) => {
     const p = panelPrice(item, currency);
     const cls = `pnl-cell${k < cols ? ' r1' : ''}${k % cols === 0 ? ' c1' : ''}${isOos(item.sku) ? ' is-oos' : ''}`;
-    const fullPrice = n => n.includes('.') ? n : n + '.00';
     return `<div class="${cls}">${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item) + panelOosHtml(item))}
-      <div class="pnl-name">${esc(item.name)}</div>${locationBadgeHtml(item)}
-      <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${fullPrice(p.was)}</s>` : ''}${fullPrice(p.now)}</span></div></div>`;
+      <div class="pnl-name">${panelName(item)}</div>${locationBadgeHtml(item)}
+      <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${esc(p.was)}</s>` : ''}${panelBigPrice(p.now, currency)}</span></div></div>`;
   }).join('');
   return `
     ${tpl.showHeader === false ? '' : `<div class="pnl-head">${PANEL_RINGS}
@@ -2796,9 +2803,9 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
       ${copy.tagline ? `<div class="pnl-tag">${esc(copy.tagline)}</div>` : ''}</div>`}
     <div class="pnl-body${rest.length ? (rows === 1 ? ' few' : '') : ' solo'}">
       <div class="pnl-lead${isOos(lead.sku) ? ' is-oos' : ''}">
-        <div class="pnl-big"><span class="sm">${currency}</span><span>${esc(whole)}</span>${cents ? `<span class="ct">${esc(cents)}</span>` : ''}</div>
+        ${panelBigPrice(price.now, currency)}
         ${panelMediaHtml(lead, { src: imageFor(lead) }, mediaTag, stickerHtml(lead) + panelOosHtml(lead))}
-        <div class="pnl-lead-name">${esc(lead.name).replace(/ &amp; /g, ' <i>&amp;</i> ')}</div>
+        <div class="pnl-lead-name">${panelName(lead)}</div>
         <div class="pnl-lead-sub">${price.was ? `<div class="pnl-was">was <s>${esc(price.was)}</s></div>` : ''}
           <div class="pnl-lead-desc">${esc(lead.description || '')}${nutrition(lead)}</div>${locationBadgeHtml(lead)}</div>
       </div>

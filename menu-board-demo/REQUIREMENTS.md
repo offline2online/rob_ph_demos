@@ -174,8 +174,9 @@ standard look, unchanged.
   first on offer, else the first. A sold-out item never leads.
 - **Local offer**: one featured item per screen: photo, price, name and the
   offer description as the headline, sized to fit.
-- "Show on Menu Board" becomes the round sticker. Accent Colour sets the big
-  price, Category Bar Colour the sticker. `panelFootnote` is the small print.
+- "Show on Menu Board" becomes the round sticker. Accent Colour sets every
+  price and product name, Category Bar Colour the sticker. The smaller tiles
+  use the lead's price and name style at a smaller size. `panelFootnote` is the small print.
 - Product photos are trimmed to the food on screen, so different amounts of
   white space don't make products look different sizes.
 - The Sold Out stamp sits centred on the photo, sized to its panel; its badge

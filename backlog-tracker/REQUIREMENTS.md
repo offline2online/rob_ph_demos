@@ -1197,6 +1197,13 @@ re-run of everything. The rules now:
   (after 10 minutes, so the base check is read first) and in any case after
   24 hours (`sweepBaseRefs`; first-seen times in
   `systemStatus/pipeline.trainBaseRefsSeen`).
+- **The automation also runs one weekly job for PH Website**: the source check
+  of its statistics page (`ph-website/tools/stats-check.mjs`), as the last step
+  of the first run at or after Monday 06:00 UTC (`weeklyStatsCheck`; schedule
+  and retries in `scripts/stats-check-sweep.js`; marker
+  `systemStatus/statsCheck`). It never fails a run, stops after 5 minutes, and
+  is tried at most three times a week. See `ph-website/README.md` → "The weekly
+  source check" (`test/stats-check-sweep.test.js`).
 
 **A failed train test is re-run once (19 Oct 2026).** `trainRunVerdict(run)`
 returns `running`, `passed`, `rerun` (failure / timed_out / startup_failure

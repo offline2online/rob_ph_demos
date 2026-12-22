@@ -2,7 +2,7 @@
 // and the page tool (tools/stats-pages.mjs) for the in-store retail media statistics page (ticket Ln0LKfIbrUTiRubxMAtq).
 // No network: every source is served by a stub that answers with the stored quote, so the real data files nothing, and a test copy
 // with a broken URL or a changed quote reports the finding and would file exactly one ticket (dry run). Also the quarterly rule,
-// the workflow file to install, and the Elementor link lines.
+// no workflow file left to copy, and the Elementor link lines.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,7 +33,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-stats-test-'));
 const writeCopy = (d, name) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(d, null, 2)); return p; };
 const run = async (args, fetchImpl, board) => {
   const lines = [];
-  const code = await check.main([...args, '--out', path.join(tmp, `r-${n}-${Math.random()}.json`)], { fetchImpl, board, log: (s) => lines.push(String(s)) });
+  const code = await check.main([...args, '--out', path.join(tmp, `r-${n}-${Math.random()}.json`)], { fetchImpl, retryMs: 0, board, log: (s) => lines.push(String(s)) });
   return { code, out: lines.join('\n') };
 };
 
@@ -142,16 +142,52 @@ await t('a malformed data file stops the run (exit 2)', async () => {
   assert.match(r.out, /is not in its quote/);
 });
 
-await t('the workflow to install: Monday cron, manual dispatch, dry run by default, read-only token, only BOARD_API_KEY', () => {
-  const y = fs.readFileSync(path.join(HERE, '..', 'tools', 'retail-media-stats-check.yml'), 'utf8');
-  assert.match(y, /cron: '0 6 \* \* 1'/);
-  assert.match(y, /workflow_dispatch:/);
-  assert.match(y, /file_tickets:[\s\S]*default: false/);
-  assert.match(y, /permissions:\n  contents: read/);
-  assert.deepEqual([...y.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]), ['BOARD_API_KEY']);
-  assert.match(y, /node ph-website\/tools\/stats-check\.mjs/);
-  assert.doesNotMatch(y, /run: [^\n]*\$\{\{ inputs/, 'inputs reach the script through env, never inline in run');
-  assert.ok(!fs.existsSync(path.join(HERE, '..', '..', '.github', 'workflows', 'retail-media-stats-check.yml')) || fs.readFileSync(path.join(HERE, '..', '..', '.github', 'workflows', 'retail-media-stats-check.yml'), 'utf8') === y, 'an installed copy equals this file');
+await t('the weekly schedule: no workflow file left to copy by hand', () => {
+  for (const p of ['../tools/retail-media-stats-check.yml', '../../.github/workflows/retail-media-stats-check.yml']) assert.ok(!fs.existsSync(path.join(HERE, p)), `${p}: the backlog automation runs the check (backlog-tracker/scripts/stats-check-sweep.js); a second schedule would file twice`);
+});
+
+await t('the ticket gives the old value and the new one when the source shows it', async () => {
+  const f = { value: '87', quote: 'In 2025, 87% of 400 brands plan to spend more' };
+  assert.equal(check.newValueFrom('In 2025, 91% of 400 brands plan to spend more', f), '91');
+  assert.equal(check.newValueFrom('In 2026, 91% of 420 brands plan to spend more, up 4 points', f), '', 'never a guess between several numbers');
+  assert.equal(check.newValueFrom('', f), '');
+  const copy = JSON.parse(JSON.stringify(data));
+  const a = copy.figures.find((x) => x.status === 'live' && copy.figures.filter((y) => y.sourceUrl === x.sourceUrl).length === 1);
+  const pagesNow = { [a.sourceUrl]: `<p>${a.quote.replace(a.value, '12345')}</p>` };
+  const r = await run(['--data', writeCopy(copy, 'value.json'), '--today', '2026-12-14'], stubWeb(copy, { pages: pagesNow }));
+  assert.ok(r.out.includes(`Old value: ${a.value} (${a.unit}). New value: 12345,`), r.out);
+});
+
+await t('each source is opened once per run, and one that fails is tried once more', async () => {
+  const hits = new Map();
+  const web = stubWeb(data);
+  const first = data.figures.find((x) => x.status === 'live').sourceUrl;
+  const r = await run(['--today', '2026-12-14'], async (u) => {
+    hits.set(u, (hits.get(u) || 0) + 1);
+    if (u === first && hits.get(u) === 1) throw new Error('reset');
+    return web(u);
+  });
+  assert.equal(r.code, 0, r.out);
+  for (const [u, k] of hits) assert.equal(k, u === first ? 2 : 1, u);
+});
+
+await t('a machine without pdftotext cannot run the check: no dead link is reported', async () => {
+  const PATH = process.env.PATH;
+  process.env.PATH = tmp;
+  try {
+    const pdf = async (url) => ({ ok: true, status: 200, url, headers: new Map([['content-type', 'application/pdf']]), arrayBuffer: async () => Buffer.from('%PDF-1.4') });
+    await assert.rejects(() => run(['--today', '2026-12-14'], pdf), /pdftotext is not installed/);
+  } finally { process.env.PATH = PATH; }
+});
+
+await t('the board: the automation\'s token is used as it is, with no sign-in', async () => {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, o) => { calls.push([String(url), o.headers.Authorization]); return { ok: true, json: async () => [] }; };
+  try { assert.deepEqual(await (await check.connectBoard(undefined, 'tok')).openTickets('x'), []); } finally { globalThis.fetch = real; }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], 'Bearer tok');
+  assert.equal(await check.connectBoard(undefined, undefined), null);
 });
 
 await t('the link lines: one per page, after the connected band (or the comparison band), idempotent', () => {

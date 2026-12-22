@@ -31,7 +31,7 @@ if ( ! function_exists( 'add_filter' ) ) {
 	function add_filter( $tag, $fn ) { $GLOBALS['pba_hooks'][ $tag ][] = $fn; }
 }
 require_once dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php';
-use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick,gmt_to_mysql,check_date_gmt,scheduled_status,faq_from_html,faq_ld,post_move_target,retire_on_publish,act_with_icon,preview_hours,preview_token_ok,preview_status_ok};
+use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick,gmt_to_mysql,check_date_gmt,scheduled_status,faq_from_html,faq_ld,post_move_target,retire_on_publish,act_with_icon,preview_hours,preview_token_ok,preview_status_ok,preview_cache_headers,preview_link_ended};
 
 $U = schema_for( 'upload' );
 $C = schema_for( 'create' );
@@ -149,7 +149,7 @@ ok( 4 === count( $GLOBALS['pba_reg'] ?? array() ), 'exactly four abilities (1.3.
 $js = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.js' );
 ok( false !== strpos( $js, 'https://calendly.com/rob-offline2online' ) && false !== strpos( $js, 'window.PH_SITE_DEMO(null)' ) && false !== strpos( $js, 'typeof window.PH_SITE_DEMO !== "function"' ), 'blog.js: in-post Calendly links open the demo pop-up, fall back to the link' );
 $mp = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/main.php' );
-ok( false !== strpos( $mp, "const VER       = '1.3.0'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.3.0 requires abilities.php' );
+ok( false !== strpos( $mp, "const VER       = '1.3.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.3.1 requires abilities.php' );
 
 /* Read next: next older post in the Articles list, series resolve to part 1 */
 $rn = function ( $id, $ser = '', $part = 0 ) { return array( 'id' => $id, 'series' => $ser, 'part' => $part ); };
@@ -300,7 +300,18 @@ ok( ! preview_token_ok( str_repeat( 'cd', 16 ), $rec, 1 ) && ! preview_token_ok(
 ok( ! preview_token_ok( strtoupper( $tok ), $rec, 1 ) && ! preview_token_ok( $tok . "'", $rec, 1 ), 'preview: only 32 lowercase hex characters are a token' );
 ok( preview_status_ok( 'draft' ) && preview_status_ok( 'pending' ) && preview_status_ok( 'future' ) && ! preview_status_ok( 'publish' ) && ! preview_status_ok( 'private' ) && ! preview_status_ok( 'trash' ), 'preview: unpublished posts only, never private or trashed' );
 $src = (string) file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php' );
-ok( false !== strpos( $src, "wp_register_ability( 'ph-blog/create-preview-link'" ) && false !== strpos( $src, "X-Robots-Tag: noindex, nofollow, noarchive" ) && false !== strpos( $src, "'noindex' => true" ) && false !== strpos( $src, 'nocache_headers()' ), 'preview: ability registered; page sent noindex and uncached' );
+ok( false !== strpos( $src, "wp_register_ability( 'ph-blog/create-preview-link'" ) && false !== strpos( $src, "'X-Robots-Tag'                 => 'noindex, nofollow, noarchive'" ) && false !== strpos( $src, "'noindex' => true" ) && false !== strpos( $src, 'nocache_headers()' ), 'preview: ability registered; page sent noindex and uncached' );
+/* 1.3.1 (ticket TDD5QwjmGC2oCUF09Gc2): the edge cached a valid preview for up to 7 days (s-maxage=604800, cf HIT) */
+$H = preview_cache_headers();
+ok( false !== strpos( $H['Cache-Control'], 'private' ) && false !== strpos( $H['Cache-Control'], 'no-store' ) && false === strpos( $H['Cache-Control'], 'public' ) && false === strpos( implode( ' ', $H ), 's-maxage' ), 'preview cache: Cache-Control is private, no-store, never public or s-maxage' );
+ok( 'no-store' === ( $H['CDN-Cache-Control'] ?? '' ) && 'no-store' === ( $H['Cloudflare-CDN-Cache-Control'] ?? '' ), 'preview cache: CDN-Cache-Control and Cloudflare-CDN-Cache-Control say no-store' );
+ok( 'noindex, nofollow, noarchive' === ( $H['X-Robots-Tag'] ?? '' ), 'preview cache: X-Robots-Tag noindex, nofollow, noarchive' );
+ok( false !== strpos( $src, "}, PHP_INT_MAX );\nadd_filter( 'template_include'" ) && preg_match( "/add_filter\( 'template_include'.*?send_preview_nocache\(\);.*?\}, PHP_INT_MAX \);/s", $src ), 'preview cache: headers sent again last, at template_redirect and template_include PHP_INT_MAX, so the host\'s public Cache-Control does not win' );
+ok( false !== strpos( $src, "define( 'DONOTCACHEPAGE', true )" ), 'preview cache: DONOTCACHEPAGE for page caches' );
+ok( isset( $GLOBALS['pba_hooks']['template_include'] ) && isset( $GLOBALS['pba_hooks']['seopress_titles_robots'] ) && isset( $GLOBALS['pba_hooks']['redirect_canonical'] ), 'preview: template_include, seopress_titles_robots and redirect_canonical hooks registered' );
+ok( false !== strpos( $src, "add_filter( 'seopress_titles_robots', function ( \$html ) {\n\treturn in_public_preview() ? '' : \$html;" ) && false !== strpos( $src, "remove_action( 'wp_head', 'seopress_titles_advanced_robots_hook', 1 )" ), 'preview robots: SEOPress prints no robots meta in a preview, so WordPress\'s noindex is the only one' );
+ok( preview_link_ended( $tok, false, 11653 ) && ! preview_link_ended( $tok, true, 11653 ) && ! preview_link_ended( '', false, 11653 ) && ! preview_link_ended( $tok, false, 0 ), 'preview: a token on a post that is not a valid preview (wrong, expired, or published since) answers 404; a valid one, no token, or no post id is left alone' );
+ok( false !== strpos( $src, "return '' !== preview_request_token() ? false : \$redirect;" ), 'preview: a request with a token is never redirected to the live post' );
 ok( false !== strpos( $src, "hash( 'sha256', \$token )" ) && false === strpos( $src, "'token' => \$token" ), 'preview: only the token hash is stored' );
 // The standard (Rob, 21 Dec 2026): every blog approval carries a no-login preview link, checked signed out.
 $rm2 = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
