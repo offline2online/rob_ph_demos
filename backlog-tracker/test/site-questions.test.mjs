@@ -433,6 +433,31 @@ await test("a question's history shows before, after, who, why, the review and t
   assert.strictEqual(body(await call("get_site_question", { id: LIVE_ID })).history[0].event, "published");
 });
 
+await test("history keeps the order events were saved in when the clock stands still or steps back, and older events stay in time order", async () => {
+  await fresh();
+  const RealDate = Date;
+  let clock = RealDate.parse("2026-12-23T00:00:00.000Z");
+  globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(clock); } static now() { return clock; } };
+  let id;
+  try {
+    id = body(await call("upsert_site_question", { question: "Can screens show tide times?", answer: "Yes.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "x" }, ...SRC, ...BY })).id;
+    await call("upsert_site_question", { id, status: "published" });
+    assert.strictEqual(body(await review(id)).published, true); // two events in one write
+    clock -= 5;
+    await call("upsert_site_question", { id, answer: "Yes, all day.", ...BY });
+  } finally { globalThis.Date = RealDate; }
+  const order = async () => (await historyOf(id)).map((x) => x.event);
+  const saved = await order();
+  assert.deepStrictEqual(saved.slice(0, 3), ["change-proposed", "published", "reviewed"]);
+  assert.strictEqual(saved.at(-1), "created");
+  const seqs = Object.values(stubDb.state.siteQuestionHistory).filter((h) => h.entryId === id).map((h) => h.seq).sort((a, b) => a - b);
+  assert.deepStrictEqual([seqs, stored(id).historySeq], [saved.map((_, i) => i + 1), saved.length], "one number each, none used twice");
+  // Events saved before the numbers: after the numbered ones, newest first by time.
+  for (const [k, at] of [["old-1", "2026-12-22T01:00:00.000Z"], ["old-3", "2026-12-22T03:00:00.000Z"], ["old-2", "2026-12-22T02:00:00.000Z"]]) stubDb.state.siteQuestionHistory[k] = { entryId: id, at, event: k };
+  assert.deepStrictEqual(await order(), [...saved, "old-3", "old-2", "old-1"]);
+  assert.ok((await historyOf(id)).every((x) => !("seq" in x) && !("entryId" in x)));
+});
+
 await test("a waiting change cannot publish a question another entry took meanwhile", async () => {
   await fresh();
   const mk = async (ownerPath) => body(await call("upsert_site_question", { question: `Can screens show tram times on ${ownerPath}?`, answer: "Yes.", ownerPath, source: { kind: "search-query", ref: "x" }, ...SRC, ...BY })).id;

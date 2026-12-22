@@ -1,6 +1,6 @@
 // The console's header-row grid filters: each column's heading is its filter. Shared by
 // Promote › Prospects (TAM) (prospects-page.js, where they came from) and Support › Question
-// bank (question-bank-section.js). Styles: .pf-* and .pl-* in css/styles.css and css/apple.css.
+// bank (question-bank-section.js), and Conversion Funnel › Search & AI visibility. Styles: .pf-* and .pl-* in css/styles.css and css/apple.css.
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 export const textModel = (v) => ({ filterType: "text", type: "contains", filter: v });
 
@@ -207,4 +207,36 @@ export class FilterHeader {
     if (this.onFilter) this.params.api.removeEventListener("filterChanged", this.onFilter);
     if (this.list) this.list.destroy();
   }
+}
+
+const tip = (text) => `<span class="material-symbols-outlined funnel-info" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
+// The filter heading with an info tooltip where a column needs one (params.help).
+export class HelpHeader extends FilterHeader {
+  init(params) {
+    super.init(params);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+  }
+}
+
+// The same heading for a column with no filter: its name, a sort button and the tooltip (params.help). params.mark() is
+// HTML before the name, e.g. a vendor's colour.
+export class PlainHeader {
+  init(params) {
+    this.params = params;
+    this.el = Object.assign(document.createElement("div"), { className: "pf-head" });
+    this.btn = Object.assign(document.createElement("button"), { type: "button", className: "qb-sort" });
+    this.btn.addEventListener("click", (e) => params.progressSort(e.shiftKey));
+    this.el.append(this.btn);
+    if (params.help) this.el.insertAdjacentHTML("beforeend", tip(params.help));
+    this.paint = () => {
+      const s = params.column.getSort(), mark = params.mark ? params.mark() : "";
+      this.btn.setAttribute("aria-label", `Sort by ${params.displayName}${s ? (s === "asc" ? ", ascending" : ", descending") : ""}`);
+      this.btn.innerHTML = `${mark}<span>${esc(params.displayName)}</span><span class="material-symbols-outlined" aria-hidden="true">${s === "asc" ? "arrow_upward" : s === "desc" ? "arrow_downward" : "unfold_more"}</span>`;
+    };
+    params.column.addEventListener("sortChanged", this.paint);
+    this.paint();
+  }
+  getGui() { return this.el; }
+  refresh() { return true; }
+  destroy() { this.params.column.removeEventListener("sortChanged", this.paint); }
 }

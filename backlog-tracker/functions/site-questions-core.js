@@ -98,7 +98,8 @@ const LINK_RE = /\[([^\[\]]+)\]\(([^()\s]+)\)/g;
 //   pending.offPage: a page change that takes a live question off the website (takesOffPage) waits like a
 //     retirement, with its own hash; changes then hold only the page fields. removal {hash, kind, model,
 //     at, pageId}: the approval of the last such change; the sync takes a live question off only with it.
-//   siteQuestionHistory/{id}: {entryId, at, event, before, after, why, by, agent, review, decision, hash}.
+//   siteQuestionHistory/{id}: {entryId, at, seq, event, before, after, why, by, agent, review, decision, hash}.
+//   historySeq: how many numbered events the entry has; seq is an event's own number (newestFirst).
 const ALL_INDUSTRIES = "all-industries";
 const isQuestionIndustry = (v) => v === ALL_INDUSTRIES || isIndustrySlug(v);
 const questionIndustryLabel = (v) => (v === ALL_INDUSTRIES ? "All industries" : VIS_INDUSTRY_NAMES[v] || str(v));
@@ -965,6 +966,14 @@ function duplicatePostAction(bankId, v, keep) {
   return { id: null, bankId: str(bankId), wpPostId: v.id, byPost: true, pageId: Number(v.owner_page_id) || null, kind: "unpublish", reason: `a second ph_faq entry for the same bank id${keep ? ` (kept post ${keep.id})` : ""}: unpublished, not deleted`, drift: false, changes: [{ field: "status", bank: "draft", wordpress: v.status }] };
 }
 
+// Sorts change history newest first, in the order it was saved. Two events can share a millisecond, and
+// clocks differ between servers, so the event's number decides, not its time. Events saved before the
+// numbers (22 Dec 2026) are older than every numbered one, and in time order.
+function newestFirst(a, b) {
+  const n = (h) => Number(h.seq) || 0;
+  return n(b) - n(a) || String(ts(b.at)).localeCompare(String(ts(a.at)));
+}
+
 // "16 Dec 2026, 3:12 pm" in Sydney time (AEDT/AEST), for the page and the tools.
 function sydneyTime(iso) {
   if (!iso) return "";
@@ -988,4 +997,4 @@ function syncStateOf(e, record, synced) {
   return { state, reason: str(r.reason), syncedAt: r.syncedAt || null, cacheRefresh: r.cacheRefresh || null };
 }
 
-module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, ownerQueue, HOLD_LABELS, reviewItem, reviewItemTitle, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, sydneyTime, syncStateOf };
+module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, ownerQueue, HOLD_LABELS, reviewItem, reviewItemTitle, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, newestFirst, sydneyTime, syncStateOf };
