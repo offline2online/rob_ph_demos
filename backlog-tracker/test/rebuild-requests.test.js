@@ -77,13 +77,11 @@ test("a failed fire marked for retry is re-requested only once its time has come
   assert.strictEqual(fireRetryDue(card({ lastFire: { status: "failed", nextAttemptAt: null } }), NOW), false);
 });
 
-test("a build that never ran is flagged waiting-on-input with the reason, so the board shows an Answer button", () => {
-  const { buildNeverRanBlock } = require("../scripts/run-backlog-automation.js");
-  const b = buildNeverRanBlock("two sessions never reported back", "2026-10-26T01:00:00.000Z");
-  assert.strictEqual(b.reason, "waiting-on-input");
-  assert.strictEqual(b.setBy, "self-heal");
-  assert.strictEqual(b.setAt, "2026-10-26T01:00:00.000Z");
-  assert.ok(b.note.startsWith("two sessions never reported back") && /Answer button/.test(b.note));
+test("a ticket stopped by a usage limit is not asked for again here, and uses no retries", () => {
+  const usageLimit = { since: iso(50), resetsAt: null };
+  assert.strictEqual(rebuildRequestOutcome(card({ usageLimit }), NOW), "clear");
+  assert.strictEqual(fireRetryDue(card({ usageLimit, lastFire: { status: "retrying", nextAttemptAt: iso(1) } }), NOW), false);
+  assert.strictEqual(silentBuildSessionAction({ id: "t", status: "backlog", usageLimit, lastFire: { status: "started", sessionId: "s1", at: iso(100) } }, NOW), null);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

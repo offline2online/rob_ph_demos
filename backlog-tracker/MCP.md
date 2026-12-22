@@ -541,8 +541,7 @@ and an Advanced ticket built without Opus lands with a note. **Video and
 animation work always builds on Fable 5.2** — animation, LinkedIn, website
 and promotional campaign videos, detected from the description even when
 `model` is not set — and never falls back: with no Fable run it stays queued
-for Fable, is retried every few minutes, and one notice goes on the card and
-in Needs attention. Other tickets never wait on it. `list_backlog_items` and
+for Fable, is retried by itself, and one notice goes on the card. Other tickets never wait on it. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
@@ -770,14 +769,27 @@ logged to `mcpAuditLog` under the caller's email.**
   entry by `"person"`, `who` the caller's email, and `sendBackCount` /
   `countedSendBacks` raised; category "Blocking a release, not a rebuild" is
   recorded uncounted), so the automation does not record it again when it
-  reverts the ticket, and applies the loop cap there: the 3rd counted
-  send-back leaves the ticket in Backlog flagged needs-decision instead of
-  rebuilding it. It does not offer the dialog's
+  reverts the ticket, and applies the loop cap there: the 3rd
+  send-back by tests or review passes the ticket to the senior model. New or
+  changed `reason` text from a person never counts towards that; the same text
+  again does. It does not offer the dialog's
   "it works, but I want something more" choice; file that with
   `create_backlog_item`.
 
 No MCP tool moves a card any other way, and `update_backlog_item` still has
 no `status`.
+
+### Usage limits and questions
+
+`list_backlog_items` and `get_pipeline_health` give the board's own status
+line. "Usage limit reached · restarts Mon 21 Dec, 8:00 pm Sydney time" means a
+Claude usage limit has stopped the ticket: it waits on the automation, restarts
+by itself, and needs no `send_to_build` (which would leave it stopped).
+"Build not started · tried again by itself" means a run never got going and the
+board cannot read why. Neither is in `needsAttention`. "Needs your pick" is the
+only question the pipeline puts to a person: one the senior model wrote, with
+two or three answers. A finished ticket with nothing to deploy ("Live · nothing
+to deploy") is not in `needsAttention`; a failed deploy is.
 
 ### Scheduled builds (Sydney time)
 

@@ -97,6 +97,12 @@ const video = { id: "vid", status: "backlog", title: "LinkedIn video for week 2"
     const fourth = { ...third, ...r3.fields, lastFire: { ...third.lastFire, model: "advanced" } };
     const r4 = pf.silenceReroute(fourth, { kind: "no-first-heartbeat" }, NOW + 21 * MIN);
     assert.strictEqual(r4.notice, null, "exactly one notice while it waits");
+    // Less often each round, at most an hour apart (22 Dec 2026).
+    const gaps = [0, 1, 2, 3, 4, 9].map((noStartRounds) => { const r = pf.silenceReroute({ ...fourth, noStartRounds }, { kind: "no-first-heartbeat" }, NOW); return r.retryAt ? (r.retryAt.getTime() - NOW) / MIN : 0; });
+    assert.deepStrictEqual(gaps, [0, 10, 20, 40, 60, 60]);
+    assert.strictEqual(pf.silenceReroute({ ...fourth, noStartRounds: 4 }, { kind: "quiet" }, NOW).retryAt, null, "one that did start begins again at once");
+    assert.match(r4.note, /Build not started/);
+    assert.doesNotMatch(r4.note, /usage limit/i, "silence is never called a usage limit");
   });
 
   await test("Test step 4: a silent Fable session stays on Fable, with exactly one notice", () => {
@@ -154,17 +160,18 @@ const video = { id: "vid", status: "backlog", title: "LinkedIn video for week 2"
     assert.strictEqual(mr.modelGuardRefusal({ ...fired, builtByModel: "claude-fable-5-2" }), null);
   });
 
-  await test("the notice shows on the card and in Needs attention until a session beats", () => {
+  await test("the notice shows on the card until a session beats, and waits on nobody", () => {
     const at = new Date(NOW - 3 * MIN).toISOString();
     const card = { id: "v", projectId: "p", status: "backlog", title: "LinkedIn video", startNotice: { kind: "fable-wait", text: "Waiting for a Fable 5.2 run…", at } };
     const s = cardState(card, { id: "p" }, NOW);
     assert.strictEqual(s.state, "start-notice");
     assert.strictEqual(s.line, "Waiting for a Fable 5.2 run · tried again by itself");
-    assert.strictEqual(needsAttention([card], [{ id: "p", name: "P" }], NOW).length, 1);
+    assert.strictEqual(needsAttention([card], [{ id: "p", name: "P" }], NOW).length, 0, "a technical failure is not a person's (22 Dec 2026)");
+    assert.strictEqual(needsAttention([card], [{ id: "p", name: "P" }], NOW + 25 * 60 * MIN).length, 1, "one that has not started for a day is listed");
     const beating = { ...card, buildAttemptId: "a1", lastFire: { status: "started", at: new Date(NOW - 2 * MIN).toISOString(), buildAttemptId: "a1" }, buildSession: { attemptId: "a1", heartbeatAt: new Date(NOW - MIN).toISOString(), phase: "reading" } };
     assert.notStrictEqual(cardState(beating, { id: "p" }, NOW).state, "start-notice");
     const none = cardState({ ...card, startNotice: { ...card.startNotice, kind: "no-model" } }, { id: "p" }, NOW);
-    assert.strictEqual(none.line, "Build not started on any model · tried again by itself");
+    assert.strictEqual(none.line, "Build not started · tried again by itself");
   });
 
   await test("Test step 7: MCP descriptions, picker text, guide and Requirements describe the pre-flight, not model-based skipping", () => {
@@ -189,7 +196,7 @@ const video = { id: "vid", status: "backlog", title: "LinkedIn video for week 2"
     const root = path.join(__dirname, "..");
     const idx = fs.readFileSync(path.join(root, "functions/index.js"), "utf8");
     assert.match(idx, /buildPreflight\.preflightPlan\(i\)/);
-    assert.match(idx, /advancedRoutineFor\(asPlanned\(item\)/);
+    assert.match(idx, /advancedRoutineFor\(\{ \.\.\.item, model \}/);
     assert.match(idx, /preflight: f\.preflight/);
     assert.match(idx, /No first heartbeat within 6 minutes/);
     const auto = fs.readFileSync(path.join(root, "scripts/run-backlog-automation.js"), "utf8");

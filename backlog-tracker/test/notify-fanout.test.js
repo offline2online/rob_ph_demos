@@ -302,6 +302,52 @@ async function click(db, mod, extra = {}) {
     assert.ok(deferred.length >= 1, "deferred cards wait without using an attempt");
   });
 
+  // Usage limits (Faw9GxbibepaXQxZoidk, 22 Dec 2026): functions/usage-limits.js.
+  const limited = (when) => async (url, opts) => {
+    const text = JSON.parse(opts.body).text;
+    limited.calls.push(text);
+    const body = when(text);
+    return body ? { ok: false, status: 429, text: async () => body } : { ok: true, json: async () => ({ claude_code_session_id: "session_ok" }) };
+  };
+  const clickWith = async (sd, when) => {
+    limited.calls = [];
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; global.fetch = limited(when);
+    try { await click(db, mod); } finally { global.fetch = realFetch; }
+    return db;
+  };
+  await test("every model capped: the click stops with the tag on each ticket, no fire is retried and no retry is used", async () => {
+    const reset = new Date(Date.now() + 3600 * 1000);
+    const db = await clickWith(seed(), () => `You've hit your usage limit, resets ${reset.toISOString()}`);
+    assert.ok(limited.calls.length <= 3, "at most the fires already going out");
+    for (const id of ["a", "b", "c"]) {
+      const it = db.__state.backlogItems[id];
+      assert.strictEqual(new Date(it.usageLimit.resetsAt).getTime(), reset.getTime(), id);
+      assert.ok(!it.lastFire && !it.blocked && !it.rebuildStartRetries, "no attempt, no flag, no retry");
+    }
+    assert.strictEqual(Object.keys(db.__state.systemStatus.usageLimits.caps).length, 1);
+    assert.strictEqual(db.__state.projects[PID].notifyRoutine.status, "done", "the board does not wait for sessions that never started");
+    // The next click does not even try.
+    const again = await clickWith(JSON.parse(JSON.stringify(db.__state)), () => null);
+    assert.strictEqual(limited.calls.length, 0);
+    assert.ok(again.__state.backlogItems.a.usageLimit);
+  });
+  await test("one model capped: the ticket is built on the other in the same click", async () => {
+    const db = await clickWith(seed(), (text) => (text.includes("MODEL REQUIREMENT: ADVANCED") ? null : "Sonnet usage limit reached"));
+    const it = db.__state.backlogItems.b;
+    assert.deepStrictEqual([it.lastFire.status, it.lastFire.model, it.lastFire.account, it.usageLimit], ["started", "advanced", "shared", undefined]);
+    assert.match(it.preflight.reason, /usage limit for Standard is reached/);
+  });
+  await test("once the limit has lifted the build starts and the tag goes; an ordinary 429 is not a limit", async () => {
+    const sd = seed();
+    sd.backlogItems.a.usageLimit = { since: new Date().toISOString(), models: ["standard"], accounts: { standard: "shared" }, resetsAt: new Date(Date.now() - 600000).toISOString() };
+    const db = await clickWith(sd, (text) => (text.includes("(ticket a)") ? null : '{"error":{"type":"rate_limit_error"}}'));
+    assert.strictEqual(db.__state.backlogItems.a.usageLimit, null);
+    assert.strictEqual(db.__state.backlogItems.b.lastFire.status, "retrying");
+    assert.ok(!db.__state.backlogItems.b.usageLimit);
+  });
+
   await test("a retry that succeeds replaces the retrying record with the session", async () => {
     const s = seed();
     s.backlogItems.b.lastFire = { status: "retrying", attempts: 1, error: "429", nextAttemptAt: new Date(0) };
