@@ -287,9 +287,7 @@ tool's `projectId` / `area` argument (`functions/skill-bindings.js`).
    `documents/<collection>/` path outside the board's own collections. Do
    not use MCP `add_item_comment` for this — see "Board tools over MCP".
    Do it for any note on any card or doc in this file; wherever a later step
-   says "append a `notes` entry", this is the call. **A ticket's note is a
-   comment for people: at most 2 lines and 160 characters.** Everything longer
-   goes in the ticket's context file: see "Ticket context" below.
+   says "append a `notes` entry", this is the call.
 3. Before implementing anything, get full context on this specific
    project — don't rely on the fire payload or the repo's general docs
    alone:
@@ -347,62 +345,6 @@ tool's `projectId` / `area` argument (`functions/skill-bindings.js`).
      covers it. Note that a dispatched run checks out the **default
      branch**, so a script it calls must be on `main`, not only on your
      branch.
-
-## Ticket context: a file for agents, short comments for people (22 Dec 2026)
-
-Every ticket has two layers (`functions/ticket-context.js`). It applies to
-every flow in this file that works on a ticket.
-
-- **Comments (`notes`) are for people**: at most 2 lines and 160 characters,
-  in plain words: what happened, then `Next: …` on the second line. No commit
-  ids, file lists, model ids or test logs. A longer one is not refused: within
-  seconds the board moves its full text to the history and leaves a short
-  version. Write the short one yourself; it reads better. People's own
-  comments are never shortened.
-- **The context file is for agents.** The board never loads it; a person can
-  open it from the ticket's ⋮ menu ("View agent context").
-  - **Current state**: `backlogItems/<id>/context/state` `{current (Markdown),
-    updatedAt, updatedBy}`: what is being done, decisions, what is left, files
-    touched, open risks. A new agent must be able to start from it alone.
-  - **History**: `backlogItems/<id>/contextHistory/<entry>` `{at, author,
-    kind, text}`, one document per entry, never changed: the full pre-flight,
-    advisor, build, docs-impact, spec-check and review notes, and test
-    evidence. `kind` is `pre-flight`, `advisor`, `build`, `docs-impact`,
-    `spec-sync-check`, `ph-reviewer` or `note`.
-
-**Read the current state first** (build, review and deploy sessions alike). A
-build's fire text carries it. When it is empty, start from the description and
-the comments. Read the history only when the state is not enough.
-```bash
-curl -sS -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/context/state"
-curl -sS -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/contextHistory?orderBy=at&pageSize=100"
-```
-**Append each full note to the history** (a POST creates a new document, so two
-sessions writing at once both keep their entry), then leave the short comment:
-```bash
-curl -sS -X POST -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/contextHistory" -H "Content-Type: application/json" \
-  -d '{"fields":{"at":{"timestampValue":"<ISO8601 now>"},"author":{"stringValue":"claude"},"kind":{"stringValue":"build"},"text":{"stringValue":"<the full note>"}}}'
-```
-**Rewrite the current state before you finish**, whatever the outcome (a build
-before its `patchReady` PATCH). Read it again first and carry over what still
-holds; the version you replace is kept in the history by itself:
-```bash
-curl -sS -X PATCH -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/context/state?updateMask.fieldPaths=current&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy" -H "Content-Type: application/json" \
-  -d '{"fields":{"current":{"stringValue":"<the whole state, Markdown>"},"updatedAt":{"timestampValue":"<ISO8601 now>"},"updatedBy":{"stringValue":"claude"}}}'
-```
-- **The tags still mark the comments** other steps look for: `[build]`,
-  `[docs-impact]`, `[ph-reviewer]`, `[advisor]`, `[pre-flight]`,
-  `[spec-sync-check]`. Where a step below asks for a note with one of them,
-  the full text is a history entry of that `kind` and the comment is the tag
-  and its short version. "The `[build]` note lists …" means the history entry.
-- **A person's comment, or one an agent relayed over MCP, is binding as
-  before.** A shortened one carries `contextId`: its full text is
-  `contextHistory/<contextId>` (`-p1`, `-p2` … when it was very long). A build's
-  fire text gives the newest ones in full; one marked `[cut; full text: …]` is
-  binding too, so read it there before you build.
-- **When a ticket goes live** the board writes a final summary into the
-  current state and closes the file (`closed: true`). A ticket that depends on
-  it reads that. Do not write to a closed file.
 
 ## Parallel builds — one ticket per session (4 Oct 2026)
 
@@ -1186,8 +1128,7 @@ ticket once automatically.
      the change touches. Board-only documents (no repo file) are changed with
      `update_project_document` as `ph-build-agent` §1 says. Then APPEND a
      note (Setup → "Append a note") whose text starts `[docs-impact]` and
-     says either `Updated: <repo paths / board doc names>` (the paths in the
-     history entry; the comment says "Documents updated") or
+     says either `Updated: <repo paths / board doc names>` or
      `No doc impact: <one-sentence reason>`. A behaviour change with neither
      is what Review Batch fails. Apply the `ph-build-agent` skill's
      "Docs ship with the code" section when it resolves; this paragraph
@@ -2127,9 +2068,7 @@ flag on those tickets before it presents them.
    against the project's spec and documents. Fail it (`reviewStatus:
    "kicked-back"`, `reviewReason` starting `docs:`) when code behaviour and
    REQUIREMENTS/README/project documents/interface contracts disagree, or
-   when the ticket has no `[docs-impact]` note (see the build step; the
-   comment is short, its history entry of kind `docs-impact` names the
-   documents). A
+   when the ticket has no `[docs-impact]` note (see the build step). A
    `No doc impact: <reason>` note passes only if the diff really changes
    no documented behaviour. Kick back, never rewrite the docs in review;
    list the mismatching document and lines in the review log.
@@ -2185,9 +2124,7 @@ flag on those tickets before it presents them.
    most important reason, shown as the hover text), `reviewedAt` (timestamp),
    `reviewedCommit` (the ticket's current `deployCommit`, so the flag is
    discarded if it is rebuilt), plus `updatedAt`. Append the **full review
-   log** to the ticket's context history (`kind: "ph-reviewer"`, "Ticket context"
-   above), rewrite its current state, and leave one short `[ph-reviewer]` comment
-   (Setup → "Append a note") with the verdict and what happens next.
+   log** to `notes` (the Setup "Append a note" call, `author: "claude"`, text starting `[ph-reviewer]`).
    **Never write `status` for a `passed`, `remediating` or `blocked`
    ticket**: it stays where it is and a human decides; the flag says why.
    **Kick-backs return to the build pipeline by themselves** and count
@@ -2197,7 +2134,7 @@ flag on those tickets before it presents them.
      `status: "backlog"`, `revertRequested: true`, `rebuildAfterRevert: true`
      and `lastFailureReason: {category: "Missing a case the ticket asked
      for", text: <the findings>, action: "review-kickback", at: <now>}`, and
-     append the findings to the history the same way. The automation reverts
+     append the findings as a `[ph-reviewer]` note. The automation reverts
      the ticket's commits off the train and queues a rebuild
      (`processRevertFromTrain`), which reads `lastFailureReason`.
    - Third kick-back and later: write exactly the same PATCH. The automation

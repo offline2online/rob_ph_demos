@@ -954,7 +954,6 @@ function create(deps) {
   const simple = (source) => (p, before, after) => (sameEntry(SRC[source], p.id, before, after) ? { changed: false } : syncRecord(source, p.id));
   const triggers = [
     { name: "contextIndexTicket", document: "backlogItems/{id}", run: simple("ticket") },
-    { name: "contextIndexTicketFile", document: "backlogItems/{id}/context/{docId}", run: (p) => syncRecord("ticket", p.id) },
     { name: "contextIndexKanbanTask", document: "kanbanTasks/{id}", run: simple("kanban") },
     { name: "contextIndexKanbanComment", document: "kanbanTasks/{id}/comments/{commentId}", run: (p) => syncRecord("kanban", p.id) },
     { name: "contextIndexProject", document: "projects/{id}", run: simple("project") },

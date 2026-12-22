@@ -522,63 +522,6 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(stored.notes[stored.notes.length - 1].author, TEAMMATE);
   });
 
-  // Ticket context (9Gxdfdteegh4JzjnJ1La): two layers, short comments for people and one file for agents.
-  await test("a long agent comment is shortened on the thread and kept whole in the context history", async () => {
-    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
-    const json = (r) => JSON.parse(r.content[0].text);
-    const long = `The filter now keeps its choice after a reload. ${"More detail about how it was checked. ".repeat(90)}`.trim();
-    assert.ok(long.length > 3000);
-    const payload = json(await call("add_item_comment", { itemId: "old1", text: long }));
-    assert.strictEqual(payload.shortened, true);
-    const note = env.store.col("backlogItems").get("old1").notes.at(-1);
-    assert.strictEqual(note.text, "The filter now keeps its choice after a reload.");
-    assert.deepStrictEqual([note.author, note.via], [TEAMMATE, "mcp"]);
-    const entry = env.store.col("backlogItems/old1/contextHistory").get(note.contextId);
-    assert.strictEqual(entry.text, long, "nothing is lost");
-    const seen = json(await call("get_backlog_item", { itemId: "old1" })).notes.at(-1);
-    assert.deepStrictEqual([seen.text, seen.shortened], [note.text, true]);
-  });
-
-  await test("get_ticket_context: the current state only by default, the whole history in order on request", async () => {
-    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
-    const json = (r) => JSON.parse(r.content[0].text);
-    env.store.col("backlogItems").set("ctx1", { title: "Context", desc: "d", projectId: "proj1", status: "backlog", type: "feature", notes: [] });
-    assert.strictEqual(json(await call("get_ticket_context", { itemId: "ctx1" })).currentState, null, "nothing written yet");
-    const first = json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nFirst plan" }));
-    assert.ok(first.updatedAt);
-    await new Promise((r) => setTimeout(r, 5));
-    assert.strictEqual(json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nSecond plan", expectedUpdatedAt: first.updatedAt })).saved, true);
-    const stale = await call("set_ticket_state", { itemId: "ctx1", currentState: "third", expectedUpdatedAt: first.updatedAt });
-    assert.strictEqual(stale.isError, true, "a state rewritten since it was read is not replaced unseen");
-    assert.match(stale.content[0].text, /Read it again/);
-    // Two sessions append at the same moment: both entries are kept.
-    await Promise.all([call("append_ticket_context", { itemId: "ctx1", text: "[build] from session A" }), call("append_ticket_context", { itemId: "ctx1", text: "from session B", kind: "advisor" })]);
-    const big = "y".repeat(140000);
-    await new Promise((r) => setTimeout(r, 5));
-    await call("append_ticket_context", { itemId: "ctx1", text: big });
-    const byDefault = json(await call("get_ticket_context", { itemId: "ctx1" }));
-    assert.strictEqual(byDefault.currentState, "## Now\nSecond plan");
-    assert.ok(!("history" in byDefault), "current state only by default");
-    const rows = [];
-    for (let cursor = null, n = 0; n < 9; n++) {
-      const page = json(await call("get_ticket_context", { itemId: "ctx1", history: true, ...(cursor ? { cursor } : {}) }));
-      rows.push(...page.history);
-      cursor = page.nextCursor;
-      if (!cursor) { assert.strictEqual(rows.length, page.historyTotal); break; }
-    }
-    assert.deepStrictEqual(rows.map((r) => r.kind).sort(), ["advisor", "build", "note", "state"]);
-    assert.strictEqual(rows[0].text, "## Now\nFirst plan", "the version that was replaced is kept, oldest first");
-    assert.strictEqual(rows.at(-1).text, big);
-    assert.ok(rows.every((r, i) => !i || r.at >= rows[i - 1].at), "in order");
-    assert.match((await call("get_ticket_context", { itemId: "ctx1", history: true, cursor: "x" })).content[0].text, /cursor is not valid/);
-    const over = await call("set_ticket_state", { itemId: "ctx1", currentState: "z".repeat(100001) });
-    assert.match(over.content[0].text, /limit is 100000/);
-    await env.db.collection("backlogItems").doc("ctx1").collection("context").doc("state").set({ closed: true }, { merge: true });
-    for (const [name, args] of [["set_ticket_state", { currentState: "s" }], ["append_ticket_context", { text: "t" }]]) {
-      assert.match((await call(name, { itemId: "ctx1", ...args })).content[0].text, /closed/, `${name} on a live ticket`);
-    }
-  });
-
   await test("updates a ticket's area but has no way to change its status", async () => {
     const res = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: "old1", category: "PH Website", status: "published-live" } });
     // status isn't in the schema; the handler ignores it entirely.
@@ -3768,9 +3711,6 @@ async function rpc(token, method, params, id = 1) {
 
     for (const [name, args, re] of [
       ["get_backlog_item", { itemId: "mRob" }, /No ticket with id mRob/],
-      ["get_ticket_context", { itemId: "mRob", history: true }, /No ticket with id mRob/],
-      ["set_ticket_state", { itemId: "mRob", currentState: "hi" }, /No ticket with id mRob/],
-      ["append_ticket_context", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["add_item_comment", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["list_backlog_items", { projectId: "mAdmin" }, /No project with id mAdmin/],
       ["get_project_docs", { projectId: "mAdmin" }, /No project with id mAdmin/],

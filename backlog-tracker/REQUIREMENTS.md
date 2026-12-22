@@ -2943,21 +2943,6 @@ REST API is reachable with a plain `curl`, no service account needed.
   `documents:commit` with an `appendMissingElements` transform and
   `currentDocument.exists: true`. Tests: `notes-append.test.js`,
   `notes-append-emulator.test.js`.
-  **Two layers: short comments, one context file** (22 Dec 2026,
-  `9Gxdfdteegh4JzjnJ1La`, `functions/ticket-context.js`): a comment by an agent
-  or the automation is at most 2 lines and 160 characters. Its full text is
-  stored in the same write in `backlogItems/{id}/contextHistory/{entry}`
-  `{at, author, kind, text, part?, parts?}` (append-only), and the note carries
-  `contextId`, `fullHash` and, for code that reads its words, `signals`. MCP
-  comments carry `via: "mcp"`; a comment typed by a person is never changed.
-  `backlogItems/{id}/context/state` `{current, updatedAt, updatedBy, closed}`
-  is the current state agents start from; going live writes the final summary
-  and closes it. Enforced by the MCP tools, `appendNote`'s commit and the
-  `onBacklogItemContext` trigger. Read access is the ticket's; no browser
-  writes. The board shows where the ticket stands above the comments and "View
-  agent context" in the ticket's ⋮ menu. Each automation message has a written
-  short form (`note-shorts.js`). Tests: `ticket-context.test.js`,
-  `note-shorts.test.js`.
   **One automation note per event, updated in place** (15 Nov 2026, Flow
   6/9, `jKM13xJ7PxW9THm3YQ9g`): a card's state used to be read from notes
   that repeated and contradicted each other (one test failure wrote three or

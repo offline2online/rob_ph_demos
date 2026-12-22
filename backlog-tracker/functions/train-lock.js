@@ -288,8 +288,7 @@ function wordpressHandoverNoteText(handover, items) {
 
 // Words that say a ticket has WordPress-side work its diff may not show
 // (Elementor edits and posts live in its notes and deploy recipe only).
-// (Defined in ticket-context.js, which keeps such a word on a shortened comment.)
-const { WORDPRESS_SIDE_RE, noteText } = require("./ticket-context");
+const WORDPRESS_SIDE_RE = /\b(?:wordpress|elementor|snippets?|posts?|wp-admin|plugins?|shortcodes?|widgets?|angie|ph-wordpress|deploy recipe)\b/i;
 
 // Does this train ticket have a WordPress side? `changedPaths` is every
 // path its own commit(s) change, or null when that could not be read.
@@ -301,7 +300,7 @@ function hasWordPressSide(item, changedPaths) {
   if (!Array.isArray(changedPaths)) return true;
   if (changedPaths.some((p) => String(p).startsWith(`${PH_WEBSITE_FOLDER}/snippets/`))) return true;
   const text = [item.title, item.desc, item.testSummary,
-    ...(Array.isArray(item.notes) ? item.notes.map(noteText) : [])]
+    ...(Array.isArray(item.notes) ? item.notes.map((n) => (n && typeof n.text === "string" ? n.text : "")) : [])]
     .filter((t) => typeof t === "string").join("\n");
   return WORDPRESS_SIDE_RE.test(text);
 }

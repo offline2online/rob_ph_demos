@@ -11,7 +11,6 @@
 // behind a stubbed fetch, and a disposable git repo with a bare origin.
 // Run with:  node test/preview-build-state.test.js
 "use strict";
-require("./full-notes"); // long notes are stored short: check their full text
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");

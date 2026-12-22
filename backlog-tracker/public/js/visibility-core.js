@@ -902,7 +902,7 @@ export function dayOf(v) {
 // [{competitors: [name], questions: [id]}]. A list dash or bold around the label is fine.
 const AIMED_RE = /^[\s>*_-]*aimed at:[*_\s]*(.+)$/i;
 export function aimedAtOf(item) {
-  const texts = [item && item.desc, ...(Array.isArray(item && item.notes) ? item.notes : []).map((n) => n && (n.signals ? `${n.text}\n${n.signals}` : n.text))];
+  const texts = [item && item.desc, ...(Array.isArray(item && item.notes) ? item.notes : []).map((n) => n && n.text)];
   const out = [], seen = new Set();
   for (const line of texts.flatMap((t) => (typeof t === "string" ? t.split(/\r?\n/) : []))) {
     const m = AIMED_RE.exec(line);
