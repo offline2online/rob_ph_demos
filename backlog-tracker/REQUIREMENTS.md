@@ -7869,6 +7869,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   of the top; its bar is as wide as Won's. Until the export is set up it
   reads "Not set up yet", which is not a failure. Counts recalculate live as
   any filter changes; no explanatory copy on the page, only info tooltips.
+- **Page order (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; Rob: "a bit messy", "just
+  scroll, scroll, scroll").** Headline cards, the funnel, Search & AI
+  visibility, then the supporting detail: Paid, By industry, Human vs AI. In
+  the supporting detail the numbers and charts are always open and the tables
+  are folded away under their own heading (`public/js/folds.js`): Visitors by
+  channel, Industry table, AI requests by purpose and operator. Which parts are
+  open is remembered in the browser. Nothing was removed.
 - **Live updates never move the page under the reader (21 Dec 2026, ticket
   D1yPy48nwj1rIV2ztzly; `public/js/steady-render.js`).** The page redraws from
   about ten live listeners. Every section (Search & AI visibility and Question
@@ -7885,8 +7892,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   only when it changes.
 - **By industry (11 Dec 2026, ticket CSmAMuwbwDkJjybn9oct; `buildIndustries`
   in `funnel-core.js`, `#funnel-ind`):** which industries the website's
-  visitors come from and how each converts, directly under the headline cards
-  (above the Paid card and the funnel).
+  visitors come from and how each converts, in the supporting detail under
+  Search & AI visibility. The mix bar is always shown; the table opens from its
+  heading.
   - **Rows:** the nine site industries (Banking, Convenience, Fashion,
     Grocery, Hospitality, Pharmacy, QSR, Retail media, Telco), **Other
     industries** only when a lead or ACE opportunity's industry is none of the
@@ -7936,7 +7944,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 - **Paid card (11 Dec 2026, ticket MWRXUX47SRq2J69GoYnu):** ad impressions and
   click-throughs are not funnel steps (most visitors never saw an ad, and
   site visits include organic, direct and referral). They sit in a **Paid**
-  card between the headline cards and the funnel: **Impressions**, **Clicks**
+  card under Search & AI visibility: **Impressions**, **Clicks**
   (`google-ads`), **CTR** (clicks / impressions) and **Paid visitors** (`ga4-site`
   users on the Google Ads channel, who are among the funnel's Visitors), each
   with the change against the previous period when Compare is on (CTR in
@@ -8022,7 +8030,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Headline cards:** "Visitors" is now **Human visitors** (GA4, the same
     figure), followed by **AI agent requests** (the sum of `ai-agents` hits),
     each with its change and sparkline.
-  - **Human vs AI section**, under the headline cards (`buildAiTraffic` in
+  - **Human vs AI section**, last on the page (`buildAiTraffic` in
     `funnel-core.js`): a line chart over the range with human visitors and AI
     agent requests in two tones of the accent on one scale (its tooltip says
     they are different units: people vs requests), plus a third, dashed line,
@@ -8058,23 +8066,21 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   visibility" click-through scenario).** Per website industry and per topic
   set, whether personalisationhub.com ranks in search and whether AI answers
   name Personalisation Hub for the questions buyers in that industry or on that
-  topic ask, week by week, under By industry.
+  topic ask, week by week, under the funnel.
   - **Three focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
     Rob: "our only focus is optimizing for those three").** The section shows
     only Retail media (`retail-media`), Omni-channel personalisation
     (`omnichannel-personalisation`) and Digital signage for retail
     (`retail-digital-signage`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
-    Under the heading, a tab bar (the console's `.pd-tabs` underline tabs,
-    teal ink; it scrolls sideways on a phone, the page does not): Retail media |
-    Omni-channel personalisation | Digital signage for retail, Retail media
-    selected by default; arrow keys, Home and End move between tabs. The
+    The three category cards of the summary (below) are the tabs, Retail media
+    selected by default; on a phone they stack; arrow keys, Home and End move
+    between them. The
     selected tab is kept in the URL, `#promote/conversion-funnel/visibility/<slug>`
     (replaced, not pushed), so it can be linked and survives a reload; a link
     naming any other slug opens Retail media and the URL is corrected
     (`visTabFromHash`; `promote-section.js` → `isFunnelSubRoute` keeps the route
-    when the page opens). A tab holds only its group, in this order: its
-    scorecard, its head-to-head, its weekly trend beside Named instead, its
-    questions and its search and AI work. The page's Industry filter selects
+    when the page opens). Selecting one shows only its group's bars, Fix next and
+    detail, and sets the question grid's Sector filter to it. The page's Industry filter selects
     the Retail media tab when set to Retail media (the only focus group that is
     a website industry); any other industry leaves the tabs as they are, and a
     tab in the URL wins over a filter that has not changed. Connected
@@ -8249,13 +8255,64 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     the latest run that checked it, and its change is in percentage points
     against the previous run that checked it ("–" with none). Rows count by run,
     whatever the question's current active flag.
-  - **Section:** per industry, three metric cards (share, "n of m · run date",
-    change), the **Weekly trend** chart (every run from the baseline on a date
-    axis, three tones of the accent, 0-100%; see **Trend** below), **Named
-    instead** (vendors named in the industry's AI answers over every run, with
-    how many answers named them and when last) and **Questions** (the latest result per surface: "#7", "Not in
-    top 10", "Not named, not cited"; a question opens to its every run with the
-    vendors and sources named). Groups shown: the three focus groups only, one
+  - **Section layout (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; `visibility-section.js`,
+    its own rules in `visibility-view-core.js`, tests
+    `test/visibility-view-core.test.mjs` and the "summary first" click-through
+    scenario).** Every figure still comes from `visibility-core.js`, which the MCP
+    tools share. Top to bottom:
+    1. **Summary.** The date of the last check, with an amber warning when it is
+       more than 7 days old (`STALE_DAYS`, local calendar days; a category whose own
+       last check is older than that is named even when another's is fresh), and
+       "n questions never checked", a button that filters the grid to them. One
+       card per category: PH's and the leader's share of AI answers, each with
+       its "n of m", the gap, and "Closing", "Widening" or "No change" against
+       the previous run's gap (nothing with one run). A card reads
+       `targetToBeat` only, so it matches `get_visibility_summary`; its tooltip
+       names every tied leader and the runs covered. For the selected category:
+       **Share of AI answers**, PH ranked with the five vendors named most over
+       the same runs, and **Fix next**, the first three `targetQuestions` (a
+       leader named and not PH first), each opening its side panel.
+    2. **Search questions**, one AG Grid row per tracked question of the three
+       categories (`gridRows`), with the console's header filters: Question,
+       Sector, Who is winning, PH result, a column per competitor, Trend, Last
+       checked and the editors' "⋯" menu (edit, deactivate, reactivate). Sector and
+       Who is winning are also above the grid; the Sector column is hidden while
+       one sector is shown, and only that sector's competitors have columns. The
+       **Losing** chip keeps the questions where a competitor is named and PH is
+       not; those are first in the default order too. **Not checked** and, when
+       there are any, **Inactive** are chips as well. A question with no AI answer
+       reads "Not checked", never zero, and sorts last both ways. "–": the vendor
+       is not tracked in that question's sector.
+       - **Score, 0 to 2**, from the question's latest run with an AI answer: 1
+         when an answer names the vendor, plus 1 when one cites its website, the
+         same for PH and every competitor. Where the site ranks is stored for PH
+         only, so it is shown with PH's result and never scored. A cited domain
+         is a vendor's only when its name is exactly one the vendor goes by
+         (`citesVendor`), never a near match. Nothing is estimated.
+       - **Who is winning:** the highest score, ties named; "No one named" at zero.
+       - **Trend:** PH's distance from the best competitor's score against the
+         question's previous run ("–" with one run).
+       - **A row opens a side panel** with the latest answer per surface (result,
+         vendors named, cited sources, notes), every score and every run.
+       - This is the tracked search questions only (`list_visibility_questions`).
+         The website's own questions and answers are in Support › Question bank,
+         which the section's heading links to once.
+    3. **Detail** of the selected category: PH vs competitors by run, always open,
+       then folded away Latest run by surface, Scorecard and weekly trend, Named
+       instead, and Search & AI work.
+  - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
+    one colour and one marker, the same on every card, bar, line, legend and
+    column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
+    The fixed competitors' slots are set by key (`FIXED_SLOTS`); a vendor from the
+    data takes the next slot in the order vendors first came up over all
+    categories, so a later run never moves one. `PALETTE` holds 31 colours, 3:1 or
+    more on white, the first eight and the teal told apart in normal and
+    colour-blind vision; past it new colours are made without repeating
+    (`slotColour`). **Never colour alone:** a marker per vendor, each line's name at
+    its end (kept from overlapping, `endLabels`), and markers on one spot side by
+    side. Pointing at or tapping a legend item brings that line forward. Criteo
+    has no colour, bar, line or column.
+  - **Groups shown:** the three focus groups only, one
     tab each, in tab order — Retail media, Omni-channel personalisation, Digital
     signage for retail (`VIS_FOCUS_GROUPS`), each even with nothing in it yet;
     no other industry or topic set is shown (see **Three focus groups, one tab
@@ -8355,8 +8412,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
       never mentions the vendor on the website.
     On the runs stored by 15 Dec 2026, Digital signage for retail adds OptiSigns,
     ScreenCloud and Yodeck; Omni-channel personalisation is too thin.
-  - **Target to beat (ticket goHunyb85omM2rNY1m70):** beside each tab's scorecard, a
-    tile with the current leader (the tracked competitor AI answers name most;
+  - **Target to beat (ticket goHunyb85omM2rNY1m70):** on each category's card, the
+    current leader (the tracked competitor AI answers name most;
     all of them when equal), its share of AI answers, PH's share and the gap in
     points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
     and the runs covered. It reads the same four-run window as the ranking, so
@@ -8376,7 +8433,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     column of the Search & AI work list ("–" when none is recorded).
   - **PH vs competitors (every tab; tickets QYFI58W1pVdzP0lvK08R,
     38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn and
-    CmyZ9LwO1iig8O16FmhS):** under the tab's scorecard, a block headed "PH vs
+    CmyZ9LwO1iig8O16FmhS):** under the question grid, a block headed "PH vs
     competitors" (with one or two competitors it names them, "PH vs Broadsign
     and onQ Digital"; four names wrap at phone width, so the legend, the tooltip
     and the table name them), always open. It compares PH with that group's own
@@ -8384,20 +8441,16 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     each for the share of AI answers (rows where `named` was checked) naming
     Personalisation Hub and each of the group's competitors, on Retail media and
     Digital signage for retail Broadsign, onQ Digital, Fusion Signage and Engagis
-    (`vendorShareRuns`), on a time axis, with a legend of those (Broadsign
-    dashed, onQ Digital dotted and lighter, Fusion Signage dash-dot and thinner,
-    Engagis long-dashed, thinner and lighter: one tone of the accent, told apart
-    by stroke, which comes from the vendor's place in the list, `data-dash` 1 to
-    9). Vendors added from the data follow the fixed ones, marked "From data" in
+    (`vendorShareRuns`), on a time axis, with a legend of those
+    (see **Vendor colours**). Vendors added from the data follow the fixed ones, marked "From data" in
     the legend, and those that dropped out are named on a quieter line under the
     table ("No longer in the top 5: Grocery TV (13 Dec 2026)", each run's count on
-    hover); then a small table of the latest run per surface (Answers, PH
+    hover). Under it, folded away as **Latest run by surface**, a small table of the latest run per surface (Answers, PH
     named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
     the surface never checks it; it scrolls sideways at phone width). A group
     with no competitors set (none of the three today) shows the same block
     with PH's line and PH's named and cited counts only, and its heading's
-    tooltip starts "Competitors not set" (no copy under the chart); its Named
-    instead table is beside the trend as on every tab. **Criteo is not
+    tooltip starts "Competitors not set" (no copy under the chart). **Criteo is not
     in the chart, the legend or the table**, and is counted on Retail media only. Under the table on Retail media, a separate
     quieter line (12px, muted): "Also named: Criteo n of m" for each surface of
     the latest run (the surface's name after each count when there is more than
@@ -8407,31 +8460,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     page; it is in the summary's `history`. No label carries a "(competitor)"
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
-  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at the
-    top of each tab, the group's tile (the cross-group row of tiles and the
-    per-group metric cards were replaced by it: the tabs are the groups). The
-    tile: In top 10, Named in AI answers and Cited in AI answers, with the
+  - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in the
+    folded Scorecard and weekly trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
     latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
-    and red down ("–" with nothing to compare); the baseline date; and the active
-    questions with no run as "n not checked yet", a button that shows the
-    group's absent or not checked questions and moves focus to them ("All
-    checked" when none, "No questions yet" with none).
-  - **Questions (per tab; CmyZ9LwO1iig8O16FmhS):** by default the group's
-    absent or not checked questions: active questions whose latest result on
-    every surface is no top 10, not named and not cited, or that no run has
-    checked yet. A two-button toggle, "Absent or not checked (n)" | "All
-    questions (n)", shows every question of the group (inactive ones with their
-    Inactive pill), each with its "⋯" menu and its history on expand.
+    and red down ("–" with nothing to compare).
   - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
     chart plots every run from the baseline on a time axis (the runs are the
-    weekly checks), the three shares as lines, the baseline as a dashed vertical
+    weekly checks), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
-  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** at
-    the foot of each tab, the agent tickets doing search and AI work for that
+  - **Search & AI work (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in
+    the last folded part, the agent tickets doing search and AI work for that
     group (titles naming it, and site-wide ones: `workForGroup`), picked by the "seo-geo" marker: a
     title starting "Search & AI:" or "SEO" (`isSeoGeoTitle`; the board has no
     tag field, so the title prefix is the marker). Per ticket: the title (a link
