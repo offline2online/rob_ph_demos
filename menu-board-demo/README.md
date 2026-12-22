@@ -74,7 +74,8 @@ Hub platform" before debugging a screenshot.
   Local Feature Highlight; HQ Admin ▸ Offer Boards ▸ Board Look). One category
   per screen — title band, lead deal with an oversized price, up to six more
   products — or one offer per screen on white boards. Any brand can use it;
-  7-Eleven does. See REQUIREMENTS.md → "Bright panels look".
+  7-Eleven does. For a recognised visitor it shows a greeting by name and
+  their picks together. See REQUIREMENTS.md → "Bright panels look".
 - `fonts/` (Noto subsets for Languages On Shift), `images/` (sample product
   images).
 - `serve.js`, `serve.py`, `serve.sh` — local dev servers (for local use

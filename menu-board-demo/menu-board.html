@@ -967,6 +967,36 @@
     .offer1-head { font-size: calc(var(--u) * 11.8 * var(--fit, 1)); line-height: .96; }
     .offer1-head.sm { font-size: calc(var(--u) * 6 * var(--fit, 1)); line-height: 1.02; }
     .board.panels.portrait .offer1 { grid-template-columns: 1fr; grid-template-rows: 48% 1fr; align-items: start; }
+    /* Personalised: a greeting band by name, then the visitor's picks together */
+    .hi { position: relative; flex: 0 0 calc(var(--u) * 16.5); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * .9);
+      background: var(--board-header-bg); color: var(--header-text); text-align: center; }
+    .hi::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 1.2);
+      background: linear-gradient(var(--clock-bg) 0 50%, var(--cat-bar-bg) 50% 100%); }
+    .hi > svg { position: absolute; top: 0; height: 100%; left: 0; opacity: .45; }
+    .hi > svg + svg { left: auto; right: 0; transform: scaleX(-1); }
+    .hi-title { position: relative; white-space: nowrap; font: 400 calc(var(--u) * 7.6 * var(--fit, 1))/1 'Mouse Memoirs','Oswald',sans-serif; text-transform: lowercase; }
+    .hi-title b { display: inline-block; font-weight: 400; text-transform: none; padding: .02em .28em .06em; margin: 0 .06em; border-radius: .14em; transform: rotate(-2.5deg); background: var(--clock-bg); color: var(--clock-text); }
+    .hi-tag { position: relative; font: 400 calc(var(--u) * 4.3)/1 'Mouse Memoirs','Oswald',sans-serif; text-transform: lowercase; margin-bottom: calc(var(--u) * 1); }
+    .hi .mock-badge { position: absolute; left: 1%; top: 6%; z-index: 1; }
+    .picks { position: relative; flex: 1 1 0; min-height: 0; display: grid; overflow: hidden; background: var(--cream); padding: calc(var(--u) * 1.6) calc(var(--u) * 1.5); }
+    .picks .wood { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .pick { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 calc(var(--u) * 1.6); }
+    .pick + .pick { border-left: calc(var(--u) * .16) solid var(--item-color); }
+    .pick .pnl-img { background: radial-gradient(circle closest-side, var(--cream) 78%, transparent) no-repeat; margin: calc(var(--u) * .8) 0; }
+    .pick .pnl-sticker { width: calc(var(--u) * 7); right: 0; bottom: 0; }
+    .pick-label { font: 400 calc(var(--u) * 3)/1 'Mouse Memoirs','Oswald',sans-serif; padding: .2em .7em .26em; border-radius: 9em; background: var(--clock-bg); color: var(--clock-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pick-name { font: 300 calc(var(--u) * 2.9)/1.05 'Londrina Solid','Oswald',sans-serif; text-transform: uppercase; color: var(--item-color); min-height: 2.1em; display: flex; align-items: center; text-wrap: balance; }
+    .pick-price { font: 800 calc(var(--u) * 6)/1 'Rokkitt','Oswald',serif; color: var(--accent); letter-spacing: -.03em; }
+    .pick-price s { font: 500 .28em/1 'Inter',sans-serif; letter-spacing: 0; color: var(--item-desc); margin-left: .5em; vertical-align: middle; }
+    .pick .oos { position: absolute; z-index: 3; left: 50%; top: 42%; transform: translate(-50%,-50%) rotate(-10deg); }
+    .pick.is-oos .pnl-img { opacity: .35; }
+    .board.panels.portrait .hi { flex-basis: calc(var(--u) * 19); }
+    .board.panels.portrait .pick { display: grid; grid-template-columns: 52% 1fr; grid-template-rows: 1fr auto auto auto 1fr; column-gap: calc(var(--u) * 1.5); justify-items: center; }
+    .board.panels.portrait .pick + .pick { border-left: 0; border-top: calc(var(--u) * .16) solid var(--item-color); }
+    .board.panels.portrait .pick .pnl-img { grid-column: 1; grid-row: 1 / 6; height: auto; align-self: stretch; }
+    .board.panels.portrait .pick-label { grid-column: 2; grid-row: 2; }
+    .board.panels.portrait .pick-name { grid-column: 2; grid-row: 3; min-height: 0; margin: calc(var(--u) * 1) 0; }
+    .board.panels.portrait .pick-price { grid-column: 2; grid-row: 4; }
     .board.panels.portrait .offer1 .pnl-img { padding: calc(var(--u) * 5) calc(var(--u) * 4) calc(var(--u) * 1); }
   </style>
 </head>
@@ -2742,8 +2772,6 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
   const rows = Math.ceil(rest.length / (cols || 1));
   const price = panelPrice(lead, currency);
   const [whole, cents] = price.now.slice(currency.length).split('.');
-  const rings = [[18, 20, 26], [44, 34, 22], [30, 62, 30], [70, 74, 34], [96, 26, 24], [124, 60, 28]]
-    .map(([x, y, rad]) => `<circle cx="${x}" cy="${y}" r="${rad}"/>`).join('');
   const nutrition = i => i.calories != null ? ` · ${esc(String(i.calories))} cal` : '';
   const cells = rest.map((item, k) => {
     const p = panelPrice(item, currency);
@@ -2754,7 +2782,7 @@ function panelScreenHtml(screen, tpl, currency, imageFor, mediaTag, logo) {
       <div class="pnl-row"><span class="d">${esc(item.description || '')}${nutrition(item)}</span><span class="p">${p.was ? `<s>${fullPrice(p.was)}</s>` : ''}${fullPrice(p.now)}</span></div>${panelOosHtml(item)}</div>`;
   }).join('');
   return `
-    ${tpl.showHeader === false ? '' : `<div class="pnl-head"><svg viewBox="0 0 160 100" fill="none" stroke="currentColor" stroke-width=".7" aria-hidden="true">${rings}</svg>
+    ${tpl.showHeader === false ? '' : `<div class="pnl-head">${PANEL_RINGS}
       ${logo ? `<img class="header-logo" src="${esc(logo)}" alt="">` : ''}
       <div class="pnl-title">${esc(copy.title || screen.category || tpl.headerTitle || '')}</div>
       ${copy.tagline ? `<div class="pnl-tag">${esc(copy.tagline)}</div>` : ''}</div>`}
@@ -2813,8 +2841,14 @@ function finishPanels(root) {
   });
   _refitOffer = null;
   const text = root.querySelector('.offer1-text');
-  if (!text) return;
+  const title = root.querySelector('.hi-title');
+  if (!text && !title) return;
   const fit = () => {
+    if (title) {
+      title.style.setProperty('--fit', 1);
+      title.style.setProperty('--fit', Math.min(1, title.parentElement.clientWidth * .92 / title.offsetWidth).toFixed(3));
+    }
+    if (!text) return;
     const room = text.parentElement.clientHeight * (ORIENTATION === 'portrait' ? .5 : .94);
     for (let f = 1; f >= .4; f -= .05) {
       text.style.setProperty('--fit', f.toFixed(2));
@@ -2825,6 +2859,42 @@ function finishPanels(root) {
   // The lettering's own fonts may still be on their way; size it again with them.
   // (fonts.ready alone can resolve before their stylesheet has even arrived.)
   _refitOffer = fit;
+}
+
+const PANEL_RINGS = `<svg viewBox="0 0 160 100" fill="none" stroke="currentColor" stroke-width=".7" aria-hidden="true">${
+  [[18, 20, 26], [44, 34, 22], [30, 62, 30], [70, 74, 34], [96, 26, 24], [124, 60, 28]]
+    .map(([x, y, rad]) => `<circle cx="${x}" cy="${y}" r="${rad}"/>`).join('')}</svg>`;
+
+// The greeting's own wording (HQ Admin ▸ Offer Boards ▸ Greeting). {name} is
+// the visitor's first name; `wrap` styles it.
+function greetingCopy(text, wrap = n => n) {
+  return esc(text).replace(/\{name\}/gi, () => wrap(esc(_campaignFirstName || '')));
+}
+
+function personalBandHtml(tpl) {
+  return `<div class="hi">${PANEL_RINGS}${PANEL_RINGS}${MOCK_API_FILE ? '<span class="mock-badge">🧪 MOCK</span>' : ''}
+    <div class="hi-title">${greetingCopy(tpl.greetingTitle || 'Hey {name}!', n => `<b>${n}</b>`)}</div>
+    <div class="hi-tag">${greetingCopy(tpl.greetingTagline || 'Picked just for you')}</div></div>`;
+}
+
+// A visitor's picks are shown together, up to three a screen and spread evenly
+// (four is 2 + 2, never 3 + 1), in the order they were recommended.
+function pickScreens(pool) {
+  const pages = Math.ceil(pool.length / 3);
+  return Array.from({ length: pages }, (_, p) =>
+    pool.slice(Math.round(p * pool.length / pages), Math.round((p + 1) * pool.length / pages)));
+}
+
+function picksHtml(picks, currency, imageFor, mediaTag) {
+  const axis = ORIENTATION === 'portrait' ? 'rows' : 'columns';
+  return `<div class="picks" style="grid-template-${axis}:repeat(${picks.length},minmax(0,1fr))">${PANEL_WOOD}${picks.map(item => {
+    const price = panelPrice(item, currency);
+    return `<div class="pick${isOos(item.sku) ? ' is-oos' : ''}">
+      <div class="pick-label">Picked for ${esc(_campaignFirstName)}</div>
+      ${panelMediaHtml(item, { src: imageFor(item) }, mediaTag, stickerHtml(item))}
+      <div class="pick-name"><span>${esc(item.name)}</span></div>
+      <div class="pick-price">${esc(price.now)}${price.was ? `<s>${esc(price.was)}</s>` : ''}</div>${panelOosHtml(item)}</div>`;
+  }).join('')}</div>`;
 }
 
 function singleOfferHtml(item, currency, src, mediaTag) {
@@ -3315,11 +3385,13 @@ function _renderUnsafe() {
       ${logoSlot(logoRight, 'Right')}
     </div>
     ` : ''}
-    ${showInfoBar ? `
+    ${isPanels && isPersonalisedHero && isPersonalised ? personalBandHtml(tpl) : showInfoBar ? `
       <div class="clock-bar${isPersonalisedHero ? ' clock-bar-personalised' : ''}">
         ${MOCK_API_FILE ? `<span class="mock-badge">🧪 MOCK</span>` : ''}
         ${showPersonalised
-          ? `<div class="greeting-text">${esc(_campaignFirstName).toUpperCase()}, THIS IS WHAT WE RECOMMEND FOR YOU</div>`
+          ? `<div class="greeting-text">${tpl && tpl.greetingTitle
+            ? greetingCopy(tpl.greetingTitle) + (isPersonalised && tpl.greetingTagline ? ` — ${greetingCopy(tpl.greetingTagline)}` : '')
+            : `${esc(_campaignFirstName).toUpperCase()}, THIS IS WHAT WE RECOMMEND FOR YOU`}</div>`
           : (showStoreNameRow ? `<div class="greeting-text">${esc(_storeName)}</div>` : '')}
         ${showClockInBar ? `<div class="time-display" id="clockDisplay"></div>` : ''}
       </div>
@@ -3436,6 +3508,13 @@ function _renderUnsafe() {
           <p>No Featured items are configured for this menu. Feature at least 3 products from the product table (HQ Admin, or a store's own picks in Retail Admin) to activate this board.</p>
         </div>
       `;
+    } else if (isPanels && isPersonalised) {
+      const screens = pickScreens(featuredPool);
+      totalPages = screens.length;
+      currentPage = Math.min(Math.max(currentPage, 1), totalPages);
+      const picks = screens[currentPage - 1];
+      bodyHtml = picks.length > 1 ? picksHtml(picks, currency, _pickImage, _mediaTag)
+        : singleOfferHtml(picks[0], currency, { src: _pickImage(picks[0]) }, _mediaTag);
     } else {
       // Promo card count from template settings — defaults to 2 stacked cards.
       const promoCols = ORIENTATION === 'portrait'

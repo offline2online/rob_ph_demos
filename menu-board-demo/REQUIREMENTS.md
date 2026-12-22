@@ -179,6 +179,12 @@ standard look, unchanged.
 - Product photos are trimmed to the food on screen, so different amounts of
   white space don't make products look different sizes.
 - Portrait puts the lead across the top, the others in two columns.
+- **Recognised visitor with recommendations**: a tall band greets them by name
+  and all their picks show together, each labelled "Picked for <name>", up to
+  three a screen, in recommendation order. A single pick fills the screen.
+- **Greeting wording** is the template's `greetingTitle` and `greetingTagline`
+  (`{name}` = first name), set in HQ Admin on any look. Blank keeps the
+  standard wording. The tagline shows only when there are recommendations.
 
 When a brand has several templates of one type, the board shows the one whose
 Item Types best fit `?menu=` (7-Eleven: `specials`, `breakfast`, all-day).
