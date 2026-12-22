@@ -137,6 +137,11 @@
         "sha256": "f23faa66e62f909d9aac08b1f9050fc682d1f6c14a2cea5819d0e6dd3333149e"
       },
       {
+        "name": "alternatives.php",
+        "bytes": 27761,
+        "sha256": "2dfc39bd793684fe1ce107a53d001805351ae0ae0c55fb8f80334ec6a1e78598"
+      },
+      {
         "name": "calc-webmcp.js",
         "bytes": 7551,
         "sha256": "007dfec985a95bfb5d4fb80bf5e1f1769a33e52b80a6668f754ccee944848492"
