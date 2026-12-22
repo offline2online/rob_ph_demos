@@ -95,7 +95,8 @@ const LINK_RE = /\[([^\[\]]+)\]\(([^()\s]+)\)/g;
 //   pending.offPage: a page change that takes a live question off the website (takesOffPage) waits like a
 //     retirement, with its own hash; changes then hold only the page fields. removal {hash, kind, model,
 //     at, pageId}: the approval of the last such change; the sync takes a live question off only with it.
-//   siteQuestionHistory/{id}: {entryId, at, event, before, after, why, by, agent, review, decision, hash}.
+//   siteQuestionHistory/{id}: {entryId, at, seq, event, before, after, why, by, agent, review, decision, hash}.
+//   historySeq: how many numbered events the entry has; seq is an event's own number (newestFirst).
 export const ALL_INDUSTRIES = "all-industries";
 export const isQuestionIndustry = (v) => v === ALL_INDUSTRIES || isIndustrySlug(v);
 export const questionIndustryLabel = (v) => (v === ALL_INDUSTRIES ? "All industries" : VIS_INDUSTRY_NAMES[v] || str(v));
@@ -960,6 +961,14 @@ export function keeperOf(views, ownerPageId) {
 // record is touched, so `id` is null).
 export function duplicatePostAction(bankId, v, keep) {
   return { id: null, bankId: str(bankId), wpPostId: v.id, byPost: true, pageId: Number(v.owner_page_id) || null, kind: "unpublish", reason: `a second ph_faq entry for the same bank id${keep ? ` (kept post ${keep.id})` : ""}: unpublished, not deleted`, drift: false, changes: [{ field: "status", bank: "draft", wordpress: v.status }] };
+}
+
+// Sorts change history newest first, in the order it was saved. Two events can share a millisecond, and
+// clocks differ between servers, so the event's number decides, not its time. Events saved before the
+// numbers (22 Dec 2026) are older than every numbered one, and in time order.
+export function newestFirst(a, b) {
+  const n = (h) => Number(h.seq) || 0;
+  return n(b) - n(a) || String(ts(b.at)).localeCompare(String(ts(a.at)));
 }
 
 // "16 Dec 2026, 3:12 pm" in Sydney time (AEDT/AEST), for the page and the tools.

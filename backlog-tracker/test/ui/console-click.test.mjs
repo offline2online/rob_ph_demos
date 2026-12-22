@@ -145,6 +145,9 @@ const questionBankSeed = () => seed({
       siteQuestionHistory: {
         h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
         h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
+        // Saved one after the other, the later one with the earlier time (s0Vv6DqDyaiTcyl6PuOC).
+        h4: { entryId: "home-01", at: "2026-12-20T04:00:00.001Z", seq: 1, event: "withdrawn", by: "sam@ph.example" },
+        h5: { entryId: "home-01", at: "2026-12-20T04:00:00.000Z", seq: 2, event: "changed", by: "sam@ph.example" },
         h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
       },
       siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
@@ -5204,7 +5207,7 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
       assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
       assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
-      assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["reviewed", "change-proposed"], "newest first, this question's only");
+      assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["changed", "withdrawn", "reviewed", "change-proposed"], "newest first in the order saved, this question's only");
       assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
       assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
       await c.page.keyboard.press("Escape");

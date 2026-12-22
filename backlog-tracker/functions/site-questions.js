@@ -100,18 +100,22 @@ async function mutate(store, id, fn) {
     const out = fn(core.normaliseEntry(id, snap.data()));
     if (out.error) return out;
     // Every fail, hold and decision stays on the entry, by its text's hash (verdicts, site-questions-core.js).
-    if (out.set) tx.update(ref, out.entry && out.entry.verdicts.length ? { ...out.set, verdicts: core.storedVerdicts(out.entry) } : out.set);
-    addEvents(tx, store, id, out.events);
+    const seq = addEvents(tx, store, id, out.events, Number((snap.data() || {}).historySeq) || 0);
+    const set = { ...out.set, ...(out.set && out.entry && out.entry.verdicts.length ? { verdicts: core.storedVerdicts(out.entry) } : {}), ...seq };
+    if (Object.keys(set).length) tx.update(ref, set);
     return out;
   });
 }
-// Events of one write get times a millisecond apart, so the history keeps their order.
-function addEvents(tx, store, id, events) {
-  const base = Date.now();
-  (events || []).forEach((ev, i) => tx.set(store.collection(HISTORY).doc(`${id}~${(base + i).toString(36)}${crypto.randomBytes(3).toString("hex")}`), {
-    entryId: id, at: new Date(base + i), event: ev.event, before: ev.before || null, after: ev.after || null, why: ev.why || "", by: ev.by || "",
+// Writes an entry's events, each with the entry's next number, so the history keeps the order they were
+// saved in whatever the clock says (core.newestFirst). `last` is the entry's historySeq, read in the same
+// transaction; the caller writes the returned one with the entry.
+function addEvents(tx, store, id, events, last = 0) {
+  const now = Date.now(), list = events || [];
+  list.forEach((ev, i) => tx.set(store.collection(HISTORY).doc(`${id}~${now.toString(36)}${crypto.randomBytes(3).toString("hex")}`), {
+    entryId: id, at: new Date(now), seq: last + i + 1, event: ev.event, before: ev.before || null, after: ev.after || null, why: ev.why || "", by: ev.by || "",
     agent: ev.agent || null, review: ev.review || null, decision: ev.decision || null, hash: ev.hash || "",
   }));
+  return list.length ? { historySeq: last + list.length } : {};
 }
 
 // What was live before the gate stays live: each approved, published or retired entry's text is
@@ -212,8 +216,8 @@ async function saveQuestion(args, by, store = db()) {
     const p = core.planUpsert(null, r.fields, r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null, author);
     if (elsewhere.length) p.set.verdicts = core.storedVerdicts({ verdicts: elsewhere });
     await store.runTransaction(async (tx) => {
-      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, createdAt: FieldValue.serverTimestamp(), createdByEmail: by, ...stampOf(by) });
-      addEvents(tx, store, id, [{ event: "created", after: p.after, why: author.why, by, agent: agentOf(author), hash: core.textHash(r.fields) }]);
+      const seq = addEvents(tx, store, id, [{ event: "created", after: p.after, why: author.why, by, agent: agentOf(author), hash: core.textHash(r.fields) }]);
+      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, ...seq, createdAt: FieldValue.serverTimestamp(), createdByEmail: by, ...stampOf(by) });
     });
     const entry = core.normaliseEntry(id, JSON.parse(JSON.stringify(p.set)));
     return { id, created: true, entry, nearDuplicates: r.nearDuplicates, all, outcome: outcomeOf(entry) };
@@ -375,10 +379,11 @@ async function consoleManage(action, body, by, opts = {}, store = db()) {
 }
 
 const isoAt = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString() : v instanceof Date ? v.toISOString() : typeof v === "string" ? v : null);
-// An entry's change history, newest first.
+// An entry's change history, newest first (core.newestFirst). The order says it, so the number stays inside.
 async function historyOf(id, store = db()) {
   const snap = await store.collection(HISTORY).where("entryId", "==", id).get();
-  return snap.docs.map((d) => { const { entryId: _e, ...h } = d.data() || {}; return { ...h, at: isoAt(h.at) }; }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return snap.docs.map((d) => { const h = d.data() || {}; return { ...h, at: isoAt(h.at) }; }).sort(core.newestFirst)
+    .map(({ entryId: _e, seq: _s, ...h }) => h);
 }
 
 async function loadAll(store = db()) {

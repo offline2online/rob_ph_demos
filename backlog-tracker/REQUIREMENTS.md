@@ -10854,10 +10854,15 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     held to the same rule.
   - **Industry:** `industry` is one website industry slug or `all-industries`;
     by default the owner page's, or the only one in `slugs`. Data only.
-  - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, event (created,
+  - **Change history:** `siteQuestionHistory/{id}` `{entryId, at, seq, event (created,
     changed, change-proposed, retire-requested, take-off-requested, reviewed,
     decided, published, retired, taken-off, withdrawn), before, after, why, by, agent {runId, model}, review,
     decision, hash}`, written with the change. Members read; only the server writes.
+    The page and `get_site_question` list it newest first in the order it was saved
+    (`newestFirst`): `seq` numbers a question's events 1, 2, 3 (the entry's
+    `historySeq` holds the last one, raised in the same transaction), because two
+    events can share a millisecond. Events saved before 22 Dec 2026 have no `seq`:
+    they come after the numbered ones, in time order.
   - **Existing questions:** a one-off backfill (`ensureGateBackfill`, marker
     `consoleConfig/siteQuestionsFactCheck`) records what was live as approved
     (`legacy`), so nothing leaves the website, tags industries and applies the
@@ -10873,7 +10878,7 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     (review, owner, legacy, not-live), model, at}, review, decision, author {runId,
     model, by, at, why}, pending {changes, retire, offPage, author, hash, flag,
     review, decision}, verdicts [{hash, review, decision}], removal {hash, kind,
-    model, at, pageId}`.
+    model, at, pageId}, historySeq`.
 - **MCP tools:** `list_site_questions`, `get_site_question`,
   `upsert_site_question`, `retire_site_question`,
   `record_site_question_review`, `get_duplicate_report`

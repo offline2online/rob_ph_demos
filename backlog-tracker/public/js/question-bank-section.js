@@ -19,7 +19,7 @@ import { ListFilter, ListFloatingFilter, FilterHeader, textModel } from "./grid-
 import {
   normaliseEntry, duplicateReport, pageLabel, sourceText, STATUSES, STATUS_LABELS, NEAR_DUPLICATE_THRESHOLD, ALL_INDUSTRIES,
   syncedPageIds, syncStateOf, sydneyTime, SYNC_LABELS, nearDuplicatesOf, questionKey, textHash, approvalFor,
-  candidateOf, gateOf, isWaiting, isTakedown, takesOffPage, marksOf, questionIndustryLabel, GATE_LABELS, MARK_LABELS, SOURCE_TYPES, SOURCE_TYPE_LABELS, SQ_LIMITS, GATE_LIMITS,
+  candidateOf, gateOf, isWaiting, isTakedown, takesOffPage, marksOf, newestFirst, questionIndustryLabel, GATE_LABELS, MARK_LABELS, SOURCE_TYPES, SOURCE_TYPE_LABELS, SQ_LIMITS, GATE_LIMITS,
 } from "./site-questions-core.js";
 import { normaliseQuestion, normaliseCheck, VIS_INDUSTRIES, surfaceLabel, resultText } from "./visibility-core.js";
 import {
@@ -135,7 +135,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
   // Read again each time a question is opened or changes while open.
   function readHistory(id) {
     getDocs(query(collection(db, "siteQuestionHistory"), where("entryId", "==", id))).then((snap) => {
-      history[id] = snap.docs.map((d) => d.data() || {}).sort((a, b) => String(iso(b.at)).localeCompare(String(iso(a.at))));
+      history[id] = snap.docs.map((d) => d.data() || {}).sort(newestFirst);
       if (route.id === id) drawDrawer();
     }, (err) => console.warn("backlog-tracker: question bank history", err));
   }
