@@ -12,6 +12,7 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
+import * as siteQuestions from "../../public/js/site-questions-core.js";
 import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
@@ -98,6 +99,7 @@ function makeCtx(o, width) {
   ctx.pcAgentCalls = o.pcAgentCalls;
   ctx.enrichCalls = o.enrichCalls;
   ctx.supportCalls = o.supportCalls;
+  ctx.questionCalls = o.questionCalls;
   ctx.routineWrites = o.routineWrites;
   // A scenario that makes the page's own request fail on purpose says so; the browser logs that as a console error.
   ctx.expectProblem = (re) => { for (let i = o.problems.length - 1; i >= 0; i--) if (re.test(o.problems[i])) o.problems.splice(i, 1); };
@@ -117,6 +119,46 @@ function makeCtx(o, width) {
   return ctx;
 }
 
+// Support › Question bank's questions, articles, visibility checks, sync state and history.
+const questionBankSeed = () => seed({
+      siteQuestions: {
+        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
+          // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
+          industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
+          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience. Help Centre: [How it works](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/); [Old one](https://personalisationhub.com/support-centre/digital-signage/gone/).", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
+        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same. [QR](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/) [Draft](https://personalisationhub.com/support-centre/digital-signage/draft-one/)", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
+        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
+        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+        "q-gone": { question: "Is there a kiosk version?", answer: "No.", ownerPath: "/", ownerPageId: 2389, order: 2, status: "retired", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "faq", updatedByEmail: "seed" },
+        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+      },
+      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
+      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
+      siteQuestionSync: {
+        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
+        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
+      },
+      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
+      siteQuestionHistory: {
+        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
+        h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
+        h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
+      },
+      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
+          faqArticles: {
+        a1: { title: "How QR Control works", slug: "how-qr-control-works", status: "published", order: 1 },
+        a2: { title: "Draft one", slug: "draft-one", status: "draft", order: 2 },
+      },
+      visibilityQuestions: { "grocery-07": { industry: "grocery", text: "Deli queue times on supermarket screens", active: true, order: 7 } },
+      visibilityChecks: {
+        c1: { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: "none", named: null, cited: null },
+        c2: { runDate: "2026-12-15", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: 4, named: null, cited: null },
+        c3: { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "grocery-07", industry: "grocery", siteRank: null, named: true, cited: false },
+      },
+});
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
@@ -2500,7 +2542,7 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".perm-table").count(), 0, "there is no permissions matrix");
       await c.visible("#role-permissions .role-perm-row", "the permissions render");
       const rows = await c.page.evaluate(() => [...document.querySelectorAll("#role-permissions .role-perm-row label")].map((e) => e.textContent.trim()));
-      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
+      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Question bank", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
       await c.page.selectOption("#role-perm-concepts", "none");
       await c.click("#role-save", "Save role");
       await until(async () => (await c.page.evaluate(() => (globalThis.__fbStub.col("roles").get("rEng").permissions || {}).concepts)) === "none", "the change to persist", 5000);
@@ -4915,98 +4957,194 @@ const scenarios = [
     },
   },
   {
-    // T0b8wsoUHxdQnsJwr4Hm: Conversion Funnel › Question bank. The imported questions per owner page in the page's
-    // order with status and source; the duplicate report lists a question answered on more than one page and a
-    // near-duplicate pair; a question opens to its answer; read-only (no controls write). fAppe7i1v2DIeG6vL5iS: each
-    // question's sync state to WordPress, the last sync time in Sydney time and the sync log.
-    name: "Conversion Funnel: Question bank - questions per page in order, duplicate report, answer on expand, sync state, read-only",
-    seed: () => seed({
-      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
-      siteQuestions: {
-        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
-          // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
-          industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
-          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
-        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience.", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
-        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
-        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
-        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
-        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
-        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
-        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
-      },
-      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
-      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
-      siteQuestionSync: {
-        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
-        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
-      },
-      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
-      siteQuestionHistory: {
-        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
-        h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
-        h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
-      },
-      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
-    }),
+    // YXo5CdmxpcsFtLGyk5gn: Support › Question bank, moved out of the Conversion Funnel (T0b8wsoUHxdQnsJwr4Hm,
+    // fAppe7i1v2DIeG6vL5iS, 5ZkQWpBtUpTQusW0MyrT): the menu order, the grid with one row per question, filters that
+    // combine and stay in the URL, Needs you, linked articles with a missing or unpublished one flagged, AI performance
+    // only where a question is tied to a visibility question, the drawer, the duplicate report and the sync log.
+    name: "Support: Question bank - grid, combined filters in the URL, linked help articles, AI performance, question detail, duplicates and sync log",
+    seed: () => questionBankSeed(),
     async run(c) {
       await c.boardReady();
-      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      await c.visible("#funnel-qb [data-qb-report]", "the duplicate report");
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-vis").compareDocumentPosition(document.getElementById("funnel-qb")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under Search & AI visibility");
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-total]")).trim(), "8 questions on 5 pages");
-      const same = await c.page.$$eval('#funnel-qb [data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
+      const menu = await c.page.$$eval('[data-nav-group="publish"] .nav-drawer-item', (els) => els.map((e) => e.id));
+      assert.deepStrictEqual(menu.slice(0, 3), ["support-inbox-btn", "question-bank-btn", "faq-articles-btn"]);
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      const G = "#qb-grid", ids = () => c.page.$$eval(`${G} .ag-center-cols-container [row-id], ${G} .ag-pinned-left-cols-container [row-id]`, (els) => [...new Set(els.map((e) => e.getAttribute("row-id")))].sort());
+      const shows = (want, what) => until(async () => (await ids()).join() === want.slice().sort().join(), what, 6000);
+      const row = (id, col) => `${G} [row-id="${id}"] [col-id="${col}"]`;
+      const hash = () => c.page.evaluate(() => location.hash);
+      const pick = async (col, value) => {
+        await c.click(`${G} .ag-header-cell[col-id="${col}"] .pl-trigger`, `the ${col} filter`);
+        await c.click(`.pl-pop .pl-opt:has([data-v="${value}"])`, `pick ${value}`);
+        await c.page.keyboard.press("Escape");
+      };
+      if (c.width <= 640) return; // a phone's grid is the viewer scenario below
+      const LIVE = ["home-01", "personalisation-02", "personalisation-01", "ai-agents-01", "grocery-01", "retail-media-01", "q-new", "q-short"];
+      await shows(LIVE, "every question that is not retired");
+      assert.strictEqual(await hash(), "#question-bank");
+      assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      assert.strictEqual((await c.text("#qb-count [data-qb-total]")).trim(), "8", "the count list_site_questions gives");
+      assert.strictEqual((await c.text("#qb-count [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
+      assert.strictEqual(await c.page.locator("#question-bank-page p:visible").count(), 0, "no explanatory copy");
+      // The row.
+      assert.match(await c.text(row("home-01", "status")), /Published\s+Held for Rob/);
+      assert.match(await c.text(row("home-01", "sources")), /1 source/);
+      assert.match(await c.text(row("home-01", "updated")), /the import/);
+      assert.match(await c.text(row("personalisation-02", "categories")), /Omni-channel personalisation/);
+      await until(async () => /Old one[\s\S]*Missing · \+1 more/.test(await c.text(row("personalisation-02", "articles"))), "the missing article flagged", 5000);
+      assert.match(await c.text(row("ai-agents-01", "articles")), /Draft one[\s\S]*Not published · \+1 more/);
+      assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
+      assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
+      // Test steps 3 and 4: filters combine and stay in the URL.
+      await pick("articles", "how-qr-control-works");
+      await shows(["personalisation-02", "ai-agents-01"], "every question linking to the article");
+      await pick("page", "/personalisation/");
+      await shows(["personalisation-02"], "both filters");
+      assert.strictEqual(await hash(), "#question-bank?page=/personalisation/&article=how-qr-control-works");
+      assert.strictEqual((await c.text("#qb-count [data-qb-shown]")).trim(), "1");
+      await c.page.reload();
+      await shows(["personalisation-02"], "the same filters after a reload");
+      await c.click("#qb-clear", "Clear filters");
+      await shows(LIVE, "everything again");
+      assert.strictEqual(await hash(), "#question-bank");
+      await pick("status", "retired");
+      await shows(["q-gone"], "retired questions, when asked for");
+      await c.click("#qb-clear", "Clear filters");
+      // Test step 5.
+      assert.strictEqual((await c.text("#qb-needs-count")).trim(), "4");
+      await c.click("#qb-needs", "Needs you");
+      await shows(["home-01", "personalisation-01", "q-new", "q-short"], "only the questions held for Rob");
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      // Test step 6.
+      await c.click(`${G} [data-qb-open="home-01"]`, "open a question");
+      await c.visible("#qb-drawer [data-qb-history]", "its history");
+      assert.strictEqual(await hash(), "#question-bank/home-01?needs=you");
+      assert.match(await c.text('#qb-drawer [data-qb-answer="home-01"]'), /^Your own customer data\./, "the live answer first");
+      assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
+      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
+      assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
+      assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["reviewed", "change-proposed"], "newest first, this question's only");
+      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
+      assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "Escape closes it");
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      await c.click(`${G} [data-qb-open="personalisation-01"]`, "a question being taken off its page");
+      assert.match(await c.text("#qb-drawer-body"), /Removal waiting[\s\S]*Held for Rob · No source[\s\S]*Answered elsewhere/i);
+      await c.page.keyboard.press("Escape");
+      // The duplicate report and the sync log came with it.
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      const same = await c.page.$$eval('[data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
       assert.strictEqual(same, "/,/ai-agents/,/personalisation/", "one question answered on home, /ai-agents/ and /personalisation/");
-      await c.click('#funnel-qb [data-qb-fold="near"]', "open Near-duplicates");
-      await c.visible('#funnel-qb [data-qb-near="retail-media-01|grocery-01"], #funnel-qb [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
-      // A two-word owner question is compared too: a longer question holding all its words is shown as "contains".
-      const contains = '#funnel-qb [data-qb-near="personalisation-02|q-short"], #funnel-qb [data-qb-near="q-short|personalisation-02"]';
-      await c.visible(contains, "the short question's near-duplicate");
+      await c.visible('[data-qb-near="retail-media-01|grocery-01"], [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
+      const contains = '[data-qb-near="personalisation-02|q-short"], [data-qb-near="q-short|personalisation-02"]';
       assert.match(await c.page.locator(contains).locator("td").last().innerText(), /^50%, contains$/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-part="nopage"] .vis-none')).trim(), "None");
-      // By page: home first, then by path; a page opens to its questions in order.
-      const pages = await c.page.$$eval("#funnel-qb [data-qb-pg]", (els) => els.map((e) => e.dataset.qbPg).join());
-      assert.strictEqual(pages, "/,/ai-agents/,/industries/grocery/,/industries/retail-media/,/personalisation/");
-      await c.click('#funnel-qb [data-qb-fold="page:/personalisation/"]', "open /personalisation/");
-      const ids = await c.page.$$eval('#funnel-qb [data-qb-pg="/personalisation/"] [data-qb-question]', (els) => els.map((e) => e.dataset.qbQuestion).join());
-      assert.strictEqual(ids, "personalisation-01,personalisation-02", "in the page's order");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-status]')).trim(), "Published");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-source]')).trim(), "Existing page");
-      await c.click('#funnel-qb [data-qb-fold="page:/industries/grocery/"]', "open the grocery page");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-status]')).trim(), "Proposed");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-source]')).trim(), "Visibility question: grocery-07");
-      await c.click('#funnel-qb [data-qb-fold="page:/"]', "open the home page");
-      await c.click('#funnel-qb [data-qb-expand="home-01"]', "open a question");
-      await c.visible('#funnel-qb [data-qb-answer="home-01"]', "its answer");
-      assert.strictEqual(await c.page.getAttribute('#funnel-qb [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/", "a link in the answer");
-      // 5ZkQWpBtUpTQusW0MyrT: the live answer stays while a change waits; its fact check state, sources, industry and history.
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-check]')).trim(), "Held for Rob");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-waiting]')).trim(), "Change waiting");
-      assert.match(await c.page.locator('#funnel-qb [data-qb-answer="home-01"] .qb-answer').first().innerText(), /^Your own customer data\./, "the live answer first");
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"] [data-qb-change]'), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"]'), /All industries[\s\S]*About Personalisation Hub/);
-      await c.visible('#funnel-qb [data-qb-answer="home-01"] [data-qb-history]', "its history");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-qb [data-qb-answer="home-01"] [data-qb-event]', (els) => els.map((e) => e.dataset.qbEvent)), ["reviewed", "change-proposed"], "newest first, this question's only");
-      assert.match(await c.text('#funnel-qb [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
-      assert.match(await c.text('#funnel-qb [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-check]')).trim(), "Held for Rob", "no source");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-waiting]')).trim(), "Removal waiting", "a page change that takes it off the website");
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-check]', (els) => els.map((e) => e.textContent.trim())), ["Not checked", "No source"]);
-      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select, #funnel-qb [data-editor-only]").count(), 0, "read-only");
-      assert.strictEqual(await c.page.locator("#funnel-qb p:visible").count(), 0, "no explanatory copy");
-      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestions/")), "the page writes nothing");
-      // fAppe7i1v2DIeG6vL5iS: each question's sync state, the last sync time in Sydney time, and the sync log.
-      assert.strictEqual((await c.text("#funnel-qb [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]')).trim(), "Synced");
-      assert.match(await c.page.getAttribute('#funnel-qb [data-qb-question="home-01"] [data-qb-sync]', "title"), /^Last synced 16 Dec 2026, 3:12 pm Sydney$/);
-      assert.match(await c.text('#funnel-qb [data-qb-answer="home-01"]'), /Last synced 16 Dec 2026, 3:12 pm Sydney/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync]')).trim(), "Sync failed");
-      assert.match(await c.text('#funnel-qb [data-qb-question="personalisation-01"] [data-qb-sync-reason]'), /Refused by the duplicate check/);
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="personalisation-02"] [data-qb-sync]')).trim(), "Pending");
-      assert.strictEqual((await c.text('#funnel-qb [data-qb-question="q-new"] [data-qb-sync]')).trim(), "Console only");
-      await c.click('#funnel-qb [data-qb-fold="synclog"]', "open the sync log");
-      assert.match(await c.text('#funnel-qb [data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
-      assert.strictEqual(await c.page.locator("#funnel-qb input, #funnel-qb textarea, #funnel-qb select").count(), 0, "still read-only");
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.match(await c.text('[data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
+      assert.strictEqual(await hash(), "#question-bank/sync-log?needs=you");
+      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestion")), "the page writes nothing itself");
+      // Test step 8, and the funnel no longer has it.
+      await c.page.evaluate(() => { location.hash = "#promote/conversion-funnel/question-bank"; });
+      await shows(LIVE, "an old link opens the section");
+      assert.strictEqual(await hash(), "#question-bank");
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      assert.strictEqual(await c.page.locator("#funnel-qb").count(), 0);
+      assert.strictEqual(await c.page.locator("#question-bank-page").isVisible(), false);
+    },
+  },
+  {
+    // YXo5CdmxpcsFtLGyk5gn, test step 7: an editor's edit and retirement post to the server's own endpoints with the hash
+    // of the text shown and a reason; Approve is off, with why, for a held question; a refusal is shown.
+    name: "Support: Question bank - edit, approve and retire from the three-dots menu",
+    seed: () => {
+      const s = questionBankSeed();
+      s.docs.siteQuestions["q-ready"] = { question: "Can screens show tram times?", answer: "Yes, from a feed.", ownerPath: "/", ownerPageId: 2389, order: 3, status: "proposed", source: { kind: "search-query", ref: "tram" }, slugs: [], sources: [{ kind: "product-doc", url: "https://x.example/", title: "T", publisher: "" }], updatedByEmail: "seed" };
+      const ready = siteQuestions.normaliseEntry("q-ready", s.docs.siteQuestions["q-ready"]);
+      s.docs.siteQuestions["q-ready"].review = { hash: siteQuestions.textHash(ready), result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      return { ...s, questionAnswer: { approve: { status: 409, body: { error: "The text has changed since it was shown: read it again." } } } };
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "a held question's menu");
+      assert.ok(await c.page.locator('#qb-pop [data-qb-act="approve"]').isDisabled());
+      assert.match(await c.text('#qb-pop [data-qb-act="approve"]'), /not been fact checked yet/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-pop", "Escape closes the menu");
+      // A retirement would drop the rewording that waits: it asks first, and Cancel sends nothing.
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "the menu again");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.waitText("#dialog-message", "Change waiting. Retiring the question drops that change.");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-message", "the question is closed");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.click('#qb-grid [data-qb-menu="retail-media-01"]', "a live question's menu");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.visible("#qb-form", "the form");
+      assert.strictEqual(await c.page.inputValue("#qbf-answer"), "A platform.");
+      await c.page.fill("#qbf-answer", "A platform for screens in your stores.");
+      await c.click("#qb-save", "Save with no reason");
+      await c.waitText("#qb-drawer-status", "Say why");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.page.fill("#qbf-why", "Clearer");
+      await c.click("#qbf-source-add", "Add source");
+      await c.page.fill('[data-qb-src-row] [data-f="title"]', "Guide");
+      await c.page.fill('[data-qb-src-row] [data-f="url"]', "https://personalisationhub.com/support-centre/a/b/");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "Saved. It waits for its fact check. The website keeps the current version until then.");
+      const { hash, ...sent } = c.questionCalls[0].body;
+      assert.match(hash, /^[0-9a-f]{14}$/);
+      assert.deepStrictEqual([c.questionCalls[0].action, sent], ["save", { id: "retail-media-01", why: "Clearer", answer: "A platform for screens in your stores.", sources: [{ kind: "help-article", title: "Guide", url: "https://personalisationhub.com/support-centre/a/b/", publisher: "" }] }]);
+      await c.hidden("#qb-form", "back to the question");
+      // Off a synced page and reworded in one save: refused before it is sent.
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="personalisation-02"]', "a question on a synced page");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.page.selectOption("#qbf-page", "/ai-agents/");
+      await c.page.fill("#qbf-answer", "One.");
+      await c.page.fill("#qbf-why", "x");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "takes the question off the website");
+      assert.strictEqual(c.questionCalls.length, 1);
+      await c.click("#qb-cancel", "Cancel");
+      await c.click("#dialog-ok", "Discard");
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-open="retail-media-01"]', "back to the first question");
+      await c.click("#qb-drawer-menu", "the drawer's menu");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.page.fill("#dialog-field-0", "Out of date");
+      await c.click("#dialog-ok", "Retire");
+      await c.waitText("#qb-drawer-status", "Retirement asked for.");
+      assert.deepStrictEqual(c.questionCalls[1], { action: "retire", body: { id: "retail-media-01", why: "Out of date" } });
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="q-ready"]', "a proposed question with a source");
+      await c.click('#qb-pop [data-qb-act="approve"]', "Approve");
+      assert.match(await c.text("#dialog-message"), /Can screens show tram times\?[\s\S]*Yes, from a feed\./, "the text being approved is shown");
+      await c.click("#dialog-ok", "Approve");
+      await c.waitText("#qb-status", "Not approved: The text has changed since it was shown: read it again.");
+      assert.strictEqual(c.questionCalls[2].action, "approve");
+      c.expectProblem(/409/);
+    },
+  },
+  {
+    name: "Support: Question bank - a viewer reads it with no menus, and on a phone nothing scrolls sideways",
+    seed: () => ({ ...questionBankSeed(), user: { email: "viewer@ph.example", role: "viewer" } }),
+    async run(c) {
+      await c.boardReady();
+      await c.page.setViewportSize({ width: 390, height: 844 });
+      await c.page.evaluate(() => { location.hash = "#question-bank"; });
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.strictEqual(await c.page.locator("#qb-grid [data-qb-menu]:visible").count(), 0);
+      const wide = () => c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.strictEqual(await wide(), 0, "no sideways page scroll");
+      assert.ok(await c.page.evaluate(() => { const v = document.querySelector("#qb-grid .ag-center-cols-viewport"); return v.scrollWidth <= v.clientWidth + 1; }), "nor in the grid");
+      await c.click('[data-qb-phone-filter="articles"]', "the Help articles filter");
+      await c.click('.pl-pop .pl-opt:has([data-v="how-qr-control-works"])', "pick an article");
+      await until(async () => (await c.page.locator("#qb-grid [data-qb-open]").count()) === 2, "the filtered questions", 5000);
+      await c.page.keyboard.press("Escape");
+      await c.click('#qb-grid [data-qb-open="personalisation-02"]', "open a question");
+      await c.visible('#qb-drawer [data-qb-article-flag="missing"]', "its missing article");
+      assert.strictEqual(await c.page.locator("#qb-drawer-menu").isVisible(), false, "no menu for a viewer");
+      assert.strictEqual(await wide(), 0);
     },
   },
   {

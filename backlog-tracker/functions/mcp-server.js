@@ -38,6 +38,7 @@
 //   POST /mcp/revoke              token revocation (RFC 7009)
 //   POST /mcp                     the MCP endpoint itself (Streamable HTTP)
 //   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
+//   POST /mcp/site-questions/{save,approve,retire}  an editor manages a question on Support › Question bank
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -6088,7 +6089,7 @@ TOOLS.push(...require("./ace-tools").aceTools({ textResult, toolError, audit }))
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
 TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
-// Promote › Conversion Funnel › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
+// Support › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
 // sync_site_questions / get_sync_status / set_site_question_page_sync: the one-way sync to WordPress
 // (functions/site-questions-sync.js), signed in as ph-mcp with the "phwordpress" key (MEDIA_KEYS_ENC_KEY).
 let siteQuestionSyncEngine = null;
@@ -6459,6 +6460,20 @@ async function handleSiteQuestionDecision(req, res) {
   res.status(200).json({ id: out.id, published: out.published, ...out.outcome });
 }
 
+// Edit, approve or retire a question on Support › Question bank (site-questions.js, consoleManage):
+// an editor signed in to the console. Approving a held one is still the account owner's alone.
+async function handleSiteQuestionManage(req, res, action) {
+  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
+  if (rateLimited(req, "site-question-manage", 120)) return tooMany(res);
+  const who = await requireConsoleUser(req, "editor");
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  await siteQuestions.ensureReady(db());
+  const owner = action === "approve" && atLeast(who.user.role, "admin") && await isOwnerEmail(who.user.email);
+  const out = await siteQuestions.consoleManage(action, req.body, who.user.email, { owner }, db());
+  if (out.error) { res.status(409).json({ error: out.error }); return; }
+  res.status(200).json({ id: out.id, ...out.outcome });
+}
+
 // What an agent connection looks like from the console: one row per client
 // a person has connected, backed by their live refresh tokens.
 async function handleMyConnections(req, res) {
@@ -6618,7 +6633,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path === "/site-questions/decide" || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -6639,6 +6654,9 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/token": return await handleToken(req, res);
       case "/revoke": return await handleRevoke(req, res);
       case "/site-questions/decide": return await handleSiteQuestionDecision(req, res);
+      case "/site-questions/save": return await handleSiteQuestionManage(req, res, "save");
+      case "/site-questions/approve": return await handleSiteQuestionManage(req, res, "approve");
+      case "/site-questions/retire": return await handleSiteQuestionManage(req, res, "retire");
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);
       case "/me/routine-binding": return await handleMyRoutineBinding(req, res);

@@ -1007,11 +1007,14 @@ included; nothing is written, not even to `mcpAuditLog`.
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
 `public/js/site-questions-core.js`). The console holds the master copy of every
-question answered on personalisationhub.com, shown on Promote › Conversion Funnel ›
-Question bank. **Each question has exactly one owner page**, so pages stop competing
+question answered on personalisationhub.com, shown on Support › Question bank
+(`#question-bank`). **Each question has exactly one owner page**, so pages stop competing
 for the same search; WordPress only displays what the bank holds (the one-way sync
-below pushes it there) and questions are never edited in WordPress. The page is
-read-only: these tools are the only writers.
+below pushes it there) and questions are never edited in WordPress. On the page a
+signed-in editor can also edit, approve or retire a question
+(`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
+same rules and fact check. No MCP tool approves a held change; a proposed question whose
+text passed can be moved to approved with `upsert_site_question`.
 
 - `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
   `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
@@ -1050,7 +1053,7 @@ read-only: these tools are the only writers.
     `withdraw: true` drops a waiting change.
 - `retire_site_question` (editor; `id`, `reason`, `runId`): retires an entry. A live one
   stays on the website until its retirement passes a fact check; one that was never
-  live retires at once. It stays in the bank but no longer owns its question. Final; a question with live variants
+  live retires at once. A change that waits on it is dropped. It stays in the bank but no longer owns its question. Final; a question with live variants
   cannot be retired first.
 - `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
   one page, with each page's path, WordPress page id, entry id and status),

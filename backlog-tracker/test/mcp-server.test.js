@@ -3568,6 +3568,26 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(env.store.col("siteQuestions").get("held-1").approval.kind, "owner");
   });
 
+  await test("an editor signed in to the console manages a question; a viewer cannot (YXo5CdmxpcsFtLGyk5gn)", async () => {
+    const post = (token, action, body, method = "POST") => call({ method, path: `/mcp/site-questions/${action}`, body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    addConsoleUser("reader@ph.example", { role: "viewer" });
+    const viewerToken = signIn("reader@ph.example"), ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    const core = require("../functions/site-questions-core");
+    env.store.col("siteQuestions").set("own-1", { question: "Is it quick to install?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 9, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [] });
+    const hash = () => core.gateOf(core.normaliseEntry("own-1", env.store.col("siteQuestions").get("own-1"))).hash;
+    for (const action of ["save", "approve", "retire"]) {
+      assert.strictEqual((await post(null, action, {})).statusCode, 401, action);
+      assert.strictEqual((await post(viewerToken, action, { id: "own-1", why: "x" })).statusCode, 403, action);
+    }
+    assert.strictEqual((await post(teammateIdToken, "publish", {})).statusCode, 404);
+    const saved = await post(teammateIdToken, "save", { id: "own-1", hash: hash(), answer: "Yes, in a day.", why: "Say how quick" });
+    assert.deepStrictEqual([saved.statusCode, saved.body.id, saved.body.check], [200, "own-1", "held"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("own-1").updatedByEmail, TEAMMATE);
+    env.store.col("siteQuestions").set("own-1", { ...env.store.col("siteQuestions").get("own-1"), review: { hash: hash(), result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    assert.strictEqual((await post(teammateIdToken, "approve", { id: "own-1", hash: hash() })).statusCode, 409, "held: an editor cannot approve it");
+    assert.strictEqual((await post(ownerToken, "approve", { id: "own-1", hash: hash() })).body.status, "approved");
+  });
+
   await test("the consoleUsers trigger syncs a custom claim onto the Auth user", async () => {
     const trigger = env.captured.firestoreTriggers.get("consoleUsers/{userEmail}");
     assert.ok(trigger, "a consoleUsers trigger should be registered");
