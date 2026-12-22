@@ -1843,7 +1843,7 @@ error}]}`, with `lastMergeCommit` / `lastMergeAt` stamped in the same write.
 `lastMergeCommit` now means **main's head at the last sync**, not the
 project's own last train merge; `requirementsCommit` / `readmeCommit` are
 each file's own last commit. A document already in step is not rewritten, a
-mirror over 20,000 characters (Requirements/README over 800,000) is refused
+mirror over 20,000 characters (Requirements/README over 1,000,000 bytes) is refused
 before writing, and one bad mirror does not stop the rest. It is returned by
 `get_project_docs` (with `mirroredDocs`, `skipped`, `attemptedCommit`), and
 the board shows an amber **Docs behind main** chip when `error` is set.
@@ -1852,7 +1852,8 @@ Testing presentation after a merge) must read `docsSync` first. If `error`
 is set, say so plainly: the project is merged but its board docs are
 behind, with the error text. Never answer it by retyping a long spec
 through `set_project_requirements`; the fix is to correct the cause (split
-an over-cap file with `sourceSlices`) and let the next run retry, or run the
+an over-cap mirror with `sourceSlices`; move sections of an over-cap
+Requirements/README into another file) and let the next run retry, or run the
 project's sync script (`npm run board:sync` in `dsp-integration/`, or
 `dsp-board.yml docs=sync`) — which writes content only, never `docsSync`.
 A project with no folder (`repoFolderNotApplicable`) gets a `docsSync` once

@@ -385,7 +385,7 @@ service cloud.firestore {
           && (docName == "requirements" || docName == "readme")
           && incoming().keys().hasAll(["contentMd"])
           && incoming().keys().hasOnly(["contentMd", "updatedAt", "updatedByEmail", "sourceCommit", "sourcePath", "chars", "sha256"])
-          && incoming().contentMd is string && incoming().contentMd.size() <= 800000
+          && incoming().contentMd is string && incoming().contentMd.size() <= 1000000
           && (!("updatedByEmail" in incoming()) || incoming().updatedByEmail == null || incoming().updatedByEmail is string)
           && (!("sourceCommit" in incoming()) || incoming().sourceCommit == null || (incoming().sourceCommit is string && incoming().sourceCommit.size() <= 64))
           && (!("sourcePath" in incoming()) || incoming().sourcePath == null || (incoming().sourcePath is string && incoming().sourcePath.size() <= 300))

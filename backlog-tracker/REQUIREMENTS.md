@@ -2159,7 +2159,7 @@ per-project Firestore fields, and this collection.
 ### `projects/{projectId}/docs/{kind}`
 ```
 {
-  contentMd: string,               // the whole document, up to 800,000 chars
+  contentMd: string,               // the whole document, up to 1,000,000 bytes (UTF-8)
   sourcePath?: string,             // repo file it was synced from, e.g. "backlog-tracker/README.md"
   sourceCommit?: string | null,    // commit the text came from
   chars: number,                   // contentMd.length
@@ -2169,7 +2169,16 @@ per-project Firestore fields, and this collection.
 }
 ```
 `kind` is `readme` or `requirements`. One document per kind under the
-project, so each has Firestore's 1 MiB to itself; the project doc keeps
+project, so each has Firestore's 1 MiB to itself, which is why the cap is
+1,000,000 bytes (raised from 800,000 characters on 22 Dec 2026, ticket
+`I3qIoxnrUatJRpoDljTa`: this file had passed it, so its board copy stopped
+following). The cap is `CORE_DOC_CAP` in `scripts/docs-sync-lib.js` (also used
+by `scripts/sync-board-docs.js`, which runs before the console's
+`firebase deploy` and fails it when a file is over), `PROJECT_MD_MAX` in
+`functions/mcp-server.js` and the `docs/{docName}` rule, which counts
+characters. It cannot go much higher: past it, move sections into another
+file. A concept keeps 800,000 characters per field, because both of its texts
+share one document. The project doc keeps
 only the `docs` pointers above. Written by `scripts/sync-board-docs.js`,
 the post-merge docs sync and the `set_project_readme` /
 `set_project_requirements` MCP tools. Readers use this document and fall
@@ -4634,8 +4643,9 @@ not implementation detail:
    what makes the two `delete_` tools acceptable, and they are the only
    tools carrying `destructiveHint`.
 3. **Ceilings differ by where the content lives.** Requirements/README are
-   fields on `projects/{id}` and share its 1 MiB document limit → 800k
-   characters. `projectDocs`/`interfaces` content is capped at 20k, matching
+   one document each under `projects/{id}/docs/` → 1,000,000 bytes, just
+   under Firestore's 1 MiB. A concept's two share one document → 800k
+   characters each. `projectDocs`/`interfaces` content is capped at 20k, matching
    `firestore.rules`, so an agent can never author a document a person is
    then unable to save an edit to from the Docs page.
 

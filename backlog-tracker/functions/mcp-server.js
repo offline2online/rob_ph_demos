@@ -1308,18 +1308,17 @@ async function uniqueFaqSlug(base) {
 }
 
 // ── Documentation limits ─────────────────────────────────────────────────
-// A project's own Requirements and README live as fields on its projects/{id}
-// doc, so every one of them shares that doc's 1 MiB Firestore ceiling. The
-// real files today are ~220 KB (dsp-integration's REQUIREMENTS.md) and ~80 KB
-// (README.md), so 800k characters each leaves headroom for the largest spec
-// while the rest of the doc stays clear of the limit — which is also why a
-// replaced version is written to docRevisions rather than kept as a second
-// copy on the project doc. Must equal the size() caps in firestore.rules.
-const PROJECT_MD_MAX = 800000;
-// A concept's readmeMd/requirementsMd share this same 800000 cap in
-// firestore.rules (see the `concepts/{conceptId}` match block) — reuse the
-// constant rather than duplicating the number.
-const CONCEPT_MD_MAX = PROJECT_MD_MAX;
+// A project's Requirements and README are one Firestore document each
+// (projects/{id}/docs/{requirements|readme}), and a document holds 1,048,576
+// bytes at most, so this is checked in UTF-8 bytes. A replaced version goes to
+// docRevisions, a document of its own. Must equal CORE_DOC_CAP in
+// scripts/docs-sync-lib.js and the docs/{docName} size() cap in
+// firestore.rules (test/docs-sync.test.js compares all three).
+const PROJECT_MD_MAX = 1000000;
+const mdBytes = (md) => Buffer.byteLength(md, "utf8");
+// A concept keeps readmeMd AND requirementsMd on one document, so its cap
+// stays lower. Must equal the caps in firestore.rules' `concepts/{conceptId}`.
+const CONCEPT_MD_MAX = 800000;
 const concepts_critiques = require("./concept-critiques");
 
 // Critiques live in one top-level collection; the list is small (a handful
@@ -4148,14 +4147,14 @@ const TOOLS = [
       type: "object",
       properties: {
         projectId: { type: "string", description: "From list_projects." },
-        contentMd: { type: "string", description: `The whole document, markdown. Up to ${PROJECT_MD_MAX} characters.` },
+        contentMd: { type: "string", description: `The whole document, markdown. Up to ${PROJECT_MD_MAX} bytes (UTF-8).` },
       },
       required: ["projectId", "contentMd"], additionalProperties: false,
     },
     async run(args, session) {
       const projectId = String(args.projectId);
       const md = String(args.contentMd == null ? "" : args.contentMd);
-      if (md.length > PROJECT_MD_MAX) return toolError(`Requirements are limited to ${PROJECT_MD_MAX} characters; that was ${md.length}.`);
+      if (mdBytes(md) > PROJECT_MD_MAX) return toolError(`Requirements are limited to ${PROJECT_MD_MAX} bytes; that was ${mdBytes(md)}.`);
       const snap = await db().collection("projects").doc(projectId).get();
       if (!snap.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
       const synced = await syncedDocRefusal(projectId, snap.data(), "requirements");
@@ -4175,14 +4174,14 @@ const TOOLS = [
       type: "object",
       properties: {
         projectId: { type: "string" },
-        contentMd: { type: "string", description: `The whole document, markdown. Up to ${PROJECT_MD_MAX} characters.` },
+        contentMd: { type: "string", description: `The whole document, markdown. Up to ${PROJECT_MD_MAX} bytes (UTF-8).` },
       },
       required: ["projectId", "contentMd"], additionalProperties: false,
     },
     async run(args, session) {
       const projectId = String(args.projectId);
       const md = String(args.contentMd == null ? "" : args.contentMd);
-      if (md.length > PROJECT_MD_MAX) return toolError(`A README is limited to ${PROJECT_MD_MAX} characters; that was ${md.length}.`);
+      if (mdBytes(md) > PROJECT_MD_MAX) return toolError(`A README is limited to ${PROJECT_MD_MAX} bytes; that was ${mdBytes(md)}.`);
       const snap = await db().collection("projects").doc(projectId).get();
       if (!snap.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
       const synced = await syncedDocRefusal(projectId, snap.data(), "readme");

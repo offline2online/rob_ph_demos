@@ -1065,7 +1065,10 @@ manifest), writes only what differs, reads it back byte for byte, and records
 `projects/{id}.docsSync`. `lastSyncedMain` advances only when every project
 succeeded; otherwise the same head is retried, at most 5 times. A mirror over
 20,000 characters is refused (`MIRROR_CAP`, matching `firestore.rules`):
-split it with `sourceSlices`. `dsp-integration/scripts/sync-board-docs.mjs`
+split it with `sourceSlices`. A Requirements/README over 1,000,000 bytes is
+refused too (`CORE_DOC_CAP`, just under Firestore's 1 MiB per document) and
+also stops the console's own deploy, which runs `scripts/sync-board-docs.js`
+first: move sections of it into another file. `dsp-integration/scripts/sync-board-docs.mjs`
 writes content only and no longer touches `docsSync`.
 
 **The New Project modal now asks for the repo folder alongside the name**

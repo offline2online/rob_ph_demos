@@ -923,8 +923,8 @@ Three things worth knowing before pointing an agent at them:
   tools are safe to offer at all; they are also the only tools flagged
   `destructiveHint`, so a client that asks before destructive actions will
   ask before those and not before an ordinary update.
-- **Size ceilings differ, on purpose.** Requirements and README allow 800k
-  characters each. They live in `projects/{id}/docs/{kind}` (one document
+- **Size ceilings differ, on purpose.** Requirements and README allow
+  1,000,000 bytes (UTF-8) each; a concept's two allow 800k characters each. They live in `projects/{id}/docs/{kind}` (one document
   per kind, so each has Firestore's 1 MiB to itself); the project doc
   carries only a pointer (`docs.<kind>`: size, hash, source commit). Project documents and interfaces allow 20k — the same ceiling
   `firestore.rules` gives the board's own editor, because a longer document
@@ -947,7 +947,7 @@ Every change to a mirror, by the sync or by a person on the Docs page, is
 kept: the `onProjectDocWritten` trigger records the text it replaced in
 `docRevisions` (`target` `projectDoc`, or `projectDoc.deleted`), so
 `list_doc_revisions` with the `docId` finds it. Sync writes to
-Requirements/README are not recorded — they reach 800k characters, which
+Requirements/README are not recorded — they can reach 1,000,000 bytes, which
 may not fit through a trigger event.
 
 **Cannot, deliberately, apart from the one exception above:** merge a
