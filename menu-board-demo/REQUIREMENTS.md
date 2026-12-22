@@ -178,6 +178,8 @@ standard look, unchanged.
   price, Category Bar Colour the sticker. `panelFootnote` is the small print.
 - Product photos are trimmed to the food on screen, so different amounts of
   white space don't make products look different sizes.
+- The Sold Out stamp sits centred on the photo, sized to its panel; its badge
+  size setting (small, medium, large) still scales it.
 - Portrait puts the lead across the top, the others in two columns.
 - **Recognised visitor with recommendations**: a tall band greets them by name
   and all their picks show together, each labelled "Picked for <name>", up to
