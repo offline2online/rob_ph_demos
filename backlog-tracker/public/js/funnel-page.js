@@ -21,9 +21,12 @@
 // rows) on one line chart, the AI requests by purpose and the top AI operators
 // (buildAiTraffic in funnel-core.js). A row's "⋯" menu filters the section, and
 // only the section, to that operator (a chip in the section clears it).
-// Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1): under By industry, per industry
-// whether the site ranks and AI answers name Personalisation Hub for buyer questions,
-// following the page's Industry filter (visibility-section.js, rules in visibility-core.js).
+// Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1): per focus category whether the site
+// ranks and AI answers name Personalisation Hub for buyer questions, following the page's
+// Industry filter (visibility-section.js, rules in visibility-core.js).
+// Page order (ticket fNGyjYNDMveisTEYYA2Z): the headline cards and the funnel, then Search & AI
+// visibility, then the supporting detail: Paid, By industry and Human vs AI, each with its
+// tables behind a heading that opens them (folds.js).
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { normaliseLead } from "./leads-core.js";
 import { normaliseProspect } from "./prospects-core.js";
@@ -36,6 +39,7 @@ import {
 } from "./funnel-core.js";
 import { mountVisibilitySection } from "./visibility-section.js";
 import { createSteadyRender } from "./steady-render.js";
+import { createFolds } from "./folds.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const $ = (id) => document.getElementById(id);
@@ -52,14 +56,16 @@ const SELECTS = [
 
 const tip = (text, cls = "") => `<span class="material-symbols-outlined funnel-info${cls ? ` ${cls}` : ""}" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
 
-export function mountFunnelPage({ db, apiHeaders }) {
+// canEdit(): whether the signed-in person may edit this page's questions.
+export function mountFunnelPage({ db, apiHeaders, canEdit = () => false }) {
   // Live data redraws the page without moving it under a scrolling reader (steady-render.js).
   const steady = createSteadyRender({
     page: $("funnel-page"), markAttrs: ["data-ind", "data-ai-op", "data-stage", "data-vis-question"],
     scrollers: ".funnel-ind-scroll, .pd-tabs", skip: ".funnel-sheet, .funnel-sheet-backdrop, .funnel-pop",
   });
   const setHtml = steady.setHtml;
-  const visibility = mountVisibilitySection({ db, $, steady });
+  const folds = createFolds("funnelFolds");
+  const visibility = mountVisibilitySection({ db, $, steady, folds, canEdit });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
   let filter = { ...EMPTY_FILTER, ...presetRange("30d"), compare: false };
@@ -301,6 +307,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
         if (back) back.focus();
       }
     });
+    for (const id of ["funnel-paid", "funnel-ind", "funnel-ai"]) folds.onClick($(id), () => { closeIndMenu(); closeAiMenu(); render(); });
     on("funnel-ai-pop", "keydown", (ev) => { if (ev.key === "Tab") closeAiMenu(); });
     on("funnel-ind-pop", "keydown", (ev) => {
       const items = [...$("funnel-ind-pop").querySelectorAll("[role=menuitem]")];
@@ -449,8 +456,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
       + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
       + `<b class="funnel-chan-count">${esc(fmtCount(r.visitors))}</b><span class="funnel-chan-share">${esc(r.visitors == null ? "" : fmtPct(r.shareOf))}</span></li>`;
-    return `<div class="funnel-chan"><div class="funnel-paid-head"><h3 id="funnel-chan-title">Visitors by channel</h3>${tip(ch.info)}</div>`
-      + `<ul class="funnel-chan-list" aria-labelledby="funnel-chan-title">${ch.rows.map(row).join("")}</ul></div>`;
+    return `<div class="funnel-chan">${folds.html("channels", "Visitors by channel", `<ul class="funnel-chan-list" aria-labelledby="funnel-chan-title">${ch.rows.map(row).join("")}</ul>`, { help: tip(ch.info), titleId: "funnel-chan-title" })}</div>`;
   }
 
   // By industry: the mix bar and the table (no copy: the help is in the tooltips).
@@ -491,7 +497,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
         + `<td class="funnel-ind-trend-col">${spark}</td><td class="funnel-ind-act-col">${more}</td></tr>`;
     }).join("");
     return `<div class="funnel-ind-head"><h3 id="funnel-ind-title">By industry</h3>${tip(IND_HELP)}</div>${mix}`
-      + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ind-title"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+      + folds.html("industries", "Industry table", `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ind-title"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`);
   }
 
   // Human vs AI: the chart, the AI requests by purpose and the top AI operators (no copy: help is in the tooltips).
@@ -518,7 +524,7 @@ export function mountFunnelPage({ db, apiHeaders }) {
       + `<span class="funnel-chan-name">${esc(r.label)}${tip(r.info)}</span>`
       + `<span class="funnel-chan-bar" aria-hidden="true"><span style="width:${r.shareOf ? Math.max(2, Math.round(r.shareOf)) : 0}%"></span></span>`
       + `<b class="funnel-chan-count">${esc(fmtCount(r.count))}</b><span class="funnel-chan-share">${esc(r.count == null ? "" : fmtPct(r.shareOf))}</span></li>`;
-    const purposes = `<div class="funnel-ai-purposes"><h4 class="funnel-ai-sub" id="funnel-ai-purpose-title">AI requests by purpose${tip(ai.info || "AI agent requests in the range by why the agent came. User-triggered fetches are an AI reading the site for a person right now.")}</h4>`
+    const purposes = `<div class="funnel-ai-purposes"><h5 class="funnel-ai-sub" id="funnel-ai-purpose-title">AI requests by purpose${tip(ai.info || "AI agent requests in the range by why the agent came. User-triggered fetches are an AI reading the site for a person right now.")}</h5>`
       + `<ul class="funnel-chan-list" aria-labelledby="funnel-ai-purpose-title">${ai.purposes.map(purpose).join("")}</ul></div>`;
     const opRow = (r) => {
       const pts = sparkPoints(r.series, 64, 20);
@@ -529,12 +535,12 @@ export function mountFunnelPage({ db, apiHeaders }) {
         + `<td class="funnel-ind-act-col"><button type="button" class="funnel-ind-more" data-ai-menu="${esc(r.key)}" aria-haspopup="menu" aria-expanded="${aiMenu === r.key ? "true" : "false"}" aria-controls="funnel-ai-pop" aria-label="${esc(`${r.label} actions`)}"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></button></td></tr>`;
     };
     const th = (label, t) => `<th scope="col"><span class="funnel-ind-th">${esc(label)}${t ? tip(t) : ""}</span></th>`;
-    const ops = `<div class="funnel-ai-ops"><h4 class="funnel-ai-sub" id="funnel-ai-ops-title">Top AI operators${tip(ai.info || "AI agent requests by the company running the agent, over the whole range (the operator filter narrows the chart and purposes, not this table). Others is every other operator and agents the site could not name.")}</h4>`
+    const ops = `<div class="funnel-ai-ops"><h5 class="funnel-ai-sub" id="funnel-ai-ops-title">Top AI operators${tip(ai.info || "AI agent requests by the company running the agent, over the whole range (the operator filter narrows the chart and purposes, not this table). Others is every other operator and agents the site could not name.")}</h5>`
       + `<div class="funnel-ind-scroll"><table class="funnel-ind-table" aria-labelledby="funnel-ai-ops-title"><thead><tr>`
       + `<th scope="col" class="funnel-ind-name-col">Operator</th>${th("Requests")}${th("Share", "This operator's share of the AI agent requests in the range.")}${th("Verified", "Requests from inside the operator's published IP ranges. The rest are claimed: the user agent says so, but it could be copied.")}`
       + `<th scope="col" class="funnel-ind-trend-col"><span class="funnel-ind-th">Trend${tip("Requests per day in the range.")}</span></th><th scope="col" class="funnel-ind-act-col"><span class="funnel-sr">Actions</span></th>`
       + `</tr></thead><tbody>${ai.operators.map(opRow).join("")}</tbody></table></div></div>`;
-    return head + legend + chart + `<div class="funnel-ai-grid">${purposes}${ops}</div>`;
+    return head + legend + chart + folds.html("ai-requests", "AI requests by purpose and operator", `<div class="funnel-ai-grid">${purposes}${ops}</div>`);
   }
 
   function stageHtml(s, i, compare, pc) {
