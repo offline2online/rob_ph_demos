@@ -744,6 +744,12 @@ ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/legacy-copy-v5.test.php' ) . ' 2>&1', $lc5_out, $lc5_rc );
 ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
 
+/* Retail digital signage answers on /digital-signage/ (22 Dec 2026, T39NSNVCakiai4z6cL8I): the text and its sources, and the Elementor edit; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-answers.test.php' ) . ' 2>&1', $sga_out, $sga_rc );
+ok( 0 === $sga_rc, 'signage-answers.test.php: ' . implode( ' ', $sga_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-answers-pages.test.mjs' ) . ' 2>&1', $sgp_out, $sgp_rc );
+ok( 0 === $sgp_rc, 'signage-answers-pages.test.mjs: ' . implode( ' ', $sgp_out ) );
+
 /* The rebuilt omnichannel personalisation page's markdown twin (15 Dec 2026, CzF19shxuN94GBbYNMQj): own process */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omnichannel-page.test.php' ) . ' 2>&1', $omni_out, $omni_rc );
 ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );

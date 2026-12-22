@@ -1462,3 +1462,29 @@ Deploy 10116 with all its files (`main.php`, `abilities.php`, `blog.js`, `blog.c
 4. Check: sign in to wp-admin as each administrator: after the password a code is asked for; a wrong code is refused; a WordPress MCP read call (for example listing pages) still works.
 
 If the security plugin is later upgraded to its paid tier, its own "require two-factor for a role" setting can replace the Two Factor plugin; deactivate this snippet in the same change so the two don't both enforce.
+
+## Retail digital signage answers: six answer-first sections on /digital-signage/ (22 Dec 2026, ticket T39NSNVCakiai4z6cL8I, snippet 10063 `signage-answers.php` and Elementor, NOT YET DEPLOYED)
+
+The visibility check of 23 Dec 2026 found Personalisation Hub in no AI answer about retail digital signage. /digital-signage/ (page 7020) owns these searches, so it gains one section per target question: the question as an H2, a 40 to 60 word answer, "What to check" and a short table. No new page: a second one would compete with 7020.
+
+| Band (CSS id) | Question | Visibility question |
+| --- | --- | --- |
+| `ph-ds-answers` | What should retailers look for in digital signage software? | retail-digital-signage-01 |
+| `ph-ds-answers` | How does personalised in-store digital signage work? | retail-digital-signage-05 |
+| `ph-ds-ai` | How does AI digital signage work in retail stores? | retail-digital-signage-02 |
+| `ph-ds-formats` | Which digital signage software suits supermarkets? (links to /industries/grocery/) | retail-digital-signage-03 |
+| `ph-ds-formats` | How do convenience stores use digital signage? (links to /industries/convenience/) | retail-digital-signage-04 |
+| `ph-ds-compare` | When is a plain digital signage CMS enough? (the comparison table) | retail-digital-signage-01 |
+
+- **Text and sources**: `sa_content()` in `signage-answers.php` holds every sentence and, for each answer and table row, the Help Centre articles or our own published page behind it. The AI section's triggers (live stock, weather, foot traffic, POS data) are the Help Centre's own examples; POS data is described as measurement, because no article says it switches a screen.
+- **Other vendors**: only Fusion Signage is compared, with the facts `cmp_fusion_content()` records (read on fusionsignage.com.au on 16 Dec 2026, dated under the table). Yodeck, OptiSigns and ScreenCloud are left out: their sites could not be opened from the build session, and "Not stated on its site" would itself be a claim about a site nobody read. To add one, read its site, then add a column with `vs_src` and a check date; the test fails on a vendor cell with no source or with words `comparison.php` does not record.
+- **Price**: the page's own pricing cards, in the words of the published cost answer (`digital-signage-02`), both figures always together. No other price.
+- **Question bank**: the six questions and answers are proposed entries owned by /digital-signage/ (sources attached). Once they pass their fact check and are published, the page's FAQ loop and its FAQPage show them with no deploy. A question is changed in the bank first, then in `sa_content()`.
+- **llms.txt and twins**: the page's `/llms.txt` line gains the six questions once the live page holds all four bands (`sa_llms_filter()`, `ph_llms_txt` priority 29). `?format=md` and `/llms-full.txt` are made from the rendered page, so they carry the sections by themselves.
+- **Tests**: `tests/signage-answers.test.php` and `tests/signage-answers-pages.test.mjs`, both run from `tests/run.php`.
+
+**For the deploy session** (personalisationhub.com WordPress MCP as `ph-mcp`):
+1. Publish snippet 10063 with the new `signage-answers.php` and the changed `main.php` (one `require_once`), byte-checked against the train head. No asset changes.
+2. `node ph-website/tools/signage-answers-pages.mjs plan` (no problems), then `apply --snapshots <dir>`, then `check` (exit 0). It inserts the four bands straight after `ph-ds-industries` on the page's own current data and leaves everything else as it is. Clear the Elementor cache.
+3. Refresh the edge cache for /digital-signage/, its `?format=md`, `/llms.txt` and `/llms-full.txt`. Check logged out: six question H2s; `?format=md` has the tables; the Digital Signage line in `/llms.txt` ends with the six questions; at 390px each table row is a card. Run `hero-layout.mjs --baseline <before json> --strict digital-signage` and `e2e-live.mjs`.
+4. Delete the preview draft "Digital Signage (preview T39NSNVCakiai4z6cL8I)" and regenerate `MANIFEST.json` from the deploy snapshot. Rollback: write the snapshot's `_elementor_data` back.
