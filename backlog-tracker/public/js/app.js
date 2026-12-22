@@ -13034,7 +13034,7 @@ function ensureFunnelUi() {
   if (funnelUi) return Promise.resolve(funnelUi);
   if (!funnelUiLoading) {
     funnelUiLoading = import(`./funnel-page.js${pageRetrySuffix("conversion-funnel")}`).then(({ mountFunnelPage }) => {
-      funnelUi = mountFunnelPage({ db, apiHeaders: consoleApiHeaders });
+      funnelUi = mountFunnelPage({ db, apiHeaders: consoleApiHeaders, canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("conversion-funnel") });
       return funnelUi;
     });
   }

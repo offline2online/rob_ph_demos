@@ -87,6 +87,16 @@ async function openFromNav(c, tab, btn, page) {
   await c.click(`#${btn}`, `open ${btn}`);
   await c.visible(`#${page}`, `${page} shows`);
 }
+// The Conversion Funnel's folded parts (public/js/folds.js), opened by key.
+async function unfold(c, ...keys) {
+  for (const k of keys) {
+    await c.click(`#funnel-page [data-fold="${k}"][aria-expanded="false"]`, `open the ${k} part`);
+    await c.page.waitForSelector(`#fold-${k}:not([hidden])`, { state: "attached" });
+  }
+}
+// The rows of the search question grid, top to bottom.
+const visRows = (c) => c.page.$$eval("#funnel-vis-grid .ag-pinned-left-cols-container [row-index]", (els) => els.sort((a, b) => a.getAttribute("row-index") - b.getAttribute("row-index")).map((e) => e.getAttribute("row-id")).join());
+const visCell = (id, col) => `#funnel-vis-grid [row-id="${id}"] [col-id="${col}"]`;
 // ── Scenario context ───────────────────────────────────────────────────────
 class Step extends Error {}
 function makeCtx(o, width) {
@@ -4565,10 +4575,10 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
       const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
       await until(async () => (await counts()) === "visitors=120,engaged=36,tools=14,leads=2,aceCreated=2,won=1,revenue=US$12400", "the funnel starts at Visitors, then Revenue", 8000);
-      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card above the funnel, not funnel steps.
+      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card, not funnel steps.
       const paid = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-paid [data-paid]")].map((el) => el.dataset.paid + "=" + el.querySelector(".funnel-paid-value").textContent.replace(/,/g, "")).join());
       await until(async () => (await paid()) === "impressions=1500,clicks=120,ctr=8%,paidVisitors=70", "the Paid card: impressions, clicks, CTR and paid visitors", 5000);
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-paid").compareDocumentPosition(document.getElementById("funnel-stages")) & Node.DOCUMENT_POSITION_FOLLOWING), "the Paid card sits above the funnel");
+      assert.ok(await c.page.evaluate(() => ["funnel-cards", "funnel-stages", "funnel-vis", "funnel-paid", "funnel-ind", "funnel-ai"].every((id, i, all) => !i || (document.getElementById(all[i - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING))), "the funnel first, then Search & AI visibility, then the supporting detail");
       assert.strictEqual(await c.page.$eval("#funnel-stages .funnel-stage", (li) => li.dataset.stage), "visitors", "the funnel's first row is Visitors");
       assert.match(await c.page.getAttribute('[data-stage="leads"] .funnel-info', "title"), /Demo requests: 12 \(GA4 event counts, not people\).*1 other lead \(not from the website\)/, "demo requests and the leads not in the funnel in the Leads tooltip");
       assert.match(await c.page.getAttribute('[data-stage="aceCreated"] .funnel-info', "title"), /Open 1 · won 1 · lost 0/, "the ACE row's tooltip splits open / won / lost");
@@ -4664,6 +4674,7 @@ const scenarios = [
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
       await c.visible('#funnel-vis [data-vis-question="retail-media-10"]', "the questions");
+      await unfold(c, "industries");
       const settled = () => c.page.waitForTimeout(400); // the scroll is over (steady-render.js, STILL_MS)
       // Writes as the server would: every listener on the page fires.
       const write = (col, id, data) => c.page.evaluate(([co, i, d]) => { const b = window.__fbStub; b.col(co).set(i, d); b.notify(); }, [col, id, data]);
@@ -4677,21 +4688,15 @@ const scenarios = [
       await settled();
       assert.ok(await same('#funnel-ind tr[data-ind="Grocery"]'), "By industry was not rewritten by an update to another section");
 
-      // 2. Reading the questions while the AI section far above grows: the row stays where it is on the screen.
-      const row = '#funnel-vis [data-vis-question="retail-media-15"]';
+      // 2. Reading By industry while Search & AI visibility far above it grows: the row stays where it is on the screen.
+      const row = '#funnel-ind tr[data-ind="Grocery"]';
       await c.page.$eval(row, (el) => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 300, behavior: "instant" }));
       await settled();
       const topOf = () => c.page.$eval(row, (el) => Math.round(el.getBoundingClientRect().top));
-      const aiHeight = () => c.page.$eval("#funnel-ai", (el) => el.offsetHeight);
-      const before = { top: await topOf(), ai: await aiHeight() };
-      await c.page.evaluate(() => {
-        const b = window.__fbStub;
-        const ok = new Date().toISOString();
-        b.col("funnelDaily").set("g1", { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", purpose: "user", count: 40, requests: 40, verified: 40 });
-        b.col("consoleConfig").set("funnelIngest", { lastRunAt: ok, ok: true, sources: { "ai-agents": { ok: true, lastSuccessAt: ok } } });
-        b.notify();
-      });
-      await until(async () => (await aiHeight()) > before.ai + 100, "the Human vs AI section to grow", 5000);
+      const visHeight = () => c.page.$eval("#funnel-vis", (el) => el.offsetHeight);
+      const before = { top: await topOf(), vis: await visHeight() };
+      await write("visibilityChecks", "v3", { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-12", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Kevel"], citedSources: [] });
+      await until(async () => (await visHeight()) > before.vis + 100, "the visibility section to grow", 5000);
       assert.ok(Math.abs((await topOf()) - before.top) <= 2, `the row being read stayed put: ${before.top} -> ${await topOf()}`);
 
       // 3. While the page is scrolling an update waits; it lands once the scroll has stopped.
@@ -4754,8 +4759,7 @@ const scenarios = [
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
       await c.visible("#funnel-ind", "the By industry section");
-      const pos = await c.page.evaluate(() => { const ind = document.getElementById("funnel-ind"); return { afterCards: !!(document.getElementById("funnel-cards").compareDocumentPosition(ind) & Node.DOCUMENT_POSITION_FOLLOWING), beforePaid: !!(ind.compareDocumentPosition(document.getElementById("funnel-paid")) & Node.DOCUMENT_POSITION_FOLLOWING) }; });
-      assert.deepStrictEqual(pos, { afterCards: true, beforePaid: true }, "directly under the headline cards, above the Paid card and the funnel");
+      await unfold(c, "industries");
       const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
       await until(async () => JSON.stringify((await rows()).slice(0, 2)) === JSON.stringify([["Telco", "40", "20%"], ["Grocery", "25", "13%"]]), "rows by visitors with their share", 8000);
       let r = await rows();
@@ -4884,6 +4888,8 @@ const scenarios = [
       assert.deepStrictEqual([await card("visitors"), await card("leads"), await ind("Telco", "visitors"), await ind("Telco", "engaged")], ["200", "2", "60", "40"], "unfiltered: each visitor once");
       // Visitors by channel: every channel, in the Paid / acquisition area.
       await c.visible("#funnel-paid .funnel-chan", "the Visitors by channel card");
+      assert.strictEqual(await c.page.locator("#funnel-paid .funnel-chan-row:visible").count(), 0, "its list is folded away");
+      await unfold(c, "channels");
       const chans = await c.page.$$eval("#funnel-paid .funnel-chan-row", (els) => els.map((e) => [e.dataset.chan, e.querySelector(".funnel-chan-count").textContent.trim()]));
       assert.deepStrictEqual(chans, [["Google Ads", "0"], ["Organic", "150"], ["Direct", "0"], ["Referral", "20"], ["AI assistants", "30"], ["AWS Marketplace", "0"]]);
       assert.match(await c.page.getAttribute('#funnel-paid .funnel-chan-row[data-chan="AI assistants"] .funnel-info', "title"), /AI assistant's answer.*people, counted in Visitors/);
@@ -4946,6 +4952,7 @@ const scenarios = [
       // The section sits under the headline cards: chart, three lines, purposes, operators.
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-cards").compareDocumentPosition(document.getElementById("funnel-ai")) & Node.DOCUMENT_POSITION_FOLLOWING));
       await c.visible("#funnel-ai .funnel-ai-chart", "the Human vs AI chart");
+      await unfold(c, "ai-requests", "industries");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai", "fromAi"]);
       assert.match(await c.page.getAttribute("#funnel-ai .funnel-ai-head .funnel-info", "title"), /different units/);
       const purposes = () => c.page.$$eval("#funnel-ai [data-ai-purpose]", (els) => els.map((e) => `${e.dataset.aiPurpose}=${e.querySelector(".funnel-chan-count").textContent.trim()}`).join());
@@ -4994,12 +5001,12 @@ const scenarios = [
   },
   {
     // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the three focus groups only,
-    // one tab each (Retail media first and selected); a tab holds only its group: scorecard, head-to-head, trend, Named
-    // instead, the questions (absent or not checked by default, all on a toggle) and its work. The selected tab is in the
+    // one card each, which is its tab (Retail media first and selected). Selecting one shows its detail and sets the question
+    // grid's Sector filter (fNGyjYNDMveisTEYYA2Z). The selected tab is in the
     // URL and survives a reload; the page's Industry filter selects a focus group's tab and is otherwise ignored; an
-    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the tabs
-    // scroll sideways and the page does not.
-    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, question gaps and all, add and deactivate a question",
+    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the cards
+    // stack and the page does not scroll sideways.
+    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, the question grid and side panel, add and deactivate a question",
     seed: () => seed({
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 }, t3: { date: "2026-11-02", source: "ga4-industry-users", industry: "Retail media", users: 30 } },
       visibilityQuestions: {
@@ -5023,27 +5030,30 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
-      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-ind").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under By industry");
-      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.textContent.trim()}=${e.getAttribute("aria-selected")}`));
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-stages").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under the funnel");
+      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector(".vis-card-title").textContent.trim()}=${e.getAttribute("aria-selected")}`));
       assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false"], "three tabs, Retail media selected");
       const panel = () => c.page.$$eval("#funnel-vis [role=tabpanel] [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
       assert.strictEqual(await panel(), "retail-media", "only Retail media's panel");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media"], "the scorecard is the open tab's only");
-      const said = () => c.page.$eval("#funnel-vis-body", (el) => el.innerText);
+      const said = () => c.page.$eval("#funnel-vis", (el) => el.innerText);
+      const bank = "#funnel-vis a[href='#question-bank']";
+      assert.strictEqual(await c.page.locator(bank).count(), 1, "one link to the website's own questions");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-instead");
       assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
       const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
       assert.strictEqual(await tile("named"), "100%", "Retail media named in its one AI answer");
       assert.strictEqual(await tile("ranked"), "–", "no search checked yet");
-      // Questions: absent or not checked by default; All questions on the toggle.
-      const qids = () => c.page.$$eval("#funnel-vis [data-vis-question]", (els) => els.map((e) => e.dataset.visQuestion).join());
-      assert.strictEqual(await qids(), "retail-media-05", "only the question not checked yet (04 is named and cited)");
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-qview="gaps"]')).trim(), "Absent or not checked (1)");
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await until(async () => (await qids()) === "retail-media-04,retail-media-05", "every Retail media question", 3000);
-      await c.click('#funnel-vis [data-vis-expand="retail-media-04"]', "expand a question");
-      await c.visible('#funnel-vis [data-vis-history="retail-media-04"]', "its history");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-question="retail-media-04"] [data-vis-cell="google-ai-overview"]')).trim(), "Named, cited");
+      // The grid follows the category; an unchecked question says so and is never zero; a row opens the side panel.
+      await until(async () => (await visRows(c)) === "retail-media-04,retail-media-05", "Retail media's questions, the checked one first", 8000);
+      assert.strictEqual((await c.text(visCell("retail-media-04", "ph"))).trim(), "Named, cited");
+      for (const col of ["winner", "ph", "v-broadsign", "checked"]) assert.strictEqual((await c.text(visCell("retail-media-05", col))).trim(), "Not checked", `${col} of an unchecked question`);
+      await c.click('#funnel-vis [data-vis-question="retail-media-04"]', "open a question");
+      await c.visible('#vis-drawer [data-vis-history="retail-media-04"]', "its history in the side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /Named, cited[\s\S]*VendorC[\s\S]*personalisationhub\.com/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#vis-drawer", "Escape closes it");
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visOpen), "retail-media-04", "focus goes back to the question");
       // Omni-channel personalisation: its four starting competitors (goHunyb85omM2rNY1m70); one question is too thin to add more.
       await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
       await until(async () => (await panel()) === "omnichannel-personalisation", "its panel", 3000);
@@ -5051,20 +5061,22 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "aria-selected"), "true");
       const op = '#funnel-vis [data-vis-h2h="omnichannel-personalisation"]';
       assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "set");
-      assert.match(await c.page.getAttribute(`${op} .funnel-ai-sub .funnel-info`, "title"), /naming Dynamic Yield, Emarsys, MoEngage and Salesforce\..*Vendors are added from the data once answers to 5 questions are recorded/);
+      assert.match(await c.page.getAttribute(`${op} .vis-part-head .funnel-info`, "title"), /naming Dynamic Yield, Emarsys, MoEngage and Salesforce\..*Vendors are added from the data once answers to 5 questions are recorded/);
       assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
-      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1", "dynamicyield=0 of 1", "emarsys=0 of 1", "moengage=0 of 1", "salesforce=1 of 1"]);
-      assert.strictEqual(await c.page.locator(`${op} [data-vis-also]`).count(), 0, "no Also named line");
+      const od = '#funnel-vis [data-vis-detail="omnichannel-personalisation"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${od} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${od} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1", "dynamicyield=0 of 1", "emarsys=0 of 1", "moengage=0 of 1", "salesforce=1 of 1"]);
+      assert.strictEqual(await c.page.locator(`${od} [data-vis-also]`).count(), 0, "no Also named line");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-vendor]", (els) => els.map((e) => e.dataset.visVendor)), ["Broadsign", "Salesforce"], "Named instead");
-      assert.strictEqual(await qids(), "omnichannel-personalisation-01", "absent: in no top 10, not named, not cited");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-01", "the grid to follow the category", 3000);
+      assert.strictEqual((await c.text(visCell("omnichannel-personalisation-01", "winner"))).trim(), "Salesforce");
       // Digital signage for retail: Broadsign, onQ Digital, Fusion Signage and Engagis; Criteo is not tracked here.
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       await until(async () => (await panel()) === "retail-digital-signage", "its panel", 3000);
       const ds = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
       assert.deepStrictEqual(await c.page.$$eval(`${ds} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
-      assert.strictEqual((await c.text(`${ds} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]`)).trim(), "1 of 1");
-      assert.strictEqual(await c.page.locator(`${ds} [data-vis-also]`).count(), 0, "Criteo only on Retail media");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-detail="retail-digital-signage"] [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]')).trim(), "1 of 1");
+      assert.strictEqual(await c.page.locator("#funnel-vis [data-vis-also]").count(), 0, "Criteo only on Retail media");
       // Arrow keys move between tabs.
       await c.page.focus('#funnel-vis [data-vis-tab="retail-digital-signage"]');
       await c.page.keyboard.press("ArrowLeft");
@@ -5076,11 +5088,7 @@ const scenarios = [
       await c.visible('#funnel-vis [data-vis-ind="retail-digital-signage"]', "the same tab after a reload");
       assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected"), "true");
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/retail-digital-signage", "the URL is kept");
-      // On a phone the tabs scroll sideways and the page does not.
-      if (c.width <= 640) {
-        assert.strictEqual(await c.page.$eval("#funnel-vis .vis-tabs", (el) => getComputedStyle(el).overflowX), "auto", "the tab bar scrolls sideways");
-        assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
-      }
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       // An editor adds a question: the focus groups only, the open tab by default.
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
@@ -5094,8 +5102,11 @@ const scenarios = [
       await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "the question's three-dots menu");
       await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
       await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/retail-digital-signage-01" && w.data && w.data.active === false), "the deactivate write", 5000);
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await c.visible('#funnel-vis [data-vis-question="retail-digital-signage-01"] .vis-pill', "the Inactive pill");
+      await c.click('#funnel-vis [data-vis-show="inactive"]', "Inactive");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-01", "the inactive question, kept", 3000);
+      await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "its menu");
+      await c.visible('#funnel-vis-pop [data-vis-act="activate"]', "Reactivate");
+      await c.page.keyboard.press("Escape");
       // The page's Industry filter: Retail media selects its tab; Grocery leaves the tabs as they are.
       await c.page.click("#funnel-filter-btn");
       await c.visible("#funnel-sheet", "the Filter sheet");
@@ -5126,6 +5137,7 @@ const scenarios = [
       await c.visible('#funnel-vis [data-vis-question="retail-media-01"]', "the question row");
       assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="retail-media-01"]').isVisible(), false, "no three-dots menu for a viewer");
+      await unfold(c, "vis-scorecard", "vis-work");
       assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-tile-metric="ranked"] .vis-tile-share', (el) => el.textContent.trim()), "0%");
       // QYFI58W1pVdzP0lvK08R: the work list reads every ticket, which only an admin may.
       assert.strictEqual((await c.text('#funnel-vis [data-vis-work-state="unavailable"]')).trim(), "Shown to admins");
@@ -5336,11 +5348,72 @@ const scenarios = [
     // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn,
     // CmyZ9LwO1iig8O16FmhS: on the Retail media tab, "PH vs competitors" (always open): the share of AI answers naming
     // Personalisation Hub and each of Retail media's competitors (Broadsign, onQ Digital, Fusion Signage, Engagis) per run,
-    // each line drawn differently, and the latest run per surface with PH's named and cited counts ("Not checked" where
+    // each line in its own colour with its own marker and label, and, folded away, the latest run per surface with PH's named and cited counts ("Not checked" where
     // the surface never checks them). "onQ Digital Group" counts as onQ Digital, "OnQ Solutions" does not; "Fusion" alone
-    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry or column, only a
+    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry, bar or column, only a
     // separate quieter "Also named: Criteo n of m" line per surface with an info tooltip. A question's location shows
     // beside its text and is set in the form.
+    name: "Conversion Funnel: Search & AI visibility - summary first: cards, ranked bars, Fix next, stale check warning; the grid sorts by a competitor and filters by sector and Losing",
+    seed: () => {
+      const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      const ai = (n, slug, i, otherVendors, named = false, citedSources = []) => [`${day(n)}_google-ai-overview_${slug}-${i}`, { runDate: day(n), surface: "google-ai-overview", questionId: `${slug}-${i}`, industry: slug, siteRank: null, named, cited: named, otherVendors, citedSources }];
+      return seed({
+        visibilityQuestions: Object.fromEntries([...[1, 2, 3, 4, 5, 6].map((i) => ["retail-media", i]), ...[1, 2].map((i) => ["retail-digital-signage", i])].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),
+        visibilityChecks: Object.fromEntries([
+          ai(20, "retail-media", 1, ["Broadsign", "Criteo"]), ai(20, "retail-media", 2, ["Broadsign", "Kevel"]), ai(20, "retail-media", 3, ["Broadsign"]),
+          ai(10, "retail-media", 1, ["Kevel", "Criteo"]), ai(10, "retail-media", 2, ["Broadsign"], false, ["broadsign.com"]), ai(10, "retail-media", 3, ["Broadsign"], true), ai(10, "retail-media", 4, ["Broadsign", "Engagis"]), ai(10, "retail-media", 5, ["Criteo"]),
+          ai(10, "retail-digital-signage", 1, ["Broadsign"]), ai(10, "retail-digital-signage", 2, ["Engagis"], false, ["engagis.com.au"]),
+        ]),
+      });
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      // The last check is ten days old.
+      await c.visible("#funnel-vis [data-vis-stale]", "the warning");
+      assert.match(await c.text("#funnel-vis [data-vis-stale]"), /Last check .*, 10 days ago/);
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      // A card: counts with every share, the gap and which way it moved; one run, no trend.
+      const row = (slug, k) => c.text(`#funnel-vis [data-vis-tab="${slug}"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await row("retail-media", "ph"), await row("retail-media", "leader")], ["Personalisation Hub 12.5% 1 of 8", "Broadsign 75% 6 of 8"]);
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-trend]')).trim(), "Closing");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-tab="retail-digital-signage"] [data-vis-card-trend]').count(), 0, "one run: no trend");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-bar]", (els) => els.map((e) => e.dataset.visBar)), ["broadsign", "kevel", "engagis", "ph"], "ranked, no Criteo");
+      // Fix next: a leader named and Personalisation Hub not; each opens its question.
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-fix]", (els) => els.map((e) => e.dataset.visOpen)), ["retail-media-4", "retail-media-2", "retail-media-1"]);
+      await c.click('#funnel-vis [data-vis-open="retail-media-2"][data-vis-fix]', "a question to fix");
+      await c.visible("#vis-drawer", "its side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-panel-score="broadsign"]'), /Named, website cited\s*2/);
+      await c.click("#vis-drawer-close", "close it");
+      // The grid, on Retail media: the losing questions first; a click on Broadsign puts its best scores on top, unchecked last.
+      await until(async () => (await visRows(c)) === "retail-media-1,retail-media-2,retail-media-4,retail-media-3,retail-media-5,retail-media-6", "Retail media's questions, losing first", 8000);
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis-grid .ag-header-cell[col-id^="v-"]', (els) => els.map((e) => e.getAttribute("col-id")).sort()), ["v-broadsign", "v-engagis", "v-fusion", "v-kevel", "v-onq"], "a column per competitor");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort by Broadsign");
+      await until(async () => (await visRows(c)) === "retail-media-2,retail-media-4,retail-media-3,retail-media-1,retail-media-5,retail-media-6", "Broadsign's scores in order", 3000);
+      assert.strictEqual((await c.text(visCell("retail-media-6", "v-broadsign"))).trim(), "Not checked");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort the other way");
+      await until(async () => (await visRows(c)).endsWith("retail-media-2,retail-media-6"), "unchecked still last", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing");
+      await until(async () => (await visRows(c)).split(",").sort().join() === "retail-media-1,retail-media-2,retail-media-4", "a competitor named and Personalisation Hub not", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing off");
+      // Another sector, by the filter above the grid; then all of them, with the Sector column back.
+      await c.click('#funnel-vis-filters [data-vis-filter="sector"]', "the Sector filter");
+      await c.click('.pl-pop input[data-v="retail-media"]', "untick Retail media");
+      await c.click('.pl-pop input[data-v="retail-digital-signage"]', "tick Digital signage for retail");
+      await c.page.keyboard.press("Escape");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Engagis"]', "sort by Engagis");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-2,retail-digital-signage-1", "Engagis's scores in order", 3000);
+      await c.click("#funnel-vis-clear", "Clear filters");
+      await until(async () => (await visRows(c)).split(",").length === 8, "every question", 3000);
+      if (c.width > 640) await c.visible('#funnel-vis-grid .ag-header-cell[col-id="sector"]', "the Sector column");
+      // One colour per vendor everywhere: card, bars, chart, grid.
+      const colours = await c.page.$$eval('#funnel-vis [data-vis-colour="broadsign"], #funnel-vis [data-vis-line="broadsign"], #funnel-vis .vis-dot[data-line="broadsign"]', (els) => [...new Set(els.map((e) => getComputedStyle(e).color))]);
+      assert.deepStrictEqual(colours, ["rgb(214, 40, 40)"]);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
     name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign, onQ Digital, Fusion Signage and Engagis by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
     seed: () => seed({
       visibilityQuestions: {
@@ -5366,44 +5439,53 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
-      const h2h = '#funnel-vis [data-vis-ind="retail-media"] [data-vis-h2h="retail-media"]';
+      const h2h = '#funnel-vis [data-vis-h2h="retail-media"]', detail = '#funnel-vis [data-vis-detail="retail-media"]';
       await c.visible(h2h, "the PH vs competitors block");
-      assert.ok(await c.page.$eval(h2h, (el) => el.previousElementSibling && el.previousElementSibling.classList.contains("vis-tops")), "it sits under Retail media's scorecard and target to beat");
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
-      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-fold]`).count(), 0, "always open, no fold");
+      assert.strictEqual(await c.page.locator(`${h2h} [data-fold]`).count(), 0, "always open, no fold");
       assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
-      assert.match(await c.page.getAttribute(`${h2h} .funnel-ai-sub .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
+      assert.match(await c.page.getAttribute(`${h2h} .vis-part-head .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
       for (const l of ["ph", "broadsign", "onq", "fusion", "engagis"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
       assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
-      assert.match(await c.page.$eval(`${h2h} .vis-chart circle[data-line="broadsign"][data-vis-run="2026-12-13"] title`, (el) => el.textContent), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="onq"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
+      assert.match(await c.page.$eval(`${h2h} .vis-dot[data-line="broadsign"][data-vis-run="2026-12-13"]`, (el) => el.title), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="onq"]`, (els) => els.map((e) => e.title)),
         ["onQ Digital, 12 Dec 2026: 0% (0 of 2 answers)", "onQ Digital, 13 Dec 2026: 33.3% (1 of 3 answers)"], "onQ Digital Group counts as onQ Digital; OnQ Solutions does not");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="fusion"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="fusion"]`, (els) => els.map((e) => e.title)),
         ["Fusion Signage, 12 Dec 2026: 0% (0 of 2 answers)", "Fusion Signage, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Fusion Signage counts; a bare Fusion does not");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-chart circle[data-line="engagis"] title`, (els) => els.map((e) => e.textContent)),
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="engagis"]`, (els) => els.map((e) => e.title)),
         ["Engagis, 12 Dec 2026: 0% (0 of 2 answers)", "Engagis, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Impress Plus counts as Engagis");
-      const dash = (l) => c.page.$eval(`${h2h} .vis-chart polyline[data-line="${l}"]`, (el) => getComputedStyle(el).strokeDasharray);
-      const dashes = await Promise.all(["ph", "broadsign", "onq", "fusion", "engagis"].map(dash));
-      assert.strictEqual(new Set(dashes).size, 5, `every line is drawn differently: ${dashes.join(" | ")}`);
-      const cell = (s, k) => c.text(`${h2h} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
+      // fNGyjYNDMveisTEYYA2Z: a colour and a marker each, a name at every line's end, Personalisation Hub teal and heaviest.
+      const look = await c.page.$$eval(`${h2h} [data-vis-line]`, (els) => els.map((e) => [e.dataset.visLine, getComputedStyle(e).color, e.querySelector("svg").innerHTML]));
+      assert.deepStrictEqual([look.length, new Set(look.map((x) => x[1])).size, new Set(look.map((x) => x[2])).size], [5, 5, 5], "every vendor has its own colour and marker");
+      assert.strictEqual(look[0][1], "rgb(22, 155, 194)", "Personalisation Hub is the brand teal");
+      const weight = (l) => c.page.$eval(`${h2h} polyline[data-line="${l}"]`, (e) => parseFloat(getComputedStyle(e).strokeWidth));
+      assert.ok((await weight("ph")) >= 2 * (await weight("broadsign")), "and the heaviest line");
+      const ends = await c.page.$$eval(`${h2h} .vis-end`, (els) => els.map((e) => e.getBoundingClientRect().top).sort((x, y) => x - y));
+      assert.ok(ends.length === 5 && ends.every((y, k) => !k || y - ends[k - 1] >= 15), "the names at the ends never overlap");
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap a legend item");
+      assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-line="onq"]`, "aria-pressed"), "true");
+      await until(async () => (await c.page.$eval(`${h2h} polyline[data-line="broadsign"]`, (e) => +getComputedStyle(e).opacity)) < 0.3 && (await c.page.$eval(`${h2h} polyline[data-line="onq"]`, (e) => +getComputedStyle(e).opacity)) === 1, "its line to stand out", 3000);
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap it again");
+      await unfold(c, "vis-surfaces");
+      const cell = (s, k) => c.text(`${detail} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
       const cells = (s) => Promise.all(["ph", "ph-cited", "broadsign", "onq", "fusion", "engagis"].map((k) => cell(s, k)));
       assert.deepStrictEqual(await cells("google-ai-overview"), ["1 of 3", "0 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
       assert.deepStrictEqual(await cells("web-search"), ["Not checked", "Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
-      assert.strictEqual(await c.page.locator(`${h2h} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      assert.strictEqual(await c.page.locator(`${detail} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
       // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
-      const also = `${h2h} [data-vis-also="criteo"]`;
+      const also = `${detail} [data-vis-also="criteo"]`;
       await c.visible(also, "the Also named line");
       assert.strictEqual((await c.text(also)).replace(/\s+/g, " ").trim().replace(/\s*info$/, ""), "Also named: Criteo 2 of 3 Google AI Overview · 0 of 2 Web search");
       assert.strictEqual(await c.page.getAttribute(`${also} .funnel-info`, "title"), "Tracked to see whether Personalisation Hub appears next to Criteo; not a competitor. CitrusAd and PromoteIQ count as Criteo.");
       assert.ok(await c.page.$eval(also, (el) => el.previousElementSibling && !!el.previousElementSibling.querySelector(".vis-h2h-table")), "it sits under the table, apart from it");
       assert.ok(await c.page.$eval(also, (el) => parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentElement.querySelector(".vis-h2h-table td")).fontSize)), "quieter than the table");
-      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
-      assert.match(await c.text(`${h2h} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
+      assert.match(await c.text(`${detail} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
       // Nowhere in the section does "vs", "competitor" or "rival" sit next to Criteo: in the text, a tooltip or a label
       // (the Also named line's own tooltip says "not a competitor", the wording the ticket gives).
-      const said = await c.page.$eval("#funnel-vis-body", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
+      const said = await c.page.$eval("#funnel-vis", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
       assert.ok(!/(\bvs\b|versus|competitor|rival|head-to-head)[^\n]{0,40}criteo|criteo[^\n]{0,40}(\bvs\b|versus|competitor|rival|head-to-head)/i.test(said), "Criteo is never beside vs, competitor, rival or head-to-head");
       assert.ok(!/\(competitor\)|\(also named\)|rival/i.test(said), "no vendor label carries a competitor or also-named suffix");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="grocery"]').count(), 0, "Grocery is not shown");
@@ -5415,7 +5497,8 @@ const scenarios = [
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-location]').count(), 0, "a question with no location shows none");
       await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
       // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-cell]', (els) => [...new Set(els.map((e) => e.textContent.trim()))]), ["–"], "not checked yet on any surface");
+      assert.strictEqual((await c.text(visCell("retail-media-14", "ph"))).trim(), "Not checked", "not checked yet on any surface");
+      assert.strictEqual(await c.page.locator('#funnel-vis-grid [col-id="v-criteo"], #funnel-vis [data-vis-bar="criteo"], #funnel-vis [data-vis-card-row] [data-vis-colour="criteo"]').count(), 0, "Criteo has no column, bar or place on a card");
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
       assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
@@ -5454,14 +5537,17 @@ const scenarios = [
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       const h = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
       await c.visible(h, "the head-to-head");
-      const legend = await c.page.$$eval(`${h} [data-vis-vendor-line]`, (els) => els.map((e) => `${e.children[1].textContent}${e.querySelector("[data-vis-from-data]") ? "*" : ""}`));
+      const legend = await c.page.$$eval(`${h} [data-vis-vendor-line]`, (els) => els.map((e) => `${e.querySelector("button span").textContent}${e.querySelector("[data-vis-from-data]") ? "*" : ""}`));
       assert.deepStrictEqual(legend, ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis", "OptiSigns*", "ScreenCloud*", "V1*", "V2*", "Yodeck*"], "the added vendors are marked, the fixed ones are not; no Criteo or Walmart Connect");
-      const strokes = await c.page.$$eval(`${h} .vis-chart polyline`, (els) => els.map((e) => { const g = getComputedStyle(e); return `${g.strokeDasharray}|${g.strokeWidth}|${g.opacity}`; }));
-      assert.deepStrictEqual([strokes.length, new Set(strokes).size], [10, 10], "every line is drawn differently");
+      const looks = await c.page.$$eval(`${h} [data-vis-line]`, (els) => els.map((e) => getComputedStyle(e).color));
+      assert.deepStrictEqual([looks.length, new Set(looks).size], [10, 10], "every vendor has its own colour, the added ones too");
       assert.strictEqual((await c.text(`${h} [data-vis-dropped-vendor="oldco"]`)).trim(), "Old Co (1 Dec 2026)");
       assert.match(await c.page.getAttribute(`${h} [data-vis-dropped-vendor="oldco"]`, "title"), /^1 Dec 2026: 2 of 5; 8 Dec 2026: 0 of 5/, "its history is kept");
-      const target = await c.page.$$eval('#funnel-vis [data-vis-target="retail-digital-signage"] [data-vis-target-row]', (els) => els.map((e) => [...e.children].map((x) => x.textContent.trim()).filter(Boolean).join(" | ")));
-      assert.deepStrictEqual(target, ["OptiSigns, ScreenCloud, V1 and V2 | 40% | 6 of 15", "Personalisation Hub | 13.3% | 2 of 15", "Gap | 26.7 pts behind"]);
+      const card = '#funnel-vis [data-vis-tab="retail-digital-signage"]';
+      const line = (k) => c.text(`${card} [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await line("ph"), await line("leader"), (await c.text(`${card} [data-vis-card-gap]`)).trim()], ["Personalisation Hub 13.3% 2 of 15", "OptiSigns and 3 more 40% 6 of 15", "26.7 pts behind"]);
+      assert.match(await c.page.getAttribute(card, "title"), /^OptiSigns, ScreenCloud, V1 and V2: 6 of 15 AI answers\. 3 runs/);
+      await unfold(c, "vis-work");
       await c.visible('#funnel-vis [data-vis-work-item="aim"]', "the work ticket");
       assert.strictEqual((await c.text('#funnel-vis [data-vis-work-item="aim"] [data-vis-work-aimed]')).trim(), "OptiSigns: Signage question 1");
       assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
@@ -5501,8 +5587,8 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-work");
       await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media scorecard");
-      assert.ok(await c.page.evaluate(() => { const t = document.querySelector("#funnel-vis [role=tablist]"); const b = document.querySelector("#funnel-vis .vis-score-wrap"); return !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), "the scorecard sits at the top of the tab, under the tab bar");
       const tile = (slug, m, col) => c.text(`#funnel-vis [data-vis-tile="${slug}"] [data-vis-tile-metric="${m}"] ${col}`).then((t) => t.trim());
       // Retail media, Named: 50% at the 12 Dec baseline and on 13 Dec, 0% on 15 Dec.
       assert.strictEqual(await tile("retail-media", "named", ".vis-tile-share"), "0%");
@@ -5514,7 +5600,6 @@ const scenarios = [
       // In top 10: 0 of 2 at the baseline, 1 of 2 on 15 Dec.
       assert.strictEqual(await tile("retail-media", "ranked", ".vis-tile-share"), "50%");
       assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="ranked"] [data-vis-vs="baseline"]', (el) => el.classList.contains("up")), "coloured up");
-      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-unchecked="retail-media"]').count(), 0, "every Retail media question was checked");
       // Work status for Retail media: tickets naming it, live first with the day it went live; an archived ticket that
       // never went live is left out, and one naming only signage and connected wording is on another tab.
       await c.visible("#funnel-vis [data-vis-work-item]", "the work list");
@@ -5526,35 +5611,34 @@ const scenarios = [
       // The live date is a marker on Retail media's trend, after the 13 Dec run and before the 15 Dec one.
       const trend = '#funnel-vis [data-vis-trend="retail-media"]';
       assert.deepStrictEqual(await c.page.$$eval(`${trend} [data-vis-mark]`, (els) => els.map((e) => e.dataset.visMark)), ["2026-12-14"]);
-      assert.match(await c.page.$eval(`${trend} [data-vis-mark] title`, (el) => el.textContent), /Went live 14 Dec 2026: SEO: one target search per retail media/);
+      assert.match(await c.page.$eval(`${trend} [data-vis-mark]`, (el) => el.title), /Went live 14 Dec 2026: SEO: one target search per retail media/);
       assert.strictEqual(await c.page.getAttribute(`${trend} [data-vis-baseline]`, "data-vis-baseline"), "2026-12-12", "the baseline marked");
-      const xOf = (sel) => c.page.$eval(sel, (el) => Number(el.getAttribute("cx") || el.getAttribute("x1")));
-      const [x13, x14, x15] = [await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark] line`), await xOf(`${trend} circle[data-line="named"][data-vis-run="2026-12-15"]`)];
+      const xOf = (sel) => c.page.$eval(sel, (el) => parseFloat(el.style.left));
+      const [x13, x14, x15] = [await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark]`), await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-15"]`)];
       assert.ok(x13 < x14 && x14 < x15, "on a time axis");
       assert.strictEqual(await c.page.locator(`${trend} [data-vis-baseline-only]`).count(), 0);
       // Retail media's PH and Broadsign lines across the 12, 13 and 15 Dec runs; Criteo only in the Also named line.
-      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] circle[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] .vis-dot[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="retail-media"] [data-line="criteo"]').count(), 0);
-      assert.match((await c.text('#funnel-vis [data-vis-h2h="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
+      assert.match((await c.text('#funnel-vis [data-vis-detail="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
       // Omni-channel personalisation at its baseline: no change yet, one run, one question not checked.
       await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
       await c.visible('#funnel-vis [data-vis-tile="omnichannel-personalisation"]', "its scorecard");
       assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="baseline"]'), "Baseline");
       assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="previous"]'), "–");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]')).trim(), "1 not checked yet");
-      await c.click('#funnel-vis [data-vis-qview="all"]', "All questions");
-      await c.click('#funnel-vis [data-vis-unchecked="omnichannel-personalisation"]', "the not checked yet count");
-      await until(async () => c.page.evaluate(() => document.activeElement && document.activeElement.id === "funnel-vis-q-omnichannel-personalisation"), "the question list to take focus", 3000);
-      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-qview="gaps"]', "aria-pressed"), "true", "back on the absent or not checked questions");
+      // The number never checked goes to those questions, whatever their category.
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked count");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-04", "just the question never checked", 5000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.id), "funnel-vis-questions", "the questions take focus");
       const op = '#funnel-vis [data-vis-trend="omnichannel-personalisation"]';
       assert.strictEqual((await c.text(`${op} [data-vis-baseline-only]`)).trim(), "Baseline only");
-      assert.strictEqual(await c.page.locator(`${op} circle[data-line="named"]`).count(), 1);
+      assert.strictEqual(await c.page.locator(`${op} .vis-dot[data-line="named"]`).count(), 1);
       assert.strictEqual(await c.page.locator(`${op} [data-vis-mark]`).count(), 0, "no work names it");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), [], "no work names Omni-channel personalisation");
       // Digital signage for retail: the ticket naming signage.
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       await c.visible('#funnel-vis [data-vis-work-item="sw2"]', "its work");
-      assert.strictEqual((await c.text('#funnel-vis [data-vis-tile="retail-digital-signage"] [data-vis-unchecked-none]')).trim(), "No questions yet");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },
