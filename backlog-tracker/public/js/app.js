@@ -39,7 +39,8 @@ import { initNavShell } from "./nav-shell.js";
 import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
-import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText } from "./schedule-time.js";
+import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText, scheduleWaiting } from "./schedule-time.js";
+import { createSchedulePanel, scheduledButtonHTML, scheduledHash, scheduledRoute } from "./schedule-panel.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { previewLinksHTML } from "./preview-links.js";
 import { promotePageFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
@@ -486,6 +487,10 @@ let dashboardUi = null;
 // (flashPendingNextActions). Declared up here for the same reason.
 const pendingNextActionFlash = {};
 let dashboardUiLoading = null;
+// The Scheduled panel (schedule-panel.js) and the recurring tasks it lists
+// (scheduleSeries). Declared up here because renderNow() draws from both.
+let schedulePanel = null;
+let scheduleSeries = [];
 let projects = [];
 let projectsLoaded = false;
 // releaseGroups/{id} (release-groups.js): projects that ship in one
@@ -666,6 +671,41 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest(".project-options, .faq-article-options")) closeAllOptionMenus();
 });
 
+// ── The Scheduled panel (36KDXzYu1f8PehhD51rM, schedule-panel.js) ─────────
+// It lies over the board, so opening it from anywhere else goes there first.
+function openScheduledPanel(pid, ticketId = "") {
+  if (!sectionAllowed("agent-board")) { returnToBoard(); return; }
+  if (anySubPageOpen()) closeAllSubPages();
+  setRouteHash(scheduledHash(pid, ticketId));
+  updateTopbarTitle();
+  schedulePanel.open(pid, ticketId);
+}
+schedulePanel = createSchedulePanel({
+  items: () => items.map((i) => (i.projectId ? i : { ...i, projectId: GENERAL_PROJECT_ID })),
+  series: () => scheduleSeries, projects: () => getRenderedProjects(), projectsLoaded: () => projectsLoaded,
+  me: myEmail, isAdmin: () => currentConsoleRole() === "admin", canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("agent-board"),
+  fireBlock: (item) => ownerFireBlock(item, viewerFireState()),
+  flagLine: (item) => {
+    const st = cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) });
+    return { line: st.line, canAnswer: st.action === "answer" };
+  },
+  columnLabel: (item) => (COLUMNS.find((c) => c.key === (item.status || "backlog")) || { label: "Archived" }).label,
+  schedulable: (pid) => items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !i.patchReady && !scheduleWaiting(i)
+    && !ticketsStillBuilding(projects.find((p) => p.id === pid)).includes(i.id) && scheduleOwnerOk(i, myEmail())),
+  saveTicket: (id, patch) => updateDoc(doc(db, "backlogItems", id), { ...patch, updatedAt: serverTimestamp() }),
+  saveSeries: (id, patch) => updateDoc(doc(db, "scheduleSeries", id), patch),
+  serverTime: () => serverTimestamp(),
+  openTicket: async (id) => {
+    if (!allItems.some((i) => i.id === id)) await ensureArchivedItems().catch(() => {});
+    if (!allItems.some((i) => i.id === id)) { await showAlert("This ticket is not on your board, or was deleted."); return; }
+    openEditItemModal(id);
+  },
+  answerTicket: (id) => openResolveModal(id, { answer: true }),
+  dialog: showFieldDialog, alert: (m) => showAlert(m), confirm: showConfirmDialog,
+  toggleMenu: toggleOptionMenu, closeMenus: closeAllOptionMenus,
+  onClose: () => { if (scheduledRoute(window.location.hash)) setRouteHash("#board", { replace: true }); updateTopbarTitle(); },
+});
+
 // ── Left nav drawer (hamburger) — the header's own "FAQ Center" links moved
 // in here, leaving only "+ New project" in the topbar. "Archived projects"
 // lives inside the Settings page now, not as its own drawer entry (see
@@ -705,6 +745,7 @@ document.addEventListener("keydown", (e) => {
 // "Settings" to "FAQ Management" (or back), which rendered both blocks
 // stacked on screen simultaneously.
 function closeAllSubPages() {
+  if (schedulePanel) schedulePanel.close({ silent: true });
   const deniedPage = document.getElementById("access-denied-page");
   if (deniedPage) deniedPage.hidden = true;
   closeArchivePage();
@@ -1255,6 +1296,10 @@ function cardHTML(item) {
   const scheduleBadge = scheduleText
     ? `<span class="review-flag schedule-badge" title="${escapeHTML(`The build starts by itself at or shortly after this time (${SCHEDULE_TZ_LABEL}), as if Ready for Dev were clicked then${item.scheduledBuildBy ? `. Scheduled by ${item.scheduledBuildBy}` : ""}. Change or clear it in Edit item.`)}"><span class="material-symbols-outlined">schedule</span>${escapeHTML(scheduleText)}</span>`
     : "";
+  // Started by its schedule, or a run of a recurring task: the clock opens it.
+  const startedOnSchedule = (item.scheduledRun && item.scheduledRun.state === "started") || item.scheduleSeriesId
+    ? `<button type="button" class="icon-btn card-sched-btn" data-id="${item.id}" data-project-id="${escapeHTML(pid)}" title="Started on a schedule. Open it" aria-label="Started on a schedule. Open its schedule"><span class="material-symbols-outlined" aria-hidden="true">schedule</span></button>`
+    : "";
   const modelWhy = item.modelEscalatedAt ? " Raised automatically after 2 failed rounds."
     : (item.modelAuto && item.modelSuggested && Array.isArray(item.modelSuggested.reasons) && item.modelSuggested.reasons.length
       ? ` Chosen automatically: ${item.modelSuggested.reasons.map((r) => r.text).join(", ")}.` : "");
@@ -1381,7 +1426,7 @@ function cardHTML(item) {
         <div class="card-top-left">
           ${selectCb}
           <span class="badge badge-${item.type}">${item.type === "bug" ? "Bug" : "Feature"}</span>
-          ${cardAgeHTML(item, cardSt)}
+          ${cardAgeHTML(item, cardSt)}${startedOnSchedule}
         </div>
         <div class="card-move">${editBtn}${leftBtn}${rightBtn}</div>
       </div>
@@ -1518,7 +1563,7 @@ function isBlockedItem(i) {
 }
 
 function needsDecisionCountForProject(pid) {
-  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && isBlockedItem(i) && i.blocked.reason === "needs-decision").length;
+  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !scheduleWaiting(i) && isBlockedItem(i) && i.blocked.reason === "needs-decision").length;
 }
 
 // One-place count of the tickets waiting on Rob, in the Backlog column header.
@@ -1570,6 +1615,8 @@ function isBuildableBacklogItem(i) {
   return !!i && i.status === "backlog" && !isBlockedItem(i) && !i.patchReady
     // Stopped by a usage limit: it restarts by itself, so there is nothing to send.
     && !usageLimitTag(i)
+    // Waiting for its scheduled time: it is in the Scheduled panel, not the column.
+    && !scheduleWaiting(i)
     // Agent tickets: only their owner, with a personal Routine, can start them.
     && !(ticketOwner(i) && ownerFireBlock(i, viewerFireState()));
 }
@@ -1579,7 +1626,7 @@ function backlogCountForProject(pid) {
 }
 
 function waitingOnAnswerCountForProject(pid) {
-  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && isBlockedItem(i) && i.blocked.reason === "waiting-on-input" && selfAnswering(i) !== "retrying").length;
+  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !scheduleWaiting(i) && isBlockedItem(i) && i.blocked.reason === "waiting-on-input" && selfAnswering(i) !== "retrying").length;
 }
 
 // Shown in place of Ready for Dev when the only Backlog cards left are blocked
@@ -1687,7 +1734,7 @@ async function editGroomSettings(pid) {
 }
 
 function groomableCountForProject(pid) {
-  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !i.patchReady).length;
+  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !i.patchReady && !scheduleWaiting(i)).length;
 }
 
 // Cards the ph-reviewer skill has yet to look at: built (on a train, so a
@@ -2663,7 +2710,7 @@ function groomNotifyButtonHTML(project) {
     if (!groomButtonVisible(groomableCount, project.groomThreshold)) return "";
     // Other members' agent tickets are left out of a groom; when that leaves
     // nothing this viewer may groom, the button says why instead.
-    const groomPool = items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !i.patchReady);
+    const groomPool = items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !i.patchReady && !scheduleWaiting(i));
     const groomBlock = groomPool.some((i) => ticketOwner(i)) ? groomOwnerBlock(groomPool, viewerFireState()) : null;
     if (groomBlock) {
       return `<span class="owner-fire-gate"><button type="button" class="notify-claude-btn groom-notify-btn" disabled aria-disabled="true" title="${escapeHTML(groomBlock.message)}">
@@ -2943,7 +2990,7 @@ function columnCardsHTML(listItems) {
 // its own column, never deleted.
 function selectedBacklogIds(pid) {
   const sel = getSelectedSet(pid);
-  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && sel.has(i.id) && !isBeingBuilt(i)).map((i) => i.id);
+  return items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !scheduleWaiting(i) && sel.has(i.id) && !isBeingBuilt(i)).map((i) => i.id);
 }
 function backlogBulkBarHTML(pid) {
   const n = selectedBacklogIds(pid).length;
@@ -2979,7 +3026,8 @@ function projectSectionHTML(project) {
   const collapsed = isProjectCollapsed(project.id);
   const projectItems = items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === project.id);
   const cardsByCol = {};
-  COLUMNS.forEach((col) => { cardsByCol[col.key] = projectItems.filter((i) => i.status === col.key); });
+  // A ticket waiting for its scheduled time shows in the Scheduled panel instead.
+  COLUMNS.forEach((col) => { cardsByCol[col.key] = projectItems.filter((i) => i.status === col.key && !scheduleWaiting(i)); });
   const total = COL_KEYS.reduce((sum, k) => sum + cardsByCol[k].length, 0);
 
   const board = `<div class="board">` + COLUMNS.map((col) => {
@@ -3051,6 +3099,7 @@ function projectSectionHTML(project) {
         <div class="project-title-wrap">
           ${nameRow}
         </div>
+        ${scheduledButtonHTML(project.id, schedulePanel ? schedulePanel.rowsFor(project.id) : [])}
         <div class="project-header-actions">
           ${notifyClaudeButtonHTML(project)}
           ${deployToFeatureButtonHTML(project)}
@@ -3422,10 +3471,13 @@ function laneProjectName(pid) {
 function epicBoardHTML(renderedProjects) {
   ensureKanbanEpics();
   const pids = new Set(renderedProjects.map((p) => p.id));
-  const boardItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && COL_KEYS.includes(i.status));
+  const boardItems = items.filter((i) => pids.has(i.projectId || GENERAL_PROJECT_ID) && COL_KEYS.includes(i.status) && !scheduleWaiting(i));
   resolveKanbanParents(boardItems);
   const lanes = epicLanes(boardItems, kanbanEpics, { cards: kanbanCardsKnown(), visibleProjectIds: [...pids] });
-  return lanes.map(epicLaneHTML).join("");
+  // A lane has no project header, so each project with something scheduled has its button above the lanes.
+  const scheduled = renderedProjects.map((p) => [p, schedulePanel ? schedulePanel.rowsFor(p.id) : []]).filter(([, rows]) => rows.length);
+  return (scheduled.length ? `<div class="sched-strip">${scheduled.map(([p, rows]) => scheduledButtonHTML(p.id, rows, `Scheduled in ${p.name}`)).join("")}</div>` : "")
+    + lanes.map(epicLaneHTML).join("");
 }
 function laneId(key) { return `lane-${key || "none"}`; }
 function laneSelectedIds(lane) {
@@ -3570,6 +3622,7 @@ function renderNeedsAttention() {
 function gotoCard(id) {
   const item = allItems.find((i) => i.id === id);
   const pid = item ? (item.projectId || GENERAL_PROJECT_ID) : null;
+  if (scheduleWaiting(item)) { openScheduledPanel(pid, id); return; }
   if (pid && isProjectCollapsed(pid)) toggleProjectCollapsed(pid);
   requestAnimationFrame(() => {
     const card = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
@@ -3680,7 +3733,8 @@ function renderNow() {
     if (el) el.scrollTop = top;
   });
 
-  const total = items.filter((i) => COL_KEYS.includes(i.status)).length;
+  if (schedulePanel) schedulePanel.render();
+  const total = items.filter((i) => COL_KEYS.includes(i.status) && !scheduleWaiting(i)).length;
   document.getElementById("total-summary").textContent =
     `${total} item${total === 1 ? "" : "s"} across ${renderedProjects.length} project${renderedProjects.length === 1 ? "" : "s"}`;
 
@@ -4429,6 +4483,13 @@ onSnapshot(collection(db, "releaseGroups"), (snap) => {
   renderSettingsGrids();
 }, (err) => { console.warn("backlog-tracker: releaseGroups listener", err && err.code); });
 
+// Recurring scheduled tasks (36KDXzYu1f8PehhD51rM): one small document each. A
+// failed read only leaves their rows out of the Scheduled panel.
+onSnapshot(collection(db, "scheduleSeries"), (snap) => {
+  scheduleSeries = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: "estimate" }), id: d.id }));
+  if (projectsLoaded) render();
+}, (err) => { console.warn("backlog-tracker: scheduleSeries listener", err && err.code); });
+
 // Latest signed-off artifact snapshot per project (written by the MCP server,
 // read-only here). One collection-group listener; a failure only hides the
 // "v<n>" line, so it never goes through onListenerError's sign-in reload.
@@ -4929,6 +4990,7 @@ async function updateItemDetails(id, changed) {
   // refuses anyone else's address); null clears both.
   if ("scheduledBuildAt" in changed) {
     patch.scheduledBuildAt = changed.scheduledBuildAt || null;
+    patch.schedulePaused = false;
     patch.scheduledBuildBy = changed.scheduledBuildAt ? ((auth.currentUser && auth.currentUser.email) || "").toLowerCase() || null : null;
   }
   if (!Object.keys(patch).length) return;
@@ -5170,7 +5232,7 @@ async function requestNotify(pid) {
   // Agent tickets this viewer can't start are named out too: "everything"
   // becomes an explicit list of what they may start (the server refuses the
   // rest anyway, functions/owner-firing.js).
-  const hasBlockedAgentTickets = items.some((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && ticketOwner(i) && ownerFireBlock(i, viewerFireState()));
+  const hasBlockedAgentTickets = items.some((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !scheduleWaiting(i) && ticketOwner(i) && ownerFireBlock(i, viewerFireState()));
   const toSend = selected.length || (!building.size && !hasBlockedAgentTickets) ? selected : [...backlogIds];
   if ((building.size || hasBlockedAgentTickets) && !toSend.length) return;
 
@@ -5746,7 +5808,7 @@ projectsRoot.addEventListener("click", async (e) => {
     const pid = selectAllCb.dataset.projectId;
     const sel = getSelectedSet(pid);
     const backlogIds = items
-      .filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog")
+      .filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid && i.status === "backlog" && !scheduleWaiting(i))
       .map((i) => i.id);
     if (selectAllCb.checked) backlogIds.forEach((id) => sel.add(id));
     else backlogIds.forEach((id) => sel.delete(id));
@@ -5932,6 +5994,8 @@ projectsRoot.addEventListener("click", async (e) => {
     if (await showConfirmDialog(warning, { title: "Archive project", okLabel: "Archive" })) archiveProject(pid);
     return;
   }
+  const schedBtn = e.target.closest(".sched-btn, .card-sched-btn");
+  if (schedBtn) { closeAllOptionMenus(); openScheduledPanel(schedBtn.dataset.projectId, schedBtn.dataset.id || ""); return; }
   const optionsBtn = e.target.closest(".project-options-btn");
   if (optionsBtn) { toggleOptionMenu(optionsBtn); return; }
   // Clicking anywhere on a card's own body (not one of its buttons/inputs/
@@ -6316,7 +6380,7 @@ function setEiSchedule(item) {
     : !can
       ? `Only ${ticketOwner(item)} can schedule this agent ticket, as only they can start it.`
       : Number.isFinite(ms)
-        ? `Starts at or shortly after ${formatSydney(ms)}${item.scheduledBuildBy ? ` (set by ${item.scheduledBuildBy})` : ""}.`
+        ? `${item.schedulePaused === true ? "Paused: saving a new time resumes it. It was set for" : "Starts at or shortly after"} ${formatSydney(ms)}${item.scheduledBuildBy ? ` (set by ${item.scheduledBuildBy})` : ""}.`
         : `Leave empty to start it with Ready for Dev as usual. The time is ${SCHEDULE_TZ_LABEL} (AEST/AEDT) for everyone.`;
 }
 eiScheduleClear.addEventListener("click", () => {
@@ -15087,7 +15151,7 @@ function updateTopbarTitle() {
   // "#faq-management?filter=needs-review" is still the FAQ Management
   // route — strip the query before the ROUTE_TITLES lookup.
   const route = window.location.hash.split("?")[0];
-  const label = ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : isFunnelSubRoute(route) ? ROUTE_TITLES["#promote/conversion-funnel"] : questionBankRoute(route) ? ROUTE_TITLES["#question-bank"] : undefined);
+  const label = scheduledRoute(route) ? "Scheduled" : ROUTE_TITLES[route] || (promotePartnerFromHash(route) || promoteMarketFromHash(route) ? ROUTE_TITLES["#promote/brand-guidelines"] : isFunnelSubRoute(route) ? ROUTE_TITLES["#promote/conversion-funnel"] : questionBankRoute(route) ? ROUTE_TITLES["#question-bank"] : undefined);
   document.title = label ? `${label} — PH Agent Console` : "PH Agent Console";
   if (navShell) navShell.syncActive();
 }
@@ -15117,6 +15181,9 @@ function openDocsRouteFromHash(hash) {
 }
 function applyRouteFromHash() {
   const hash = window.location.hash;
+  const scheduled = scheduledRoute(hash);
+  if (scheduled) { openScheduledPanel(scheduled.projectId, scheduled.ticketId); return; }
+  if (schedulePanel) schedulePanel.close({ silent: true });
   // "#dashboard?list=…" is a count's list on the Dashboard (dashboard-page.js renderList).
   if (hash === "#dashboard" || hash.startsWith("#dashboard?")) { const d = document.getElementById("dashboard-page"); if (d && d.hidden) openDashboardPage(hash); else renderDashboardIfOpen(); }
   else if (hash === "#board") { if (anySubPageOpen()) returnToBoard(); }

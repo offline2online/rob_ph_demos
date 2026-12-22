@@ -171,6 +171,32 @@ progressAt, passedOverAt }], updatedAt }`, written by the automation's
 service account only (no browser, an admin included). See "The deployment
 train" → "Deploy queue".
 
+### `scheduleSeries/{seriesId}` — a recurring scheduled task (22 Dec 2026)
+
+Ticket 36KDXzYu1f8PehhD51rM. One document per recurring task; its tickets carry
+`scheduleSeriesId`. The Scheduled panel, the next-run step and the missed-week
+check all read it. See "The Scheduled panel" and "The weekly visibility check".
+
+```
+{
+  projectId: string, kind: "visibility", name: string, description: string,
+  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */ },
+  enabled: boolean,             // false: the schedule was removed
+  paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
+  runNowRequestedAt: timestamp | null,
+  updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
+  // Automation only:
+  runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
+  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary }], // newest first, last 60
+  syncedAt: timestamp | null, createdAt: timestamp   // syncedAt < updatedAt: the change is not taken up yet
+}
+```
+
+Every member may read it. Only an admin may change it from a browser, and only
+the first group's `frequency`, `enabled`, `paused` and the request times, stamped
+with their own address and the server's time (`firestore.rules`). Nobody creates
+or deletes one from a browser.
+
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
 {
@@ -258,8 +284,11 @@ copy `public/js/release-groups.js`).
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
+  schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
+  scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
+  scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
   weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check"
-    kind: "visibility", catchUp: boolean, at: timestamp,   // the planned start
+    kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
     dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
     startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
     state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
@@ -5167,6 +5196,8 @@ restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
   named differently the second time (the whole account, then one model). The
   tag goes when a build starts. A build stopped part-way starts again from the
   beginning. A project whose release is closing restarts after the merge.
+  A stopped ticket with a start time of its own ("The Scheduled panel") is left to
+  its schedule.
 - **Comments added during a build** are in it: the fire text and
   `ROUTINE_INSTRUCTIONS.md` tell a session to read the ticket's notes again
   before packaging.
@@ -5515,11 +5546,74 @@ tickets; that ticket gets triggered at that moment."
   schedule and starts when that clears, with one note. A ticket already built
   (`patchReady`), already being built, or no longer in Backlog has its schedule
   cleared with a note and nothing started; so has one still held 24 hours after
-  it fell due ("expired").
+  it fell due ("expired"). A paused ticket (`schedulePaused`) keeps its time and
+  is neither started nor expired. A started or expired schedule is recorded in
+  `scheduledRun`. `rebuildRequestedAt` is stamped in the write that clears the
+  schedule, so a job that stops there is made good by the rebuild sweep.
+- **Where it shows.** A waiting ticket is in the project's Scheduled panel, not
+  in the Backlog column (next section).
 - **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
   conversions and DST refusals, the rules above, the sweep against an
   in-memory Firestore, and the wiring; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
+
+## The Scheduled panel
+
+Ticket 36KDXzYu1f8PehhD51rM (22 Dec 2026): "separate scheduled tasks from the
+normal work on the agent board." The rules are in `public/js/schedule-time.js`
+(`scheduleWaiting`, `scheduleRows`; shared with the MCP server through its
+generated copy), the page in `public/js/schedule-panel.js`.
+
+- **The icon.** Every project header has a clock icon with a tooltip. Its badge
+  is the number of rows in the panel, amber when the latest finished run of any
+  of them failed or was missed, and absent at zero. The Epic view has no project
+  headers, so each project with something scheduled gets its button above the
+  lanes.
+- **The panel** slides in from the right for that project only (the console's
+  side drawer; the whole screen on a phone). It closes with ×, Escape or a click
+  outside. Its address is `#scheduled/<projectId>`, with `?ticket=<id>` to point
+  at one ticket.
+- **One row per task**, soonest first: name, what it does (a series'
+  description, or the start of the ticket's Outcome), how often ("Once" or e.g.
+  "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
+  throughout. A recurring task is one row whatever the number of its tickets; its
+  past runs open in the row, each linking to its ticket.
+- **On the board or in the panel, never neither.** `scheduleWaiting` is the one
+  test: in Backlog, with a start time, not building and not built. The column,
+  its count, the project total, Ready for Dev, Groom Backlog and Select all leave
+  a waiting ticket out (as do the server's whole-column build and groom); search
+  still finds it. A cleared, dropped or started schedule stops it waiting, so the
+  card is back on the board by itself. A flagged waiting ticket shows its flag
+  and, when it asks something, an Answer button in its row.
+- **A one-off whose scheduled run failed or was missed** is back in Backlog and
+  also stays a row, so the badge can say so, until it is given a new time or
+  cleared from the list.
+- **After it starts**, the card carries a small clock icon that opens the panel
+  on that ticket. The top line of a card wraps, so the clock is never under the
+  Edit button on a narrow column.
+- **⋮ actions**: edit the time (or a recurring task's frequency), run now, pause,
+  resume, remove the schedule.
+  - *Run now*, one-off: its start time becomes now, so it starts once, on the
+    ordinary path. Recurring: one extra run ticket beside the scheduled one, which
+    keeps its time; nothing is added while a run is going or already due.
+  - *Pause*, one-off: the time is kept and nothing starts. Resuming after that
+    time asks for a new one.
+  - *Remove*, one-off: the ticket returns to Backlog. Recurring: the task is
+    switched off and its upcoming ticket archived; switching it on again is
+    `set_visibility_check_schedule {enabled: true}`. Until the automation has
+    archived it, that ticket keeps a row saying its schedule was removed, with
+    no actions.
+  - *Every 2 weeks or more* counts from the last planned run: the next one is
+    never sooner than that many weeks, even when the day is changed. A weekly
+    task whose day changes runs on the next chosen day.
+  - A one-off ticket cannot be turned into a recurring task here.
+- **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
+  owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
+  resuming it); any other ticket, whoever may edit it. A recurring task's tickets
+  belong to nobody, so an admin. Anyone else sees the row and who can change it.
+- **Tests**: `test/schedule-time.test.mjs`, `test/weekly-visibility.test.js`,
+  `test/firestore-rules.test.js`, `test/mcp-server.test.js`, and the
+  console-click scenarios "scheduled panel: …".
 
 ## The weekly visibility check
 
@@ -5531,9 +5625,23 @@ complete, it schedules a new ticket for the following week." Rules in
 - **One ticket a week** in this project, "Weekly search and AI visibility check:
   <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
-  The setting is `consoleConfig/weeklyVisibility` `{enabled, weekday, time}`,
-  changed with the admin MCP tool `set_visibility_check_schedule`; the upcoming
-  ticket follows it unless a person moved that ticket's time.
+  How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
+  changed in the Scheduled panel or with the admin MCP tool
+  `set_visibility_check_schedule`; the upcoming ticket follows it unless a person
+  moved that ticket's time. The automation makes the record once, from the earlier
+  `consoleConfig/weeklyVisibility` setting (not read after that), and earlier run
+  tickets join it (`scheduleSeriesId`).
+- **Paused.** No run is started and no ticket created, and an unstarted run is not
+  a missed week; a run already going finishes. The upcoming ticket keeps its time.
+  On resume, a run whose time has passed moves to the next start; it is never
+  fired late. The series step runs before `sweepScheduledBuilds`, which also
+  refuses a paused series' run by itself. A run that was due but had not begun when
+  the check was paused (a usage limit held it, or its fire was to be retried) gets its time back and
+  waits too; an automatic request never starts a waiting ticket. Removing the check
+  while it is paused cancels the run, never counts it as missed.
+- **Run now** makes one extra ticket (`weeklyCheck.extra`), its id taken from the
+  request, so one click makes one run. It never stands in for the scheduled run,
+  and a row recorded before a run started does not count as that run's.
 - **The first ticket is a catch-up run**, created by the first automation run
   after release and due 20 minutes later (the deploy finishes first).
 - **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility

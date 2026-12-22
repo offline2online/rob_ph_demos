@@ -54,6 +54,7 @@ const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./visibility-core");
 const membership = require("./project-membership");
 const weekly = require("./weekly-visibility");
+const scheduleTime = require("./schedule-time");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const QUESTIONS = "visibilityQuestions";
@@ -306,7 +307,7 @@ function visibilityTools(h) {
     },
     {
       name: "set_visibility_check_schedule",
-      description: `Admin only. When the weekly search and AI visibility check runs: one day and time a week, Sydney time (default Mondays 06:40), kept through daylight saving. The board's automation keeps one upcoming ticket and moves it within minutes of a change here, unless its time was changed by hand on the ticket. enabled false stops the check and cancels the upcoming ticket; true starts it again. Pass nothing to read the setting.`,
+      description: `Admin only. When the weekly search and AI visibility check runs: one day and time a week, Sydney time (default Mondays 06:40), kept through daylight saving. The board's automation keeps one upcoming ticket and moves it within minutes of a change here, unless its time was changed by hand on the ticket. paused true holds the check (nothing starts, no new ticket, no missed week); false sets exactly one next run. enabled false removes the schedule and cancels the upcoming ticket; true starts it again. It is the series the board's Scheduled panel shows (scheduleSeries/weekly-visibility). Pass nothing to read it.`,
       scope: "board.write",
       role: "admin",
       inputSchema: {
@@ -314,6 +315,8 @@ function visibilityTools(h) {
         properties: {
           weekday: { type: "string", enum: weekly.WEEKDAYS },
           time: { type: "string", description: "HH:MM, 24-hour, Sydney time, e.g. 06:40. Not 02:00 to 02:59, when the clocks change." },
+          everyWeeks: { type: "integer", enum: scheduleTime.FREQUENCY_WEEKS, description: "Every 1, 2 or 4 weeks. Default 1." },
+          paused: { type: "boolean" },
           enabled: { type: "boolean" },
         },
         additionalProperties: false,
@@ -323,16 +326,29 @@ function visibilityTools(h) {
         const change = {};
         if (a.weekday != null) { if (!weekly.WEEKDAYS.includes(a.weekday)) return toolError(`weekday is one of ${weekly.WEEKDAYS.join(", ")}.`); change.weekday = a.weekday; }
         if (a.time != null) { const bad = weekly.timeProblem(a.time); if (bad) return toolError(bad); change.time = a.time; }
-        if (a.enabled != null) change.enabled = a.enabled === true;
-        const ref = db().collection(MARKERS).doc(weekly.SETTINGS_DOC);
+        if (a.everyWeeks != null) { if (!scheduleTime.FREQUENCY_WEEKS.includes(a.everyWeeks)) return toolError("everyWeeks is 1, 2 or 4."); change.every = a.everyWeeks; }
+        for (const k of ["enabled", "paused"]) if (a[k] != null) change[k] = a[k] === true;
+        const ref = db().collection("scheduleSeries").doc(weekly.SERIES_ID);
+        // The automation makes the record on its first run; a change made before that makes it here.
+        const cur = await ref.get();
+        const legacy = cur.exists ? null : await db().collection(MARKERS).doc(weekly.SETTINGS_DOC).get();
+        const series = cur.exists ? cur.data() : weekly.seriesFrom(legacy.exists ? legacy.data() : null, Date.now());
         const changed = Object.keys(change).length > 0;
         if (changed) {
-          await ref.set({ ...change, updatedAt: FieldValue.serverTimestamp(), updatedByEmail: session.email }, { merge: true });
+          const { every, weekday, time, enabled, paused } = change;
+          const was = weekly.settingsFrom(series);
+          const now = FieldValue.serverTimestamp();
+          const fields = { updatedAt: now, updatedByEmail: session.email };
+          if (every != null || weekday || time) fields.frequency = scheduleTime.normaliseFrequency({ ...was, ...(every != null ? { every } : {}), ...(weekday ? { weekday } : {}), ...(time ? { time } : {}) });
+          if (enabled != null) fields.enabled = enabled;
+          const hold = paused != null ? paused : enabled === true && !was.enabled ? false : null;
+          if (hold !== null && hold !== was.paused) Object.assign(fields, hold ? { paused: true, pausedAt: now } : { paused: false, resumedAt: now });
+          await ref.set(cur.exists ? fields : { ...series, ...fields }, { merge: true });
           await audit(session, "set_visibility_check_schedule", change);
         }
         const snap = await ref.get();
-        const settings = weekly.settingsFrom(snap.exists ? snap.data() : null);
-        return textResult({ ...settings, timeZone: "Australia/Sydney", runs: settings.enabled ? weekly.settingsText(settings) : "switched off", changed });
+        const { every, resumedAt, ...settings } = weekly.settingsFrom(snap.exists ? snap.data() : series);
+        return textResult({ ...settings, everyWeeks: every, timeZone: "Australia/Sydney", runs: !settings.enabled ? "switched off" : `${weekly.settingsText({ ...settings, every })}${settings.paused ? " (paused)" : ""}`, changed });
       },
     },
   ];

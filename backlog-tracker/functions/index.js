@@ -605,9 +605,13 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
       const wantedIds = new Set(after.notifyItemIds);
       items = items.filter((i) => wantedIds.has(i.id));
+      // An automatic retry asked for before a ticket was given a new time, or paused, must not
+      // start it early: every scheduled start clears the time first. A person's own click may.
+      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
     } else {
-      // A whole-column click must not run next Monday's check today.
-      items = items.filter((i) => !weeklyVisibility.heldForItsTime(i, Date.now()));
+      // A ticket waiting for its scheduled time (or paused) is not in the
+      // Backlog column, so a whole-column click must not start it early.
+      items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
     }
 
     // Never a second session for a ticket an earlier click is still building
@@ -1296,7 +1300,8 @@ exports.notifyOnProjectReadyForGrooming = onDocumentUpdated(
       .where("projectId", "==", event.params.projectId)
       .where("status", "==", "backlog")
       .get();
-    let items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Tickets waiting for their scheduled time are not in the Backlog column.
+    let items = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((i) => !scheduleTime.scheduleWaiting(i));
 
     if (items.length === 0) {
       logger.info("Groom requested but Backlog is empty — nothing to groom or fire the Routine for", {

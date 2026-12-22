@@ -613,6 +613,30 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(r.isError, true);
     assert.match(r.content[0].text, /someone\.else@ph\.example/);
     delete env.store.col("backlogItems").get(made.itemId).ownerEmail;
+    // The Scheduled panel's rows (36KDXzYu1f8PehhD51rM), and the series' own settings tool.
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(JSON.parse((await call("get_backlog_item", { itemId: made.itemId })).content[0].text).scheduled, true, "waiting: in the panel, not the column");
+    assert.strictEqual((await call("set_visibility_check_schedule", { paused: true })).isError, true, "admins only");
+    const tool = mcp.__test.TOOLS.find((x) => x.name === "set_visibility_check_schedule");
+    const set = async (args) => JSON.parse((await tool.run(args, { email: TEAMMATE, role: "admin", scopes: ["board.write"] })).content[0].text);
+    const was = await set({});
+    assert.deepStrictEqual([was.enabled, was.paused, was.everyWeeks, was.weekday, was.time, was.changed], [true, false, 1, "monday", "06:40", false]);
+    assert.strictEqual(env.store.col("scheduleSeries").get("weekly-visibility"), undefined, "reading makes nothing");
+    assert.match((await set({ time: "07:00", everyWeeks: 2, paused: true })).runs, /^Every 2 weeks on Monday, 7:00 am, Sydney time \(paused\)$/);
+    const series = env.store.col("scheduleSeries").get("weekly-visibility");
+    assert.deepStrictEqual(series.frequency, { every: 2, weekday: "monday", time: "07:00" });
+    assert.ok(series.paused && series.projectId && series.name, "the whole record is made");
+    await set({ paused: false });
+    assert.ok(env.store.col("scheduleSeries").get("weekly-visibility").resumedAt);
+    series.projectId = env.store.col("scheduleSeries").get("weekly-visibility").projectId = "proj1";
+    const list = JSON.parse((await call("list_backlog_items", { projectId: "proj1", limit: 1 })).content[0].text);
+    const once = list.scheduledTasks.find((x) => x.itemId === made.itemId), weekly = list.scheduledTasks.find((x) => x.kind === "recurring");
+    assert.strictEqual(once.runs, "Once");
+    assert.strictEqual(once.nextRun.sydney, st.sydneyIso(want));
+    assert.strictEqual(weekly.runs, "Every 2 weeks on Monday, 7:00 am");
+    assert.strictEqual(weekly.seriesId, "weekly-visibility");
+    env.store.col("scheduleSeries").delete("weekly-visibility");
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
