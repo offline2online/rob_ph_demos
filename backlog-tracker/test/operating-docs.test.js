@@ -108,6 +108,26 @@ test("REQUIREMENTS.md documents the project, projectDocs and projects/{id}/docs/
   assert.deepStrictEqual(missingK, [], `projects/{projectId}/docs/{kind} block lacks: ${missingK.join(", ")}`);
 });
 
+// fo6ZNXhOWoQ5tGeGAlR2: the Question bank is now called the Answer Engine. Both names stay findable (search_console
+// reads the mirrored documents), the tool names do not change.
+test("the Answer Engine: each document gives the old name once, in body text; the MCP tools and instructions give both names", () => {
+  const docs = { "REQUIREMENTS.md": requirementsMd, "README.md": readmeMd, "MCP.md": mcpMd, "ROUTINE_INSTRUCTIONS.md": routineMd, "ph-website/README.md": read(path.join(ROOT, "ph-website", "README.md")) };
+  for (const [name, md] of Object.entries(docs)) {
+    const flat = md.replace(/\s+/g, " ");
+    assert.strictEqual((flat.match(/formerly the Question bank/g) || []).length, 1, `${name}: "formerly the Question bank" once`);
+    assert.strictEqual((flat.match(/question bank/gi) || []).length, 1, `${name}: the old name nowhere else`);
+    assert.ok(/Answer Engine/.test(md), `${name} uses the new name`);
+    assert.ok(!md.split("\n").some((l) => /^#+ .*question bank/i.test(l)), `${name}: not in a heading`);
+  }
+  const BOTH = "the Answer Engine (formerly the Question bank)";
+  assert.ok(mcp.__test.SERVER_INSTRUCTIONS.includes(BOTH), "the server instructions");
+  for (const n of ["list_site_questions", "get_site_question", "upsert_site_question", "retire_site_question", "record_site_question_review", "sync_site_questions", "get_sync_status", "set_site_question_page_sync", "get_duplicate_report"]) {
+    const t = mcp.__test.TOOLS.find((x) => x.name === n);
+    assert.ok(t, `${n} keeps its name`);
+    assert.ok(t.description.toLowerCase().includes(BOTH.toLowerCase()), `${n}'s description`);
+  }
+});
+
 test("only menu-board-demo/functions needs a manual firebase deploy", () => {
   const bad = [];
   const seen = new Set();

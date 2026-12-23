@@ -2816,7 +2816,7 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".perm-table").count(), 0, "there is no permissions matrix");
       await c.visible("#role-permissions .role-perm-row", "the permissions render");
       const rows = await c.page.evaluate(() => [...document.querySelectorAll("#role-permissions .role-perm-row label")].map((e) => e.textContent.trim()));
-      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Question bank", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
+      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Answer Engine", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
       await c.page.selectOption("#role-perm-concepts", "none");
       await c.click("#role-save", "Save role");
       await until(async () => (await c.page.evaluate(() => (globalThis.__fbStub.col("roles").get("rEng").permissions || {}).concepts)) === "none", "the change to persist", 5000);
@@ -5127,6 +5127,7 @@ const scenarios = [
       const said = () => c.page.$eval("#funnel-vis", (el) => el.innerText);
       const bank = "#funnel-vis a[href='#question-bank']";
       assert.strictEqual(await c.page.locator(bank).count(), 1, "one link to the website's own questions");
+      assert.strictEqual((await c.text(bank)).trim(), "Answer Engine");
       await unfold(c, "vis-scorecard", "vis-surfaces", "vis-instead");
       assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
       const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
@@ -5267,7 +5268,7 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
       assert.strictEqual((await c.text("#qb-count [data-qb-total]")).trim(), "8", "the count list_site_questions gives");
       assert.strictEqual((await c.text("#qb-count [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
-      assert.strictEqual(await c.page.locator("#question-bank-page p:visible").count(), 0, "no explanatory copy");
+      assert.deepStrictEqual(await c.page.$$eval("#question-bank-page p", (els) => els.filter((e) => e.offsetParent).map((e) => e.id)), ["qb-purpose"], "one line says what the section is for, and no other explanatory copy");
       // The row.
       assert.match(await c.text(row("home-01", "status")), /Published\s+Held for Rob/);
       assert.match(await c.text(row("home-01", "sources")), /1 source/);
@@ -5408,6 +5409,50 @@ const scenarios = [
       await c.waitText("#qb-status", "Not approved: The text has changed since it was shown: read it again.");
       assert.strictEqual(c.questionCalls[2].action, "approve");
       c.expectProblem(/409/);
+    },
+  },
+  {
+    // fo6ZNXhOWoQ5tGeGAlR2: the section is called Answer Engine and one line says what it is for; its old name is on
+    // no view of it, in no tooltip or label; its address stays #question-bank and the addresses of the new name open it.
+    name: "Support: Answer Engine - the name and its one-line purpose everywhere in the section, and every address opens it",
+    seed: () => questionBankSeed(),
+    async run(c) {
+      await c.boardReady();
+      const PAGE = "#question-bank-page", hash = () => c.page.evaluate(() => location.hash);
+      const go = (h) => c.page.evaluate((x) => { location.hash = x; }, h);
+      // What is on screen or read out: text, tooltips, labels, titles and placeholders, and the tab's own title.
+      const oldName = () => c.page.evaluate(() => {
+        const said = [document.title, document.body.innerText];
+        for (const e of document.querySelectorAll("*")) for (const a of ["aria-label", "title", "data-tip", "placeholder", "alt"]) if (e.hasAttribute(a)) said.push(e.getAttribute(a));
+        return said.filter((s) => /question\s+bank/i.test(s)).map((s) => s.slice(0, 120));
+      });
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.match(await c.page.$eval("#question-bank-btn", (e) => e.textContent), /Answer Engine$/);
+      assert.strictEqual(await c.page.$eval(`${PAGE} h2`, (e) => e.firstChild.textContent), "Answer Engine");
+      assert.match(await c.page.title(), /^Answer Engine/);
+      assert.strictEqual((await c.text("#qb-purpose")).trim(), "The questions buyers ask AI assistants and search engines, each with the answer we publish on personalisationhub.com.");
+      assert.ok(await c.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect(); return y("#qb-purpose").top >= y("#question-bank-page h2").bottom && y("#qb-purpose").bottom <= y("#qb-count").top; }), "right under the heading");
+      assert.deepStrictEqual(await oldName(), [], "the questions");
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      assert.deepStrictEqual(await oldName(), [], "the duplicate report");
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.deepStrictEqual(await oldName(), [], "the sync log");
+      await go("#question-bank/no-such-question");
+      await c.waitText("#qb-drawer-body", "It is not in the Answer Engine.");
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "the drawer closes");
+      for (const [from, to] of [["#answer-engine", "#question-bank"], ["#support/answer-engine", "#question-bank"], ["#question-bank", "#question-bank"], ["#answer-engine/home-01?needs=you", "#question-bank/home-01?needs=you"]]) {
+        await go("#support");
+        await c.visible("#support-page", "the Support Inbox first");
+        await go(from);
+        await c.visible(PAGE, `${from} opens the section`);
+        await until(async () => (await hash()) === to, `${from} becomes ${to}`, 5000);
+        assert.strictEqual(await c.page.locator("#support-page").isVisible(), false, `${from} is not the Support Inbox`);
+        assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      }
+      await c.visible('#qb-drawer [data-qb-answer="home-01"]', "a link to one question opens it");
+      assert.deepStrictEqual(await oldName(), [], "a question");
     },
   },
   {

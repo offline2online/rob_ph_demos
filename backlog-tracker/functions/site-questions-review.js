@@ -31,7 +31,8 @@ const siteQuestions = require("./site-questions");
 const db = () => require("firebase-admin/firestore").getFirestore();
 const MARKER = ["consoleConfig", "siteQuestionsReview"];
 const ACTOR = "question-bank"; // updatedBy / who of what this writes: not a member, so the owner is notified
-const TITLE = "Question bank: questions held for your decision";
+const TITLE = "Answer Engine: questions held for your decision";
+const OLD_TITLE = "Question bank: questions held for your decision"; // an open ticket raised under it is retitled
 const PAGE = "https://backlog-tracker-e4ed2.web.app/#question-bank/";
 const DUE_DAYS = 2;
 const BUSY_MS = 5 * 60 * 1000;
@@ -84,9 +85,10 @@ function planTicket(all, ticket, now) {
   const since = Object.fromEntries(queue.map((e) => [e.id, was[e.id] || sydneyDay(now)]));
   const due = addWorkingDays(Object.values(since).sort()[0], DUE_DAYS), description = describe(queue);
   if (!open) return { action: "raise", queue, since, due, description };
+  const title = ticket.title === OLD_TITLE ? TITLE : "";
   const sameList = JSON.stringify(Object.keys(was).sort()) === JSON.stringify(Object.keys(since).sort());
-  if (sameList && ticket.description === description && ticket.due === due) return { action: "none", queue };
-  return { action: "update", queue, since, due, description, added: queue.filter((e) => !was[e.id]).length };
+  if (!title && sameList && ticket.description === description && ticket.due === due) return { action: "none", queue };
+  return { action: "update", queue, since, due, description, ...(title ? { title } : {}), added: queue.filter((e) => !was[e.id]).length };
 }
 
 // `mine`: the owner's own decisions, just made (they held the ticket still meanwhile: busyUntil).
@@ -142,8 +144,9 @@ async function keepTicket({ mine = false } = {}) {
       mark(key);
       return { action: "close", key, count: 0 };
     }
-    const next = { ...task, key, description: plan.description, due: plan.due };
-    const patch = { description: plan.description, due: plan.due, questionReview: { ...(task.questionReview || {}), since: plan.since }, ...kanban.derived(next), ...stamp };
+    const renamed = plan.title ? { title: plan.title } : {};
+    const next = { ...task, key, ...renamed, description: plan.description, due: plan.due };
+    const patch = { ...renamed, description: plan.description, due: plan.due, questionReview: { ...(task.questionReview || {}), since: plan.since }, ...kanban.derived(next), ...stamp };
     tx.update(taskRef(key), patch);
     card(key, { ...next, ...patch });
     if (plan.added) say(key, `added ${plural(plan.added)}`);

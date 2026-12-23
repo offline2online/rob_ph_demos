@@ -247,7 +247,7 @@
       <div class="nav-group" data-nav-group="publish" role="group" aria-labelledby="nav-publish-label">
         <div class="nav-drawer-section" id="nav-publish-label">Support</div>
         <button type="button" class="nav-drawer-item" id="support-inbox-btn"><span class="material-symbols-outlined" aria-hidden="true">inbox</span>Support Inbox</button>
-        <button type="button" class="nav-drawer-item" id="question-bank-btn"><span class="material-symbols-outlined" aria-hidden="true">quiz</span>Question bank</button>
+        <button type="button" class="nav-drawer-item" id="question-bank-btn"><span class="material-symbols-outlined" aria-hidden="true">quiz</span>Answer Engine</button>
         <button type="button" class="nav-drawer-item" id="faq-articles-btn"><span class="material-symbols-outlined" aria-hidden="true">help_center</span>Help Centre</button>
         <button type="button" class="nav-drawer-item" id="documentation-btn"><span class="material-symbols-outlined" aria-hidden="true">menu_book</span>Documentation</button>
       </div>
@@ -1618,10 +1618,11 @@
          js/question-bank-core.js, addresses in js/question-bank-route.js). Help lives in the info tooltips. -->
     <section class="faq-admin-page question-bank-page" id="question-bank-page" hidden>
       <div class="page-header">
-        <h2>Question bank<button type="button" class="info-tip" data-tip="Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. This is the only place they change: the website displays what is here, and an edit made in WordPress is overwritten. Agents and people go through the same rules, and every change is fact checked against its sources before it is published. While a change waits, the website keeps the live version." aria-label="About the Question bank">i</button></h2>
+        <h2>Answer Engine<button type="button" class="info-tip" data-tip="Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. This is the only place they change: the website displays what is here, and an edit made in WordPress is overwritten. Agents and people go through the same rules, and every change is fact checked against its sources before it is published. While a change waits, the website keeps the live version." aria-label="About the Answer Engine">i</button></h2>
       </div>
+      <p class="um-count" id="qb-purpose">The questions buyers ask AI assistants and search engines, each with the answer we publish on personalisationhub.com.</p>
       <div class="um-count" id="qb-count" role="status" aria-live="polite"></div>
-      <nav class="pd-tabs qb-tabs" role="tablist" aria-label="Question bank views">
+      <nav class="pd-tabs qb-tabs" role="tablist" aria-label="Answer Engine views">
         <button type="button" role="tab" class="pd-tab" aria-selected="true" aria-controls="qb-view-questions" data-qb-view="questions">Questions</button>
         <button type="button" role="tab" class="pd-tab" aria-selected="false" aria-controls="qb-view-duplicates" data-qb-view="duplicates">Duplicates</button>
         <button type="button" role="tab" class="pd-tab" aria-selected="false" aria-controls="qb-view-sync-log" data-qb-view="sync-log">Sync log</button>

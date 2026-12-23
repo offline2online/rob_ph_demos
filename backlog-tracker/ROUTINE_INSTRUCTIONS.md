@@ -1765,7 +1765,7 @@ own `readyToDeploy` is information, not permission.
    - **Preflight every credential the train's steps need, before the first
      write (17 Dec 2026)**: read every ticket's deploy steps (its README
      section) and, for each service they write to, prove access with a call
-     that writes nothing. For the question bank's sync to WordPress (any
+     that writes nothing. For the Answer Engine's (formerly the Question bank) sync to WordPress (any
      train that marks pages synced, pushes entries or runs
      `faq-migration.mjs`), call the PH Agent Console's
      `sync_site_questions {all: true, dryRun: true}`. **Its "WordPress
@@ -2394,7 +2394,7 @@ automation writes the result comment, closes the ticket and creates next week's.
    under any other date are not counted. Re-sending a row replaces it. If the
    heartbeat shows you are a restarted run, skip what `get_visibility_summary`
    already shows for that date. Then add content gaps as proposed
-   questions, as `MCP.md` → "Question bank over MCP" → "Fed by search" says, with
+   questions, as `MCP.md` → "Answer Engine over MCP" → "Fed by search" says, with
    `why` ("Content gap found by the weekly visibility check") and `runId` (this
    session's id); a refusal means the bank already has it. Never approve or publish one.
 6. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of

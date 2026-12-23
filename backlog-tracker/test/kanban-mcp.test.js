@@ -1590,6 +1590,11 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.ok(l.json.notifications.every((n) => n.id !== "other"));
     assert.strictEqual(l.json.notifications[0].read, false, "unread first");
     assert.match(l.json.notifications[0].message, /Lê Quang Huy commented on PH-1 Sweep/);
+    // The Answer Engine's review ticket is written by the server under its stored id.
+    col.set("ae", { to: SAM, from: "question-bank", taskKey: "PH-1", taskTitle: "Held", kind: "assigned", read: false, at: new Date(Date.UTC(2026, 9, 30)) });
+    const held = (await tool1(sam, "kanban_list_notifications", { limit: 1 })).json.notifications[0];
+    assert.strictEqual(held.fromName, "Answer Engine"); assert.match(held.message, /^Answer Engine assigned/);
+    col.delete("ae");
     const u = await tool1(sam, "kanban_list_notifications", { unread_only: true, limit: 5 });
     assert.ok(u.json.notifications.length <= 5 && u.json.notifications.every((n) => !n.read));
     const some = await tool1(sam, "kanban_mark_notifications_read", { ids: ["n0", "other"] });

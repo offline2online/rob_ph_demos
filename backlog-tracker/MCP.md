@@ -517,7 +517,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
 | | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
-| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
+| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (Answer Engine: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose, and never a blocker.**
@@ -1043,12 +1043,13 @@ Access is the ticket's own: a ticket you cannot see answers "No ticket with id �
 - Once the ticket is live the file is closed: the current state is the final
   summary and both write tools refuse.
 
-### Question bank over MCP
+### Answer Engine over MCP
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
 `public/js/site-questions-core.js`). The console holds the master copy of every
-question answered on personalisationhub.com, shown on Support › Question bank
-(`#question-bank`). **Each question has exactly one owner page**, so pages stop competing
+question answered on personalisationhub.com, shown on Support ›
+Answer Engine (formerly the Question bank; `#question-bank`, and `#answer-engine` opens it
+too). Below, "the bank" is that stored set. **Each question has exactly one owner page**, so pages stop competing
 for the same search; WordPress only displays what the bank holds (the one-way sync
 below pushes it there) and questions are never edited in WordPress. On the page a
 signed-in editor can also edit, approve or retire a question

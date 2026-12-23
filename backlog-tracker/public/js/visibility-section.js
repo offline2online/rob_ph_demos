@@ -718,7 +718,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   function drawNow() {
     if (!bound) return;
     const add = `<button type="button" class="btn-ghost vis-add" id="funnel-vis-add" data-editor-only>${icon("add")}<span>Add question</span></button>`;
-    const bank = `<a class="vis-bank" href="#question-bank" title="The website's own questions and answers">Question bank</a>`;
+    const bank = `<a class="vis-bank" href="#question-bank" title="The website's own questions and answers">Answer Engine</a>`;
     const head = `<div class="funnel-ai-head vis-head"><h3 id="funnel-vis-title">Search &amp; AI visibility</h3>${tip(HELP)}<span class="vis-head-end">${bank}${add}</span></div>`;
     const ready = loaded.q && loaded.c, v = ready ? model() : null;
     const cur = v ? v.industries.find((i) => i.slug === tab) || v.industries[0] : null;

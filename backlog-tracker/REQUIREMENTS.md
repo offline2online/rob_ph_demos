@@ -39,6 +39,10 @@ This project owns:
    surface (this app's own "FAQ Center" page) — a separate consumer-facing
    product that happens to share this Firestore project and this backlog
    board, not a sub-feature of the tracker itself.
+4. **The Answer Engine** (formerly the Question bank), Support › Answer Engine
+   in the console: the questions buyers ask AI assistants and search engines,
+   each with the answer published on personalisationhub.com. See "Support:
+   Answer Engine".
 
 This project does **not** own the content or correctness of any other
 project's backlog items (Live Visitor Profile, Experience Templates,
@@ -8076,8 +8080,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   open is remembered in the browser. Nothing was removed.
 - **Live updates never move the page under the reader (21 Dec 2026, ticket
   D1yPy48nwj1rIV2ztzly; `public/js/steady-render.js`).** The page redraws from
-  about ten live listeners. Every section (Search & AI visibility and Question
-  bank included) writes its HTML with `steady.setHtml`, never `innerHTML`: an
+  about ten live listeners. Every section (Search & AI visibility and Answer
+  Engine included) writes its HTML with `steady.setHtml`, never `innerHTML`: an
   unchanged section is left alone and a table or tab bar scrolled sideways stays
   where it was. A redraw caused by new data goes through `steady.whenStill`: it
   waits until the finger is up and the scroll has stopped. Every redraw, a
@@ -8496,7 +8500,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        - **A row opens a side panel** with the latest answer per surface (result,
          vendors named, cited sources, notes), every score and every run.
        - This is the tracked search questions only (`list_visibility_questions`).
-         The website's own questions and answers are in Support › Question bank,
+         The website's own questions and answers are in Support › Answer Engine,
          which the section's heading links to once.
     3. **Detail** of the selected category: PH vs competitors by run, always open,
        then folded away Latest run by surface, Scorecard and weekly trend, Named
@@ -8735,8 +8739,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     focus group plus the site-wide ones (`workForFocus`). All three tools take the topic set slugs
     wherever they take an industry slug, and refuse any other slug.
   - No explanatory copy: help is in the info tooltips.
-- **Question bank:** moved to its own page, Support › Question bank, on 22 Dec 2026
-  (see "Support: Question bank"). Old links to it here open that page.
+- **Answer Engine:** moved to its own page, Support › Answer Engine, on 22 Dec 2026
+  (see "Support: Answer Engine"). Old links to it here open that page.
 - **Filters (all combinable):** date range (local calendar days, quick ranges)
   with **Compare to previous period** (same number of days straight before; per
   stage the previous count, the change and the change in percentage points),
@@ -10758,14 +10762,28 @@ refused, even when the owner meant it. Earlier emails filed before 17 Nov
 2026 have no `senderVerified`, so their whole text is treated as someone
 else's.
 
-## Support: Question bank (16 Dec 2026)
+## Support: Answer Engine (16 Dec 2026)
 
-Support › **Question bank** (`#question-bank`; tickets T0b8wsoUHxdQnsJwr4Hm and
+Support › **Answer Engine** (`#question-bank`; tickets T0b8wsoUHxdQnsJwr4Hm and
 YXo5CdmxpcsFtLGyk5gn). The console holds the master copy of every question answered on
 personalisationhub.com, and is the single source of truth for the questions optimised
 for AI agents. Questions come from what people actually search. WordPress only displays
 what the bank holds (pushed there by the one-way sync below), and questions are never
 edited in WordPress.
+
+**The name (23 Dec 2026, ticket fo6ZNXhOWoQ5tGeGAlR2).** Rob, 23 Dec 2026: the section is
+called Answer Engine, so it is clear it exists for answer engine optimisation (getting
+Personalisation Hub named and cited in AI answers).
+- Everywhere a person reads the name in the console, and in MCP descriptions, instructions
+  and errors, it is Answer Engine; tool descriptions and the server instructions also give
+  the old name once. An open review ticket raised under the old title is retitled by the server.
+- One line under the page heading says what it is for: "The questions buyers ask AI
+  assistants and search engines, each with the answer we publish on personalisationhub.com."
+- **Not renamed:** the address `#question-bank`, the permission key and ticket label
+  `question-bank`, MCP tool names, collections, stored data, ids and file names.
+- `#answer-engine` and `#support/answer-engine` (with a question id, view or filters after
+  them) open the section too and turn into `#question-bank`.
+- "The bank" below is its stored set of questions.
 
 Files: `public/js/question-bank-section.js` (the page), `question-bank-core.js` (what it
 shows) and `question-bank-route.js` (its addresses); the bank's rules in
@@ -10821,7 +10839,7 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   published entry needs an owner page path. `retire_site_question` retires an
   entry, which is final: the entry stays in the bank but no longer owns its
   question.
-- **Import of what the site prints today:** the first call to any Question bank
+- **Import of what the site prints today:** the first call to any Answer Engine
   tool imports, once (marker `consoleConfig/siteQuestionsImport`, fixed ids,
   each entry written with create(), never set(), so two first calls at once, or
   an upsert in between, never overwrite a stored entry), every question the site printed on 16 Dec 2026: 340 on 23
@@ -10902,7 +10920,7 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     there are any). A question there opens its drawer.
   - **On a phone** the grid shows the question, its status and the menu, with the other
     filters above it; nothing scrolls sideways.
-  - Tests: `test/question-bank-core.test.mjs`, the "Support: Question bank" scenarios in
+  - Tests: `test/question-bank-core.test.mjs`, the section's scenarios in
     `test/ui/console-click.test.mjs`, and the save, approve and retire cases in
     `test/site-questions.test.mjs` and `test/mcp-server.test.js`.
 - **Fact check gate (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT).** Rob, 22 Dec
@@ -10950,8 +10968,8 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
       hourly. Closed or deleted by hand while questions are held, it is raised again.
     - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
       bank): each question with its proposed answer, what changed and the text until now, why it is
-      held, what the fact check said, sources, page, and a link that opens it in Support › Question
-      bank; new and changed ones first, then those on the website now. The stored description is the
+      held, what the fact check said, sources, page, and a link that opens it in Support › Answer
+      Engine; new and changed ones first, then those on the website now. The stored description is the
       same list with links, for MCP and search; editing it, or moving the ticket, approves nothing.
     - **One approve for the lot:** every question starts switched on. Switched off, it is taken out:
       it stays held and on the ticket. **Send back** needs a comment. One button sends them all
@@ -11019,11 +11037,11 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
 - **MCP tools:** `list_site_questions`, `get_site_question`,
   `upsert_site_question`, `retire_site_question`,
   `record_site_question_review`, `get_duplicate_report`
-  (`MCP.md` → "Question bank over MCP", under "What the agent can and can't do").
-- No explanatory copy: help is in the info tooltips.
+  (`MCP.md` → "Answer Engine over MCP", under "What the agent can and can't do").
+- No explanatory copy beyond the one line under the heading: other help is in the info tooltips.
 - **One-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS;
   `functions/site-questions-sync.js`, rules in `site-questions-core.js`, tests
-  `test/site-questions-sync.test.mjs` and the "Support: Question bank"
+  `test/site-questions-sync.test.mjs` and the section's
   click-through scenarios).** Agreed on the owner's call of 16 Dec 2026: the bank is the only
   place questions change, and the console pushes each change to
   personalisationhub.com's `ph_faq` post type over REST (`ph-faq/v1`) as the

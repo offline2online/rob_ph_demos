@@ -10,8 +10,8 @@
 // the bank itself (firestore.rules refuses it): it posts to /mcp/site-questions/{save,approve,retire}
 // with the person's own sign-in, which runs the same functions as the agents' MCP tools
 // (functions/site-questions.js), so the same rules, fact check gate and sync apply.
-// Rules in site-questions-core.js (the bank) and question-bank-core.js (this page). No explanatory
-// copy: help is in the info tooltips. Every control is a <button>, a link or a form control acting on
+// Rules in site-questions-core.js (the bank) and question-bank-core.js (this page). One line under
+// the heading says what the section is for; other help is in the info tooltips. Every control is a <button>, a link or a form control acting on
 // click (the iPad rule).
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { loadAgGrid } from "./docs-grid.js";
@@ -480,7 +480,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
       // A live update never redraws the form under the person typing in it.
       if (shownId !== key) { body.innerHTML = formHtml(editing.from); $("qbf-question").focus(); }
     } else {
-      const html = e ? detailHtml(e) : `<span class="vis-none">It is not in the question bank.</span>`;
+      const html = e ? detailHtml(e) : `<span class="vis-none">It is not in the Answer Engine.</span>`;
       if (shownHtml !== html || shownId !== key) { body.innerHTML = html; shownHtml = html; }
       if (opening) $("qb-drawer-close").focus();
     }

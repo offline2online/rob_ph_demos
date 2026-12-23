@@ -198,6 +198,21 @@ const events = (id) => [...col("siteQuestionHistory").values()].filter((h) => h.
     assert.strictEqual(await ownerEmail(), ROB);
   });
 
+  await test("the ticket is titled Answer Engine; an open one raised under the old name is retitled once, and nothing else on it changes", async () => {
+    await hold(0);
+    const t = await inStep(), TITLE = "Answer Engine: questions held for your decision";
+    assert.strictEqual(t.title, TITLE);
+    for (const c of ["kanbanTasks", "kanbanCards"]) col(c).get(t.key).title = "Question bank: questions held for your decision";
+    const before = { ...col("kanbanTasks").get(t.key) };
+    assert.strictEqual((await review.keepTicket()).action, "update");
+    const now = col("kanbanTasks").get(t.key);
+    assert.deepStrictEqual([now.title, col("kanbanCards").get(t.key).title], [TITLE, TITLE]);
+    for (const k of ["description", "due", "status", "assignee", "labels", "rank"]) assert.deepStrictEqual(now[k], before[k], k);
+    assert.strictEqual((await review.keepTicket()).action, "none", "once");
+    for (const c of ["kanbanTasks", "kanbanCards"]) col(c).get(t.key).title = "My own title";
+    assert.strictEqual((await review.keepTicket()).action, "none", "a title someone typed is left alone");
+  });
+
   await test("every write to the bank, the backfill and the hourly job keep the ticket", () => {
     const src = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
     const trigger = src.slice(src.indexOf("exports.onSiteQuestionWritten"), src.indexOf("exports.onSiteQuestionPageWritten"));

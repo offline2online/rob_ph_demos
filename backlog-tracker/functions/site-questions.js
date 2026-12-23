@@ -96,7 +96,7 @@ async function mutate(store, id, fn) {
   const ref = store.collection(COLLECTION).doc(id);
   return store.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) return { error: `No question "${id}" in the question bank.` };
+    if (!snap.exists) return { error: `No question "${id}" in the Answer Engine.` };
     const out = fn(core.normaliseEntry(id, snap.data()));
     if (out.error) return out;
     // Every fail, hold and decision stays on the entry, by its text's hash (verdicts, site-questions-core.js).
@@ -203,7 +203,7 @@ async function saveQuestion(args, by, store = db()) {
   const a = args || {};
   const all = await loadAll(store);
   const known = a.id ? all.find((x) => x.id === String(a.id)) : null;
-  if (a.id && !known) return { error: `No question "${a.id}" in the question bank.` };
+  if (a.id && !known) return { error: `No question "${a.id}" in the Answer Engine.` };
   const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, baseHash, ...input } = a;
   const { author, missing } = authorFrom(a, by);
   if (!known) {
@@ -256,7 +256,7 @@ async function retireQuestion(args, by, store = db()) {
   const a = args || {};
   const all = await loadAll(store);
   const known = all.find((x) => x.id === String(a.id || ""));
-  if (!known) return { error: `No question "${a.id}" in the question bank.` };
+  if (!known) return { error: `No question "${a.id}" in the Answer Engine.` };
   const { author, missing } = authorFrom({ ...a, why: a.reason }, by);
   const out = await mutate(store, known.id, (e) => {
     if (e.status === "retired" || (e.pending && e.pending.retire)) return { entry: e, changed: false };
@@ -352,7 +352,7 @@ async function decideQuestions(body, by, store = db()) {
 async function approveQuestion(args, by, { owner = false } = {}, store = db()) {
   const a = args || {}, id = String(a.id || "");
   const e = await loadOne(id || "-", store);
-  if (!e) return { error: `No question "${id}" in the question bank.` };
+  if (!e) return { error: `No question "${id}" in the Answer Engine.` };
   const can = core.approvalFor(e, { owner });
   if (!can.can) return { error: can.why };
   if (String(a.hash || "") !== core.gateOf(e).hash) return { error: STALE };
@@ -419,7 +419,7 @@ function siteQuestionSyncTools(h) {
   return [
     {
       name: "sync_site_questions",
-      description: "Push the question bank to personalisationhub.com now (one way: WordPress's ph_faq entries are overwritten from the bank, never read back into it). Give pageId for one page's entries, or all: true for every synced page plus the drift check (ph_faq entries edited in WordPress are overwritten; entries with no bank id are unpublished, not deleted). Only entries owned by a synced page are pushed (set_site_question_page_sync); approved and published entries are published, retired ones unpublished, proposed ones never leave the console. An entry that fails the bank's site-wide duplicate check is refused and nothing is written for it. dryRun: true lists what would change and writes nothing. Each action: kind (upsert, unpublish, refuse, skip, console-only), id, pageId, reason, changes; and outcome when not a dry run.",
+      description: "Push the Answer Engine (formerly the Question bank) to personalisationhub.com now (one way: WordPress's ph_faq entries are overwritten from it, never read back into it). Give pageId for one page's entries, or all: true for every synced page plus the drift check (ph_faq entries edited in WordPress are overwritten; entries with no bank id are unpublished, not deleted). Only entries owned by a synced page are pushed (set_site_question_page_sync); approved and published entries are published, retired ones unpublished, proposed ones never leave the console. An entry that fails the Answer Engine's site-wide duplicate check is refused and nothing is written for it. dryRun: true lists what would change and writes nothing. Each action: kind (upsert, unpublish, refuse, skip, console-only), id, pageId, reason, changes; and outcome when not a dry run.",
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -439,7 +439,7 @@ function siteQuestionSyncTools(h) {
     },
     {
       name: "get_sync_status",
-      description: "The question bank's sync to personalisationhub.com: each entry's sync state (synced, pending, failed with the reason, console-only) and last sync time (UTC and Sydney time), the synced pages, the last run and the last daily drift check, and the sync log (what was pushed, unpublished, overwritten after an edit in WordPress, refused or failed). pageId limits the entries to one page.",
+      description: "The sync of the Answer Engine (formerly the Question bank) to personalisationhub.com: each entry's sync state (synced, pending, failed with the reason, console-only) and last sync time (UTC and Sydney time), the synced pages, the last run and the last daily drift check, and the sync log (what was pushed, unpublished, overwritten after an edit in WordPress, refused or failed). pageId limits the entries to one page.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { pageId: PAGE_ID, logLimit: { type: "integer", minimum: 1, maximum: 200, description: "Log entries, newest first (default 50)." } }, additionalProperties: false },
       async run(args) {
@@ -450,7 +450,7 @@ function siteQuestionSyncTools(h) {
     },
     {
       name: "set_site_question_page_sync",
-      description: "Mark a personalisationhub.com page as synced (its FAQ section is the ph_faq loop grid, so the bank's entries for it are pushed) or not (its entries stay console-only, and any it had on WordPress are unpublished). Admin only. Turning it on pushes the page's approved and published entries at once.",
+      description: "Mark a personalisationhub.com page as synced (its FAQ section is the ph_faq loop grid, so its entries in the Answer Engine (formerly the Question bank) are pushed) or not (its entries stay console-only, and any it had on WordPress are unpublished). Admin only. Turning it on pushes the page's approved and published entries at once.",
       scope: "board.write",
       role: "admin",
       inputSchema: {
@@ -479,7 +479,7 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The question bank (Support › Question bank): the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The Answer Engine (formerly the Question bank), Support › Answer Engine: the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -495,20 +495,20 @@ function siteQuestionTools(h) {
     },
     {
       name: "get_site_question",
-      description: "One question bank entry by id (see list_site_questions), with its variants' ids, the entries it was flagged as a near-duplicate of, hash (of the text a fact check would cover now) and its change history, newest first: event, before, after, why, by, agent {runId, model}, review, decision.",
+      description: "One entry of the Answer Engine (formerly the Question bank) by id (see list_site_questions), with its variants' ids, the entries it was flagged as a near-duplicate of, hash (of the text a fact check would cover now) and its change history, newest first: event, before, after, why, by, agent {runId, model}, review, decision.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
       async run(args) {
         await ensureReady();
         const all = await loadAll();
         const e = all.find((x) => x.id === String((args || {}).id || ""));
-        if (!e) return toolError(`No question "${(args || {}).id}" in the question bank.`);
+        if (!e) return toolError(`No question "${(args || {}).id}" in the Answer Engine.`);
         return textResult({ ...core.entryView(e), hash: core.textHash(core.candidateOf(e)), verdicts: e.verdicts, history: await historyOf(e.id), variants: core.sortEntries(all.filter((x) => x.parentId === e.id)).map((x) => ({ id: x.id, question: x.question, ownerPath: x.ownerPath, status: x.status })) });
       },
     },
     {
       name: "upsert_site_question",
-      description: `Add a question to the bank (no id) or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...). Nothing is published on your word: a new question, or a changed question, answer or source, needs why and runId, and is published only after the top Claude model passes that exact text in another run (record_site_question_review). Until then a live question keeps its live version. A change that names a competitor or has no source is held for Rob even after a pass, so give sources. A text that failed, or that Rob sent back, stays refused whoever checks it again or types it again: change it. Taking a live question off its page (ownerPageId null, or a page that is not synced) waits for a check like a retirement, needs why and runId, and is a call of its own. A status you ask for before the pass is applied when it clears. The answer says where the change stands (check, hash, next). withdraw: true drops a waiting change.`,
+      description: `Add a question (no id) to the Answer Engine (formerly the Question bank), or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...). Nothing is published on your word: a new question, or a changed question, answer or source, needs why and runId, and is published only after the top Claude model passes that exact text in another run (record_site_question_review). Until then a live question keeps its live version. A change that names a competitor or has no source is held for Rob even after a pass, so give sources. A text that failed, or that Rob sent back, stays refused whoever checks it again or types it again: change it. Taking a live question off its page (ownerPageId null, or a page that is not synced) waits for a check like a retirement, needs why and runId, and is a call of its own. A status you ask for before the pass is applied when it clears. The answer says where the change stands (check, hash, next). withdraw: true drops a waiting change.`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -555,7 +555,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "retire_site_question",
-      description: "Retire a question bank entry: it stops counting for the one-owner-page rule and drops out of lists (list_site_questions includeRetired shows it), but stays in the bank. Final: to answer it again, add a new entry. A live question stays on the website until the top Claude model passes the retirement in another run (record_site_question_review), and is held for Rob when it names a competitor or has no source; one that was never published retires at once. A question with live variants cannot be retired until they are retired or given another parent.",
+      description: "Retire an entry of the Answer Engine (formerly the Question bank): it stops counting for the one-owner-page rule and drops out of lists (list_site_questions includeRetired shows it), but stays in the Answer Engine. Final: to answer it again, add a new entry. A live question stays on the website until the top Claude model passes the retirement in another run (record_site_question_review), and is held for Rob when it names a competitor or has no source; one that was never published retires at once. A question with live variants cannot be retired until they are retired or given another parent.",
       scope: "board.write",
       inputSchema: { type: "object", properties: { id: { type: "string" }, reason: { type: "string", maxLength: core.GATE_LIMITS.why, description: "Why. Required for a live question; kept in the history." }, runId: RUN_ARG, model: MODEL_ARG }, required: ["id"], additionalProperties: false },
       async run(args, session) {
@@ -569,7 +569,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "record_site_question_review",
-      description: "Record the fact check of one question's exact text, in a run that did not write it. The queue is list_site_questions {check: \"needs-review\"}. For each: open every source and check each claim in the answer against it (a Help Centre link in the answer counts as a source only if you list it in sourceChecks with supports: true); then record pass (every claim supported), fail (a claim is wrong or unsupported by its source: it goes back to the agent) or needs-rob (you cannot tell, or there is no source). For a retirement, pass means it is right to take the question off the website. Send the hash you were given: if the text has changed the call is refused. Refused too: a model below Claude Opus, the run that wrote the text, and a pass without a supporting source. A pass publishes the waiting change at once unless it is held for Rob (names a competitor, has no source). For a move off its page (waiting.offPage), pass means the same. A later check of the same text never lifts an earlier fail, needs-rob or flagged competitor: the stricter result stands (check and next say so), and only a changed text (fail) or Rob's approval (held) moves it on. On a live question with no waiting change the result only marks it; nothing is taken off the website.",
+      description: "Record the fact check of one question's exact text in the Answer Engine (formerly the Question bank), in a run that did not write it. The queue is list_site_questions {check: \"needs-review\"}. For each: open every source and check each claim in the answer against it (a Help Centre link in the answer counts as a source only if you list it in sourceChecks with supports: true); then record pass (every claim supported), fail (a claim is wrong or unsupported by its source: it goes back to the agent) or needs-rob (you cannot tell, or there is no source). For a retirement, pass means it is right to take the question off the website. Send the hash you were given: if the text has changed the call is refused. Refused too: a model below Claude Opus, the run that wrote the text, and a pass without a supporting source. A pass publishes the waiting change at once unless it is held for Rob (names a competitor, has no source). For a move off its page (waiting.offPage), pass means the same. A later check of the same text never lifts an earlier fail, needs-rob or flagged competitor: the stricter result stands (check and next say so), and only a changed text (fail) or Rob's approval (held) moves it on. On a live question with no waiting change the result only marks it; nothing is taken off the website.",
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -596,7 +596,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "get_duplicate_report",
-      description: `The question bank's site-wide duplicate report: sameQuestion (every question answered on more than one page, with each page: path, WordPress page id, entry id and status), nearDuplicates (pairs of questions with ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more word overlap, or where every word of a short question of fewer than ${core.MIN_TOKENS} words is in the other (contained: true), each with the pages answering either), noPage (approved or published questions with no owner page path or WordPress page id), flagged (entries a write flagged as near-duplicates, for a person to mark as a variant or reword) and counts. Retired entries are left out.`,
+      description: `The site-wide duplicate report of the Answer Engine (formerly the Question bank): sameQuestion (every question answered on more than one page, with each page: path, WordPress page id, entry id and status), nearDuplicates (pairs of questions with ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more word overlap, or where every word of a short question of fewer than ${core.MIN_TOKENS} words is in the other (contained: true), each with the pages answering either), noPage (approved or published questions with no owner page path or WordPress page id), flagged (entries a write flagged as near-duplicates, for a person to mark as a variant or reword) and counts. Retired entries are left out.`,
       scope: "board.read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async run() {

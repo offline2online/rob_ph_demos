@@ -664,7 +664,7 @@ function kanbanTools(h) {
   async function fullNamer() {
     const ppl = await people();
     const map = new Map(ppl.map((p) => [p.email, fullOf(p)]));
-    return (e) => (e ? map.get(core.canonicalEmail(e)) || String(e).split("@")[0] : "Unassigned");
+    return (e) => (e ? map.get(core.canonicalEmail(e)) || (e === "question-bank" ? "Answer Engine" : String(e).split("@")[0]) : "Unassigned");
   }
   // Tags people in a description (the `mention` argument of the create and update tools): each named member the
   // text doesn't already tag gets the chip the board's editor writes for an @mention, in a line at the end, so

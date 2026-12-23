@@ -69,6 +69,13 @@ assert.strictEqual(questionBankRoute("#question-bank/duplicates").view, "duplica
 assert.strictEqual(questionBankRoute("#question-banks"), null);
 assert.strictEqual(movedQuestionBankHash("#promote/conversion-funnel/question-bank"), "#question-bank");
 assert.strictEqual(movedQuestionBankHash("#promote/conversion-funnel"), "");
+// fo6ZNXhOWoQ5tGeGAlR2: the section is called Answer Engine; both addresses of that name turn into its own.
+for (const from of ["#answer-engine", "#support/answer-engine"]) {
+  assert.strictEqual(movedQuestionBankHash(from), "#question-bank");
+  assert.strictEqual(movedQuestionBankHash(`${from}/home-01?needs=you`), "#question-bank/home-01?needs=you");
+}
+assert.strictEqual(movedQuestionBankHash("#answer-engines"), "");
+assert.strictEqual(movedQuestionBankHash("#question-bank"), "", "its own address is not moved");
 
 assert.strictEqual(doneText("save", { waiting: true, check: "needs-review", live: true }), "Saved. It waits for its fact check. The website keeps the current version until then.");
 assert.strictEqual(doneText("retire", { waiting: false }), "Retired.");

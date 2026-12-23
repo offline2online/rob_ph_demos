@@ -13510,7 +13510,7 @@ function openQuestionBankPage(route) {
   ensureQuestionBankUi().then((ui) => { if (!questionBankPage.hidden) ui.show(route); }).catch((err) => {
     questionBankUiLoading = null;
     pageRetries["question-bank"] = (pageRetries["question-bank"] || 0) + 1;
-    showPageLoadError(questionBankPage, "Question bank", err, () => openQuestionBankPage(route));
+    showPageLoadError(questionBankPage, "Answer Engine", err, () => openQuestionBankPage(route));
   });
 }
 function closeQuestionBankPage() {
@@ -15056,7 +15056,7 @@ const ROUTE_TITLES = {
   "#promote/brand-guidelines": "Promote: Brand Guidelines",
   "#support": "Support Inbox",
   "#documentation": "Documentation",
-  "#question-bank": "Question bank",
+  "#question-bank": "Answer Engine",
   "#support/stats": "Support Inbox: Stats",
   "#support/try": "Support Inbox: Try an email",
   "#settings/support": "Settings: Support inbox",

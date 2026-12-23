@@ -6,8 +6,9 @@ export const QB_ROUTE = "#question-bank";
 export const VIEWS = ["questions", "duplicates", "sync-log"];
 const STATUS_VALUES = ["proposed", "approved", "published", "retired"]; // site-questions-core.js STATUSES
 export const LIST_FILTERS = ["page", "article", "industry", "category", "status"];
-// Where the bank used to be: Promote › Conversion Funnel. Its links open the section.
-const OLD = /^#(?:promote\/conversion-funnel\/question-bank|promote\/question-bank|support\/question-bank|funnel-qb(?:-[a-z]+)*)(?=$|[/?])/;
+// Where the bank used to be (Promote › Conversion Funnel) and the addresses of its name, Answer Engine:
+// all open the section, whose own address stays #question-bank.
+const OLD = /^#(?:promote\/conversion-funnel\/question-bank|promote\/question-bank|support\/question-bank|(?:support\/)?answer-engine|funnel-qb(?:-[a-z]+)*)(?=$|[/?])/;
 export function movedQuestionBankHash(hash) {
   const h = String(hash || "");
   return OLD.test(h) ? h.replace(OLD, QB_ROUTE) : "";
