@@ -333,6 +333,14 @@ async function main() {
   await check("Signed in with his second address, the owner deletes a comment stored under his first", "allow", () => deleteDoc(doc(as(ALIAS), "kanbanTasks/PH-7/comments/c7")));
 
   // ── Agent status roll-up (YXmH8Ps10jL63duvdscx): read by every member, written by the server only ──
+  // The agent context (KB-CTX): read with the ticket, written by the server and the automation user only.
+  for (const [path, data] of [["context/state", { current: "x" }], ["contextHistory/e1", { text: "x" }]]) {
+    const p = `kanbanTasks/PH-7/${path}`;
+    await check(`A member reads ${path}`, "allow", async () => { await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), p), data)); return getDoc(doc(as(MEMBER), p)); });
+    await check(`A viewer reads ${path} too`, "allow", async () => { await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), p), data)); return getDoc(doc(as(VIEWER), p)); });
+    await check(`A member can't write ${path}`, "deny", () => setDoc(doc(as(MEMBER), p), data));
+    await check(`…not even an admin, from a browser (${path})`, "deny", () => setDoc(doc(as(ADMIN), p), data));
+  }
   const seedRollup = () => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 0, linked: 1, allBuilt: false, tickets: [{ id: "ag-1", column: "Backlog", owner: "owner@example.com" }] }));
   await check("A member reads a ticket's agent status roll-up", "allow", async () => { await seedRollup(); return getDoc(doc(as(MEMBER), "kanbanTasks/PH-7/agentRollup/status")); });
   await check("A viewer reads it too", "allow", async () => { await seedRollup(); return getDoc(doc(as(VIEWER), "kanbanTasks/PH-7/agentRollup/status")); });

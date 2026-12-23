@@ -6274,14 +6274,16 @@ function ticketStandingHTML(item) {
   return standingHTML(cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) }));
 }
 // "View agent context" in a ticket's ⋮ menu: the agents' working file, read-only.
+// A Staff Kanban ticket's file is kept the same way under its PH key.
+const ticketCollection = (id) => (/^PH-\d+$/.test(id) ? "kanbanTasks" : "backlogItems");
 const ticketContextView = createTicketContextView({
   renderMarkdown,
   titleOf: (id) => (allItems.find((i) => i.id === id) || {}).title || "",
   readState: async (id) => {
-    const snap = await getDoc(doc(db, "backlogItems", id, "context", "state"));
+    const snap = await getDoc(doc(db, ticketCollection(id), id, "context", "state"));
     return snap.exists() ? snap.data() : null;
   },
-  readHistory: async (id) => (await getDocs(query(collection(db, "backlogItems", id, "contextHistory"), orderBy("at", "asc")))).docs.map((d) => d.data()),
+  readHistory: async (id) => (await getDocs(query(collection(db, ticketCollection(id), id, "contextHistory"), orderBy("at", "asc")))).docs.map((d) => d.data()),
 });
 document.querySelectorAll(".ticket-options-btn").forEach((btn) => btn.addEventListener("click", () => toggleOptionMenu(btn)));
 [["ei", () => editingItemId], ["qc", () => quickCommentItemId]].forEach(([k, itemId]) => {
@@ -10397,6 +10399,9 @@ function loadStaffKanban() {
         projects: () => projects,
         interfaces: () => interfaces,
         confirm: (message, opts) => showConfirmDialog(message, opts),
+        // A ticket's ⋮ menu and its agent context, read-only (ticket-context-view.js).
+        toggleMenu: toggleOptionMenu,
+        openContext: (key, from, opts) => { closeAllOptionMenus(); return ticketContextView.open(key, from, opts); },
         // The question bank's review ticket: its approve panel (question-review.js).
         questionReview: (el, opts) => import("./question-review.js").then((m) => m.mountQuestionReview(el, { db, isOwner: signedInAsOwner, apiHeaders: consoleApiHeaders, ...opts })),
         go: (sub, params) => {

@@ -1464,6 +1464,8 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .tc-meta { margin: 0 0 8px; font-size: 12px; color: var(--text-muted); }
 .tc-body { min-width: 0; overflow-wrap: anywhere; }
 .tc-entry { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+.tc-entry .ei-note-meta { flex-wrap: wrap; gap: 0 10px; }
+.tc-entry .ei-note-meta > b { flex: none; }
 #tc-state { margin-bottom: 16px; }
 /* Why this ticket came back (rejection-summary.js): one headline and one
    line per earlier send-back, above the comment thread. */

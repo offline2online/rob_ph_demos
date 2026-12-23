@@ -3479,6 +3479,9 @@ exports.kanbanNotifyComment = mcp.kanbanNotifyComment;
 exports.kanbanAgentRollup = mcp.kanbanAgentRollup;
 exports.kanbanDepsTask = mcp.kanbanDepsTask;
 exports.kanbanDepsAgent = mcp.kanbanDepsAgent;
+exports.kanbanContextTask = mcp.kanbanContextTask;
+exports.kanbanContextState = mcp.kanbanContextState;
+exports.kanbanContextComment = mcp.kanbanContextComment;
 
 // ── PH Agent Context: the search index and the topic cache ────────────────
 // (functions/context, MCP.md → "PH Agent Context".) One trigger per source
@@ -3506,6 +3509,7 @@ exports.contextIndexTicket = contextTrigger("contextIndexTicket");
 exports.contextIndexTicketFile = contextTrigger("contextIndexTicketFile");
 exports.contextIndexKanbanTask = contextTrigger("contextIndexKanbanTask");
 exports.contextIndexKanbanComment = contextTrigger("contextIndexKanbanComment");
+exports.contextIndexKanbanFile = contextTrigger("contextIndexKanbanFile");
 exports.contextIndexProject = contextTrigger("contextIndexProject");
 exports.contextIndexProjectMd = contextTrigger("contextIndexProjectMd");
 exports.contextIndexProjectDoc = contextTrigger("contextIndexProjectDoc");

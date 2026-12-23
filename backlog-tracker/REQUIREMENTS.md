@@ -3114,6 +3114,8 @@ REST API is reachable with a plain `curl`, no service account needed.
   agent context" in the ticket's ⋮ menu. Each automation message has a written
   short form (`note-shorts.js`). Tests: `ticket-context.test.js`,
   `note-shorts.test.js`.
+  Staff Kanban tickets keep the same file under `kanbanTasks/{PH-n}`
+  (`kanban-staff-board/REQUIREMENTS.md` → KB-CTX).
   **One automation note per event, updated in place** (15 Nov 2026, Flow
   6/9, `jKM13xJ7PxW9THm3YQ9g`): a card's state used to be read from notes
   that repeated and contradicted each other (one test failure wrote three or

@@ -9,6 +9,7 @@ import { createStore } from "./kanban-store.js";
 import { KBEditor } from "./kanban-editor.js";
 import { colourFor, photoSrcFor, setAvatarMember, getAvatarMember, initialOf, splitName } from "../avatar.js";
 import { createResultReader, useContinuousMode, isAndroidDevice } from "../dictation-results.js";
+import { standingBlock } from "../ticket-context-view.js";
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, attachmentContentType, isAllowedAttachmentType, attachmentKind } from "../item-attachments.js";
 import {
   STATUSES, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL,
@@ -20,12 +21,12 @@ import {
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
   ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, staffSummary, staffSummaryKeys, activityMoves,
-  isApprovalTicket, approvalPlan, linksInHtml, requestChangesUrl,
+  isApprovalTicket, approvalPlan, linksInHtml, requestChangesUrl, kanbanStanding,
 } from "./kanban-core.js";
 
 export function mountStaffKanban(ctx) {
   "use strict";
-  // ctx: { root, db, storage, auth, me, role(), releases(), projects(), interfaces(), confirm(message, opts), questionReview(el, opts), go(sub, params) }
+  // ctx: { root, db, storage, auth, me, role(), releases(), projects(), interfaces(), confirm(message, opts), questionReview(el, opts), toggleMenu(btn), openContext(key, from, opts), go(sub, params) }
   const me = ctx.me;
   const root = document.documentElement;
   const pageEl = ctx.root;
@@ -672,7 +673,9 @@ export function mountStaffKanban(ctx) {
   }
   function syncModalShare() {
     const b = $("#task-share");
-    if (b) b.hidden = !draft || draftIsNew;
+    const more = $("#task-options");
+    for (const el of [b, more]) if (el) el.hidden = !draft || draftIsNew;
+    if (more) $(".ticket-options-menu", more).hidden = true;
   }
   function render() {
     const view = $("#kb-view");
@@ -1555,7 +1558,7 @@ export function mountStaffKanban(ctx) {
     clearInterval(changeTimer); changeBase = null;
     draft = null;
     $("#task-title-h").innerHTML = `<span class="kb-modal-key">${esc(key)}</span>`;
-    ["task-watch", "task-flag", "task-share"].forEach((id) => { const b = $("#" + id); if (b) b.hidden = true; });
+    ["task-watch", "task-flag", "task-share", "task-options"].forEach((id) => { const b = $("#" + id); if (b) b.hidden = true; });
     $(".kb-task-panel").classList.remove("kb-panel-flagged");
     $("#task-form").innerHTML = `<div class="kb-opening" role="status" aria-busy="true"><p class="kb-opening-title">${esc(card ? card.title : "")}</p><span class="kb-opening-line"></span><span class="kb-opening-line"></span><span class="kb-opening-line kb-opening-short"></span><span class="visually-hidden">Opening ${esc(key)}</span></div>`;
     bd.hidden = false;
@@ -1844,6 +1847,7 @@ export function mountStaffKanban(ctx) {
           <button type="button" role="tab" id="f-tab-history" data-thread-tab="history" aria-controls="f-panel-history" aria-selected="${threadTab === "history"}" tabindex="${threadTab === "history" ? 0 : -1}">History</button>
         </div>
         <div role="tabpanel" id="f-panel-comments" aria-labelledby="f-tab-comments"${threadTab === "comments" ? "" : " hidden"}>
+          <div id="f-standing">${standingBox()}</div>
           <ul class="kb-comments" id="f-comments">${commentsHTML()}</ul>
           <div class="desc-wrap kb-ed-wrap"><div class="kb-editor kb-editor-compact" id="f-comment"></div>${micBtn("f-comment-mic", "Dictate a comment")}</div>
           <p class="mic-error" id="f-comment-mic-error"></p>
@@ -1910,6 +1914,7 @@ export function mountStaffKanban(ctx) {
     if (!held || held.updated === draft._acSeen) return;
     const d = draft;
     d._acSeen = held.updated;
+    redrawStanding();
     const mine = acList();
     if (held.acTotal === mine.length && held.acDone === mine.filter((c) => c.done).length) return;
     const el = $("#f-ac");
@@ -2263,6 +2268,7 @@ export function mountStaffKanban(ctx) {
   function redrawDeps() {
     const form = $("#task-form");
     if (!form || !draft || draftIsNew) return;
+    redrawStanding();
     redrawApproval();
     const el = $('[data-field="deps"]', form), html = depsHTML();
     const box = document.createElement("div"); box.innerHTML = html;
@@ -2319,6 +2325,9 @@ export function mountStaffKanban(ctx) {
     return `<span class="kb-comment-menu-wrap">${own ? `<button type="button" class="icon-btn kb-comment-fix" data-comment-fix="${esc(c.id)}" title="Edit comment" aria-label="Edit comment"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>` : ""}<button type="button" class="icon-btn kb-comment-menu-btn" data-comment-menu="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
       <span class="kb-comment-menu" role="menu" hidden>${own ? `<button type="button" role="menuitem" data-comment-edit="${esc(c.id)}">Edit</button>` : ""}<button type="button" role="menuitem" data-comment-delete="${esc(c.id)}">Delete</button></span></span>`;
   };
+  // Where the ticket stands, first thing above its comments (KB-CTX-3): from the ticket as saved, not the form.
+  const standingBox = () => (!draft || draftIsNew ? "" : standingBlock(kanbanStanding(taskByKey(draft.key) || draft, { name: fullName, lock: lockFor(draft.key) })));
+  function redrawStanding() { const el = $("#f-standing"); if (el) el.innerHTML = standingBox(); }
   function redrawComments() {
     const el = $("#f-comments"); if (!el) return;
     const keep = editQ && editingComment ? KBEditor.getHtml(editQ) : null;
@@ -3467,6 +3476,18 @@ export function mountStaffKanban(ctx) {
       $(".kb-modal-head-actions").insertBefore(share, $("#task-watch"));
     }
     $("#task-share").addEventListener("click", copyTicketLink);
+    // The ticket's ⋮ menu (KB-CTX-4). The agents' file is reached from here only, and read only when opened.
+    if (!$("#task-options") && ctx.openContext) {
+      const more = document.createElement("div");
+      more.className = "ticket-options kb-task-options"; more.id = "task-options"; more.hidden = true;
+      more.innerHTML = `<button type="button" class="kb-task-flag kb-task-share" id="task-options-btn" aria-haspopup="true" title="More options" aria-label="More options for this ticket"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
+        <div class="ticket-options-menu" hidden><button type="button" class="options-menu-item" id="task-view-context">View agent context</button></div>`;
+      $(".kb-modal-head-actions").insertBefore(more, $("#task-close"));
+      $("#task-options-btn").addEventListener("click", (e) => ctx.toggleMenu(e.currentTarget));
+      $("#task-view-context").addEventListener("click", () => {
+        if (draft && !draftIsNew) ctx.openContext(draft.key, $("#task-options-btn"), { title: `${draft.key} ${draft.title || ""}`.trim(), closedText: "Closed: this ticket is completed or withdrawn" });
+      });
+    }
     $("#task-close").addEventListener("click", () => closeTask());
     // A click outside the dialog never throws away what was typed (KB-TASK: keep the draft on an
     // outside click). It closes the dialog only when the press also started outside, so a text
