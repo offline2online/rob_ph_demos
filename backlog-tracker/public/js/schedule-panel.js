@@ -53,8 +53,8 @@ export function rowHTML(row, { can, why, expanded, focused, answer, now }) {
   const waiting = row.nextAt != null || row.paused;
   const menu = can
     ? [
-      item("edit", recurring ? "Edit time or frequency" : waiting ? "Edit time" : "Set a new time"),
-      item("run-now", "Run now", row.running || row.starting ? " disabled" : ""),
+      item("edit", recurring ? (row.follows ? "Edit time" : "Edit time or frequency") : waiting ? "Edit time" : "Set a new time"),
+      item("run-now", "Run now", row.running || row.starting || (row.follows && row.nextAt == null) ? " disabled" : ""),
       recurring || waiting ? (row.paused ? item("hold-off", "Resume") : item("hold-on", "Pause")) : "",
       item("remove", waiting || recurring ? "Remove schedule" : "Clear from this list"),
     ].join("")
@@ -186,6 +186,7 @@ export function createSchedulePanel(deps) {
 
   async function editSeries(row) {
     const f = row.frequency;
+    if (row.follows) { await editFollowing(row); return; }
     const v = await deps.dialog({
       title: "Edit time or frequency", message: `${row.title}. The upcoming run moves within a few minutes, unless its own ticket was given another time by hand.`, okLabel: "Save",
       fields: [
@@ -201,6 +202,19 @@ export function createSchedulePanel(deps) {
     await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { every: Number(v.every), weekday: v.weekday, time } }));
   }
 
+  // A series that follows another has one setting, its time.
+  async function editFollowing(row) {
+    const v = await deps.dialog({
+      title: "Edit time", message: `${row.title}. The day is the weekly check's. A check that closes later than this time starts its ticket at once.`, okLabel: "Save",
+      fields: [{ id: "time", label: `Time (${SCHEDULE_TZ_LABEL})`, type: "time", value: row.frequency.time }],
+    });
+    if (!v) return;
+    const time = String(v.time || "").slice(0, 5);
+    const bad = timeProblem(time);
+    if (bad) { await deps.alert(bad); return; }
+    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { ...row.frequency, time } }));
+  }
+
   async function act(name, row) {
     if (!permission(row).can) return;
     const recurring = row.kind === "recurring";
@@ -209,6 +223,12 @@ export function createSchedulePanel(deps) {
       const ms = await askTime(row.nextAt == null && !row.paused ? "Set a new time" : "Edit time", `${row.title}${row.paused ? ". Saving a time also resumes it." : ""}`, toSydneyInputValue(row.nextAt || row.heldAt || NaN));
       if (ms) await deps.saveTicket(row.itemId, oneOffPatch(ms));
     } else if (name === "run-now") {
+      if (row.follows) {
+        // Its waiting ticket, now: a run of its own has no check to work from.
+        if (!row.itemId || !await deps.confirm(`Start the upcoming "${row.title}" ticket now instead of at its time?`, { title: "Run now", okLabel: "Run now" })) return;
+        await deps.saveTicket(row.itemId, oneOffPatch(Date.now()));
+        return;
+      }
       if (recurring) {
         if (!await deps.confirm(`Start one extra run of "${row.title}" now? The next scheduled run stays as it is.`, { title: "Run now", okLabel: "Run now" })) return;
         await deps.saveSeries(row.seriesId, seriesPatch({ runNowRequestedAt: deps.serverTime() }));

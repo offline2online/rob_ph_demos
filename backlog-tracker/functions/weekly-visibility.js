@@ -51,6 +51,8 @@ const RUN_DEADLINE_MS = st.SCHEDULE_STALE_MS;
 const CATCH_UP_DELAY_MS = 20 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_REASON = "The run gave no reason.";
+// How old a check recorded by hand may be when a "Run now" run closes it (ticket VKGPBGfTuJgegLosCpiE).
+const HAND_CHECK_DAYS = 7;
 
 const { timeProblem, nextStart, sydneyDay } = st;
 
@@ -129,7 +131,7 @@ function idFor(at, catchUp, taken = new Set()) {
 // No file paths or code names in the Outcome: the build order would queue other tickets behind it.
 function descFor(catchUp) {
   return `## Outcome
-Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened, or whose AI answer did not show, stays unchecked with the reason. ChatGPT, Perplexity, Gemini and Copilot are asked the same questions where the run can reach them, each recorded under its own name; one it cannot reach has no result and a reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
+Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened stays unchecked with the reason; an answer of Google's AI that did not show after two loads is recorded as not shown. ChatGPT, Perplexity, Gemini and Copilot are asked the same questions where the run can reach them, each recorded under its own name; one it cannot reach has no result and a reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
 
 ## Test steps
 1. When the run finishes, this ticket has a comment with the questions checked and missed and the change per category, and it is closed without passing through Ready for Testing.
@@ -254,12 +256,25 @@ function seriesState(cards, series, settings) {
 
 // ── The result ─────────────────────────────────────────────────────────────
 // Counted from the stored rows, never from what the session says it did.
-function runResult({ card, questions, checks }) {
+// `lastClosedAt`: when the last check closed with results. A "Run now" run also closes what a person
+// recorded by hand since then: that day's rows, or, when it stored none itself, the latest day's in
+// the last HAND_CHECK_DAYS days (Google cannot always be opened from the build environment).
+function runResult({ card, questions, checks, lastClosedAt = 0 }) {
   const w = card.weeklyCheck;
-  const runDate = runDateOf(card);
-  const since = st.toMs(w.startedAt); // a check made earlier that day (by a person, or by another run) is not this run's
+  let runDate = runDateOf(card);
+  let since = st.toMs(w.startedAt); // a check made earlier that day (by a person, or by another run) is not this run's
   const active = questions.filter((q) => q.active && core.isFocusGroup(q.industry));
+  if (w.extra && runDate) {
+    since = lastClosedAt || 0;
+    const ids = new Set(active.map((q) => q.id));
+    const oldest = new Date(Date.parse(`${runDate}T00:00:00Z`) - HAND_CHECK_DAYS * DAY_MS).toISOString().slice(0, 10);
+    const by = checks.filter((c) => ids.has(c.questionId) && SURFACES.includes(c.surface) && c.runDate >= oldest && c.runDate <= runDate && st.toMs(c.recordedAt) > since).map((c) => c.runDate).sort();
+    if (by.length) runDate = by[by.length - 1];
+  }
   const have = new Set(runDate ? checks.filter((c) => c.runDate === runDate && !(st.toMs(c.recordedAt) < since)).map((c) => `${c.surface}|${c.questionId}`) : []);
+  const hidden = new Set(runDate ? checks.filter((c) => c.runDate === runDate && core.isNotShown(c)).map((c) => `${c.surface}|${c.questionId}`) : []);
+  const notShown = [];
+  for (const surface of SURFACES) for (const q of active) { const k = `${surface}|${q.id}`; if (have.has(k) && hidden.has(k)) notShown.push(q.id); }
   const reasons = new Map((Array.isArray(w.unchecked) ? w.unchecked : []).filter(Boolean)
     .map((u) => [`${u.surface}|${u.questionId}`, String(u.reason || "").trim().slice(0, 300)]));
   const surfaces = SURFACES.map((surface) => ({ surface, checked: active.filter((q) => have.has(`${surface}|${q.id}`)).length, of: active.length }));
@@ -274,7 +289,7 @@ function runResult({ card, questions, checks }) {
     return { surface, checked, of: active.length, reason: checked < active.length ? why.get(surface) || NO_REASON : "" };
   });
   // checkedAny is Google's: a run that reached only the other engines is not a completed check.
-  return { runDate, surfaces, engines, missed, checkedAny: surfaces.some((s) => s.checked > 0), engineAny: engines.some((e) => e.checked > 0) };
+  return { runDate, surfaces, engines, missed, notShown, checkedAny: surfaces.some((s) => s.checked > 0), engineAny: engines.some((e) => e.checked > 0) };
 }
 
 // How many runs in a row ended missed, newest first (a cancelled one is not a miss).
@@ -317,8 +332,9 @@ function engineLines(result, summary) {
 // An extra run that did not finish is not a missed week.
 const missedText = (reason, extra) => (extra ? `This extra run did not finish: ${reason}. The next scheduled run is not affected.` : `This week's check was missed: ${reason}.`);
 // `missedReason`: why the run ended early; the rows it saved first are still reported.
-function resultComment(result, questions, checks, missedReason = null, extra = false) {
-  if (missedReason && !result.checkedAny && !result.engineAny) return `${missedText(missedReason, extra)} Nothing had been checked by then.`;
+// `more`: lines added at the end (answer-engine-fixes.js → commentLines).
+function resultComment(result, questions, checks, missedReason = null, extra = false, more = []) {
+  if (missedReason && !result.checkedAny && !result.engineAny) return [`${missedText(missedReason, extra)} Nothing had been checked by then.`, ...more].join("\n");
   const lines = [result.surfaces.map((s) => `${SURFACE_TEXT[s.surface]}: ${s.checked} of ${s.of} questions checked`).join(". ") + "."];
   const summary = result.checkedAny || result.engineAny ? core.visibilitySummary(questions, checks, "") : [];
   if (result.checkedAny) {
@@ -330,9 +346,10 @@ function resultComment(result, questions, checks, missedReason = null, extra = f
   } else if (result.engineAny) {
     lines[0] = `${missedReason ? `${missedText(missedReason, extra)} ` : ""}Nothing was checked on Google ${extra ? "in this extra run" : "this week"}; what the other AI engines answered on ${result.runDate} is kept. ${lines[0]}`;
   } else lines[0] = `Nothing was checked ${extra ? "in this extra run" : "this week"}, so no result was recorded. ${lines[0]}`;
+  if (result.notShown && result.notShown.length) lines.push(`Google's AI answer not shown after two loads, left out of every share, ${result.notShown.length} question${result.notShown.length === 1 ? "" : "s"}: ${result.notShown.join(", ")}.`);
   if (summary.length && result.engines && result.engines.length) lines.push("Other AI engines, each on its own:", ...engineLines(result, summary));
   if (result.missed.length) lines.push("Not checked:", ...missedLines(result.missed));
-  return lines.join("\n");
+  return lines.concat(more).join("\n");
 }
 
 // ── The session's text ─────────────────────────────────────────────────────
@@ -344,7 +361,7 @@ Project: "${projectName}" (projectId: ${projectId}), ticket ${id}: ${item.title}
 
 This is a data run, not a build. Follow ROUTINE_INSTRUCTIONS.md → "The weekly visibility run" and only that section. Write no code, set no patchFiles or patchReady, move no card, create no ticket: the board's automation writes the result comment, closes this ticket and creates next week's.
 
-In short: list_visibility_questions; check every one on Google web search and Google's AI answer, signed out, from its location, never-checked questions first; save with record_visibility_check (surfaces "web-search" and "google-ai-overview"), every row with runDate "${runDateOf(item, now)}", also after midnight or a restart. A page that does not open, or an answer that does not show, is left unchecked with the reason in weeklyCheck.unchecked. Never use another source under Google's name, never try to get past a block or a robot check, and never invent a result.
+In short: list_visibility_questions; check every one on Google web search and Google's AI answer, signed out, from its location, never-checked questions first; save with record_visibility_check (surfaces "web-search" and "google-ai-overview"), every row with runDate "${runDateOf(item, now)}", also after midnight or a restart. A page that does not open is left unchecked with the reason in weeklyCheck.unchecked. An AI answer that does not show on two loads is saved as a row with state "not-shown" and no result. Never use another source under Google's name, never try to get past a block or a robot check, and never invent a result.
 
 Then the other AI engines, one at a time, where you can reach them: ChatGPT, Perplexity, Gemini and Copilot (surfaces ${AI_ENGINES.map((s) => `"${s}"`).join(", ")}). Signed out where the engine allows it, a new chat per question, the exact question and no follow-up; record named, cited, otherVendors, citedSources and sourceLabels under that engine's own surface. One you cannot reach gets no rows and one entry {surface, reason} in weeklyCheck.unreachedEngines: never another source under its name. It does not make the run fail.
 

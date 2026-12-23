@@ -853,7 +853,7 @@ measures. For each focus group it:
 3. writes on each ticket, in the description or a comment, one line per change:
    `Aimed at: OptiSigns · retail-digital-signage-01` (competitors, then question
    ids, each separated by commas). `work[].aimedAt` and the Search & AI work list
-   read it back;
+   read it back. Better, set the ids as the ticket's `targetQuestionIds`;
 4. compares `gap` with `previousGap` to see whether earlier changes helped.
 
 Tracking a vendor is measurement only: never create a comparison page for it, or
@@ -1043,6 +1043,43 @@ Access is the ticket's own: a ticket you cannot see answers "No ticket with id �
 - Once the ticket is live the file is closed: the current state is the final
   summary and both write tools refuse.
 
+### Search & AI: target questions, and whether a fix worked
+
+(23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; `functions/visibility-fixes.js`.) Beside
+"Search & AI visibility over MCP". Full rules: `REQUIREMENTS.md` → "The weekly fixes
+ticket".
+
+- **Target questions**: `create_backlog_item` and `update_backlog_item` take, and ticket
+  reads return, `targetQuestionIds`, the visibility questions a website change targets
+  (ids from `list_visibility_questions`, at most 60; `[]` clears; an unknown id is
+  refused). `get_visibility_summary`'s `work` lists every ticket that has them, whatever
+  its title, and any titled "Answer Engine fixes:", with the ids in `aimedAt`; `liveOn` is
+  the Sydney day it went live. A PH Website ticket with only an `Aimed at:` line that names a
+  question is listed too, whatever its title. `weekly: true` marks a weekly fixes ticket.
+- **Did the fixes work**: `get_visibility_summary` returns `fixes`, one per question a
+  live fix targets: `{id, text, industry, fix: {id, title}, liveOn, again, before, after,
+  latest, checks, checksLeft, verdict}`, each check `{date, rank, named, cited, leader}`,
+  from Google's results only. `verdict`: `waiting`,
+  `better`, `worse`, `changed`, `same`, or `another-approach` (not named, and nothing
+  moved in two checks: do not repeat that fix).
+- **One count for repeated fixes**: fixes of a question with no movement between them are
+  counted from the first (`fix`, `liveOn`); `again` lists the later ones
+  (`[{id, title, liveOn}]`). While `checksLeft` is above 0 the question is in no weekly
+  brief. `another-approach` ends when a check moves, or when a fix that is not a weekly
+  "Answer Engine fixes" ticket targets the question and goes live: file one with
+  `targetQuestionIds`. Another weekly ticket never ends it or restarts the count.
+- **An answer of Google's AI that did not show** after two loads: `record_visibility_check` takes the
+  row with `state: "not-shown"` and no `named`, `cited`, `siteRank`, `otherVendors`,
+  `citedSources` or `sourceLabels`, for `google-ai-overview` only. It is checked, but in no share or gap; each group lists them as
+  `notShownQuestions`. A page that did not open gets no row.
+- **A check recorded by hand** is closed with Run now on the weekly check's row in the
+  Scheduled panel, within seven days.
+- `set_visibility_check_schedule` (admin) also takes `fixesTime`, `fixesPaused` and
+  `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
+- `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
+  "visibility"`: this check's gap against the check before, over the questions answered in
+  both. `targetToBeat` is over the last four checks and does not decide it.
+
 ### Answer Engine over MCP
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
@@ -1054,7 +1091,8 @@ for the same search; WordPress only displays what the bank holds (the one-way sy
 below pushes it there) and questions are never edited in WordPress. On the page a
 signed-in editor can also edit, approve or retire a question
 (`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
-same rules and fact check. No MCP tool approves a held change; a proposed question whose
+same rules and fact check. The weekly visibility check's comment lists what has waited over
+seven days. No MCP tool approves a held change; a proposed question whose
 text passed can be moved to approved with `upsert_site_question`.
 
 - `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):

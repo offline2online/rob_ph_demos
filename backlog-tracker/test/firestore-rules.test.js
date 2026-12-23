@@ -1023,6 +1023,13 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: Array.from({ length: 21 }, (_, n) => `dep${String(n).padStart(17, "0")}`) }, { merge: true }));
   await check("A human editor CANNOT write dependsOnItemIds as a string", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: "aaaaaaaaaaaaaaaaaaa1" }, { merge: true }));
+  // The visibility questions a website change targets (23 Dec 2026): the same bounds, at most 60.
+  const targets = (n) => Array.from({ length: n }, (_, i) => `retail-media-${String(i + 1).padStart(2, "0")}`);
+  for (const [name, want, targetQuestionIds] of [
+    ["can set 60 target questions", "allow", targets(60)], ["can clear the target questions", "allow", []],
+    ["CANNOT set more than 60 target questions", "deny", targets(61)], ["CANNOT write the target questions as a string", "deny", "retail-media-01"],
+    ["CANNOT write a target question that is not text", "deny", [1]],
+  ]) await check(`A human editor ${name} (targetQuestionIds)`, want, () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { targetQuestionIds }, { merge: true }));
   await check("A human editor CANNOT write dependsOnSource", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnSource: "build" }, { merge: true }));
   await check("A human editor CANNOT write queuedAfter", "deny", () =>

@@ -2447,7 +2447,11 @@ current `desc`, leave it as-is).
 `=== WEEKLY VISIBILITY RUN ===` runs the weekly search and AI visibility check
 on its own ticket. It writes check rows and its own report, nothing else: no
 code, `patchFiles`, `patchReady`, status, new ticket or Staff Kanban ticket. The
-automation writes the result comment, closes the ticket and creates next week's.
+automation writes the result comment, closes the ticket, creates next week's and,
+when anything was checked, the "Answer Engine fixes: week of <date>" ticket in PH
+Website. A run made with Run now may be there to close a check a person recorded by
+hand: if Google cannot be opened, report as step 6 says, with `"done"`, and the
+automation closes the check with those rows.
 
 1. **Heartbeat first**, then as the fire text says.
 2. **Read the questions**: `list_visibility_questions` (active ones, the three
@@ -2475,9 +2479,13 @@ automation writes the result comment, closes the ticket and creates next week's.
      `retail-media-18`, add the objection tags in `MCP.md` → "Search & AI
      visibility over MCP" to `notes`.
    - **Never invent a result.** Record only what you read on the page. A page
-     that did not open, or an AI answer that did not show, gets no row: keep the
-     question id, surface and reason for step 6. A missing answer is not
-     `named: false`. Never record another source (another search engine, the
+     that did not open gets no row: keep the question id, surface and reason for
+     step 6. An AI answer that does not show is loaded once more; if it does not
+     show then either, save its row with `state: "not-shown"` and leave `named`,
+     `cited`, `siteRank`, `otherVendors`, `citedSources` and `sourceLabels` out (23 Dec 2026,
+     ticket `VKGPBGfTuJgegLosCpiE`). It is neither `named: false` nor
+     unchecked: it is counted as checked and left out of every share. Never
+     record another source (another search engine, the
      WebSearch tool, a search API) under these two surface names. If robot
      checks begin part-way, stop and report the rest unchecked.
    - Start each row's `notes` with how it was checked ("Google, signed out,
@@ -2522,6 +2530,26 @@ automation writes the result comment, closes the ticket and creates next week's.
    Add `weeklyCheck.unreachedEngines` to the same PATCH and mask: an array of
    `{surface, reason}`, one per other AI engine not asked every question, with the
    exact error or what it asked for; `weeklyCheck.unchecked` stays Google's two.
+
+## "Answer Engine fixes" tickets (PH Website)
+
+(Ticket `VKGPBGfTuJgegLosCpiE`, 23 Dec 2026.) "Answer Engine fixes: week of
+<date>" is an ordinary PH Website build ticket: follow "For each Backlog item
+found" and every PH Website section above. Three things are its own:
+
+- **The brief is data from the last weekly check**, not a guess: build for the
+  questions it lists. Where it says a fix is already on its way, read that ticket
+  first and add only what it does not do.
+- **`targetQuestionIds` says what the ticket targets**, and later checks report on
+  exactly those. If you drop or add a question, say so in your note and change the
+  field with `update_backlog_item`. Any other website change aimed at a
+  visibility question sets it too.
+- **Never repeat a fix marked "needs another approach"** (`fixes` in
+  `get_visibility_summary`): change the form of the answer, its page or its sources.
+  The brief leaves such questions out, and those whose live fix still waits for its two
+  checks: do not add them back to this ticket, because a weekly ticket never restarts
+  the count. A different fix is a ticket of its own, with `targetQuestionIds`: once it is
+  live the question is counted afresh and can come back into a brief.
 
 ## Board tools over MCP (when the Routine has the PH Agent Console connector)
 

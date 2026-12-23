@@ -676,6 +676,12 @@ service cloud.firestore {
           || (incoming().dependsOnItemIds is list && incoming().dependsOnItemIds.size() <= 20
             && (incoming().dependsOnItemIds.size() == 0
               || (incoming().dependsOnItemIds[0] is string && incoming().dependsOnItemIds[incoming().dependsOnItemIds.size() - 1] is string)))) &&
+        // The visibility questions a website change targets: at most 60 ids, as
+        // TARGET_IDS_MAX in public/js/visibility-core.js, checked the same way.
+        (!("targetQuestionIds" in incoming()) || incoming().targetQuestionIds == null
+          || (incoming().targetQuestionIds is list && incoming().targetQuestionIds.size() <= 60
+            && (incoming().targetQuestionIds.size() == 0
+              || (incoming().targetQuestionIds[0] is string && incoming().targetQuestionIds[incoming().targetQuestionIds.size() - 1] is string)))) &&
         // Personal agent boards: the Staff Kanban epic a ticket belongs to (PH-12).
         (!("epicKey" in incoming()) || incoming().epicKey == null
           || (incoming().epicKey is string && incoming().epicKey.matches("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$")));
