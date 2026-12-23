@@ -111,6 +111,9 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 15 Dec 2026 (owfhEJZ3iaLuz7HInaWQ): the Elementor edits that link four pages to /connected-retail-experiences/ (pure functions, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "connected-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 23 Dec 2026 (SQDPBA4KUzVDGdRNwkmy): the QR Control wording that leads with check-in, on four Elementor pages and in connected.php and md.php (no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "qr-checkin-copy.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (Ln0LKfIbrUTiRubxMAtq): the in-store retail media statistics page: the weekly source check against a stub web (real
 // data files nothing; a broken URL or changed quote in a test copy files one ticket in the dry run), the quarterly rule, the data build,
 // no workflow file left to copy and the Elementor link lines (no network).

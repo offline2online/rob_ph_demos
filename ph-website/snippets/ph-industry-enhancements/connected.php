@@ -52,10 +52,10 @@ function cx_content() {
 		'sections'   => array(
 			array(
 				'id'    => 'qr-control',
-				'h2'    => 'QR Control: the shopper scans and drives the screen',
+				'h2'    => 'QR Control: the shopper scans to check in, then drives the screen',
 				'p'     => array(
-					'A store screen with QR Control shows a QR code that keeps changing. The shopper scans it with their phone camera and the phone connects to that screen, with nothing to download.',
-					'From then on the phone is the remote control. The shopper picks a campaign on the phone and it plays on the screen, while a message with the next step appears on the phone. You switch QR Control on for the screens and zones where attention matters most.',
+					'A store screen with QR Control shows a QR code that keeps changing. The shopper scans it with their phone camera to check in, with nothing to download, and the visit joins the customer context your website and app already use.',
+					'From then on the phone is the remote control. The shopper picks a campaign on the phone and it plays on the screen, so they learn more about the products in that part of the store, and brands and advertisers get an engagement they can follow up through remarketing. You switch QR Control on for the screens and zones where attention matters most.',
 				),
 				'link'  => array( 'How QR Control works', '/support-centre/personalisation-and-ai/how-qr-control-works/' ),
 			),
@@ -144,7 +144,7 @@ function cx_content() {
 		'cta'        => array( 'Try Free with AWS', CX_TRIAL ),
 		'demo'       => 'Arrange a Demo',
 		'menu'       => 'Connected Retail Experiences',
-		'llms'       => 'what a connected retail experience is, with QR Control (the shopper scans a store screen and drives it from their phone), phone-to-screen browsing, the connected store (app, web and store sharing one customer context), mobile store sites, an example for grocery, fuel and convenience, pharmacy, telco, hospitality and fashion, and ten buyer questions.',
+		'llms'       => 'what a connected retail experience is, with QR Control (the shopper scans a store screen to check in, then drives it from their phone), phone-to-screen browsing, the connected store (app, web and store sharing one customer context), mobile store sites, an example for grocery, fuel and convenience, pharmacy, telco, hospitality and fashion, and ten buyer questions.',
 	);
 }
 
