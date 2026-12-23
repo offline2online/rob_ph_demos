@@ -762,5 +762,11 @@ ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
 
+/* Omnichannel alternatives, best platforms and how-tos (23 Dec 2026, ticket 3P41p97Ib8sk3PFBzyfH): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omni-platforms.test.php' ) . ' 2>&1', $omp_out, $omp_rc );
+ok( 0 === $omp_rc, 'omni-platforms.test.php: ' . implode( ' ', $omp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/omni-platform-pages.test.mjs' ) . ' 2>&1', $ompj_out, $ompj_rc );
+ok( 0 === $ompj_rc, 'omni-platform-pages.test.mjs: ' . implode( ' ', $ompj_out ) );
+
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );
