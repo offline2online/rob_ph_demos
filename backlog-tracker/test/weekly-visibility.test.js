@@ -85,8 +85,7 @@ const series = () => auto.fdoc(docs.get("scheduleSeries/weekly-visibility"));
 // A person's change to the series, as the panel writes it.
 let changes = 0;
 const change = (v, at = NOW + ++changes) => Object.assign(docs.get("scheduleSeries/weekly-visibility"), Object.fromEntries(Object.entries({ ...v, updatedAt: new Date(at) }).map(([k, x]) => [k, auto.tv(x)])));
-// The weekly check's own tickets: the fixes ticket a finished check leaves has its own test, answer-engine-fixes.test.js.
-const ids = () => [...docs.keys()].filter((k) => k.startsWith("backlogItems/") && !k.startsWith("backlogItems/answer-engine-fixes-")).map((k) => k.slice(13));
+const ids = () => [...docs.keys()].filter((k) => k.startsWith("backlogItems/")).map((k) => k.slice(13));
 const upcoming = () => ids().filter((id) => card(id).status === "backlog");
 const lastNote = (id) => card(id).notes[card(id).notes.length - 1].text;
 const QUESTIONS = [["retail-media-01", "retail-media"], ["retail-media-12", "retail-media"], ["retail-digital-signage-01", "retail-digital-signage"]];

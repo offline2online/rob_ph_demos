@@ -47,8 +47,6 @@ const RUN_DEADLINE_MS = st.SCHEDULE_STALE_MS;
 const CATCH_UP_DELAY_MS = 20 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_REASON = "The run gave no reason.";
-// How old a check recorded by hand may be when a "Run now" run closes it (ticket VKGPBGfTuJgegLosCpiE).
-const HAND_CHECK_DAYS = 7;
 
 const { timeProblem, nextStart, sydneyDay } = st;
 
@@ -123,7 +121,7 @@ function idFor(at, catchUp, taken = new Set()) {
 // No file paths or code names in the Outcome: the build order would queue other tickets behind it.
 function descFor(catchUp) {
   return `## Outcome
-Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened stays unchecked with the reason; an AI answer that did not show after two loads is recorded as not shown. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
+Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened, or whose AI answer did not show, stays unchecked with the reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
 
 ## Test steps
 1. When the run finishes, this ticket has a comment with the questions checked and missed and the change per category, and it is closed without passing through Ready for Testing.
@@ -248,25 +246,12 @@ function seriesState(cards, series, settings) {
 
 // ── The result ─────────────────────────────────────────────────────────────
 // Counted from the stored rows, never from what the session says it did.
-// `lastClosedAt`: when the last check closed with results. A "Run now" run also closes what a person
-// recorded by hand since then: that day's rows, or, when it stored none itself, the latest day's in
-// the last HAND_CHECK_DAYS days (Google cannot always be opened from the build environment).
-function runResult({ card, questions, checks, lastClosedAt = 0 }) {
+function runResult({ card, questions, checks }) {
   const w = card.weeklyCheck;
-  let runDate = runDateOf(card);
-  let since = st.toMs(w.startedAt); // a check made earlier that day (by a person, or by another run) is not this run's
+  const runDate = runDateOf(card);
+  const since = st.toMs(w.startedAt); // a check made earlier that day (by a person, or by another run) is not this run's
   const active = questions.filter((q) => q.active && core.isFocusGroup(q.industry));
-  if (w.extra && runDate) {
-    since = lastClosedAt || 0;
-    const ids = new Set(active.map((q) => q.id));
-    const oldest = new Date(Date.parse(`${runDate}T00:00:00Z`) - HAND_CHECK_DAYS * DAY_MS).toISOString().slice(0, 10);
-    const by = checks.filter((c) => ids.has(c.questionId) && SURFACES.includes(c.surface) && c.runDate >= oldest && c.runDate <= runDate && st.toMs(c.recordedAt) > since).map((c) => c.runDate).sort();
-    if (by.length) runDate = by[by.length - 1];
-  }
   const have = new Set(runDate ? checks.filter((c) => c.runDate === runDate && !(st.toMs(c.recordedAt) < since)).map((c) => `${c.surface}|${c.questionId}`) : []);
-  const hidden = new Set(runDate ? checks.filter((c) => c.runDate === runDate && core.isNotShown(c)).map((c) => `${c.surface}|${c.questionId}`) : []);
-  const notShown = [];
-  for (const surface of SURFACES) for (const q of active) { const k = `${surface}|${q.id}`; if (have.has(k) && hidden.has(k)) notShown.push(q.id); }
   const reasons = new Map((Array.isArray(w.unchecked) ? w.unchecked : []).filter(Boolean)
     .map((u) => [`${u.surface}|${u.questionId}`, String(u.reason || "").trim().slice(0, 300)]));
   const surfaces = SURFACES.map((surface) => ({ surface, checked: active.filter((q) => have.has(`${surface}|${q.id}`)).length, of: active.length }));
@@ -275,7 +260,7 @@ function runResult({ card, questions, checks, lastClosedAt = 0 }) {
     const k = `${surface}|${q.id}`;
     if (!have.has(k)) missed.push({ questionId: q.id, surface, reason: reasons.get(k) || NO_REASON });
   }
-  return { runDate, surfaces, missed, notShown, checkedAny: surfaces.some((s) => s.checked > 0) };
+  return { runDate, surfaces, missed, checkedAny: surfaces.some((s) => s.checked > 0) };
 }
 
 // How many runs in a row ended missed, newest first (a cancelled one is not a miss).
@@ -307,9 +292,8 @@ function missedLines(missed) {
 // An extra run that did not finish is not a missed week.
 const missedText = (reason, extra) => (extra ? `This extra run did not finish: ${reason}. The next scheduled run is not affected.` : `This week's check was missed: ${reason}.`);
 // `missedReason`: why the run ended early; the rows it saved first are still reported.
-// `more`: lines added at the end (answer-engine-fixes.js → commentLines).
-function resultComment(result, questions, checks, missedReason = null, extra = false, more = []) {
-  if (missedReason && !result.checkedAny) return [`${missedText(missedReason, extra)} Nothing had been checked by then.`, ...more].join("\n");
+function resultComment(result, questions, checks, missedReason = null, extra = false) {
+  if (missedReason && !result.checkedAny) return `${missedText(missedReason, extra)} Nothing had been checked by then.`;
   const lines = [result.surfaces.map((s) => `${SURFACE_TEXT[s.surface]}: ${s.checked} of ${s.of} questions checked`).join(". ") + "."];
   if (result.checkedAny) {
     lines[0] = missedReason ? `${missedText(missedReason, extra)} What it saved for ${result.runDate} before that is kept. ${lines[0]}`
@@ -318,9 +302,8 @@ function resultComment(result, questions, checks, missedReason = null, extra = f
       lines.push(`- ${g.name}: ${[metricText("in the top 10", g.ranked, result.runDate), metricText("named", g.named, result.runDate), metricText("cited", g.cited, result.runDate)].join("; ")}.`);
     }
   } else lines[0] = `Nothing was checked ${extra ? "in this extra run" : "this week"}, so no result was recorded. ${lines[0]}`;
-  if (result.notShown && result.notShown.length) lines.push(`Answer not shown after two loads, left out of every share, ${result.notShown.length} question${result.notShown.length === 1 ? "" : "s"}: ${result.notShown.join(", ")}.`);
   if (result.missed.length) lines.push("Not checked:", ...missedLines(result.missed));
-  return lines.concat(more).join("\n");
+  return lines.join("\n");
 }
 
 // ── The session's text ─────────────────────────────────────────────────────
@@ -332,7 +315,7 @@ Project: "${projectName}" (projectId: ${projectId}), ticket ${id}: ${item.title}
 
 This is a data run, not a build. Follow ROUTINE_INSTRUCTIONS.md → "The weekly visibility run" and only that section. Write no code, set no patchFiles or patchReady, move no card, create no ticket: the board's automation writes the result comment, closes this ticket and creates next week's.
 
-In short: list_visibility_questions; check every one on Google web search and Google's AI answer, signed out, from its location, never-checked questions first; save with record_visibility_check (surfaces "web-search" and "google-ai-overview"), every row with runDate "${runDateOf(item, now)}", also after midnight or a restart. A page that does not open is left unchecked with the reason in weeklyCheck.unchecked. An AI answer that does not show on two loads is saved as a row with state "not-shown" and no result. Never use another source under Google's name, never try to get past a block or a robot check, and never invent a result.
+In short: list_visibility_questions; check every one on Google web search and Google's AI answer, signed out, from its location, never-checked questions first; save with record_visibility_check (surfaces "web-search" and "google-ai-overview"), every row with runDate "${runDateOf(item, now)}", also after midnight or a restart. A page that does not open, or an answer that does not show, is left unchecked with the reason in weeklyCheck.unchecked. Never use another source under Google's name, never try to get past a block or a robot check, and never invent a result.
 
 HEARTBEAT: build attempt ${buildAttemptId}. As your first action, at each phase change and at least every 10 minutes, PATCH backlogItems/${id} with buildSession.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`), buildSession.phase ("reading" or "testing") and buildSession.attemptId "${buildAttemptId}", an updateMask of exactly those three field paths. If the card's buildAttemptId is no longer "${buildAttemptId}", another session has this run: stop and write nothing more.
 

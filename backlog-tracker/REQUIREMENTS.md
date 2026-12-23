@@ -201,17 +201,6 @@ the first group's `frequency`, `enabled`, `paused` and the request times, stampe
 with their own address and the server's time (`firestore.rules`). Nobody creates
 or deletes one from a browser.
 
-`scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
-line, runDate, lost: [question ids]}]}`, the focus groups whose gap to the leader
-widened at the last check, for Needs attention (server-written).
-
-**A series that follows another** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE).
-`scheduleSeries/answer-engine-fixes` has `kind: "answer-engine-fixes"`, `follows:
-"weekly-visibility"` and PH Website's `projectId`. It has the same fields, of which
-only `frequency.time` means anything (`every` and `weekday` keep the shape), plus two of
-the automation's own: `plannedAt`, the start it gave the upcoming ticket, and
-`lastCheckItemId`, the last weekly check it took up. See "The weekly fixes ticket".
-
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
 {
@@ -269,7 +258,6 @@ copy `public/js/release-groups.js`).
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
   dependsOnItemIds?: string[],  // 14 Nov 2026 (build order) — the tickets (any project, at most 20) this one builds after; a PH key names a Staff Kanban ticket, which holds the build until it is Completed (13 Dec 2026). Filled from the Dependencies section at intake, by a build session that finds a real code dependency, by Edit item → Builds after, or over MCP. Browsers may write it (a list of at most 20 strings) — see "Build order"
   dependsOnSource?: "intake" | "build" | "manual" | null, // 14 Nov 2026 — who set dependsOnItemIds. Intake replaces only its own list; a "build" or "manual" list is only ever added to. Written by the intake trigger and MCP, never a browser (a pipeline field in firestore.rules)
-  targetQuestionIds?: string[], // 23 Dec 2026 (VKGPBGfTuJgegLosCpiE) — the Search & AI visibility questions this website change targets (visibilityQuestions ids, at most 60). Set in Edit item → Target questions, over MCP, and by the automation on the weekly fixes ticket. See "The weekly fixes ticket"
   queuedAfter?: { itemId: string, title: string, at: timestamp } | null, // 14 Nov 2026 — a Ready for Dev click queued this ticket behind a same-area lane-mate; the automation starts it when that one lands or fails (sweepBuildQueue) and the card shows "Queued: builds after <title>". Function/automation only
   buildSession?: { status?: "done" | "error", finishedAt?, reportedAt?: timestamp, errorMessage?, heartbeatAt?: timestamp, phase?: "reading" | "building" | "testing" | "packaging", attemptId?: string }, // the session's own report. heartbeatAt/phase/attemptId (14 Nov 2026) are its heartbeat: written when it starts, at each phase change and at least every 10 minutes; a heartbeat counts only when attemptId equals the card's buildAttemptId. Automation/Routine identity only (a pipeline field in firestore.rules)
   previewStateAt?: string,      // ISO — when previewState last changed ("rebuilding" is aged from here)
@@ -1008,13 +996,6 @@ Main, only when the header offers it, otherwise it scrolls to the project. **Wai
 a tester or approver. `needsAttention()` and `waitingOnMe()` in
 `card-state.js`; the same list is `get_pipeline_health` over MCP, which also
 returns the last 7 days' rework by cause.
-
-It also lists each focus group whose gap to its leader **widened** at the last
-search and AI visibility check, with the questions lost (23 Dec 2026, ticket
-VKGPBGfTuJgegLosCpiE; `gapAttention` in `card-state.js`, from the series record's
-`gapAlerts`). Open goes to that group's tab of Search & AI visibility. It goes away
-with the next check in which the gap does not widen. Shown to whoever may open the
-Conversion Funnel; over MCP to an admin.
 
 ### Stuck trains (RC6wVNJJcPjNTR5hov9W, 16 Nov 2026)
 
@@ -5789,10 +5770,6 @@ generated copy), the page in `public/js/schedule-panel.js`.
     never sooner than that many weeks, even when the day is changed. A weekly
     task whose day changes runs on the next chosen day.
   - A one-off ticket cannot be turned into a recurring task here.
-  - *A task that follows another* (the weekly fixes ticket, in PH Website's panel) reads
-    "After each weekly check, 9:00 am", and "After the next weekly check with
-    results" while it has no ticket. Its one setting is the time. *Run now* starts its
-    waiting ticket, and is off while there is none: it has no check to work from.
 - **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
   owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
   resuming it); any other ticket, whoever may edit it. A recurring task's tickets
@@ -5828,12 +5805,6 @@ complete, it schedules a new ticket for the following week." Rules in
 - **Run now** makes one extra ticket (`weeklyCheck.extra`), its id taken from the
   request, so one click makes one run. It never stands in for the scheduled run,
   and a row recorded before a run started does not count as that run's.
-- **A check recorded by hand is closed with Run now** (23 Dec 2026, ticket
-  VKGPBGfTuJgegLosCpiE). While the build environment cannot open Google, a person or
-  their agent records the rows with `record_visibility_check`, then clicks Run now.
-  Such a run also counts the rows recorded since the last check that closed with
-  results: that day's or, when there are none, the latest day's in the last seven days.
-  The regular weekly run still counts only its own rows.
 - **The first ticket is a catch-up run**, created by the first automation run
   after release and due 20 minutes later (the deploy finishes first).
 - **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
@@ -5841,10 +5812,8 @@ complete, it schedules a new ticket for the following week." Rules in
   `google-ai-overview`, never-checked questions first, and records rows with
   `record_visibility_check`. It gets no skills, tests or patch instructions, and
   a patch on such a ticket is never landed.
-- **Never an invented result.** A question that could not be opened has no row and a
-  reason. An AI answer that did not show after two loads has a row with `state:
-  "not-shown"` and no result (23 Dec 2026): it counts as checked, is listed apart
-  from "Not checked", and is in no share and no gap. The result is counted from the
+- **Never an invented result.** A question that could not be opened, or whose AI
+  answer did not show, has no row and a reason. The result is counted from the
   stored rows for the run's date, not from what the session says.
 - **One date per run**: the Sydney day of its first start (`weeklyCheck.startedAt`),
   given to the session in its text. A restart, even after midnight, keeps it; rows
@@ -5891,73 +5860,6 @@ complete, it schedules a new ticket for the following week." Rules in
   code or schedule in this repo; a Routine at claude.ai can only be switched off
   there, by its owner.
 - **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`).
-
-## The weekly fixes ticket
-
-Ticket VKGPBGfTuJgegLosCpiE (Rob, 23 Dec 2026): "a closed loop, so that every week
-the AI answers improve and Personalisation Hub closes on, then beats, the leading
-vendor." Rules and texts: `functions/answer-engine-fixes.js`; before and after, and the
-gaps: `public/js/visibility-fixes.js` (generated copy `functions/visibility-fixes.js`, made
-by `test/visibility-fixes-copy.mjs`), shared by the page, the MCP tools and the check's
-comment. `sweepAnswerEngineFixes` (`scripts/run-backlog-automation.js`) runs at the end
-of every weekly check pass.
-
-- **One ticket after each weekly check that closed with results**, in PH Website:
-  "Answer Engine fixes: week of <the check's date>". It starts the same day at the
-  series' time (default 9:00 am Sydney time) or at once when that has passed, so never
-  more than 24 hours ahead. It is an ordinary build ticket (`scheduleSeriesId`, never
-  `weeklyCheck`): it is built, tested, approved and shipped like any other.
-- **Only one upcoming.** None is made while one waits, while the series is paused or
-  off, or for a check that was missed or checked nothing. The id is the check's date, the
-  write is create-only, and the series remembers the check it took up, so repeating
-  the step makes nothing and a pass that stopped half way is finished by the next.
-- **Changing the time** moves the upcoming ticket on its own day, or starts it at once
-  when the new time has passed; a time a person gave the ticket itself is left alone.
-  *Paused*: nothing starts or is made; on resume a ticket whose time passed starts then.
-  *Removed*: the upcoming ticket is archived. In PH Website's Scheduled panel, or with
-  `set_visibility_check_schedule` (`fixesTime`, `fixesPaused`, `fixesEnabled`).
-- **The brief is written from the stored rows**, not by a person. For each focus group,
-  its leader and gap, then three questions, furthest behind first: the AI answer names
-  the leader and not Personalisation Hub; then it cites the site and does not name it;
-  then the site ranks 4 to 10. When these are fewer than three, others in which
-  Personalisation Hub is not named fill the group. For each: who the answer named, in
-  order, the sources it used, Personalisation Hub's rank, and its owner page from the
-  bank (the entry written for that question, or asking the same thing;
-  published before approved before proposed) or "no page answers this". It asks for an
-  answer-first section per question, with sourced statements only.
-  - A question an open fix already targets comes after the others and names that fix.
-  - A question that needs another approach is left out.
-- **Fixes carry their targets**: `backlogItems.targetQuestionIds`. In Edit item it is
-  Target questions (ids split by commas or spaces; an unknown one is refused); over MCP,
-  `targetQuestionIds` on `create_backlog_item` and `update_backlog_item`. The search and
-  AI work list takes every ticket that has it, whatever its title, and returns the ids in
-  `aimedAt` with those of its "Aimed at:" lines. When the series is first made, the four
-  tickets of 24 Dec 2026, which named theirs only in their descriptions, get the field.
-- **Did the fixes work** (`fixResults`). For every active question of a focus group that a
-  live fix targets, under its latest live fix: *before*, the last check on or before the
-  Sydney day the fix went live; *after*, the first one since; and the latest, when there
-  is a later one. Each is the site's rank, named, cited, and the leader: the first vendor
-  the answer names (never an excluded one). The result compares before with the latest:
-  Better, Worse, Leader changed, Not moved yet, Waiting for the next check.
-  **Needs another approach**: Personalisation Hub is still not named and the last two AI
-  checks since are both the same as before in all four. Shown under Search & AI
-  visibility → "Did last week's fixes work" (admins, who read every ticket) and in the
-  check's comment. With no check before the fix, the first one since stands in for it.
-- **The gap, week on week** (`gapReport`, from Google's AI answers only): per group the
-  leader, its share, ours, and the gap now and at the check before. It widened when it
-  is larger, also without the questions whose answer did not show this time. *Questions
-  lost*: the answer named Personalisation Hub before and no longer does, or now names
-  a leader where it did not. A widened gap is listed under Needs attention.
-- **Nothing waits unseen.** The comment of every weekly check, a missed one too, lists
-  the answers proposed or with a waiting change for more than seven days,
-  each with why (held for a competitor's name or no source, not fact checked, failed,
-  sent back), and PH Website's tickets that are built but not live, with their state and
-  what holds the release. A proposed entry counts from the day it was first proposed.
-- The comment is stored short on the card like any other; its full text is in the
-  ticket's agent context (Edit item → ⋮ → View agent context).
-- **Tests**: `test/answer-engine-fixes.test.js` (in `test:train-lock`),
-  `test/visibility-fixes.test.mjs`, and the console-click scenario that starts
-  with the ticket's name.
 
 ## Project membership and per-user visibility
 
@@ -8861,15 +8763,6 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     prefix (`WORK_TITLE_PREFIXES`), which `firestore.rules` allows only to an
     admin (who reads every ticket); for anyone else the list reads "Shown to
     admins" and no markers are drawn.
-  - **Did last week's fixes work, and answers that did not show (23 Dec 2026, ticket
-    VKGPBGfTuJgegLosCpiE):** the first part of the selected category's detail is a table of
-    every question a live fix targeted: result, before, after and the fix, for
-    admins. A row with `state: "not-shown"` is an AI answer that did not show after two
-    loads: the grid's PH result, the side panel and the history read "Not shown", not "Not
-    checked"; who is winning and the scores stay those of the last answer that showed; it
-    is in no share, head-to-head count or gap. The work list also takes titles starting
-    "Answer Engine fixes:" and any ticket with `targetQuestionIds`. Rules: "The weekly
-    fixes ticket".
   - **Objection tags (Retail Media evaluation questions; ticket
     CKCDBkJY9oNbjTh4ak6T):** a check recorded on `retail-media-12` to
     `retail-media-18` says in its `notes` which objections the answer raised
@@ -10960,10 +10853,6 @@ Personalisation Hub named and cited in AI answers).
 - `#answer-engine` and `#support/answer-engine` (with a question id, view or filters after
   them) open the section too and turn into `#question-bank`.
 - "The bank" below is its stored set of questions.
-
-**What waits is listed every week** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE): the weekly
-search and AI visibility check's comment names every question proposed, or with a change
-waiting, for more than seven days, and why. See "The weekly fixes ticket".
 
 Files: `public/js/question-bank-section.js` (the page), `question-bank-core.js` (what it
 shows) and `question-bank-route.js` (its addresses); the bank's rules in

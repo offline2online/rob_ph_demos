@@ -62,7 +62,7 @@ function fakeDb(opts = {}) {
       const q = (filters) => ({
         where: (f, op, v) => q(filters.concat([[f, op, v]])),
         get: async () => {
-          const ok = (d) => filters.every(([f, op, v]) => d[f] != null && (op === ">" ? d[f] > v : op === "<" ? d[f] < v : op === "==" ? d[f] === v : op === "!=" ? d[f] !== v : false));
+          const ok = (d) => filters.every(([f, op, v]) => d[f] != null && (op === ">" ? d[f] > v : op === "<" ? d[f] < v : op === "==" ? d[f] === v : false));
           const docs = Object.keys(col(c)).filter((id) => ok(col(c)[id])).map((id) => ({ id, data: () => col(c)[id] }));
           return { docs, forEach: (f) => docs.forEach(f) };
         },
@@ -722,7 +722,7 @@ await test("work status: get_visibility_summary lists the search and AI tickets 
   assert.deepStrictEqual(out.work.map((w) => [w.id, w.column, w.liveDate]),
     [["w2", "Deployed", "2026-12-14"], ["w1", "Deployed", "2026-12-14"], ["w5", "Deployed", "2026-12-10"], ["w6", "Approved", ""], ["w3", "Backlog", ""]]);
   const w1 = out.work.find((w) => w.id === "w1");
-  assert.deepStrictEqual(w1, { id: "w1", title: WORK_ITEMS.w1.title, projectId: "web", status: "published-live", column: "Deployed", liveDate: "2026-12-14", liveOn: "2026-12-14", groups: ["retail-media", "convenience", "grocery"], aimedAt: [] });
+  assert.deepStrictEqual(w1, { id: "w1", title: WORK_ITEMS.w1.title, projectId: "web", status: "published-live", column: "Deployed", liveDate: "2026-12-14", groups: ["retail-media", "convenience", "grocery"], aimedAt: [] });
   assert.deepStrictEqual(out.work.find((w) => w.id === "w2").groups, ["omnichannel-personalisation", "retail-digital-signage"]);
   assert.deepStrictEqual(out.work.find((w) => w.id === "w5").groups, [], "names no group: site-wide");
   // One industry: the tickets naming it, and the site-wide ones.
@@ -1118,19 +1118,4 @@ await test("aimed at: read from the lines in a ticket's description and comments
   assert.strictEqual(core.isSeoGeoTitle("Weekly search and AI visibility check: 28 Dec 2026"), false);
 });
 
-await test("recording a check keeps the groups whose gap widened on the weekly check's record, and a not shown row widens nothing", async () => {
-  const db = (stubDb = fakeDb());
-  const ids = [1, 2, 3, 4, 5].map((i) => `retail-media-0${i}`);
-  await tools.list_visibility_questions.run({}, editor);
-  const send = (runDate, rows) => tools.record_visibility_check.run({ runDate, rows: rows.map((r) => ({ surface: "google-ai-overview", ...r })) }, editor);
-  const run = (leaders) => ids.map((questionId, i) => ({ questionId, named: false, cited: false, otherVendors: i < leaders ? ["Broadsign"] : [] }));
-  for (const id of Object.keys(db.state.visibilityChecks)) delete db.state.visibilityChecks[id];
-  assert.ok(!(await send("2026-12-28", run(1))).isError, "with no series record yet it still records");
-  db.state.scheduleSeries = { "weekly-visibility": { kind: "visibility" } };
-  await send("2027-01-04", run(1).slice(0, 4).concat([{ questionId: ids[4], state: "not-shown" }]));
-  assert.strictEqual(db.state.visibilityChecks[`2027-01-04_google-ai-overview_${ids[4]}`].state, "not-shown");
-  assert.deepStrictEqual(db.state.scheduleSeries["weekly-visibility"].gapAlerts.groups, []);
-  await send("2027-01-11", run(3));
-  assert.deepStrictEqual(db.state.scheduleSeries["weekly-visibility"].gapAlerts.groups.map((g) => [g.slug, g.lost]), [["retail-media", [ids[1], ids[2]]]]);
-});
 console.log(`visibility: ${n} passed`);

@@ -85,10 +85,6 @@ const scheduleTime = require("../functions/schedule-time");
 // The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
 const weekly = require("../functions/weekly-visibility");
 const visibilityCore = require("../functions/visibility-core");
-// The fixes ticket each weekly check leaves behind (VKGPBGfTuJgegLosCpiE).
-const answerFixes = require("../functions/answer-engine-fixes");
-const visibilityFixes = require("../functions/visibility-fixes");
-const siteQuestionsCore = require("../functions/site-questions-core");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -1968,7 +1964,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
       const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
-      const scheduledRun = run && !weekly.isWeekly(item) ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
+      const scheduledRun = run && !seriesId ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
       // the build, sweepRebuildRequests sees the request and asks again.
       await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
@@ -2016,29 +2012,23 @@ async function patchDocFields(docPath, fields) {
   });
   if (!res.ok) throw new Error(`PATCH ${docPath} failed: ${res.status} ${await res.text()}`);
 }
-async function settleWeeklyRun(card, action, reason, now, lastClosedAt = 0) {
+async function settleWeeklyRun(card, action, reason, now) {
   const stamp = new Date(now);
   let result = null;
-  // Earlier fixes, before and after, and what has waited over a week. A comment never costs the week its close.
-  const more = async (questions, checks, runDate) => {
-    try { return answerFixes.commentLines({ ...(await loadFixesContext()), questions, checks, runDate, now, withResults: !!runDate }); } catch (err) { console.error(`[weekly-visibility] ${card.id}: fixes and waiting answers not listed: ${err.message}`); return []; }
-  };
-  let text = null;
+  let text = weekly.missedText(reason, !!card.weeklyCheck.extra);
   // A run that broke or stalled may have saved rows first, so those are counted too.
   if (action === "finish" || weekly.hasStarted(card)) {
     const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
     const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
-    result = weekly.runResult({ card, questions, checks, lastClosedAt });
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, await more(questions, checks, result.checkedAny ? result.runDate : null));
-    if (result.checkedAny) await saveGapAlerts(questions, checks, now);
+    result = weekly.runResult({ card, questions, checks });
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra);
     if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
-  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra), ...(await more([], [], null))].join("\n");
   const completed = action === "finish" && result.checkedAny;
   const ended = {
     state: completed ? "completed" : "missed", settledAt: stamp,
     missedReason: completed ? null : reason,
-    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
+    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length } } : {}),
   };
   const notes = await appendNote(card, text);
   await patchItem(card.id, {
@@ -2074,8 +2064,7 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   const plan = weekly.sweepPlan(cards, settings, now);
   // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
   let completedNow = null;
-  const lastClosedAt = Math.max(0, ...cards.filter((c) => c.weeklyCheck.state === "completed").map((c) => timeMs(c.weeklyCheck.settledAt) || 0));
-  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now, lastClosedAt)) completedNow = s.card;
+  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now)) completedNow = s.card;
   // The board keeps the latest finished run only.
   if (completedNow) {
     for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {
@@ -2105,98 +2094,7 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   }
   const made = plan.needsNext ? await createNextWeeklyRun(cards, settings, now) : null;
   await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings), now);
-  // Its own failure never stops the weekly check: the next pass tries again.
-  try { await sweepAnswerEngineFixes(cards, now); } catch (err) { console.error(`[answer-engine-fixes] sweep failed: ${err.message}`); }
   return made;
-}
-
-// ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
-// After a weekly check closes with results: one build ticket in PH Website, due the same morning.
-// The rules and the brief are in functions/answer-engine-fixes.js. The series record names the last
-// check it took up (lastCheckItemId), so a pass that stops half way is finished by the next one and
-// a check is never taken up twice; the ticket's id is its check's date and the write is create-only.
-async function sweepAnswerEngineFixes(checkCards, now) {
-  const seriesPath = `scheduleSeries/${answerFixes.SERIES_ID}`;
-  let series = await getDocOrNull(seriesPath);
-  if (!series) {
-    // First pass: checks closed before this existed get no ticket.
-    if (await createItem(answerFixes.SERIES_ID, answerFixes.seriesFrom(now), "scheduleSeries")) await setFirstFixTargets();
-    series = await getDocOrNull(seriesPath);
-    if (!series) throw new Error("the series record could not be read back");
-  }
-  const tickets = await runQuery({
-    from: [{ collectionId: "backlogItems" }],
-    where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: answerFixes.SERIES_ID } } },
-  });
-  const plan = answerFixes.sweepPlan(tickets, series, now);
-  if (plan.cancel) {
-    const notes = await appendNote(plan.upcoming, "Answer Engine fixes was switched off, so this ticket was archived before it started.");
-    await patchItem(plan.upcoming.id, { scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
-    Object.assign(plan.upcoming, { scheduledBuildAt: null, status: "archived" });
-  } else if (plan.move) {
-    const notes = await appendNote(plan.upcoming, `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
-    await patchItem(plan.upcoming.id, { scheduledBuildAt: new Date(plan.move), notes, updatedAt: new Date(now).toISOString() });
-    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
-    plan.upcoming.scheduledBuildAt = plan.move;
-  }
-  // The latest check closed with results since this began, not taken up yet.
-  const closed = checkCards.filter((c) => c.weeklyCheck.state === "completed" && timeMs(c.weeklyCheck.settledAt) >= (timeMs(series.createdAt) || 0) - 1)
-    .sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-  if (closed && closed.id !== series.lastCheckItemId) {
-    const why = !plan.settings.enabled ? "switched off" : plan.settings.paused ? "paused" : plan.upcoming && !plan.cancel ? `${plan.upcoming.id} is already upcoming` : now - timeMs(closed.weeklyCheck.settledAt) > scheduleTime.SCHEDULE_STALE_MS ? "the check closed over 24 hours ago" : "";
-    let made = null;
-    if (!why) {
-      const { questions, checks } = await loadVisibility();
-      const { work, entryDocs } = await loadFixesContext();
-      const next = answerFixes.ticketFor({ runDate: closed.weeklyCheck.runDate, time: plan.settings.time, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
-      if (next) {
-        // The planned time first: if this stops here, the ticket is made by the next pass.
-        await patchDocFields(seriesPath, { plannedAt: next.fields.scheduledBuildAt });
-        if (await createItem(next.id, next.fields)) made = next;
-      }
-      if (made) tickets.push({ id: made.id, ...made.fields });
-      console.log(`[answer-engine-fixes] ${closed.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
-    } else console.log(`[answer-engine-fixes] ${closed.id}: no ticket, ${why}`);
-    await patchDocFields(seriesPath, { lastCheckItemId: closed.id });
-  }
-  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now), now);
-}
-// The four fixes made before tickets had the field, once; a ticket that already has targets keeps them.
-async function setFirstFixTargets() {
-  for (const [id, targets] of Object.entries(answerFixes.FIRST_FIXES)) {
-    try {
-      const item = await getItem(id);
-      if (item && !visibilityCore.targetIdsOf(item.targetQuestionIds).length) await patchItem(id, { targetQuestionIds: targets });
-    } catch (err) { console.error(`[answer-engine-fixes] ${id}: target questions not set: ${err.message}`); }
-  }
-}
-async function loadVisibility() {
-  const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
-  const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
-  return { questions, checks };
-}
-// The Answer Engine's entries, the search and AI work (as functions/visibility.js → loadWork, in any
-// project), PH Website's tickets and the project itself.
-async function loadFixesContext() {
-  const entryDocs = await runQuery({ from: [{ collectionId: "siteQuestions" }] });
-  const from = [{ collectionId: "backlogItems" }], title = { fieldPath: "title" };
-  const wheres = [
-    { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: answerFixes.PROJECT_ID } } },
-    { unaryFilter: { field: { fieldPath: "targetQuestionIds" }, op: "IS_NOT_NULL" } },
-    ...visibilityCore.WORK_TITLE_PREFIXES.map((p) => ({ compositeFilter: { op: "AND", filters: [
-      { fieldFilter: { field: title, op: "GREATER_THAN", value: { stringValue: p } } }, { fieldFilter: { field: title, op: "LESS_THAN", value: { stringValue: `${p}\uf8ff` } } },
-    ] } })),
-  ];
-  const byId = new Map();
-  for (const where of wheres) for (const i of await runQuery({ from, where })) byId.set(i.id, i);
-  const items = [...byId.values()];
-  const project = await getProject(answerFixes.PROJECT_ID).catch(() => null);
-  return { entryDocs, items: items.filter((i) => i.projectId === answerFixes.PROJECT_ID), work: visibilityCore.workFromItems(items), projects: new Map(project ? [[answerFixes.PROJECT_ID, { id: answerFixes.PROJECT_ID, ...project }]] : []) };
-}
-// What Needs attention lists about the gaps, kept on the weekly check's record (the MCP tool
-// record_visibility_check writes it too, so a check recorded by hand is there at once).
-async function saveGapAlerts(questions, checks, now) {
-  try { await patchDocFields(`scheduleSeries/${weekly.SERIES_ID}`, { gapAlerts: { at: new Date(now), groups: visibilityFixes.gapAlerts(questions, checks) } }); } catch (err) { console.error(`[weekly-visibility] gap alerts not saved: ${err.message}`); }
 }
 // Writes the automation's half of the record only when it changed, or to say a
 // person's change has been taken up (syncedAt; it never touches updatedAt).
