@@ -11,7 +11,9 @@
 //   node ph-website/tools/signage-answers-pages.mjs apply --snapshots <dir>   DEPLOY ONLY: snapshot the live page, then write the edit
 //   node ph-website/tools/signage-answers-pages.mjs check                     the live page carries the current sections (exit 0) or not (exit 1)
 //
-// Four bands (SA_BANDS), straight after "Digital Signage by Industry" (ph-ds-industries). Each is found by its CSS id: a band that is
+// Five bands (SA_BANDS): the security section straight after the hero, above the features (ticket CxXjJCQ1xd1Wp6LxGYyW), and the other
+// four straight after "Digital Signage by Industry" (ph-ds-industries). The same ticket rewords the hero intro and takes out the two low
+// sections the security section replaces (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Each is found by its CSS id: a band that is
 // already there is replaced in place by the current text, and everything else on the page is left byte for byte as it is, so another
 // ticket's change to the page is kept.
 
@@ -22,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 export const PAGE_ID = 7020;
 export const ANCHOR = 'ph-ds-industries';
+export const SECURITY = 'ph-ds-security';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
 
@@ -43,11 +46,26 @@ const CSS =
   '.ph-ds-t thead th{background:#F2F4F7;font-weight:600}.ph-ds-t tbody th{font-weight:700;width:22%}' +
   '.ph-ds-note{margin:12px 0 0;font-size:14px;color:#5A6479}.ph-ds-more{margin:12px 0 0}' +
   '.ph-ds-more a{color:#0F7A9A;text-decoration:underline;text-transform:none}' +
+  '.ph-ds-src{display:block;margin-top:6px;font-size:14px;color:#5A6479}.ph-ds-src a{font:inherit;color:inherit;text-transform:none!important;text-decoration:underline;overflow-wrap:anywhere}' +
   '@media (max-width:767px){.ph-ds-t thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}' +
   '.ph-ds-t,.ph-ds-t tbody,.ph-ds-t tr,.ph-ds-t th,.ph-ds-t td{display:block;width:auto;box-sizing:border-box}' +
   '.ph-ds-t tr{border:1px solid #D0D5DD;margin:0 0 12px}.ph-ds-t th,.ph-ds-t td{border:0;border-top:1px solid #D0D5DD}' +
   '.ph-ds-t tbody th{width:auto;background:#F2F4F7;border-top:0}' +
   '.ph-ds-t td:before{content:attr(data-label);display:block;font-weight:600;font-size:14px;color:#5A6479;margin:0 0 4px}}';
+
+/** "Source: a, b" as visible links, for a cell whose sources are shown. */
+const sourceLinks = (urls) =>
+  ` <span class="ph-ds-src">Source: ${urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="nofollow noopener">${esc(u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`).join(', ')}</span>`;
+
+/** The security section's body: the answer, the short points, the risk note with its source, the link. */
+export function pointsHtml(s) {
+  const a = (text, href, more = '') => `<a href="${esc(href)}"${more} style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(text)}</a>`;
+  return (
+    `<p>${esc(s.answer)}</p><ul>${s.points.map(([lead, text]) => `<li><strong>${esc(lead)}</strong> ${esc(text)}</li>`).join('')}</ul>` +
+    `<p style="margin-top:16px">${esc(s.risk.text)} Source: ${a(s.risk.label, s.risk.url, ' target="_blank" rel="nofollow noopener"')}.</p>` +
+    Object.entries(s.links).map(([t, p]) => `<p>${a(t, p)}</p>`).join('')
+  );
+}
 
 /** One section's table. A cell about another vendor carries its source pages as an HTML comment, as the comparison pages do. */
 export function tableHtml(s) {
@@ -55,7 +73,8 @@ export function tableHtml(s) {
     .map((r, i) => {
       const cells = r.slice(1).map((c, j) => {
         const src = s.vs_src && j === 1 ? `<!-- Source: ${s.vs_src[i].map((p) => s.vs_site + p).join(' ')} -->` : '';
-        return `<td data-label="${esc(s.cols[j + 1])}">${src}${esc(c)}</td>`;
+        const shown = src && (s.vs_show || []).includes(i) ? sourceLinks(s.vs_src[i].map((p) => s.vs_site + p)) : '';
+        return `<td data-label="${esc(s.cols[j + 1])}">${src}${esc(c)}${shown}</td>`;
       });
       return `<tr><th scope="row">${esc(r[0])}</th>${cells.join('')}</tr>`;
     })
@@ -85,12 +104,14 @@ function sectionWidgets(s, n) {
       typography_text_transform: 'none',
       typography_line_height: { unit: 'em', size: 1.2, sizes: [] },
     }),
+    ...(s.points ? [widget(`${n}:a`, 'text-editor', { editor: pointsHtml(s) })] : [
     widget(`${n}:a`, 'text-editor', { editor: `<p>${esc(s.answer)}</p><p><strong>What to check</strong></p><ul>${s.check.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` }),
     widget(`${n}:t`, 'html', { html: tableHtml(s) }),
+    ]),
   ];
 }
 
-const TITLES = { 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-formats': 'Answers: supermarkets and convenience', 'ph-ds-compare': 'Answers: CMS or platform' };
+const TITLES = { 'ph-ds-security': 'Answers: secure digital signage', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-formats': 'Answers: supermarkets and convenience', 'ph-ds-compare': 'Answers: CMS or platform' };
 
 /** One top-level band holding its sections, each in its own inner container. */
 export function band(id) {
@@ -109,7 +130,7 @@ export function band(id) {
       _title: TITLES[id],
     },
     elements: all
-      .map((s, n) => [s, n])
+      .map((s, i) => [s, i - 1]) // the security section came later: the others keep the element ids they went live with
       .filter(([s]) => s.band === id)
       .map(([s, n]) => ({
         id: idFor(`${n}:c`),
@@ -126,6 +147,14 @@ export function band(id) {
   };
 }
 
+function find(els, id) {
+  for (const e of els || []) {
+    const hit = e.id === id ? e : find(e.elements, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function allIds(els, out = []) {
   for (const e of els || []) {
     out.push(e.id);
@@ -140,9 +169,35 @@ export function applyEdits(input) {
   const data = JSON.parse(JSON.stringify(input));
   const changes = [];
   const problems = [];
-  let at = data.findIndex((e) => cssId(e) === ANCHOR);
-  if (at < 0) return { data, changes, problems: [`band #${ANCHOR} not found at the top level: nothing inserted`] };
+  if (!data.some((e) => cssId(e) === ANCHOR)) return { data, changes, problems: [`band #${ANCHOR} not found at the top level: nothing inserted`] };
+  const { hero, merged, sides } = content().page;
+  const has = (e, id) => e.id === id || (e.elements || []).some((x) => has(x, id));
+  const top = data.findIndex((e) => has(e, hero.id));
+  const intro = top < 0 ? null : find(data, hero.id);
+  const said = intro ? String(intro.settings.editor || '').replace(/^<p>|<\/p>$/g, '') : '';
+  if (said === hero.old) {
+    intro.settings.editor = `<p>${hero.new}</p>`;
+    changes.push('hero intro names the risk');
+  } else if (said !== hero.new) problems.push(`hero intro ${hero.id} is not the text this edit expects: look at the page first`);
+  for (const [id, title] of Object.entries(merged)) {
+    const i = data.findIndex((e) => e.id === id);
+    if (i < 0) continue;
+    if (!wordsOf(data[i]).includes(title)) problems.push(`section ${id} no longer reads "${title}": look at the page first`);
+    else {
+      data.splice(i, 1);
+      changes.push(`section "${title}" taken out (merged into #${SECURITY})`);
+    }
+  }
+  if (problems.length) return { data, changes, problems };
+  for (const [id, dir] of Object.entries(sides)) {
+    const e = data.find((x) => x.id === id);
+    if (!e || Array.isArray(e.settings) || e.settings.flex_direction === dir) continue;
+    e.settings.flex_direction = dir;
+    changes.push(`section ${id}: picture on the other side, so the sections still alternate`);
+  }
+  let at = top;
   for (const id of content().bands) {
+    if (id !== SECURITY && at <= top + 1) at = Math.max(at, data.findIndex((e) => cssId(e) === ANCHOR));
     const nb = band(id);
     const have = data.findIndex((e) => cssId(e) === id);
     if (have < 0) {
@@ -171,6 +226,9 @@ const wordsOf = (e, out = []) => {
 };
 /** True when the data carries every band with the current text. Elementor may add settings when it saves, so the text is compared, not the JSON. */
 export function isApplied(data) {
+  const { hero, merged } = content().page;
+  const intro = find(data, hero.id);
+  if (!intro || intro.settings.editor !== `<p>${hero.new}</p>` || data.some((e) => e.id in merged)) return false;
   return content().bands.every((id) => {
     const b = data.find((e) => cssId(e) === id);
     return !!b && JSON.stringify(wordsOf(b)) === JSON.stringify(wordsOf(band(id)));

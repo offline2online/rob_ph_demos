@@ -42,9 +42,9 @@ foreach ( $c['ph_suits'] as $s ) {
 	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ), 'PH suits: each line has a PH source and starts "You want": ' . $s['text'] );
 	ok( false === strpos( $s['text'], 'Broadsign' ), 'PH suits: says nothing about Broadsign: ' . $s['text'] );
 }
-$topics = array( 'Personalisation at the screen', 'Sales attribution', 'Shopper data privacy', 'White label', 'Advertiser self-service', 'Approvals', 'Ways to sell slots', 'How DSPs connect', 'Hosting', 'Free trial', 'Pricing and billing' );
+$topics = array( 'Security and hosting', 'Personalisation at the screen', 'Sales attribution', 'Shopper data privacy', 'White label', 'Advertiser self-service', 'Approvals', 'Ways to sell slots', 'How DSPs connect', 'Free trial', 'Pricing and billing' );
 ok( count( $c['rows'] ) >= 10 && count( $c['rows'] ) <= 12, 'table: 10 to 12 rows' );
-ok( array_column( $c['rows'], 'topic' ) === $topics, 'table: PH strengths first, in the order of N98EXzB14pyxehMcMp5G, then the verified new row' );
+ok( array_column( $c['rows'], 'topic' ) === $topics, 'table: Security and hosting first (CxXjJCQ1xd1Wp6LxGYyW), then PH strengths in the order of N98EXzB14pyxehMcMp5G' );
 $row = function ( $t ) use ( $c, $topics ) { return $c['rows'][ array_search( $t, $topics, true ) ]; };
 ok( array( 'Personalisation Hub', 'Broadsign' ) === $c['cols'], 'table: the two columns' );
 $bsPaths = array( '/', '/llms.txt', '/security-statement/', '/in-store-retail-platform/', '/retail-digital-signage/', '/broadsign-platform/', '/plans/', '/ad-server/', '/global-programmatic-ssp/', '/broadsign-in-advance/', '/measurement-attribution/' );
@@ -62,9 +62,9 @@ foreach ( array( 'White label', 'Shopper data privacy', 'Free trial' ) as $t ) {
 	ok( 0 === strpos( $r['bs'], 'Not stated on Broadsign\'s site.' ), "table: $t is not stated on Broadsign's site, said first" );
 }
 /* Rob's product owner test, 14 Dec 2026: three Broadsign statements reworded to match their pages exactly */
-ok( 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.' === $row( 'Hosting' )['bs'], 'PO fix 1: Hosting, Broadsign cell is the approved wording ("leading public cloud providers", SOC 2 Type 2 "for some of its products")' );
+ok( 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.' === $row( 'Security and hosting' )['bs'], 'PO fix 1: Hosting, Broadsign cell is the approved wording ("leading public cloud providers", SOC 2 Type 2 "for some of its products")' );
 ok( false !== strpos( $row( 'Pricing and billing' )['bs'], 'the pages invite you to request a quote.' ) && false === stripos( $row( 'Pricing and billing' )['bs'], 'book a call' ), 'PO fix 2: Broadsign pages invite you to request a quote, not book a call' );
-ok( false === stripos( $row( 'Hosting' )['bs'], 'three public cloud' ), 'PO fix 1: no "three public cloud providers"' );
+ok( false === stripos( $row( 'Security and hosting' )['bs'], 'three public cloud' ), 'PO fix 1: no "three public cloud providers"' );
 
 /* Ticket N98EXzB14pyxehMcMp5G: each Broadsign cell answers only its row; reworded PH cells */
 $bsAll = implode( ' ', array_column( $c['rows'], 'bs' ) );
@@ -77,7 +77,7 @@ ok( 0 === strpos( $sa['ph'], 'Built in and first-party.' ) && false !== strpos( 
 ok( 0 === strpos( $sa['bs'], 'Reach and impressions' ) && false !== strpos( $sa['bs'], 'through third-party data partners' ), 'Sales attribution: Broadsign reach and impressions natively, sales through data partners' );
 ok( false !== strpos( $row( 'How DSPs connect' )['ph'], 'OpenRTB 2.6' ) && false !== strpos( $row( 'How DSPs connect' )['ph'], 'seller of record' ), 'How DSPs connect: OpenRTB 2.6 and the retailer as seller of record' );
 ok( false !== strpos( $row( 'How DSPs connect' )['bs'], 'more than 55 DSPs' ), 'How DSPs connect: the DSP count stays in the DSP row' );
-ok( false !== strpos( $row( 'Hosting' )['ph'], 'live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'install time in the Hosting row, attributed to the AWS Marketplace listing' );
+ok( false !== strpos( $row( 'Security and hosting' )['ph'], 'live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'install time in the Hosting row, attributed to the AWS Marketplace listing' );
 ok( 'When Broadsign may suit better' === $c['suits_h2'] && count( $c['suits'] ) >= 2 && count( $c['suits'] ) <= 3, '"When Broadsign may suit better": 2 or 3 lines' );
 ok( ! preg_match( '/\b35\b|108|countries|retail media networks/', implode( ' ', array_column( $c['suits'], 'text' ) ) ), '"When Broadsign may suit better": no 35 networks / 108 countries line' );
 foreach ( $c['suits'] as $s ) {
@@ -138,7 +138,7 @@ ok( false !== strpos( $md, 'Source: ' . CMP_URL ) && false !== strpos( $md, 'Las
 ok( false === strpos( cmp_twin(), 'Last updated:' ), 'twin: no Last updated line without a date' );
 ok( false !== strpos( $md, implode( ' ', $c['opening'] ) ), 'twin: the opening' );
 foreach ( $c['rows'] as $r ) {
-	ok( false !== strpos( $md, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['bs'] . ' |' ), 'twin: table row: ' . $r['topic'] );
+	ok( false !== strpos( $md, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['bs'] . cmp_md_links( $r ) . ' |' ), 'twin: table row: ' . $r['topic'] );
 }
 foreach ( $c['suits'] as $s ) {
 	ok( false !== strpos( $md, '- ' . $s['text'] ), 'twin: suits line' );
@@ -196,10 +196,10 @@ ok( 'When Personalisation Hub suits better' === $o['ph_suits_h2'] && count( $o['
 foreach ( $o['ph_suits'] as $s ) {
 	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'onQ' ), 'onQ PH suits: PH source, starts "You want", says nothing about onQ: ' . $s['text'] );
 }
-$oTopics = array( 'Personalisation at the screen', 'Sales attribution', 'Shopper data and hosting', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Audience analytics', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
+$oTopics = array( 'Security and hosting', 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Audience analytics', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
 ok( array_column( $o['rows'], 'topic' ) === $oTopics && count( $o['rows'] ) >= 9 && count( $o['rows'] ) <= 11, 'onQ table: the ticket\'s 10 rows, PH strengths first' );
 ok( array( 'Personalisation Hub', 'onQ Digital' ) === $o['cols'], 'onQ table: the two columns' );
-$oPaths = array( '/', '/services/retail-media-cms', '/digital-signage-software', '/services/build' );
+$oPaths = array( '/', '/services/retail-media-cms', '/products/e-paper-displays', '/digital-signage-software', '/services/build' );
 foreach ( $o['rows'] as $r ) {
 	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'onQ table: a source for both cells: ' . $r['topic'] );
 	foreach ( $r['vs_src'] as $p ) {
@@ -214,7 +214,7 @@ $oRow = function ( $t ) use ( $o, $oTopics ) { return $o['rows'][ array_search( 
 $oFacts = array(
 	'Personalisation at the screen' => array( 'onQ CMS adjusts content "based on time, audience patterns, demand signals, or campaign triggers".', '/services/retail-media-cms' ),
 	'Sales attribution'             => array( 'A full-funnel view of campaigns "from bookings and scheduling through to impressions, delivery, proof-of-play, and ROI/ROAS". Closed-loop measurement against the retailer\'s own sales: Not stated on onQ\'s site.', '/digital-signage-software' ),
-	'Shopper data and hosting'      => array( 'onQ CMS is "a cloud-based digital signage platform". Whose cloud it runs in, and who owns the shopper data: Not stated on onQ\'s site.', '/services/retail-media-cms' ),
+	'Security and hosting'      => array( 'onQ CMS is "a cloud-based digital signage platform", and onQ describes itself as ISO 27001 certified. Whose cloud it runs in, and who owns the shopper data: Not stated on onQ\'s site.', '/services/retail-media-cms' ),
 	'White label'                   => array( 'Not stated on onQ\'s site.', null ),
 	'Advertiser self-service'       => array( 'onQ offers "self-service access for advertisers who want direct control".', '/digital-signage-software' ),
 	'How DSPs connect'              => array( 'Through onQ\'s own SSP, which connects to "over 35 demand-side platforms".', '/digital-signage-software' ),
@@ -234,7 +234,7 @@ ok( false === strpos( implode( ' ', array_column( $o['rows'], 'vs' ) ), '20' ), 
 foreach ( array( 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Pricing and billing', 'Free trial' ) as $t ) {
 	ok( $oRow( $t )['ph'] === $row( $t )['ph'], 'onQ: PH cell is the verified /broadsign-alternative/ wording: ' . $t );
 }
-ok( false !== strpos( $oRow( 'Shopper data and hosting' )['ph'], 'own AWS account (VPC)' ) && false !== strpos( $oRow( 'Shopper data and hosting' )['ph'], 'about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'onQ: hosting PH cell from the verified Hosting row' );
+ok( false !== strpos( $oRow( 'Security and hosting' )['ph'], 'own AWS account (VPC)' ) && false !== strpos( $oRow( 'Security and hosting' )['ph'], 'about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'onQ: hosting PH cell from the verified Hosting row' );
 ok( false !== strpos( $oRow( 'Hardware and installation' )['ph'], 'progressive web app that runs on any digital signage hardware' ) && false !== strpos( $c['faq'][4][1], 'progressive web app that runs on any digital signage hardware' ), 'onQ: hardware PH cell from the verified "existing screens" answer' );
 ok( false !== strpos( (string) file_get_contents( $dir . '/industry-faq.php' ), str_replace( "'", "\\'", $oRow( 'Audience analytics' )['ph'] ) ), 'onQ: audience analytics PH cell is the verified industry-faq.php sentence' );
 ok( 'When onQ Digital may suit better' === $o['suits_h2'] && count( $o['suits'] ) >= 2 && count( $o['suits'] ) <= 3, 'onQ: "When onQ Digital may suit better", 2 or 3 lines' );
@@ -276,7 +276,7 @@ ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lac
 ok( ! preg_match( '/\b(Broadsign|Azure|Google|Microsoft|Amazon|Place Exchange|Hivestack|Vistar|VIOOH|Trade Desk|TTD|DV360|Xandr|Magnite|PubMatic|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Metcash|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $oall ), 'onQ rules: no vendor other than onQ and PH, no client, prospect, DSP or SSP partner named' );
 preg_match_all( '/\d[\d,.]*\d|\d/', $oall, $onums );
 foreach ( array_unique( $onums[0] ) as $n ) {
-	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '30', '35' ), true ), 'onQ rules: every figure is a sourced one: ' . $n );
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '27001', '30', '35' ), true ), 'onQ rules: every figure is a sourced one: ' . $n );
 }
 ok( ! preg_match( '/<[a-z\/]/i', $oall ), 'onQ rules: plain text only' );
 /* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the onQ page */
@@ -288,7 +288,7 @@ foreach ( $o['faq'] as $i => $qa ) {
 $omd = cmp_twin( '16 December 2026', $O );
 ok( 0 === strpos( $omd, '# ' . $o['h1'] . "\n" ) && false !== strpos( $omd, 'Source: ' . $od['url'] ) && false !== strpos( $omd, 'Last updated: 16 December 2026' ), 'onQ twin: H1, source, Last updated' );
 foreach ( $o['rows'] as $r ) {
-	ok( false !== strpos( $omd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'onQ twin: table row: ' . $r['topic'] );
+	ok( false !== strpos( $omd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . cmp_md_links( $r ) . ' |' ), 'onQ twin: table row: ' . $r['topic'] );
 }
 $oAfter = strpos( $omd, $od['note'] );
 ok( false !== $oAfter && false !== strpos( substr( $omd, $oAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $omd, '[Try Free with AWS](' ), 'onQ twin: the CTA straight after the table and again at the end' );
@@ -333,11 +333,11 @@ foreach ( $f['ph_suits'] as $s ) {
 	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'Fusion' ), 'Fusion PH suits: PH source, starts "You want", says nothing about Fusion Signage: ' . $s['text'] );
 }
 $fps = implode( ' ', array_column( $f['ph_suits'], 'text' ) );
-foreach ( array( 'sell your screen inventory to brands as your own retail media network', 'self-service under your brand', 'personalised creative at the screen', 'closed-loop measurement', 'your own cloud' ) as $w ) {
+foreach ( array( 'sell your screen inventory to brands as your own retail media network', 'self-service under your brand', 'personalised creative at the screen', 'closed-loop measurement', 'your own AWS account' ) as $w ) {
 	ok( false !== strpos( $fps, $w ), 'Fusion PH suits: the ticket\'s line: ' . $w );
 }
-ok( 0 === strpos( $f['ph_suits'][0]['text'], 'You want to sell your screen inventory' ), 'Fusion PH suits: retail media revenue leads' );
-$fTopics = array( 'Personalisation at the screen', 'Retail media and advertiser self-service', 'Programmatic demand', 'Sales attribution', 'Shopper data and hosting', 'White label', 'AI and audience analytics', 'Hardware', 'Pricing and billing', 'Free trial' );
+ok( 0 === strpos( $f['ph_suits'][1]['text'], 'You want to sell your screen inventory' ), 'Fusion PH suits: retail media revenue straight after the security point' );
+$fTopics = array( 'Security and hosting', 'Personalisation at the screen', 'Retail media and advertiser self-service', 'Programmatic demand', 'Sales attribution', 'White label', 'AI and audience analytics', 'Hardware', 'Pricing and billing', 'Free trial' );
 ok( array_column( $f['rows'], 'topic' ) === $fTopics && count( $f['rows'] ) >= 9 && count( $f['rows'] ) <= 11, 'Fusion table: the ticket\'s rows, PH strengths first, 9 to 11' );
 ok( array( 'Personalisation Hub', 'Fusion Signage' ) === $f['cols'], 'Fusion table: the two columns' );
 $fPaths = array( '/', '/features', '/solutions/retail' );
@@ -358,7 +358,7 @@ $fFacts = array(
 	'Retail media and advertiser self-service' => array( 'Not stated on Fusion Signage\'s site.', null ),
 	'Programmatic demand'                      => array( 'Not stated on Fusion Signage\'s site.', null ),
 	'Sales attribution'                        => array( 'Not stated on Fusion Signage\'s site. Reports are included in its Pro tier, and it lists BI and POS integrations.', '/features' ),
-	'Shopper data and hosting'                 => array( 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: Not stated on Fusion Signage\'s site.', '/features' ),
+	'Security and hosting'                 => array( 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: Not stated on Fusion Signage\'s site.', '/features' ),
 	'White label'                              => array( 'Not stated on Fusion Signage\'s site.', null ),
 	'AI and audience analytics'                => array( 'Not stated on Fusion Signage\'s site.', '/solutions/retail' ),
 	'Hardware'                                 => array( 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.', '/features' ),
@@ -371,11 +371,11 @@ foreach ( $fFacts as $t => $fact ) {
 		ok( in_array( $fact[1], $fRow( $t )['vs_src'], true ), 'Fusion fact: sourced to the page the ticket names: ' . $t . ' ' . $fact[1] );
 	}
 }
-ok( in_array( '/', $fRow( 'Sales attribution' )['vs_src'], true ) && in_array( '/', $fRow( 'Shopper data and hosting' )['vs_src'], true ), 'Fusion facts from the home page (Pro tier reports; SOC 2 / ISO 27001) cite it' );
+ok( in_array( '/', $fRow( 'Sales attribution' )['vs_src'], true ) && in_array( '/', $fRow( 'Security and hosting' )['vs_src'], true ), 'Fusion facts from the home page (Pro tier reports; SOC 2 / ISO 27001) cite it' );
 $fvs = implode( ' ', array_column( $f['rows'], 'vs' ) );
 ok( ! preg_match( '/\$|\bAUD\b|per month|\/mo\b/i', $fvs ), 'Fusion: no dollar prices quoted' );
 /* PH cells reuse the verified wording of /broadsign-alternative/ and /onq-digital-alternative/ */
-$phSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Retail media and advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Shopper data and hosting' => $oRow( 'Shopper data and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'AI and audience analytics' => $oRow( 'Audience analytics' )['ph'], 'Hardware' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
+$phSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Retail media and advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Security and hosting' => $oRow( 'Security and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'AI and audience analytics' => $oRow( 'Audience analytics' )['ph'], 'Hardware' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
 foreach ( $phSame as $t => $ph ) {
 	ok( $ph === $fRow( $t )['ph'], 'Fusion: PH cell is verified wording from the Broadsign or onQ page: ' . $t );
 }
@@ -433,7 +433,7 @@ foreach ( $f['faq'] as $i => $qa ) {
 $fmd = cmp_twin( '16 December 2026', $F, cmp_also( $F, array( CMP_SLUG, $O, $F ) ) );
 ok( 0 === strpos( $fmd, '# ' . $f['h1'] . "\n" ) && false !== strpos( $fmd, 'Source: ' . $fd['url'] ) && false !== strpos( $fmd, 'Last updated: 16 December 2026' ), 'Fusion twin: H1, source, Last updated' );
 foreach ( $f['rows'] as $r ) {
-	ok( false !== strpos( $fmd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'Fusion twin: table row: ' . $r['topic'] );
+	ok( false !== strpos( $fmd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . cmp_md_links( $r ) . ' |' ), 'Fusion twin: table row: ' . $r['topic'] );
 }
 $fAfter = strpos( $fmd, $fd['note'] );
 ok( false !== $fAfter && false !== strpos( substr( $fmd, $fAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $fmd, '[Try Free with AWS](' ), 'Fusion twin: the CTA straight after the table and again at the end' );
@@ -478,10 +478,10 @@ $eps = implode( ' ', array_column( $e['ph_suits'], 'text' ) );
 foreach ( array( 'run your retail media network yourself, in your own cloud', 'self-service under your brand', 'programmatic demand alongside your direct deals', 'closed-loop measurement', 'keep the screens you already have and choose your own installer' ) as $w ) {
 	ok( false !== strpos( $eps, $w ), 'Engagis PH suits: the ticket\'s line: ' . $w );
 }
-$eTopics = array( 'Personalisation at the screen', 'Advertiser self-service', 'Programmatic demand', 'Sales attribution', 'Shopper data and hosting', 'White label', 'How the network is run', 'Platform', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
+$eTopics = array( 'Security and hosting', 'Personalisation at the screen', 'Advertiser self-service', 'Programmatic demand', 'Sales attribution', 'White label', 'How the network is run', 'Platform', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
 ok( array_column( $e['rows'], 'topic' ) === $eTopics && count( $e['rows'] ) >= 9 && count( $e['rows'] ) <= 11, 'Engagis table: the ticket\'s rows, PH strengths first, 9 to 11' );
 ok( array( 'Personalisation Hub', 'Engagis' ) === $e['cols'], 'Engagis table: the two columns' );
-$eSrc = array( 'Media Management & Content Services page', 'In-Store Retail Media Screens guide', 'site navigation' );
+$eSrc = array( 'Impress Plus Digital Signage Software page', 'iso certified page', 'Media Management & Content Services page', 'In-Store Retail Media Screens guide', 'site navigation' );
 $ENS  = 'Not stated on Engagis\'s site';
 foreach ( $e['rows'] as $r ) {
 	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'Engagis table: a source for both cells: ' . $r['topic'] );
@@ -502,7 +502,7 @@ $eFacts = array(
 	'Advertiser self-service'       => array( 'Not stated on Engagis\'s site.', null ),
 	'Programmatic demand'           => array( 'Not stated on Engagis\'s site.', null ),
 	'Sales attribution'             => array( 'Proof-of-play, campaign delivery, reach, frequency and network utilisation reporting. Closed-loop sales measurement: Not stated on Engagis\'s site.', array( 'Media Management & Content Services page' ) ),
-	'Shopper data and hosting'      => array( 'Not stated on Engagis\'s site.', null ),
+	'Security and hosting'      => array( 'Engagis says it is ISO 27001 certified and that every Impress Plus plan includes hosting. Who owns the shopper data: Not stated on Engagis\'s site.', array( 'Impress Plus Digital Signage Software page', 'iso certified page' ) ),
 	'White label'                   => array( 'Not stated on Engagis\'s site.', null ),
 	'How the network is run'        => array( 'Engagis runs it as a managed service: "We act as your dedicated digital signage content team", with in-house content production and playback monitoring.', array( 'Media Management & Content Services page' ) ),
 	'Platform'                      => array( 'Its own Impress Plus Digital Signage Platform.', array( 'Media Management & Content Services page' ) ),
@@ -520,14 +520,14 @@ foreach ( array( 'Localised / personalised variants at scale', 'what\'s shown ca
 	ok( false !== strpos( implode( ' ', array_column( $e['rows'], 'vs' ) ), '"' . $q . '"' ), 'Engagis: the ticket\'s quotation kept in quotes: ' . $q );
 }
 /* PH cells reuse the verified wording of /broadsign-alternative/ and /onq-digital-alternative/ */
-$ePhSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Shopper data and hosting' => $oRow( 'Shopper data and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'Hardware and installation' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
+$ePhSame = array( 'Personalisation at the screen' => $row( 'Personalisation at the screen' )['ph'], 'Advertiser self-service' => $row( 'Advertiser self-service' )['ph'], 'Programmatic demand' => $row( 'How DSPs connect' )['ph'], 'Sales attribution' => $row( 'Sales attribution' )['ph'], 'Security and hosting' => $oRow( 'Security and hosting' )['ph'], 'White label' => $row( 'White label' )['ph'], 'Hardware and installation' => $oRow( 'Hardware and installation' )['ph'], 'Pricing and billing' => $row( 'Pricing and billing' )['ph'], 'Free trial' => $row( 'Free trial' )['ph'] );
 foreach ( $ePhSame as $t => $ph ) {
 	ok( $ph === $eRow( $t )['ph'], 'Engagis: PH cell is verified wording from the Broadsign or onQ page: ' . $t );
 }
 /* The two PH cells with no row to reuse are built only from verified sentences */
 ok( 'Personalisation Hub lets a retailer run its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account.' === cmp_content()['opening'][0] && 0 === strpos( $row( 'Approvals' )['ph'], 'Nothing plays until the retailer approves it.' ) && 'The retailer runs its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account. Nothing plays until the retailer approves it.' === $eRow( 'How the network is run' )['ph'], 'Engagis: "How the network is run" PH cell is the Broadsign page\'s first sentence and the first sentence of its Approvals cell' );
 $plat = $eRow( 'Platform' )['ph'];
-ok( false !== strpos( $row( 'Hosting' )['ph'], 'Self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== stripos( $plat, 'self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== strpos( cmp_content()['ph_suits'][4]['text'], 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ) && false !== strpos( $plat, 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ), 'Engagis: "Platform" PH cell is the Hosting cell and the store sites line of the Broadsign page' );
+ok( false !== strpos( $row( 'Security and hosting' )['ph'], 'Self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== stripos( $plat, 'self-hosted in the retailer\'s own AWS account (VPC)' ) && false !== strpos( cmp_content()['ph_suits'][4]['text'], 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ) && false !== strpos( $plat, 'your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking' ), 'Engagis: "Platform" PH cell is the Hosting cell and the store sites line of the Broadsign page' );
 ok( false !== strpos( $eRow( 'Pricing and billing' )['ph'], 'AWS Marketplace listing' ) && false !== strpos( $eRow( 'Pricing and billing' )['ph'], 'AWS bill' ) && false !== strpos( $eRow( 'Free trial' )['ph'], 'AWS Marketplace' ), 'Engagis: PH prices on the AWS Marketplace listing, billed through the AWS bill; free trial through AWS' );
 ok( 'When Engagis may suit better' === $e['suits_h2'] && count( $e['suits'] ) >= 2 && count( $e['suits'] ) <= 3, 'Engagis: "When Engagis may suit better", 2 or 3 lines' );
 $esu = implode( ' ', array_column( $e['suits'], 'text' ) );
@@ -557,17 +557,17 @@ foreach ( $e['faq'] as $qa ) {
 }
 $eall    = implode( "\n", $ev );
 $ephOnly = implode( "\n", array_merge( array( $e['opening'][0], $e['opening'][1] ), array_column( $e['ph_suits'], 'text' ), array_column( $e['rows'], 'ph' ), array_column( $e['faq'], 1 ) ) );
-ok( 'Engagis facts checked 16 December 2026 on engagis.com.' === $ed['note'], 'Engagis: "Engagis facts checked 16 December 2026 on engagis.com." under the table' );
+ok( 'Engagis facts checked 16 December 2026 on engagis.com. The security and hosting statement is from the pages linked beside it.' === $ed['note'], 'Engagis: "Engagis facts checked 16 December 2026 on engagis.com." under the table' );
 ok( false === stripos( $eall, 'personaliz' ), 'Engagis rules: personalisation spelled with an S' );
 ok( ! preg_match( '/\b(Sydney|Australia|Australian|Melbourne|AUD)\b/', $eall ), 'Engagis rules: no Sydney or Australia anywhere on the page' );
 ok( ! preg_match( '/\bthe only\b|\bonly platform\b/i', $eall ), 'Engagis rules: never "the only platform"' );
 ok( ! preg_match( '/alongside Engagis|interoperab|compatible with|with Engagis|on top of Engagis|Engagis (partner|integration)|integrat\w* (with|into) (Engagis|Personalisation Hub)|partner(s|ship)? with/i', $eall ), 'Engagis rules: nothing suggests PH works with or integrates with Engagis' );
 ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike Engagis|locked[- ]in|lock-in)\b/i', $eall ), 'Engagis rules: no disparaging wording' );
 ok( ! preg_match( '/\b(Broadsign|onQ|Fusion|Azure|Google|Microsoft|Amazon Signage|Fire TV|Android|Chrome|ChromeOS|BrightSign|Samsung|Tizen|LG|webOS|Philips|Sony|Panasonic|IAdea|Raspberry|Windows|Apple|iPad|Power BI|Tableau|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Trade Desk|DV360|Xandr|Magnite|Vistar|Hivestack|Place Exchange|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $eall ), 'Engagis rules: no vendor other than Engagis and PH, no screen or player maker, client or prospect named' );
-ok( 3 === substr_count( $eall, 'Impress Plus' ), 'Engagis: "Impress Plus" only as Engagis\'s own platform name (opening, difference answer, Platform row)' );
+ok( 4 === substr_count( $eall, 'Impress Plus' ), 'Engagis: "Impress Plus" only as Engagis\'s own platform name (opening, Security and hosting row, difference answer, Platform row)' );
 preg_match_all( '/\d[\d,.]*\d|\d/', $eall, $enums );
 foreach ( array_unique( $enums[0] ) as $n ) {
-	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '30' ), true ), 'Engagis rules: every figure is a sourced one: ' . $n );
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '27001', '30' ), true ), 'Engagis rules: every figure is a sourced one: ' . $n );
 }
 ok( ! preg_match( '/<[a-z\/]/i', $eall ), 'Engagis rules: plain text only' );
 /* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the Engagis page */
@@ -580,7 +580,7 @@ $all4 = array( CMP_SLUG, $O, $F, $E );
 $emd  = cmp_twin( '16 December 2026', $E, cmp_also( $E, $all4 ) );
 ok( 0 === strpos( $emd, '# ' . $e['h1'] . "\n" ) && false !== strpos( $emd, 'Source: ' . $ed['url'] ) && false !== strpos( $emd, 'Last updated: 16 December 2026' ), 'Engagis twin: H1, source, Last updated' );
 foreach ( $e['rows'] as $r ) {
-	ok( false !== strpos( $emd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . ' |' ), 'Engagis twin: table row: ' . $r['topic'] );
+	ok( false !== strpos( $emd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . cmp_md_links( $r ) . ' |' ), 'Engagis twin: table row: ' . $r['topic'] );
 }
 $eAfter = strpos( $emd, $ed['note'] );
 ok( false !== $eAfter && false !== strpos( substr( $emd, $eAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $emd, '[Try Free with AWS](' ), 'Engagis twin: the CTA straight after the table and again at the end' );
@@ -657,7 +657,7 @@ $gb = cmp_content();
 $go = cmp_onq_content();
 $ge = cmp_engagis_content();
 $gf = cmp_fusion_content();
-ok( $g['options'][0]['what'] === $go['opening'][0] && $g['options'][1]['what'] === $gb['opening'][2] && $g['options'][2]['what'] === $go['opening'][2] && $g['options'][3]['what'] === $ge['opening'][2] && $g['options'][4]['what'] === $gf['opening'][2], 'guide options: each "what it is" sentence is its comparison page\'s own, word for word' );
+ok( $g['options'][0]['what'] === $go['opening'][0] . ' ' . sec_claim() . ' ' . sec_mirror() && $g['options'][1]['what'] === $gb['opening'][2] && $g['options'][2]['what'] === $go['opening'][2] && $g['options'][3]['what'] === $ge['opening'][2] && $g['options'][4]['what'] === $gf['opening'][2], 'guide options: Personalisation Hub\'s adds the shared security point; each "what it is" sentence is its comparison page\'s own, word for word' );
 foreach ( $g['options'] as $o ) {
 	ok( '' !== $o['best_for'] && 1 === preg_match_all( '/[.!?](\s|$)/', $o['best_for'] ), 'guide options: "Best for" in one line: ' . $o['name'] );
 }

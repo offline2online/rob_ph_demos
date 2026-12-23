@@ -16,10 +16,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/security-claim.php'; // the one wording of the security point
+
 const SA_PAGE_ID = 7020;
 const SA_URL     = 'https://personalisationhub.com/digital-signage/';
 /** The CSS ids of the bands, in page order. */
-const SA_BANDS = array( 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-formats', 'ph-ds-compare' );
+const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-formats', 'ph-ds-compare' );
 
 /** Help Centre articles the statements rest on, read on 22 December 2026: key => [ url, title ]. */
 function sa_help() {
@@ -36,18 +38,46 @@ function sa_help() {
 		'insights' => array( $b . 'launching-campaigns/review-campaign-performance-in-insights-analytics/', 'Review campaign performance in Insights / Analytics' ),
 		'visitor'  => array( $b . 'personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/', 'Use customer and decisioning data to personalise the store visit' ),
 		'enable'   => array( $b . 'digital-signage/enable-digital-signage/', 'Enable digital signage' ),
+		'security' => array( $b . 'getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/', 'Where is my data stored and how is the platform secured?' ),
+		'aws'      => array( $b . 'platform-installation/aws-deployment-resources-provisioned/', 'AWS deployment: resources provisioned' ),
+		'ip'       => array( $b . 'platform-installation/step-7-restrict-platform-access-by-ip-address/', 'Step 7: Restrict platform access by IP address' ),
+		'saml'     => array( $b . 'company-set-up-and-users/integrate-single-sign-on-saml-for-store-staff/', 'Integrate single sign-on (SAML) for store staff' ),
 		'trial'    => array( $b . 'getting-started/is-there-a-free-trial/', 'Is there a free trial?' ),
 	);
 }
 
 /**
  * The sections. Each: band (CSS id), targets (the visibility question ids it aims at), question (the H2), answer (40 to 60 words),
- * check (the "What to check" list), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
+ * check (the "What to check" list; the security section has points and a risk note instead of a checklist and a table), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
  * row_src (the same for each row; 'page:<path>' is one of our own published pages), and links (text => path), shown under the table.
  * The last section is the comparison: its rows also carry vs_src, the vendor's own pages behind the vendor cell.
  */
 function sa_content() {
 	return array(
+		array(
+			'band'     => 'ph-ds-security',
+			'targets'  => array(),
+			'question' => 'What is the most secure way to run digital signage?',
+			'answer'   => 'It depends on who you want to control the infrastructure. ' . sec_claim() . ' ' . sec_mirror(),
+			// Short points in place of a checklist and a table: [ lead, text, sa_help() keys ].
+			'points'   => array(
+				array( 'Your own account.', 'The platform runs in your own AWS account, in a private VPC. It is not multi-tenant and there is no shared database.', array( 'security' ) ),
+				array( 'Private network.', 'The core services and databases run in private subnets, behind one load balancer. The load balancer and some campaign files are public by design.', array( 'security', 'aws' ) ),
+				array( 'Encrypted.', 'The database, files and cache are encrypted at rest with customer-managed keys, and data in transit uses TLS.', array( 'security', 'aws' ) ),
+				array( 'Access you control.', 'You can restrict access to approved IP ranges, or put the platform behind your own CDN. Switch this on when you install: until a restriction is active, every IP address has access.', array( 'security', 'ip' ) ),
+				array( 'Your sign-in.', 'Store staff can sign in through your own SAML single sign-on.', array( 'saml' ) ),
+				array( 'Your updates.', 'No update is pushed into your account automatically.', array( 'security' ) ),
+				array( 'Your data.', 'Personalisation Hub itself holds none of your store, campaign or customer data. Campaign briefs, copy and brand guidelines go to the AI models you choose.', array( 'security' ) ),
+			),
+			// The risk is real; this is not a case for self-hosting, and says so.
+			'risk'     => array(
+				'text'  => 'The risk is real. In April 2025, attackers got into a Canadian digital signage network through phishing and changed the content on hundreds of screens. A user account was hacked, not the signage software, and the customer ran that installation itself. So where you host is one part of the answer: protect every account and restrict access too.',
+				'label' => 'invidis, April 2025',
+				'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
+			),
+			'src'      => array( 'security', 'aws' ),
+			'links'    => array( 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+		),
 		array(
 			'band'     => 'ph-ds-answers',
 			'targets'  => array( 'retail-digital-signage-01' ),
@@ -57,9 +87,11 @@ function sa_content() {
 				'Does it run on your current screens and players, or does it need new hardware?',
 				'Can one campaign change by store, or does every screen loop the same playlist?',
 				'Where does your store and customer data sit, and who controls it?',
+				'Does the platform run inside your own security perimeter, and can you restrict who reaches it?',
 			),
 			'cols'     => array( 'What to look for', 'In Personalisation Hub' ),
 			'rows'     => array(
+				array( SEC_ROW, sec_cell( 'your' ) ),
 				array( 'Hardware', 'The player is a progressive web app that runs on any digital signage hardware.' ),
 				array( 'Content by store', 'Campaigns follow store segments, opening hours, each store\'s temperature and its stock levels.' ),
 				array( 'Central control', 'One list shows the status, active playlist and playback issues of every screen.' ),
@@ -67,7 +99,7 @@ function sa_content() {
 				array( 'Price per screen', 'USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month, after a 30-day free trial. AWS bills its infrastructure separately.' ),
 			),
 			'src'      => array( 'about', 'segments', 'insights' ),
-			'row_src'  => array( array( 'about', 'enable' ), array( 'segments', 'schedule' ), array( 'about' ), array( 'insights' ), array( 'page:/digital-signage/', 'trial' ) ),
+			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'enable' ), array( 'segments', 'schedule' ), array( 'about' ), array( 'insights' ), array( 'page:/digital-signage/', 'trial' ) ),
 			'links'    => array(),
 		),
 		array(
@@ -165,22 +197,44 @@ function sa_content() {
 			),
 			'cols'     => array( 'Compare', 'Personalisation Hub: personalisation and retail media platform', 'Fusion Signage: digital signage CMS' ),
 			'rows'     => array(
+				array( SEC_ROW, sec_cell( 'your' ), 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001.' ),
 				array( 'Built for', 'Campaigns that change by store, conditions and shopper, and selling screen time to brands.', 'Designing, scheduling and managing content across screens.' ),
 				array( 'Personalisation at the screen', 'The screen plays the version that fits the moment: the store, the local conditions, or a loyalty member who has checked in.', 'Scheduling and dayparting, which "updates content based on the time of day". Audience-based personalisation: Not stated on Fusion Signage\'s site.' ),
 				array( 'Advertiser self-service', 'Brands and suppliers choose stores, screens and dates, upload their creative and book campaigns themselves.', 'Not stated on Fusion Signage\'s site.' ),
-				array( 'Hosting', 'Self-hosted in your own AWS account.', 'Cloud-based: "access your account from anywhere, anytime".' ),
 				array( 'Hardware', 'Runs on any digital signage hardware, including screens you already have.', 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.' ),
 				array( 'Pricing', 'USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month.', 'Licences are "generally per screen or media player", with prices listed on its site.' ),
 				array( 'Free trial', '30 days, on AWS Marketplace.', '21 days, with no credit card required.' ),
 			),
 			'src'      => array( 'about', 'uses', 'insights' ),
-			'row_src'  => array( array( 'about', 'uses' ), array( 'segments', 'visitor' ), array( 'page:/industries/grocery/' ), array( 'about' ), array( 'about' ), array( 'page:/digital-signage/' ), array( 'trial' ) ),
+			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'uses' ), array( 'segments', 'visitor' ), array( 'page:/industries/grocery/' ), array( 'about' ), array( 'page:/digital-signage/' ), array( 'trial' ) ),
 			// Fusion Signage's own pages, as read for cmp_fusion_content() (comparison.php); the cells repeat what is recorded there.
-			'vs_src'   => array( array( '/features' ), array( '/features' ), array( '/', '/features', '/solutions/retail' ), array( '/features' ), array( '/features' ), array( '/' ), array( '/solutions/retail' ) ),
+			'vs_src'   => array( array( '/features', '/' ), array( '/features' ), array( '/features' ), array( '/', '/features', '/solutions/retail' ), array( '/features' ), array( '/' ), array( '/solutions/retail' ) ),
+			'vs_show'  => array( 0 ), // rows whose vendor sources are visible links in the cell
 			'vs_site'  => 'https://fusionsignage.com.au',
 			'note'     => 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.',
 			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/' ),
 		),
+	);
+}
+
+/**
+ * The rest of the page's security edit (ticket CxXjJCQ1xd1Wp6LxGYyW), applied by tools/signage-answers-pages.mjs. 'hero': the intro under the
+ * H1 as it was and as it is now, which names the risk. 'merged': the two low sections the security section replaces, by element id and
+ * heading. Their lines "Zero vendor access", "you're already compliant", "Your Data Never Leaves Your Building", "Unlike every SaaS digital
+ * signage platform on the market" and "without that data ever crossing your security perimeter" had no source, or were not true as written
+ * (campaign briefs go to the AI model providers the customer chooses), so they are not carried over.
+ */
+function sa_page_edit() {
+	$def = 'AI-native digital signage is screen software that chooses what each in-store screen plays from live store data and the shopper in front of it, instead of looping one fixed playlist. ';
+	return array(
+		'hero'   => array(
+			'id'  => '16ba2fa',
+			'old' => $def . 'Personalisation Hub runs it for retail on the screens you already have, in your own AWS account, with AI agents that create the campaigns.',
+			'new' => $def . 'Hacked screens are a real risk for retailers, so Personalisation Hub runs in your own AWS account, inside your own security perimeter, on the screens you already have, with AI agents that create the campaigns.',
+		),
+		'merged' => array( '91d1387' => 'Your Data Never Leaves Your Building', '5e33615' => 'Fully Contained in Your Own VPC' ),
+		// With the first of them gone, the two sections above it swap sides so text and picture still alternate down the page (desktop only).
+		'sides'  => array( '5b2e9ef' => 'row-reverse', '3c70cfd' => 'row' ),
 	);
 }
 

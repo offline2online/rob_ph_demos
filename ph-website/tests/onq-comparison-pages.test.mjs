@@ -43,7 +43,7 @@ ok(table.startsWith(tStyle.slice(0, tStyle.indexOf("</style>"))) && table.includ
 ok(c.rows.every((r) => table.includes(`<th scope="row">${esc(r.topic)}</th><td data-label="Personalisation Hub">${esc(r.ph)}</td><td data-label="onQ Digital"><!-- Source: `) && table.includes(`-->${esc(r.vs)}</td></tr>`)), "every row: topic, PH cell, onQ cell with its onqdigitalgroup.com.au source in a comment, data-label on every cell");
 ok((table.match(/<tr>/g) || []).length === c.rows.length + 1 && (table.match(/data-label=/g) || []).length === c.rows.length * 2, "10 rows plus the header row; a data-label per cell");
 ok(table.includes("<!-- Source: https://onqdigitalgroup.com.au/services/retail-media-cms -->") && !/<!-- Source: https:\/\/(?!onqdigitalgroup\.com\.au\/)/.test(table), "sources are onQ's own pages only");
-ok(table.endsWith('<p class="ph-cmp-note">onQ facts checked 16 December 2026 on onqdigitalgroup.com.au.</p>'), '"onQ facts checked 16 December 2026" directly under the table');
+ok(table.endsWith('<p class="ph-cmp-note">onQ facts checked 16 December 2026 on onqdigitalgroup.com.au. The ISO 27001 statement is from the page linked beside it.</p>'), '"onQ facts checked 16 December 2026" directly under the table');
 const tBtn = template[0].elements.find((e) => e.id === "03b36a2").settings;
 for (const b of [els[7], els[12]]) {
   ok(b.settings.text === "Try Free with AWS" && b.settings.link.url === c.cta[1] && b.settings.background_color === tBtn.background_color && b.settings.border_color === tBtn.border_color, "Try Free with AWS, the live button's style, to the Marketplace listing");

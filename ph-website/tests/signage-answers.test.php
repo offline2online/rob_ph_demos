@@ -31,8 +31,8 @@ $targets = array_merge( ...array_column( $all, 'targets' ) );
 foreach ( array( '01', '02', '03', '04', '05' ) as $n ) {
 	ok( in_array( 'retail-digital-signage-' . $n, $targets, true ), "a section targets retail-digital-signage-$n" );
 }
-ok( SA_BANDS === array_values( array_unique( array_column( $all, 'band' ) ) ), 'the sections fill the four bands, in order' );
-ok( 6 === count( array_unique( array_column( $all, 'question' ) ) ), 'six different questions' );
+ok( SA_BANDS === array_values( array_unique( array_column( $all, 'band' ) ) ), 'the sections fill the five bands, in order, the security section first' );
+ok( 7 === count( array_unique( array_column( $all, 'question' ) ) ), 'seven different questions' );
 
 $known = function ( $k ) use ( $help ) {
 	return isset( $help[ $k ] ) || 1 === preg_match( '#^page:/[a-z0-9/-]+/$#', $k );
@@ -43,8 +43,14 @@ foreach ( $all as $s ) {
 	ok( '?' === substr( $q, -1 ), "$q: the heading is a question" );
 	ok( $w >= 40 && $w <= 60, "$q: the answer is 40 to 60 words ($w)" );
 	ok( false !== strpos( $s['answer'], 'Personalisation Hub' ) || 'ph-ds-compare' === $s['band'], "$q: the answer names Personalisation Hub" );
-	ok( count( $s['check'] ) >= 3 && count( $s['rows'] ) >= 3, "$q: what to check, and a table" );
 	ok( count( $s['src'] ) > 0 && array() === array_filter( $s['src'], function ( $k ) use ( $help ) { return ! isset( $help[ $k ] ); } ), "$q: the answer has Help Centre sources" );
+	if ( isset( $s['points'] ) ) { // the security section: short points, each with its Help Centre article, and the risk with its source
+		foreach ( $s['points'] as $pt ) {
+			ok( 3 === count( $pt ) && count( $pt[2] ) > 0 && array() === array_diff( $pt[2], array_keys( $help ) ) && str_word_count( $pt[1] ) <= 36, "$q: a short point with its source: {$pt[0]}" );
+		}
+		continue;
+	}
+	ok( count( $s['check'] ) >= 3 && count( $s['rows'] ) >= 3, "$q: what to check, and a table" );
 	ok( count( $s['row_src'] ) === count( $s['rows'] ), "$q: one source entry per row" );
 	foreach ( $s['rows'] as $i => $r ) {
 		ok( count( $r ) === count( $s['cols'] ), "$q: row {$r[0]} fills every column" );
@@ -61,6 +67,10 @@ foreach ( cmp_fusion_content()['rows'] as $r ) {
 $fusion[] = cmp_fusion_content()['opening'][2];
 $fusion   = strtolower( implode( ' ', $fusion ) );
 foreach ( $all as $s ) {
+	if ( isset( $s['points'] ) ) {
+		ok( ! preg_match( '/Fusion|Yodeck|OptiSigns|ScreenCloud|Look DS|Storeplay|Engagis|Mandoe|Broadsign|onQ|Samsung|MagicINFO/i', json_encode( $s ) ), $s['question'] . ': names no vendor' );
+		continue;
+	}
 	if ( count( $s['cols'] ) < 3 ) {
 		ok( ! preg_match( '/Fusion|Yodeck|OptiSigns|ScreenCloud|Look DS|Storeplay|Engagis|Mandoe|Broadsign|onQ/i', json_encode( array( $s['question'], $s['answer'], $s['check'], $s['rows'] ) ) ), $s['question'] . ': names no other vendor outside the comparison' );
 		continue;
@@ -94,7 +104,7 @@ ok( ! preg_match( '/personaliz|\b(Sydney|Australian?)\b|\bthe only\b|\bthe best\
 $links = array();
 foreach ( $all as $s ) {
 	foreach ( $s['links'] as $p ) {
-		$links[ $s['targets'][0] ][] = $p;
+		$links[ $s['targets'][0] ?? 'security' ][] = $p;
 		ok( 1 === preg_match( '#^/[a-z0-9/-]+/$#', $p ), "link $p is a site path" );
 	}
 }
@@ -113,17 +123,21 @@ foreach ( $all as $s ) {
 $twin = str_replace( SA_URL . ')', SA_URL . '?format=md)', $llms );
 ok( $twin !== $llms && $twin !== sa_llms_filter( $twin, true ), 'also when the line already points at the markdown twin' );
 $bands = implode( ',', array_map( function ( $id ) { return '{"settings":{"_element_id":"' . $id . '"}}'; }, SA_BANDS ) );
-ok( sa_has_bands( "[$bands]" ) && ! sa_has_bands( '[{"settings":{"_element_id":"ph-ds-ai"}}]' ) && ! sa_has_bands( '' ) && ! sa_has_bands( null ), 'live only with all four bands' );
+ok( sa_has_bands( "[$bands]" ) && ! sa_has_bands( '[{"settings":{"_element_id":"ph-ds-ai"}}]' ) && ! sa_has_bands( '' ) && ! sa_has_bands( null ), 'live only with all five bands' );
 
 /* The markdown twin is made from the rendered page: the tool's own table markup keeps its rows, without the style or source comments */
-$html = (string) shell_exec( 'node --input-type=module -e ' . escapeshellarg( 'import(' . json_encode( 'file://' . dirname( __DIR__ ) . '/tools/signage-answers-pages.mjs' ) . ').then((m)=>process.stdout.write(m.content().sections.map(m.tableHtml).join("")))' ) );
+$html = (string) shell_exec( 'node --input-type=module -e ' . escapeshellarg( 'import(' . json_encode( 'file://' . dirname( __DIR__ ) . '/tools/signage-answers-pages.mjs' ) . ').then((m)=>process.stdout.write(m.content().sections.map((s)=>s.points?m.pointsHtml(s):m.tableHtml(s)).join("")))' ) );
 $md   = \AngieSnippets\PhAgentEndpoint___ID__\html_to_markdown( $html );
 foreach ( $all as $s ) {
-	foreach ( $s['rows'] as $r ) {
-		ok( false !== strpos( $md, '| ' . implode( ' | ', $r ) . ' |' ), 'twin has the row: ' . $r[0] );
+	foreach ( $s['points'] ?? array() as $pt ) {
+		ok( false !== strpos( $md, $pt[0] ) && false !== strpos( $md, $pt[1] ), 'twin has the point: ' . $pt[0] );
+	}
+	foreach ( $s['rows'] ?? array() as $i => $r ) {
+		$end = in_array( $i, $s['vs_show'] ?? array(), true ) ? ' Source: [' : ' |';
+		ok( false !== strpos( $md, '| ' . implode( ' | ', $r ) . $end ), 'twin has the row: ' . $r[0] );
 	}
 }
-ok( false === strpos( $md, 'Source:' ) && false === strpos( $md, 'border-collapse' ), 'twin has no comment and no style' );
+ok( 2 === substr_count( $md, 'Source:' ) && false === strpos( $md, '<!--' ) && false !== strpos( $md, '](https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/)' ) && false !== strpos( $md, '](https://fusionsignage.com.au/features)' ) && false === strpos( $md, 'border-collapse' ), 'twin shows the two visible sources, and has no comment and no style' );
 
 /* The file */
 $src = (string) file_get_contents( $dir . '/signage-answers.php' );

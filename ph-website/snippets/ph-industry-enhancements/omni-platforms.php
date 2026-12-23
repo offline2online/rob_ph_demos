@@ -184,10 +184,11 @@ function omni_vendors() {
 			'name'   => 'Personalisation Hub',
 			'full'   => 'Personalisation Hub',
 			'best'   => 'The physical store: what the screens show, who is in the queue and what staff know.',
-			'covers' => 'In-store screens, mobile store sites, virtual queues, appointments and staff tablets, with the same campaign on your website and app. Runs in your own AWS account.',
+			'covers' => 'In-store screens, mobile store sites, virtual queues, appointments and staff tablets, with the same campaign on your website and app. Runs in your own AWS account. ' . sec_claim() . ' ' . sec_mirror(),
 			'store'  => 'This is its main job: a customer checks in, and the screens and staff tablet respond using the data you already hold.',
 			'src'    => array(
 				'About' => OMNI_SITE . '/support-centre/getting-started/about-personalisation-hub/',
+				'Security' => OMNI_SITE . '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/',
 				'In store' => OMNI_SITE . '/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/',
 			),
 		),
