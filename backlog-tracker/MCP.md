@@ -341,7 +341,8 @@ otherwise; `status` still decides when given, and `archivedHidden` says how
 many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
 carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
 read limit was hit, so pass `projectId`. `get_backlog_item` includes
-`lastFailureReason` (why it last failed testing or was ejected), and a
+`lastFailureReason` (why it last failed testing or was ejected), `reworkLog`,
+and a
 `blocked` flag carries `question` and `options` when a person is being asked
 to pick. Example:
 `list_backlog_items({projectId: "mIPdOCAWevhrgD8g2tCZ", search: "Failed testing", searchIn: ["notes"]})`.
@@ -353,13 +354,13 @@ train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
 decision) or stuck past its threshold, oldest first, each with `id`, `line`,
-`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy). Every
+`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
+`reworkLast7Days` (send-backs, rework by cause). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,
 `another project`), `ageHours` (time in that state) and `overdue`. The lines
-come from `public/js/card-state.js` (its CommonJS copy is
-`functions/card-state.js`), the same module the board draws, so an agent and
-the board say the same thing. `whoami` points to it (`pipelineHealth`).
+come from `public/js/card-state.js` (CommonJS copy: `functions/card-state.js`),
+the module the board draws from. `whoami` points to it (`pipelineHealth`).
 
 **What the agent is told on connect.** The server instructions (`SERVER_INSTRUCTIONS`
 in `functions/mcp-server.js`) are the first text a connected agent reads. They
@@ -392,17 +393,15 @@ delivers whole).
   link may be out of date") and "Test this (previous build)" while rebuilding.
 - **Testing rounds** (15 Nov 2026; `REQUIREMENTS.md` → "Testing rounds").
   `get_ready_for_testing_board` also returns, per card, `testRound` (at least
-  1), `sendBackCount` (every send-back ever, counted or not), `inTestingLoop`
-  (`true` from round 3, `FIRST_CAP` in `functions/test-rounds.js`) and
-  `lastSendBack` (`{at, by, who, category, line}` of the last counted
-  send-back, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
+  1), `sendBackCount` (all, counted or not), `inTestingLoop`
+  (`true` from round 3, `LOOP_ROUND` in `functions/test-rounds.js`) and
+  `lastSendBack` (`{at, by, who, category, line, cause, route}` of the last counted
+  one, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
   Tickets in a testing loop are listed first, highest round first; the rest
   stay newest first. The first text line then starts its counts with "N in a
   testing loop (round 3 or later, listed first)". The MCP App card shows a
   "Round N" pill from round 2 (warning colour from round 3) and, from round
-  2, "Sent back last time: <line>" under the title. The rounds are read with
-  `loopState`, so a card written before the fields existed is read from its
-  notes.
+  2, "Sent back last time: <line>" under the title.
 - `get_backlog_item`'s `train` block adds `previewState`, `previewSha`,
   `previewUpdatedAt`.
 - **Preview links** (14 Dec 2026; `REQUIREMENTS.md` → "Preview links on PH
@@ -510,14 +509,14 @@ as text until Anthropic switches on its MCP Apps host.
 | --- | --- | --- | --- | --- | --- |
 | `create_backlog_item` (always into the Backlog column; optional `scheduledBuildAt` — see "Scheduled builds" below; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
 | `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`, `scheduledBuildAt`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
-| `add_item_comment` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen, numbered artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
+| `add_item_comment`, `set_ticket_state`, `append_ticket_context` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
 | | `create_project_document` / `update_project_document` / `delete_project_document` | | `report_skill_miss` (tags a real gap, never edits the skill's own content) | | |
 | | `create_interface` / `update_interface` / `delete_interface` (an interface joins any two projects or concepts: pass `endpoints` `[{type, id}, {type, id}]`, or `projectIds` for two projects; `update_interface` can re-point with `endpoints`) | | | | |
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
 | | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
-| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (question bank: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
+| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (Answer Engine: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
 **Model: chosen for you unless you choose, and never a blocker.**
@@ -754,25 +753,31 @@ logged to `mcpAuditLog` under the caller's email.**
   first, because an approved ticket that goes red is not sent back
   automatically.
 
-- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, optional `reason`
-  and `category`) is the board's **Failed testing → "Something's wrong — send
+- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, `cause`, optional
+  `reason` and `category`) is the board's **Failed testing → "Something's wrong — send
   it back"**, admin only like the two above. Each named Ready for Testing
-  ticket goes to Backlog with `revertRequested: true` (the automation reverts
-  its commits off the train), `lastFailureReason` `{category, text, action:
-  "failed-testing", at, who}` and a note, and `rebuildAfterRevert: true`, so a
-  rebuild is queued by itself once the revert has landed (the board button
-  leaves that to a later Ready for Dev). `category` is one of the board's
-  failure categories, default `Other`. It refuses the whole call if a ticket
+  ticket goes to Backlog with `revertRequested: true`, `lastFailureReason`
+  `{category, cause, text, action: "failed-testing", at, who}`, a note and
+  `rebuildAfterRevert: true`. The advisor picks the quickest safe fix within 10
+  minutes; without one the automation reverts its commits off the train and
+  rebuilds it (REQUIREMENTS.md → "The advisor takes every send-back first").
+  `category` is one of the board's
+  failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
+  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
+  `unrelated-test`; a call without one is refused, listing the five. The last
+  two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
+  send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
+  "Send-back causes and the rework log"). It refuses the whole call if a ticket
   is not in this project's Ready for Testing or is already marked for revert,
   and logs to `mcpAuditLog` with the reason. It records the send-back on the
   card at once (`recordSendBack` in `functions/test-rounds.js`: a `sendBacks`
-  entry by `"person"`, `who` the caller's email, and `sendBackCount` /
-  `countedSendBacks` raised; category "Blocking a release, not a rebuild" is
-  recorded uncounted), so the automation does not record it again when it
-  reverts the ticket, and applies the loop cap there: the 3rd
-  send-back by tests or review passes the ticket to the senior model. New or
-  changed `reason` text from a person never counts towards that; the same text
-  again does, and the third identical send-back passes the ticket on. It does not offer the dialog's
+  entry by `"person"`, `who` the caller's email; category "Blocking a release,
+  not a rebuild" uncounted). From the 2nd counted send-back the advisor owns the
+  ticket. `get_backlog_item`'s `reworkLog` lists every send-back, newest last: `{at,
+  by, line, counted, cause, route, triageMinutes, action, minutes, summary}`.
+  `route` is the advisor's (`docs-fix`, `repackage`, `rerun-test`, `reapply`,
+  `rebuild`), or `fallback` for the usual revert and rebuild; it and
+  `triageMinutes` are `null` when the advisor was never asked. It does not offer the dialog's
   "it works, but I want something more" choice; file that with
   `create_backlog_item`.
 
@@ -848,7 +853,7 @@ measures. For each focus group it:
 3. writes on each ticket, in the description or a comment, one line per change:
    `Aimed at: OptiSigns · retail-digital-signage-01` (competitors, then question
    ids, each separated by commas). `work[].aimedAt` and the Search & AI work list
-   read it back;
+   read it back. Better, set the ids as the ticket's `targetQuestionIds`;
 4. compares `gap` with `previousGap` to see whether earlier changes helped.
 
 Tracking a vendor is measurement only: never create a comparison page for it, or
@@ -1014,17 +1019,80 @@ which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
 
-### Question bank over MCP
+### Ticket context: the agents' file, and short comments
+
+Every ticket has a context file for agents, apart from its comments
+(`functions/ticket-context.js`; `ROUTINE_INSTRUCTIONS.md` → "Ticket context").
+Access is the ticket's own: a ticket you cannot see answers "No ticket with id …".
+
+- `get_ticket_context` (`itemId`): the current state only. `history: true` adds
+  the dated history, oldest first, about 60,000 characters a page (`nextCursor`
+  → `cursor`).
+- `set_ticket_state` (`itemId`, `currentState`, `expectedUpdatedAt?`): rewrites
+  the current state, up to 100,000 characters. The version it replaces goes to
+  the history. Refused on another member's agent ticket. With `expectedUpdatedAt`, a state rewritten since you read it is
+  refused rather than replaced.
+- `append_ticket_context` (`itemId`, `text`, `kind?`): one history entry of any
+  length. Each is its own document, so two sessions can append at once.
+- `add_item_comment` is for people: 2 lines, 160 characters. A longer comment is
+  shortened on the thread (`shortened: true` in the answer and in
+  `get_backlog_item`'s `notes`) and stored whole in the history; `fail_testing`
+  does the same with a long reason. A build session is given the full text of a
+  comment sent over MCP, so a decision is read word for word.
+  The same comment sent again within 10 minutes is stored once (`added: false`, `duplicate: true`).
+- Once the ticket is live the file is closed: the current state is the final
+  summary and both write tools refuse.
+
+### Search & AI: target questions, and whether a fix worked
+
+(23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; `functions/visibility-fixes.js`.) Beside
+"Search & AI visibility over MCP". Full rules: `REQUIREMENTS.md` → "The weekly fixes
+ticket".
+
+- **Target questions**: `create_backlog_item` and `update_backlog_item` take, and ticket
+  reads return, `targetQuestionIds`, the visibility questions a website change targets
+  (ids from `list_visibility_questions`, at most 60; `[]` clears; an unknown id is
+  refused). `get_visibility_summary`'s `work` lists every ticket that has them, whatever
+  its title, and any titled "Answer Engine fixes:", with the ids in `aimedAt`; `liveOn` is
+  the Sydney day it went live. A PH Website ticket with only an `Aimed at:` line that names a
+  question is listed too, whatever its title. `weekly: true` marks a weekly fixes ticket.
+- **Did the fixes work**: `get_visibility_summary` returns `fixes`, one per question a
+  live fix targets: `{id, text, industry, fix: {id, title}, liveOn, again, before, after,
+  latest, checks, checksLeft, verdict}`, each check `{date, rank, named, cited, leader}`,
+  from Google's results only. `verdict`: `waiting`,
+  `better`, `worse`, `changed`, `same`, or `another-approach` (not named, and nothing
+  moved in two checks: do not repeat that fix).
+- **One count for repeated fixes**: fixes of a question with no movement between them are
+  counted from the first (`fix`, `liveOn`); `again` lists the later ones
+  (`[{id, title, liveOn}]`). While `checksLeft` is above 0 the question is in no weekly
+  brief. `another-approach` ends when a check moves, or when a fix that is not a weekly
+  "Answer Engine fixes" ticket targets the question and goes live: file one with
+  `targetQuestionIds`. Another weekly ticket never ends it or restarts the count.
+- **An answer of Google's AI that did not show** after two loads: `record_visibility_check` takes the
+  row with `state: "not-shown"` and no `named`, `cited`, `siteRank`, `otherVendors`,
+  `citedSources` or `sourceLabels`, for `google-ai-overview` only. It is checked, but in no share or gap; each group lists them as
+  `notShownQuestions`. A page that did not open gets no row.
+- **A check recorded by hand** is closed with Run now on the weekly check's row in the
+  Scheduled panel, within seven days.
+- `set_visibility_check_schedule` (admin) also takes `fixesTime`, `fixesPaused` and
+  `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
+- `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
+  "visibility"`: this check's gap against the check before, over the questions answered in
+  both. `targetToBeat` is over the last four checks and does not decide it.
+
+### Answer Engine over MCP
 
 (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
 `public/js/site-questions-core.js`). The console holds the master copy of every
-question answered on personalisationhub.com, shown on Support › Question bank
-(`#question-bank`). **Each question has exactly one owner page**, so pages stop competing
+question answered on personalisationhub.com, shown on Support ›
+Answer Engine (formerly the Question bank; `#question-bank`, and `#answer-engine` opens it
+too). Below, "the bank" is that stored set. **Each question has exactly one owner page**, so pages stop competing
 for the same search; WordPress only displays what the bank holds (the one-way sync
 below pushes it there) and questions are never edited in WordPress. On the page a
 signed-in editor can also edit, approve or retire a question
 (`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
-same rules and fact check. No MCP tool approves a held change; a proposed question whose
+same rules and fact check. The weekly visibility check's comment lists what has waited over
+seven days. No MCP tool approves a held change; a proposed question whose
 text passed can be moved to approved with `upsert_site_question`.
 
 - `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
@@ -1965,8 +2033,9 @@ Added from the data: "Search & AI: competitors and the target to beat".
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
   baselineShare, baselineDate, baselineChange}` (points against the previous
   run / the first run that checked it); `trend`; `namedInstead`;
-  `absentQuestions` (active, nowhere in the top 10, named or cited: the weekly
-  blog routine's content gaps); `uncheckedQuestions`; `headToHead`
+  `absentQuestions` (active, nowhere in the top 10, named or cited on Google: the
+  weekly blog routine's content gaps); `uncheckedQuestions` (active, not checked on
+  Google: an answer from another engine is not a check); `headToHead`
   `{latestRun, surfaces: [{surface, answers, brandNamed, brandChecked,
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
@@ -1981,13 +2050,27 @@ Added from the data: "Search & AI: competitors and the target to beat".
 - `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
   visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
-  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
-  up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
-  any lower-case slug; `siteRank` 1-10, `"none"` or null (no ranking); `named` /
+  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?,
+  notes?}]}`, up to 500 rows. `surface`: `google-web`, `google-ai-overview`,
+  `web-search`, `chatgpt`, `perplexity`, `gemini`, `copilot` or
+  any lower-case slug; `siteRank` 1-20 (11-20 is page 2: stored and shown, not
+  counted as ranked), `"none"` (not in the first 20) or null (no ranking); `named` /
   `cited` true, false or null; `citedSources` become domains. Any invalid id,
   surface, industry, rank or date refuses the whole call. Row id
   `runDate_surface_questionId`: re-sending a run replaces its rows.
-- Each tool first runs the seed steps, each once under its own marker (52
+  Optional `sourceLabels` (up to 30): source names the answer shows without a
+  domain, as shown, never guessed into `citedSources`.
+- **AI engines are never mixed** (23 Dec 2026). `named`, `cited`, `trend`,
+  `ranking`, `targetToBeat`, `targetQuestions` and `namedInstead` are Google's AI
+  answer (`google-ai-overview`) only; `absentQuestions` and `uncheckedQuestions`
+  count Google's rows only, web results and AI answer (a question's `latest` still
+  lists every engine). `engines` has each engine on its own,
+  `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`: Google's,
+  ChatGPT, Perplexity, Gemini, Copilot, then any other recorded; `latestRun` null
+  means no run has reached it. `headToHead` has a line per surface. An engine a run
+  could not reach gets no rows and a reason in its report, and another source is
+  never recorded under its name.
+- Each tool first runs the seed steps, each once under its own marker (66
   active questions on a fresh database, the focus groups' only; steps and
   baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
   A person's edits and runs are left as they are. Questions are edited on the page.

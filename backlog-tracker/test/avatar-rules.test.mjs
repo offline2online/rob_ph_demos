@@ -4,7 +4,7 @@
 // themselves plus the client's file checks, so a loosened rule fails here.
 import assert from "node:assert";
 import fs from "node:fs";
-import { checkAvatarFile, avatarHTML, setAvatarMember, colourFor, initialOf } from "../public/js/avatar.js";
+import { checkAvatarFile, avatarHTML, setAvatarMember, colourFor, initialOf, memberLabel } from "../public/js/avatar.js";
 
 const storage = fs.readFileSync(new URL("../storage.rules", import.meta.url), "utf8");
 const fsr = fs.readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -42,6 +42,7 @@ assert.match(avatarHTML("sam@x.example", 28), /--av:28px/);
 setAvatarMember("sam@x.example", { photoUrl: "https://firebasestorage.googleapis.com/v0/b/b/o/avatars%2Fsam.jpg?alt=media", photoUpdatedAt: 1234 });
 assert.match(avatarHTML("sam@x.example", 28), /<img[^>]*&amp;v=1234/);
 assert.equal(avatarHTML("", 24), "");
+assert.equal(memberLabel("question-bank"), "Answer Engine", "the review ticket's own writes read by the section's name in notifications");
 // A member may set their OWN name (first, last, displayName) and nothing more.
 const nameRule = block(fsr, "A member may also set their OWN name");
 assert.match(nameRule, /hasOnly\(\["firstName", "lastName", "displayName"\]\)/);

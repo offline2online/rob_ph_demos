@@ -29,9 +29,10 @@ import { clearFirestoreLocalCache } from "./local-cache.js";
 import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.js";
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
-import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
+import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
+import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
+import { cardState, deployGate, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -659,7 +660,7 @@ function toggleColumnCollapsed(pid, colKey) {
 // so there's no stale-DOM-node bookkeeping to worry about; it just starts
 // closed again after any state change, which is the safe default anyway.
 function closeAllOptionMenus() {
-  document.querySelectorAll(".project-options-menu, .faq-article-options-menu").forEach((m) => { m.hidden = true; });
+  document.querySelectorAll(".project-options-menu, .faq-article-options-menu, .ticket-options-menu").forEach((m) => { m.hidden = true; });
 }
 function toggleOptionMenu(btn) {
   const menu = btn.nextElementSibling;
@@ -668,7 +669,7 @@ function toggleOptionMenu(btn) {
   menu.hidden = !wasHidden;
 }
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".project-options, .faq-article-options")) closeAllOptionMenus();
+  if (!e.target.closest(".project-options, .faq-article-options, .ticket-options")) closeAllOptionMenus();
 });
 
 // ── The Scheduled panel (36KDXzYu1f8PehhD51rM, schedule-panel.js) ─────────
@@ -1594,9 +1595,9 @@ async function clearBlocked(id) {
   // blockedClearedAt: the automation's unbuilt-report sweep must not raise
   // the flag again on a card a person has just cleared.
   const item = allItems.find((i) => i.id === id);
-  // A ticket at the testing-loop cap (on its way to the senior model, set by
-  // test-rounds) is built again when the flag is cleared, the same way the
-  // Answer button rebuilds it; the next cap is two send-backs later.
+  // A ticket flagged on its way to the senior model (set by test-rounds until 23
+  // Dec 2026, when the advisor took this over) is built again when the flag is
+  // cleared, the same way the Answer button rebuilds it.
   const loopCap = !!(item && item.blocked && item.blocked.setBy === "test-rounds" && item.status === "backlog");
   const pid = item ? item.projectId || GENERAL_PROJECT_ID : null;
   const project = loopCap ? projects.find((p) => p.id === pid) : null;
@@ -3582,7 +3583,9 @@ function needsAttentionViewer() {
   return { email: (auth.currentUser && auth.currentUser.email) || "", canApprove: role === "admin" };
 }
 function needsAttentionEntries(now = Date.now()) {
-  return needsAttention(items, projects, now);
+  // A focus group further from its leader than at the check before (Search & AI visibility).
+  const gaps = sectionAllowed("conversion-funnel") ? gapAttention(scheduleSeries.find((s) => s.id === "weekly-visibility"), now) : [];
+  return gaps.length ? needsAttention(items, projects, now).concat(gaps).sort((a, b) => b.ageMs - a.ageMs) : needsAttention(items, projects, now);
 }
 function renderNeedsAttention() {
   const el = document.getElementById("needs-attention");
@@ -3606,7 +3609,7 @@ function renderNeedsAttention() {
     const act = NEEDS_ATTENTION_ACTIONS[e.action] || NEEDS_ATTENTION_ACTIONS.open;
     const age = e.ageMs ? ageLabel(e.ageMs) : "";
     return `<li class="needs-attention-row${e.warn ? " needs-attention-row-warn" : ""}" data-kind="${e.kind}" data-id="${escapeHTML(e.id)}" data-project-id="${escapeHTML(e.projectId || "")}">
-        <span class="material-symbols-outlined needs-attention-kind" aria-hidden="true">${e.kind === "ticket" ? "description" : (e.escalated ? "notifications" : "rocket_launch")}</span>
+        <span class="material-symbols-outlined needs-attention-kind" aria-hidden="true">${e.kind === "ticket" ? "description" : e.kind === "visibility" ? "warning" : (e.escalated ? "notifications" : "rocket_launch")}</span>
         <span class="needs-attention-main">
           <span class="needs-attention-name">${escapeHTML(e.title)}${e.kind === "ticket" && e.projectName ? `<span class="needs-attention-project"> · ${escapeHTML(e.projectName)}</span>` : ""}</span>
           <span class="needs-attention-line">${escapeHTML(e.line)}</span>
@@ -3642,6 +3645,8 @@ function gotoProject(pid) {
 async function runNeedsAttentionAction(btn) {
   const { action, kind, id, projectId } = btn.dataset;
   if (action === "answer" && kind === "ticket") { openResolveModal(id, { answer: true }); return; }
+  // The group's own tab of Conversion Funnel › Search & AI visibility.
+  if (kind === "visibility") { setRouteHash(`#promote/conversion-funnel/visibility/${id}`); openPromotePage("conversion-funnel"); return; }
   // Every other action's control lives on the Agent Board: the strip is on the
   // Dashboard, so open the board first, then bring the card or project into view.
   const dash = document.getElementById("dashboard-page");
@@ -4078,6 +4083,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // badge, and deployCommit above already puts it on the train.
   "carriedByCommit", "carriedByItem",
   "revertRequested", "revertBlockedBy", "revertedCommits", "ejectedFromTrain",
+  // Held for the advisor: the status line says so (card-state.js).
+  "triage",
   "lastFailureReason",
   "prUrl", "prNumber", "mergedAt",
   // Provenance for a card that's actually landed — which commit it merged
@@ -4986,6 +4993,7 @@ async function updateItemDetails(id, changed) {
   // Build order: the "Builds after" picker. Who set the list is recorded by
   // the intake trigger (dependsOnSource), never by a browser.
   if ("dependsOnItemIds" in changed) patch.dependsOnItemIds = changed.dependsOnItemIds.slice(0, 20);
+  if ("targetQuestionIds" in changed) patch.targetQuestionIds = changed.targetQuestionIds;
   // Scheduled build: who set it is the signed-in person (firestore.rules
   // refuses anyone else's address); null clears both.
   if ("scheduledBuildAt" in changed) {
@@ -6193,9 +6201,10 @@ function noteAuthorLabel(author) {
 function eiNoteRowHTML(note) {
   const who = noteAuthorLabel(note.author);
   const face = note.author && note.author !== "claude" && note.author !== "viewer" ? avatarHTML(note.author, 24) : "";
+  const tag = noteTag(note);
   return `<div class="ei-note-row">
-    <div class="ei-note-meta">${face}<b>${escapeHTML(who)}</b><span>${escapeHTML(formatNoteAt(note.at))}</span></div>
-    <p class="ei-note-text">${escapeHTML(note.text)}</p>
+    <div class="ei-note-meta">${face}<b>${escapeHTML(tag.label ? `${who} · ${tag.label}` : who)}</b><span>${escapeHTML(formatNoteAt(note.at))}</span></div>
+    <p class="ei-note-text">${escapeHTML(tag.text)}</p>
   </div>`;
 }
 
@@ -6257,7 +6266,30 @@ function renderEiNotes() {
   // sent back and why (rejection-summary.js), so nobody reads every comment
   // to find out.
   document.getElementById("ei-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("ei-standing").innerHTML = ticketStandingHTML(item);
 }
+// Where the ticket stands, first thing above its comments (9Gxdfdteegh4JzjnJ1La).
+function ticketStandingHTML(item) {
+  if (!item) return "";
+  return standingHTML(cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) }));
+}
+// "View agent context" in a ticket's ⋮ menu: the agents' working file, read-only.
+const ticketContextView = createTicketContextView({
+  renderMarkdown,
+  titleOf: (id) => (allItems.find((i) => i.id === id) || {}).title || "",
+  readState: async (id) => {
+    const snap = await getDoc(doc(db, "backlogItems", id, "context", "state"));
+    return snap.exists() ? snap.data() : null;
+  },
+  readHistory: async (id) => (await getDocs(query(collection(db, "backlogItems", id, "contextHistory"), orderBy("at", "asc")))).docs.map((d) => d.data()),
+});
+document.querySelectorAll(".ticket-options-btn").forEach((btn) => btn.addEventListener("click", () => toggleOptionMenu(btn)));
+[["ei", () => editingItemId], ["qc", () => quickCommentItemId]].forEach(([k, itemId]) => {
+  document.getElementById(`${k}-view-context`).addEventListener("click", () => {
+    closeAllOptionMenus();
+    if (itemId()) ticketContextView.open(itemId(), document.getElementById(`${k}-options-btn`));
+  });
+});
 
 // Attachments — see uploadItemAttachment/removeItemAttachment above. Image
 // attachments render as a clickable thumbnail (opens the full-size file in a
@@ -6347,6 +6379,9 @@ function openEditItemModal(id) {
   eiPoTestCheckbox.disabled = (item.status || "backlog") !== "backlog" && !isConsoleAdmin();
   eiDeps = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds.filter((x) => typeof x === "string") : [];
   eiLoadedSnapshot.dependsOnItemIds = eiDeps.join(",");
+  eiTargetsInput.value = (Array.isArray(item.targetQuestionIds) ? item.targetQuestionIds : []).join(", ");
+  eiLoadedSnapshot.targetQuestionIds = targetIdsFrom(eiTargetsInput.value).join(",");
+  setEiTargetsError("");
   eiDepsSearch.value = "";
   setEiDepsError("");
   renderEiDeps();
@@ -6358,6 +6393,30 @@ function openEditItemModal(id) {
   syncEiDelete();
   eiBackdrop.hidden = false;
   eiTitleInput.focus();
+}
+// Target questions (VKGPBGfTuJgegLosCpiE): the Search & AI visibility questions a website change
+// targets, as ids split by commas or spaces. A new id is looked up before it is saved.
+const eiTargetsInput = document.getElementById("ei-targets-input");
+const eiTargetsError = document.getElementById("ei-targets-error");
+function targetIdsFrom(text) { return [...new Set(String(text || "").split(/[\s,]+/).filter(Boolean))]; }
+function setEiTargetsError(text) {
+  // Untouched when nothing changes: modal-polish.js takes a hidden attribute set before the first edit as the form still opening.
+  if (eiTargetsError.textContent === text && eiTargetsError.hidden === !text) return;
+  eiTargetsError.textContent = text;
+  eiTargetsError.hidden = !text;
+  if (text) eiTargetsInput.setAttribute("aria-invalid", "true"); else eiTargetsInput.removeAttribute("aria-invalid");
+}
+eiTargetsInput.addEventListener("input", () => setEiTargetsError(""));
+async function targetIdsProblem(ids, had) {
+  if (ids.length > 60) return "A ticket takes at most 60 target questions.";
+  const added = ids.filter((id) => !had.includes(id));
+  const odd = added.filter((id) => !/^[A-Za-z0-9_-]{1,80}$/.test(id));
+  if (odd.length) return `Not a question id: ${odd.join(", ").slice(0, 200)}.`;
+  try {
+    const found = await Promise.all(added.map((id) => getDoc(doc(db, "visibilityQuestions", id))));
+    const missing = added.filter((id, i) => !found[i].exists());
+    return missing.length ? `No visibility question has the id ${missing.join(", ")}.` : "";
+  } catch (err) { console.warn("backlog-tracker: target questions", err); return "The question ids could not be checked. Check your connection and try again."; }
 }
 // Scheduled build (k7mrKaRaW5T22u1jhZoG): the date and time are always Sydney
 // time, whatever the viewer's own clock says, so a person and an agent mean
@@ -6442,6 +6501,16 @@ document.getElementById("ei-save").addEventListener("click", async () => {
       if (r.error) { await showAlert(r.error); return; }
       changed.scheduledBuildAt = new Date(r.ms);
     }
+  }
+  const targets = targetIdsFrom(eiTargetsInput.value);
+  if (eiLoadedSnapshot && eiLoadedSnapshot.targetQuestionIds !== targets.join(",")) {
+    const id = editingItemId;
+    eiSaving = true;
+    const problem = await targetIdsProblem(targets, eiLoadedSnapshot.targetQuestionIds.split(",").filter(Boolean));
+    eiSaving = false;
+    if (editingItemId !== id) return; // closed, or another ticket opened, meanwhile
+    if (problem) { setEiTargetsError(problem); eiTargetsInput.focus(); return; }
+    changed.targetQuestionIds = targets;
   }
   eiSaving = true;
   const saveBtn = document.getElementById("ei-save");
@@ -6686,6 +6755,7 @@ function renderQcNotes() {
     ? notes.slice().reverse().map(eiNoteRowHTML).join("")
     : '<p class="interface-row-empty">No comments yet.</p>';
   document.getElementById("qc-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("qc-standing").innerHTML = ticketStandingHTML(item);
   // The count in the title is read from the same array the card's badge
   // counts, so the two can't disagree.
   qcTitle.textContent = notes.length ? `Comments (${notes.length})` : "Comments";
@@ -7814,7 +7884,8 @@ archiveFilterCategory.addEventListener("change", () => {
 });
 
 // ── Testing loops page (project ⋮ menu; hm84opFjizq3vekk0fC1) ───────────
-// Read-only: tickets with 2 or more counted send-backs in the last 30 days,
+// Read-only, under the last 7 days' send-backs and rework hours by cause
+// (9ClIN7yjQo8UPfizcstf): tickets with 2 or more counted send-backs in the last 30 days,
 // their round, reasons and time from first build to approval. Same table
 // component and page shell as Archived tickets. Includes archived tickets,
 // so it loads them (ensureArchivedItems) like the archive page does.
@@ -7914,6 +7985,7 @@ function renderTestingLoopsPage() {
   const scoped = all ? allItems : allItems.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === testingLoopsProjectId);
   const rows = testingLoopsView === "retested" ? retestedRows(scoped) : testingLoopRows(scoped);
   document.getElementById("testing-loops-count").textContent = `${rows.length} ticket${rows.length === 1 ? "" : "s"}`;
+  document.getElementById("testing-loops-week").innerHTML = weeklyReworkHTML(scoped);
   getTestingLoopsList().setRows(rows);
 }
 
@@ -13482,7 +13554,7 @@ function openQuestionBankPage(route) {
   ensureQuestionBankUi().then((ui) => { if (!questionBankPage.hidden) ui.show(route); }).catch((err) => {
     questionBankUiLoading = null;
     pageRetries["question-bank"] = (pageRetries["question-bank"] || 0) + 1;
-    showPageLoadError(questionBankPage, "Question bank", err, () => openQuestionBankPage(route));
+    showPageLoadError(questionBankPage, "Answer Engine", err, () => openQuestionBankPage(route));
   });
 }
 function closeQuestionBankPage() {
@@ -15028,7 +15100,7 @@ const ROUTE_TITLES = {
   "#promote/brand-guidelines": "Promote: Brand Guidelines",
   "#support": "Support Inbox",
   "#documentation": "Documentation",
-  "#question-bank": "Question bank",
+  "#question-bank": "Answer Engine",
   "#support/stats": "Support Inbox: Stats",
   "#support/try": "Support Inbox: Try an email",
   "#settings/support": "Settings: Support inbox",

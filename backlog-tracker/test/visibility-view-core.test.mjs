@@ -103,6 +103,9 @@ test("the last check: stale only after more than seven days, a category behind t
   assert.equal(on("2026-12-22").stale, false, "seven days is not more than seven");
   assert.deepEqual([on("2026-12-23").stale, on("2026-12-23").days, on("2026-12-23").behind], [true, 8, []]);
   assert.deepEqual([view.checkStatus(build([], []), "2026-12-23").date, view.checkStatus(build([], []), "2026-12-23").stale], ["", false]);
+  // A run that reached only another AI engine is a missed week, so it does not clear the warning.
+  const gptOnly = build([q("retail-media-1")], [row("2026-12-15", "retail-media-1", []), row("2026-12-23", "retail-media-1", [], { surface: "chatgpt", named: true })]);
+  assert.deepEqual([view.checkStatus(gptOnly, "2026-12-23").date, view.checkStatus(gptOnly, "2026-12-23").stale], ["2026-12-15", true]);
   assert.equal(view.todayLocal(new Date(2026, 0, 5)), "2026-01-05");
 });
 
@@ -113,6 +116,27 @@ test("line labels never overlap and stay inside the plot; markers on one spot ar
   assert.ok(tops.every((y, i) => y >= 0 && y <= 220 && (!i || y - tops[i - 1] >= 18 - 1e-9)), tops.join());
   const same = view.samePoints([{ key: "a", points: [{ date: "x", value: 0 }] }, { key: "b", points: [{ date: "x", value: 0 }, { date: "y", value: null }] }]);
   assert.deepEqual([...same], [["x|0", ["a", "b"]]]);
+});
+
+test("another engine's answer never changes a question's score; page 2 is shown and sorts after every top 10 place", () => {
+  const id = "retail-media-1", build1 = (more) => view.gridRows(build([q(id)], [row("2026-12-15", id, ["Broadsign"]), ...more]))[0];
+  const alone = build1([]), beside = build1([row("2026-12-15", id, ["Engagis"], { surface: "chatgpt", named: true, cited: true })]);
+  assert.deepEqual([beside.scores, beside.winner, beside.losing, beside.ph], [alone.scores, "Broadsign", true, alone.ph]);
+  assert.equal(beside.latest.length, 2, "its own answer is in the panel");
+  const web = build1([row("2026-12-15", id, [], { surface: "web-search", named: null, cited: null, siteRank: 14 })]);
+  assert.deepEqual([web.rank, web.siteRank], ["Page 2 (#14)", 14]);
+  const order = [1, 10, 11, 14, 20, "none"].map((siteRank) => view.phSort({ scores: null, siteRank }));
+  assert.deepEqual(order, order.slice().sort((a, b) => b - a));
+  assert.equal(new Set(order).size, order.length);
+});
+
+test("Last checked and the count of unchecked questions are Google's: a ChatGPT-only run changes neither, and stays in the panel", () => {
+  const ids = ["retail-media-1", "retail-media-2"], qs = ids.map((id) => q(id));
+  const google = [row("2026-12-15", ids[0], ["Broadsign"])], gpt = ids.map((id) => row("2026-12-22", id, [], { surface: "chatgpt", named: true }));
+  const of = (checks) => { const g = build(qs, checks); return { dates: view.gridRows(g).map((r) => [r.id, r.lastChecked]), unchecked: view.checkStatus(g, "2026-12-22").unchecked }; };
+  assert.deepEqual(of(google), { dates: [[ids[0], "2026-12-15"], [ids[1], ""]], unchecked: 1 });
+  assert.deepEqual(of(google.concat(gpt)), of(google));
+  assert.deepEqual(view.gridRows(build(qs, google.concat(gpt)))[1].latest.map((r) => r.surface), ["chatgpt"]);
 });
 
 console.log(`visibility view: ${n} passed`);

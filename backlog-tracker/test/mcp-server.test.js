@@ -522,6 +522,117 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(stored.notes[stored.notes.length - 1].author, TEAMMATE);
   });
 
+  // Ticket context (9Gxdfdteegh4JzjnJ1La): two layers, short comments for people and one file for agents.
+  await test("a long agent comment is shortened on the thread and kept whole in the context history", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const json = (r) => JSON.parse(r.content[0].text);
+    const long = `The filter now keeps its choice after a reload. ${"More detail about how it was checked. ".repeat(90)}`.trim();
+    assert.ok(long.length > 3000);
+    const payload = json(await call("add_item_comment", { itemId: "old1", text: long }));
+    assert.strictEqual(payload.shortened, true);
+    const note = env.store.col("backlogItems").get("old1").notes.at(-1);
+    assert.strictEqual(note.text, "The filter now keeps its choice after a reload.");
+    assert.deepStrictEqual([note.author, note.via], [TEAMMATE, "mcp"]);
+    const entry = env.store.col("backlogItems/old1/contextHistory").get(note.contextId);
+    assert.strictEqual(entry.text, long, "nothing is lost");
+    const seen = json(await call("get_backlog_item", { itemId: "old1" })).notes.at(-1);
+    assert.deepStrictEqual([seen.text, seen.shortened], [note.text, true]);
+  });
+
+  await test("the same agent comment sent twice is stored once, long or short; another author, a later time or a new blocked flag still adds one", async () => {
+    const send = async (id, text) => JSON.parse((await rpc(tokens.access_token, "tools/call", { name: "add_item_comment", arguments: { itemId: id, text } })).body.result.content[0].text);
+    const seed = (id, notes = []) => env.store.col("backlogItems").set(id, { title: "Repeat", desc: "d", projectId: "proj1", status: "backlog", type: "feature", notes });
+    const notesOf = (id) => env.store.col("backlogItems").get(id).notes;
+    const history = (id) => [...env.store.col(`backlogItems/${id}/contextHistory`).values()];
+    const long = `The filter now keeps its choice after a reload. ${"More detail about how it was checked. ".repeat(90)}`.slice(0, 3000).trim();
+    const short = "Checked on the preview link: it works.";
+
+    for (const [id, text, entries] of [["rep-long", long, 1], ["rep-short", short, 0]]) {
+      seed(id);
+      assert.strictEqual((await send(id, text)).added, true);
+      await new Promise((r) => setTimeout(r, 5)); // a different time on the second call
+      const again = await send(id, text);
+      assert.deepStrictEqual([again.added, again.duplicate, again.comment], [false, true, notesOf(id)[0].text]);
+      assert.strictEqual(notesOf(id).length, 1, `${id}: one comment`);
+      assert.deepStrictEqual(history(id).map((e) => e.text), entries ? [text] : [], `${id}: the full text once`);
+      assert.strictEqual((await send(id, `${text} And more.`)).added, true, "other words are another comment");
+      assert.strictEqual(notesOf(id).length, 2);
+
+      // The same words sent much later are a new comment.
+      seed(id, [{ ...notesOf(id)[0], at: new Date(Date.now() - 11 * 60 * 1000) }]);
+      assert.strictEqual((await send(id, text)).added, true, `${id}: 11 minutes later`);
+      assert.strictEqual(notesOf(id).length, 2);
+
+      // So are another person's, and the ones this person typed on the board.
+      const { via, ...typed } = notesOf(id)[1];
+      seed(id, [{ ...typed, via, author: "other@ph.example" }, typed]);
+      assert.strictEqual((await send(id, text)).added, true, `${id}: another author, or typed`);
+      assert.strictEqual(notesOf(id).length, 3);
+    }
+
+    // A flag set after the comment: the same answer given again is a new one, and clears it.
+    seed("rep-flag");
+    await send("rep-flag", short);
+    env.store.col("backlogItems").get("rep-flag").blocked = { reason: "needs-decision", note: "And now?", setBy: "claude" };
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual((await send("rep-flag", short)).added, true);
+    assert.strictEqual(notesOf("rep-flag").length, 2);
+    assert.strictEqual(env.store.col("backlogItems").get("rep-flag").blocked, null);
+
+    // Two at the same moment. The stub does not isolate transactions, so they
+    // are run one after the other here, as Firestore's locks do.
+    seed("rep-both");
+    const real = env.db.runTransaction;
+    let last = Promise.resolve();
+    env.db.runTransaction = (fn) => { const run = last.then(() => real.call(env.db, fn)); last = run.catch(() => {}); return run; };
+    try {
+      const both = await Promise.all([send("rep-both", long), send("rep-both", long)]);
+      assert.deepStrictEqual(both.map((r) => r.added).sort(), [false, true]);
+    } finally { env.db.runTransaction = real; }
+    assert.strictEqual(notesOf("rep-both").length, 1);
+    assert.strictEqual(history("rep-both").length, 1);
+  });
+
+  await test("get_ticket_context: the current state only by default, the whole history in order on request", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const json = (r) => JSON.parse(r.content[0].text);
+    env.store.col("backlogItems").set("ctx1", { title: "Context", desc: "d", projectId: "proj1", status: "backlog", type: "feature", notes: [] });
+    assert.strictEqual(json(await call("get_ticket_context", { itemId: "ctx1" })).currentState, null, "nothing written yet");
+    const first = json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nFirst plan" }));
+    assert.ok(first.updatedAt);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual(json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nSecond plan", expectedUpdatedAt: first.updatedAt })).saved, true);
+    const stale = await call("set_ticket_state", { itemId: "ctx1", currentState: "third", expectedUpdatedAt: first.updatedAt });
+    assert.strictEqual(stale.isError, true, "a state rewritten since it was read is not replaced unseen");
+    assert.match(stale.content[0].text, /Read it again/);
+    // Two sessions append at the same moment: both entries are kept.
+    await Promise.all([call("append_ticket_context", { itemId: "ctx1", text: "[build] from session A" }), call("append_ticket_context", { itemId: "ctx1", text: "from session B", kind: "advisor" })]);
+    const big = "y".repeat(140000);
+    await new Promise((r) => setTimeout(r, 5));
+    await call("append_ticket_context", { itemId: "ctx1", text: big });
+    const byDefault = json(await call("get_ticket_context", { itemId: "ctx1" }));
+    assert.strictEqual(byDefault.currentState, "## Now\nSecond plan");
+    assert.ok(!("history" in byDefault), "current state only by default");
+    const rows = [];
+    for (let cursor = null, n = 0; n < 9; n++) {
+      const page = json(await call("get_ticket_context", { itemId: "ctx1", history: true, ...(cursor ? { cursor } : {}) }));
+      rows.push(...page.history);
+      cursor = page.nextCursor;
+      if (!cursor) { assert.strictEqual(rows.length, page.historyTotal); break; }
+    }
+    assert.deepStrictEqual(rows.map((r) => r.kind).sort(), ["advisor", "build", "note", "state"]);
+    assert.strictEqual(rows[0].text, "## Now\nFirst plan", "the version that was replaced is kept, oldest first");
+    assert.strictEqual(rows.at(-1).text, big);
+    assert.ok(rows.every((r, i) => !i || r.at >= rows[i - 1].at), "in order");
+    assert.match((await call("get_ticket_context", { itemId: "ctx1", history: true, cursor: "x" })).content[0].text, /cursor is not valid/);
+    const over = await call("set_ticket_state", { itemId: "ctx1", currentState: "z".repeat(100001) });
+    assert.match(over.content[0].text, /limit is 100000/);
+    await env.db.collection("backlogItems").doc("ctx1").collection("context").doc("state").set({ closed: true }, { merge: true });
+    for (const [name, args] of [["set_ticket_state", { currentState: "s" }], ["append_ticket_context", { text: "t" }]]) {
+      assert.match((await call(name, { itemId: "ctx1", ...args })).content[0].text, /closed/, `${name} on a live ticket`);
+    }
+  });
+
   await test("updates a ticket's area but has no way to change its status", async () => {
     const res = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: "old1", category: "PH Website", status: "published-live" } });
     // status isn't in the schema; the handler ignores it entirely.
@@ -637,6 +748,45 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(weekly.seriesId, "weekly-visibility");
     env.store.col("scheduleSeries").delete("weekly-visibility");
     await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
+  });
+  await test("target questions (VKGPBGfTuJgegLosCpiE): set and returned over MCP, unknown ids refused, in the work list whatever the title; the fixes ticket's time; a widened gap in pipeline health", async () => {
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, admin);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    await run("list_visibility_questions", {});
+    const made = json(await run("create_backlog_item", { projectId: "proj1", title: "Alternatives pages", desc: "Outcome: pages that answer the question first.", targetQuestionIds: ["retail-media-11", "retail-media-11", "retail-media-20"] }));
+    assert.deepStrictEqual(made.targetQuestionIds, ["retail-media-11", "retail-media-20"]);
+    const bad = await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-11", "retail-media-999"] });
+    assert.ok(bad.isError); assert.match(bad.content[0].text, /No visibility question retail-media-999/);
+    assert.ok((await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["not an id"] })).isError);
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-23"] }));
+    assert.deepStrictEqual(json(await run("get_backlog_item", { itemId: made.itemId })).targetQuestionIds, ["retail-media-23"]);
+    const summary = json(await run("get_visibility_summary", {}));
+    assert.deepStrictEqual(summary.work.find((w) => w.id === made.itemId).aimedAt, [{ competitors: [], questions: ["retail-media-23"] }]);
+    assert.ok(Array.isArray(summary.fixes));
+    // Only an "Aimed at:" line, whatever its title: a PH Website ticket still returns its ids.
+    env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
+    const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
+    assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    env.store.col("backlogItems").delete("aimed-only");
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
+    assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
+    // The fixes ticket's one setting.
+    const series = env.store.col("scheduleSeries");
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
+    series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
+    const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
+    assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
+    assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
+    // Needs attention, for whoever sees every ticket.
+    series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind in this check, Level in the check before (5 questions answered in both)" }] } });
+    assert.ok(json(await run("get_pipeline_health", {})).needsAttention.some((e) => e.kind === "visibility" && e.id === "retail-media"));
+    assert.ok(!json(await run("get_pipeline_health", { projectId: "proj1" })).needsAttention.some((e) => e.kind === "visibility"), "not in another project's view");
+    for (const id of ["weekly-visibility", "answer-engine-fixes"]) series.delete(id);
+    env.store.col("backlogItems").delete(made.itemId);
   });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
@@ -1235,7 +1385,7 @@ async function rpc(token, method, params, id = 1) {
     });
     const viewerToken = tok.body.access_token;
     const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
-    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 52, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 14 Omni-channel personalisation (ten added by goHunyb85omM2rNY1m70) and 5 Digital signage for retail");
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 66, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 19 Omni-channel personalisation and 14 Digital signage for retail (the even coverage step, 23 Dec 2026)");
     const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
     assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
     const before = env.store.col("visibilityChecks").size;
@@ -3106,7 +3256,7 @@ async function rpc(token, method, params, id = 1) {
   await test("fail_testing sends named tickets back with the reason, queues a rebuild and is audited", async () => {
     seedItem("f1", { status: "ready-for-testing", deployCommit: "sha-f1" });
     seedItem("f2", { status: "ready-for-testing", deployCommit: "sha-f2" });
-    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described" });
+    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described", cause: "code-wrong" });
     assert.strictEqual(res.body.result.isError, undefined);
     const f1 = env.store.col("backlogItems").get("f1");
     assert.strictEqual(f1.status, "backlog");
@@ -3127,6 +3277,30 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(f1.sendBacks[0].line, "Button does nothing");
     assert.strictEqual(f1.sendBacks[0].counted, true);
     assert.strictEqual(f1.lastFailureReason.who, TEAMMATE);
+    assert.strictEqual(f1.sendBacks[0].cause, "code-wrong");
+    assert.strictEqual(f1.lastFailureReason.cause, "code-wrong");
+  });
+
+  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+    seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
+    for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
+      assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+    }
+    assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
+  });
+
+  await test("get_pipeline_health returns the last 7 days' send-backs and rework hours by cause, archived tickets included", async () => {
+    env.store.col("projects").set("reworkproj", { name: "Rework Playground" });
+    const sb = (cause, minutes) => ({ at: new Date(Date.now() - 86400000).toISOString(), by: "review", line: "x", counted: true, cause, action: "rebuilt", minutes });
+    env.store.col("backlogItems").set("rw1", { projectId: "reworkproj", title: "A", desc: "x", status: "backlog", sendBackCount: 1, sendBacks: [sb("docs-wrong", 60)] });
+    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
+    const res = await rpc(tokens.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "reworkproj" } });
+    const week = JSON.parse(res.body.result.content[0].text).reworkLast7Days;
+    const docs = week.byCause.find((r) => r.cause === "docs-wrong");
+    assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
+    assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
@@ -3145,7 +3319,7 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(r3.testRound, 3);
     assert.strictEqual(r3.sendBackCount, 3);
     assert.strictEqual(r3.inTestingLoop, true);
-    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong" }, "the last COUNTED one");
+    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong", cause: "Not recorded", route: null }, "the last COUNTED one");
     const fresh = structuredContent.items.find((i) => i.id === "loop-new");
     assert.strictEqual(fresh.testRound, 1);
     assert.strictEqual(fresh.lastSendBack, null);
@@ -3158,7 +3332,7 @@ async function rpc(token, method, params, id = 1) {
     seedItem("g2", { status: "ready-for-testing", deployCommit: "s", revertRequested: true });
     seedItem("g3", { status: "ready-for-testing", deployCommit: "s3" });
     for (const [ids, re] of [[["g1"], /not Ready for Testing/], [["g2"], /already marked for revert/], [["ghost"], /not a ticket of this project/], [["g3", "g1"], /Nothing was sent back/], [[], /at least one/]]) {
-      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids });
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids, cause: "code-wrong" });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(ids));
       assert.match(res.body.result.content[0].text, re);
     }
@@ -3453,6 +3627,20 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual((await get("lf2")).lastFailureReason, null);
   });
 
+  await test("get_backlog_item returns the rework log: each cause, the advisor's route and minutes, and what was done", async () => {
+    const token = await accessTokenFor("pager5@ph.example", "admin");
+    const at = "2026-12-23T01:00:00.000Z";
+    env.store.col("backlogItems").set("rw1", {
+      projectId: "lfproj", title: "T", desc: "d", type: "bug", category: "HQ Admin", status: "ready-for-testing", updatedAt: stubTs(1), sendBackCount: 2, countedSendBacks: 1,
+      sendBacks: [{ at, by: "review", line: "a", counted: true, cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4 }, { at, by: "tests", line: "b", counted: false }],
+    });
+    const log = JSON.parse((await rpc(token, "tools/call", { name: "get_backlog_item", arguments: { itemId: "rw1" } })).body.result.content[0].text).reworkLog;
+    assert.deepStrictEqual(log, [
+      { at, by: "review", line: "a", counted: true, cause: "Docs wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4, summary: "Advisor: document corrected, code kept, decided in 3 min · patched, 4 min" },
+      { at, by: "tests", line: "b", counted: false, cause: "Not recorded", route: null, triageMinutes: null, action: null, minutes: null, summary: "" },
+    ]);
+  });
+
   await test("a viewer can page with a cursor", async () => {
     const token = await accessTokenFor("pagerview@ph.example", "viewer");
     // A viewer pages through their own tickets (project membership).
@@ -3711,6 +3899,9 @@ async function rpc(token, method, params, id = 1) {
 
     for (const [name, args, re] of [
       ["get_backlog_item", { itemId: "mRob" }, /No ticket with id mRob/],
+      ["get_ticket_context", { itemId: "mRob", history: true }, /No ticket with id mRob/],
+      ["set_ticket_state", { itemId: "mRob", currentState: "hi" }, /No ticket with id mRob/],
+      ["append_ticket_context", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["add_item_comment", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["list_backlog_items", { projectId: "mAdmin" }, /No project with id mAdmin/],
       ["get_project_docs", { projectId: "mAdmin" }, /No project with id mAdmin/],

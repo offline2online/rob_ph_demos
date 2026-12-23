@@ -94,6 +94,21 @@ regression suite, and advance on green.
 - anything that needs a judgement call,
 - a seam that crosses into PH Core directly rather than through an interface.
 
+Every kick-back names one cause: code wrong, docs wrong, packaging wrong, conflict with another
+ticket, or unrelated test. With several findings it is the most serious, and code wrong outranks
+the rest. The run instructions say which field it goes in.
+
+**Write each finding so it can be fixed in one go:** the file, what is wrong, what right looks like,
+and the test or document line that shows it. The advisor reads a kick-back before anything is
+reverted, and the quickest safe route depends on the cause you name: a wrong sentence is corrected
+on the train and the code stays, wrong files are put back right without a build, and only a fault
+in the code is rebuilt. Naming documents-only findings "code wrong" costs a full rebuild; calling a
+code fault "docs wrong" lets it through.
+
+**When the run says to review only a documents correction,** the code commit before it is already
+reviewed and has not changed. Check that the named commit touches only documents and that they are
+now right. Do not review the code again.
+
 These go back to the ticket with clear findings and a status that says why. **Never change
 behaviour to make code look reviewable.** An automated fix that makes bad code merely *look*
 clean can mask a real problem and march it toward testing -- which is worse than a ticket that
@@ -131,6 +146,8 @@ allow -- structured into the ticket's comment thread -- and let the board surfac
 - Remediate only safe, behaviour-preserving structural issues.
 - Re-run the full regression suite after any remediation, and advance only on green.
 - Kick back anything needing a behaviour change or a judgement call, with a clear one-line reason.
+- Kick a ticket back the same way every time, however often it has been back: from the second the
+  advisor owns it. Never flag it for a person.
 - Check every PH Core dependency goes through its agreed seam.
 - Put a readable status flag on every ticket and the full log in its comments.
 

@@ -89,6 +89,8 @@
   <link rel="modulepreload" href="js/promote-section.js">
   <link rel="modulepreload" href="js/quill-loader.js">
   <link rel="modulepreload" href="js/rejection-summary.js">
+  <link rel="modulepreload" href="js/rework-log.js">
+  <link rel="modulepreload" href="js/ticket-context-view.js">
   <link rel="modulepreload" href="js/release-audit.js">
   <link rel="modulepreload" href="js/release-groups.js">
   <link rel="modulepreload" href="js/roles.js">
@@ -245,7 +247,7 @@
       <div class="nav-group" data-nav-group="publish" role="group" aria-labelledby="nav-publish-label">
         <div class="nav-drawer-section" id="nav-publish-label">Support</div>
         <button type="button" class="nav-drawer-item" id="support-inbox-btn"><span class="material-symbols-outlined" aria-hidden="true">inbox</span>Support Inbox</button>
-        <button type="button" class="nav-drawer-item" id="question-bank-btn"><span class="material-symbols-outlined" aria-hidden="true">quiz</span>Question bank</button>
+        <button type="button" class="nav-drawer-item" id="question-bank-btn"><span class="material-symbols-outlined" aria-hidden="true">quiz</span>Answer Engine</button>
         <button type="button" class="nav-drawer-item" id="faq-articles-btn"><span class="material-symbols-outlined" aria-hidden="true">help_center</span>Help Centre</button>
         <button type="button" class="nav-drawer-item" id="documentation-btn"><span class="material-symbols-outlined" aria-hidden="true">menu_book</span>Documentation</button>
       </div>
@@ -717,6 +719,12 @@
       <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="ei-title">
         <div class="modal-header">
           <h2 id="ei-title">Edit item</h2>
+          <div class="ticket-options">
+            <button type="button" class="icon-btn ticket-options-btn" id="ei-options-btn" aria-haspopup="true" title="More options" aria-label="More options for this ticket"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
+            <div class="ticket-options-menu" hidden>
+              <button type="button" class="options-menu-item ticket-context-btn" id="ei-view-context">View agent context</button>
+            </div>
+          </div>
           <button type="button" class="icon-btn ei-delete" id="ei-delete" title="Delete ticket" aria-label="Delete ticket"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
           <button type="button" class="modal-close" id="ei-close" aria-label="Close">&times;</button>
         </div>
@@ -781,6 +789,10 @@
         <div class="ei-deps-results" id="ei-deps-results" role="listbox" aria-label="Open tickets" hidden></div>
         <p class="field-hint ei-deps-error" id="ei-deps-error" role="alert" hidden></p>
         <p class="field-hint">Tickets this one needs first. Ready for Dev holds it until they reach Ready for Testing, then starts it by itself.</p>
+        <label class="field-label" for="ei-targets-input">Target questions</label>
+        <input type="text" id="ei-targets-input" class="ei-deps-search" maxlength="3000" placeholder="retail-media-11, retail-media-20" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ei-targets-error ei-targets-hint">
+        <p class="field-hint ei-deps-error" id="ei-targets-error" role="alert" hidden></p>
+        <p class="field-hint" id="ei-targets-hint">Ids of the Search &amp; AI visibility questions this website change targets. The weekly check reports each one before and after it goes live.</p>
         <label class="np-interface-toggle">
           <input type="checkbox" id="ei-po-test-checkbox">
           Needs product owner test
@@ -822,6 +834,7 @@
 
         <div class="ei-comments-block">
           <h3>Comments</h3>
+          <div id="ei-standing"></div>
           <div id="ei-rejection-summary"></div>
           <div id="ei-notes-list" class="ei-notes-list"></div>
           <div class="desc-wrap">
@@ -848,6 +861,12 @@
       <div class="modal-panel qc-panel" role="dialog" aria-modal="true" aria-labelledby="qc-title">
         <div class="modal-header">
           <h2 id="qc-title">Comments</h2>
+          <div class="ticket-options">
+            <button type="button" class="icon-btn ticket-options-btn" id="qc-options-btn" aria-haspopup="true" title="More options" aria-label="More options for this ticket"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>
+            <div class="ticket-options-menu" hidden>
+              <button type="button" class="options-menu-item ticket-context-btn" id="qc-view-context">View agent context</button>
+            </div>
+          </div>
           <button type="button" class="modal-close" id="qc-close" aria-label="Close">&times;</button>
         </div>
         <!-- The thread itself, above the composer: the comment icon on a
@@ -856,6 +875,7 @@
              the ticket — including Claude's own notes, which are where the
              reasoning for a change lives. Same row markup and styling as
              the Edit item modal's own comments block. -->
+        <div id="qc-standing"></div>
         <div id="qc-rejection-summary"></div>
         <div id="qc-notes-list" class="ei-notes-list qc-notes-list"></div>
         <div class="desc-wrap" id="qc-composer">
@@ -889,6 +909,28 @@
             <button type="button" class="btn-primary" id="qc-submit">Add comment</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- The ticket's agent context, read-only (ticket-context-view.js): opened
+         from the ⋮ menu of the two ticket dialogs, and loaded only then. After
+         both of them, so it lies on top. -->
+    <div class="modal-backdrop" id="tc-backdrop" hidden>
+      <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="tc-title">
+        <div class="modal-header">
+          <h2 id="tc-title">Agent context</h2>
+          <button type="button" class="modal-close" id="tc-close" aria-label="Close">&times;</button>
+        </div>
+        <p class="tc-ticket" id="tc-ticket"></p>
+        <h3>Current state</h3>
+        <div id="tc-state" class="tc-body"></div>
+        <section class="ei-pipeline">
+          <button type="button" class="ei-pipeline-toggle" id="tc-history-toggle" aria-expanded="false" aria-controls="tc-history">
+            <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+            <span class="ei-pipeline-title">History</span>
+          </button>
+          <div class="ei-pipeline-body tc-body" id="tc-history" hidden></div>
+        </section>
       </div>
     </div>
 
@@ -1128,6 +1170,8 @@
         <h2><span id="testing-loops-heading">Testing loops</span> — <span id="testing-loops-project-name"></span> <span class="material-symbols-outlined page-header-info" id="testing-loops-info" title="Tickets sent back from testing twice or more in the last 30 days. A person's Failed testing, the train's tests and a review kick-back count together; taking a ticket off a release, a red main and a flaky test do not count." aria-label="About this report">info</span></h2>
         <span class="page-header-count" id="testing-loops-count">0 tickets</span>
       </div>
+      <h3 class="rework-week-title">Last 7 days <span class="material-symbols-outlined page-header-info" title="Every send-back of the last 7 days by its cause, with the time from the send-back to landing again. The time belongs to the day the ticket was sent back. A ticket that has not landed again yet shows no time." aria-label="About these numbers">info</span></h3>
+      <div id="testing-loops-week"></div>
       <div id="testing-loops-grid"></div>
     </section>
 
@@ -1578,10 +1622,11 @@
          js/question-bank-core.js, addresses in js/question-bank-route.js). Help lives in the info tooltips. -->
     <section class="faq-admin-page question-bank-page" id="question-bank-page" hidden>
       <div class="page-header">
-        <h2>Question bank<button type="button" class="info-tip" data-tip="Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. This is the only place they change: the website displays what is here, and an edit made in WordPress is overwritten. Agents and people go through the same rules, and every change is fact checked against its sources before it is published. While a change waits, the website keeps the live version." aria-label="About the Question bank">i</button></h2>
+        <h2>Answer Engine<button type="button" class="info-tip" data-tip="Every question answered on personalisationhub.com, each with exactly one owner page, so pages do not compete for the same search. This is the only place they change: the website displays what is here, and an edit made in WordPress is overwritten. Agents and people go through the same rules, and every change is fact checked against its sources before it is published. While a change waits, the website keeps the live version." aria-label="About the Answer Engine">i</button></h2>
       </div>
+      <p class="um-count" id="qb-purpose">The questions buyers ask AI assistants and search engines, each with the answer we publish on personalisationhub.com.</p>
       <div class="um-count" id="qb-count" role="status" aria-live="polite"></div>
-      <nav class="pd-tabs qb-tabs" role="tablist" aria-label="Question bank views">
+      <nav class="pd-tabs qb-tabs" role="tablist" aria-label="Answer Engine views">
         <button type="button" role="tab" class="pd-tab" aria-selected="true" aria-controls="qb-view-questions" data-qb-view="questions">Questions</button>
         <button type="button" role="tab" class="pd-tab" aria-selected="false" aria-controls="qb-view-duplicates" data-qb-view="duplicates">Duplicates</button>
         <button type="button" role="tab" class="pd-tab" aria-selected="false" aria-controls="qb-view-sync-log" data-qb-view="sync-log">Sync log</button>

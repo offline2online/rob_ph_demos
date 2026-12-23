@@ -70,6 +70,10 @@ const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallback
 const buildPreflight = require("../functions/build-preflight");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
+// The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn).
+const triage = require("../functions/triage");
+const triageGit = require("./triage-git");
+const ticketContext = require("../functions/ticket-context");
 const usageLimits = require("../functions/usage-limits");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
 const contractReview = require("../functions/contract-review");
@@ -84,6 +88,10 @@ const visibilityCore = require("../functions/visibility-core");
 // The weekly blog post (lwxXgb1dPU9d3v2Yifrj): the same kind of series, on PH Website.
 const weeklyBlog = require("../functions/weekly-blog");
 const kanbanCore = require("../functions/kanban-core");
+// The fixes ticket each weekly check leaves behind (VKGPBGfTuJgegLosCpiE).
+const answerFixes = require("../functions/answer-engine-fixes");
+const visibilityFixes = require("../functions/visibility-fixes");
+const siteQuestionsCore = require("../functions/site-questions-core");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -214,6 +222,7 @@ const noteKeys = {
   trainRed: (branch, spell) => `train-red:${branch}:${spell}`,
   buildSilent: (attempt) => `build-silent:${attempt}`,
   revert: (sha) => `revert:${sha}`,
+  triage: (id) => `triage:${id}`,
 };
 
 const updateFields = (fields) => {
@@ -251,18 +260,33 @@ function notesCommitWrite(docName, newNotes, otherFields = {}) {
 // note replaces (first, so a replaced entry and its successor are never both
 // stored), then notesCommitWrite. Writes in one commit apply in order and
 // atomically.
+//
+// Comments are for people (9Gxdfdteegh4JzjnJ1La): a note over 2 lines or 160
+// characters is stored short, and its full text goes to the ticket's context
+// history in the same commit (functions/ticket-context.js). The entry in memory
+// keeps the full text for the rest of the run; storedNote is what the card holds.
+const storedNotes = new WeakMap();
+const storedNote = (n) => storedNotes.get(n) || n;
 function notesCommitWrites(docName, newNotes, otherFields = {}) {
   const removed = [];
-  for (const n of newNotes || []) for (const r of replacedNotes.get(n) || []) if (!removed.includes(r)) removed.push(r);
+  for (const n of newNotes || []) for (const r of (replacedNotes.get(n) || []).map(storedNote)) if (!removed.includes(r)) removed.push(r);
   const writes = [];
+  const history = [];
+  const stored = (newNotes || []).map((n) => {
+    const short = ticketContext.shortenNote(n);
+    if (!short) return n;
+    storedNotes.set(n, short.note);
+    for (const e of short.entries) history.push({ update: { name: `${docName}/${ticketContext.HISTORY_COLLECTION}/${e.id}`, fields: updateFields(e.data) }, updateMask: { fieldPaths: Object.keys(e.data) } });
+    return short.note;
+  });
   if (removed.length) {
     writes.push({
       transform: { document: docName, fieldTransforms: [{ fieldPath: "notes", removeAllFromArray: { values: removed.map(tv) } }] },
       currentDocument: { exists: true },
     });
   }
-  writes.push(notesCommitWrite(docName, newNotes, otherFields));
-  return writes;
+  writes.push(notesCommitWrite(docName, stored, otherFields));
+  return writes.concat(history);
 }
 
 async function patchItem(itemId, fields) {
@@ -1937,7 +1961,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       if (!plan) continue;
       if (plan.action === "wait") {
         const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
-        if (prev && prev.text === plan.reason) continue;
+        if (ticketContext.isNoteOf(prev, plan.reason)) continue;
         const notes = await appendNote(item, plan.reason, { key: "schedule-wait" });
         await patchItem(item.id, { notes, updatedAt: new Date().toISOString() });
         console.log(`[schedule] ${item.id}: due but held — ${plan.reason}`);
@@ -1947,7 +1971,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) || weeklyBlog.isBlog(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
       const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
-      const scheduledRun = run && !seriesId ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
+      const scheduledRun = run && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
       // the build, sweepRebuildRequests sees the request and asks again.
       await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
@@ -1995,23 +2019,35 @@ async function patchDocFields(docPath, fields) {
   });
   if (!res.ok) throw new Error(`PATCH ${docPath} failed: ${res.status} ${await res.text()}`);
 }
-async function settleWeeklyRun(card, action, reason, now) {
+async function settleWeeklyRun(card, outcome, now, lastClosedAt = 0) {
+  let { action, reason } = outcome;
   const stamp = new Date(now);
   let result = null;
-  let text = weekly.missedText(reason, !!card.weeklyCheck.extra);
+  // Earlier fixes, before and after, and what has waited over a week. A comment never costs the week its close.
+  const more = async (questions, checks, runDate) => {
+    try { return answerFixes.commentLines({ ...(await loadFixesContext()), questions, checks, runDate, now, withResults: !!runDate }); } catch (err) { console.error(`[weekly-visibility] ${card.id}: fixes and waiting answers not listed: ${err.message}`); return []; }
+  };
+  let text = null;
   // A run that broke or stalled may have saved rows first, so those are counted too.
   if (action === "finish" || weekly.hasStarted(card)) {
-    const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
-    const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
-    result = weekly.runResult({ card, questions, checks });
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra);
-    if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
+    const { questions, checks } = await loadVisibility();
+    result = weekly.runResult({ card, questions, checks, lastClosedAt });
+    const final = weekly.finalOutcome(outcome, result);
+    action = final.action;
+    const after = [
+      ...(final.endedEarly ? [`Google was checked in full, so this run counts, although ${final.endedEarly.replace(/\.$/, "")}.`] : []),
+      ...(await more(questions, checks, result.checkedAny ? result.runDate : null)),
+    ];
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after);
+    if (result.checkedAny) await saveGapAlerts(questions, checks, now);
+    if (action === "finish" && !result.checkedAny) reason = `${result.engineAny ? "Google could not be checked" : "nothing could be checked"}. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
+  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra), ...(await more([], [], null))].join("\n");
   const completed = action === "finish" && result.checkedAny;
   const ended = {
     state: completed ? "completed" : "missed", settledAt: stamp,
     missedReason: completed ? null : reason,
-    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length } } : {}),
+    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
   };
   const notes = await appendNote(card, text);
   await patchItem(card.id, {
@@ -2047,7 +2083,8 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   const plan = weekly.sweepPlan(cards, settings, now);
   // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
   let completedNow = null;
-  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now)) completedNow = s.card;
+  const lastClosedAt = Math.max(0, ...cards.filter((c) => c.weeklyCheck.state === "completed").map((c) => timeMs(c.weeklyCheck.settledAt) || 0));
+  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s, now, lastClosedAt)) completedNow = s.card;
   // The board keeps the latest finished run only.
   if (completedNow) {
     for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {
@@ -2077,7 +2114,101 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   }
   const made = plan.needsNext ? await createNextWeeklyRun(cards, settings, now) : null;
   await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings), now);
+  // Its own failure never stops the weekly check: the next pass tries again.
+  try { await sweepAnswerEngineFixes(cards, now); } catch (err) { console.error(`[answer-engine-fixes] sweep failed: ${err.message}`); }
   return made;
+}
+
+// ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
+// After a weekly check closes with results: one build ticket in PH Website, due the same morning.
+// The rules and the brief are in functions/answer-engine-fixes.js. The series record names the last
+// check it took up (lastCheckItemId), so a pass that stops half way is finished by the next one and
+// a check is never taken up twice; the ticket's id is its check's date and the write is create-only.
+async function sweepAnswerEngineFixes(checkCards, now) {
+  const seriesPath = `scheduleSeries/${answerFixes.SERIES_ID}`;
+  let series = await getDocOrNull(seriesPath);
+  if (!series) {
+    // First pass: checks closed before this existed get no ticket.
+    if (await createItem(answerFixes.SERIES_ID, answerFixes.seriesFrom(now), "scheduleSeries")) await setFirstFixTargets();
+    series = await getDocOrNull(seriesPath);
+    if (!series) throw new Error("the series record could not be read back");
+  }
+  const tickets = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: answerFixes.SERIES_ID } } },
+  });
+  const plan = answerFixes.sweepPlan(tickets, series, now);
+  if (plan.cancel) {
+    const notes = await appendNote(plan.upcoming, "Answer Engine fixes was switched off, so this ticket was archived before it started.");
+    await patchItem(plan.upcoming.id, { scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(plan.upcoming, { scheduledBuildAt: null, status: "archived" });
+  } else if (plan.move) {
+    const notes = await appendNote(plan.upcoming, `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
+    await patchItem(plan.upcoming.id, { scheduledBuildAt: new Date(plan.move), notes, updatedAt: new Date(now).toISOString() });
+    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
+    plan.upcoming.scheduledBuildAt = plan.move;
+  }
+  // The latest check closed with results since this began, not taken up yet.
+  const closed = checkCards.filter((c) => c.weeklyCheck.state === "completed" && timeMs(c.weeklyCheck.settledAt) >= (timeMs(series.createdAt) || 0) - 1)
+    .sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
+  if (closed && closed.id !== series.lastCheckItemId) {
+    const why = !plan.settings.enabled ? "switched off" : plan.settings.paused ? "paused" : plan.upcoming && !plan.cancel ? `${plan.upcoming.id} is already upcoming` : now - timeMs(closed.weeklyCheck.settledAt) > scheduleTime.SCHEDULE_STALE_MS ? "the check closed over 24 hours ago" : "";
+    let made = null;
+    if (!why) {
+      const { questions, checks } = await loadVisibility();
+      const { work, entryDocs } = await loadFixesContext();
+      const next = answerFixes.ticketFor({ runDate: closed.weeklyCheck.runDate, time: plan.settings.time, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
+      if (next) {
+        // The planned time first: if this stops here, the ticket is made by the next pass.
+        await patchDocFields(seriesPath, { plannedAt: next.fields.scheduledBuildAt });
+        if (await createItem(next.id, next.fields)) made = next;
+      }
+      if (made) tickets.push({ id: made.id, ...made.fields });
+      console.log(`[answer-engine-fixes] ${closed.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
+    } else console.log(`[answer-engine-fixes] ${closed.id}: no ticket, ${why}`);
+    await patchDocFields(seriesPath, { lastCheckItemId: closed.id });
+  }
+  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now), now);
+}
+// The four fixes made before tickets had the field, once; a ticket that already has targets keeps them.
+async function setFirstFixTargets() {
+  for (const [id, targets] of Object.entries(answerFixes.FIRST_FIXES)) {
+    try {
+      const item = await getItem(id);
+      if (item && !visibilityCore.targetIdsOf(item.targetQuestionIds).length) await patchItem(id, { targetQuestionIds: targets });
+    } catch (err) { console.error(`[answer-engine-fixes] ${id}: target questions not set: ${err.message}`); }
+  }
+}
+// Every visibility question and stored result, normalised; a result with when it was recorded.
+async function loadVisibility() {
+  const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
+  const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
+  return { questions, checks };
+}
+// One of visibility-core's WORK_QUERIES ([field, operator, value] filters) as a REST query's `where`.
+const REST_OPS = { "==": "EQUAL", ">": "GREATER_THAN", "<": "LESS_THAN" };
+function restWhere(filters) {
+  const all = filters.map(([fieldPath, op, value]) => {
+    if (op === "!=" && value === null) return { unaryFilter: { field: { fieldPath }, op: "IS_NOT_NULL" } };
+    if (!REST_OPS[op]) throw new Error(`restWhere: operator ${op} is not known`);
+    return { fieldFilter: { field: { fieldPath }, op: REST_OPS[op], value: tv(value) } };
+  });
+  return all.length === 1 ? all[0] : { compositeFilter: { op: "AND", filters: all } };
+}
+// The Answer Engine's entries, the search and AI work (as functions/visibility.js → loadWork, in any
+// project), PH Website's tickets and the project itself.
+async function loadFixesContext() {
+  const entryDocs = await runQuery({ from: [{ collectionId: "siteQuestions" }] });
+  const byId = new Map();
+  for (const filters of visibilityCore.WORK_QUERIES) for (const i of await runQuery({ from: [{ collectionId: "backlogItems" }], where: restWhere(filters) })) byId.set(i.id, i);
+  const items = [...byId.values()];
+  const project = await getProject(answerFixes.PROJECT_ID).catch(() => null);
+  return { entryDocs, items: items.filter((i) => i.projectId === answerFixes.PROJECT_ID), work: visibilityCore.workFromItems(items), projects: new Map(project ? [[answerFixes.PROJECT_ID, { id: answerFixes.PROJECT_ID, ...project }]] : []) };
+}
+// What Needs attention lists about the gaps, kept on the weekly check's record (the MCP tool
+// record_visibility_check writes it too, so a check recorded by hand is there at once).
+async function saveGapAlerts(questions, checks, now) {
+  try { await patchDocFields(`scheduleSeries/${weekly.SERIES_ID}`, { gapAlerts: { at: new Date(now), groups: visibilityFixes.gapAlerts(questions, checks) } }); } catch (err) { console.error(`[weekly-visibility] gap alerts not saved: ${err.message}`); }
 }
 // Writes the automation's half of the record only when it changed, or to say a
 // person's change has been taken up (syncedAt; it never touches updatedAt).
@@ -4764,31 +4895,34 @@ async function updateFlakyLedger(io) {
   if (changed) await io.putLedger({ ...ledger, updatedAt: new Date(now).toISOString() });
   return { runs, flakes, filed };
 }
+async function getFlakyLedger() {
+  const res = await fetch(`${FIRESTORE_BASE}/settings/flakyTests`, { headers: await firestoreHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET settings/flakyTests failed: ${res.status} ${await res.text()}`);
+  return fdoc((await res.json()).fields || {});
+}
+async function putFlakyLedger(ledger) {
+  const fields = { cases: ledger.cases, processedRuns: ledger.processedRuns, updatedAt: ledger.updatedAt };
+  const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+  const res = await fetch(`${FIRESTORE_BASE}/settings/flakyTests?${mask}`, { method: "PATCH", headers: await firestoreHeaders(), body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }) });
+  if (!res.ok) throw new Error(`PATCH settings/flakyTests failed: ${res.status} ${await res.text()}`);
+}
+const flakyTicketsOf = (projectId) => runQuery({
+  from: [{ collectionId: "backlogItems" }],
+  where: { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: projectId } } },
+  select: { fields: ["title", "status", "flakyCaseId", "statusEnteredAt", "updatedAt"].map((fieldPath) => ({ fieldPath })) },
+});
 async function sweepFlakyTests(gh = (args) => run("gh", args)) {
   try {
     const out = await updateFlakyLedger({
-      getLedger: async () => {
-        const res = await fetch(`${FIRESTORE_BASE}/settings/flakyTests`, { headers: await firestoreHeaders() });
-        if (res.status === 404) return null;
-        if (!res.ok) throw new Error(`GET settings/flakyTests failed: ${res.status} ${await res.text()}`);
-        return fdoc((await res.json()).fields || {});
-      },
-      putLedger: async (ledger) => {
-        const fields = { cases: ledger.cases, processedRuns: ledger.processedRuns, updatedAt: ledger.updatedAt };
-        const mask = Object.keys(fields).map((k) => `updateMask.fieldPaths=${k}`).join("&");
-        const res = await fetch(`${FIRESTORE_BASE}/settings/flakyTests?${mask}`, { method: "PATCH", headers: await firestoreHeaders(), body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }) });
-        if (!res.ok) throw new Error(`PATCH settings/flakyTests failed: ${res.status} ${await res.text()}`);
-      },
+      getLedger: getFlakyLedger,
+      putLedger: putFlakyLedger,
       // Oldest first, so a case's seenAt order follows the runs.
       listRuns: async (workflow) => {
         try { return JSON.parse(gh(["run", "list", "--repo", REPO, "--workflow", workflow, "--status", "completed", "--limit", "15", "--json", "databaseId,url"]) || "[]").map((r) => ({ id: r.databaseId, url: r.url })).reverse(); } catch { return []; }
       },
       readFlakes: async (runId) => readFlakyArtifact(runId, gh),
-      openTickets: () => runQuery({
-        from: [{ collectionId: "backlogItems" }],
-        where: { fieldFilter: { field: { fieldPath: "projectId" }, op: "EQUAL", value: { stringValue: FLAKY_LEDGER_PROJECT_ID } } },
-        select: { fields: ["title", "status", "flakyCaseId", "statusEnteredAt", "updatedAt"].map((fieldPath) => ({ fieldPath })) },
-      }),
+      openTickets: () => flakyTicketsOf(FLAKY_LEDGER_PROJECT_ID),
       createTicket: createFixTicket,
       now: () => Date.now(),
     });
@@ -4836,10 +4970,11 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const heldKey = `${t.workflow}@${baseSha}:base-red`;
   if (!keys.includes(heldKey)) {
     const summary = failureSummaryOf(baseRun.id, ghLog);
+    // Not sent back, and not the ticket's fault: recorded, uncounted. Before the
+    // note, which a card with no stored send-backs would be read from.
+    const held = testRounds.recordSendBack(culprit, { at: new Date(), by: "tests", category: "main is broken", line: `main is broken: ${summary || `${t.label} fail on main too`}`, counted: false, cause: "unrelated-test", action: "carried-on" });
     const notes = await appendNote(culprit, heldForMainNote(t.label, baseSha.slice(0, 7), baseRun.url, summary), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
     culprit.trainTestReruns = withKey(culprit.trainTestReruns, heldKey);
-    // Not sent back, and not the ticket's fault: recorded, uncounted.
-    const held = testRounds.recordSendBack(culprit, { at: new Date(), by: "tests", category: "main is broken", line: `main is broken: ${summary || `${t.label} fail on main too`}`, counted: false });
     await save({ notes, trainTestReruns: culprit.trainTestReruns, ...(held || {}) });
     console.log(`[train-base] ${branch}: ${t.workflow} is red on main at ${baseSha.slice(0, 7)} too — ${culprit.id} is not sent back`);
   }
@@ -4904,7 +5039,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
           const notes = await appendNote(c, flakyNote(t.label, c.deployCommit, runs[c.deployCommit].url, flakySummary), { key: noteKeys.trainTest(c.deployCommit, t.workflow, runs[c.deployCommit].id) });
           // Recorded as a send-back that does not count (no round, no cap):
           // a flaky red is not the ticket's fault.
-          const flaky = testRounds.recordSendBack(c, { at: new Date(), by: "tests", category: "flaky", line: `${t.label} failed, then passed when re-run${flakySummary ? ` (flaky: ${flakySummary})` : ""}`, counted: false });
+          const flaky = testRounds.recordSendBack(c, { at: new Date(), by: "tests", category: "flaky", line: `${t.label} failed, then passed when re-run${flakySummary ? ` (flaky: ${flakySummary})` : ""}`, counted: false, cause: "unrelated-test", action: "carried-on" });
           c.notes = notes;
           c.trainTestReruns = withKey(c.trainTestReruns, key);
           await patchItem(c.id, { notes, trainTestReruns: c.trainTestReruns, ...(flaky || {}), updatedAt: new Date().toISOString() });
@@ -4941,6 +5076,8 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         const culprit = scan.culprit;
         if (!culprit) continue;
         const r = runs[culprit.deployCommit];
+        // Kept on the train for an unrelated test, and that run is starting again.
+        if ((culprit.trainTestReruns || []).includes(`${rerunKey(t.workflow, culprit.deployCommit, "triage")}:${r.id}:${Number(r.attempt || 1)}`)) continue;
         const action = culpritAction(r);
         const reSha = r.headSha || culprit.deployCommit;
         const reKey = rerunRunKey(t.workflow, reSha, "rerun", r.id);
@@ -4976,31 +5113,28 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
             : base.why === "train-green" ? `, on the same main (${proven.card.id}'s run passed just before it)`
               : base.why === "base-never-ran" ? " (main without it could not be tested)" : ""}: ${r.url || ""}${
           rerunCouldNotStart ? " (the re-run could not start, so this is the first run's result)" : " (it failed again when re-run)"}`;
-        // The rebuild must start from the train WITHOUT this ticket's
-        // commits, so it is queued by processRevertFromTrain once they are
-        // off the branch (rebuildAfterRevert), not here.
-        // Testing rounds (hm84opFjizq3vekk0fC1): the send-back is recorded
-        // now, and the loop cap — not autoRebuilds — decides whether it is
-        // rebuilt as it is: at the cap (3, then 5, …) the senior model takes
-        // it once the revert is done. No project: nothing to rebuild onto, as before.
+        // The send-back is recorded now. What happens next is the advisor's
+        // decision (handleSendBack), which this same run asks for. No project:
+        // nothing to rebuild onto, so nothing to decide either.
         const failedAt = new Date();
-        const loop = testRounds.recordSendBack(culprit, { at: failedAt, by: "tests", category: "tests", summary: summary || `${t.label} failed`, text });
-        const loopState = { ...testRounds.loopState(culprit), ...(loop || {}) };
-        const plan = !project
-          ? selfHealPlan(culprit, project, `${summary ? `${summary}\n` : ""}${text}`, { ignoreLock: true })
-          : testRounds.capAt(loopState, loopState.sendBacks[loopState.sendBacks.length - 1])
-            ? { action: "escalate", fields: { blocked: testRounds.loopCapBlock(loopState), autoRetries: 0 }, sentence: testRounds.loopCapNote(loopState) }
-            : { action: "rebuild", fields: {}, sentence: "" };
+        // The same tests pass without this ticket (or main could not be tried),
+        // so it is the ticket's: its code, or a document or file it left out.
+        const cause = testRounds.testCause(summary);
+        const loop = testRounds.recordSendBack(culprit, { at: failedAt, by: "tests", category: "tests", summary: summary || `${t.label} failed`, text, cause });
+        const plan = project ? { action: "rebuild", fields: {}, sentence: "" }
+          : selfHealPlan(culprit, project, `${summary ? `${summary}\n` : ""}${text}`, { ignoreLock: true });
         const notes = await appendNote(culprit,
           `Sent back automatically (Failed testing [tests]): ${summary ? `Why: ${summary}\n` : ""}${text}. ` +
           (wasApproved ? `It had been approved, but its own commit fails this check, so it is taken off rather than holding the release. ` : "") +
-          `Its commits are being reverted off the train so the tickets around it can still ship. ` +
-          (plan.action === "rebuild" ? `A rebuild starts once the revert has landed, with this failure on its notes — the build must make that check pass before handing the patch back.` : plan.sentence),
+          (plan.action === "rebuild"
+            ? `The advisor looks at it first and picks the quickest safe fix. With no decision in ${triage.TRIAGE_TIMEOUT_MS / 60000} minutes its commits come off the train and it is rebuilt, with this failure on its notes.`
+            : `Its commits are being reverted off the train so the tickets around it can still ship. ${plan.sentence}`),
           { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
         await patchItem(culprit.id, {
           status: "backlog",
           revertRequested: true,
-          lastFailureReason: { category: "tests", summary: summary || `${t.label} failed`, text, action: "failed-testing", at: failedAt },
+          lastFailureReason: { category: "tests", summary: summary || `${t.label} failed`, text, action: "failed-testing", at: failedAt, cause,
+            run: { id: String(r.id), workflow: t.workflow, url: r.url || "", sha: reSha, attempt: Number(r.attempt || 1) }, wasApproved },
           notes,
           updatedAt: new Date().toISOString(),
           ...(loop || {}),
@@ -5008,7 +5142,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
           ...(plan.action === "rebuild" ? { rebuildAfterRevert: true } : {}),
         });
         ejected.push(culprit.id);
-        console.log(`[train-eject] ${branch}: ${culprit.id} turned ${t.workflow} red at ${culprit.deployCommit.slice(0, 7)}${base.why === "train-green" ? " (main proven green by the ticket before it)" : ""} — sent back to Backlog and off the train${plan.action === "rebuild" ? ", rebuild follows the revert" : `, ${plan.action}`}`);
+        console.log(`[train-eject] ${branch}: ${culprit.id} turned ${t.workflow} red at ${culprit.deployCommit.slice(0, 7)}${base.why === "train-green" ? " (main proven green by the ticket before it)" : ""} — sent back to Backlog${plan.action === "rebuild" ? ", the advisor is asked first" : ` and off the train, ${plan.action}`}`);
         break; // one ejection per branch per run; the revert runs straight after this sweep
       }
     } catch (err) {
@@ -6461,6 +6595,29 @@ async function leaveDeployQueue(projectId) {
   }
 }
 
+// What was done about the send-back a landing answers (rework log): the same
+// patch as the one taken off, a build session's new one, or a hand-made fix
+// with no build started since. Pure.
+function reworkAction(item, samePatch) {
+  if (samePatch) return "resubmitted";
+  const last = testRounds.loopState(item).sendBacks.slice(-1)[0];
+  const built = [item.lastFire && item.lastFire.at, item.buildSession && item.buildSession.heartbeatAt].map((v) => timeMs(v)).filter(Number.isFinite);
+  return last && !built.some((ms) => ms > timeMs(last.at)) ? "patched" : "rebuilt";
+}
+// Does `sha` make the very change the card's last revert took off? Compared by
+// git's patch id, so what landed around it in between makes no difference.
+function isSamePatchAsReverted(item, sha) {
+  const revert = (Array.isArray(item.revertedCommits) ? item.revertedCommits : []).filter(Boolean).slice(-1)[0];
+  if (!revert) return false;
+  const patchId = (from, to) => run("git", ["patch-id", "--stable"], {
+    input: `${run("git", ["diff", from, to], { maxBuffer: 64 * 1024 * 1024 })}\n`, stdio: ["pipe", "pipe", "pipe"],
+  }).split(" ")[0];
+  try {
+    const taken = patchId(revert, `${revert}^`);
+    return !!taken && taken === patchId(`${sha}^`, sha);
+  } catch { return false; } // the reverted commit is gone (the train was reset): treated as a new patch
+}
+
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
   // A weekly check run changes data, never code: nothing it hands over lands.
@@ -6469,7 +6626,9 @@ async function processApplyPatch(item) {
     await patchItem(item.id, { patchReady: false, notes, updatedAt: new Date().toISOString() });
     return;
   }
-  item = { ...item, patchFiles: await patchFilesFor(item) };
+  // The advisor's "put the same change back" (putChangeBack, below).
+  const reland = triage.relandOf(item);
+  item = { ...item, ...(reland ? { patchFiles: await relandFilesFor(item, reland), patchBaseSha: reland.base } : { patchFiles: await patchFilesFor(item) }) };
   if (!Array.isArray(item.patchFiles) || item.patchFiles.length === 0) {
     console.log(`[apply-patch] ${item.id}: no patchFiles present, leaving patchReady set for a human to check`);
     return;
@@ -6503,7 +6662,7 @@ async function processApplyPatch(item) {
       `The build session has to complete them from the code and the spec in the same PATCH as its patch (ROUTINE_INSTRUCTIONS.md → "Complete the intake sections first").`;
     const plan = selfHealPlan(item, project, why);
     const notes = await appendNote(item, `${why} ${plan.sentence}`);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The ticket's Test steps, Dependencies or Spec reference were left unfilled" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
   }
@@ -6519,7 +6678,7 @@ async function processApplyPatch(item) {
     const project = await getProject(item.projectId).catch(() => null);
     const plan = selfHealPlan(item, project, previewRefusal.why);
     const notes = await appendNote(item, `${previewRefusal.why} ${plan.sentence}`);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "No working preview link was handed over with the patch" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
   }
@@ -6540,7 +6699,7 @@ async function processApplyPatch(item) {
   if (modelRefusal) {
     console.log(`[apply-patch] ${item.id}: refusing — Fable ticket handed back by ${item.builtByModel || "an unrecorded model"}; queued for Fable again`);
     const notes = await appendNote(item, modelRefusal.why);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "Built on a model this ticket may not use" }) });
     const project = await getProject(item.projectId).catch(() => null);
     if (modelRefusal.requeue && project && !project.trainLocked) queueBuildRequest(project, item.id);
     return;
@@ -6606,7 +6765,7 @@ async function processApplyPatch(item) {
         `itself with the repository's secrets. patchReady has been cleared; a change that genuinely needs ` +
         `a new workflow or new triggers has to be pushed by a person.`
       );
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: `Workflow change refused: ${problems.join("; ")}` }) });
       return;
     }
   }
@@ -6649,7 +6808,7 @@ async function processApplyPatch(item) {
       `project genuinely has no single folder, mark that there instead and re-patch with paths already relative ` +
       `to the repo root.`
     );
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The patch's file paths are not relative to the repo root" }) });
     return;
   }
 
@@ -6746,14 +6905,15 @@ async function processApplyPatch(item) {
       if (rebase.conflicts.length) {
         discardWorkingTree();
         console.log(`[apply-patch] ${item.id}: ${rebase.conflicts.join(", ")} changed on ${deployBranch} since this patch was written and its edits can't be carried over — clearing patchReady`);
-        // Rebuilt against the current files (selfHealPlan); a ticket that
-        // keeps clashing goes to a person rather than looping.
+        if (reland) return relandRefused(item, project, `another ticket changed the same lines of ${rebase.conflicts.join(", ")}`);
         const why = `Not built: since this patch was written, ${deployBranch} changed ${rebase.conflicts.join(", ")} in the same places it does ` +
           `(another ticket landed first, or main was merged in), so its edits could not be carried onto the current file automatically.`;
-        const plan = selfHealPlan(item, project, why);
-        const notes = await appendNote(item, `${why} ${plan.action === "rebuild" ? "A rebuild against the current files was requested automatically; this card will say when it starts." : plan.sentence}`);
-        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
-        if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+        // The advisor decides first (triage.js): the same change may go on after
+        // all, from the right base. Without a decision it is rebuilt against the
+        // current files, as it always was.
+        const at = new Date();
+        const refused = testRounds.refusedBuild(item, { at, cause: "ticket-conflict", line: `Another change landed first in ${rebase.conflicts.join(", ")}` });
+        await requestTriage(item, project, { id: at.toISOString(), from: "landing", why, fields: { patchReady: false, patchAttempts: 0, ...refused } });
         return;
       }
       patchedFiles = rebase.files;
@@ -6769,6 +6929,16 @@ async function processApplyPatch(item) {
     run("git", ["add", "-A"]);
     changedPaths = stagedChangedPaths();
 
+    // Put back "with identical added and removed lines", or not at all.
+    if (reland && reland.exact) {
+      const reviewed = triageGit.changeOfFiles(reland.base, normalisePatchPaths(item.patchFiles, projectFolderOf(project)).files);
+      const now = triage.joinChanges(triageGit.stagedChange(), ...(reland.kept ? [triageGit.changeOfCommits(item.deployCommits || [])] : []));
+      if (!triage.sameChanges(now, reviewed)) {
+        discardWorkingTree();
+        return relandRefused(item, project, "on the latest release its added and removed lines would not be the ones that were reviewed");
+      }
+    }
+
     // A migration number another ticket already took (see migrationNumberClashes).
     const clashes = migrationNumberClashes(stagedAddedPaths(),
       (dir) => { try { return fs.readdirSync(path.join(process.cwd(), dir)); } catch { return []; } });
@@ -6780,7 +6950,7 @@ async function processApplyPatch(item) {
         `Built in parallel, both picked the same "next" number, and the migration runner keys on it, so one of the two would never run.`;
       const plan = selfHealPlan(item, project, why);
       const notes = await appendNote(item, `${why} ${plan.action === "rebuild" ? "A rebuild against the current branch (which will pick the next free number) was requested automatically; this card will say when it starts." : plan.sentence}`);
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "ticket-conflict", line: `Migration number already taken: ${what}` }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
       return;
     }
@@ -6800,7 +6970,7 @@ async function processApplyPatch(item) {
       const why = docsUnmet.map(docsImpactRefusalNote).join(" ");
       const plan = selfHealPlan(item, project, why);
       const notes = await appendNote(item, `${why} ${plan.sentence}`);
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "docs-wrong", line: docsUnmet.map(docsImpactRefusalNote).join(" ") }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
       return;
     }
@@ -6878,7 +7048,7 @@ async function processApplyPatch(item) {
       if (contractReview.needsContractReview(item)) text += " The upstream contract change this ticket was flagged for was reviewed by this build, which needed no change, so the flag was cleared.";
       const notes = await appendNote(item, text, revertKey ? { key: revertKey } : {});
       await patchItem(item.id, {
-        ...outcome.fields, ...(outcome.fields.status === "ready-for-testing" ? testRounds.arrivalFields(item) : {}),
+        ...outcome.fields, ...(outcome.fields.status === "ready-for-testing" ? testRounds.arrivalFields(item, { action: "carried-on" }) : {}),
         ...(answersRevert ? { revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false } : {}),
         // A no-diff patch is still the review an upstream contract change asked for.
         ...(item.contractReview ? { contractReview: null } : {}),
@@ -6960,8 +7130,11 @@ async function processApplyPatch(item) {
   await patchItem(item.id, {
     status: "ready-for-testing",
     // Testing rounds (hm84opFjizq3vekk0fC1): round 1 on first arrival, one
-    // more after each counted send-back.
-    ...testRounds.arrivalFields(item),
+    // more after each counted send-back. It also ends that send-back's rework.
+    ...testRounds.arrivalFields(item, { action: reland ? "resubmitted" : reworkAction(item, isSamePatchAsReverted(item, sha)), built: !reland }),
+    // The advisor's note has been answered.
+    fixNote: null,
+    ...(reland ? { "triage.reland": null } : {}),
     patchReady: false,
     patchAttempts: 0,
     patchAttemptId: null, // landed: a later hand-made patch must not look stale
@@ -7156,10 +7329,8 @@ async function processRevertFromTrain(item) {
     console.log(`[train-revert] ${item.id}: revert request is stale (card is ${item.status}) — cleared`);
     return;
   }
-  // Testing rounds (hm84opFjizq3vekk0fC1): every send-back reaches here
-  // (Failed testing in the browser, fail_testing over MCP, a Review Batch
-  // kick-back, ejectRedCulprits). Record it unless its writer already did,
-  // and work out now whether its rebuild stops at the loop cap.
+  // Testing rounds (hm84opFjizq3vekk0fC1): record the send-back unless its
+  // writer or the triage request already did.
   const loopPlan = testRounds.revertLoopPlan(item);
   if (Object.keys(loopPlan.fields).length) {
     try {
@@ -7172,7 +7343,9 @@ async function processRevertFromTrain(item) {
   // Escalate after failed rounds (Flow 8/9): a Standard ticket sent back
   // twice is raised to Advanced here, before the rebuild that follows the
   // revert fires (every send-back reaches this function).
-  const escalation = modelEscalation(item);
+  // Not when the advisor puts the same change back: nothing is rebuilt.
+  const reland = triage.relandOf(item);
+  const escalation = reland ? null : modelEscalation(item);
   if (escalation) {
     try {
       const notes = await appendNote(item, escalation.note);
@@ -7319,6 +7492,7 @@ async function processRevertFromTrain(item) {
       revertBlockedBy: [],
       deployCommits: [],
       deployCommit: null,
+      ...(reland ? { rebuildAfterRevert: false, patchReady: true } : {}),
       updatedAt: new Date().toISOString(),
       notes,
     });
@@ -7343,7 +7517,7 @@ async function processRevertFromTrain(item) {
     item,
     `Taken off the train: reverted ${commits.length === 1 ? "its commit" : `its ${commits.length} commits`} (${commits.map((s) => s.slice(0, 7)).join(", ")}) off \`${deployBranch}\` ` +
     `as ${reverted.map((s) => s.slice(0, 7)).join(", ")}. This card's change is no longer on the branch, so the next Deploy to Main will not carry it — ` +
-    (item.rebuildAfterRevert
+    (reland ? `the same change goes back on top of the branch as it stands, without a rebuild.` : item.rebuildAfterRevert
       ? `it is rebuilt automatically, on top of the branch as it stands, with the failure above as its brief.`
       : `it's a plain Backlog ticket again, and a fresh Ready for Dev sweep will rebuild it on top of whatever the branch looks like then.`) +
     (testsStarted.length ? ` The train tests were started again on the new head (${testsStarted.map((t) => t.workflow).join(", ")}).` : ""),
@@ -7355,33 +7529,340 @@ async function processRevertFromTrain(item) {
     revertedCommits: (Array.isArray(item.revertedCommits) ? item.revertedCommits : []).concat(reverted),
     deployCommits: [],
     deployCommit: null,
+    ...(reland ? { rebuildAfterRevert: false, patchReady: true, patchAttempts: 0 } : {}),
     updatedAt: new Date().toISOString(),
     notes,
   });
   console.log(`[train-revert] ${item.id}: reverted ${reverted.length} commit(s) off ${deployBranch}`);
-  if (item.rebuildAfterRevert && loopPlan.cap) {
-    // At the cap (3, then 5, …; new feedback from a person does not count):
-    // the next build is the senior model's, started by sweepAutoAnswers.
-    const capNotes = await appendNote(item, loopPlan.note);
-    await patchItem(item.id, { rebuildAfterRevert: false, blocked: loopPlan.block, autoRetries: 0, notes: capNotes, updatedAt: new Date().toISOString() });
-    console.log(`[train-revert] ${item.id}: at the send-back cap — passed to the senior model`);
-  } else if (item.rebuildAfterRevert) {
+  if (item.rebuildAfterRevert && !reland) {
     // Sent back (automatically, by Failed testing or fail_testing): rebuild it
     // now the train is clean — unless the release is closing (a ticket on it
     // was approved). Then the release ships without it and the rebuild starts
     // when the train has merged (sweepDeferredBuilds), rather than landing a
     // fresh ticket on a train that is waiting to deploy.
-    const project = await getProject(item.projectId).catch(() => null);
-    const defer = !!(project && project.trainLocked);
-    if (project && !defer) queueBuildRequest(project, item.id);
-    const deferNotes = defer ? await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`) : null;
-    await patchItem(item.id, {
-      rebuildAfterRevert: false, updatedAt: new Date().toISOString(),
-      ...(defer ? { buildAfterTrain: true, notes: deferNotes } : {}),
-    });
-    console.log(`[train-revert] ${item.id}: ${defer ? "rebuild deferred until the closing train merges" : "rebuild queued after the send-back"}`);
+    await rebuildSentBack(item, await getProject(item.projectId).catch(() => null));
   }
   run("git", ["checkout", "main", "--quiet"]);
+}
+
+// Queues the rebuild of a ticket that is off its train: now, or once a closing
+// release has merged without it.
+async function rebuildSentBack(item, project, fields = {}) {
+  const defer = !!(project && project.trainLocked);
+  if (project && !defer) queueBuildRequest(project, item.id);
+  const deferNotes = defer ? await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`) : null;
+  await patchItem(item.id, {
+    ...fields, rebuildAfterRevert: false, updatedAt: new Date().toISOString(),
+    ...(defer ? { buildAfterTrain: true, notes: deferNotes } : {}),
+  });
+  console.log(`[rebuild] ${item.id}: ${defer ? "deferred until the closing train merges" : "queued after the send-back"}`);
+}
+
+// ── The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn) ─────────
+// functions/triage.js holds the rules; this is what needs the board, GitHub and
+// the repository. A send-back stays exactly as its writer left it (in Backlog,
+// revertRequested, its commits still on the train, so Deploy to Main is closed)
+// while an advisor session picks a route. handleSendBack runs on every run of
+// this script until there is a decision or the time is up, checks the decision
+// and carries it out. Any check that fails ends in fallBack: the revert and
+// rebuild there always was.
+const triageAsked = new Map(); // projectId -> ids
+
+const setItem = async (item, fields) => {
+  await patchItem(item.id, { ...fields, updatedAt: new Date().toISOString() });
+  Object.assign(item, fields);
+};
+
+// `fields` go in the same write: a held landing's send-back is recorded with it.
+async function requestTriage(item, project, { id, from, why = "", fields = {} }) {
+  Object.assign(item, fields);
+  const asked = triage.requestFields(item, { id, from });
+  if (why) asked.triage.why = why;
+  const notes = await appendNote(item, triage.noteText("requested", { takeOver: asked.triage.takeOver, landing: from === "landing", why }), { key: noteKeys.triage(id) });
+  await setItem(item, { ...fields, ...asked, notes });
+  triageAsked.set(project.id, [...new Set([...(triageAsked.get(project.id) || []), item.id])]);
+  followUpReasons.push(`${item.id}: waiting for the advisor's decision`);
+  console.log(`[triage] ${item.id}: sent back (${from}) — the advisor is asked first`);
+}
+// One project write per run starts the sessions (notifyOnProjectTriage).
+async function flushTriageRequests(at = new Date()) {
+  for (const [projectId, itemIds] of triageAsked) {
+    try {
+      await patchProject(projectId, { triageRequestedAt: at, triageScope: { itemIds, requestedAt: at } });
+      console.log(`[triage] ${projectId}: advisor asked about ${itemIds.join(", ")}`);
+    } catch (err) {
+      console.error(`[triage] ${projectId}: couldn't ask the advisor (${err.message}) — the usual rebuild runs when the time is up`);
+    }
+  }
+  triageAsked.clear();
+}
+
+// The one entry for a sent-back card, in place of processRevertFromTrain.
+async function handleSendBack(item, { gh = (args) => run("gh", args, { maxBuffer: 64 * 1024 * 1024 }), now = Date.now() } = {}) {
+  const step = triage.step(item, now);
+  if (step === "none") return item.revertRequested === true ? processRevertFromTrain(item) : undefined;
+  if (step === "wait") { followUpReasons.push(`${item.id}: waiting for the advisor's decision`); return; }
+  if (step === "moved-on") return setItem(item, { triage: { ...item.triage, status: "done" } });
+  const project = item.projectId ? await getProject(item.projectId).catch(() => null) : null;
+  if (step === "request") {
+    if (!project) return processRevertFromTrain(item);
+    return requestTriage(item, project, { id: triage.sendBackId(item), from: triage.fromOf(item), fields: testRounds.revertLoopPlan(item).fields });
+  }
+  if (step === "timeout") {
+    return fallBack(item, project, triage.decisionOf(item) ? "the advisor's decision could not be carried out"
+      : `the advisor gave no decision in ${triage.TRIAGE_TIMEOUT_MS / 60000} minutes`, now);
+  }
+  if (step === "failed") return fallBack(item, project, `the advisor's session could not start (${String(item.triage.fire.error).slice(0, 200)})`, now);
+
+  const decision = triage.checkDecision(item);
+  if (!decision.ok) return fallBack(item, project, decision.why, now);
+  console.log(`[triage] ${item.id}: decided ${decision.route} (${decision.cause})`);
+  if (decision.route === "rebuild") return rebuildAsDecided(item, project, { ...decision, now });
+  // Each returns why it could not be done, having changed nothing, or nothing.
+  const act = { "docs-fix": correctDocs, "rerun-test": keepAndTestAgain, repackage: putChangeBack, reapply: putChangeBack }[decision.route];
+  const problem = project ? await act(item, project, { ...decision, now, gh }) : "its project could not be read";
+  try { run("git", ["checkout", "main", "--quiet"]); } catch { /* already there */ }
+  if (problem) await fallBack(item, project, problem, now);
+}
+
+// The record a finished triage leaves: the route and its minutes on the card and
+// on the send-back it answers, and the one comment.
+async function triageDone(item, { route, cause, why = "", now = Date.now() }) {
+  const minutes = triage.minutesSince(item, now);
+  const { takeOver, id } = item.triage;
+  const reason = String((triage.decisionOf(item) || {}).reason || "").slice(0, 4000);
+  const notes = await appendNote(item, triage.noteText(route, { reason, why, takeOver }), { key: noteKeys.triage(id) });
+  return { triage: { ...item.triage, status: "done", route, minutes }, ...(testRounds.recordRoute(item, { at: id, route, triageMinutes: minutes, cause }) || {}), notes };
+}
+async function rebuildAsDecided(item, project, { route, cause, why = "", now }) {
+  const landing = item.triage.from === "landing";
+  const fixNote = triage.fixNoteFor(item, { why: why || null, now });
+  await setItem(item, { ...(await triageDone(item, { route, cause, why, now })), fixNote });
+  if (!landing) return processRevertFromTrain(item);
+  // Never landed, so there is nothing to revert: the rebuild it always got.
+  const plan = selfHealPlan(item, project, item.triage.why);
+  await setItem(item, plan.fields);
+  if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+}
+// Today's revert and rebuild, with whatever evidence there is.
+function fallBack(item, project, why, now = Date.now()) {
+  console.log(`[triage] ${item.id}: usual revert and rebuild — ${why}`);
+  return rebuildAsDecided(item, project, { route: "fallback", why, now });
+}
+
+// The card goes back on the train it never left: nothing was reverted and
+// nothing was built.
+const staysOnTrain = (item, done, action, now) => ({
+  ...done, revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false, fixNote: null,
+  ...testRounds.arrivalFields({ ...item, ...done }, { at: new Date(now), action, built: false }),
+});
+
+// Docs wrong: the corrections, as a commit of the ticket's own on the train.
+async function correctDocs(item, project, { route, cause, now }) {
+  const { docs } = triage.decisionOf(item);
+  const branch = item.deployBranch;
+  if (!remoteBranchExists(branch)) return "its release has already gone";
+  const trailer = `Triage: ${item.triage.id}`;
+  checkoutTrain(branch);
+  if (!item.deployCommits.every((c) => triageGit.isAncestor(c, "HEAD"))) return "its commit is no longer on the release";
+  // Pushed by a run that then failed to write the card.
+  let sha = run("git", ["log", "-1", "--format=%H", "--fixed-strings", "--all-match", `--grep=Backlog item: ${item.id}`, `--grep=${trailer}`, "origin/main..HEAD"]) || null;
+  for (let attempt = 0; !sha; attempt++) {
+    const paths = [...new Set(docs.map((e) => e.path))];
+    for (const p of paths) {
+      if (!triageGit.isPlainFile(p)) { discardWorkingTree(); return `${p} is not a document in the repository`; }
+      const fixed = triage.applyDocEdits(fs.readFileSync(p, "utf8"), docs.filter((e) => e.path === p));
+      if (fixed.problem) { discardWorkingTree(); return fixed.problem; }
+      fs.writeFileSync(p, fixed.text);
+    }
+    run("git", ["add", "--", ...paths]);
+    const staged = stagedChangedPaths();
+    if (!staged.length || !staged.every(triage.isDocumentPath)) { discardWorkingTree(); return "the correction changes nothing, or more than documents"; }
+    const commit = commitOnTrain(`Correct the documents: ${String(item.title || item.id).split("\n")[0].slice(0, 90)}\n\nBacklog item: ${item.id}\n${trailer}`);
+    try { pushTrain(branch); sha = commit; } catch (err) {
+      if (attempt >= 1) throw err;
+      checkoutTrain(branch);
+    }
+  }
+  // The whole ticket is judged on this commit from here on, so the tests of its
+  // code run again too, not only what a document needs.
+  const paths = [...new Set([...triageGit.pathsOfCommits(item.deployCommits), ...docs.map((e) => e.path)])];
+  const started = dispatchTrainTests(branch, paths, "triage");
+  const at = new Date(now);
+  const done = await triageDone(item, { route, cause, now });
+  await setItem(item, {
+    ...staysOnTrain(item, done, "patched", now),
+    triage: { ...done.triage, docsCommit: sha },
+    status: "ready-for-testing", deployCommit: sha, deployCommits: [...item.deployCommits, sha],
+    trainTest: landingTrainTest(sha, paths, started, at.toISOString()),
+    autoReview: { commit: sha, requestedAt: at },
+  });
+  noteReadyForTesting(project, item.id);
+  noteAutoReview(project, item.id); // whatever its model: only the correction (triage.reviewScopeLine)
+  console.log(`[triage] ${item.id}: documents corrected in ${sha.slice(0, 7)}; the code commit stays`);
+}
+
+// Unrelated test: believed only when the test reads nothing the ticket changed,
+// nothing else failed with it, and it also failed in a run without the ticket.
+async function keepAndTestAgain(item, project, { route, cause, now, gh }) {
+  const { test, evidenceRunId } = triage.decisionOf(item);
+  const failed = item.lastFailureReason.run || {};
+  if (!failed.id || !failed.workflow) return "the failing run was not recorded";
+  const keptKey = rerunKey(failed.workflow, item.deployCommit, "triage");
+  if ((item.trainTestReruns || []).some((k) => k.startsWith(keptKey))) return "it was already kept once for an unrelated test, and failed again";
+  if (!remoteBranchExists(item.deployBranch)) return "its release has already gone";
+  checkoutTrain(item.deployBranch);
+  const files = triageGit.trackedFiles();
+  if (!files.includes(test.file)) return `${test.file} is not in the repository`;
+  const touched = triage.touchedByTest(test.file, triageGit.pathsOfCommits(item.deployCommits), { files, read: (p) => fs.readFileSync(p, "utf8") });
+  if (touched) return `the test reads ${touched}, which this ticket changes`;
+  const log = failedLogOf(failed.id, gh);
+  const alone = triage.onlyThisFailed(log, test);
+  if (!alone.ok) return alone.why;
+  const without = failedWithoutTicket(item, test, failed, evidenceRunId, gh);
+  if (!without) return "no run without this ticket shows the same test failing";
+  if (!rerunTrainRun(failed.id, gh)) return "the test run could not be started again";
+  const bug = await fileUnrelatedTestBug(item, test, failed, without, failureSummaryFromLog(log), now);
+  const keys = withKey(withKey(item.trainTestReruns, rerunRunKey(failed.workflow, failed.sha, "flaky", failed.id)), `${keptKey}:${failed.id}:${failed.attempt || 1}`);
+  const done = await triageDone(item, { route, cause, now });
+  await setItem(item, {
+    ...staysOnTrain(item, done, "carried-on", now), trainTestReruns: keys,
+    // Nothing about it changed, so a person's approval still stands.
+    status: item.lastFailureReason.wasApproved ? "ready-to-publish" : "ready-for-testing",
+  });
+  console.log(`[triage] ${item.id}: kept on the train — unrelated test "${test.name}", bug ${bug}, run ${failed.id} started again`);
+}
+function failedLogOf(runId, gh) {
+  try { return String(gh(["run", "view", String(runId), "--repo", REPO, "--log-failed"]) || ""); } catch { return ""; }
+}
+// A failed run of the same workflow that does not hold this ticket and in which
+// the same test failed: the one the advisor names, else the newest ones.
+const WITHOUT_TICKET_RUNS = 6;
+function failedWithoutTicket(item, test, failed, hint, gh) {
+  const json = (args) => { try { return JSON.parse(gh(args) || "null"); } catch { return null; } };
+  const named = /^\d+$/.test(String(hint || "")) ? json(["api", `repos/${REPO}/actions/runs/${hint}`]) : null;
+  const recent = json(["run", "list", "--repo", REPO, "--workflow", failed.workflow, "--status", "failure", "--limit", "20", "--json", "databaseId,headSha,url"]) || [];
+  const runs = [
+    ...(named && String(named.path || "").split("@")[0].endsWith(`/${failed.workflow}`) ? [{ id: named.id, sha: named.head_sha, url: named.html_url }] : []),
+    ...recent.map((r) => ({ id: r.databaseId, sha: r.headSha, url: r.url })),
+  ].filter((r, i, a) => r.id && SHA_RE.test(String(r.sha)) && String(r.id) !== String(failed.id) && a.findIndex((x) => String(x.id) === String(r.id)) === i);
+  let read = 0;
+  for (const r of runs) {
+    if (read >= WITHOUT_TICKET_RUNS) break;
+    if (!commitResolvable(r.sha) || triageGit.holdsTicket(r.sha, item.id)) continue;
+    read += 1;
+    if (triage.failingCases(failedLogOf(r.id, gh)).some((c) => triage.namesTest(c, test))) return r;
+  }
+  return null;
+}
+// The bug, and the flake on the board's ledger (settings/flakyTests) when the
+// workflow is one the ledger covers. One open bug per case, as the ledger's.
+async function fileUnrelatedTestBug(item, test, failed, without, error, now) {
+  const ledgered = FLAKY_ARTIFACT_WORKFLOWS.includes(failed.workflow);
+  const projectId = ledgered ? FLAKY_LEDGER_PROJECT_ID : item.projectId;
+  let ledger = ledgered ? (await getFlakyLedger()) || flakyLedger.emptyLedger() : null;
+  const open = flakyLedger.openTicketFor(ledger, test.name, await flakyTicketsOf(projectId));
+  const id = open ? open.id : await createFixTicket({
+    projectId, type: "bug", category: "Backend / Infrastructure", status: "backlog",
+    title: flakyLedger.flakyTicketTitle(test.name),
+    desc: flakyLedger.unrelatedTestTicketDesc({ ...test, runUrl: failed.url, evidenceUrl: without.url, error }),
+    labels: ["Flaky test"], autoRaised: true, flakyCaseId: test.name, createdVia: FLAKY_LEDGER_AUTHOR,
+    notes: [{ author: "backlog-automation", text: "Raised automatically: this test failed on a ticket it has nothing to do with.\nNext: someone sends it to build.", at: new Date(now).toISOString() }],
+    createdAt: new Date(now), updatedAt: new Date(now),
+  });
+  if (ledgered) {
+    ledger = flakyLedger.applyRun(ledger, { runId: `triage:${failed.id}`, runUrl: failed.url, flakes: [{ id: test.name, suite: test.file, error }], now }).ledger;
+    await putFlakyLedger({ ...ledger, cases: ledger.cases.map((c) => (c.id === test.name ? { ...c, ticketId: id } : c)), updatedAt: new Date(now).toISOString() });
+  }
+  return id;
+}
+
+// Packaging wrong, or a clash with another ticket: the very change the build
+// made goes back on the train's head, from the files it was really made on
+// (`reland`). The landing itself is processApplyPatch, with every check it makes.
+async function putChangeBack(item, project, { route, cause, now }) {
+  const d = triage.decisionOf(item);
+  const landing = item.triage.from === "landing";
+  const branch = item.deployBranch || await ensureDeployBranch(project);
+  if (!remoteBranchExists(branch)) return "its release has already gone";
+  checkoutTrain(branch);
+  const base = String(d.baseSha || item.patchBaseSha || "").trim().toLowerCase();
+  if (!SHA_RE.test(base) || !commitResolvable(base)) return "it did not say which commit the files were read from";
+  if (!["HEAD", "origin/main"].some((ref) => triageGit.isAncestor(base, ref))) return `${base.slice(0, 7)} was never part of this release`;
+  const commit = d.commit ? String(d.commit).trim().toLowerCase() : null;
+  if (commit && !(SHA_RE.test(commit) && commitResolvable(commit) && (commit === item.patchCommit || (triageGit.isAncestor(commit, "HEAD") && triageGit.holdsTicket(commit, item.id) && !triageGit.holdsTicket(`${commit}^`, item.id))))) {
+    return "the commit it named is not one of this ticket's";
+  }
+  const reland = { base, commit, exact: route === "repackage", kept: false };
+  let change;
+  try { change = triageGit.changeOfFiles(base, normalisePatchPaths(await relandFilesFor(item, reland), projectFolderOf(project)).files); } catch (err) { return `the files could not be read (${scrubSecrets(err.message).split("\n")[0]})`; }
+  if (!Object.keys(change).length) return "those files change nothing";
+  let breaks = false;
+  if (!landing) {
+    const landed = triageGit.changeOfCommits(item.deployCommits);
+    if (triage.sameChanges(landed, change)) return "it would put back exactly what was sent back";
+    // The commit comes off only when it breaks the train: a test failed on it, or
+    // it changes lines the build never did (it undoes another ticket's work).
+    breaks = item.triage.from === "tests" || !triage.isPartOf(landed, change);
+    reland.kept = !breaks;
+  }
+  const done = await triageDone(item, { route, cause, now });
+  const ready = landing || breaks ? {} : { revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false };
+  await setItem(item, { ...done, triage: { ...done.triage, reland }, fixNote: null, ...ready, ...(breaks ? {} : { patchReady: true, patchAttempts: 0 }) });
+  if (breaks) await processRevertFromTrain(item); // sets patchReady once it is off
+  const fresh = await getItem(item.id);
+  if (fresh && fresh.patchReady) await landPatch(fresh);
+}
+async function relandFilesFor(item, reland) {
+  if (reland.commit && reland.commit !== item.patchCommit) return patchFilesFromCommit(reland.base, reland.commit);
+  if (item.patchCommit) { fetchPatchCommit(item); return patchFilesFromCommit(reland.base, item.patchCommit); }
+  return patchFilesFor(item);
+}
+// It would not go back on after all. Off the train by now (or never on it), so
+// only the rebuild is left.
+async function relandRefused(item, project, why) {
+  console.log(`[triage] ${item.id}: couldn't put the change back — ${why}`);
+  const { triage: asked } = item;
+  const reason = String((triage.decisionOf(item) || {}).reason || "").slice(0, 4000);
+  const notes = await appendNote(item, triage.noteText("fallback", { why, reason, takeOver: asked.takeOver }), { key: noteKeys.triage(asked.id) });
+  await setItem(item, {
+    patchReady: false, patchAttempts: 0, notes, fixNote: triage.fixNoteFor(item, { why }),
+    triage: { ...asked, route: "fallback", reland: null },
+    ...(testRounds.recordRoute(item, { at: asked.id, route: "fallback", triageMinutes: asked.minutes }) || {}),
+  });
+  if (asked.reland.kept) { // still on the train: today's revert, then the rebuild
+    await setItem(item, { revertRequested: true, rebuildAfterRevert: true });
+    await processRevertFromTrain(item);
+  } else if (asked.from === "landing") {
+    const plan = selfHealPlan(item, project, asked.why);
+    await setItem(item, plan.fields);
+    if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+  } else await rebuildSentBack(item, project);
+}
+
+// "Put the same change back" is for one patch only. Once that is answered, by a
+// landing or by any of processApplyPatch's own refusals, the next build's patch
+// must not be read from its files, and a commit that was kept for it comes off.
+// Given up on with nothing else under way, the ticket gets its usual rebuild.
+async function settleReland(item) {
+  const now = await getItem(item.id);
+  if (!now || now.patchReady || !triage.relandOf(now)) return;
+  const { kept } = now.triage.reland;
+  const off = now.status === "backlog";
+  const underWay = !!(now.blocked && now.blocked.reason) || now.buildAfterTrain === true || [...pendingBuildRequests.values()].some((e) => e.ids.has(now.id));
+  await patchItem(now.id, { "triage.reland": null, ...(off && kept ? { revertRequested: true, rebuildAfterRevert: !underWay } : {}), updatedAt: new Date().toISOString() });
+  if (off && !kept && !underWay) await rebuildSentBack(now, await getProject(now.projectId).catch(() => null));
+}
+
+// Patches held for the advisor before they ever landed carry no revertRequested.
+async function sweepHeldLandings() {
+  const held = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "triage.status" }, op: "EQUAL", value: { stringValue: "requested" } } },
+  });
+  for (const item of held.filter(triage.heldLanding)) {
+    try { await handleSendBack(item); } catch (err) { console.error(`[triage] ${item.id} failed: ${err.stack || err.message}`); }
+  }
 }
 
 // The cards riding on `shas` (see carriedCardsOn) just lost their content
@@ -7406,7 +7887,10 @@ async function detachCarriedCards(revertedItem, shas, deployBranch) {
       `which has just been reverted off the branch (${revertedItem.ejectedFromTrain ? "Eject from train" : "Failed testing"} on that ticket) — so this fix is no longer on the train either. ` +
       `A fresh Ready for Dev sweep rebuilds it on top of whatever the branch looks like then.`
     );
+    // Sent back for the other ticket's sake, not its own: recorded, uncounted.
+    const loop = testRounds.recordSendBack(rider, { at: new Date(), by: "automation", category: "Not landed", line: `The commit it shared with ticket ${revertedItem.id} was taken off the train`, cause: "ticket-conflict", counted: false });
     await patchItem(rider.id, {
+      ...(loop || {}),
       status: "backlog",
       deployCommit: null,
       carriedByCommit: null,
@@ -8266,6 +8750,14 @@ async function processDeployTrain(project, opts = {}) {
         `Merging the branch would ship them too. Approve or reject them, then click Deploy to Main again.`,
       updatedAt: new Date().toISOString(),
     });
+    return;
+  }
+  // A ticket sent back since the click is still on the branch while the advisor
+  // decides about it. Held, not refused: trainReady stays set, and the deploy
+  // goes on by itself once the ticket is off, or back on and approved.
+  const deciding = allItems.filter((i) => i.revertRequested === true && i.deployCommit && triage.isOpen(i));
+  if (deciding.length) {
+    console.log(`[deploy-train] ${project.id}: waiting while the advisor decides about ${deciding.map((i) => i.id).join(", ")}`);
     return;
   }
   // PH Website: no merge before every ticket's WordPress side is live
@@ -9712,6 +10204,23 @@ async function closeNotifyRoutines(now = Date.now()) {
   }
 }
 
+async function landPatch(item) {
+  try {
+    await processApplyPatch(item);
+  } catch (err) {
+    console.error(`[apply-patch] ${item.id} failed: ${err.stack || err.message}`);
+    // The log alone was the bug: a failure here left the item patchReady
+    // and greyed out on the board with no explanation anywhere a person
+    // looks. Put the reason on the card, and stop retrying eventually.
+    try {
+      await recordAttemptFailure(item, err);
+    } catch (noteErr) {
+      console.error(`[apply-patch] ${item.id}: couldn't record the failure on the item either: ${noteErr.message}`);
+    }
+  }
+  if (triage.relandOf(item)) await settleReland(item);
+}
+
 async function main() {
   await reconcileDeployStatuses();
   await resumeRedTrains();
@@ -9753,21 +10262,7 @@ async function main() {
 
   console.log(`Found ${patchReadyItems.length} patch-ready item(s), ${trainRevertItems.length} train-revert item(s), ${trainReadyProjects.length} ready train(s), ${mergeReadyItems.length} legacy merge-ready item(s), and ${revertReadyItems.length} revert-ready item(s)`);
 
-  for (const item of patchReadyItems) {
-    try {
-      await processApplyPatch(item);
-    } catch (err) {
-      console.error(`[apply-patch] ${item.id} failed: ${err.stack || err.message}`);
-      // The log alone was the bug: a failure here left the item patchReady
-      // and greyed out on the board with no explanation anywhere a person
-      // looks. Put the reason on the card, and stop retrying eventually.
-      try {
-        await recordAttemptFailure(item, err);
-      } catch (noteErr) {
-        console.error(`[apply-patch] ${item.id}: couldn't record the failure on the item either: ${noteErr.message}`);
-      }
-    }
-  }
+  for (const item of patchReadyItems) await landPatch(item);
   // Whatever just landed in Ready for Testing gets presented to a person —
   // one fire per project for this run (see noteReadyForTesting).
   // Tickets waiting on what just landed start now (see "Parallel builds").
@@ -9898,7 +10393,7 @@ async function main() {
 
   for (const item of trainRevertItems) {
     try {
-      await processRevertFromTrain(item);
+      await handleSendBack(item);
     } catch (err) {
       console.error(`[train-revert] ${item.id} failed: ${err.stack || err.message}`);
       try {
@@ -9978,7 +10473,7 @@ async function main() {
   } catch (err) {
     console.log(`[train-eject] failed: ${err.message}`);
   }
-  // Take what was just sent back off its train in this run. The revert used
+  // Hand what was just sent back to the advisor in this run. The revert used
   // to wait for the next run, and the next run waited on GitHub's schedule:
   // 7dVoY12l was sent back at 00:40 on 26 Oct 2026 and nothing touched it
   // until a person started a run.
@@ -9986,7 +10481,7 @@ async function main() {
     const item = await getItem(id).catch(() => null);
     if (!item || !item.revertRequested) continue;
     try {
-      await processRevertFromTrain(item);
+      await handleSendBack(item);
     } catch (err) {
       console.error(`[train-revert] ${id} failed: ${err.stack || err.message}`);
       followUpReasons.push(`${id}: revert after send-back failed — retrying`);
@@ -9994,9 +10489,17 @@ async function main() {
   }
   // A revert that conflicted returns on the train branch; the sweeps below read main.
   if (ejectedIds.length) { try { run("git", ["checkout", "main", "--quiet"]); } catch { /* already there */ } }
-  // Rebuilds queued by this run's reverts (rebuildAfterRevert) — the earlier
-  // flush ran before the reverts did.
+  try {
+    await sweepHeldLandings();
+  } catch (err) {
+    console.error(`[triage] sweep failed: ${err.message}`);
+  }
+  // Rebuilds, reviews and hand-offs from this run's send-backs — the earlier
+  // flush ran before them.
   await flushBuildRequests();
+  await flushTriageRequests();
+  await requestAutoReviews();
+  await requestReadyForTestingNotify();
   try {
     await reportTrainTestResults();
   } catch (err) {
@@ -10059,6 +10562,10 @@ module.exports = {
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,
+  // test/rework-log.test.mjs, test/rework-landing.test.js — what was done about a send-back
+  reworkAction, isSamePatchAsReverted, processApplyPatch,
+  // test/triage-flow.test.js — the advisor takes every send-back first
+  handleSendBack, landPatch, sweepHeldLandings, flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
@@ -10107,7 +10614,7 @@ module.exports = {
   // test/train-rerun.test.js — a failed train test is re-run once before anyone acts on it
   trainRunVerdict, culpritAction, rerunTrainRun, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
   // test/train-base-check.test.js — a ticket is never sent back for a failure main already has
-  baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
+  baseCheckingNote, heldForMainNote, baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
   // …and train-base/* branches are deleted once they are done with
   baseRefsToPrune, pruneBaseRefs, BASE_REF_MAX_AGE_MS, BASE_REF_SETTLE_MS, dispatchOnSha,
   // test/flaky-ledger.test.js — flakes are counted on the board and ticketed at three in seven days

@@ -79,6 +79,7 @@ const buildOrder = require("./build-order");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
+const visibilityCore = require("./visibility-core");
 const kanbanCore = require("./kanban-core");
 const cardState = require("./card-state");
 const { MCP_APP_MIME, UI_META, BOARD_VIEWS, viewByUri, boardViewHTML } = require("./mcp-app-views.js");
@@ -1061,10 +1062,14 @@ function modelChoiceFields(choice) {
   return { model: normaliseModelRequirement(choice), modelAuto: false };
 }
 const testRounds = require("./test-rounds");
+const rework = require("./rework-log");
 // Hidden-from-website rule shared with the export, the live feed and the
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
 const docLibrary = require("./documentation-library");
+const ticketContext = require("./ticket-context");
+// The same comment from the same person's agent within this time is a retry (add_item_comment).
+const COMMENT_REPEAT_MS = 10 * 60 * 1000;
 
 const CATEGORIES = [
   "Pricing & Offers", "Product Assets", "HQ Admin", "Retail Admin",
@@ -1920,6 +1925,8 @@ function itemSummary(id, d, projects) {
     ...scheduleOut(d),
     // Personal agent boards: the Staff Kanban epic it belongs to (PH-12), or null.
     epicKey: typeof d.epicKey === "string" && EPIC_KEY_RE.test(d.epicKey) ? d.epicKey : null,
+    // The Search & AI visibility questions it targets (VKGPBGfTuJgegLosCpiE).
+    targetQuestionIds: visibilityCore.targetIdsOf(d.targetQuestionIds),
     // Approval routing (5IrenAlxufZqgRYWz2Dn): whether the product owner
     // signs it off, and who it is routed to while in Ready for Testing.
     needsProductOwnerTest: d.needsProductOwnerTest === true,
@@ -2080,6 +2087,13 @@ function itemDetail(id, d, projects) {
           at: tsToISO(d.lastFailureReason.at),
         }
       : null,
+    // The rework log, newest last: why it came back, the advisor's route and what
+    // was done about it, with the minutes each took (rework-log.js).
+    reworkLog: testRounds.loopState(d).sendBacks.map((s) => ({
+      at: s.at, by: s.by, line: s.line, counted: s.counted !== false, cause: rework.causeLabel(s.cause),
+      route: s.route || null, triageMinutes: s.triageMinutes ?? null, action: s.action || null, minutes: s.minutes ?? null,
+      summary: [rework.routeText(s), rework.outcomeText(s)].filter(Boolean).join(" · "),
+    })),
     // Read-only window onto the deployment train. An agent can see where a
     // ticket is in the pipeline; nothing here is writable through MCP.
     train: {
@@ -2119,6 +2133,8 @@ function itemDetail(id, d, projects) {
       at: tsToISO(n && n.at) || (n && typeof n.at === "string" ? n.at : null),
       // An automation note that is one event updated in place (Flow 6/9)
       // carries its key and when the event started; other notes are as before.
+      // A comment shortened on the way in: get_ticket_context has its full text.
+      ...(n && n.contextId ? { shortened: true } : {}),
       ...(n && typeof n.key === "string" && n.key ? { key: n.key, firstAt: tsToISO(n.firstAt) || (typeof n.firstAt === "string" ? n.firstAt : null) } : {}),
     })),
   });
@@ -2141,6 +2157,10 @@ const FAILED_TESTING_CATEGORIES = [
   "Blocking a release, not a rebuild",
   "Other",
 ];
+
+// One page of a ticket's context history (get_ticket_context).
+const CONTEXT_PAGE_CHARS = 60000;
+const CONTEXT_CLOSED = "This ticket is live, so its agent context is closed: the current state is the final summary. New work on it belongs in a new ticket.";
 
 async function audit(session, tool, detail) {
   try {
@@ -2417,6 +2437,18 @@ async function checkEpicKey(v, { allowClear = false } = {}) {
   if (!snap.exists) return { error: `No Staff Kanban ticket ${key}. Pass an epic's key (kanban_list_tasks with type epic).` };
   if ((snap.data() || {}).type !== "epic") return { error: `${key} is not an epic. epicKey takes an epic's key (kanban_list_tasks with type epic).` };
   return { epicKey: key };
+}
+// The visibility questions a ticket targets (backlogItems.targetQuestionIds): {ids} or {error}. Every id must be a question.
+async function checkTargetQuestions(v) {
+  if (v == null) return { ids: null };
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return { error: "targetQuestionIds is a list of question ids (list_visibility_questions)." };
+  const ids = visibilityCore.targetIdsOf(v);
+  const bad = v.map((x) => x.trim()).filter((x) => !ids.includes(x));
+  if (bad.length) return { error: `targetQuestionIds takes at most ${visibilityCore.TARGET_IDS_MAX} question ids (letters, digits, - and _). Not accepted: ${bad.slice(0, 5).map((x) => x.slice(0, 80)).join(", ")}.` };
+  if (!ids.length) return { ids };
+  const snaps = await db().getAll(...ids.map((id) => db().collection("visibilityQuestions").doc(id)));
+  const missing = ids.filter((id, i) => !snaps[i].exists);
+  return missing.length ? { error: `No visibility question ${missing.join(", ")}. Call list_visibility_questions for the ids. Nothing was changed.` } : { ids };
 }
 // A non-admin's agent tickets are always their own: what they file over MCP
 // fires only under their own Claude Routine, whatever ownedByMe says. An
@@ -2876,7 +2908,7 @@ const TOOLS = [
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js).",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2892,13 +2924,16 @@ const TOOLS = [
       if (a.projectId) q = q.where("projectId", "==", a.projectId);
       const snap = await q.limit(MAX_READ_DOCS).get();
       const items = [];
+      const reworkLogs = [];
       let read = 0;
       const seeAll = membership.seesAll(session);
       snap.forEach((doc) => {
         read += 1;
         const d = doc.data() || {};
-        if ((d.status || "backlog") === "archived") return;
         if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
+        // Before the archived ones are left out: a ticket reworked this week may have shipped since.
+        reworkLogs.push(testRounds.loopState(d).sendBacks);
+        if ((d.status || "backlog") === "archived") return;
         items.push({ id: doc.id, ...d });
       });
       const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
@@ -2913,18 +2948,24 @@ const TOOLS = [
           onTrain: mine.filter(cardState.onTrain).length,
         };
       }).filter((t) => t.onTrain || t.stuckReason || t.state !== "idle");
-      const needsAttention = cardState.needsAttention(items, projectList, now).map((e) => ({
+      // The gaps to the leader that widened at the last weekly check: whole-company figures, so for who sees every ticket.
+      let gaps = [];
+      if (seeAll && (!a.projectId || a.projectId === weeklyVisibility.PROJECT_ID)) {
+        const series = await db().collection("scheduleSeries").doc(weeklyVisibility.SERIES_ID).get();
+        gaps = cardState.gapAttention(series.exists ? series.data() : null, now);
+      }
+      const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));
-      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
+      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework(reworkLogs, now), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
       if (read >= MAX_READ_DOCS) { out.truncated = true; out.note = `Only the first ${MAX_READ_DOCS} tickets were read. Pass projectId to narrow the read.`; }
       return textResult(out);
     },
   },
   {
     name: "get_backlog_item",
-    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
+    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2963,6 +3004,7 @@ const TOOLS = [
         model: { type: "string", enum: MODEL_CHOICES, description: "Which Claude model builds it: auto (the default: at build time the advisor pre-flight picks on cost versus quality and records the choice and why on the card: standard for copy, content and small fixes, advanced for complex or multi-file code), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, claude-fable-5-2). A model never blocks a ticket: if the chosen one does not start within a few minutes the build is re-routed to the next best model and the card says so. Video and animation work (animation, LinkedIn, website and promotional campaign videos) is always built on Fable, detected from the description even when model is not set, and never falls back: it stays queued for Fable, is retried every few minutes, and one notice goes on the card and in Needs attention. standard/advanced are kept unless they cannot start." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after, or Staff Kanban keys (PH-12): a Staff Kanban ticket holds the build until it is Completed. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
         ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
+        targetQuestionIds: { type: "array", items: { type: "string" }, maxItems: 60, description: "The Search & AI visibility questions this website change targets (ids from list_visibility_questions). The weekly check then reports each one before and after the ticket goes live, and get_visibility_summary's work list returns them." },
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note)." },
@@ -2989,6 +3031,8 @@ const TOOLS = [
       const blocked = intake.blocked ? { ...intake.blocked, setBy: INTAKE_SETTER, setAt: new Date() } : null;
       const epic = await checkEpicKey(args.epicKey);
       if (epic.error) return toolError(epic.error);
+      const targets = await checkTargetQuestions(args.targetQuestionIds);
+      if (targets.error) return toolError(targets.error);
       const owned = ownsNewTicket(args, session);
       let sched = null;
       if (args.scheduledBuildAt != null && args.scheduledBuildAt !== "") {
@@ -3031,6 +3075,7 @@ const TOOLS = [
         // A non-admin's ticket is always theirs (personal agent boards).
         ...(owned ? { ownerEmail: session.email } : {}),
         ...(epic.epicKey ? { epicKey: epic.epicKey } : {}),
+        ...(targets.ids && targets.ids.length ? { targetQuestionIds: targets.ids } : {}),
         // Whose board it is on (project membership, IQWYNe5Izp2woiYNZyT9):
         // the caller's. Visibility only; firing still follows ownerEmail.
         boardOwnerEmail: session.email,
@@ -3054,6 +3099,7 @@ const TOOLS = [
         model: modelFields.model || "auto", status: "backlog",
         ownerEmail: owned ? session.email : null,
         epicKey: epic.epicKey || null,
+        targetQuestionIds: targets.ids || [],
         needsProductOwnerTest: args.needsProductOwnerTest === true,
         scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
         ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
@@ -3079,6 +3125,7 @@ const TOOLS = [
         category: { type: "string", enum: CATEGORIES },
         model: { type: "string", enum: MODEL_CHOICES, description: "auto (the advisor pre-flight picks at build time on cost versus quality), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, video and animation work only). standard/advanced are kept unless they cannot start, when the build moves to the next best model; a model never blocks a ticket. Video and animation work always builds on Fable and waits for it rather than falling back." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (ticket ids of any project, or Staff Kanban keys such as PH-12, held until Completed; [] clears). A loop is refused." },
+        targetQuestionIds: { type: "array", items: { type: "string" }, maxItems: 60, description: "Replace the Search & AI visibility questions this website change targets (ids from list_visibility_questions; [] clears). The weekly check then reports each one before and after the ticket goes live, and get_visibility_summary's work list returns them." },
         epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
@@ -3093,7 +3140,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3135,6 +3182,11 @@ const TOOLS = [
         if (epic.error) return toolError(epic.error);
         fields.epicKey = epic.epicKey;
       }
+      if (args.targetQuestionIds != null) {
+        const targets = await checkTargetQuestions(args.targetQuestionIds);
+        if (targets.error) return toolError(targets.error);
+        fields.targetQuestionIds = targets.ids;
+      }
       if (args.needsProductOwnerTest != null) {
         // Approval routing (5IrenAlxufZqgRYWz2Dn): set in Backlog; after that
         // only an admin re-routes a ticket's sign-off (firestore.rules agrees).
@@ -3173,7 +3225,7 @@ const TOOLS = [
           fields.scheduledBuildBy = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt.");
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
@@ -3320,38 +3372,168 @@ const TOOLS = [
     },
   },
   {
-    name: "add_item_comment",
-    description: "Add a comment to a ticket. It shows on the board's own comment thread, labelled with your email, exactly like a comment typed there.",
+    name: "get_ticket_context",
+    description: "A ticket's agent context file: the full working context agents keep, apart from the short comments people read. Returns the current state (what is being done, decisions, what is left, files touched, open risks), which is where a new agent starts. history: true also returns the dated history, oldest first (pre-flight, advisor, build, docs impact, review log, test evidence), a page at a time: pass nextCursor back as cursor until it is null. closed is true once the ticket went live; its current state is then the final summary.",
+    scope: "board.read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string", description: "Ticket id." },
+        history: { type: "boolean", description: "Also return the history. Default false: the current state only." },
+        cursor: { type: "string", description: "nextCursor from the previous history page." },
+      },
+      required: ["itemId"], additionalProperties: false,
+    },
+    async run(args) {
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const snap = await ref.get();
+      if (!snap.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      const item = snap.data() || {};
+      const state = (await ticketContext.readState(db(), ref.id)) || {};
+      const out = {
+        itemId: ref.id, title: item.title || null, status: item.status || "backlog", closed: state.closed === true,
+        currentState: state.current || null, updatedAt: tsToISO(state.updatedAt), updatedBy: state.updatedBy || null,
+      };
+      if (args.history !== true && !args.cursor) return textResult(out);
+      const from = args.cursor ? Number(args.cursor) : 0;
+      if (!Number.isInteger(from) || from < 0) return toolError(CURSOR_INVALID);
+      const rows = [];
+      (await ref.collection(ticketContext.HISTORY_COLLECTION).get()).forEach((d) => rows.push({ id: d.id, ...(d.data() || {}) }));
+      // The order things were said in; the parts of one long entry stay together, in order.
+      rows.sort((a, b) => tsToMillis(a.at) - tsToMillis(b.at) || (a.id < b.id ? -1 : 1));
+      const page = [];
+      let chars = 0;
+      for (const r of rows.slice(from)) {
+        if (page.length && chars + String(r.text || "").length > CONTEXT_PAGE_CHARS) break;
+        chars += String(r.text || "").length;
+        page.push({ at: tsToISO(r.at), author: r.author || null, kind: r.kind || "note", ...(r.parts ? { part: r.part, parts: r.parts } : {}), text: r.text || "" });
+      }
+      const next = from + page.length;
+      return textResult({ ...out, historyTotal: rows.length, history: page, nextCursor: next < rows.length ? String(next) : null });
+    },
+  },
+  {
+    name: "set_ticket_state",
+    description: "Rewrite the current state at the top of a ticket's agent context file. Send the whole text in Markdown: what is being done, decisions, what is left, files touched, open risks. It must be enough for a new agent to carry on from alone. Read it first with get_ticket_context and pass its updatedAt as expectedUpdatedAt, so a state another session wrote meanwhile is not replaced unseen. The version it replaces is kept in the history. Refused once the ticket is live (the file is closed), and on another member's agent ticket (append_ticket_context stays open).",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
-        itemId: { type: "string" },
-        text: { type: "string", description: "The comment. Up to 4000 characters." },
+        itemId: { type: "string", description: "Ticket id." },
+        currentState: { type: "string", description: `The whole current state, in Markdown. Up to ${ticketContext.STATE_MAX_CHARS} characters; put detail in the history.` },
+        expectedUpdatedAt: { type: "string", description: "Optional: updatedAt as you read it. Refused if the state has changed since." },
+      },
+      required: ["itemId", "currentState"], additionalProperties: false,
+    },
+    async run(args, session) {
+      const current = String(args.currentState || "").trim();
+      if (!current) return toolError("currentState is required.");
+      if (current.length > ticketContext.STATE_MAX_CHARS) return toolError(`currentState is ${current.length} characters; the limit is ${ticketContext.STATE_MAX_CHARS}. Move the detail to the history with append_ticket_context and keep here what the next agent needs.`);
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const ticket = await ref.get();
+      if (!ticket.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      const ownerRefusal = ownerFiring.ownerEditRefusal(ticket.data() || {}, session.email, "rewrite the current state of");
+      if (ownerRefusal) return toolError(ownerRefusal);
+      const refusal = await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ticketContext.stateRef(ref));
+        const before = snap.exists ? snap.data() || {} : {};
+        if (before.closed === true) return CONTEXT_CLOSED;
+        if (args.expectedUpdatedAt && tsToISO(before.updatedAt) !== args.expectedUpdatedAt) return `The current state was rewritten ${tsToISO(before.updatedAt) || "never"} by ${before.updatedBy || "nobody"}, after you read it. Read it again with get_ticket_context, merge, and send the whole text.`;
+        for (const e of ticketContext.archivedState(before)) tx.set(ticketContext.historyRef(ref, e.id), e.data);
+        tx.set(ticketContext.stateRef(ref), { current, updatedAt: FieldValue.serverTimestamp(), updatedBy: session.email }, { merge: true });
+        return null;
+      });
+      if (refusal) return toolError(refusal);
+      await audit(session, "set_ticket_state", { itemId: ref.id, chars: current.length });
+      return textResult({ saved: true, itemId: ref.id, updatedAt: tsToISO(((await ticketContext.readState(db(), ref.id)) || {}).updatedAt) });
+    },
+  },
+  {
+    name: "append_ticket_context",
+    description: "Add one dated entry to the history of a ticket's agent context file: a full pre-flight, advisor answer, build report, docs impact, review log or test evidence. Any length. Entries are never changed or removed, and two sessions can append at the same moment. People do not see it on the board: leave them a short comment with add_item_comment. Refused once the ticket is live (the file is closed).",
+    scope: "board.write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string", description: "Ticket id." },
+        text: { type: "string", description: "The entry, in Markdown." },
+        kind: { type: "string", enum: ["build", "docs-impact", "ph-reviewer", "advisor", "pre-flight", "spec-sync-check", "note"], description: "What it is. Default: read from a [tag] at the start of the text, else note." },
       },
       required: ["itemId", "text"], additionalProperties: false,
     },
     async run(args, session) {
       const text = String(args.text || "").trim();
       if (!text) return toolError("text is required.");
-      if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
       const ref = db().collection("backlogItems").doc(String(args.itemId));
-      const snap = await ref.get();
-      if (!snap.exists) return toolError(`No ticket with id ${args.itemId}.`);
+      if (!(await ref.get()).exists) return toolError(`No ticket with id ${args.itemId}.`);
+      if (((await ticketContext.readState(db(), ref.id)) || {}).closed === true) return toolError(CONTEXT_CLOSED);
+      const kind = args.kind || ticketContext.kindOf({ text, author: session.email });
+      const batch = db().batch();
+      // A fresh id per call: two sessions never write the same document.
+      const entries = ticketContext.entryDocs(ticketContext.historyRef(ref).id, { at: new Date(), author: session.email, kind, text });
+      for (const e of entries) batch.set(ticketContext.historyRef(ref, e.id), e.data);
+      await batch.commit();
+      await audit(session, "append_ticket_context", { itemId: ref.id, kind, chars: text.length });
+      return textResult({ added: true, itemId: ref.id, kind, chars: text.length });
+    },
+  },
+  {
+    name: "add_item_comment",
+    description: "Add a comment to a ticket. It shows on the board's own comment thread, labelled with your email, exactly like a comment typed there. Comments are for people: at most 2 lines and 160 characters, in plain words, saying what happened and what happens next, with no commit ids, file lists, model ids or test logs. A longer one is not refused: its full text goes to the ticket's agent context history and the thread shows a short version. Put working detail there yourself with append_ticket_context.",
+    scope: "board.write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string" },
+        text: { type: "string", description: "The comment. Over 2 lines or 160 characters it is shortened and kept in full in the agent context." },
+      },
+      required: ["itemId", "text"], additionalProperties: false,
+    },
+    async run(args, session) {
+      const text = String(args.text || "").trim();
+      if (!text) return toolError("text is required.");
+      const ref = db().collection("backlogItems").doc(String(args.itemId));
       // A plain Date, not serverTimestamp(): Firestore rejects the sentinel
       // inside arrayUnion — same reason app.js's addItemComment uses one.
-      const upd = {
-        notes: FieldValue.arrayUnion({ author: session.email, text, at: new Date() }),
-        updatedAt: FieldValue.serverTimestamp(),
-      };
-      // A newer comment from anyone other than whoever set the blocked flag
-      // answers it and puts the ticket back in the build queue.
-      const cur = snap.data() || {};
-      const clearedBlocked = !!(cur.blocked && cur.blocked.reason && cur.blocked.setBy !== session.email && !isIntakeFlag(cur.blocked));
-      if (clearedBlocked) upd.blocked = null;
-      await ref.update(upd);
+      const at = new Date();
+      const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text, at });
+      // Checked and written in one transaction, so a call sent again, even at
+      // the same moment, is stored once. The full text and its short form land
+      // together: never one without the other.
+      const out = await db().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return { missing: true };
+        const cur = snap.data() || {};
+        // A newer comment from anyone other than whoever set the blocked flag
+        // answers it and puts the ticket back in the build queue.
+        const clearedBlocked = !!(cur.blocked && cur.blocked.reason && cur.blocked.setBy !== session.email && !isIntakeFlag(cur.blocked));
+        // The first call cleared any flag it answered. One standing now was set
+        // since, so the same words are a new answer, not a repeat.
+        const existing = !clearedBlocked && (Array.isArray(cur.notes) ? cur.notes : []).find((n) => ticketContext.isNoteOf(n, text)
+          && n.author === session.email && n.via === "mcp" && Math.abs(at - Date.parse(ticketContext.isoOf(n.at))) <= COMMENT_REPEAT_MS);
+        if (existing) return { existing };
+        tx.update(ref, {
+          notes: FieldValue.arrayUnion(stored.note),
+          updatedAt: FieldValue.serverTimestamp(),
+          ...(clearedBlocked ? { blocked: null } : {}),
+        });
+        stored.write(tx);
+        return {};
+      });
+      if (out.missing) return toolError(`No ticket with id ${args.itemId}.`);
+      if (out.existing) {
+        return textResult({
+          added: false, duplicate: true, itemId: ref.id, author: session.email,
+          ...(out.existing.contextId ? { shortened: true } : {}),
+          comment: out.existing.text, at: ticketContext.isoOf(out.existing.at),
+          note: "You sent this same comment within the last 10 minutes and it is on the ticket. Nothing was added.",
+        });
+      }
       await audit(session, "add_item_comment", { itemId: ref.id, chars: text.length });
-      return textResult({ added: true, itemId: ref.id, author: session.email });
+      return textResult({
+        added: true, itemId: ref.id, author: session.email,
+        ...(stored.shortened ? { shortened: true, comment: stored.note.text, note: "The comment was over 2 lines or 160 characters. The thread shows this short version; the full text is in the ticket's agent context history (get_ticket_context, history: true)." } : {}),
+      });
     },
   },
   // ── Composable UI: review the pipeline's two "waiting on a human" columns
@@ -3388,7 +3570,7 @@ const TOOLS = [
       // Testing rounds: a ticket in its 3rd round or later is in a testing
       // loop and is listed first (highest round first), the rest newest first.
       rows.forEach((r) => { r.loop = testRounds.loopState(r.d); });
-      const loopRank = (r) => (r.loop.testRound >= testRounds.FIRST_CAP ? r.loop.testRound : 0);
+      const loopRank = (r) => (r.loop.testRound >= testRounds.LOOP_ROUND ? r.loop.testRound : 0);
       rows.sort((x, y) => (loopRank(y) - loopRank(x)) || ((y.d.updatedAt?.toMillis?.() || 0) - (x.d.updatedAt?.toMillis?.() || 0)));
 
       const cards = rows.map(({ doc, d, loop }) => {
@@ -3407,8 +3589,8 @@ const TOOLS = [
           testVersion: d.testVersion || null,
           testRound: Math.max(1, loop.testRound || 0),
           sendBackCount: loop.sendBackCount,
-          inTestingLoop: loop.testRound >= testRounds.FIRST_CAP,
-          lastSendBack: last ? { at: last.at, by: last.by, who: last.who, category: last.category, line: last.line } : null,
+          inTestingLoop: loop.testRound >= testRounds.LOOP_ROUND,
+          lastSendBack: last ? { at: last.at, by: last.by, who: last.who, category: last.category, line: last.line, cause: rework.causeLabel(last.cause), route: rework.routeText(last) || null } : null,
           deployCommit: d.deployCommit || null,
           ...previewStateFields(d),
           trainTest: trainTestOut(d),
@@ -3422,7 +3604,7 @@ const TOOLS = [
       const rebuilding = cards.filter((c) => c.previewState === "rebuilding").length;
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const looping = cards.filter((c) => c.inTestingLoop).length;
-      const counts = [looping ? `${looping} in a testing loop (round ${testRounds.FIRST_CAP} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
+      const counts = [looping ? `${looping} in a testing loop (round ${testRounds.LOOP_ROUND} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
       const payload = { kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
       return boardToolResult(
         `${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
@@ -3813,7 +3995,7 @@ const TOOLS = [
   {
     name: "fail_testing",
     role: "admin",
-    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button, with a rebuild started for you. Each ticket goes to Backlog, its commits are reverted off the project's train (revertRequested), and the reason is recorded as its lastFailureReason and a note so the rebuild targets what failed. A rebuild is queued automatically once the revert has landed. Takes explicit ticket ids (never 'everything') and works for any project. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3821,15 +4003,18 @@ const TOOLS = [
         projectId: { type: "string", description: "Which project (from list_projects)." },
         itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the Ready for Testing tickets that failed (from get_ready_for_testing_board)." },
         reason: { type: "string", maxLength: 2000, description: "What failed, recorded on each ticket. Optional but strongly recommended: the rebuild reads it." },
+        cause: { type: "string", enum: rework.CAUSE_KEYS, description: "Why it goes back. Several reasons: the first of these that applies." },
         category: { type: "string", enum: FAILED_TESTING_CATEGORIES, description: "The kind of miss. Default 'Other'." },
       },
-      required: ["projectId", "itemIds"], additionalProperties: false,
+      required: ["projectId", "itemIds", "cause"], additionalProperties: false,
     },
     async run(args, session) {
       const projectId = String(args.projectId || "");
       const ids = [...new Set((Array.isArray(args.itemIds) ? args.itemIds : []).map((x) => String(x || "").trim()).filter(Boolean))];
       if (!ids.length) return toolError("itemIds must name at least one Ready for Testing ticket. This tool never fails 'everything' — get_ready_for_testing_board shows the ids.");
       if (ids.length > 50) return toolError("At most 50 tickets per call.");
+      const cause = rework.causeKey(args.cause);
+      if (!cause) return toolError(`Nothing was sent back. cause must say why, as one of: ${rework.CAUSES.map((c) => `${c.key} (${c.label})`).join(", ")}.`);
       const reason = String(args.reason || "").trim().slice(0, 2000);
       const category = FAILED_TESTING_CATEGORIES.includes(args.category) ? args.category : "Other";
       const projectSnap = await db().collection("projects").doc(projectId).get();
@@ -3853,27 +4038,30 @@ const TOOLS = [
       const text = reason || "No reason given.";
       const batch = db().batch();
       ids.forEach((id) => {
-        // Testing rounds: the send-back is recorded here; the automation
-        // applies the loop cap when it takes the ticket off the train.
-        const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text });
-        batch.update(db().collection("backlogItems").doc(id), {
+        // Testing rounds: the send-back is recorded here; the automation asks the
+        // advisor what to do about it (functions/triage.js).
+        const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text, cause });
+        const ref = db().collection("backlogItems").doc(id);
+        const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text: `Failed testing [${category}] (via MCP): ${text}`, at });
+        stored.write(batch);
+        batch.update(ref, {
           status: "backlog",
           revertRequested: true,
-          // The automation queues the rebuild once the revert has landed.
+          // The usual ending: reverted, then rebuilt. The advisor may pick a quicker one.
           rebuildAfterRevert: true,
           ...(loop || {}),
-          lastFailureReason: { category, text, action: "failed-testing", at, who: session.email },
-          notes: FieldValue.arrayUnion({ author: session.email, text: `Failed testing [${category}] (via MCP): ${text}`, at }),
+          lastFailureReason: { category, cause, text, action: "failed-testing", at, who: session.email },
+          notes: FieldValue.arrayUnion(stored.note),
           updatedAt: FieldValue.serverTimestamp(),
         });
       });
       await batch.commit();
 
-      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, category, reason: reason || null });
+      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null });
 
       return textResult({
-        sentBack: true, projectId, count: ids.length, itemIds: ids, category,
-        note: "These tickets are back in Backlog and their commits are being reverted off the train; a rebuild starts by itself once that has landed. This call returns before that — watch the board or list_backlog_items.",
+        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category,
+        note: "These tickets are back in Backlog. The advisor picks the quickest safe fix for each within 10 minutes; without a decision its commits are reverted off the train and it is rebuilt by itself. Deploy to Main waits meanwhile. This call returns before that — watch the board, or get_backlog_item's reworkLog.",
       });
     },
   },
@@ -6256,16 +6444,16 @@ const PROMPTS = [
 
 const SERVER_INSTRUCTIONS = [
   "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
-  "Tickets: list_projects, list_backlog_items, get_backlog_item. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit tickets. Awaiting people: get_ready_for_testing_board, get_approved_for_deployment_board.",
+  "Tickets: list_projects, list_backlog_items, get_backlog_item. Context: get_ticket_context, set_ticket_state, append_ticket_context. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit. Boards: get_ready_for_testing_board, get_approved_for_deployment_board.",
   "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
-  "Docs: read list_project_documents, get_project_document, get_project_docs; write set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions / get_doc_revision recover.",
+  "Docs: list_project_documents, get_project_document, get_project_docs; set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions/get_doc_revision recover.",
   REPO_WINS,
   "Concepts: list_concepts, get_concept, create_concept, add_concept_comment, add_concept_critique, list_concept_critiques, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
-  "Staff Kanban: kanban_* (writes: kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item, and agents can still create and assign staff tasks.",
-  "Leads: list_leads, get_lead; writes create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync, set_visibility_check_schedule.",
+  "Staff Kanban: kanban_* (kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item; agents can still create and assign staff tasks.",
+  "Leads: list_leads, get_lead; create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: list_prospects, upsert_prospects. Search & AI: record_visibility_check, set_visibility_check_schedule; the Answer Engine (formerly the Question bank): upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
   "Skills: list_skills, get_skill; upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves, Notify Claude clicks and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. Board buttons, tickets by id: send_to_build (Ready for Dev; admin), approve_for_deployment (to Approved; admin or routed approver; non-green tests need acknowledgeTests, say so), fail_testing (with a reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project.",
+  "Release: other card moves and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. By ticket id: send_to_build (Ready for Dev; admin), approve_for_deployment (admin or routed approver; non-green: acknowledgeTests, say so), fail_testing (reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6876,7 +7064,12 @@ function aidanImprovements() {
     // update(), not a merge: a ticket deleted meanwhile is not recreated (the
     // call fails, and reflect logs it).
     async comment(itemId, text) {
-      await items().doc(String(itemId)).update({ notes: FieldValue.arrayUnion({ author: "aidan", text: String(text || "").slice(0, 4000), at: new Date() }), updatedAt: FieldValue.serverTimestamp() });
+      const ref = items().doc(String(itemId));
+      const stored = ticketContext.prepareNote(ref, { author: "aidan", text: String(text || "").slice(0, 4000), at: new Date() });
+      const batch = db().batch();
+      batch.update(ref, { notes: FieldValue.arrayUnion(stored.note), updatedAt: FieldValue.serverTimestamp() });
+      stored.write(batch);
+      await batch.commit();
       return { ok: true, itemId: String(itemId), board: `${PUBLIC_ORIGIN}/#item-${itemId}` };
     },
   };

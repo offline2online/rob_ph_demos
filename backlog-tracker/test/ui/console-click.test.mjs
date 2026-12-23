@@ -170,6 +170,7 @@ const questionBankSeed = () => seed({
         c1: { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: "none", named: null, cited: null },
         c2: { runDate: "2026-12-15", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: 4, named: null, cited: null },
         c3: { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "grocery-07", industry: "grocery", siteRank: null, named: true, cited: false },
+        c4: { runDate: "2026-12-22", surface: "chatgpt", questionId: "grocery-07", industry: "grocery", siteRank: null, named: false, cited: false },
       },
 });
 // ── Scenarios ──────────────────────────────────────────────────────────────
@@ -1339,7 +1340,7 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
     },
   },
   {
@@ -1347,7 +1348,7 @@ const scenarios = [
     seed: () => {
       const s = only("b1", "r1", "d1", "l1");
       const sb = (ms, line, extra = {}) => ({ at: new Date(T0 + ms).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true, ...extra });
-      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong")] };
+      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong", { cause: "docs-wrong", action: "rebuilt", minutes: 43 })], buildCount: 4, reworkMinutes: 43 };
       for (const id of ["b1", "d1", "l1"]) Object.assign(s.docs.backlogItems[id], loop);
       s.docs.backlogItems.r3 = { ...s.docs.backlogItems.r1, title: "Looping ticket", previewUrl: "https://example.test/preview/r3", deployCommit: "abc999", ...loop };
       Object.assign(s.docs.backlogItems.r1, { testRound: 1, sendBackCount: 0, countedSendBacks: 0, sendBacks: [] });
@@ -1366,10 +1367,14 @@ const scenarios = [
       assert.strictEqual(await c.page.locator('.card[data-id="b1"] .resent-line').count(), 0, "Ready for Testing only");
       // Hover lists every send-back; a tap opens the list inline.
       const title = await c.page.getAttribute('.card[data-id="r3"] .round-chip', "title");
+      assert.match(title, /^Built 4 times\. Latest cause: Docs wrong\./, "the builds and the latest cause first");
       assert.match(title, /chip missing/);
       assert.match(title, /flaky test \(not counted\)/);
       await c.click('.card[data-id="r3"] .round-chip', "tap the Round chip");
       await c.visible('.card[data-id="r3"] .round-history', "the send-back list opens");
+      await c.waitText('.card[data-id="r3"] .round-history-head', "Built 4 times. Latest cause: Docs wrong.");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/round-chip-${c.width}.png` });
+      assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-chip').count(), 1, "no second chip");
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history li').count(), 3);
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history-uncounted').count(), 1, "the uncounted one is greyed");
       // The Ready for Testing header: count and filter.
@@ -1386,12 +1391,69 @@ const scenarios = [
     },
   },
   {
+    name: "Rework log: a ticket's dialog shows each send-back's cause, what was done and how long, and the totals",
+    seed: () => {
+      const s = only("b1");
+      const sb = (ms, line, extra) => ({ at: new Date(T0 + ms).toISOString(), by: "review", who: "ph-reviewer", category: "Docs wrong", line, counted: true, ...extra });
+      Object.assign(s.docs.backlogItems.b1, { testRound: 3, buildCount: 3, reworkMinutes: 123, sendBackCount: 3, countedSendBacks: 3, sendBacks: [
+        { at: new Date(T0).toISOString(), by: "person", who: "t@example.com", category: "Other", line: "an old one", counted: true },
+        sb(60000, "the spec was not updated", { cause: "docs-wrong", action: "rebuilt", minutes: 43 }),
+        sb(120000, "the save button does nothing", { cause: "code-wrong", action: "patched", minutes: 80 }),
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Code wrong · patched, 1 h 20 min", "Docs wrong · rebuilt, 43 min", "Not recorded", "Built 3 times · 2 h 3 min of rework"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/rework-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
+    name: "Send-backs: a held card says the advisor is choosing the fix, and the log shows the route and its minutes",
+    seed: () => {
+      const s = only("b1", "r1");
+      const at = (ms) => new Date(T0 + ms).toISOString();
+      const sb = { by: "review", who: "ph-reviewer", counted: true };
+      Object.assign(s.docs.backlogItems.b1, { deployCommit: "abc1", revertRequested: true, rebuildAfterRevert: true, triage: { id: at(0), status: "requested", from: "review", requestedAt: at(0) } });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, buildCount: 2, reworkMinutes: 27, sendBackCount: 3, countedSendBacks: 2, sendBacks: [
+        { ...sb, at: at(0), line: "no answer in time", cause: "code-wrong", route: "fallback", triageMinutes: 10, action: "rebuilt", minutes: 20 },
+        { ...sb, at: at(30000), by: "tests", counted: false, line: "the clock test failed", cause: "unrelated-test", route: "rerun-test", triageMinutes: 4, action: "carried-on", minutes: 4 },
+        { ...sb, at: at(60000), line: "one wrong sentence", cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 3 },
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"]', "Sent back · the advisor is choosing the fix");
+      assert.match(await c.page.getAttribute('.card[data-id="r1"] .round-chip', "title"), /Advisor: document corrected, code kept, decided in 3 min/);
+      await c.click('.card[data-id="r1"] .round-chip', "tap the Round chip");
+      await c.waitText('.card[data-id="r1"] .round-history', "Advisor: document corrected, code kept, decided in 3 min");
+      const list = await c.page.evaluate(() => { const e = document.querySelector('.card[data-id="r1"] .round-history'); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(list, "the list stays inside the card");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/triage-card-${c.width}.png` });
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Docs wrong · patched, 3 min Advisor: document corrected, code kept, decided in 3 min", "Advisor: logged as a flaky test and run again, decided in 4 min", "No usable advisor decision after 10 min: taken off and rebuilt as usual"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/triage-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
     name: "Testing loops: the ⋮ menu opens the read-only report of tickets sent back twice or more",
     seed: () => {
       const s = only("r1");
       const now = Date.now();
       const sb = (daysAgo, line) => ({ at: new Date(now - daysAgo * 86400000).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true });
-      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [sb(3, "first miss"), sb(1, "second miss")] });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [{ ...sb(3, "first miss"), cause: "code-wrong", action: "rebuilt", minutes: 90 }, sb(1, "second miss")] });
       return s;
     },
     async run(c) {
@@ -1403,6 +1465,14 @@ const scenarios = [
       await c.waitText("#testing-loops-grid", "Fix the thing");
       await c.waitText("#testing-loops-grid", "second miss");
       await c.waitText("#testing-loops-grid", "Not approved yet");
+      // The last 7 days by cause, above the list (9ClIN7yjQo8UPfizcstf).
+      const week = await c.page.evaluate(() => [...document.querySelectorAll("#testing-loops-week tr")].map((r) => [...r.children].map((x) => x.textContent.trim())));
+      assert.deepStrictEqual(week.find((r) => r[0] === "Code wrong"), ["Code wrong", "1", "1.5 h"]);
+      assert.strictEqual(week.find((r) => r[0] === "Not recorded")[2], "0 h");
+      assert.strictEqual(week[week.length - 1][2], "1.5 h", "the total");
+      const fit = await c.page.evaluate(() => document.querySelector(".rework-week").getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
+      assert.ok(fit, "the table fits the screen");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/testing-loops-${c.width}.png` });
       assert.deepStrictEqual(await c.writes(), [], "read-only");
     },
   },
@@ -1931,6 +2001,58 @@ const scenarios = [
       await c.page.focus("#ei-pipeline-toggle");
       await c.page.keyboard.press("Space");
       await until(async () => (await c.page.getAttribute("#ei-pipeline-toggle", "aria-expanded")) === "true", "the section to open by keyboard");
+    },
+  },
+  {
+    // Ticket context (9Gxdfdteegh4JzjnJ1La): people see where the ticket stands and short comments; the agents'
+    // file is loaded only from the ⋮ menu, and is read-only.
+    name: "Ticket context: standing line above the comments; ⋮ → View agent context opens the file read-only, from both ticket dialogs",
+    seed: () => {
+      const s = only("b1");
+      s.docs.backlogItems.b1.notes = [{ author: "claude", text: "[build] The widget is purple.\nNext: it lands for testing.", at: "2026-12-22T00:02:00.000Z", contextId: "n-1" }];
+      s.docs["backlogItems/b1/context"] = { state: { current: "## Left to do\nThe tablet view.", updatedBy: "claude", updatedAt: t(T0) } };
+      s.docs["backlogItems/b1/contextHistory"] = {
+        "n-2": { at: t(T0 + 2000), author: "claude", kind: "build", text: "Second entry: `npm test` passed" },
+        "n-1": { at: t(T0 + 1000), author: "claude", kind: "pre-flight", text: "First entry <img src=x onerror=alert(1)>" },
+      };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const box = (sel) => c.page.locator(sel).boundingBox();
+      for (const [open, k] of [['.card[data-id="b1"] .edit-item-btn', "ei"], ['.card[data-id="b1"] .quick-comment-btn', "qc"]]) {
+        await c.click(open, `open the ${k} dialog`);
+        await c.visible(`#${k}-backdrop`);
+        const standing = await c.page.innerText(`#${k}-standing`);
+        assert.ok(standing.trim() && standing.trim().split(/\n+/).length <= 2, `one or two lines, got ${JSON.stringify(standing)}`);
+        assert.ok((await box(`#${k}-standing`)).y < (await box(`#${k}-notes-list`)).y, "above the comments");
+        const thread = await c.page.innerText(`#${k}-notes-list`);
+        assert.match(thread, /Claude · Build/);
+        assert.ok(!thread.includes("[build]"), "the tag is shown as a word");
+        assert.ok(!(await c.page.innerText(`#${k}-backdrop`)).includes("The tablet view"), "no context on the ticket itself");
+        assert.strictEqual(await c.page.isVisible(`#${k}-view-context`), false, "the menu starts closed");
+        await c.click(`#${k}-options-btn`, "⋮");
+        await c.visible(`#${k}-view-context`);
+        const m = await box(`#${k}-view-context`);
+        assert.ok(m.x >= 0 && m.x + m.width <= c.width, "the menu fits the screen");
+        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-menu-${c.width}.png` });
+        await c.click(`#${k}-view-context`, "View agent context");
+        await c.visible("#tc-backdrop");
+        await c.waitText("#tc-state", "The tablet view.", "the current state");
+        assert.strictEqual(await c.page.isVisible("#tc-history"), false, "the history is folded");
+        await c.click("#tc-history-toggle", "History");
+        await c.waitText("#tc-history", "Second entry", "the history");
+        const past = await c.page.innerText("#tc-history");
+        assert.ok(past.indexOf("First entry") < past.indexOf("Second entry"), "oldest first");
+        assert.strictEqual(await c.page.locator("#tc-history img").count(), 0, "text is never markup");
+        assert.strictEqual(await c.page.locator("#tc-backdrop input, #tc-backdrop textarea, #tc-backdrop select, #tc-backdrop [contenteditable]").count(), 0, "read-only");
+        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-context-${c.width}.png` });
+        await c.page.keyboard.press("Escape");
+        await until(async () => !(await c.page.isVisible("#tc-backdrop")), "Escape to close the context");
+        assert.strictEqual(await c.page.isVisible(`#${k}-backdrop`), true, "and only the context");
+        await c.click(`#${k}-close`, "Close");
+      }
+      assert.deepStrictEqual((await c.page.evaluate(() => globalThis.__fbStub.writes)).filter((w) => w.path.startsWith("backlogItems/")), [], "nothing was written");
     },
   },
   {
@@ -2728,7 +2850,7 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".perm-table").count(), 0, "there is no permissions matrix");
       await c.visible("#role-permissions .role-perm-row", "the permissions render");
       const rows = await c.page.evaluate(() => [...document.querySelectorAll("#role-permissions .role-perm-row label")].map((e) => e.textContent.trim()));
-      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Question bank", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
+      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Answer Engine", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
       await c.page.selectOption("#role-perm-concepts", "none");
       await c.click("#role-save", "Save role");
       await until(async () => (await c.page.evaluate(() => (globalThis.__fbStub.col("roles").get("rEng").permissions || {}).concepts)) === "none", "the change to persist", 5000);
@@ -5039,6 +5161,7 @@ const scenarios = [
       const said = () => c.page.$eval("#funnel-vis", (el) => el.innerText);
       const bank = "#funnel-vis a[href='#question-bank']";
       assert.strictEqual(await c.page.locator(bank).count(), 1, "one link to the website's own questions");
+      assert.strictEqual((await c.text(bank)).trim(), "Answer Engine");
       await unfold(c, "vis-scorecard", "vis-surfaces", "vis-instead");
       assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
       const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
@@ -5179,7 +5302,7 @@ const scenarios = [
       assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
       assert.strictEqual((await c.text("#qb-count [data-qb-total]")).trim(), "8", "the count list_site_questions gives");
       assert.strictEqual((await c.text("#qb-count [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
-      assert.strictEqual(await c.page.locator("#question-bank-page p:visible").count(), 0, "no explanatory copy");
+      assert.deepStrictEqual(await c.page.$$eval("#question-bank-page p", (els) => els.filter((e) => e.offsetParent).map((e) => e.id)), ["qb-purpose"], "one line says what the section is for, and no other explanatory copy");
       // The row.
       assert.match(await c.text(row("home-01", "status")), /Published\s+Held for Rob/);
       assert.match(await c.text(row("home-01", "sources")), /1 source/);
@@ -5188,6 +5311,10 @@ const scenarios = [
       await until(async () => /Old one[\s\S]*Missing · \+1 more/.test(await c.text(row("personalisation-02", "articles"))), "the missing article flagged", 5000);
       assert.match(await c.text(row("ai-agents-01", "articles")), /Draft one[\s\S]*Not published · \+1 more/);
       assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
+      // Another AI engine's later answer is in the question's drawer with its own date, and changes nothing of Google's.
+      await c.click(`${G} [data-qb-open="q-new"]`, "the tracked question");
+      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
+      await c.page.keyboard.press("Escape");
       assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
       // Test steps 3 and 4: filters combine and stay in the URL.
       await pick("articles", "how-qr-control-works");
@@ -5323,6 +5450,50 @@ const scenarios = [
     },
   },
   {
+    // fo6ZNXhOWoQ5tGeGAlR2: the section is called Answer Engine and one line says what it is for; its old name is on
+    // no view of it, in no tooltip or label; its address stays #question-bank and the addresses of the new name open it.
+    name: "Support: Answer Engine - the name and its one-line purpose everywhere in the section, and every address opens it",
+    seed: () => questionBankSeed(),
+    async run(c) {
+      await c.boardReady();
+      const PAGE = "#question-bank-page", hash = () => c.page.evaluate(() => location.hash);
+      const go = (h) => c.page.evaluate((x) => { location.hash = x; }, h);
+      // What is on screen or read out: text, tooltips, labels, titles and placeholders, and the tab's own title.
+      const oldName = () => c.page.evaluate(() => {
+        const said = [document.title, document.body.innerText];
+        for (const e of document.querySelectorAll("*")) for (const a of ["aria-label", "title", "data-tip", "placeholder", "alt"]) if (e.hasAttribute(a)) said.push(e.getAttribute(a));
+        return said.filter((s) => /question\s+bank/i.test(s)).map((s) => s.slice(0, 120));
+      });
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.match(await c.page.$eval("#question-bank-btn", (e) => e.textContent), /Answer Engine$/);
+      assert.strictEqual(await c.page.$eval(`${PAGE} h2`, (e) => e.firstChild.textContent), "Answer Engine");
+      assert.match(await c.page.title(), /^Answer Engine/);
+      assert.strictEqual((await c.text("#qb-purpose")).trim(), "The questions buyers ask AI assistants and search engines, each with the answer we publish on personalisationhub.com.");
+      assert.ok(await c.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect(); return y("#qb-purpose").top >= y("#question-bank-page h2").bottom && y("#qb-purpose").bottom <= y("#qb-count").top; }), "right under the heading");
+      assert.deepStrictEqual(await oldName(), [], "the questions");
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      assert.deepStrictEqual(await oldName(), [], "the duplicate report");
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.deepStrictEqual(await oldName(), [], "the sync log");
+      await go("#question-bank/no-such-question");
+      await c.waitText("#qb-drawer-body", "It is not in the Answer Engine.");
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "the drawer closes");
+      for (const [from, to] of [["#answer-engine", "#question-bank"], ["#support/answer-engine", "#question-bank"], ["#question-bank", "#question-bank"], ["#answer-engine/home-01?needs=you", "#question-bank/home-01?needs=you"]]) {
+        await go("#support");
+        await c.visible("#support-page", "the Support Inbox first");
+        await go(from);
+        await c.visible(PAGE, `${from} opens the section`);
+        await until(async () => (await hash()) === to, `${from} becomes ${to}`, 5000);
+        assert.strictEqual(await c.page.locator("#support-page").isVisible(), false, `${from} is not the Support Inbox`);
+        assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      }
+      await c.visible('#qb-drawer [data-qb-answer="home-01"]', "a link to one question opens it");
+      assert.deepStrictEqual(await oldName(), [], "a question");
+    },
+  },
+  {
     name: "Support: Question bank - a viewer reads it with no menus, and on a phone nothing scrolls sideways",
     seed: () => ({ ...questionBankSeed(), user: { email: "viewer@ph.example", role: "viewer" } }),
     async run(c) {
@@ -5411,6 +5582,65 @@ const scenarios = [
       assert.deepStrictEqual(colours, ["rgb(214, 40, 40)"]);
       assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // Even coverage and more AI engines (23 Dec 2026): each category card has its number of questions; the detail shows one
+    // AI engine at a time and ChatGPT's answers change nothing of Google's; a search place of 14 reads "Page 2" and is not
+    // ranked; source names shown without a domain are beside the cited sources.
+    name: "Conversion Funnel: Search & AI visibility - question counts per tab, an AI engine at a time, page 2 and source labels",
+    seed: () => seed({
+      visibilityQuestions: Object.fromEntries([["retail-media", 33], ["omnichannel-personalisation", 19], ["retail-digital-signage", 14]].flatMap(([slug, n]) => Array.from({ length: n }, (_, i) => [`${slug}-${String(i + 1).padStart(2, "0")}`, { industry: slug, text: `${slug} question ${i + 1}`, active: true, order: i + 1 }]))
+        .concat([["omnichannel-personalisation-99", { industry: "omnichannel-personalisation", text: "An inactive one", active: false, order: 99 }]])),
+      visibilityChecks: Object.fromEntries([
+        ["web-search", 1, { siteRank: 14, named: null, cited: null, otherVendors: [], citedSources: [] }],
+        ["google-ai-overview", 1, { siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: ["yodeck.com"], sourceLabels: ["Digital Signage Today", "Capterra"] }],
+        ["chatgpt", 1, { siteRank: null, named: true, cited: true, otherVendors: ["Engagis"], citedSources: [] }],
+        ["chatgpt", 2, { siteRank: null, named: true, cited: false, otherVendors: [], citedSources: [] }],
+      ].map(([surface, i, x]) => [`2026-12-22_${surface}_retail-media-0${i}`, { runDate: "2026-12-22", surface, questionId: `retail-media-0${i}`, industry: "retail-media", ...x }])),
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions"]);
+      // "Not checked" is Google's too: retail-media-02 has only ChatGPT's answer, so it still counts, in the status line, the chip and the grid.
+      assert.match(await c.text("#funnel-vis [data-vis-unchecked]"), /^\s*65 questions never checked\s*$/);
+      await until(async () => /\b32\s*$/.test(await c.text('#funnel-vis [data-vis-show="unchecked"]')), "the Not checked chip, for the 33 Retail media questions", 8000);
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked questions");
+      await until(async () => /^\s*65\s*of\s*66/.test(await c.text("#funnel-vis-count")), "the grid filtered to them", 5000);
+      await c.visible('#funnel-vis [data-vis-question="retail-media-02"]', "the question only ChatGPT answered");
+      await c.click('#funnel-vis [data-vis-show="unchecked"]', "all questions again");
+      // Google's figures, without ChatGPT's two answers.
+      const card = (k) => c.text(`#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"]);
+      await unfold(c, "vis-surfaces", "vis-scorecard");
+      const cell = (s, k) => c.text(`#funnel-vis [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((x) => x.trim());
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("chatgpt", "ph"), await cell("chatgpt", "engagis")], ["0 of 1", "1 of 1", "2 of 2", "1 of 2"], "a line each");
+      // One engine at a time: Google's first, then ChatGPT's own, then one no run has reached.
+      const share = (m) => c.text(`#funnel-vis [data-vis-tile-metric="${m}"] .vis-tile-share`).then((x) => x.trim());
+      const pressed = () => c.page.$$eval("#funnel-vis [data-vis-engine]", (els) => els.map((e) => `${e.textContent}${e.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join());
+      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT,Perplexity,Gemini,Copilot");
+      assert.deepStrictEqual([await share("ranked"), await share("named")], ["0%", "0%"], "14 is not in the top 10");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt"]', "ChatGPT");
+      await until(async () => (await pressed()).includes("ChatGPT*"), "ChatGPT to be chosen", 3000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt", "the button keeps the focus");
+      assert.deepStrictEqual([await share("named"), await share("cited")], ["100%", "50%"]);
+      assert.match(await c.page.getAttribute('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', "title"), /100% \(2 of 2 answers\)/);
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"], "the cards stay Google's");
+      await c.click('#funnel-vis [data-vis-engine="copilot"]', "Copilot");
+      await until(async () => /Not checked yet/.test(await c.text("#funnel-vis [data-vis-h2h]")), "an engine no run has reached", 3000);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      // Page 2 in the grid and the panel; source labels beside the cited sources.
+      await until(async () => /Page 2 \(#14\)/.test(await c.text(visCell("retail-media-01", "ph"))), "page 2 in the grid", 8000);
+      await c.click('#funnel-vis [data-vis-question="retail-media-01"]', "open the question");
+      await c.visible('#vis-drawer [data-vis-answer="chatgpt"]', "ChatGPT's answer in the panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="web-search"]'), /Page 2 \(#14\)/);
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /yodeck\.com/);
+      assert.deepStrictEqual(await c.page.$$eval('#vis-drawer [data-vis-answer="google-ai-overview"] [data-vis-source-label]', (els) => els.map((e) => e.textContent)), ["Digital Signage Today", "Capterra"]);
+      assert.match(await c.text("#vis-drawer [data-vis-history]"), /Cited: yodeck\.com, Digital Signage Today, Capterra/);
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      if (process.env.SHOTS) { await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-panel-${c.width}.png` }); await c.page.keyboard.press("Escape"); await c.page.evaluate(() => document.querySelector("#funnel-vis .vis-engines").scrollIntoView({ block: "center" })); await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-${c.width}.png` }); }
     },
   },
   {
@@ -5639,6 +5869,116 @@ const scenarios = [
       // Digital signage for retail: the ticket naming signage.
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       await c.visible('#funnel-vis [data-vis-work-item="sw2"]', "its work");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // VKGPBGfTuJgegLosCpiE: "Did last week's fixes work" (before, after and the verdict of every question a live fix
+    // targets, whatever the ticket's title), an AI answer that did not show, the gap that widened under Needs attention,
+    // the ticket's target questions in Edit item, and the Answer Engine fixes row of the Scheduled panel.
+    name: "Answer Engine fixes: did last week's fixes work, Not shown, the widened gap in Needs attention, target questions in Edit item, the Scheduled panel row",
+    seed: () => {
+      const q = (n) => `retail-media-0${n}`;
+      const ai = (runDate, n, more) => [`${runDate}_google-ai-overview_${q(n)}`, { runDate, surface: "google-ai-overview", questionId: q(n), industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: [], ...more }];
+      const web = (runDate, n, siteRank) => [`${runDate}_web-search_${q(n)}`, { runDate, surface: "web-search", questionId: q(n), industry: "retail-media", siteRank, named: null, cited: null, otherVendors: [], citedSources: [] }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2, 3, 4].map((n) => [q(n), { industry: "retail-media", text: `Media question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ai("2026-12-15", 1), web("2026-12-15", 1, "none"), ai("2026-12-15", 2),
+          ai("2026-12-23", 1, { named: true, cited: true }), web("2026-12-23", 1, 5), ai("2026-12-23", 2),
+          ai("2026-12-28", 1, { named: true, cited: true }), web("2026-12-28", 1, 3), ai("2026-12-28", 2), ai("2026-12-28", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
+        ]),
+      });
+      s.docs.backlogItems.live = { projectId: PID, title: "Alternatives pages", desc: "x", type: "feature", category: "PH Website", status: "published-live", mergedAt: t(Date.parse("2026-12-16T02:00:00Z")), targetQuestionIds: [q(1), q(2)], createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
+      s.docs.backlogItems.aef = { projectId: PID, title: "Answer Engine fixes: week of 28 Dec 2026", desc: "## Outcome\nFixes.", type: "feature", category: "PH Website", status: "backlog", scheduleSeriesId: "answer-engine-fixes", targetQuestionIds: [q(3)], scheduledBuildAt: t(SCHEDULE_AT), createdAt: t(T0 + 21), updatedAt: t(T0 + 21) };
+      // A weekly ticket on question 2 again, live while its first fix waited: one chain, counted from the first. And a PH
+      // Website ticket that names its question in an "Aimed at:" line only.
+      s.docs.backlogItems.again = { projectId: PID, title: "Answer Engine fixes: week of 23 Dec 2026", desc: "x", type: "feature", category: "PH Website", status: "published-live", scheduleSeriesId: "answer-engine-fixes", mergedAt: t(Date.parse("2026-12-24T02:00:00Z")), targetQuestionIds: [q(2)], createdAt: t(T0 + 22), updatedAt: t(T0 + 22) };
+      s.docs.backlogItems.line = { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Aimed at: Broadsign · retail-media-04", type: "feature", category: "PH Website", status: "ready-for-testing", createdAt: t(T0 + 23), updatedAt: t(T0 + 23) };
+      const at = Date.now() - 3600000;
+      s.docs.scheduleSeries = {
+        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", follows: "weekly-visibility", name: "Answer Engine fixes", description: "After each weekly check.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
+        "weekly-visibility": { projectId: "elsewhere", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, updatedAt: t(T0), syncedAt: t(T0), runs: [],
+          gapAlerts: { at: t(at), groups: [{ slug: "retail-digital-signage", title: "Digital signage for retail: the gap to Engagis widened", line: "40 pts behind in this check, 20 pts behind in the check before (5 questions answered in both). Questions lost: retail-digital-signage-01", lost: ["retail-digital-signage-01"], runDate: "2026-12-28" }] } },
+      };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const shot = async (name) => { if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${name}-${c.width}.png` }); };
+      const squash = async (sel) => (await c.text(sel)).replace(/\s+/g, " ").trim();
+      await c.boardReady();
+      c.at("the Scheduled panel row");
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      const row = '.sched-row[data-row-id="answer-engine-fixes"]';
+      await c.visible(row, "the Answer Engine fixes row");
+      const text = await squash(row);
+      assert.match(text, /After each weekly check, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
+      assert.strictEqual(await c.page.locator('.sched-row[data-row-id="aef"]').count(), 0, "its ticket has no second row");
+      await c.click(`${row} .sched-menu-btn`, "its menu");
+      await c.click(`${row} [data-act="edit"]`, "Edit time");
+      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "one setting");
+      await c.page.fill("#dialog-field-0", "10:30");
+      await shot("fixes-edit");
+      await c.click("#dialog-ok", "Save");
+      const w = (await c.waitWrites(1)).find((x) => x.path === "scheduleSeries/answer-engine-fixes");
+      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "monday", time: "10:30" });
+      await c.waitText(row, "After each weekly check, 10:30 am");
+      await shot("fixes-panel");
+
+      c.at("target questions in Edit item");
+      await c.click(`${row} .sched-name`, "the upcoming ticket");
+      await c.visible("#ei-targets-input", "Target questions");
+      assert.strictEqual(await c.page.inputValue("#ei-targets-input"), "retail-media-03");
+      await c.page.fill("#ei-targets-input", "retail-media-03, retail-media-99");
+      await c.click("#ei-save", "Save changes");
+      await c.waitText("#ei-targets-error", "No visibility question has the id retail-media-99.");
+      await shot("fixes-edit-item");
+      await c.page.fill("#ei-targets-input", "retail-media-03 retail-media-04");
+      assert.ok(await c.page.locator("#ei-targets-error").isHidden(), "the message goes once it is edited");
+      await c.click("#ei-save", "Save changes");
+      const saved = await until(async () => (await c.writes()).find((x) => x.path === "backlogItems/aef" && x.data && x.data.targetQuestionIds), "the target questions' write", 5000);
+      assert.deepStrictEqual(saved.data.targetQuestionIds, ["retail-media-03", "retail-media-04"]);
+      assert.ok(!("desc" in saved.data) && !("title" in saved.data), "nothing else is written");
+      await c.click("#sched-close", "close the panel");
+
+      c.at("the widened gap in Needs attention");
+      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
+      const na = '#needs-attention .needs-attention-row[data-kind="visibility"]';
+      await c.visible(na, "the widened gap");
+      assert.match(await squash(na), /Digital signage for retail: the gap to Engagis widened.*40 pts behind in this check, 20 pts behind in the check before \(5 questions answered in both\)\. Questions lost: retail-digital-signage-01/);
+      await shot("fixes-attention");
+      await c.click(`${na} .needs-attention-action`, "Open");
+      await c.visible("#funnel-page", "the Conversion Funnel page");
+      await until(async () => (await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected")) === "true", "that group's tab", 8000);
+      assert.strictEqual(await squash('#funnel-vis [data-vis-fixes="retail-digital-signage"] [data-vis-fixes-state]'), "No fix has gone live yet");
+
+      c.at("did last week's fixes work");
+      await c.click('#funnel-vis [data-vis-tab="retail-media"]', "the Retail media tab");
+      const fixes = '#funnel-vis [data-vis-fixes="retail-media"]';
+      await c.visible(`${fixes} [data-vis-fixed]`, "the questions fixed");
+      assert.match(await squash(`${fixes} h4`), /Did last week's fixes work/);
+      assert.deepStrictEqual(await c.page.$$eval(`${fixes} [data-vis-fixed]`, (els) => els.map((e) => [e.dataset.visFixed, e.dataset.visVerdict])), [["retail-media-02", "another-approach"], ["retail-media-01", "better"]]);
+      const cell = (id, k) => squash(`${fixes} [data-vis-fixed="${id}"] [data-vis-fixed-${k}]`);
+      assert.strictEqual(await cell("retail-media-01", "before"), "Not in top 10, not named, not cited, leader Broadsign 15 Dec 2026");
+      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 28 Dec 2026");
+      assert.strictEqual(await cell("retail-media-02", "verdict"), "Needs another approach");
+      assert.strictEqual(await cell("retail-media-02", "again"), "Again: Answer Engine fixes: week of 23 Dec 2026 Live 24 Dec 2026");
+      assert.strictEqual(await c.page.locator(`${fixes} [data-vis-fixed-again]`).count(), 1, "only the question fixed twice");
+      if (process.env.SHOTS) await c.page.locator(fixes).screenshot({ path: `${process.env.SHOTS}/fixes-visibility-${c.width}.png` });
+      await c.click(`${fixes} [data-vis-fixed="retail-media-02"] [data-vis-open]`, "a question");
+      await c.waitText("#vis-drawer-title", "Media question 2");
+      await c.click("#vis-drawer-close", "close it");
+      await unfold(c, "vis-work");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), ["again", "live", "line", "aef"], "a ticket with target questions, or an \"Aimed at:\" line, is search and AI work whatever its title");
+
+      c.at("an answer that did not show");
+      await c.visible('#funnel-vis-grid [data-vis-question="retail-media-03"]', "the question grid");
+      const states = () => c.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#funnel-vis-grid [data-vis-ph]')].map((e) => { const r = e.closest(".ag-row"), id = r.getAttribute("row-id"); return [id, `${e.dataset.visPh}: ${e.textContent}`]; })));
+      const got = await states();
+      assert.deepStrictEqual([got["retail-media-03"], got["retail-media-04"]], ["not-shown: Not shown", "unchecked: Not checked"]);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
   },

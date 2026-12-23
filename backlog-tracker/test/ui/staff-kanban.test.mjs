@@ -1543,7 +1543,7 @@ T("TC-AP1", "approval ticket: links open in a new tab, Approve waits for the con
 // The question bank's review ticket (xwMyb9PcQ5lrsIhMBCTz): every question held for the owner, with one approve for the lot.
 function reviewSeed(user) {
   const seed = kanbanSeed({ user });
-  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Question bank: questions held for your decision", assignee: ROB, due: "2026-12-24" });
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Answer Engine: questions held for your decision", assignee: ROB, due: "2026-12-24" });
   Object.assign(seed.docs.kanbanTasks["PH-20"], { description: "<p>3 questions held for your decision.</p>", questionReview: { since: {}, raisedAt: "2026-12-22T00:00:00.000Z" } });
   const q = (id, d) => {
     const x = { ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
@@ -1572,6 +1572,8 @@ T("TC-QR1", "question bank review ticket: every held question with its details, 
   assert.match(await text("q-b"), /Changed: answer[\s\S]*Names a competitor[\s\S]*Yes, for most stores\.[\s\S]*Until now[\s\S]*It depends\.[\s\S]*Win a search/);
   assert.match(await p.innerText('[data-qr-group="live"]'), /On the website now 1[\s\S]*Does it run offline\?/i);
   assert.equal(await p.getAttribute('[data-qr="q-a"] [data-qr-open]', "href"), "#question-bank/q-a");
+  assert.equal((await p.innerText('[data-qr="q-a"] [data-qr-open]')).trim(), "Open in Answer Engine");
+  assert.ok(!/question bank/i.test(await p.innerText("body")), "the section's old name is nowhere on the ticket");
   assert.equal((await p.innerText("[data-qr-send] span:last-child")).trim(), "Approve 3 questions", "one approve for the lot");
   assert.ok(await p.$eval("#f-questions", (e) => e.scrollWidth <= e.clientWidth + 1), "nothing scrolls sideways");
   assert.ok(await p.evaluate(() => { const b = document.querySelector("[data-qr-send]").getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.bottom - 4).closest("[data-qr-send]"); }), "Approve stays in reach, clear of the ticket's own Save bar");

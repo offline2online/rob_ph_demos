@@ -36,7 +36,7 @@ const TIMEOUT_MS = 15000;
 const RETRY_EVERY_MS = 2 * 60 * 1000;
 const DRIFT_EVERY_MS = 24 * 60 * 60 * 1000;
 const MAX_RETRIES = 3; // automatic retries of a failed push after the first failure (a refusal is never retried)
-const STALE = "changed in the bank while this push was running: the current text is pushed by the next retry";
+const STALE = "changed in the Answer Engine while this push was running: the current text is pushed by the next retry";
 const LEASE_MS = 3 * 60 * 1000; // longer than one push (two upserts and two read-backs at 15 s each)
 const NO_CREDENTIAL = "WordPress credential not set: an admin adds the ph-mcp application password in Settings → Integrations & MCP (PH website sync, ph-mcp).";
 

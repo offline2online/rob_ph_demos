@@ -492,7 +492,7 @@ function publishBlockers(e, all) {
   if (twin && !(isLive(e) && questionKey(e.question) === questionKey(c.question))) out.push(`${twin.id} already asks the same question on ${pageLabel(twin.ownerPath) || "no page"}`);
   if (c.parentId) {
     const parent = others.find((o) => o.id === c.parentId);
-    if (!parent || parent.status === "retired") out.push(`its parent ${c.parentId} is no longer in the bank`);
+    if (!parent || parent.status === "retired") out.push(`its parent ${c.parentId} is no longer in the Answer Engine`);
     else if (parent.ownerPath && !linksTo(c.answer, parent.ownerPath)) out.push(`it does not link to its parent's page, ${parent.ownerPath}`);
   }
   return out;
@@ -692,7 +692,7 @@ function entryFromInput(input, existing, all) {
   const others = all.filter((o) => !existing || o.id !== existing.id);
   if (parentId) {
     const parent = others.find((o) => o.id === parentId);
-    if (!parent) errors.push(`parentId "${parentId}" is not a question in the bank.`);
+    if (!parent) errors.push(`parentId "${parentId}" is not a question in the Answer Engine.`);
     else if (parent.status === "retired") errors.push(`parent ${parentId} is retired.`);
     else {
       if (!ownerPath) errors.push("a variant needs its own owner page (ownerPath).");
@@ -935,14 +935,14 @@ function planSync(entries, remote, opts = {}) {
     const changes = compareRemote(e, view, "publish");
     if (!changes.length) { actions.push({ ...base, kind: "skip", reason: "already matches WordPress" }); continue; }
     const drift = Boolean(view) && lastHash[e.id] === syncHash(e);
-    actions.push({ ...base, kind: "upsert", reason: !view ? "not on WordPress yet" : drift ? "edited in WordPress: overwritten from the bank" : "changed in the bank", changes, drift });
+    actions.push({ ...base, kind: "upsert", reason: !view ? "not on WordPress yet" : drift ? "edited in WordPress: overwritten from the Answer Engine" : "changed in the Answer Engine", changes, drift });
   }
   if (opts.wpOnly) {
     const known = new Set(all.map((e) => e.id));
     for (const v of remote || []) {
       if (!v || v.status === "draft") continue;
       if (!v.bank_id) actions.push({ id: null, bankId: "", wpPostId: v.id, byPost: true, pageId: Number(v.owner_page_id) || null, kind: "unpublish", reason: "no bank id: unpublished, not deleted", drift: true, changes: [{ field: "status", bank: "draft", wordpress: v.status }] });
-      else if (!known.has(str(v.bank_id))) actions.push({ id: null, bankId: str(v.bank_id), wpPostId: v.id, byPost: true, pageId: Number(v.owner_page_id) || null, kind: "unpublish", reason: "not in the bank: unpublished, not deleted", drift: true, changes: [{ field: "status", bank: "draft", wordpress: v.status }] });
+      else if (!known.has(str(v.bank_id))) actions.push({ id: null, bankId: str(v.bank_id), wpPostId: v.id, byPost: true, pageId: Number(v.owner_page_id) || null, kind: "unpublish", reason: "not in the Answer Engine: unpublished, not deleted", drift: true, changes: [{ field: "status", bank: "draft", wordpress: v.status }] });
     }
   }
   return actions;
