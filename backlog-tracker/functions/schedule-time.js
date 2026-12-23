@@ -27,6 +27,9 @@
 // A recurring task is a series: one scheduleSeries/{id} document (frequency,
 // enabled, paused, its runs) that the panel, the next-run step and the
 // missed-week check all read (ticket 36KDXzYu1f8PehhD51rM, 22 Dec 2026).
+// A series that `follows` another ("Answer Engine fixes", ticket
+// VKGPBGfTuJgegLosCpiE) has a run after each of that one's that closed with
+// results, the same day: only the time in its frequency means anything.
 //
 // Plain ESM with no imports, no DOM and no Firebase. functions/schedule-time.js
 // is its generated CommonJS copy (scripts/gen-schedule-time-cjs.sh);
@@ -201,6 +204,8 @@ function frequencyText(f) {
   const n = normaliseFrequency(f);
   return n.every === 1 ? `${capital(n.weekday)}s, ${clock12(n.time)}` : `Every ${n.every} weeks on ${capital(n.weekday)}, ${clock12(n.time)}`;
 }
+// How often a series runs, in words: one that follows another names no day.
+const seriesOften = (s) => (s.follows ? `After each weekly check, ${clock12(normaliseFrequency(s.frequency).time)}` : frequencyText(s.frequency));
 const sydneyDay = (ms) => toSydneyInputValue(ms).slice(0, 10);
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -293,7 +298,7 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
     const lastRun = runs.find((r) => r.state !== "running") || null;
     rows.push({
       id: s.id, kind: "recurring", seriesId: s.id, itemId: upcoming ? upcoming.id : s.nextItemId || null, title: s.name || "", what: s.description || "",
-      often: frequencyText(s.frequency), frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
+      often: seriesOften(s), follows: !!s.follows, frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
       flagged: !!(upcoming && upcoming.blocked && upcoming.blocked.reason),
       running: runs.some((r) => r.state === "running") || cards.some(buildRunning),
       starting: extra || toMs(s.runNowRequestedAt) > (toMs(s.runNowHandledAt) || 0),
@@ -309,7 +314,7 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
       if (waiting) {
         rows.push({
           id: i.id, kind: "recurring", removed: true, seriesId: removed.id, itemId: i.id, title: i.title || "", what: removed.description || "",
-          often: frequencyText(removed.frequency), frequency: normaliseFrequency(removed.frequency), paused: false, nextAt: null,
+          often: seriesOften(removed), frequency: normaliseFrequency(removed.frequency), paused: false, nextAt: null,
           flagged: false, running: false, starting: false, syncing: true, lastRun: null, runs: [], warn: false, ownerEmail: null, setBy: removed.updatedByEmail || null,
         });
       }
@@ -333,10 +338,10 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
 function nextRunText(row, now = Date.now()) {
   if (row.removed) return "None, its schedule was removed";
   if (row.paused) return row.heldAt ? `Paused, was ${formatSydney(row.heldAt)}` : "Paused";
-  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : "Being set";
+  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : row.follows ? "After the next weekly check with results" : "Being set";
   if (row.nextAt > now) return formatSydney(row.nextAt);
   return row.flagged ? `Was due ${formatSydney(row.nextAt)}, waiting for its flag to be cleared` : `Due ${formatSydney(row.nextAt)}, starting shortly`;
 }
 const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };
 
-module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, sydneyDay, nextStart, scheduleWaiting, outcomeLine, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };
+module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };

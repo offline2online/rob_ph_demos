@@ -749,6 +749,45 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("scheduleSeries").delete("weekly-visibility");
     await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
+  await test("target questions (VKGPBGfTuJgegLosCpiE): set and returned over MCP, unknown ids refused, in the work list whatever the title; the fixes ticket's time; a widened gap in pipeline health", async () => {
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, admin);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    await run("list_visibility_questions", {});
+    const made = json(await run("create_backlog_item", { projectId: "proj1", title: "Alternatives pages", desc: "Outcome: pages that answer the question first.", targetQuestionIds: ["retail-media-11", "retail-media-11", "retail-media-20"] }));
+    assert.deepStrictEqual(made.targetQuestionIds, ["retail-media-11", "retail-media-20"]);
+    const bad = await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-11", "retail-media-999"] });
+    assert.ok(bad.isError); assert.match(bad.content[0].text, /No visibility question retail-media-999/);
+    assert.ok((await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["not an id"] })).isError);
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-23"] }));
+    assert.deepStrictEqual(json(await run("get_backlog_item", { itemId: made.itemId })).targetQuestionIds, ["retail-media-23"]);
+    const summary = json(await run("get_visibility_summary", {}));
+    assert.deepStrictEqual(summary.work.find((w) => w.id === made.itemId).aimedAt, [{ competitors: [], questions: ["retail-media-23"] }]);
+    assert.ok(Array.isArray(summary.fixes));
+    // Only an "Aimed at:" line, whatever its title: a PH Website ticket still returns its ids.
+    env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
+    const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
+    assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    env.store.col("backlogItems").delete("aimed-only");
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
+    assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
+    // The fixes ticket's one setting.
+    const series = env.store.col("scheduleSeries");
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
+    series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
+    const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
+    assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
+    assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
+    // Needs attention, for whoever sees every ticket.
+    series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind, was Level" }] } });
+    assert.ok(json(await run("get_pipeline_health", {})).needsAttention.some((e) => e.kind === "visibility" && e.id === "retail-media"));
+    assert.ok(!json(await run("get_pipeline_health", { projectId: "proj1" })).needsAttention.some((e) => e.kind === "visibility"), "not in another project's view");
+    for (const id of ["weekly-visibility", "answer-engine-fixes"]) series.delete(id);
+    env.store.col("backlogItems").delete(made.itemId);
+  });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
     for (const id of ["bk1", "bk2", "bk3", "bk4"]) col.set(id, { projectId: "proj1", title: `Junk ${id}`, desc: "x", type: "feature", category: "HQ Admin", status: "backlog" });

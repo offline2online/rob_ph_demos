@@ -19,7 +19,9 @@
 //     not in the top 20, or, before 23 Dec 2026, the top 10; null when the surface has no ranking), named / cited
 //     (true, false, or null when not checked), otherVendors[], citedSources[]
 //     (domains), sourceLabels[] (source names an answer shows without a domain), notes}. Server-written only (MCP record_visibility_check); the
-//     doc id makes a re-sent run replace its rows instead of adding to them.
+//     doc id makes a re-sent run replace its rows instead of adding to them. An answer of Google's AI that did
+//     not show after two loads has state "not-shown" and no result (ticket VKGPBGfTuJgegLosCpiE):
+//     checked, but counted in no share and no gap.
 // And, read only, the board's search and AI work tickets (backlogItems whose title
 // starts "Search & AI:" or "SEO": workFromItems) for the work status list and the
 // live-date markers on the trend charts (ticket QYFI58W1pVdzP0lvK08R).
@@ -383,9 +385,20 @@ export function normaliseCheck(id, d) {
     otherVendors: Array.isArray(x.otherVendors) ? x.otherVendors.map(str).filter(Boolean) : [],
     citedSources: Array.isArray(x.citedSources) ? x.citedSources.map(str).filter(Boolean) : [],
     sourceLabels: Array.isArray(x.sourceLabels) ? x.sourceLabels.map(str).filter(Boolean) : [],
-    notes: str(x.notes),
+    notes: str(x.notes), ...(x.state === NOT_SHOWN ? { state: NOT_SHOWN } : {}),
   };
 }
+// The state of an answer of Google's AI that did not show after two loads. Not the same as a question not
+// checked, which has no row.
+export const NOT_SHOWN = "not-shown";
+export const isNotShown = (r) => Boolean(r) && r.state === NOT_SHOWN;
+// Did Google's AI answer not show in a question's last check? history: its rows, newest first. Another
+// engine's rows say nothing about it.
+export function answerNotShown(history) {
+  const ai = history.filter((r) => isAiRow(r) || (isNotShown(r) && engineOf(r) === ANSWER_SURFACE));
+  return ai.length > 0 && ai.filter((r) => r.runDate === ai[0].runDate).every(isNotShown);
+}
+export const WEB_SURFACES = ["web-search", "google-web"];
 
 // ── Validating what a person or agent sends ─────────────────────────────────
 // A question from the page or a tool: {industry, text, active?, location?} (location: "" or
@@ -420,7 +433,7 @@ function cleanList(list, max, maxLen) {
   return out;
 }
 // record_visibility_check's input: {runDate, rows: [{questionId, surface, industry?,
-// siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?, notes?}]} against the
+// siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?, notes?, state?}]} against the
 // stored questions (a Map of id -> normalised question). Returns {errors, rows}:
 // rows are the documents to write, each with its id; nothing is written on an error.
 export function checkRowsFromInput(input, questionsById) {
@@ -452,6 +465,11 @@ export function checkRowsFromInput(input, questionsById) {
       else siteRank = n;
     }
     for (const k of ["named", "cited"]) if (r[k] != null && typeof r[k] !== "boolean") bad.push(`${k} is true, false or null.`);
+    if (r.state != null && r.state !== "" && r.state !== "shown" && r.state !== NOT_SHOWN) bad.push(`state is "${NOT_SHOWN}" for an AI answer that did not show, or left out.`);
+    if (isNotShown(r)) {
+      if (surface !== ANSWER_SURFACE) bad.push(`state "${NOT_SHOWN}" is for Google's AI answer (${ANSWER_SURFACE}), not ${surface}.`);
+      if (r.named != null || r.cited != null || siteRank != null || ["otherVendors", "citedSources", "sourceLabels"].some((k) => (r[k] || []).length)) bad.push(`a "${NOT_SHOWN}" row has no siteRank, named, cited, otherVendors, citedSources or sourceLabels.`);
+    }
     const sources = [];
     for (const s of Array.isArray(r.citedSources) ? r.citedSources : []) {
       const d = domainOf(s);
@@ -468,7 +486,7 @@ export function checkRowsFromInput(input, questionsById) {
       otherVendors: cleanList(r.otherVendors, VIS_LIMITS.vendors, VIS_LIMITS.vendor),
       citedSources: sources.slice(0, VIS_LIMITS.sources),
       sourceLabels: cleanList(r.sourceLabels, VIS_LIMITS.labels, VIS_LIMITS.label),
-      notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes),
+      notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes), ...(isNotShown(r) ? { state: NOT_SHOWN } : {}),
     });
   });
   return { errors, rows };
@@ -630,6 +648,7 @@ export function headToHeadCounts(rows, comps = COMPETITORS, also = ALSO_NAMED) {
   const by = new Map();
   const old = DEPRECATED_NAMED_FIELDS.map((k) => VENDORS[k]);
   for (const r of rows) {
+    if (isNotShown(r)) continue;
     const c = by.get(r.surface) || { surface: r.surface, answers: 0, brandNamed: 0, brandChecked: 0, brandCited: 0, brandCitedChecked: 0,
       competitors: Object.fromEntries(comps.map((k) => [k.key, 0])), alsoNamed: Object.fromEntries(also.map((k) => [k.key, 0])), old: Object.fromEntries(old.map((k) => [k.key, 0])) };
     c.answers++;
@@ -864,7 +883,7 @@ export function industrySummary(slug, questions, checks) {
     const bySurface = new Map();
     for (const r of history) if (!bySurface.has(r.surface)) bySurface.set(r.surface, r);
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
-    return { id: q.id, text: q.text, active: q.active, location: q.location || null, latest: latestRows, history, absent: isAbsent(latestRows) };
+    return { id: q.id, text: q.text, active: q.active, location: q.location || null, latest: latestRows, history, absent: isAbsent(latestRows.filter((r) => !isNotShown(r))) };
   });
   const also = alsoNamedFor(slug);
   const tracked = trackedVendors(slug, rows), comps = tracked.competitors;
@@ -924,21 +943,25 @@ export function visibilitySummary(questions, checks, industry) {
     headToHead: s.headToHead,
     engines: s.engines.map((e) => ({ surface: e.surface, name: e.name, latestRun: e.latestRun, named: e.latest.named, cited: e.latest.cited, trend: e.trend.filter((t) => t.named != null || t.cited != null).map(({ week, named, cited }) => ({ week, named, cited })), vendorRuns: e.vendorRuns })),
     absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, location: q.location, latest: q.latest.map(resultView) })),
+    notShownQuestions: s.questionRows.filter((q) => q.active && answerNotShown(q.history)).map((q) => ({ id: q.id, text: q.text, location: q.location })),
     uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text, location: q.location })),
   }));
 }
-export const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, sourceLabels: r.sourceLabels || [], notes: r.notes || null });
+export const resultView = (r) => ({ ...(isNotShown(r) ? { state: NOT_SHOWN } : {}), runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, sourceLabels: r.sourceLabels || [], notes: r.notes || null });
 
 // ── Scorecard and work status (ticket QYFI58W1pVdzP0lvK08R) ─────────────────
 // The groups' order everywhere a list is sorted: the focus groups in tab order, then the
 // other topic sets, then the other website industries.
 export const SCORECARD_ORDER = VIS_FOCUS_GROUPS.concat(VIS_TOPICS.filter((s) => !isFocusGroup(s)), VIS_INDUSTRIES.filter((s) => !isFocusGroup(s)));
 export const scorecardSort = (list) => list.slice().sort((a, b) => SCORECARD_ORDER.indexOf(a.slug) - SCORECARD_ORDER.indexOf(b.slug));
-// Search and AI work ("seo-geo"): agent tickets whose title starts "Search & AI:" or "SEO".
+// Search and AI work ("seo-geo"): agent tickets whose title starts "Search & AI:", "SEO" or
+// "Answer Engine fixes:", any ticket with target questions (targetQuestionIds, targetIdsOf), and any whose
+// "Aimed at:" lines name one (aimedOnly).
+export const FIXES_SERIES_ID = "answer-engine-fixes"; // scheduleSeries/{this}: the weekly fixes tickets
 // The board has no tag field, so the title prefix is the marker. The queries read the
 // titles from each of WORK_TITLE_PREFIXES (a Firestore range on title); isSeoGeoTitle decides.
-export const WORK_TITLE_PREFIXES = ["Search & AI", "SEO"];
-const SEO_GEO_RE = /^\s*(search\s*&\s*ai\s*:|seo\b)/i;
+export const WORK_TITLE_PREFIXES = ["Search & AI", "SEO", "Answer Engine fixes"];
+const SEO_GEO_RE = /^\s*(search\s*&\s*ai\s*:|seo\b|answer engine fixes\s*:)/i;
 export const isSeoGeoTitle = (t) => SEO_GEO_RE.test(String(t || ""));
 // The board column a ticket sits in; an archived ticket counts only once it went live.
 export const WORK_COLUMNS = { "backlog": "Backlog", "ready-for-testing": "Ready for Testing", "ready-to-publish": "Approved", "published-live": "Deployed" };
@@ -962,9 +985,29 @@ export function dayOf(v) {
   else if (v.seconds != null || v._seconds != null) ms = Number(v.seconds ?? v._seconds) * 1000;
   return ms != null && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "";
 }
+// The Sydney calendar day of the same kinds of value: the day a fix went live, to set against run
+// dates, which are Sydney days ("" when none).
+const sydneyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" });
+export function sydneyDayOf(v) {
+  if (v == null || v === "") return "";
+  const ms = typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : v instanceof Date ? v.getTime() : typeof v.toMillis === "function" ? v.toMillis()
+    : typeof v.toDate === "function" ? v.toDate().getTime() : v.seconds != null || v._seconds != null ? Number(v.seconds ?? v._seconds) * 1000 : NaN;
+  if (!Number.isFinite(ms)) return "";
+  const p = Object.fromEntries(sydneyFmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+// The visibility questions a ticket targets (backlogItems.targetQuestionIds, ticket
+// VKGPBGfTuJgegLosCpiE): valid ids, once each. Text is read as a list split by commas or spaces.
+export const TARGET_IDS_MAX = 60;
+const TARGET_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+export function targetIdsOf(v) {
+  const list = Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,]+/) : [];
+  return [...new Set(list.filter((x) => typeof x === "string").map((x) => x.trim()).filter((x) => TARGET_ID_RE.test(x)))].slice(0, TARGET_IDS_MAX);
+}
 // What a ticket's changes are aimed at (ticket goHunyb85omM2rNY1m70): each line "Aimed at:
 // <competitor, ...> · <question id, ...>" in its description or comments, in that order, once each:
 // [{competitors: [name], questions: [id]}]. A list dash or bold around the label is fine.
+// The ticket's targetQuestionIds no line names come after them, in one entry with no competitor.
 const AIMED_RE = /^[\s>*_-]*aimed at:[*_\s]*(.+)$/i;
 export function aimedAtOf(item) {
   const texts = [item && item.desc, ...(Array.isArray(item && item.notes) ? item.notes : []).map((n) => n && (n.signals ? `${n.text}\n${n.signals}` : n.text))];
@@ -979,21 +1022,42 @@ export function aimedAtOf(item) {
     if ((!competitors.length && !questions.length) || seen.has(key)) continue;
     seen.add(key); out.push({ competitors, questions });
   }
+  const more = targetIdsOf(item && item.targetQuestionIds).filter((id) => !out.some((a) => a.questions.includes(id)));
+  if (more.length) out.push({ competitors: [], questions: more });
   return out;
 }
-// Board tickets ({id, title, desc, notes, status, projectId, mergedAt, statusEnteredAt}) -> the work list:
-// {id, title, projectId, status, column, liveDate ("" until it went live), groups ([] = site-wide), aimedAt (aimedAtOf)},
+// Every question a work item targets, once each.
+export const workTargets = (w) => [...new Set(((w && w.aimedAt) || []).flatMap((a) => a.questions))];
+// The PH Website project: any ticket there with an "Aimed at:" line naming a question is search and AI work.
+export const PH_WEBSITE_PROJECT_ID = "ezm0maxN6hmtogaW5M2P";
+const groupOfId = (id) => VIS_GROUPS.find((g) => id.startsWith(`${g}-`));
+// The question ids of a ticket's "Aimed at:" lines, when nothing else (its title, targetQuestionIds)
+// makes it search and AI work. An id in no known group is not one.
+const aimedOnly = (it) => (isSeoGeoTitle(it.title) || targetIdsOf(it.targetQuestionIds).length ? [] : workTargets({ aimedAt: aimedAtOf(it) }).filter(groupOfId));
+// The groups a ticket belongs to: those its title names, then those its target questions are in (a
+// question's id starts with its group's slug). A target in no known group leaves the title's alone.
+function groupsOf(it) {
+  const targets = targetIdsOf(it.targetQuestionIds);
+  const named = workGroupsOf(it.title), of = (targets.length ? targets : aimedOnly(it)).map(groupOfId);
+  if (!of.length || of.includes(undefined)) return named;
+  return SCORECARD_ORDER.filter((s) => named.includes(s) || of.includes(s));
+}
+// Board tickets ({id, title, desc, notes, status, projectId, mergedAt, statusEnteredAt, targetQuestionIds}) -> the work list:
+// {id, title, projectId, status, column, liveDate ("" until it went live), groups ([] = site-wide), aimedAt (aimedAtOf),
+// liveOn (the Sydney day it went live, "" until then), weekly (true for a ticket of the weekly "Answer
+// Engine fixes" series, else left out)},
 // live ones first, newest first, then Approved, Ready for Testing and Backlog.
 export function workFromItems(items) {
   const out = [];
   for (const it of Array.isArray(items) ? items : []) {
-    if (!it || !isSeoGeoTitle(it.title)) continue;
+    if (!it || !(isSeoGeoTitle(it.title) || targetIdsOf(it.targetQuestionIds).length || aimedOnly(it).length)) continue;
     const merged = dayOf(it.mergedAt);
     let status = String(it.status || "backlog");
     if (status === "archived") { if (!merged) continue; status = "published-live"; }
     if (!WORK_COLUMNS[status]) continue;
     const liveDate = status === "published-live" ? merged || dayOf(it.statusEnteredAt) : "";
-    out.push({ id: String(it.id), title: String(it.title).trim(), projectId: String(it.projectId || ""), status, column: WORK_COLUMNS[status], liveDate, groups: workGroupsOf(it.title), aimedAt: aimedAtOf(it) });
+    const liveOn = status === "published-live" ? sydneyDayOf(it.mergedAt) || sydneyDayOf(it.statusEnteredAt) : "";
+    out.push({ id: String(it.id), title: String(it.title || "").trim(), projectId: String(it.projectId || ""), status, column: WORK_COLUMNS[status], liveDate, liveOn, groups: groupsOf(it), aimedAt: aimedAtOf(it), ...(it.scheduleSeriesId === FIXES_SERIES_ID ? { weekly: true } : {}) });
   }
   return out.sort((a, b) => WORK_ORDER.indexOf(a.status) - WORK_ORDER.indexOf(b.status) || byDate(b.liveDate, a.liveDate) || a.title.localeCompare(b.title));
 }
@@ -1057,6 +1121,7 @@ export function answerText(r) {
 }
 // "#7" / "Page 2 (#14)" / "Not in top 10" / "Not named, not cited" / "#3 · Named, cited".
 export function resultText(r) {
+  if (isNotShown(r)) return "Not shown";
   const parts = [rankText(r), answerText(r)].filter((s) => s && s !== "–");
   return parts.length ? parts.join(" · ") : "–";
 }

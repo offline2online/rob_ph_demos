@@ -8,7 +8,8 @@
 //   2. The grid (#funnel-vis-questions): one AG Grid row per tracked question, a sortable score
 //      column per competitor. Selecting a category sets its Sector filter. A row opens a side panel
 //      with the latest answers, the scores and every run.
-//   3. The detail (#funnel-vis-more) of the selected category, for one AI engine at a time (Google's AI
+//   3. The detail (#funnel-vis-more) of the selected category: whether the fixes that went live
+//      worked, before and after (visibility-fixes.js; Google's results only), then, for one AI engine at a time (Google's AI
 //      answer first; every figure above is Google's only, never mixed): PH vs competitors by run, then folded
 //      away the latest run by surface, the scorecard and weekly trend, the vendors named instead and
 //      the search and AI work.
@@ -26,9 +27,10 @@ import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader } from "./grid-
 import {
   normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, ANSWER_SURFACE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, vendorOf,
   fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
-  WORK_TITLE_PREFIXES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
+  PH_WEBSITE_PROJECT_ID, WORK_TITLE_PREFIXES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
 } from "./visibility-core.js";
-import { PH, SCORE_HELP, NOT_CHECKED, NOBODY, vendorColours, gridRows, gridVendors, nullsLast, phSort, rankedBars, gapTrend, trendSide, checkStatus, STALE_DAYS, endLabels, samePoints } from "./visibility-view-core.js";
+import { fixResults, sameSnapshot, snapshotText, VERDICTS } from "./visibility-fixes.js";
+import { PH, SCORE_HELP, NOT_CHECKED, NOT_SHOWN_TEXT, NOBODY, vendorColours, gridRows, gridVendors, nullsLast, phSort, rankedBars, gapTrend, trendSide, checkStatus, STALE_DAYS, endLabels, samePoints } from "./visibility-view-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const tip = (text) => `<span class="material-symbols-outlined funnel-info" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
@@ -44,9 +46,10 @@ const SCORE_CARD_HELP = `The latest run on its own: the share of questions in th
 const WINDOW_HELP = `The last ${TOP_RULE.runs} runs together`;
 const ENGINE_HELP = "The AI engine the comparison, scorecard and weekly trend below are for. Each engine is counted on its own; In top 10 is always web search.";
 const FIX_HELP = "Questions whose latest AI answer names a competitor and not Personalisation Hub: those naming a leader first, then those naming the most competitors.";
-const GRID_HELP = `One row per tracked question. ${SCORE_HELP} Losing: a competitor is named and Personalisation Hub is not. ${NOT_CHECKED}: no run has an AI answer for it yet.`;
+const GRID_HELP = `One row per tracked question. ${SCORE_HELP} Losing: a competitor is named and Personalisation Hub is not. ${NOT_CHECKED}: no run has an AI answer for it yet. ${NOT_SHOWN_TEXT}: Google showed no AI answer in the last check; it counts in no share.`;
 const TREND_HELP = "Personalisation Hub's distance from the best competitor's score, against the question's run before. – with one run.";
-const WORK_HELP = "Agent tickets doing search and AI work for this area: titles starting \"Search & AI:\" or \"SEO\" that name it, or name no area (site-wide), and the competitor and question each is aimed at. Each live date is marked on the weekly trend.";
+const WORK_HELP = "Agent tickets doing search and AI work for this area: titles starting \"Search & AI:\", \"SEO\" or \"Answer Engine fixes:\", and tickets with target questions or an \"Aimed at:\" line, that name it, or name no area (site-wide), and the competitor and question each is aimed at. Each live date is marked on the weekly trend.";
+const FIXES_HELP = "Each question a website fix targeted, once the fix is live: its last check before that day, the first one after it, and the latest. Leader: the vendor Google's AI answer names first. Needs another approach: still not named, and nothing moved in two checks, counted from the first fix, so the same fix is not asked for again. It ends when a check moves, or when a fix that is not a weekly Answer Engine fixes ticket goes live.";
 // The three measures of Personalisation Hub's own trend: one brand colour, told apart by marker, dash and label.
 const METRIC_LINES = { ranked: { marker: "quad", dash: "2 5" }, named: { marker: "disc", dash: "" }, cited: { marker: "tri", dash: "8 5" } };
 const SHOW = ["losing", "unchecked", "inactive"];
@@ -89,9 +92,13 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       (err) => console.warn("backlog-tracker: visibility checks", err)));
     if (document.documentElement.dataset.consoleRole !== "admin") { workState = "unavailable"; return; }
     // One title range per prefix; firestore.rules lets an admin read every ticket.
-    const sets = WORK_TITLE_PREFIXES.map(() => []);
-    WORK_TITLE_PREFIXES.forEach((p, i) => {
-      unsubs.push(onSnapshot(query(collection(db, "backlogItems"), where("title", ">", p), where("title", "<", `${p}`)), (snap) => {
+    // And every ticket with target questions, whatever its title, and PH Website's own, for those that
+    // name their questions in an "Aimed at:" line only.
+    const items = collection(db, "backlogItems");
+    const queries = WORK_TITLE_PREFIXES.map((p) => query(items, where("title", ">", p), where("title", "<", `${p}`))).concat([query(items, where("targetQuestionIds", "!=", null)), query(items, where("projectId", "==", PH_WEBSITE_PROJECT_ID))]);
+    const sets = queries.map(() => []);
+    queries.forEach((q, i) => {
+      unsubs.push(onSnapshot(q, (snap) => {
         sets[i] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         const byId = new Map(sets.flat().map((x) => [x.id, x]));
         work = workFromItems([...byId.values()]);
@@ -401,10 +408,10 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       const w = el("span", "vis-win"); w.innerHTML = p.data.winners.slice(0, 3).map((k) => markOf(k.key)).join("") + `<span class="qb-line">${esc(p.value)}</span>`;
       return w;
     };
-    const result = (p) => { const w = el("span", "qb-two"), s = el("span", p.data.scores ? "qb-line vis-ph" : "qb-line qb-none", p.data.ph); s.dataset.visPh = p.data.phState; w.append(s); if (p.data.rank) w.append(el("span", "qb-under", p.data.rank)); return w; };
+    const result = (p) => { const w = el("span", "qb-two"), s = el("span", p.data.scores && !p.data.notShown ? "qb-line vis-ph" : "qb-line qb-none", p.data.ph); s.dataset.visPh = p.data.phState; w.append(s); if (p.data.rank) w.append(el("span", "qb-under", p.data.rank)); return w; };
     const score = (k) => (p) => {
       if (!p.data.tracked.includes(k.key)) return muted("–");
-      if (!p.data.scores) return muted(NOT_CHECKED);
+      if (!p.data.scores) return muted(p.data.none);
       const w = el("span", `vis-score${p.value ? "" : " is-zero"}`); w.innerHTML = `${p.value ? markOf(k.key) : ""}<b>${p.value}</b>`;
       return w;
     };
@@ -420,12 +427,12 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       b.innerHTML = icon("more_horiz");
       return b;
     };
-    const winners = () => [[PH.key, PH.name], ...model().vendors.map((k) => [k.key, k.name]), [NOBODY, "No one named"], ["unchecked", NOT_CHECKED]];
+    const winners = () => [[PH.key, PH.name], ...model().vendors.map((k) => [k.key, k.name]), [NOBODY, "No one named"], ["not-shown", NOT_SHOWN_TEXT], ["unchecked", NOT_CHECKED]];
     const { vendors } = model();
     return [
       { colId: "question", field: "question", headerName: "Question", cellRenderer: question, ...head() },
       { colId: "sector", field: "industry", headerName: "Sector", width: 200, valueFormatter: (p) => industryLabel(p.value), tooltipValueGetter: (p) => p.data.sector, ...list(() => VIS_FOCUS_GROUPS.map((s) => [s, industryLabel(s)])), ...head() },
-      { colId: "winner", field: "winner", headerName: "Who is winning", width: 178, cellRenderer: winner, tooltipValueGetter: (p) => p.value, ...list(winners, { keys: (r) => (r.winners.length ? r.winners.map((k) => k.key) : [r.scores ? NOBODY : "unchecked"]) }), ...head() },
+      { colId: "winner", field: "winner", headerName: "Who is winning", width: 178, cellRenderer: winner, tooltipValueGetter: (p) => p.value, ...list(winners, { keys: (r) => (r.winners.length ? r.winners.map((k) => k.key) : [r.scores ? NOBODY : r.notShown ? "not-shown" : "unchecked"]) }), ...head() },
       { colId: "ph", headerName: "PH result", width: 172, valueGetter: (p) => phSort(p.data), comparator: nullsLast, cellRenderer: result, tooltipValueGetter: (p) => [p.data.ph, p.data.rank].filter(Boolean).join(" · "), ...plain("Personalisation Hub in the question's latest results: named and cited by AI answers, and personalisationhub.com's place in the first two pages of search.", () => markOf(PH.key)) },
       ...vendors.map((k) => ({
         colId: `v-${k.key}`, headerName: k.name, width: Math.max(108, 62 + Math.round(k.name.length * 6.8)), valueGetter: (p) => (p.data.scores && p.data.tracked.includes(k.key) ? p.data.scores[k.key].score : null), comparator: nullsLast, cellRenderer: score(k),
@@ -709,9 +716,29 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         + `</tbody></table></div>`
       : `<span class="vis-none" data-vis-work-state="empty">No search and AI work yet</span>`;
   }
+  // "Did last week's fixes work": the category's questions a live fix targets, before and after.
+  const VERDICT_SIDE = { better: "up", worse: "down", "another-approach": "down" };
+  function fixesHtml(v) {
+    let body;
+    if (workState === "unavailable") body = `<span class="vis-none" data-vis-fixes-state="unavailable">Shown to admins</span>`;
+    else if (workState === "loading") body = "";
+    else {
+      const list = fixResults(questions, checks, work).filter((r) => r.industry === v.slug);
+      const cell = (s) => (s ? `${esc(snapshotText(s).replace(/^./, (c) => c.toUpperCase()))}<span class="vis-aim vis-of">${esc(fmtDate(s.date))}</span>` : "–");
+      body = list.length
+        ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-work-table vis-fixes-table" aria-labelledby="funnel-vis-fixes-title"><thead><tr><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Result</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Fix</th></tr></thead><tbody>`
+          + list.map((r) => `<tr data-vis-fixed="${esc(r.id)}" data-vis-verdict="${r.verdict}"><th scope="row" class="funnel-ind-name-col"><button type="button" class="vis-work-link vis-fixed-open" data-vis-open="${esc(r.id)}" aria-haspopup="dialog">${esc(r.text)}</button></th>`
+            + `<td><span class="funnel-delta ${VERDICT_SIDE[r.verdict] || ""}" data-vis-fixed-verdict>${esc(VERDICTS[r.verdict])}</span></td>`
+            + `<td class="vis-aims" data-vis-fixed-before>${cell(r.before)}</td><td class="vis-aims" data-vis-fixed-after>${cell(r.after)}${r.latest && !sameSnapshot(r.after, r.latest) ? `<span class="vis-aim">Latest: ${esc(snapshotText(r.latest))}<span class="vis-aim vis-of">${esc(fmtDate(r.latest.date))}</span></span>` : ""}</td>`
+            + `<td class="vis-aims"><a class="vis-work-link" href="#item-${esc(r.fix.id)}">${esc(r.fix.title)}</a><span class="vis-aim vis-of">Live ${esc(fmtDate(r.liveOn))}</span>${r.again.map((x) => `<span class="vis-aim" data-vis-fixed-again="${esc(x.id)}">Again: <a class="vis-work-link" href="#item-${esc(x.id)}">${esc(x.title)}</a><span class="vis-aim vis-of">Live ${esc(fmtDate(x.liveOn))}</span></span>`).join("")}</td></tr>`).join("")
+          + `</tbody></table></div>`
+        : `<span class="vis-none" data-vis-fixes-state="empty">No fix has gone live yet</span>`;
+    }
+    return `<div class="vis-part" data-vis-fixes="${esc(v.slug)}"><div class="vis-part-head"><h4 id="funnel-vis-fixes-title">Did last week's fixes work</h4>${tip(FIXES_HELP)}</div>${body}</div>`;
+  }
   function detailHtml(all) {
     const v = engineView(all);
-    return `<div data-vis-detail="${esc(v.slug)}">${enginesHtml(v)}${headToHeadHtml(v)}<div class="vis-folds">`
+    return `<div data-vis-detail="${esc(v.slug)}">${fixesHtml(v)}${enginesHtml(v)}${headToHeadHtml(v)}<div class="vis-folds">`
       + folds.html("vis-surfaces", "Latest run by surface", surfacesHtml(v), { help: tip("The latest run's answers on each surface: how many named and cited Personalisation Hub, and named each competitor.") })
       + folds.html("vis-scorecard", "Scorecard and weekly trend", `<div class="vis-two">${scorecardHtml(v)}${trendHtml(v)}</div>`)
       + folds.html("vis-instead", "Named instead", vendorsHtml(v), { help: tip("Vendors named in AI answers to this area's questions, by how many answers named them, over every run.") })

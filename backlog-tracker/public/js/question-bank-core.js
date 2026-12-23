@@ -2,7 +2,7 @@
 // the bank (site-questions-core.js), the console's Help Centre articles and the weekly search and AI
 // checks (visibility-core.js). Pure: no page, no database (tested in test/question-bank-core.test.mjs).
 import { answerLinks, gateOf, isWaiting, marksOf, matchesCheck, ownerQueue, pageLabel, questionKey, GATE_LABELS, MARK_LABELS } from "./site-questions-core.js";
-import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText, rankText, isGoogleRow } from "./visibility-core.js";
+import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText, rankText, isGoogleRow, isNotShown } from "./visibility-core.js";
 
 const SITE = "https://personalisationhub.com";
 export const NO_PAGE = "none"; // the Web page filter's value for a question with no page
@@ -81,13 +81,13 @@ export function aiPerformance(e, visibility) {
   if (!x) return { tracked: false, rows: [], engines: [], runDate: "", question: null };
   return { tracked: true, rows: x.rows, engines: x.engines, runDate: x.rows.length ? x.rows[0].runDate : "", question: x.question };
 }
-// "#4 · Named, not cited": the best rank on any search, and whether Google's AI answer named or cited PH.
+// "#4 · Named, not cited": the best rank on any search, and whether Google's AI answer named or cited PH, or "Not shown".
 export function aiText(ai) {
   if (!ai.tracked) return "Not tracked";
   const ranks = ai.rows.map((r) => r.siteRank).filter((r) => typeof r === "number");
   const any = (k) => { const v = ai.rows.map((r) => r[k]).filter((x) => x != null); return v.length ? v.includes(true) : null; };
   const rank = ranks.length ? rankText({ siteRank: Math.min(...ranks) }) : ai.rows.some((r) => r.siteRank === "none") ? "Not in top 10" : "";
-  return [rank, answerText({ named: any("named"), cited: any("cited") })].filter(Boolean).join(" · ") || "Not checked yet";
+  return [rank, answerText({ named: any("named"), cited: any("cited") }) || (ai.rows.some(isNotShown) ? "Not shown" : "")].filter(Boolean).join(" · ") || "Not checked yet";
 }
 
 // ── The rows ─────────────────────────────────────────────────────────────────
