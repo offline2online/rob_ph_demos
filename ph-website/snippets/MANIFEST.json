@@ -146,8 +146,8 @@
       },
       {
         "name": "alternatives.php",
-        "bytes": 29357,
-        "sha256": "d0c689ad292001dc6912f919d7ec9867f49ff774f00449323869e13a45bcb70a"
+        "bytes": 29616,
+        "sha256": "e4b0fadc24ac6ad3d1a29910eac84f8dd7122130e7623eb40b405df24263b26a"
       },
       {
         "name": "calc-webmcp.js",
@@ -166,8 +166,8 @@
       },
       {
         "name": "comparison.php",
-        "bytes": 94221,
-        "sha256": "c4b58aca158f0a1620bb3a9915e287d9aeea1e0a8b0b73a113e1ff15ee763547"
+        "bytes": 95149,
+        "sha256": "6a235ee84fe1cb52f4283d8de521c8b7ce228abe8b6ee23b17e506d7b813f2ec"
       },
       {
         "name": "connected.php",
@@ -301,8 +301,8 @@
       },
       {
         "name": "omni-platforms.php",
-        "bytes": 28668,
-        "sha256": "93e8b7ddc249a9968c0364eb4e083ed37870c796fa43f71f78fdc45c1b7dcd35"
+        "bytes": 28826,
+        "sha256": "e62efd6d279226ccdc40bb6617a1520c2eb12ef15724f8f0ef6fb9b0b1b6ad0e"
       },
       {
         "name": "operator-content.php",
@@ -350,14 +350,19 @@
         "sha256": "8b4243fd9c38f721fe93dbcb36577541eddea238e2a449911cbbe608e6f7d5f3"
       },
       {
+        "name": "security-claim.php",
+        "bytes": 2941,
+        "sha256": "935598f6bf699d56850e911d486ad4c56b93424ec989a0539d8a732f0fce31a2"
+      },
+      {
         "name": "seo-hygiene.php",
         "bytes": 10254,
         "sha256": "30b32f8f50714f76065e415ed1766553f01ea42173a8eabe424e36f330e8b0be"
       },
       {
         "name": "signage-answers.php",
-        "bytes": 16365,
-        "sha256": "3e02c20e1a2e9a4f261eb1429dac35921fa35f0de6b9c6e0a4e4a44dbbdfa280"
+        "bytes": 21574,
+        "sha256": "e4c79b470b53bb84233573281a4a6165c637c71b33f41669c0729c663356a441"
       },
       {
         "name": "simple-lead.php",
