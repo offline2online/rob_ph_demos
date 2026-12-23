@@ -4780,7 +4780,13 @@ const scenarios = [
       await c.visible("#funnel-compare", "the Compare switch");
       await c.visible("#funnel-filter-btn", "the Filter button");
       assert.strictEqual(await c.page.locator("#funnel-page select:visible").count(), 0, "no dropdowns on the page");
-      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "true", "30D is the default");
+      // q6Za9vUPimOvn76w5cK8: the page opens on the last 7 days, compared with the 7 days before.
+      assert.strictEqual(await c.page.getAttribute('[data-preset="7d"]', "aria-pressed"), "true", "7D is the default");
+      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "false", "30D is no longer the default");
+      assert.strictEqual(await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000), 6, "7 days, today included");
+      assert.strictEqual(await c.page.isChecked("#funnel-compare"), true, "Compare is on by default");
+      assert.match(await c.text("#funnel-count"), / vs /, "the summary names the previous period");
+      await c.page.uncheck("#funnel-compare");
       const setRange = async (from, to) => {
         if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
         await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
@@ -4975,6 +4981,8 @@ const scenarios = [
       await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
       await c.visible("#funnel-ind", "the By industry section");
       await unfold(c, "industries");
       const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
@@ -5058,6 +5066,8 @@ const scenarios = [
       await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
       await c.visible("#funnel-ind", "the By industry section");
       await until(async () => (await c.page.$eval("#funnel-ind", (el) => el.dataset.mode)) === "industry-pages", "the industry-page fallback", 8000);
       const v = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="visitors"]`, (td) => td.textContent.trim());

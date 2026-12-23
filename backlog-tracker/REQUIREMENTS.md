@@ -9350,9 +9350,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   tooltip.
   - **Header row:** the title with its info tooltip and a **status pill**; on
     the right a segmented date control **7D · 30D · 90D · MTD · Custom**
-    (default 30D; Custom opens the from / to dates in a popover, and typing a
+    (default 7D; Custom opens the from / to dates in a popover, and typing a
     date selects Custom), a **Compare** switch and one **Filter** button (with
-    the number of applied filters).
+    the number of applied filters). **The page opens on the last 7 days with
+    Compare on** (23 Dec 2026, ticket q6Za9vUPimOvn76w5cK8; it was 30D with
+    Compare off): the 7 days ending today against the 7 days straight before
+    (`DEFAULT_PRESET` in `funnel-core.js`). The choice is not remembered:
+    every fresh load of the page starts there again.
   - **Filter sheet:** Filter opens a sheet holding Industry, Channel / source,
     Campaign, Ad group / creative, Company, Region / country and Content
     touched (each with its info tooltip), Clear all and Done. A side sheet on
