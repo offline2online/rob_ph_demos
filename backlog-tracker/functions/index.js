@@ -29,6 +29,7 @@ const buildPreflight = require("./build-preflight");
 const usageLimits = require("./usage-limits");
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
+const weeklyBlog = require("./weekly-blog");
 const modelSuggest = require("./model-suggest");
 const skillBindings = require("./skill-bindings");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk): a flagged ticket's
@@ -516,7 +517,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
       if (throttled) { deferNow(); continue; }
       // Skills per ticket (Flow 8/9): the global list plus this project's and
       // this area's, and ph-designer for a UI ticket, each with its reason.
-      const skills = skillsForItem && !weeklyVisibility.isWeekly(item) ? skillsForItem(item) : [];
+      const skills = skillsForItem && !weeklyVisibility.isWeekly(item) && !weeklyBlog.isBlog(item) ? skillsForItem(item) : [];
       // The advisor pre-flight's pick: the model this build fires on and why.
       const picked = (planFor && planFor(item)) || buildPreflight.preflightPlan(item);
       // Usage limits (Faw9GxbibepaXQxZoidk): a model that is capped is not
@@ -533,7 +534,10 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
         const buildAttemptId = newBuildAttemptId();
         const startedAt = new Date();
         // The weekly visibility check runs no build: its own text, no skills.
-        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix }) : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
+        const text = weeklyVisibility.isWeekly(item) ? weeklyVisibility.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix })
+          // The weekly blog run (functions/weekly-blog.js): its draft or publish step, never a build.
+          : weeklyBlog.isBlog(item) ? weeklyBlog.fireText({ item, projectId, projectName, buildAttemptId, now: startedAt.getTime(), suffix })
+          : perItemFireText({ item, siblings: items, projectId, projectName, prefix: `${prefix || ""}${skillBindings.skillsBlock(skills, "BUILD")}`, suffix, buildAttemptId, builtOn: builtOnById[item.id] || [], requiredConnectors, plan });
         // An owner-tagged ticket fires through its owner's own binding
         // (functions/owner-firing.js); everything else through fireUrl/token.
         const creds = (credentialsFor && credentialsFor(item, plan.model)) || { fireUrl, token };
@@ -876,7 +880,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           // The tag goes when a build starts. For a test build, one fired while
           // the limit still stands, that is its first heartbeat (sweepUsageLimits).
           const testing = item && item.usageLimit && usageLimits.capsOn(usageCaps, f.account, f.model).length > 0;
-          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(f.sessionId && item && item.usageLimit && !testing ? { usageLimit: null } : {}), ...(f.sessionId && item && item.startRetryAt ? { startRetryAt: null } : {}), ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...weeklyVisibility.firstStart(item, f), ...preflight }, { merge: true });
+          await db.collection("backlogItems").doc(f.itemId).set({ lastFire, ...(f.sessionId && item && item.usageLimit && !testing ? { usageLimit: null } : {}), ...(f.sessionId && item && item.startRetryAt ? { startRetryAt: null } : {}), ...(lastFire.buildAttemptId ? { buildAttemptId: lastFire.buildAttemptId } : {}), ...(item && item.queuedAfter ? { queuedAfter: null } : {}), ...weeklyVisibility.firstStart(item, f), ...weeklyBlog.firstStart(item || {}, f), ...preflight }, { merge: true });
         } catch (err) {
           logger.error("Couldn't record the fire outcome on the card", { projectId: event.params.projectId, itemId: f.itemId, error: err instanceof Error ? err.message : String(err) });
         }

@@ -81,6 +81,9 @@ const scheduleTime = require("../functions/schedule-time");
 // The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
 const weekly = require("../functions/weekly-visibility");
 const visibilityCore = require("../functions/visibility-core");
+// The weekly blog post (lwxXgb1dPU9d3v2Yifrj): the same kind of series, on PH Website.
+const weeklyBlog = require("../functions/weekly-blog");
+const kanbanCore = require("../functions/kanban-core");
 const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
@@ -1355,7 +1358,7 @@ async function putUsageCap(id, cap) {
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
 // A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
-const waitsForTrain = (item, project) => !!project.trainLocked && !weekly.isWeekly(item);
+const waitsForTrain = (item, project) => !!project.trainLocked && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -1942,7 +1945,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       }
       const notes = await appendNote(item, plan.reason);
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
-      const due = weekly.isWeekly(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
+      const due = weekly.isWeekly(item) || weeklyBlog.isBlog(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
       const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
       const scheduledRun = run && !seriesId ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
@@ -2092,6 +2095,109 @@ async function createNextWeeklyRun(cards, settings, now) {
   if (made) cards.push({ id: next.id, ...next.fields });
   console.log(`[weekly-visibility] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
   return made ? next.id : null;
+}
+
+// ── The weekly blog post (lwxXgb1dPU9d3v2Yifrj, 23 Dec 2026) ───────────────
+// One PH Website ticket a week; the rules are in functions/weekly-blog.js. Every
+// run of this job: read the approval of each run that waits for one, settle what
+// ended, start the publish step of a run approved in time, then make sure one
+// ticket is upcoming. A post is only ever scheduled by that publish step, so
+// nothing here can put an unapproved post live.
+async function kanbanTaskOrNull(key) {
+  const k = String(key || "").trim().toUpperCase();
+  return /^PH-\d+$/.test(k) ? getDocOrNull(`kanbanTasks/${k}`) : null;
+}
+async function settleBlogRun(card, action, reason, now) {
+  const stamp = new Date(now);
+  const completed = action === "finish";
+  const state = completed ? "completed" : action === "not-approved" ? "not-approved" : "missed";
+  const notes = await appendNote(card, weeklyBlog.settleComment(card, action, reason));
+  await patchItem(card.id, {
+    ...weeklyPatch({ state, settledAt: stamp, missedReason: completed ? null : reason }),
+    usageLimit: null, usageRestartAt: null, startRetryAt: null, scheduledBuildAt: null, rebuildRequestedAt: null, buildAfterTrain: false, blocked: null, patchReady: false,
+    ...(completed ? { status: "published-live", noDeploymentRequired: true } : { status: "archived", archivedAt: stamp }),
+    notes, updatedAt: stamp.toISOString(),
+  });
+  card.weeklyCheck = { ...card.weeklyCheck, state, missedReason: completed ? null : reason, settledAt: stamp };
+  card.status = completed ? "published-live" : "archived";
+  console.log(`[weekly-blog] ${card.id}: ${completed ? "completed" : `${state}, ${reason}`}`);
+  return completed;
+}
+async function sweepWeeklyBlog(now = Date.now()) {
+  const seriesPath = `scheduleSeries/${weeklyBlog.SERIES_ID}`;
+  let series = await getDocOrNull(seriesPath);
+  if (!series) {
+    await createItem(weeklyBlog.SERIES_ID, weeklyBlog.seriesFrom(now), "scheduleSeries");
+    series = await getDocOrNull(seriesPath);
+    if (!series) throw new Error("the series record could not be read back");
+  }
+  const settings = weeklyBlog.settingsFrom(series);
+  const cards = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "weeklyCheck.kind" }, op: "EQUAL", value: { stringValue: weeklyBlog.KIND } } },
+  });
+  // An approval that cannot be read throws: that run waits for the next pass, which is the safe side.
+  const approvals = new Map();
+  for (const c of cards.filter((x) => weeklyBlog.isOpen(x) && weeklyBlog.stateOf(x) === "awaiting-approval")) {
+    approvals.set(c.id, weeklyBlog.approvalOf(c, await kanbanTaskOrNull((c.weeklyCheck.report || {}).kanbanKey), kanbanCore));
+  }
+  const plan = weeklyBlog.sweepPlan(cards, settings, now, approvals);
+  let completedNow = null;
+  for (const s of plan.settle) if (await settleBlogRun(s.card, s.action, s.reason, now)) completedNow = s.card;
+  // The board keeps the latest finished run only.
+  if (completedNow) {
+    for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {
+      await patchItem(c.id, { status: "archived", archivedAt: new Date(now), updatedAt: new Date(now).toISOString() });
+    }
+  }
+  for (const { card: c } of plan.await) {
+    const publishAt = new Date(weeklyBlog.publishAtOf(c));
+    c.weeklyCheck = { ...c.weeklyCheck, state: "awaiting-approval", publishAt };
+    const notes = await appendNote(c, weeklyBlog.awaitComment(c));
+    await patchItem(c.id, { ...weeklyPatch({ state: "awaiting-approval", publishAt }), notes, updatedAt: new Date(now).toISOString() });
+    console.log(`[weekly-blog] ${c.id}: draft in, waiting for approval`);
+  }
+  for (const { card: c } of plan.publish) {
+    const project = await getProject(c.projectId).catch(() => null);
+    if (!project) continue; // read again on the next pass
+    const notes = await appendNote(c, weeklyBlog.approvedComment(c));
+    // rebuildRequestedAt in the same write: if this job stops before it asks for
+    // the session, sweepRebuildRequests sees the request and asks again.
+    await patchItem(c.id, { ...weeklyPatch({ state: "approved", approvedAt: new Date(now) }), rebuildRequestedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+    c.weeklyCheck = { ...c.weeklyCheck, state: "approved", approvedAt: new Date(now) };
+    queueBuildRequest(project, c.id);
+    console.log(`[weekly-blog] ${c.id}: approved, starting the publish step`);
+  }
+  for (const { card: c, reason } of plan.cancel) {
+    const notes = await appendNote(c, reason);
+    await patchItem(c.id, { ...weeklyPatch({ state: "cancelled", settledAt: new Date(now) }), scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(c, { status: "archived", scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, state: "cancelled" } });
+  }
+  for (const h of plan.hold) {
+    await patchItem(h.card.id, { scheduledBuildAt: new Date(h.at), usageLimit: null, usageRestartAt: null, rebuildRequestedAt: null, startRetryAt: null, updatedAt: new Date(now).toISOString() });
+    h.card.scheduledBuildAt = h.at;
+  }
+  for (const m of plan.move) {
+    const notes = await appendNote(m.card, `${m.resumed ? "The weekly blog post was resumed after this run's time had passed" : "The weekly blog post's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weeklyBlog.titleFor(m.at), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
+  }
+  const asked = weeklyBlog.runNowPlan(cards, series, now);
+  if (asked) {
+    if (asked.ticket && await createItem(asked.ticket.id, asked.ticket.fields)) cards.push({ id: asked.ticket.id, ...asked.ticket.fields });
+    await patchDocFields(seriesPath, { runNowHandledAt: new Date(asked.asked) });
+    console.log(`[weekly-blog] run now: ${asked.ticket ? `created ${asked.ticket.id}` : "a run is already under way, nothing created"}`);
+  }
+  let made = null;
+  if (plan.needsNext) {
+    const count = weeklyBlog.missedInARow(cards);
+    const last = cards.filter((c) => ["missed", "not-approved"].includes(c.weeklyCheck.state) && weeklyBlog.isRegular(c)).sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
+    const next = weeklyBlog.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
+    if (await createItem(next.id, next.fields)) { cards.push({ id: next.id, ...next.fields }); made = next.id; }
+    console.log(`[weekly-blog] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
+  }
+  await syncSeries(seriesPath, series, weeklyBlog.seriesState(cards, series, settings), now);
+  return made;
 }
 
 async function getItem(itemId) {
@@ -6358,8 +6464,8 @@ async function leaveDeployQueue(projectId) {
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
   // A weekly check run changes data, never code: nothing it hands over lands.
-  if (weekly.isWeekly(item)) {
-    const notes = await appendNote(item, "A patch was handed over on a weekly check run and was not used: these runs change data, not code.");
+  if (weekly.isWeekly(item) || weeklyBlog.isBlog(item)) {
+    const notes = await appendNote(item, "A patch was handed over on a weekly run and was not used: these runs change data or content, not code.");
     await patchItem(item.id, { patchReady: false, notes, updatedAt: new Date().toISOString() });
     return;
   }
@@ -9738,6 +9844,11 @@ async function main() {
     console.error(`[weekly-visibility] sweep failed: ${err.message}`);
   }
   try {
+    await sweepWeeklyBlog();
+  } catch (err) {
+    console.error(`[weekly-blog] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepScheduledBuilds();
   } catch (err) {
     console.error(`[schedule] sweep failed: ${err.message}`);
@@ -10014,7 +10125,7 @@ module.exports = {
   patchBaseFor, dependenciesLanded, buildRequestFields, migrationNumberClashes,
   // test/rebuild-requests.test.js — a requested rebuild either starts or the card says it didn't
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
-  sweepScheduledBuilds, sweepWeeklyVisibility,
+  sweepScheduledBuilds, sweepWeeklyVisibility, sweepWeeklyBlog,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
