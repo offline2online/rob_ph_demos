@@ -10,7 +10,11 @@
 //   h1-lines  the H1 wraps to more than three lines (1280 wide only);
 //   button    the primary button is not visible without scrolling (1280x800 only);
 //   overlap   a hero text block (H1, subhead, intro, button, pointer line) overlaps another or overflows its column or the viewport;
-//   intro / h1  the hero has no intro paragraph (15+ words before the primary button), no primary button, or no H1 at all.
+//   intro / h1  the hero has no intro paragraph (15+ words before the primary button), no primary button, or no H1 at all;
+//   stylesheet  one of the page's own stylesheets did not load (HTTP 404, 410 or 5xx), so the hero was measured without it (23 Dec 2026,
+//               ticket oHzRO8IiTcmvP5qCjyyZ: /run-your-own-rmn/ failed h1-lines, button and overlap on 22 Dec 2026 only because its three
+//               generated Elementor stylesheets, local-<page id>-frontend-*.css, did not load). The line names the file. A stylesheet
+//               that answers 429 or 503, is challenged or does not arrive is "could not check" (exit 2), never a layout fail.
 // It always runs on a RENDERED page, never on snippet output alone.
 //
 // The same checkHero() runs offline in the train on fixture heroes and on every industry-faq.php entry's hero filled by
@@ -34,8 +38,8 @@
 //                                                             did not cause it, 17 Dec 2026)
 //   --fixes store-sites                                       pages whose hero a ticket sets out to fix: must pass outright, no exceptions
 //   --dry-run                                                 list the pages and checks, touch nothing
-// Exit codes: 0 pass, 1 layout fail, 2 could not check (a page did not answer 200, redirected, showed a login page, or Playwright /
-// Chromium is not available). Exit 2 is never a pass: the session sets the ticket BLOCKED.
+// Exit codes: 0 pass, 1 layout fail, 2 could not check (a page did not answer 200, redirected, showed a login page, one of its own
+// stylesheets was rate limited or did not arrive, or Playwright / Chromium is not available). Exit 2 is never a pass: the session sets the ticket BLOCKED.
 import { createRequire } from "module";
 import fs from "fs";
 import path from "path";
@@ -48,7 +52,7 @@ export const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },
   { name: "mobile", width: 390, height: 844 },
 ];
-export const CHECKS = ["h1", "intro", "button", "between", "pointers", "updated", "h1-lines", "overlap"];
+export const CHECKS = ["h1", "intro", "button", "between", "pointers", "updated", "h1-lines", "overlap", "stylesheet"];
 
 /** The pages: every industry page and every feature page (ai-hygiene.php's own lists, so a new page is checked by itself) plus /run-your-own-rmn/. */
 export function heroPages() {
@@ -165,6 +169,25 @@ export function unusable(status, requested, final, html) {
   return "";
 }
 
+/**
+ * Judges one stylesheet request the page made (23 Dec 2026, ticket oHzRO8IiTcmvP5qCjyyZ). status is the HTTP status, or 0 when the
+ * request failed without an answer; challenged is true when the answer carries Cloudflare's cf-mitigated header.
+ * Returns null when there is nothing to say: it loaded, or it is another host's (a third-party widget's stylesheet is not the page's
+ * layout, and a sandbox often cannot reach those hosts). Otherwise { kind: "fail", detail } for a stylesheet that is gone or broken
+ * (the hero was measured without it: a named layout failure, exit 1), or { kind: "error", detail } when the answer says nothing about
+ * the page (rate limited, challenged, unavailable for a moment, or no answer: could not check, exit 2).
+ */
+export function stylesheetProblem(pageUrl, sheetUrl, status, challenged = false) {
+  let page, sheet;
+  try { page = new URL(pageUrl); sheet = new URL(sheetUrl); } catch { return null; }
+  if (sheet.host !== page.host) return null;
+  const name = sheet.pathname;
+  if (!status) return { kind: "error", detail: "stylesheet " + name + " did not arrive (the request failed)" };
+  if (status < 400) return null;
+  if (status === 429 || status === 503 || challenged) return { kind: "error", detail: "stylesheet " + name + " answered HTTP " + status + (challenged ? " (a challenge)" : status === 429 ? " (rate limited)" : "") };
+  return { kind: "fail", detail: "\"" + name + "\" did not load (HTTP " + status + "): the hero was measured without it" };
+}
+
 /** Runs checkHero on one loaded page and viewport. */
 export async function checkLoaded(page, viewport) {
   return page.evaluate(checkHero, { desktop: viewport.width >= 1000 });
@@ -260,6 +283,11 @@ export async function main(argv) {
         }
         const page = await ctx.newPage();
         const row = { label: t.label, url: t.url, viewport: vp.width + "x" + vp.height, failures: [], info: null, error: null };
+        // Every stylesheet the page asks for, as it was answered (stylesheetProblem() judges them once the page has loaded).
+        const sheets = [];
+        const isSheet = (req) => req.resourceType() === "stylesheet" || /\.css$/i.test(req.url().split(/[?#]/)[0]);
+        page.on("response", (res) => { if (isSheet(res.request())) sheets.push({ url: res.url(), status: res.status(), challenged: !!res.headers()["cf-mitigated"] }); });
+        page.on("requestfailed", (req) => { if (isSheet(req)) sheets.push({ url: req.url(), status: 0, challenged: false }); });
         try {
           const res = await page.goto(t.url, { waitUntil: "load", timeout: 60000 });
           const why = unusable(res ? res.status() : 0, t.url, page.url(), await page.content());
@@ -268,7 +296,19 @@ export async function main(argv) {
             await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
             await page.evaluate(() => (document.fonts ? document.fonts.ready : null)).catch(() => {});
             const r = await checkLoaded(page, vp);
-            row.failures = r.failures; row.info = r.info;
+            const seen = new Set(), problems = [];
+            const answered = new Set(sheets.filter((s) => s.status).map((s) => s.url));
+            for (const s of sheets) {
+              if (!s.status && answered.has(s.url)) continue; // an answer that Chromium then dropped (a 404 page is not CSS): the status is the news
+              const p = stylesheetProblem(page.url(), s.url, s.status, s.challenged);
+              if (p && !seen.has(p.detail)) { seen.add(p.detail); problems.push(p); }
+            }
+            const blocked = problems.filter((p) => p.kind === "error");
+            if (blocked.length) row.error = blocked.map((p) => p.detail).join("; ");
+            row.failures = problems.filter((p) => p.kind === "fail").map((p) => ({ check: "stylesheet", detail: p.detail })).concat(r.failures);
+            // How many of Elementor's generated stylesheets loaded: a link missing from cached HTML is not a failed request, so a
+            // failing page prints this count to compare with a passing run.
+            row.info = { ...r.info, generatedCss: sheets.filter((s) => s.status >= 200 && s.status < 400 && /\/uploads\/elementor\/css\//.test(s.url)).length };
             if (a.shots) {
               fs.mkdirSync(a.shots, { recursive: true });
               await page.screenshot({ path: path.join(a.shots, t.label + "-" + vp.name + "-top.png") });
@@ -282,7 +322,7 @@ export async function main(argv) {
         rows.push(row);
         await ctx.close();
         const mark = row.error ? "COULD NOT CHECK" : row.failures.length ? "FAIL" : "PASS";
-        console.log(mark.padEnd(15) + " " + t.label + " " + row.viewport + (row.error ? ": " + row.error : row.failures.map((f) => "\n                  " + f.check + ": " + f.detail).join("")));
+        console.log(mark.padEnd(15) + " " + t.label + " " + row.viewport + (row.error ? ": " + row.error : row.failures.map((f) => "\n                  " + f.check + ": " + f.detail).join("") + (row.failures.length ? "\n                  (generated Elementor stylesheets loaded: " + row.info.generatedCss + ")" : "")));
       }
     }
   } finally {
