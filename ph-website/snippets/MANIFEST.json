@@ -137,6 +137,11 @@
         "sha256": "f23faa66e62f909d9aac08b1f9050fc682d1f6c14a2cea5819d0e6dd3333149e"
       },
       {
+        "name": "alternatives.php",
+        "bytes": 28585,
+        "sha256": "0d93ae26149b2dee20cba543e7a914e76ba3499cebc827382e686172d0123a9b"
+      },
+      {
         "name": "calc-webmcp.js",
         "bytes": 7551,
         "sha256": "007dfec985a95bfb5d4fb80bf5e1f1769a33e52b80a6668f754ccee944848492"
@@ -273,8 +278,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9233,
-        "sha256": "00585d8e9685d420b5ff26e2c1dda3a868029822e12ea6787f39a520b5f0bf82"
+        "bytes": 9277,
+        "sha256": "d9ecfdab5796b77c6fe297054c815b92cc2cd358ea1f6527476068b4d90e4191"
       },
       {
         "name": "md.php",
