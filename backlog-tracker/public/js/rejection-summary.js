@@ -6,6 +6,7 @@
 // and gives every rejection (a person's Failed testing or Eject from train,
 // the automation's send-back) and every "held, main is broken" as one line,
 // newest first. Plain ESM, no DOM: test/rejection-summary.test.mjs.
+import { buildsOf, buildsText, reworkMinutesOf, formatMinutes, causeLabel, outcomeText } from "./rework-log.js";
 
 const MAX = 280;
 const clip = (s) => (s.length > MAX ? `${s.slice(0, MAX - 1)}…` : s);
@@ -73,6 +74,8 @@ const VERB = { "sent-back": "Sent back", ejected: "Ejected", held: "Held", uncou
 // fields (sendBacks, written by the automation and the MCP server — see
 // functions/test-rounds.js). Read those first, newest first, in the same
 // shape as rejectionsOf; a card without them falls back to its notes.
+// The rework log is on the same entries: each one's cause, what was done about
+// it and how long it took (rework-log.js).
 export function storedRejections(item) {
   if (!item || !Array.isArray(item.sendBacks) || !item.sendBacks.length) return null;
   return item.sendBacks.map((s) => {
@@ -80,12 +83,19 @@ export function storedRejections(item) {
     const counted = s.counted !== false;
     const kind = held ? "held" : (counted ? "sent-back" : "uncounted");
     const line = s.by === "person" && s.category && !String(s.line || "").startsWith(`${s.category}:`) ? `${s.category}: ${s.line || ""}` : String(s.line || "");
-    return { kind, who: s.by === "tests" ? "automation" : (s.who || "a tester"), at: toDate(s.at), line: clip(line) };
+    return { kind, who: s.by === "tests" ? "automation" : (s.who || "a tester"), at: toDate(s.at), line: clip(line), cause: s.cause, outcome: outcomeText(s) };
   }).sort((a, b) => (b.at ? b.at.getTime() : 0) - (a.at ? a.at.getTime() : 0));
 }
 
+const reworkHTML = (r) => `<span class="rejection-rework"><b>${esc(causeLabel(r.cause))}</b>${r.outcome ? ` · ${esc(r.outcome)}` : ""}</span>`;
+// A card with no stored build count: at least one build per send-back, and the one on the board now.
+function loopBuilds(item, backs) {
+  return buildsOf(item, Math.max(Number(item.testRound) || 0, backs + (item.status && item.status !== "backlog" ? 1 : 0)));
+}
+
 // The block above a ticket's comments: one headline ("Sent back 2×: <why>")
-// and one line per earlier rejection. "" when the ticket was never sent back.
+// and one line per earlier rejection, each with its cause and rework, and the
+// ticket's builds and total rework time. "" when the ticket was never sent back.
 export function rejectionSummaryHTML(item) {
   const list = storedRejections(item) || rejectionsOf(item && item.notes);
   if (!list.length) return "";
@@ -94,10 +104,14 @@ export function rejectionSummaryHTML(item) {
   const head = latest.kind === "held" || latest.kind === "uncounted"
     ? `${latest.kind === "held" ? "Held, not sent back" : "Sent back, not counted"}${backs ? ` (sent back ${backs}× before)` : ""}`
     : `${VERB[latest.kind]} ${backs}×`;
-  const rows = list.slice(1).map((r) => `<li${r.kind === "uncounted" || r.kind === "held" ? ' class="rejection-uncounted"' : ""}><span class="rejection-when">${esc(when(r.at))}</span><span class="rejection-kind">${VERB[r.kind]}</span><span class="rejection-why">${esc(r.line)}</span></li>`).join("");
+  const builds = loopBuilds(item, backs);
+  const minutes = reworkMinutesOf(item, item.sendBacks);
+  const totals = [builds ? buildsText(builds) : "", minutes ? `${formatMinutes(minutes)} of rework` : "No rework time recorded"].filter(Boolean).join(" · ");
+  const rows = list.slice(1).map((r) => `<li${r.kind === "uncounted" || r.kind === "held" ? ' class="rejection-uncounted"' : ""}><span class="rejection-when">${esc(when(r.at))}</span><span class="rejection-kind">${VERB[r.kind]}</span><span class="rejection-why">${esc(r.line)}</span>${reworkHTML(r)}</li>`).join("");
   return `<div class="rejection-summary" role="note">
-    <p class="rejection-summary-head"><span class="material-symbols-outlined" aria-hidden="true">${latest.kind === "held" || latest.kind === "uncounted" ? "pan_tool" : "undo"}</span><b>${esc(head)}</b>${latest.at ? ` <span class="rejection-when">${esc(when(latest.at))}</span>` : ""}<br>${esc(latest.line)}</p>
+    <p class="rejection-summary-head"><span class="material-symbols-outlined" aria-hidden="true">${latest.kind === "held" || latest.kind === "uncounted" ? "pan_tool" : "undo"}</span><b>${esc(head)}</b>${latest.at ? ` <span class="rejection-when">${esc(when(latest.at))}</span>` : ""}<br>${esc(latest.line)}<br>${reworkHTML(latest)}</p>
     ${rows ? `<p class="rejection-summary-earlier">Earlier</p><ol class="rejection-summary-list">${rows}</ol>` : ""}
+    <p class="rejection-totals">${esc(totals)}</p>
   </div>`;
 }
 

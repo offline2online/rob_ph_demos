@@ -4746,10 +4746,11 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const heldKey = `${t.workflow}@${baseSha}:base-red`;
   if (!keys.includes(heldKey)) {
     const summary = failureSummaryOf(baseRun.id, ghLog);
+    // Not sent back, and not the ticket's fault: recorded, uncounted. Before the
+    // note, which a card with no stored send-backs would be read from.
+    const held = testRounds.recordSendBack(culprit, { at: new Date(), by: "tests", category: "main is broken", line: `main is broken: ${summary || `${t.label} fail on main too`}`, counted: false, cause: "unrelated-test", action: "carried-on" });
     const notes = await appendNote(culprit, heldForMainNote(t.label, baseSha.slice(0, 7), baseRun.url, summary), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
     culprit.trainTestReruns = withKey(culprit.trainTestReruns, heldKey);
-    // Not sent back, and not the ticket's fault: recorded, uncounted.
-    const held = testRounds.recordSendBack(culprit, { at: new Date(), by: "tests", category: "main is broken", line: `main is broken: ${summary || `${t.label} fail on main too`}`, counted: false });
     await save({ notes, trainTestReruns: culprit.trainTestReruns, ...(held || {}) });
     console.log(`[train-base] ${branch}: ${t.workflow} is red on main at ${baseSha.slice(0, 7)} too — ${culprit.id} is not sent back`);
   }
@@ -4814,7 +4815,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
           const notes = await appendNote(c, flakyNote(t.label, c.deployCommit, runs[c.deployCommit].url, flakySummary), { key: noteKeys.trainTest(c.deployCommit, t.workflow, runs[c.deployCommit].id) });
           // Recorded as a send-back that does not count (no round, no cap):
           // a flaky red is not the ticket's fault.
-          const flaky = testRounds.recordSendBack(c, { at: new Date(), by: "tests", category: "flaky", line: `${t.label} failed, then passed when re-run${flakySummary ? ` (flaky: ${flakySummary})` : ""}`, counted: false });
+          const flaky = testRounds.recordSendBack(c, { at: new Date(), by: "tests", category: "flaky", line: `${t.label} failed, then passed when re-run${flakySummary ? ` (flaky: ${flakySummary})` : ""}`, counted: false, cause: "unrelated-test", action: "carried-on" });
           c.notes = notes;
           c.trainTestReruns = withKey(c.trainTestReruns, key);
           await patchItem(c.id, { notes, trainTestReruns: c.trainTestReruns, ...(flaky || {}), updatedAt: new Date().toISOString() });
@@ -4894,7 +4895,10 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         // rebuilt as it is: at the cap (3, then 5, …) the senior model takes
         // it once the revert is done. No project: nothing to rebuild onto, as before.
         const failedAt = new Date();
-        const loop = testRounds.recordSendBack(culprit, { at: failedAt, by: "tests", category: "tests", summary: summary || `${t.label} failed`, text });
+        // The same tests pass without this ticket (or main could not be tried),
+        // so it is the ticket's: its code, or a document or file it left out.
+        const cause = testRounds.testCause(summary);
+        const loop = testRounds.recordSendBack(culprit, { at: failedAt, by: "tests", category: "tests", summary: summary || `${t.label} failed`, text, cause });
         const loopState = { ...testRounds.loopState(culprit), ...(loop || {}) };
         const plan = !project
           ? selfHealPlan(culprit, project, `${summary ? `${summary}\n` : ""}${text}`, { ignoreLock: true })
@@ -4910,7 +4914,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         await patchItem(culprit.id, {
           status: "backlog",
           revertRequested: true,
-          lastFailureReason: { category: "tests", summary: summary || `${t.label} failed`, text, action: "failed-testing", at: failedAt },
+          lastFailureReason: { category: "tests", summary: summary || `${t.label} failed`, text, action: "failed-testing", at: failedAt, cause },
           notes,
           updatedAt: new Date().toISOString(),
           ...(loop || {}),
@@ -6371,6 +6375,29 @@ async function leaveDeployQueue(projectId) {
   }
 }
 
+// What was done about the send-back a landing answers (rework log): the same
+// patch as the one taken off, a build session's new one, or a hand-made fix
+// with no build started since. Pure.
+function reworkAction(item, samePatch) {
+  if (samePatch) return "resubmitted";
+  const last = testRounds.loopState(item).sendBacks.slice(-1)[0];
+  const built = [item.lastFire && item.lastFire.at, item.buildSession && item.buildSession.heartbeatAt].map((v) => timeMs(v)).filter(Number.isFinite);
+  return last && !built.some((ms) => ms > timeMs(last.at)) ? "patched" : "rebuilt";
+}
+// Does `sha` make the very change the card's last revert took off? Compared by
+// git's patch id, so what landed around it in between makes no difference.
+function isSamePatchAsReverted(item, sha) {
+  const revert = (Array.isArray(item.revertedCommits) ? item.revertedCommits : []).filter(Boolean).slice(-1)[0];
+  if (!revert) return false;
+  const patchId = (from, to) => run("git", ["patch-id", "--stable"], {
+    input: `${run("git", ["diff", from, to], { maxBuffer: 64 * 1024 * 1024 })}\n`, stdio: ["pipe", "pipe", "pipe"],
+  }).split(" ")[0];
+  try {
+    const taken = patchId(revert, `${revert}^`);
+    return !!taken && taken === patchId(`${sha}^`, sha);
+  } catch { return false; } // the reverted commit is gone (the train was reset): treated as a new patch
+}
+
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
   // A weekly check run changes data, never code: nothing it hands over lands.
@@ -6413,7 +6440,7 @@ async function processApplyPatch(item) {
       `The build session has to complete them from the code and the spec in the same PATCH as its patch (ROUTINE_INSTRUCTIONS.md → "Complete the intake sections first").`;
     const plan = selfHealPlan(item, project, why);
     const notes = await appendNote(item, `${why} ${plan.sentence}`);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The ticket's Test steps, Dependencies or Spec reference were left unfilled" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
   }
@@ -6429,7 +6456,7 @@ async function processApplyPatch(item) {
     const project = await getProject(item.projectId).catch(() => null);
     const plan = selfHealPlan(item, project, previewRefusal.why);
     const notes = await appendNote(item, `${previewRefusal.why} ${plan.sentence}`);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "No working preview link was handed over with the patch" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
   }
@@ -6450,7 +6477,7 @@ async function processApplyPatch(item) {
   if (modelRefusal) {
     console.log(`[apply-patch] ${item.id}: refusing — Fable ticket handed back by ${item.builtByModel || "an unrecorded model"}; queued for Fable again`);
     const notes = await appendNote(item, modelRefusal.why);
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "Built on a model this ticket may not use" }) });
     const project = await getProject(item.projectId).catch(() => null);
     if (modelRefusal.requeue && project && !project.trainLocked) queueBuildRequest(project, item.id);
     return;
@@ -6516,7 +6543,7 @@ async function processApplyPatch(item) {
         `itself with the repository's secrets. patchReady has been cleared; a change that genuinely needs ` +
         `a new workflow or new triggers has to be pushed by a person.`
       );
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: `Workflow change refused: ${problems.join("; ")}` }) });
       return;
     }
   }
@@ -6559,7 +6586,7 @@ async function processApplyPatch(item) {
       `project genuinely has no single folder, mark that there instead and re-patch with paths already relative ` +
       `to the repo root.`
     );
-    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes });
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The patch's file paths are not relative to the repo root" }) });
     return;
   }
 
@@ -6662,7 +6689,7 @@ async function processApplyPatch(item) {
           `(another ticket landed first, or main was merged in), so its edits could not be carried onto the current file automatically.`;
         const plan = selfHealPlan(item, project, why);
         const notes = await appendNote(item, `${why} ${plan.action === "rebuild" ? "A rebuild against the current files was requested automatically; this card will say when it starts." : plan.sentence}`);
-        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "ticket-conflict", line: `Another change landed first in ${rebase.conflicts.join(", ")}` }), ...plan.fields });
         if (plan.action === "rebuild") queueBuildRequest(project, item.id);
         return;
       }
@@ -6690,7 +6717,7 @@ async function processApplyPatch(item) {
         `Built in parallel, both picked the same "next" number, and the migration runner keys on it, so one of the two would never run.`;
       const plan = selfHealPlan(item, project, why);
       const notes = await appendNote(item, `${why} ${plan.action === "rebuild" ? "A rebuild against the current branch (which will pick the next free number) was requested automatically; this card will say when it starts." : plan.sentence}`);
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "ticket-conflict", line: `Migration number already taken: ${what}` }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
       return;
     }
@@ -6710,7 +6737,7 @@ async function processApplyPatch(item) {
       const why = docsUnmet.map(docsImpactRefusalNote).join(" ");
       const plan = selfHealPlan(item, project, why);
       const notes = await appendNote(item, `${why} ${plan.sentence}`);
-      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...plan.fields });
+      await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "docs-wrong", line: docsUnmet.map(docsImpactRefusalNote).join(" ") }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
       return;
     }
@@ -6788,7 +6815,7 @@ async function processApplyPatch(item) {
       if (contractReview.needsContractReview(item)) text += " The upstream contract change this ticket was flagged for was reviewed by this build, which needed no change, so the flag was cleared.";
       const notes = await appendNote(item, text, revertKey ? { key: revertKey } : {});
       await patchItem(item.id, {
-        ...outcome.fields, ...(outcome.fields.status === "ready-for-testing" ? testRounds.arrivalFields(item) : {}),
+        ...outcome.fields, ...(outcome.fields.status === "ready-for-testing" ? testRounds.arrivalFields(item, { action: "carried-on" }) : {}),
         ...(answersRevert ? { revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false } : {}),
         // A no-diff patch is still the review an upstream contract change asked for.
         ...(item.contractReview ? { contractReview: null } : {}),
@@ -6870,8 +6897,8 @@ async function processApplyPatch(item) {
   await patchItem(item.id, {
     status: "ready-for-testing",
     // Testing rounds (hm84opFjizq3vekk0fC1): round 1 on first arrival, one
-    // more after each counted send-back.
-    ...testRounds.arrivalFields(item),
+    // more after each counted send-back. It also ends that send-back's rework.
+    ...testRounds.arrivalFields(item, { action: reworkAction(item, isSamePatchAsReverted(item, sha)) }),
     patchReady: false,
     patchAttempts: 0,
     patchAttemptId: null, // landed: a later hand-made patch must not look stale
@@ -7316,7 +7343,10 @@ async function detachCarriedCards(revertedItem, shas, deployBranch) {
       `which has just been reverted off the branch (${revertedItem.ejectedFromTrain ? "Eject from train" : "Failed testing"} on that ticket) — so this fix is no longer on the train either. ` +
       `A fresh Ready for Dev sweep rebuilds it on top of whatever the branch looks like then.`
     );
+    // Sent back for the other ticket's sake, not its own: recorded, uncounted.
+    const loop = testRounds.recordSendBack(rider, { at: new Date(), by: "automation", category: "Not landed", line: `The commit it shared with ticket ${revertedItem.id} was taken off the train`, cause: "ticket-conflict", counted: false });
     await patchItem(rider.id, {
+      ...(loop || {}),
       status: "backlog",
       deployCommit: null,
       carriedByCommit: null,
@@ -9964,6 +9994,8 @@ module.exports = {
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,
+  // test/rework-log.test.mjs, test/rework-landing.test.js — what was done about a send-back
+  reworkAction, isSamePatchAsReverted, processApplyPatch,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,

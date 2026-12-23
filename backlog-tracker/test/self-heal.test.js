@@ -269,6 +269,8 @@ async function test(name, fn) {
     assert.strictEqual(Number(c1.countedSendBacks), 1);
     assert.strictEqual(c1.sendBacks[0].by, "tests");
     assert.match(c1.sendBacks[0].line, /tools\/list returns the whole surface/);
+    assert.strictEqual(c1.sendBacks[0].cause, "code-wrong", "the same tests pass without this ticket");
+    assert.strictEqual(c1.lastFailureReason.cause, "code-wrong");
     assert.strictEqual(c1.lastFailureReason.summary, "MCP client integration test: tools/list returns the whole surface — Expected values to be strictly deep-equal:");
     const note = notes("c1").pop();
     assert.match(note, /on the same main \(c0's run passed just before it\)/);
@@ -306,6 +308,7 @@ async function test(name, fn) {
     assert.strictEqual(Number(c1.sendBackCount), 1, "recorded");
     assert.strictEqual(c1.sendBacks.slice(-1)[0].counted, false);
     assert.strictEqual(c1.sendBacks.slice(-1)[0].category, "flaky");
+    assert.deepStrictEqual([c1.sendBacks.slice(-1)[0].cause, c1.sendBacks.slice(-1)[0].action], ["unrelated-test", "carried-on"]);
     assert.ok(!Number(c1.countedSendBacks), "not counted");
   });
 

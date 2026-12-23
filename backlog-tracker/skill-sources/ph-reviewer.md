@@ -94,6 +94,10 @@ regression suite, and advance on green.
 - anything that needs a judgement call,
 - a seam that crosses into PH Core directly rather than through an interface.
 
+Every kick-back names one cause: code wrong, docs wrong, packaging wrong, conflict with another
+ticket, or unrelated test. With several findings it is the most serious, and code wrong outranks
+the rest. The run instructions say which field it goes in.
+
 These go back to the ticket with clear findings and a status that says why. **Never change
 behaviour to make code look reviewable.** An automated fix that makes bad code merely *look*
 clean can mask a real problem and march it toward testing -- which is worse than a ticket that

@@ -2887,6 +2887,7 @@ const { GoogleAuth } = require("google-auth-library");
 // straight from Firestore; this just lets the same read work through the
 // proxy too.
 const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings"];
+const { CAUSE_KEYS } = require("./rework-log");
 const FIRESTORE_HOST = "https://firestore.googleapis.com";
 const FIRESTORE_DOCS = `/v1/projects/${process.env.GCLOUD_PROJECT || "backlog-tracker-e4ed2"}/databases/(default)/documents`;
 
@@ -2907,6 +2908,16 @@ function boardApiPathAllowed(pathname, body) {
   }
   const first = rest.replace(/^\//, "").split("/")[0].split(":")[0];
   return BOARD_API_COLLECTIONS.includes(first);
+}
+
+// The rules' reviewCauseOk, for writes that come this way and so bypass them:
+// a review kick-back always names its cause (functions/rework-log.js).
+function kickbackWithoutCause(body) {
+  const written = [body, ...((body && Array.isArray(body.writes) && body.writes) || []).map((w) => w && w.update)];
+  return written.some((d) => {
+    const r = d && d.fields && d.fields.lastFailureReason && d.fields.lastFailureReason.mapValue && d.fields.lastFailureReason.mapValue.fields;
+    return !!r && !!r.action && r.action.stringValue === "review-kickback" && !(r.cause && CAUSE_KEYS.includes(r.cause.stringValue));
+  });
 }
 
 // Wrong-key attempts per address, per instance: the key is a long random
@@ -2938,6 +2949,7 @@ exports.boardApi = onRequest({ secrets: [BOARD_API_KEY], cors: false, timeoutSec
   // still be on the path; normalise so both work.
   const url = new URL((req.originalUrl || req.url).replace(/^\/boardApi(?=\/|$)/, ""), FIRESTORE_HOST);
   if (!boardApiPathAllowed(url.pathname, req.body)) { res.status(403).json({ error: "path or collection not allowed" }); return; }
+  if (kickbackWithoutCause(req.body)) { res.status(400).json({ error: `a review kick-back needs lastFailureReason.cause, one of: ${CAUSE_KEYS.join(", ")}` }); return; }
   try {
     const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/datastore"] });
     const client = await auth.getClient();

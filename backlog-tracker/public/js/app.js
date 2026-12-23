@@ -30,7 +30,7 @@ import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
-import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
+import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
 import { cardState, deployGate, trainState, needsAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
@@ -7840,7 +7840,8 @@ archiveFilterCategory.addEventListener("change", () => {
 });
 
 // ── Testing loops page (project ⋮ menu; hm84opFjizq3vekk0fC1) ───────────
-// Read-only: tickets with 2 or more counted send-backs in the last 30 days,
+// Read-only, under the last 7 days' send-backs and rework hours by cause
+// (9ClIN7yjQo8UPfizcstf): tickets with 2 or more counted send-backs in the last 30 days,
 // their round, reasons and time from first build to approval. Same table
 // component and page shell as Archived tickets. Includes archived tickets,
 // so it loads them (ensureArchivedItems) like the archive page does.
@@ -7940,6 +7941,7 @@ function renderTestingLoopsPage() {
   const scoped = all ? allItems : allItems.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === testingLoopsProjectId);
   const rows = testingLoopsView === "retested" ? retestedRows(scoped) : testingLoopRows(scoped);
   document.getElementById("testing-loops-count").textContent = `${rows.length} ticket${rows.length === 1 ? "" : "s"}`;
+  document.getElementById("testing-loops-week").innerHTML = weeklyReworkHTML(scoped);
   getTestingLoopsList().setRows(rows);
 }
 

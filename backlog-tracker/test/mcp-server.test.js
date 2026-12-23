@@ -3217,7 +3217,7 @@ async function rpc(token, method, params, id = 1) {
   await test("fail_testing sends named tickets back with the reason, queues a rebuild and is audited", async () => {
     seedItem("f1", { status: "ready-for-testing", deployCommit: "sha-f1" });
     seedItem("f2", { status: "ready-for-testing", deployCommit: "sha-f2" });
-    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described" });
+    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described", cause: "code-wrong" });
     assert.strictEqual(res.body.result.isError, undefined);
     const f1 = env.store.col("backlogItems").get("f1");
     assert.strictEqual(f1.status, "backlog");
@@ -3238,6 +3238,30 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(f1.sendBacks[0].line, "Button does nothing");
     assert.strictEqual(f1.sendBacks[0].counted, true);
     assert.strictEqual(f1.lastFailureReason.who, TEAMMATE);
+    assert.strictEqual(f1.sendBacks[0].cause, "code-wrong");
+    assert.strictEqual(f1.lastFailureReason.cause, "code-wrong");
+  });
+
+  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+    seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
+    for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
+      assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+    }
+    assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
+  });
+
+  await test("get_pipeline_health returns the last 7 days' send-backs and rework hours by cause, archived tickets included", async () => {
+    env.store.col("projects").set("reworkproj", { name: "Rework Playground" });
+    const sb = (cause, minutes) => ({ at: new Date(Date.now() - 86400000).toISOString(), by: "review", line: "x", counted: true, cause, action: "rebuilt", minutes });
+    env.store.col("backlogItems").set("rw1", { projectId: "reworkproj", title: "A", desc: "x", status: "backlog", sendBackCount: 1, sendBacks: [sb("docs-wrong", 60)] });
+    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
+    const res = await rpc(tokens.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "reworkproj" } });
+    const week = JSON.parse(res.body.result.content[0].text).reworkLast7Days;
+    const docs = week.byCause.find((r) => r.cause === "docs-wrong");
+    assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
+    assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
@@ -3269,7 +3293,7 @@ async function rpc(token, method, params, id = 1) {
     seedItem("g2", { status: "ready-for-testing", deployCommit: "s", revertRequested: true });
     seedItem("g3", { status: "ready-for-testing", deployCommit: "s3" });
     for (const [ids, re] of [[["g1"], /not Ready for Testing/], [["g2"], /already marked for revert/], [["ghost"], /not a ticket of this project/], [["g3", "g1"], /Nothing was sent back/], [[], /at least one/]]) {
-      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids });
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids, cause: "code-wrong" });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(ids));
       assert.match(res.body.result.content[0].text, re);
     }

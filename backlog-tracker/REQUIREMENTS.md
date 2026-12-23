@@ -302,10 +302,12 @@ copy `public/js/release-groups.js`).
   builtByModel?: string,        // exact model id that built it (e.g. "claude-opus-5-5"), written by the build session with patchReady. Pipeline field (automation only)
   reviewedByModel?: string,     // exact model id that reviewed it, written by the Review Batch session with its review flag. Pipeline field (automation only)
   testRound?: number, // Testing rounds (hm84opFjizq3vekk0fC1): 1 on first arrival in Ready for Testing, +1 on each later arrival after a counted send-back. Pipeline field — automation only. See "Testing rounds"
-  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review", who: string, category: string, line: string, counted: boolean }], // newest last, last 10 kept; written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
+  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-conflict" | "unrelated-test" | null, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number }], // newest last, last 30 kept; cause to minutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
   sendBackCount?: number, // every send-back ever, not capped
   countedSendBacks?: number, // the send-backs that count towards the loop cap (counted: true)
-  lastFailureReason?: { category: string, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback", at: timestamp, who?: string }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
+  buildCount?: number, // every build: each landing, and each build refused before it landed. Pipeline field
+  reworkMinutes?: number, // all rework ever, send-back to landing again. Pipeline field
+  lastFailureReason?: { category: string, cause?: string, causes?: string[] /* a review, one per finding */, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback", at: timestamp, who?: string }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
   followUpOf?: string,          // id of the Ready for Testing ticket whose tester asked for "something more" (Failed testing → "It works, but I want something more"); the original stays on its train, this new ticket waits in Backlog. Not a pipeline field
   ejectedFromTrain?: boolean,   // FVrOIVAAp46NdcgGovMW — set by ejectFromTrain(), distinguishing an explicit release-unblocking eject from an ordinary Failed testing reject in the card's history; see "The deployment train" below
 
@@ -983,7 +985,8 @@ one); Deploy opens the Agent Board and starts the project's own Deploy to
 Main, only when the header offers it, otherwise it scrolls to the project. **Waiting on me** narrows it to cards the signed-in member filed
 (and that wait on a person) or, for an editor or admin, everything waiting on
 a tester or approver. `needsAttention()` and `waitingOnMe()` in
-`card-state.js`; the same list is `get_pipeline_health` over MCP.
+`card-state.js`; the same list is `get_pipeline_health` over MCP, which also
+returns the last 7 days' rework by cause.
 
 ### Stuck trains (RC6wVNJJcPjNTR5hov9W, 16 Nov 2026)
 
@@ -1610,6 +1613,10 @@ the card: the category+text folded into the usual `notes` entry (so the
 human-readable history is unchanged in spirit, just tagged), and the
 structured `{category, text, action, at}` stored separately as
 `lastFailureReason` — see "Data model" → `backlogItems/{itemId}` above.
+Each category maps to a send-back cause (`CATEGORY_CAUSES` in
+`public/js/rework-log.js`), so a person answers nothing extra: all are "code
+wrong", except "Blocking a release, not a rebuild", which is "conflict with
+another ticket".
 Shown as a badge on the Backlog card (`last-failure-badge`) while the
 category is set and the card is in `backlog`.
 
@@ -1634,7 +1641,7 @@ budget (`autoRebuilds`) was never shown, and a person's Failed testing
 rebuilt with no cap at all. The loop is now stored and shown.
 
 - **Stored** (pipeline fields, `firestore.rules` → `itemPipelineFields`; a
-  browser never writes them): `testRound`, `sendBacks` (last 10, newest
+  browser never writes them): `testRound`, `sendBacks` (last 30, newest
   last, `{at, by, who, category, line, counted, feedbackKey}`), `sendBackCount` (every
   one) and `countedSendBacks`. Logic: `functions/test-rounds.js`, shared by
   the automation and the MCP server; the board's read side is
@@ -1651,9 +1658,11 @@ rebuilt with no cap at all. The loop is now stored and shown.
 - **Not the ticket's fault, not counted**: category "Blocking a release, not
   a rebuild", a ticket held because main was broken ("Not sent back: main is
   broken"), and a red that passed when re-run (flaky). Each is recorded with
-  `counted: false`, adds no round and shows greyed in the list.
+  `counted: false`, adds no round and shows greyed in the list. So is any
+  send-back whose cause is "unrelated test" or "conflict with another ticket".
 - **On the card, every column**: a "Round N" chip (Material Symbols
-  `replay`) from round 2, warning colour from round 3. Hover lists every
+  `replay`) from round 2, warning colour from round 3. Hover and tap start with
+  how many times it was built and the latest cause. Hover lists every
   send-back (when, who, category, one line); a tap opens the same list on
   the card. A Ready for Testing card from round 2 shows "Sent back last
   time: <line>" under its title. The Ready for Testing header shows "N in a
@@ -1696,6 +1705,55 @@ rebuilt with no cap at all. The loop is now stored and shown.
   once: run it from the deploy session of the train that ships this
   (`BOARD_API_KEY=… node backlog-tracker/scripts/backfill-test-rounds.js
   --apply`; without `--apply` it only counts).
+
+### Send-back causes and the rework log (9ClIN7yjQo8UPfizcstf, 23 Dec 2026)
+
+On 22 Dec 2026, 14 console tickets took 24 landings and 10 were reverted, and
+the board could not say why: a review kick-back was always recorded as "Missing
+a case the ticket asked for". Every send-back now names its cause, on the same
+`sendBacks` entry as the testing rounds above.
+
+- **Five causes**, most serious first: code wrong, docs wrong, packaging wrong,
+  conflict with another ticket, unrelated test (`CAUSES` in
+  `public/js/rework-log.js`). The last two are recorded and never count towards
+  the cap or add a round.
+- **Who sets it.**
+  - A review names it in `lastFailureReason.cause`, with `causes` holding one
+    per finding; the most serious wins. `firestore.rules` (`reviewCauseOk`)
+    and the `boardApi` fallback (`kickbackWithoutCause`) refuse a kick-back
+    without one, and the entry's category is the cause. A review session on
+    instructions from before this gets a bare permission error from the rules
+    until it sends a cause.
+  - MCP `fail_testing` requires `cause` and lists the five when it is missing.
+  - A person's Failed testing or Eject from train maps from its category.
+  - The train's tests: a ticket held because the same tests fail on main
+    without it, and a red that passed when re-run, are "unrelated test". A red
+    that passes without the ticket is "docs wrong" when the failing test names
+    a document, "packaging wrong" when it names a generated copy or
+    `version.js`, else "code wrong" (`testCause`).
+  - The automation, for a build it refuses before landing (`by:
+    "automation"`, never counted, since `autoRebuilds` limits those): another
+    change landed first in the same lines or took the migration number =
+    conflict; a required document not updated = docs; unfilled intake
+    sections, no preview link, the wrong model, wrong paths or a refused
+    workflow change = packaging. A ticket taken off because the commit it
+    shared with another ticket was reverted is a conflict.
+- **The log**, above a ticket's comments in both ticket dialogs: per send-back
+  the cause, one line, what was done (rebuilt; patched = landed with no build
+  session since; resubmitted = the very same change landed again; carried on =
+  nothing new was needed) and the minutes from send-back to landing again; then
+  the number of builds and the total rework time. When a rebuild is itself
+  refused, the first entry's time ends there and the refusal's begins, so no
+  minute is counted twice. Long findings belong in the ticket's context file.
+- **Last 7 days**: the Testing loops page and `get_pipeline_health`
+  (`reworkLast7Days`: `{days, since, byCause: [{cause, label, sendBacks,
+  minutes, hours, open}], total}`, archived tickets included) show send-backs
+  and rework hours by cause. The time
+  belongs to the day of the send-back, so both equal the sum of the tickets'
+  logs; one not landed again yet shows no time.
+- **From before this**: the cause reads "Not recorded" and no time is made up.
+  A card with no stored `buildCount` counts from its rounds or commits.
+- Recording only: nothing acts on the cause yet.
 
 ### Release groups — one deployable, one train (Flow 9/9, 16 Nov 2026)
 
@@ -4687,7 +4745,7 @@ Deployment with the approver stamped and `trainLocked` set (refuses tickets
 not in Ready for Testing or marked for revert, and tickets whose train tests
 are not green unless `acknowledgeTests` is true). **`fail_testing`** (25 Oct 2026)
 is the board's Failed testing → send back for named Ready for Testing tickets,
-admin only: status `backlog`, `revertRequested`, `lastFailureReason`, a note
+admin only, with a required `cause` (23 Dec 2026): status `backlog`, `revertRequested`, `lastFailureReason`, a note
 and `rebuildAfterRevert` (the rebuild queues itself after the revert); it
 refuses any ticket not in Ready for Testing or already reverting, writing
 nothing, and logs the reason to `mcpAuditLog`. These refuse the whole call

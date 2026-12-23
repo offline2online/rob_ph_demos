@@ -353,13 +353,13 @@ train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
 decision) or stuck past its threshold, oldest first, each with `id`, `line`,
-`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy). Every
+`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
+`reworkLast7Days` (send-backs, rework by cause). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,
 `another project`), `ageHours` (time in that state) and `overdue`. The lines
-come from `public/js/card-state.js` (its CommonJS copy is
-`functions/card-state.js`), the same module the board draws, so an agent and
-the board say the same thing. `whoami` points to it (`pipelineHealth`).
+come from `public/js/card-state.js` (CommonJS copy: `functions/card-state.js`),
+the module the board draws from. `whoami` points to it (`pipelineHealth`).
 
 **What the agent is told on connect.** The server instructions (`SERVER_INSTRUCTIONS`
 in `functions/mcp-server.js`) are the first text a connected agent reads. They
@@ -754,15 +754,20 @@ logged to `mcpAuditLog` under the caller's email.**
   first, because an approved ticket that goes red is not sent back
   automatically.
 
-- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, optional `reason`
-  and `category`) is the board's **Failed testing → "Something's wrong — send
+- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, `cause`, optional
+  `reason` and `category`) is the board's **Failed testing → "Something's wrong — send
   it back"**, admin only like the two above. Each named Ready for Testing
   ticket goes to Backlog with `revertRequested: true` (the automation reverts
-  its commits off the train), `lastFailureReason` `{category, text, action:
+  its commits off the train), `lastFailureReason` `{category, cause, text, action:
   "failed-testing", at, who}` and a note, and `rebuildAfterRevert: true`, so a
   rebuild is queued by itself once the revert has landed (the board button
   leaves that to a later Ready for Dev). `category` is one of the board's
-  failure categories, default `Other`. It refuses the whole call if a ticket
+  failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
+  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
+  `unrelated-test`; a call without one is refused, listing the five. The last
+  two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
+  send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
+  "Send-back causes and the rework log"). It refuses the whole call if a ticket
   is not in this project's Ready for Testing or is already marked for revert,
   and logs to `mcpAuditLog` with the reason. It records the send-back on the
   card at once (`recordSendBack` in `functions/test-rounds.js`: a `sendBacks`

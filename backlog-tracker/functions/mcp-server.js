@@ -1061,6 +1061,7 @@ function modelChoiceFields(choice) {
   return { model: normaliseModelRequirement(choice), modelAuto: false };
 }
 const testRounds = require("./test-rounds");
+const rework = require("./rework-log");
 // Hidden-from-website rule shared with the export, the live feed and the
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
@@ -2885,7 +2886,7 @@ const TOOLS = [
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js).",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2901,13 +2902,16 @@ const TOOLS = [
       if (a.projectId) q = q.where("projectId", "==", a.projectId);
       const snap = await q.limit(MAX_READ_DOCS).get();
       const items = [];
+      const reworkLogs = [];
       let read = 0;
       const seeAll = membership.seesAll(session);
       snap.forEach((doc) => {
         read += 1;
         const d = doc.data() || {};
-        if ((d.status || "backlog") === "archived") return;
         if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
+        // Before the archived ones are left out: a ticket reworked this week may have shipped since.
+        reworkLogs.push(testRounds.loopState(d).sendBacks);
+        if ((d.status || "backlog") === "archived") return;
         items.push({ id: doc.id, ...d });
       });
       const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
@@ -2926,7 +2930,7 @@ const TOOLS = [
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));
-      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
+      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework(reworkLogs, now), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
       if (read >= MAX_READ_DOCS) { out.truncated = true; out.note = `Only the first ${MAX_READ_DOCS} tickets were read. Pass projectId to narrow the read.`; }
       return textResult(out);
     },
@@ -3952,7 +3956,7 @@ const TOOLS = [
   {
     name: "fail_testing",
     role: "admin",
-    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button, with a rebuild started for you. Each ticket goes to Backlog, its commits are reverted off the project's train (revertRequested), and the reason is recorded as its lastFailureReason and a note so the rebuild targets what failed. A rebuild is queued automatically once the revert has landed. Takes explicit ticket ids (never 'everything') and works for any project. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button, with a rebuild started for you. Each ticket goes to Backlog, its commits are reverted off the project's train (revertRequested), and the reason is recorded as its lastFailureReason and a note so the rebuild targets what failed. A rebuild is queued automatically once the revert has landed. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the ticket's cap. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3960,15 +3964,18 @@ const TOOLS = [
         projectId: { type: "string", description: "Which project (from list_projects)." },
         itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the Ready for Testing tickets that failed (from get_ready_for_testing_board)." },
         reason: { type: "string", maxLength: 2000, description: "What failed, recorded on each ticket. Optional but strongly recommended: the rebuild reads it." },
+        cause: { type: "string", enum: rework.CAUSE_KEYS, description: "Why it goes back. Several reasons: the first of these that applies." },
         category: { type: "string", enum: FAILED_TESTING_CATEGORIES, description: "The kind of miss. Default 'Other'." },
       },
-      required: ["projectId", "itemIds"], additionalProperties: false,
+      required: ["projectId", "itemIds", "cause"], additionalProperties: false,
     },
     async run(args, session) {
       const projectId = String(args.projectId || "");
       const ids = [...new Set((Array.isArray(args.itemIds) ? args.itemIds : []).map((x) => String(x || "").trim()).filter(Boolean))];
       if (!ids.length) return toolError("itemIds must name at least one Ready for Testing ticket. This tool never fails 'everything' — get_ready_for_testing_board shows the ids.");
       if (ids.length > 50) return toolError("At most 50 tickets per call.");
+      const cause = rework.causeKey(args.cause);
+      if (!cause) return toolError(`Nothing was sent back. cause must say why, as one of: ${rework.CAUSES.map((c) => `${c.key} (${c.label})`).join(", ")}.`);
       const reason = String(args.reason || "").trim().slice(0, 2000);
       const category = FAILED_TESTING_CATEGORIES.includes(args.category) ? args.category : "Other";
       const projectSnap = await db().collection("projects").doc(projectId).get();
@@ -3994,7 +4001,7 @@ const TOOLS = [
       ids.forEach((id) => {
         // Testing rounds: the send-back is recorded here; the automation
         // applies the loop cap when it takes the ticket off the train.
-        const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text });
+        const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text, cause });
         const ref = db().collection("backlogItems").doc(id);
         const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text: `Failed testing [${category}] (via MCP): ${text}`, at });
         stored.write(batch);
@@ -4004,17 +4011,17 @@ const TOOLS = [
           // The automation queues the rebuild once the revert has landed.
           rebuildAfterRevert: true,
           ...(loop || {}),
-          lastFailureReason: { category, text, action: "failed-testing", at, who: session.email },
+          lastFailureReason: { category, cause, text, action: "failed-testing", at, who: session.email },
           notes: FieldValue.arrayUnion(stored.note),
           updatedAt: FieldValue.serverTimestamp(),
         });
       });
       await batch.commit();
 
-      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, category, reason: reason || null });
+      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null });
 
       return textResult({
-        sentBack: true, projectId, count: ids.length, itemIds: ids, category,
+        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category,
         note: "These tickets are back in Backlog and their commits are being reverted off the train; a rebuild starts by itself once that has landed. This call returns before that — watch the board or list_backlog_items.",
       });
     },

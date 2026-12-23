@@ -2195,19 +2195,31 @@ flag on those tickets before it presents them.
    - Every kick-back: in the same PATCH write
      `reviewStatus: "kicked-back"`, `reviewBounceCount` = old + 1,
      `status: "backlog"`, `revertRequested: true`, `rebuildAfterRevert: true`
-     and `lastFailureReason: {category: "Missing a case the ticket asked
-     for", text: <the findings>, action: "review-kickback", at: <now>}`, and
+     and `lastFailureReason: {cause: <why>, causes: [<one per finding>],
+     category: <the cause in words>, text: <the findings, the first line
+     saying the most serious one>, action: "review-kickback", at: <now>}`, and
      append the findings to the history the same way. The automation reverts
      the ticket's commits off the train and queues a rebuild
      (`processRevertFromTrain`), which reads `lastFailureReason`.
+   - **`cause` is required** (23 Dec 2026); the board's rules refuse a
+     kick-back without one. It is exactly one of: `code-wrong` ("Code wrong":
+     behaviour, a missed case, a failing test step), `docs-wrong` ("Docs
+     wrong": only a document, its wording or the `[docs-impact]` note),
+     `packaging-wrong` ("Packaging wrong": files missing, stale, extra or in
+     the wrong place), `ticket-conflict` ("Conflict with another ticket") or
+     `unrelated-test` ("Unrelated test": it fails without this ticket too).
+     With several findings, `cause` is the most serious, in that order:
+     code wrong outranks the rest. The last two are recorded and never count
+     towards the cap. Never write "Missing a case the ticket asked for" for
+     a documents-only kick-back.
    - Third kick-back and later: write exactly the same PATCH. The automation
      passes the ticket to the senior model at the cap (22 Dec 2026). Never flag
      it for a person.
    A kick-back also counts as a send-back in the ticket's testing rounds
    (`REQUIREMENTS.md` → "Testing rounds"): the automation records it from
    `lastFailureReason` (`action: "review-kickback"`), and on the ticket's 3rd
-   send-back by tests or review the next build is the senior model's. Don't write `testRound`, `sendBacks`, `sendBackCount` or
-   `countedSendBacks` yourself.
+   send-back by tests or review the next build is the senior model's. Don't write `testRound`, `sendBacks`, `sendBackCount`,
+   `countedSendBacks`, `buildCount` or `reworkMinutes` yourself.
    Deploy to Main stays a clean yes/no: it does only the light
    integration/drift check, and a ticket that breaks the combined train is
    ejected by the automation while the rest deploy (`ejectRedCulprits`).
