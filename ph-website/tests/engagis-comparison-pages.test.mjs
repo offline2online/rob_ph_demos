@@ -50,13 +50,13 @@ ok(c.rows.every((r) => table.includes(`<th scope="row">${esc(r.topic)}</th><td d
 ok(c.rows.length === 11 && (table.match(/Not stated on Engagis&apos;s site\./g) || []).length === 7, "11 rows, seven of them with the ticket's Not stated cell");
 ok((table.match(/<tr>/g) || []).length === c.rows.length + 1 && (table.match(/data-label=/g) || []).length === c.rows.length * 2, "every row plus the header row; a data-label per cell");
 ok((table.match(/<!-- Source: /g) || []).length === c.rows.length && (table.match(/<!-- Source: engagis\.com, /g) || []).length === c.rows.length, "sources are Engagis's own pages only");
-ok(table.endsWith('<p class="ph-cmp-note">Engagis facts checked 16 December 2026 on engagis.com.</p>'), '"Engagis facts checked 16 December 2026 on engagis.com." directly under the table');
+ok(table.endsWith('<p class="ph-cmp-note">Engagis facts checked 16 December 2026 on engagis.com. The security and hosting statement is from the pages linked beside it.</p>'), '"Engagis facts checked 16 December 2026 on engagis.com." directly under the table');
 const tBtn = template[0].elements.find((e) => e.id === "03b36a2").settings;
 for (const b of [els[7], els[12]]) {
   ok(b.widgetType === "button" && b.settings.text === "Try Free with AWS" && b.settings.link.url === c.cta[1] && b.settings.background_color === tBtn.background_color, "Try Free with AWS, the live button's style, to the Marketplace listing");
 }
 ok(kinds[6] === "html" && kinds[7] === "button", "Try Free with AWS directly after the table");
-ok(els[8].settings.title === "When Engagis may suit better" && c.suits.length === 2 && c.suits.every((s) => els[9].settings.editor.includes(esc(s.text) + "</li>")), '"When Engagis may suit better", every line');
+ok(els[8].settings.title === "When Engagis may suit better" && c.suits.length === 3 && c.suits.every((s) => els[9].settings.editor.includes(esc(s.text) + "</li>")), '"When Engagis may suit better", every line');
 const faq = els[11].settings.html;
 ok(c.faq.every((qa, i) => faq.includes(`<details id="faq-${i + 1}"><summary>${esc(qa[0])}</summary><p>${esc(qa[1])}</p></details>`)) && (faq.match(/<details/g) || []).length === 6, "six questions, word for word (the FAQPage JSON-LD prints the same text)");
 const vis = visibleText(data);

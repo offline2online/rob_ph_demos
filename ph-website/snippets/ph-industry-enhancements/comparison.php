@@ -59,6 +59,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/security-claim.php'; // the one wording of the security point
+
 const CMP_SLUG    = 'broadsign-alternative';
 const CMP_PATH    = '/broadsign-alternative/';
 const CMP_URL     = 'https://personalisationhub.com/broadsign-alternative/';
@@ -72,6 +74,7 @@ const CMP_ONQ_PATH    = '/onq-digital-alternative/';
 const CMP_ONQ_URL     = 'https://personalisationhub.com/onq-digital-alternative/';
 const CMP_ONQ_CHECKED = '16 December 2026';
 const CMP_ONQ         = 'https://onqdigitalgroup.com.au';
+const CMP_ONQ_WWW     = 'https://www.onqdigitalgroup.com.au'; // the host every visible link to onQ Digital uses
 
 /* The third comparison page (16 Dec 2026, ticket frq5ya8Ktd702T5BArS9): Personalisation Hub vs Fusion Signage. */
 const CMP_FUSION_SLUG    = 'fusion-signage-alternative';
@@ -119,7 +122,7 @@ function cmp_content() {
 		'opening_bs_src' => array( '/security-statement/', '/global-programmatic-ssp/', '/' ),
 		'ph_suits_h2' => 'When Personalisation Hub suits better',
 		'ph_suits'    => array(
-			array( 'text' => 'You want shopper and loyalty data to stay in your own cloud: the platform runs in your own AWS account, and bid requests carry no shopper data.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?")', 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")' ) ),
+			array( 'text' => sec_suits(), 'ph_src' => array_merge( sec_src(), array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?")', 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")' ) ) ),
 			array( 'text' => 'You want advertisers and shoppers to see your brand, with your name, logo and domain on the platform.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (white-label-retail-media-platform, "Brand it as yours")' ) ),
 			array( 'text' => 'You want sales attribution built in, with closed-loop measurement against your own checkout and sales data, store by store and screen by screen.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "How is in-store retail media measured against sales (closed-loop measurement)?")' ) ),
 			array( 'text' => 'You want personalised and localised creative at the screen, so each screen plays the version that fits the store, the local conditions or a loyalty member who has checked in.', 'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can a programmatic campaign be personalised to the shopper at the screen?")' ) ),
@@ -128,6 +131,14 @@ function cmp_content() {
 		'table_h2'    => 'Side by side',
 		'cols'        => array( 'Personalisation Hub', 'Broadsign' ),
 		'rows'        => array(
+			array(
+				'topic'  => SEC_ROW,
+				'ph'     => sec_cell() . ' Installed from AWS Marketplace and typically live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing.',
+				'ph_src' => array_merge( sec_src(), array( 'snippets/ph-industry-enhancements/llms.php (Key facts: Deployment)', 'snippets/ph-agent-endpoint/install-spec.php (totalInstallTime, "Stated on the listing")' ) ),
+				'bs'     => 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.',
+				'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ),
+				'links'  => array( CMP_BS . '/security-statement/', CMP_BS . '/in-store-retail-platform/' ), // shown in the cell
+			),
 			array(
 				'topic'  => 'Personalisation at the screen',
 				'ph'     => 'Advertisers set up localised and personalised versions of a campaign, and the screen plays the one that fits the moment: the store, the local conditions, or a loyalty member who has checked in.',
@@ -185,13 +196,6 @@ function cmp_content() {
 				'bs_src' => array( '/global-programmatic-ssp/' ),
 			),
 			array(
-				'topic'  => 'Hosting',
-				'ph'     => 'Self-hosted in the retailer\'s own AWS account (VPC), installed from AWS Marketplace and typically live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing.',
-				'ph_src' => array( 'snippets/ph-industry-enhancements/llms.php (Key facts: Deployment)', 'snippets/ph-agent-endpoint/install-spec.php (totalInstallTime, "Stated on the listing")' ),
-				'bs'     => 'Cloud-hosted by Broadsign with leading public cloud providers, and SOC 2 Type 2 compliance for some of its products. Deployment in the retailer\'s own cloud account: Not stated on Broadsign\'s site.',
-				'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ),
-			),
-			array(
 				'topic'  => 'Free trial',
 				'ph'     => 'Yes. A 30-day free trial on AWS Marketplace, in your own AWS account, and you can cancel any time.',
 				'ph_src' => array( 'Help Centre: "Is there a free trial?" (faq/data/articles/faq-art-free-trial.json)', 'snippets/ph-industry-enhancements/llms.php (Pricing and trial)' ),
@@ -209,7 +213,7 @@ function cmp_content() {
 		'suits_h2'    => 'When Broadsign may suit better',
 		'suits'       => array(
 			array( 'text' => 'Your screen network already uses Broadsign\'s software, and you want to keep it.', 'bs_src' => array( '/plans/', '/global-programmatic-ssp/' ) ),
-			array( 'text' => 'You want a platform hosted and run by its vendor rather than deployed in your own cloud account.', 'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ) ),
+			array( 'text' => sec_vendor_suits(), 'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ) ),
 			array( 'text' => 'You sell static and digital out-of-home across many venue types, not only your own stores.', 'bs_src' => array( '/ad-server/', '/retail-digital-signage/' ) ),
 		),
 		'faq_h2'      => 'Questions',
@@ -244,7 +248,7 @@ function cmp_content() {
 			'Can Personalisation Hub run on my existing screens?' => array( 'Help Centre: "How displays and devices work in Personalisation Hub" and "Enable digital signage" (faq/data/articles/faq-art-51000290789.json, faq-art-51000491524.json)' ),
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and Broadsign compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, shopper data privacy, white label, advertiser self-service, approvals, ways to sell slots, how DSPs connect, hosting, free trial, pricing and billing), when Broadsign may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and Broadsign compare for in-store retail media: when Personalisation Hub suits better, side by side (security and hosting, personalisation at the screen, sales attribution, shopper data privacy, white label, advertiser self-service, approvals, ways to sell slots, how DSPs connect, free trial, pricing and billing), when Broadsign may suit better, and six questions.',
 	);
 }
 
@@ -271,7 +275,7 @@ function cmp_onq_content() {
 	$faq_ld = 'snippets/ph-industry-enhancements/industry-faq.php';
 	return array(
 		'title'       => 'Personalisation Hub vs onQ Digital for in-store retail media',
-		'meta'        => 'Personalisation Hub and onQ Digital compared for in-store retail media: personalisation at the screen, sales attribution, shopper data and hosting, white label, advertiser self-service, DSPs, audience analytics, hardware, pricing and free trial.',
+		'meta'        => 'Personalisation Hub and onQ Digital compared for in-store retail media: personalisation at the screen, sales attribution, security and hosting, white label, advertiser self-service, DSPs, audience analytics, hardware, pricing and free trial.',
 		'h1'          => 'Personalisation Hub vs onQ Digital for in-store retail media',
 		'opening'     => array(
 			'Personalisation Hub lets a retailer run its own retail media network, white-labelled under its own brand and self-hosted in its own AWS account.',
@@ -291,6 +295,14 @@ function cmp_onq_content() {
 		'cols'        => array( 'Personalisation Hub', 'onQ Digital' ),
 		'rows'        => array(
 			array(
+				'topic'  => SEC_ROW,
+				'ph'     => $phRow( SEC_ROW )['ph'] . ' Shopper and loyalty data never leaves that account, and bid requests to DSPs carry nothing about your shoppers.',
+				'ph_src' => array_merge( $phRow( SEC_ROW )['ph_src'], $phRow( 'Shopper data privacy' )['ph_src'] ),
+				'vs'     => 'onQ CMS is "a cloud-based digital signage platform", and onQ describes itself as ISO 27001 certified. Whose cloud it runs in, and who owns the shopper data: Not stated on onQ\'s site.',
+				'vs_src' => array( '/services/retail-media-cms', '/products/e-paper-displays' ),
+				'links'  => array( CMP_ONQ_WWW . '/services/retail-media-cms', CMP_ONQ_WWW . '/products/e-paper-displays' ),
+			),
+			array(
 				'topic'  => 'Personalisation at the screen',
 				'ph'     => $phRow( 'Personalisation at the screen' )['ph'],
 				'ph_src' => $phRow( 'Personalisation at the screen' )['ph_src'],
@@ -303,13 +315,6 @@ function cmp_onq_content() {
 				'ph_src' => $phRow( 'Sales attribution' )['ph_src'],
 				'vs'     => 'A full-funnel view of campaigns "from bookings and scheduling through to impressions, delivery, proof-of-play, and ROI/ROAS". Closed-loop measurement against the retailer\'s own sales: Not stated on onQ\'s site.',
 				'vs_src' => array( '/digital-signage-software' ),
-			),
-			array(
-				'topic'  => 'Shopper data and hosting',
-				'ph'     => 'Self-hosted in the retailer\'s own AWS account (VPC), installed from AWS Marketplace and typically live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing. Shopper and loyalty data never leaves that account, and bid requests to DSPs carry nothing about your shoppers.',
-				'ph_src' => array_merge( $phRow( 'Hosting' )['ph_src'], $phRow( 'Shopper data privacy' )['ph_src'] ),
-				'vs'     => 'onQ CMS is "a cloud-based digital signage platform". Whose cloud it runs in, and who owns the shopper data: Not stated on onQ\'s site.',
-				'vs_src' => array( '/services/retail-media-cms' ),
 			),
 			array(
 				'topic'  => 'White label',
@@ -364,8 +369,8 @@ function cmp_onq_content() {
 		'suits_h2'    => 'When onQ Digital may suit better',
 		'suits'       => array(
 			array( 'text' => 'You want one supplier for screens, fabrication, installation and field support.', 'vs_src' => array( '/', '/services/build' ) ),
-			array( 'text' => 'You want managed in-store audio alongside your screens.', 'vs_src' => array( '/' ) ),
-			array( 'text' => 'You want a supplier based in Australia with local field coverage: onQ describes itself as Australian-owned and Melbourne-based.', 'vs_src' => array( '/' ) ),
+			array( 'text' => sec_vendor_suits(), 'vs_src' => array( '/services/retail-media-cms' ) ),
+			array( 'text' => 'You want managed in-store audio alongside your screens, or a supplier based in Australia with local field coverage: onQ describes itself as Australian-owned and Melbourne-based.', 'vs_src' => array( '/' ) ),
 		),
 		'faq_h2'      => 'Questions',
 		'faq'         => array(
@@ -399,7 +404,7 @@ function cmp_onq_content() {
 			'Which is better for a retailer launching its own retail media network?' => array( $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", closed-loop measurement, "Is retail media only about selling ad space?")', 'ph-website/README.md ("The bigger joint opportunity on the three retail media pages")' ),
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and onQ Digital compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, shopper data and hosting, white label, advertiser self-service, how DSPs connect, audience analytics, hardware and installation, pricing and billing, free trial), when onQ Digital may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and onQ Digital compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, security and hosting, white label, advertiser self-service, how DSPs connect, audience analytics, hardware and installation, pricing and billing, free trial), when onQ Digital may suit better, and six questions.',
 	);
 }
 
@@ -437,7 +442,7 @@ function cmp_fusion_content() {
 	$ns     = 'Not stated on Fusion Signage\'s site.';
 	return array(
 		'title'       => 'Personalisation Hub vs Fusion Signage for in-store retail media',
-		'meta'        => 'Personalisation Hub and Fusion Signage compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, AI and audience analytics, hardware, pricing and free trial.',
+		'meta'        => 'Personalisation Hub and Fusion Signage compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, security and hosting, white label, AI and audience analytics, hardware, pricing and free trial.',
 		'h1'          => 'Personalisation Hub vs Fusion Signage for in-store retail media',
 		'opening'     => array(
 			$onq['opening'][0],
@@ -447,15 +452,23 @@ function cmp_fusion_content() {
 		'opening_vs_src' => array( '/', '/features' ),
 		'ph_suits_h2' => 'When Personalisation Hub suits better',
 		'ph_suits'    => array(
+			$base['ph_suits'][0],
 			array( 'text' => 'You want to sell your screen inventory to brands as your own retail media network, keeping some slots for your own campaigns and selling the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction.', 'ph_src' => $bs( 'Ways to sell slots' )['ph_src'] ),
 			array( 'text' => 'You want advertisers to book campaigns themselves through self-service under your brand, with your name, logo and domain on the platform.', 'ph_src' => array_merge( $bs( 'Advertiser self-service' )['ph_src'], $base['ph_suits'][1]['ph_src'] ) ),
 			$onq['ph_suits'][3],
 			$base['ph_suits'][2],
-			$base['ph_suits'][0],
 		),
 		'table_h2'    => 'Side by side',
 		'cols'        => array( 'Personalisation Hub', 'Fusion Signage' ),
 		'rows'        => array(
+			array(
+				'topic'  => SEC_ROW,
+				'ph'     => $oq( SEC_ROW )['ph'],
+				'ph_src' => $oq( SEC_ROW )['ph_src'],
+				'vs'     => 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: ' . $ns,
+				'vs_src' => array( '/features', '/' ),
+				'links'  => array( CMP_FUSION . '/features', CMP_FUSION . '/' ),
+			),
 			array(
 				'topic'  => 'Personalisation at the screen',
 				'ph'     => $bs( 'Personalisation at the screen' )['ph'],
@@ -483,13 +496,6 @@ function cmp_fusion_content() {
 				'ph_src' => $bs( 'Sales attribution' )['ph_src'],
 				'vs'     => $ns . ' Reports are included in its Pro tier, and it lists BI and POS integrations.',
 				'vs_src' => array( '/', '/features' ),
-			),
-			array(
-				'topic'  => 'Shopper data and hosting',
-				'ph'     => $oq( 'Shopper data and hosting' )['ph'],
-				'ph_src' => $oq( 'Shopper data and hosting' )['ph_src'],
-				'vs'     => 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001. Hosting provider and who owns the shopper data: ' . $ns,
-				'vs_src' => array( '/features', '/' ),
 			),
 			array(
 				'topic'  => 'White label',
@@ -530,8 +536,8 @@ function cmp_fusion_content() {
 		'suits_h2'    => 'When Fusion Signage may suit better',
 		'suits'       => array(
 			array( 'text' => 'You only need to schedule your own store content, with no advertising sales.', 'vs_src' => array( '/features' ) ),
-			array( 'text' => 'You want a simple self-serve signage CMS with published per-screen pricing.', 'vs_src' => array( '/' ) ),
-			array( 'text' => 'You want a supplier with local support in Australia: Fusion Signage describes itself as Australian.', 'vs_src' => array( '/' ) ),
+			array( 'text' => sec_vendor_suits(), 'vs_src' => array( '/features' ) ),
+			array( 'text' => 'You want a simple self-serve signage CMS with published per-screen pricing, or a supplier with local support in Australia: Fusion Signage describes itself as Australian.', 'vs_src' => array( '/' ) ),
 		),
 		'faq_h2'      => 'Questions',
 		'faq'         => array(
@@ -565,7 +571,7 @@ function cmp_fusion_content() {
 			'Which is better for a retailer launching its own retail media network?' => $onq['faq_src']['Which is better for a retailer launching its own retail media network?'],
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and Fusion Signage compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, retail media and advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, AI and audience analytics, hardware, pricing and billing, free trial), when Fusion Signage may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and Fusion Signage compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, retail media and advertiser self-service, programmatic demand, sales attribution, security and hosting, white label, AI and audience analytics, hardware, pricing and billing, free trial), when Fusion Signage may suit better, and six questions.',
 	);
 }
 
@@ -607,7 +613,7 @@ function cmp_engagis_content() {
 	$all    = array( $mm, $guide, $nav );
 	return array(
 		'title'       => 'Personalisation Hub vs Engagis for in-store retail media',
-		'meta'        => 'Personalisation Hub and Engagis compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, how the network is run, platform, hardware and installation, pricing and free trial.',
+		'meta'        => 'Personalisation Hub and Engagis compared for in-store retail media: personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, security and hosting, white label, how the network is run, platform, hardware and installation, pricing and free trial.',
 		'h1'          => 'Personalisation Hub vs Engagis for in-store retail media',
 		'opening'     => array(
 			$onq['opening'][0],
@@ -617,8 +623,8 @@ function cmp_engagis_content() {
 		'opening_vs_src' => array( $mm, $nav ),
 		'ph_suits_h2' => 'When Personalisation Hub suits better',
 		'ph_suits'    => array(
-			array( 'text' => 'You want to run your retail media network yourself, in your own cloud: the platform runs in your own AWS account, under your own brand, and nothing plays until you approve it.', 'ph_src' => array_merge( $bs( 'Hosting' )['ph_src'], $bs( 'Approvals' )['ph_src'] ) ),
-			array( 'text' => 'You want advertisers to book campaigns themselves through self-service under your brand, with your name, logo and domain on the platform.', 'ph_src' => array_merge( $bs( 'Advertiser self-service' )['ph_src'], $base['ph_suits'][1]['ph_src'] ) ),
+			$base['ph_suits'][0],
+			array( 'text' => 'You want to run your retail media network yourself, in your own cloud: advertisers book campaigns themselves through self-service under your brand, with your name, logo and domain on the platform, and nothing plays until you approve it.', 'ph_src' => array_merge( $bs( 'Advertiser self-service' )['ph_src'], $base['ph_suits'][1]['ph_src'], $bs( 'Approvals' )['ph_src'] ) ),
 			array( 'text' => 'You want programmatic demand alongside your direct deals: keep some slots for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction.', 'ph_src' => array_merge( $bs( 'Ways to sell slots' )['ph_src'], $bs( 'How DSPs connect' )['ph_src'] ) ),
 			$base['ph_suits'][2],
 			array( 'text' => 'You want to keep the screens you already have and choose your own installer: the player is a progressive web app that runs on any digital signage hardware.', 'ph_src' => $onq['ph_suits'][4]['ph_src'] ),
@@ -626,6 +632,14 @@ function cmp_engagis_content() {
 		'table_h2'    => 'Side by side',
 		'cols'        => array( 'Personalisation Hub', 'Engagis' ),
 		'rows'        => array(
+			array(
+				'topic'  => SEC_ROW,
+				'ph'     => $oq( SEC_ROW )['ph'],
+				'ph_src' => $oq( SEC_ROW )['ph_src'],
+				'vs'     => 'Engagis says it is ISO 27001 certified and that every Impress Plus plan includes hosting. Who owns the shopper data: ' . $ns,
+				'vs_src' => array( 'Impress Plus Digital Signage Software page', 'iso certified page' ),
+				'links'  => array( CMP_ENG . '/impress-plus-software/', CMP_ENG . '/about-us/iso/' ),
+			),
 			array(
 				'topic'  => 'Personalisation at the screen',
 				'ph'     => $bs( 'Personalisation at the screen' )['ph'],
@@ -655,13 +669,6 @@ function cmp_engagis_content() {
 				'vs_src' => array( $mm ),
 			),
 			array(
-				'topic'  => 'Shopper data and hosting',
-				'ph'     => $oq( 'Shopper data and hosting' )['ph'],
-				'ph_src' => $oq( 'Shopper data and hosting' )['ph_src'],
-				'vs'     => $ns,
-				'vs_src' => $all,
-			),
-			array(
 				'topic'  => 'White label',
 				'ph'     => $bs( 'White label' )['ph'],
 				'ph_src' => $bs( 'White label' )['ph_src'],
@@ -678,7 +685,7 @@ function cmp_engagis_content() {
 			array(
 				'topic'  => 'Platform',
 				'ph'     => 'Personalisation Hub, self-hosted in the retailer\'s own AWS account (VPC), with your own campaigns and paid media on one platform, together with store sites, queue management and appointment booking.',
-				'ph_src' => array_merge( $bs( 'Hosting' )['ph_src'], $base['ph_suits'][4]['ph_src'] ),
+				'ph_src' => array_merge( $bs( SEC_ROW )['ph_src'], $base['ph_suits'][4]['ph_src'] ),
 				'vs'     => 'Its own Impress Plus Digital Signage Platform.',
 				'vs_src' => array( $mm ),
 			),
@@ -707,6 +714,7 @@ function cmp_engagis_content() {
 		'suits_h2'    => 'When Engagis may suit better',
 		'suits'       => array(
 			array( 'text' => 'You want a fully managed service, including content production and playback monitoring.', 'vs_src' => array( $mm ) ),
+			array( 'text' => sec_vendor_suits(), 'vs_src' => array( $mm ) ),
 			array( 'text' => 'You want one supplier for hardware, installation and ongoing support.', 'vs_src' => array( $nav ) ),
 		),
 		'faq_h2'      => 'Questions',
@@ -735,13 +743,13 @@ function cmp_engagis_content() {
 		),
 		'faq_src'     => array(
 			'Is there an alternative to Engagis for retail media?' => $onq['faq_src']['Is there an alternative to onQ CMS for retail media?'],
-			'Should a retailer run its retail media network in-house or through a managed service?' => array( 'cmp_content() opening and rows "Hosting", "Approvals", "Ways to sell slots", "Advertiser self-service", "Sales attribution"', $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", closed-loop measurement)' ),
+			'Should a retailer run its retail media network in-house or through a managed service?' => array( 'cmp_content() opening and rows "Security and hosting", "Approvals", "Ways to sell slots", "Advertiser self-service", "Sales attribution"', $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", closed-loop measurement)' ),
 			'Can I keep my existing screens?' => $onq['faq_src']['Can I run retail media on my existing screens without replacing hardware?'],
 			'Does Personalisation Hub include sales attribution?' => $onq['faq_src']['Does Personalisation Hub include sales attribution?'],
 			'Which is better for a retailer launching its own retail media network?' => $onq['faq_src']['Which is better for a retailer launching its own retail media network?'],
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and Engagis compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, shopper data and hosting, white label, how the network is run, platform, hardware and installation, pricing and billing, free trial), when Engagis may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and Engagis compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, advertiser self-service, programmatic demand, sales attribution, security and hosting, white label, how the network is run, platform, hardware and installation, pricing and billing, free trial), when Engagis may suit better, and six questions.',
 	);
 }
 
@@ -801,11 +809,11 @@ function cmp_guide_content() {
 				'option' => 'Personalisation Hub',
 				'cells'  => array(
 					$cell( 'Yes: direct deals, programmatic guaranteed deals or open auction', $B, 'Ways to sell slots', 'ph' ),
-					$cell( 'Yes, under your brand', $F, 'ph_suits.1', 'ph' ),
+					$cell( 'Yes, under your brand', $F, 'ph_suits.2', 'ph' ),
 					$cell( 'Yes: OpenRTB 2.6 bid requests to each DSP', $B, 'How DSPs connect', 'ph' ),
 					$cell( 'Yes: the personalised version that fits the moment', $O, 'opening.1', 'ph' ),
 					$cell( 'Yes, built in and first-party', $B, 'Sales attribution', 'ph' ),
-					$cell( 'Yes: your own AWS account', $B, 'ph_suits.0', 'ph' ),
+					$cell( 'Yes: your own AWS account, inside your own security perimeter', $B, 'ph_suits.0', 'ph' ),
 				),
 			),
 			array(
@@ -816,7 +824,7 @@ function cmp_guide_content() {
 					$cell( 'Through Broadsign\'s own SSP', $B, 'How DSPs connect', 'vs' ),
 					$cell( 'Rule-based delivery on triggers such as weather and location', $B, 'Personalisation at the screen', 'vs' ),
 					$cell( 'Through third-party data partners', $B, 'Sales attribution', 'vs' ),
-					$cell( 'Cloud-hosted by Broadsign; the retailer\'s own cloud account: ' . $ns, $B, 'Hosting', 'vs' ),
+					$cell( 'Cloud-hosted by Broadsign; the retailer\'s own cloud account: ' . $ns, $B, SEC_ROW, 'vs' ),
 				),
 			),
 			array(
@@ -827,7 +835,7 @@ function cmp_guide_content() {
 					$cell( 'Through onQ\'s own SSP', $O, 'How DSPs connect', 'vs' ),
 					$cell( 'Adjusts content based on time, audience patterns, demand signals or campaign triggers', $O, 'Personalisation at the screen', 'vs' ),
 					$cell( $ns, $O, 'Sales attribution', 'vs' ),
-					$cell( 'Cloud-based; whose cloud: ' . $ns, $O, 'Shopper data and hosting', 'vs' ),
+					$cell( 'Cloud-based; whose cloud: ' . $ns, $O, SEC_ROW, 'vs' ),
 				),
 			),
 			array(
@@ -838,7 +846,7 @@ function cmp_guide_content() {
 					$cell( $ns, $E, 'Programmatic demand', 'vs' ),
 					$cell( 'Localised and personalised variants by location, state, division or offer eligibility', $E, 'Personalisation at the screen', 'vs' ),
 					$cell( 'Proof-of-play and delivery reporting; closed-loop: ' . $ns, $E, 'Sales attribution', 'vs' ),
-					$cell( $ns, $E, 'Shopper data and hosting', 'vs' ),
+					$cell( $ns, $E, SEC_ROW, 'vs' ),
 				),
 			),
 			array(
@@ -849,7 +857,7 @@ function cmp_guide_content() {
 					$cell( $ns, $F, 'Programmatic demand', 'vs' ),
 					$cell( 'Scheduling and dayparting; audience-based personalisation: ' . $ns, $F, 'Personalisation at the screen', 'vs' ),
 					$cell( $ns, $F, 'Sales attribution', 'vs' ),
-					$cell( 'Cloud-based; who owns the shopper data: ' . $ns, $F, 'Shopper data and hosting', 'vs' ),
+					$cell( 'Cloud-based; who owns the shopper data: ' . $ns, $F, SEC_ROW, 'vs' ),
 				),
 			),
 		),
@@ -858,7 +866,7 @@ function cmp_guide_content() {
 		'options'    => array(
 			array(
 				'name'     => 'Personalisation Hub',
-				'what'     => $onq['opening'][0],
+				'what'     => $onq['opening'][0] . ' ' . sec_claim() . ' ' . sec_mirror(),
 				'best_for' => 'A retailer that wants to own its network: sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales, with personalised offers then adding incremental sales shared with the brands that fund them.',
 				'links'    => array( array( 'Retail media with Personalisation Hub', CMP_RETAIL_MEDIA ), array( 'Try Free with AWS', CMP_TRIAL ) ),
 			),
@@ -958,7 +966,7 @@ function cmp_pages() {
 			'vendor'  => 'onQ Digital',
 			'site'    => CMP_ONQ,
 			'checked' => CMP_ONQ_CHECKED,
-			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au.',
+			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au. The ISO 27001 statement is from the page linked beside it.',
 			'content' => __NAMESPACE__ . '\\cmp_onq_content',
 			'also'    => array( CMP_FUSION_SLUG => 'Fusion Signage', CMP_ENG_SLUG => 'Engagis' ),
 		),
@@ -978,7 +986,7 @@ function cmp_pages() {
 			'vendor'  => 'Engagis',
 			'site'    => CMP_ENG,
 			'checked' => CMP_ENG_CHECKED,
-			'note'    => 'Engagis facts checked ' . CMP_ENG_CHECKED . ' on engagis.com.',
+			'note'    => 'Engagis facts checked ' . CMP_ENG_CHECKED . ' on engagis.com. The security and hosting statement is from the pages linked beside it.',
 			'content' => __NAMESPACE__ . '\\cmp_engagis_content',
 			'also'    => array(),
 		),
@@ -1031,6 +1039,13 @@ function cmp_md_cell( $s ) {
 	return str_replace( array( '|', "\n" ), array( '/', ' ' ), (string) $s );
 }
 
+/** " Source: ..." after a competitor cell whose row shows its sources ('links': full URLs), as on the page; '' for any other row. */
+function cmp_md_links( $r ) {
+	return empty( $r['links'] ) ? '' : ' Source: ' . implode( ', ', array_map( function ( $u ) {
+		return '[' . rtrim( (string) preg_replace( '#^https://(www\.)?#', '', $u ), '/' ) . '](' . $u . ')';
+	}, $r['links'] ) ) . '.';
+}
+
 /**
  * The markdown twin (?format=md): the page's text in page order. $updated is the page's modified date ("j F Y"); $also is the list
  * of other live comparison pages the page links to (label => url), printed as "Also compare: ..." before the closing CTA. $guide is true
@@ -1050,7 +1065,7 @@ function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array(), $guide = fa
 	}
 	$md .= "\n## " . $c['table_h2'] . "\n\n| | " . $c['cols'][0] . ' | ' . $c['cols'][1] . " |\n| --- | --- | --- |\n";
 	foreach ( $c['rows'] as $r ) {
-		$md .= '| **' . cmp_md_cell( $r['topic'] ) . '** | ' . cmp_md_cell( $r['ph'] ) . ' | ' . cmp_md_cell( cmp_vs( $r ) ) . " |\n";
+		$md .= '| **' . cmp_md_cell( $r['topic'] ) . '** | ' . cmp_md_cell( $r['ph'] ) . ' | ' . cmp_md_cell( cmp_vs( $r ) ) . cmp_md_links( $r ) . " |\n";
 	}
 	$md .= "\n" . $d['note'] . "\n\n[" . $c['cta'][0] . '](' . $c['cta'][1] . ")\n\n## " . $c['suits_h2'] . "\n\n";
 	foreach ( $c['suits'] as $s ) {

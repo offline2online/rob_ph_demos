@@ -153,7 +153,7 @@ foreach ( $pages as $slug => $p ) {
 	}
 }
 $criteo = array_values( array_filter( $verify, function ( $v ) { return 'criteo' === $v['vendor']; } ) )[0];
-ok( 'When Criteo may suit better' === alt_sections( 'criteo-alternative' )[1]['h2'] && array_column( alt_sections( 'criteo-alternative' )[1]['items'], 'text' ) === $criteo['lines'] && 2 === count( $criteo['lines'] ), 'fact check: both "When Criteo may suit better" lines are on Criteo\'s list' );
+ok( 'When Criteo may suit better' === alt_sections( 'criteo-alternative' )[1]['h2'] && array_column( alt_sections( 'criteo-alternative' )[1]['items'], 'text' ) === array_merge( $criteo['lines'], array( sec_vendor_suits() ) ) && 2 === count( $criteo['lines'] ), 'fact check: both "When Criteo may suit better" lines about Criteo are on its list; the third is the shared line about the reader' );
 
 /* Each page */
 foreach ( $pages as $slug => $p ) {

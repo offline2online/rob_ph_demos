@@ -53,9 +53,9 @@ function alt_vendors() {
 			'name'   => 'Personalisation Hub',
 			'layer'  => ALT_RMP,
 			'what'   => 'Retail media software a retailer runs in its own AWS account, under its own brand. It sells screen slots as direct deals, programmatic guaranteed deals or open auction, and plays the personalised version of a campaign at the screen.',
-			'choose' => 'You want to own your in-store network: your brand, your advertisers, and shopper data that stays in your own cloud.',
+			'choose' => 'You want to own your in-store network: your brand, your advertisers, and shopper data that stays in your own cloud. ' . sec_claim() . ' ' . sec_mirror(),
 			'src'    => array(),
-			'ph_src' => array( 'comparison.php cmp_content() rows "Hosting", "White label", "Ways to sell slots", "Personalisation at the screen", "Shopper data privacy"' ),
+			'ph_src' => array( 'comparison.php cmp_content() rows "Security and hosting", "White label", "Ways to sell slots", "Personalisation at the screen", "Shopper data privacy"' ),
 			'path'   => '/industries/retail-media/',
 		),
 		'onq'     => array(
@@ -138,7 +138,7 @@ function alt_pages() {
 			'h1'      => 'Best Broadsign alternatives for in-store retail media',
 			'title'   => 'Best Broadsign Alternatives for In-Store Retail Media',
 			'meta'    => 'Broadsign alternatives for in-store retail media, by layer: Personalisation Hub, onQ Digital, Kevel, Vistar Media, Fusion Signage and Engagis, and when each one is the better choice.',
-			'answer'  => 'The best Broadsign alternative for a retailer running its own in-store retail media network is Personalisation Hub, which runs in your own AWS account under your own brand. Consider onQ Digital for screens and installation, Vistar Media for programmatic demand, Kevel to build your own, Fusion Signage for scheduling content and Engagis for a managed service.',
+			'answer'  => 'The best Broadsign alternative for a retailer running its own in-store retail media network is Personalisation Hub, which runs in your own AWS account, inside your own security perimeter. Consider onQ Digital for screens and installation, Vistar Media for programmatic demand, Kevel to build your own, Fusion Signage for scheduling content and Engagis for a managed service.',
 			'options' => array( 'ph', 'onq', 'kevel', 'vistar', 'fusion', 'engagis' ),
 			'stay'    => 'broadsign',
 			'head_h2' => 'Personalisation Hub vs Broadsign',
@@ -149,7 +149,7 @@ function alt_pages() {
 			'h1'      => 'onQ Digital and onQ CMS alternatives for retail media',
 			'title'   => 'onQ Digital and onQ CMS Alternatives for Retail Media',
 			'meta'    => 'onQ Digital and onQ CMS alternatives for in-store retail media, by layer: Personalisation Hub, Broadsign, Kevel, Vistar Media, Fusion Signage and Engagis, and when each one is the better choice.',
-			'answer'  => 'The main onQ Digital and onQ CMS alternative for a retailer running its own retail media network is Personalisation Hub, which runs in your own AWS account on the screens you already have. Consider Broadsign or Vistar Media for programmatic demand, Kevel to build your own, Engagis for a managed service and Fusion Signage for scheduling content.',
+			'answer'  => 'The main onQ Digital and onQ CMS alternative for a retailer running its own retail media network is Personalisation Hub, which runs inside your own security perimeter, on the screens you already have. Consider Broadsign or Vistar Media for programmatic demand, Kevel to build your own, Engagis for a managed service and Fusion Signage for scheduling content.',
 			'options' => array( 'ph', 'kevel', 'broadsign', 'vistar', 'engagis', 'fusion' ),
 			'stay'    => 'onq',
 			'head_h2' => 'Personalisation Hub vs onQ Digital',
@@ -160,7 +160,7 @@ function alt_pages() {
 			'h1'      => 'Best Fusion Signage alternatives for retail screens',
 			'title'   => 'Best Fusion Signage Alternatives for Retail Screens',
 			'meta'    => 'Fusion Signage alternatives for retail screens, by layer: Personalisation Hub, onQ Digital, Broadsign, Vistar Media and Engagis, and when each one is the better choice.',
-			'answer'  => 'The best Fusion Signage alternative depends on what your screens must do. To sell advertising on them as your own retail media network, choose Personalisation Hub, which runs in your own AWS account. For a managed signage service, consider Engagis; for screens and installation, onQ Digital; for programmatic out-of-home demand, Broadsign or Vistar Media.',
+			'answer'  => 'The best Fusion Signage alternative depends on what your screens must do. To sell advertising on them as your own retail media network, choose Personalisation Hub, which runs in your own AWS account, inside your own security perimeter. For a managed signage service, consider Engagis; for screens and installation, onQ Digital; for programmatic out-of-home demand, Broadsign or Vistar Media.',
 			'options' => array( 'ph', 'onq', 'broadsign', 'vistar', 'engagis' ),
 			'stay'    => 'fusion',
 			'head_h2' => 'Personalisation Hub vs Fusion Signage',
@@ -171,7 +171,7 @@ function alt_pages() {
 			'h1'      => 'Best Engagis alternatives for in-store retail media',
 			'title'   => 'Best Engagis Alternatives for In-Store Retail Media',
 			'meta'    => 'Engagis alternatives for in-store retail media, by layer: Personalisation Hub, onQ Digital, Broadsign, Vistar Media and Fusion Signage, and when each one is the better choice.',
-			'answer'  => 'The best Engagis alternative for a retailer that wants to run its own retail media network, not hand it to a managed service, is Personalisation Hub: software in your own AWS account, under your own brand. Consider onQ Digital for screens and installation, Fusion Signage for scheduling content, and Broadsign or Vistar Media for programmatic demand.',
+			'answer'  => 'The best Engagis alternative for a retailer that wants to run its own retail media network, not hand it to a managed service, is Personalisation Hub: software in your own AWS account, inside your own security perimeter. Consider onQ Digital for screens and installation, Fusion Signage for scheduling content, and Broadsign or Vistar Media for programmatic demand.',
 			'options' => array( 'ph', 'onq', 'broadsign', 'vistar', 'fusion' ),
 			'stay'    => 'engagis',
 			'head_h2' => 'Personalisation Hub vs Engagis',
@@ -182,7 +182,7 @@ function alt_pages() {
 			'h1'      => 'Criteo alternatives for in-store retail media screens',
 			'title'   => 'Criteo Alternatives for In-Store Retail Media Screens',
 			'meta'    => 'Criteo alternatives for in-store retail media screens, by layer: Personalisation Hub, onQ Digital, Kevel, Broadsign and Vistar Media, and when each one, or Criteo, is the better choice.',
-			'answer'  => 'The best Criteo alternative for in-store screens is Personalisation Hub when you want to run your own network: it sells your screen slots and plays the personalised version of each campaign, from your own AWS account. Consider Broadsign or Vistar Media for out-of-home buyers, onQ Digital for screens and installation, and Kevel to build your own.',
+			'answer'  => 'The best Criteo alternative for in-store screens is Personalisation Hub when you want to run your own network: it sells your screen slots and plays the personalised version of each campaign, inside your own security perimeter. Consider Broadsign or Vistar Media for out-of-home buyers, onQ Digital for screens and installation, and Kevel to build your own.',
 			'options' => array( 'ph', 'onq', 'kevel', 'broadsign', 'vistar' ),
 			'stay'    => 'criteo',
 		),
@@ -191,8 +191,8 @@ function alt_pages() {
 			'label'   => 'onQ vs Broadsign',
 			'h1'      => 'onQ vs Broadsign for in-store retail media',
 			'title'   => 'onQ vs Broadsign for In-Store Retail Media, Compared',
-			'meta'    => 'onQ vs Broadsign for in-store retail media, side by side with Personalisation Hub as the third option: personalisation, sales attribution, self-service, DSPs, hosting, pricing and free trial.',
-			'answer'  => 'Choose onQ Digital if you want one supplier for screens, installation and a cloud CMS. Choose Broadsign if you sell out-of-home advertising across many venue types through its SSP. The third option is Personalisation Hub: choose it to run your own in-store retail media network, in your own AWS account and under your own brand.',
+			'meta'    => 'onQ vs Broadsign for in-store retail media, side by side with Personalisation Hub as the third option: security and hosting, personalisation, sales attribution, self-service, DSPs and pricing.',
+			'answer'  => 'Choose onQ Digital if you want one supplier for screens, installation and a cloud CMS. Choose Broadsign if you sell out-of-home advertising across many venue types through its SSP. The third option is Personalisation Hub: choose it to run your own in-store retail media network, in your own AWS account and inside your own security perimeter.',
 			'options' => array( 'ph', 'kevel', 'vistar', 'engagis', 'fusion' ),
 			'stay'    => null,
 			'table_h2' => 'Other alternatives by layer',
@@ -249,14 +249,14 @@ function alt_sections( $slug ) {
 		$v = alt_vendors()['criteo'];
 		return array(
 			array( 'h2' => alt_labels()['ph_h2'], 'items' => array(
-				array( 'text' => 'Your inventory is the screens in your stores: each screen\'s rotation is split into slots, you keep some for your own campaigns and sell the rest.', 'ph_src' => array( 'cmp_content() row "Ways to sell slots"' ) ),
 				$c['ph_suits'][0],
+				array( 'text' => 'Your inventory is the screens in your stores: each screen\'s rotation is split into slots, you keep some for your own campaigns and sell the rest.', 'ph_src' => array( 'cmp_content() row "Ways to sell slots"' ) ),
 				$c['ph_suits'][1],
 				$c['ph_suits'][3],
 			) ),
-			array( 'h2' => 'When Criteo may suit better', 'items' => array_map( function ( $text, $from ) use ( $v ) {
+			array( 'h2' => 'When Criteo may suit better', 'items' => array_merge( array_map( function ( $text, $from ) use ( $v ) {
 				return array( 'text' => $text, 'src' => array_map( function ( $i ) use ( $v ) { return $v['src'][ $i ]; }, $from ) );
-			}, array_keys( $v['suits'] ), $v['suits'] ) ),
+			}, array_keys( $v['suits'] ), $v['suits'] ), array( array( 'text' => sec_vendor_suits(), 'src' => array() ) ) ) ), // the last line is about the reader, not Criteo
 		);
 	}
 	if ( ALT_ONQ_BS_SLUG === $slug ) {
@@ -294,12 +294,12 @@ function alt_head_to_head( $slug ) {
 	$rows = array();
 	// topic => array( onQ row, Broadsign row, Personalisation Hub text or null for the Broadsign page's own cell )
 	$map  = array(
+		SEC_ROW                         => array( SEC_ROW, SEC_ROW, null ),
 		'Personalisation at the screen' => array( 'Personalisation at the screen', 'Personalisation at the screen', null ),
 		'Sales attribution'             => array( 'Sales attribution', 'Sales attribution', 'Built in: feed your sales transactions into the platform and campaign performance is associated with revenue, inside your own AWS account.' ),
 		'Advertiser self-service'       => array( 'Advertiser self-service', 'Advertiser self-service', null ),
 		'How DSPs connect'              => array( 'How DSPs connect', 'How DSPs connect', null ),
 		'White label'                   => array( 'White label', 'White label', null ),
-		'Hosting'                       => array( 'Shopper data and hosting', 'Hosting', null ),
 		'Pricing and billing'           => array( 'Pricing and billing', 'Pricing and billing', null ),
 		'Free trial'                    => array( 'Free trial', 'Free trial', null ),
 	);

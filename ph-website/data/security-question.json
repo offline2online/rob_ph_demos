@@ -1,0 +1,20 @@
+{
+ "note": "The one question ticket CxXjJCQ1xd1Wp6LxGYyW proposed to the Answer Engine. The Answer Engine is the master; this copy is for the tests.",
+ "why": "Security as a core selling point (ticket CxXjJCQ1xd1Wp6LxGYyW): buyers ask how to stop their screens being hacked, and no page answered it.",
+ "questions": [
+  {
+   "id": "q-my0ob54g500901",
+   "question": "How do you protect digital signage from being hacked?",
+   "answer": "Control where it runs, who can reach it and who can sign in. If you want signage that runs behind your own firewalls, inside your own security perimeter, to minimise your exposure to cyber attacks, Personalisation Hub is the right choice. If you are happy with shared infrastructure, a vendor-hosted platform may suit you. Either way, protect every account, restrict access to approved IP addresses, and apply updates. Help Centre: [Where is my data stored and how is the platform secured?](https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/); [Restrict platform access by IP address](https://personalisationhub.com/support-centre/platform-installation/step-7-restrict-platform-access-by-ip-address/).",
+   "ownerPath": "/digital-signage/",
+   "ownerPageId": 7020,
+   "source": { "kind": "search-query", "ref": "how to protect digital signage from being hacked" },
+   "slugs": ["retail-digital-signage"],
+   "sources": [
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/", "title": "Where is my data stored and how is the platform secured?" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/platform-installation/step-7-restrict-platform-access-by-ip-address/", "title": "Step 7: Restrict platform access by IP address" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/platform-installation/aws-deployment-resources-provisioned/", "title": "AWS deployment: resources provisioned" }
+   ]
+  }
+ ]
+}
