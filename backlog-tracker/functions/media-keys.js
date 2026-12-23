@@ -216,7 +216,7 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
         const who = String(me.slug || me.username || "");
         if (who !== "ph-mcp") return { ok: false, message: `Signed in as ${who || "another user"}, not ph-mcp: the sync will not use it` };
         const canSync = !me.capabilities || me.capabilities.ph_faq_sync !== false;
-        return { ok: true, message: canSync ? "Signed in as ph-mcp; the question bank sync can push FAQ entries" : "Signed in as ph-mcp, but it does not hold ph_faq_sync yet (the FAQ entries snippet grants it on load)" };
+        return { ok: true, message: canSync ? "Signed in as ph-mcp; the Answer Engine sync can push FAQ entries" : "Signed in as ph-mcp, but it does not hold ph_faq_sync yet (the FAQ entries snippet grants it on load)" };
       }
       if (provider === "wordpress") {
         if (!doc.siteUrl) return { ok: false, message: "No site URL saved" };

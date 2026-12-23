@@ -51,6 +51,9 @@ assert.strictEqual(sectionForHash("#promote/license-manager"), "license-manager"
 assert.strictEqual(sectionForHash("#faq-article/x"), "faq");
 // Documentation (internal docs library): its own section, following the Help Centre's grant until set.
 assert.strictEqual(sectionForHash("#documentation"), "documentation");
+for (const h of ["#question-bank", "#question-bank/home-01", "#answer-engine", "#answer-engine/home-01?needs=you", "#support/answer-engine", "#support/question-bank"]) assert.strictEqual(sectionForHash(h), "question-bank", `${h} is the Answer Engine, not the Support Inbox`);
+assert.strictEqual(sectionForHash("#support/aidan"), "support-inbox");
+assert.strictEqual(SECTIONS.find((s) => s.key === "question-bank").label, "Answer Engine", "renamed, key kept");
 assert.strictEqual(sectionForHash("#doc/abc"), "documentation");
 assert.strictEqual(sectionForHash("#docs/abc"), "project-docs");
 assert.strictEqual(SECTION_HASH.documentation, "#documentation");

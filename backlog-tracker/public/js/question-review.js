@@ -32,7 +32,7 @@ function itemHtml(x, owner) {
     <p class="kb-qr-what"><span>${esc(reviewItemTitle(x))}</span>${x.holds.map((h) => `<span class="kb-qr-hold">${esc(h)}</span>`).join("")}</p>
     <div class="kb-qr-answer">${answerHtml(x.answer)}</div>
     <dl>${row("Until now", was)}${row("Why", esc(x.why))}${row("Fact check", esc(x.reason))}${row("Sources", sourcesHtml([...x.sources, ...links]))}${row("Page", esc(pageLabel(x.page) || "None"))}</dl>
-    <div class="kb-qr-acts"><a class="btn-ghost" data-qr-open href="#question-bank/${encodeURIComponent(x.id)}">Open in Question bank</a>${owner ? `<button type="button" class="btn-ghost" data-qr-back aria-pressed="false">Send back</button>` : ""}</div>
+    <div class="kb-qr-acts"><a class="btn-ghost" data-qr-open href="#question-bank/${encodeURIComponent(x.id)}">Open in Answer Engine</a>${owner ? `<button type="button" class="btn-ghost" data-qr-back aria-pressed="false">Send back</button>` : ""}</div>
     ${owner ? `<textarea class="kb-input" rows="2" maxlength="1000" data-qr-comment aria-label="What the agent should change" placeholder="What the agent should change" hidden></textarea>` : ""}
     <p class="kb-qr-said is-error" data-qr-error role="alert"></p>`;
 }

@@ -3,6 +3,7 @@
 // in-memory Firestore, the run's fire text and the schedule tool.
 // Run with:  node test/weekly-visibility.test.js
 "use strict";
+require("./full-notes"); // long notes are stored short: check their full text
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -84,7 +85,8 @@ const series = () => auto.fdoc(docs.get("scheduleSeries/weekly-visibility"));
 // A person's change to the series, as the panel writes it.
 let changes = 0;
 const change = (v, at = NOW + ++changes) => Object.assign(docs.get("scheduleSeries/weekly-visibility"), Object.fromEntries(Object.entries({ ...v, updatedAt: new Date(at) }).map(([k, x]) => [k, auto.tv(x)])));
-const ids = () => [...docs.keys()].filter((k) => k.startsWith("backlogItems/")).map((k) => k.slice(13));
+// The weekly check's own tickets: the fixes ticket a finished check leaves has its own test, answer-engine-fixes.test.js.
+const ids = () => [...docs.keys()].filter((k) => k.startsWith("backlogItems/") && !k.startsWith("backlogItems/answer-engine-fixes-")).map((k) => k.slice(13));
 const upcoming = () => ids().filter((id) => card(id).status === "backlog");
 const lastNote = (id) => card(id).notes[card(id).notes.length - 1].text;
 const QUESTIONS = [["retail-media-01", "retail-media"], ["retail-media-12", "retail-media"], ["retail-digital-signage-01", "retail-digital-signage"]];
@@ -535,6 +537,64 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
   await test("the fire's first start is written on the card with the fire", () => {
     const src = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
     assert.match(src, /set\(\{ lastFire, .*weeklyVisibility\.firstStart\(item, f\).*\{ merge: true \}\)/);
+  });
+  await test("the other AI engines: counted on their own, one reason each, and never a missed week or a required question", async () => {
+    const id = await firstRun();
+    row("2026-12-22", "web-search", "retail-media-01"); row("2026-12-22", "google-ai-overview", "retail-media-01");
+    row("2026-12-22", "chatgpt", "retail-media-01", { named: true }); row("2026-12-22", "chatgpt", "retail-media-12");
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "It asked to sign in." }, { surface: "copilot", reason: "copilot.microsoft.com is refused by the network settings" }] }) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    const text = lastNote(id);
+    assert.match(text, /- Retail media: .*; named 0 of 1; cited 0 of 1\./, "Google's shares, without ChatGPT's");
+    assert.match(text, /- ChatGPT, 2 of 3 questions checked: Retail media named 1 of 2, cited 0 of 2\. The others: It asked to sign in\./);
+    assert.match(text, /- Copilot, not checked: copilot\.microsoft\.com is refused by the network settings\./);
+    assert.match(text, /- Perplexity, not checked: The run gave no reason\./);
+    assert.strictEqual(card(id).weeklyCheck.result.missedCount, 4, "only Google's two are required");
+    assert.deepStrictEqual(w.SURFACES, ["web-search", "google-ai-overview"]);
+    assert.deepStrictEqual(w.AI_ENGINES, ["chatgpt", "perplexity", "gemini", "copilot"]);
+    const run = w.fireText({ item: { id, title: "t", weeklyCheck: {} }, projectId: "p", projectName: "P", buildAttemptId: "a", now: NOW });
+    assert.match(run, /"chatgpt", "perplexity", "gemini", "copilot"/);
+    assert.match(run, /weeklyCheck\.unreachedEngines/);
+  });
+  await test("a run that reached only another AI engine keeps its rows, says so, and is not a completed week", async () => {
+    const id = await firstRun();
+    row("2026-12-22", "chatgpt", "retail-media-01", { named: true }); row("2026-12-22", "perplexity", "retail-media-01", { named: null, cited: null });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unchecked: w.SURFACES.map((surface) => ({ questionId: "retail-media-01", surface, reason: "www.google.com is refused" })) }) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "missed");
+    assert.match(card(id).weeklyCheck.missedReason, /^Google could not be checked\. www\.google\.com is refused/);
+    const text = lastNote(id);
+    assert.match(text, /^Nothing was checked on Google this week; what the other AI engines answered on 2026-12-22 is kept\. Google web search: 0 of 3/);
+    assert.match(text, /- ChatGPT, 1 of 3 questions checked: Retail media named 1 of 1/);
+    assert.match(text, /- Perplexity, 1 of 3 questions checked\. The others:/, "a row with no figure to give");
+    const r = { ...w.runResult({ card: { weeklyCheck: {} }, questions: [], checks: [] }), engineAny: true, runDate: "2026-12-22" };
+    assert.match(w.resultComment(r, [], [], "it stalled"), /^This week's check was missed: it stalled\. Nothing was checked on Google this week; /);
+  });
+  await test("a run with every Google row saved is completed even if it stalled on the other engines or ended in an error; one row short is missed", async () => {
+    const error = { buildSession: { status: "error", errorMessage: "it broke.", finishedAt: new Date(NOW + 2 * HOUR) } };
+    const all = w.SURFACES.flatMap((s) => QUESTIONS.map(([q]) => [s, q]));
+    for (const [change, at, why] of [[error, NOW + 2 * HOUR, /although the run stopped with an error: it broke\.$/m], [{}, NOW + 26 * HOUR, /although the run started but did not finish within 24 hours\.$/m]]) {
+      for (const short of [0, 1]) {
+        const id = await firstRun();
+        for (const [s, q] of all.slice(short)) row("2026-12-22", s, q);
+        row("2026-12-22", "chatgpt", "retail-media-01", { named: true });
+        patch(id, { ...fired(NOW + HOUR), ...change });
+        await auto.sweepWeeklyVisibility(at);
+        const c = card(id);
+        assert.deepStrictEqual([c.weeklyCheck.state, c.status], short ? ["missed", "archived"] : ["completed", "published-live"]);
+        if (short) { assert.match(lastNote(id), /^This week's check was missed: /); continue; }
+        assert.strictEqual(c.weeklyCheck.missedReason, null);
+        assert.match(lastNote(id), /^Weekly check of 2026-12-22 finished\. Google web search: 3 of 3/);
+        assert.match(lastNote(id), why);
+        assert.match(lastNote(id), /- ChatGPT, 1 of 3 questions checked/);
+        assert.ok(!card(upcoming()[0]).startNotice, "nothing was missed");
+      }
+    }
+    // Every row saved never rescues a run a person archived, and other engines never stand in for Google.
+    const full = { checkedAny: true, missed: [] }, archived = w.runOutcome({ status: "archived", weeklyCheck: {} }, NOW);
+    assert.strictEqual(w.finalOutcome(archived, full).action, "missed");
+    assert.strictEqual(w.finalOutcome({ action: "missed", reason: "r", unlessGoogle: true }, { checkedAny: false, engineAny: true, missed: [] }).action, "missed");
   });
   await test("the routine instructions hold the section the run text names", () => {
     const md = fs.readFileSync(path.join(__dirname, "../ROUTINE_INSTRUCTIONS.md"), "utf8");

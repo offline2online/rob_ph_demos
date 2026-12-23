@@ -752,6 +752,31 @@ function seed() {
     console.log(`        cold pack ${coldMs.toFixed(0)} ms · cached pack p95 ${p95(cached).toFixed(1)} ms · search p95 ${p95(searches).toFixed(1)} ms · ${ctx._mem.entries.size} records`);
   });
 
+  await test("the Answer Engine's MCP guide page and the Requirements are found under its new name and its old one", async () => {
+    const fs = require("fs"), path = require("path"), { mirrorSpec, mirrorText } = require("../scripts/docs-sync-lib.js");
+    const BT = path.join(__dirname, ".."), read = (f) => fs.readFileSync(path.join(BT, f), "utf8");
+    const manifest = JSON.parse(read("board-docs.json"));
+    // Every page of the MCP guide as the docs sync writes it, so the right one has to outrank the rest.
+    const pages = manifest.mirrors.filter((e) => e.path === "backlog-tracker/MCP.md");
+    for (const e of pages) {
+      const id = `ae-${e.key}`;
+      col("projectDocs").set(id, { projectId: P_BT, name: e.name, contentMd: mirrorText(read("MCP.md"), mirrorSpec(manifest, e)), sourcePath: e.path, updatedAt: ago(1) });
+      await trigger("contextIndexProjectDoc").run({ id });
+    }
+    const docs = col(`projects/${P_BT}/docs`), had = docs.get("requirements");
+    docs.set("requirements", { contentMd: read("REQUIREMENTS.md"), sourcePath: "backlog-tracker/REQUIREMENTS.md", updatedAt: ago(1) });
+    await trigger("contextIndexProjectMd").run({ id: P_BT, kind: "requirements" }, null, docs.get("requirements"));
+    for (const query of ["answer engine", "question bank"]) {
+      const { hits } = await search(kit, { query, sources: ["document"] });
+      const ids = hits.map((h) => h.id);
+      assert.strictEqual(ids[0], "doc~ae-mcp-md-2q", `"${query}": the Answer Engine page first, got ${ids.slice(0, 3).join(", ")}`);
+      assert.ok(ids.includes(`${P_BT}~requirements`), `"${query}": the Requirements too, got ${ids.join(", ")}`);
+    }
+    for (const e of pages) { col("projectDocs").delete(`ae-${e.key}`); await trigger("contextIndexProjectDoc").run({ id: `ae-${e.key}` }); }
+    if (had) docs.set("requirements", had); else docs.delete("requirements");
+    await trigger("contextIndexProjectMd").run({ id: P_BT, kind: "requirements" }, null, docs.get("requirements"));
+  });
+
   await test("project membership: a non-admin's search and topic packs hold only their own tickets, their projects and granted concepts", async () => {
     const STAFF = "staff@ph.example";
     member(STAFF, "editor", "Staff Member");

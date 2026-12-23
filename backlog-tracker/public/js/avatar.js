@@ -17,10 +17,13 @@ const seen = new Set();
 
 export function normEmail(e) { return String(e || "").trim().toLowerCase(); }
 
+// Names of what the server writes as itself, not as a member (functions/site-questions-review.js ACTOR).
+const SYSTEM_NAMES = { "question-bank": "Answer Engine" };
+
 // Names shown for a person: their display name, else the address.
 export function memberLabel(email) {
   const m = members.get(normEmail(email));
-  return (m && m.displayName) || email || "";
+  return (m && m.displayName) || SYSTEM_NAMES[normEmail(email)] || email || "";
 }
 
 // Split a free-text name into first / last (everything after the first word).

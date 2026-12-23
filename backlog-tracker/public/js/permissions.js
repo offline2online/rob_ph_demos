@@ -35,7 +35,7 @@ export const SECTIONS = [
   // Support Inbox sits above Help Centre in the Support group and follows its grant until a role sets its own.
   { key: "support-inbox", label: "Support Inbox", nav: ["#support-inbox-btn"], inherits: "faq", edit: ["#support-page [data-editor-only]"] },
   // Question bank (moved out of the Conversion Funnel) follows the Help Centre's grant until a role sets its own.
-  { key: "question-bank", label: "Question bank", nav: ["#question-bank-btn"], inherits: "faq", edit: ["#question-bank-page [data-editor-only]", "#qb-drawer-backdrop [data-editor-only]"] },
+  { key: "question-bank", label: "Answer Engine", nav: ["#question-bank-btn"], inherits: "faq", edit: ["#question-bank-page [data-editor-only]", "#qb-drawer-backdrop [data-editor-only]"] },
   { key: "faq", label: "Help Centre", nav: ["#faq-articles-btn"],
     edit: ["#fa-new-article-btn", "#faq-new-category-btn", "#fa-save-draft", "#faq-cat-edit-save-btn"] },
   // Documentation (internal docs library) follows the Help Centre's grant until a role sets its own.
@@ -114,8 +114,9 @@ export function sectionForHash(hash) {
   const h = String(hash || "").split("?")[0];
   if (h === "" || h === "#" || h === "#board" || h.startsWith("#scheduled/")) return "agent-board";
   if (h === "#faq-management" || h.startsWith("#faq-article")) return "faq";
+  // The Answer Engine's other addresses (question-bank-route.js), before the Support Inbox's own.
+  if (/^#(?:question-bank|(?:support\/)?answer-engine|support\/question-bank)(?:\/|$)/.test(h)) return "question-bank";
   if (h === "#support" || h.startsWith("#support/")) return "support-inbox";
-  if (h === "#question-bank" || h.startsWith("#question-bank/")) return "question-bank";
   if (h === "#documentation" || h.startsWith("#doc/")) return "documentation";
   if (h === "#promote/prospects") return "prospects";
   if (h === "#promote/conversion-funnel") return "conversion-funnel";

@@ -837,6 +837,27 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1/patchParts/2"), { patchFiles: [{ path: "x.js", content: "evil" }] }));
   await check("A human editor CANNOT change patchPartCount", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { patchPartCount: 2 }, { merge: true }));
+  // Ticket context (9Gxdfdteegh4JzjnJ1La): read by whoever may read the ticket, written by the automation user only.
+  await check("The Routine can write a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "x", updatedBy: "claude" }));
+  await check("The Routine can rewrite a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "y", updatedBy: "claude" }));
+  await check("The Routine can append to a ticket's context history", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "x" }));
+  await check("Nobody changes a history entry, the Routine included", "deny", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "y" }));
+  await check("Nobody deletes a history entry", "deny", () => deleteDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1")));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxMine"), { ...ITEM, boardOwnerEmail: MEMBER.claims.email });
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxTheirs"), { ...ITEM, boardOwnerEmail: "someone-else@ph.example" });
+  });
+  for (const path of ["context/state", "contextHistory/e1"]) {
+    await check(`A member can read ${path} of their own ticket`, "allow", () => getDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`)));
+    await check(`A member CANNOT read ${path} of a ticket they cannot see`, "deny", () => getDoc(doc(as(MEMBER), `backlogItems/ctxTheirs/${path}`)));
+    await check(`A member CANNOT write ${path}`, "deny", () => setDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`), { current: "x", text: "x" }));
+  }
+  await check("A member can list the history of their own ticket", "allow", () => getDocs(collection(as(MEMBER), "backlogItems/ctxMine/contextHistory")));
+  await check("A member CANNOT list the history of a ticket they cannot see", "deny", () => getDocs(collection(as(MEMBER), "backlogItems/ctxTheirs/contextHistory")));
   // Agent tickets (xFzQgynkoMdV33iWJFZq): whose own Claude account a ticket
   // fires under is set by the server only, never from a browser.
   await check("A human editor CANNOT tag a ticket with an owner (ownerEmail)", "deny", () =>
@@ -971,12 +992,23 @@ async function main() {
   // server's record. A browser's Failed testing keeps its existing write
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
-  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0]]) {
+  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40],
+    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
+  await check("The advisor's session (automation user) can write its decision", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { triageDecision: { triageId: "x", route: "rebuild" } }, { merge: true }));
+  await check("A human editor CANNOT ask for a triage session (triageRequestedAt)", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1"), { triageRequestedAt: new Date(), triageScope: { itemIds: ["i1"] } }, { merge: true }));
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
+  // Send-back causes (23 Dec 2026): a review kick-back always names one.
+  const kick = (extra) => ({ status: "backlog", reviewStatus: "kicked-back", lastFailureReason: { category: "Docs wrong", text: "x", action: "review-kickback", at: new Date(), ...extra } });
+  await check("A review kick-back without a cause is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({}), { merge: true }));
+  await check("A review kick-back with a cause off the list is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "bad luck" }), { merge: true }));
+  await check("A review kick-back with a cause saves", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "docs-wrong", causes: ["docs-wrong"] }), { merge: true }));
+  await check("The automation user can still edit a card that was kicked back", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { testSummary: "y" }, { merge: true }));
   await check("A human editor's Failed testing reason (with who) still saves", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>
@@ -991,6 +1023,13 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: Array.from({ length: 21 }, (_, n) => `dep${String(n).padStart(17, "0")}`) }, { merge: true }));
   await check("A human editor CANNOT write dependsOnItemIds as a string", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: "aaaaaaaaaaaaaaaaaaa1" }, { merge: true }));
+  // The visibility questions a website change targets (23 Dec 2026): the same bounds, at most 60.
+  const targets = (n) => Array.from({ length: n }, (_, i) => `retail-media-${String(i + 1).padStart(2, "0")}`);
+  for (const [name, want, targetQuestionIds] of [
+    ["can set 60 target questions", "allow", targets(60)], ["can clear the target questions", "allow", []],
+    ["CANNOT set more than 60 target questions", "deny", targets(61)], ["CANNOT write the target questions as a string", "deny", "retail-media-01"],
+    ["CANNOT write a target question that is not text", "deny", [1]],
+  ]) await check(`A human editor ${name} (targetQuestionIds)`, want, () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { targetQuestionIds }, { merge: true }));
   await check("A human editor CANNOT write dependsOnSource", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnSource: "build" }, { merge: true }));
   await check("A human editor CANNOT write queuedAfter", "deny", () =>

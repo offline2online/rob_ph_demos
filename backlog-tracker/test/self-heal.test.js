@@ -10,6 +10,7 @@
 //
 // Run with:  node test/self-heal.test.js
 "use strict";
+require("./full-notes"); // long notes are stored short: check their full text
 const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
@@ -268,29 +269,27 @@ async function test(name, fn) {
     assert.strictEqual(Number(c1.countedSendBacks), 1);
     assert.strictEqual(c1.sendBacks[0].by, "tests");
     assert.match(c1.sendBacks[0].line, /tools\/list returns the whole surface/);
+    assert.strictEqual(c1.sendBacks[0].cause, "code-wrong", "the same tests pass without this ticket");
+    assert.strictEqual(c1.lastFailureReason.cause, "code-wrong");
     assert.strictEqual(c1.lastFailureReason.summary, "MCP client integration test: tools/list returns the whole surface — Expected values to be strictly deep-equal:");
     const note = notes("c1").pop();
     assert.match(note, /on the same main \(c0's run passed just before it\)/);
-    assert.match(note, /A rebuild starts once the revert has landed/);
+    assert.match(note, /The advisor looks at it first and picks the quickest safe fix/);
+    assert.deepStrictEqual({ ...c1.lastFailureReason.run, attempt: Number(c1.lastFailureReason.run.attempt) }, { id: "20", workflow: WF, url: "https://gh/run/20", sha: B, attempt: 2 }, "the evidence for the advisor");
     assert.strictEqual(card("c0").status, "ready-for-testing", "the green ticket stays");
   });
 
-  await test("a ticket at the send-back cap goes to the senior model with the reasons; a person sending it back with new feedback does not count", async () => {
+  await test("a third send-back is no different: no question, no senior model, the advisor is asked (test/triage-flow.test.js)", async () => {
     const earlier = (n, line) => ({ at: `2026-10-25T0${n}:00:00.000Z`, by: "tests", who: "automation", category: "tests", line, counted: true });
     train({ autoRebuilds: MAX_AUTO_REBUILDS, sendBacks: [earlier(1, "first miss"), earlier(2, "second miss")], sendBackCount: 2, countedSendBacks: 2, testRound: 3 });
     assert.deepStrictEqual(await auto.ejectRedCulprits(runsFrom()), ["c1"]);
     const c1 = card("c1");
     assert.strictEqual(c1.status, "backlog");
     assert.strictEqual(c1.revertRequested, true, "still comes off the train");
-    assert.ok(!c1.rebuildAfterRevert);
-    assert.deepStrictEqual([c1.blocked.reason, c1.blocked.kind], ["waiting-on-input", "sent-back"]);
-    assert.strictEqual(c1.blocked.setBy, "test-rounds");
-    assert.match(c1.blocked.note, /^Sent back 3 times .*senior model/);
+    assert.strictEqual(c1.rebuildAfterRevert, true);
+    assert.ok(!c1.blocked, "nothing for a person to answer");
     assert.strictEqual(Number(c1.countedSendBacks), 3);
-    const note = notes("c1").pop();
-    assert.match(note, /first miss/);
-    assert.match(note, /second miss/);
-    assert.match(note, /tools\/list returns the whole surface/);
+    assert.match(notes("c1").pop(), /tools\/list returns the whole surface/);
   });
 
   await test("a flaky red that passes on re-run is recorded as a send-back that does not count", async () => {
@@ -305,6 +304,7 @@ async function test(name, fn) {
     assert.strictEqual(Number(c1.sendBackCount), 1, "recorded");
     assert.strictEqual(c1.sendBacks.slice(-1)[0].counted, false);
     assert.strictEqual(c1.sendBacks.slice(-1)[0].category, "flaky");
+    assert.deepStrictEqual([c1.sendBacks.slice(-1)[0].cause, c1.sendBacks.slice(-1)[0].action], ["unrelated-test", "carried-on"]);
     assert.ok(!Number(c1.countedSendBacks), "not counted");
   });
 

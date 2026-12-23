@@ -229,7 +229,9 @@ service cloud.firestore {
     function humanProjectUpdateOk(changed) {
       // trainHold (incl. "queued", the deploy queue's hold) is the automation's too.
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
-      return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope"])
+      return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
+        // The automation's request to the advisor about sent-back tickets.
+        "triageRequestedAt", "triageScope"])
         // The project's own Routine (Flow 8/9): only an admin says one is set.
         && (!changed.hasAny(["routineBoundAt"]) || isAdmin())
         && (!changed.hasAny(["trainLocked"]) || incoming().trainLocked == true)
@@ -550,6 +552,13 @@ service cloud.firestore {
         // server record them; the board's Failed testing keeps writing only
         // lastFailureReason, which processRevertFromTrain turns into one.
         "testRound", "sendBacks", "sendBackCount", "countedSendBacks",
+        // The rework log's totals (23 Dec 2026).
+        "buildCount", "reworkMinutes",
+        // The advisor takes every send-back first (23 Dec 2026): the
+        // automation's record of asking, the advisor's decision, what the next
+        // build is told, and that the advisor owns the ticket. The automation
+        // acts on them, so a browser never writes them.
+        "triage", "triageDecision", "fixNote", "advisorOwned",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the
@@ -667,6 +676,12 @@ service cloud.firestore {
           || (incoming().dependsOnItemIds is list && incoming().dependsOnItemIds.size() <= 20
             && (incoming().dependsOnItemIds.size() == 0
               || (incoming().dependsOnItemIds[0] is string && incoming().dependsOnItemIds[incoming().dependsOnItemIds.size() - 1] is string)))) &&
+        // The visibility questions a website change targets: at most 60 ids, as
+        // TARGET_IDS_MAX in public/js/visibility-core.js, checked the same way.
+        (!("targetQuestionIds" in incoming()) || incoming().targetQuestionIds == null
+          || (incoming().targetQuestionIds is list && incoming().targetQuestionIds.size() <= 60
+            && (incoming().targetQuestionIds.size() == 0
+              || (incoming().targetQuestionIds[0] is string && incoming().targetQuestionIds[incoming().targetQuestionIds.size() - 1] is string)))) &&
         // Personal agent boards: the Staff Kanban epic a ticket belongs to (PH-12).
         (!("epicKey" in incoming()) || incoming().epicKey == null
           || (incoming().epicKey is string && incoming().epicKey.matches("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}$")));
@@ -699,6 +714,15 @@ service cloud.firestore {
             && incoming().get("schedulePaused", false) is bool
             && (incoming().get("ownerEmail", null) == null || incoming().ownerEmail == callerEmail())));
     }
+    // A review kick-back always says why (23 Dec 2026): the review session
+    // writes as the automation user, so this is where a missing cause is
+    // refused. Keep in step with CAUSES in public/js/rework-log.js.
+    function reviewCauseOk() {
+      return !incoming().diff(resource.data).affectedKeys().hasAny(["lastFailureReason"])
+        || !(incoming().lastFailureReason is map)
+        || incoming().lastFailureReason.get("action", "") != "review-kickback"
+        || incoming().lastFailureReason.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-conflict", "unrelated-test"];
+    }
     function itemHumanUpdateOk(changed) {
       // An admin (or the automation user) passes the scope, routing and flag
       // checks at once; seesAll() is read last and once, so an owner's or a
@@ -719,7 +743,7 @@ service cloud.firestore {
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
       allow update: if isEditor() && isValidItemCommon()
-        && (isBoardAutomation() || itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
+        && (isBoardAutomation() ? reviewCauseOk() : itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,
@@ -735,6 +759,23 @@ service cloud.firestore {
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
+      }
+
+      // The ticket's agent context (functions/ticket-context.js): read by
+      // whoever may read the ticket, never written from a browser. The history
+      // is append-only for the automation account too.
+      function contextTicketReadable() {
+        let ticket = get(/databases/$(database)/documents/backlogItems/$(itemId)).data;
+        return isBoardReader() && (ownsTicket(ticket) || routedToMe(ticket));
+      }
+      match /context/{docId} {
+        allow read: if seesAll() || contextTicketReadable();
+        allow write: if isAutomationAccount();
+      }
+      match /contextHistory/{entryId} {
+        allow read: if seesAll() || contextTicketReadable();
+        allow create: if isAutomationAccount();
+        allow update, delete: if false;
       }
     }
 

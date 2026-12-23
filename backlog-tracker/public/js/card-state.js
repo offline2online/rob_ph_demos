@@ -309,6 +309,11 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   }
 
   // Backlog.
+  // Sent back, and held while the advisor picks the quickest safe fix
+  // (functions/triage.js). It is asked once and answers within 10 minutes.
+  if (it.triage && it.triage.status === "requested" && !it.patchReady) {
+    return result("triage", "Sent back · the advisor is choosing the fix", "automation", toMillis(it.triage.requestedAt) || entered, now);
+  }
   if (it.revertRequested) {
     const by = Array.isArray(it.revertBlockedBy) ? it.revertBlockedBy : [];
     if (by.length) {
@@ -433,7 +438,8 @@ export function deployGate(project, items, ctx = {}) {
   if (p.trainStatus === "deploying" || p.trainStatus === "awaiting-human-merge") return { kind: "deploying", title: "", line: "" };
   if (reverting.length) {
     const t = reverting[0].title || "a ticket";
-    return { kind: "revert", title: t, line: `Deploy to Main appears when the revert of ${t} finishes` };
+    const deciding = reverting[0].triage && reverting[0].triage.status === "requested";
+    return { kind: "revert", title: t, line: deciding ? `Deploy to Main waits while the advisor decides about ${t}` : `Deploy to Main appears when the revert of ${t} finishes` };
   }
   if (!approved.length) return testing.length ? { kind: "empty", title: "", line: "" } : null;
   if (testing.length) {
@@ -564,6 +570,21 @@ export function needsAttention(items, projects, now = Date.now()) {
   }
   out.sort((a, b) => (b.ageMs - a.ageMs) || String(a.id).localeCompare(String(b.id)));
   return out;
+}
+
+// The focus groups whose gap to the leading vendor widened at the last weekly search and AI
+// visibility check (ticket VKGPBGfTuJgegLosCpiE), as entries for the same list. series:
+// scheduleSeries/weekly-visibility, whose gapAlerts are written when a check is recorded or closes; a
+// check in which the gap does not widen empties them.
+export function gapAttention(series, now = Date.now()) {
+  const alerts = series && series.gapAlerts;
+  if (!alerts || !Array.isArray(alerts.groups)) return [];
+  const since = toMillis(alerts.at) || 0;
+  return alerts.groups.filter((g) => g && g.slug).map((g) => ({
+    kind: "visibility", id: String(g.slug), projectId: null, projectName: "", title: String(g.title || ""), line: String(g.line || ""), waitingOn: "automation",
+    since: since ? new Date(since).toISOString() : null, ageMs: since ? Math.max(0, now - since) : 0, warn: true, action: "open", createdByEmail: null, state: "gap-widened",
+    routedApproverEmail: null, routedDeployOwnerEmail: null,
+  }));
 }
 
 // "Waiting on me": the signed-in member created the card, was asked about it

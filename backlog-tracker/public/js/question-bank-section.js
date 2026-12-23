@@ -10,8 +10,8 @@
 // the bank itself (firestore.rules refuses it): it posts to /mcp/site-questions/{save,approve,retire}
 // with the person's own sign-in, which runs the same functions as the agents' MCP tools
 // (functions/site-questions.js), so the same rules, fact check gate and sync apply.
-// Rules in site-questions-core.js (the bank) and question-bank-core.js (this page). No explanatory
-// copy: help is in the info tooltips. Every control is a <button>, a link or a form control acting on
+// Rules in site-questions-core.js (the bank) and question-bank-core.js (this page). One line under
+// the heading says what the section is for; other help is in the info tooltips. Every control is a <button>, a link or a form control acting on
 // click (the iPad rule).
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { loadAgGrid } from "./docs-grid.js";
@@ -44,7 +44,7 @@ const PAGE_SIZE = 50;
 const HEAD_HELP = {
   articles: "The Help Centre articles the answer links to. A link to an article that does not exist, or is not on the website, is marked.",
   categories: "The search and AI topic the question serves.",
-  ai: "The last weekly check of the visibility question this one is tied to: its best search rank, and whether AI answers named and cited Personalisation Hub. Not tracked: it is not tied to one.",
+  ai: "The last weekly check of the visibility question this one is tied to: its best search rank, and whether Google's AI answer named and cited Personalisation Hub. The question's own page also has the other AI engines' answers. Not tracked: it is not tied to one.",
   sources: "What the answer's facts rest on.",
 };
 const EVENT_LABELS = { created: "Added", changed: "Changed", "change-proposed": "Change asked for", "retire-requested": "Retirement asked for", "take-off-requested": "Removal from its page asked for", "taken-off": "Taken off its page", reviewed: "Fact checked", published: "Published", retired: "Retired", decided: "Decided", withdrawn: "Change withdrawn" };
@@ -393,7 +393,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
     out.push(part("Help Centre articles", arts.length ? `<ul class="vis-hist" data-qb-articles>${arts.map((a) => `<li data-qb-article="${esc(a.key)}"><a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.title)}</a>${ARTICLE_STATE_LABELS[a.state] ? `<span class="vis-pill" data-qb-article-flag="${esc(a.state)}">${esc(ARTICLE_STATE_LABELS[a.state])}</span>` : ""}</li>`).join("")}</ul>` : NONE));
     const ai = row ? row.ai : { tracked: false };
     out.push(part("AI performance", !ai.tracked ? `<span class="vis-none" data-qb-ai-detail="none">Not tracked</span>`
-      : `<div data-qb-ai-detail="tracked">${ai.rows.length ? `<ul class="vis-hist">${ai.rows.map((r) => `<li><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-hist-more">${esc(resultText(r))}</span></li>`).join("")}</ul>` : `<span class="vis-none">Not checked yet</span>`}<span class="vis-hist-more">${esc([ai.question.text, ai.runDate ? `checked ${fmtDay(ai.runDate)}` : ""].filter(Boolean).join(" · "))}</span></div>`, HEAD_HELP.ai));
+      : `<div data-qb-ai-detail="tracked">${ai.rows.length || ai.engines.length ? `<ul class="vis-hist">${ai.rows.concat(ai.engines).map((r) => `<li><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-hist-more">${esc([resultText(r), r.runDate === ai.runDate ? "" : `checked ${fmtDay(r.runDate)}`].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul>` : `<span class="vis-none">Not checked yet</span>`}<span class="vis-hist-more">${esc([ai.question.text, ai.runDate ? `checked ${fmtDay(ai.runDate)}` : ""].filter(Boolean).join(" · "))}</span></div>`, HEAD_HELP.ai));
     out.push(part("Sources", e.sources.length ? `<ul class="vis-hist">${sourcesHtml(e.sources)}</ul>` : NONE));
     // The fact check of the live text (or a proposed one): its marks, then what the reviewer said.
     const marks = e.status === "retired" ? [] : marksOf(e);
@@ -480,7 +480,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
       // A live update never redraws the form under the person typing in it.
       if (shownId !== key) { body.innerHTML = formHtml(editing.from); $("qbf-question").focus(); }
     } else {
-      const html = e ? detailHtml(e) : `<span class="vis-none">It is not in the question bank.</span>`;
+      const html = e ? detailHtml(e) : `<span class="vis-none">It is not in the Answer Engine.</span>`;
       if (shownHtml !== html || shownId !== key) { body.innerHTML = html; shownHtml = html; }
       if (opening) $("qb-drawer-close").focus();
     }

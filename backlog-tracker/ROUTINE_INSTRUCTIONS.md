@@ -106,6 +106,10 @@ investigate-and-fix run, or vice versa:
   skip straight to **"The 'Review Batch' flow (a differently-shaped
   fire)"** further down and follow only that section. Do not run "For each
   Backlog item found" on these items.
+- `text` starts with `=== TRIAGE REQUEST for "<project>"` → a ticket was sent back
+  and the advisor (Fable) decides how to get it moving. Do the board access part
+  of Setup, then skip straight to **"The Triage flow (a differently-shaped
+  fire)"** below and follow only that section. It decides; it builds nothing.
 - `text` starts with `=== RELEASE AUDIT REQUEST for "<release>"` → this is the
   release's Help Centre audit (fired when an admin marks a release Live on AWS
   Marketplace). Do the board access part of Setup, then skip straight to
@@ -287,7 +291,9 @@ tool's `projectId` / `area` argument (`functions/skill-bindings.js`).
    `documents/<collection>/` path outside the board's own collections. Do
    not use MCP `add_item_comment` for this — see "Board tools over MCP".
    Do it for any note on any card or doc in this file; wherever a later step
-   says "append a `notes` entry", this is the call.
+   says "append a `notes` entry", this is the call. **A ticket's note is a
+   comment for people: at most 2 lines and 160 characters.** Everything longer
+   goes in the ticket's context file: see "Ticket context" below.
 3. Before implementing anything, get full context on this specific
    project — don't rely on the fire payload or the repo's general docs
    alone:
@@ -345,6 +351,62 @@ tool's `projectId` / `area` argument (`functions/skill-bindings.js`).
      covers it. Note that a dispatched run checks out the **default
      branch**, so a script it calls must be on `main`, not only on your
      branch.
+
+## Ticket context: a file for agents, short comments for people (22 Dec 2026)
+
+Every ticket has two layers (`functions/ticket-context.js`). It applies to
+every flow in this file that works on a ticket.
+
+- **Comments (`notes`) are for people**: at most 2 lines and 160 characters,
+  in plain words: what happened, then `Next: …` on the second line. No commit
+  ids, file lists, model ids or test logs. A longer one is not refused: within
+  seconds the board moves its full text to the history and leaves a short
+  version. Write the short one yourself; it reads better. People's own
+  comments are never shortened.
+- **The context file is for agents.** The board never loads it; a person can
+  open it from the ticket's ⋮ menu ("View agent context").
+  - **Current state**: `backlogItems/<id>/context/state` `{current (Markdown),
+    updatedAt, updatedBy}`: what is being done, decisions, what is left, files
+    touched, open risks. A new agent must be able to start from it alone.
+  - **History**: `backlogItems/<id>/contextHistory/<entry>` `{at, author,
+    kind, text}`, one document per entry, never changed: the full pre-flight,
+    advisor, build, docs-impact, spec-check and review notes, and test
+    evidence. `kind` is `pre-flight`, `advisor`, `build`, `docs-impact`,
+    `spec-sync-check`, `ph-reviewer` or `note`.
+
+**Read the current state first** (build, review and deploy sessions alike). A
+build's fire text carries it. When it is empty, start from the description and
+the comments. Read the history only when the state is not enough.
+```bash
+curl -sS -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/context/state"
+curl -sS -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/contextHistory?orderBy=at&pageSize=100"
+```
+**Append each full note to the history** (a POST creates a new document, so two
+sessions writing at once both keep their entry), then leave the short comment:
+```bash
+curl -sS -X POST -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/contextHistory" -H "Content-Type: application/json" \
+  -d '{"fields":{"at":{"timestampValue":"<ISO8601 now>"},"author":{"stringValue":"claude"},"kind":{"stringValue":"build"},"text":{"stringValue":"<the full note>"}}}'
+```
+**Rewrite the current state before you finish**, whatever the outcome (a build
+before its `patchReady` PATCH). Read it again first and carry over what still
+holds; the version you replace is kept in the history by itself:
+```bash
+curl -sS -X PATCH -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>/context/state?updateMask.fieldPaths=current&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy" -H "Content-Type: application/json" \
+  -d '{"fields":{"current":{"stringValue":"<the whole state, Markdown>"},"updatedAt":{"timestampValue":"<ISO8601 now>"},"updatedBy":{"stringValue":"claude"}}}'
+```
+- **The tags still mark the comments** other steps look for: `[build]`,
+  `[docs-impact]`, `[ph-reviewer]`, `[advisor]`, `[pre-flight]`,
+  `[spec-sync-check]`. Where a step below asks for a note with one of them,
+  the full text is a history entry of that `kind` and the comment is the tag
+  and its short version. "The `[build]` note lists …" means the history entry.
+- **A person's comment, or one an agent relayed over MCP, is binding as
+  before.** A shortened one carries `contextId`: its full text is
+  `contextHistory/<contextId>` (`-p1`, `-p2` … when it was very long). A build's
+  fire text gives the newest ones in full; one marked `[cut; full text: …]` is
+  binding too, so read it there before you build.
+- **When a ticket goes live** the board writes a final summary into the
+  current state and closes the file (`closed: true`). A ticket that depends on
+  it reads that. Do not write to a closed file.
 
 ## Parallel builds — one ticket per session (4 Oct 2026)
 
@@ -939,6 +1001,15 @@ ticket once automatically.
    genuinely doesn't correspond to anything findable in this repo, say so
    in your final report rather than inventing work.
 
+   **A fire with a `=== FIX NOTE` block** (23 Dec 2026) is a rebuild of a ticket
+   that was sent back, and the block says exactly what this one has to put right:
+   the file, what is wrong, what right looks like, and the test that proves it. Do
+   all of it, run that test, and say in the `[build]` note that it passes. When the
+   block says the advisor gave no complete note, work from its evidence. With
+   `=== THE ADVISOR OWNS THIS TICKET ===` as well, the advisor directs the build:
+   follow its plan (or have it write one first), show it your diff and test results
+   before you hand over, and put right what it finds. It writes no code; you do.
+
    **Check `lastFailureReason` before you start** (XJoASicLGefL5c9fronl) —
    a structured `{category, text, action, at}` map written whenever a
    viewer sends this exact item back via Failed testing or Eject from
@@ -1128,7 +1199,8 @@ ticket once automatically.
      the change touches. Board-only documents (no repo file) are changed with
      `update_project_document` as `ph-build-agent` §1 says. Then APPEND a
      note (Setup → "Append a note") whose text starts `[docs-impact]` and
-     says either `Updated: <repo paths / board doc names>` or
+     says either `Updated: <repo paths / board doc names>` (the paths in the
+     history entry; the comment says "Documents updated") or
      `No doc impact: <one-sentence reason>`. A behaviour change with neither
      is what Review Batch fails. Apply the `ph-build-agent` skill's
      "Docs ship with the code" section when it resolves; this paragraph
@@ -1260,7 +1332,7 @@ ticket once automatically.
      on the same integration branch, and the "read every touched file from
      `<deployBranch>`" rule in step 3 already covers it. The earlier
      commit is not rewritten or removed — the card's `deployCommits` array
-     just grows. A card that was sent back with **Failed testing**,
+     just grows. A card that was sent back and is being rebuilt,
      though, has had its commits reverted off the branch (see below), so
      read the files fresh: the branch no longer contains its earlier work.
    - `testSummary` (optional but strongly encouraged, string): a clear,
@@ -1706,7 +1778,7 @@ own `readyToDeploy` is information, not permission.
    - **Preflight every credential the train's steps need, before the first
      write (17 Dec 2026)**: read every ticket's deploy steps (its README
      section) and, for each service they write to, prove access with a call
-     that writes nothing. For the question bank's sync to WordPress (any
+     that writes nothing. For the Answer Engine's (formerly the Question bank) sync to WordPress (any
      train that marks pages synced, pushes entries or runs
      `faq-migration.mjs`), call the PH Agent Console's
      `sync_site_questions {all: true, dryRun: true}`. **Its "WordPress
@@ -2068,7 +2140,9 @@ flag on those tickets before it presents them.
    against the project's spec and documents. Fail it (`reviewStatus:
    "kicked-back"`, `reviewReason` starting `docs:`) when code behaviour and
    REQUIREMENTS/README/project documents/interface contracts disagree, or
-   when the ticket has no `[docs-impact]` note (see the build step). A
+   when the ticket has no `[docs-impact]` note (see the build step; the
+   comment is short, its history entry of kind `docs-impact` names the
+   documents). A
    `No doc impact: <reason>` note passes only if the diff really changes
    no documented behaviour. Kick back, never rewrite the docs in review;
    list the mismatching document and lines in the review log.
@@ -2124,7 +2198,9 @@ flag on those tickets before it presents them.
    most important reason, shown as the hover text), `reviewedAt` (timestamp),
    `reviewedCommit` (the ticket's current `deployCommit`, so the flag is
    discarded if it is rebuilt), plus `updatedAt`. Append the **full review
-   log** to `notes` (the Setup "Append a note" call, `author: "claude"`, text starting `[ph-reviewer]`).
+   log** to the ticket's context history (`kind: "ph-reviewer"`, "Ticket context"
+   above), rewrite its current state, and leave one short `[ph-reviewer]` comment
+   (Setup → "Append a note") with the verdict and what happens next.
    **Never write `status` for a `passed`, `remediating` or `blocked`
    ticket**: it stays where it is and a human decides; the flag says why.
    **Kick-backs return to the build pipeline by themselves** and count
@@ -2132,19 +2208,40 @@ flag on those tickets before it presents them.
    - Every kick-back: in the same PATCH write
      `reviewStatus: "kicked-back"`, `reviewBounceCount` = old + 1,
      `status: "backlog"`, `revertRequested: true`, `rebuildAfterRevert: true`
-     and `lastFailureReason: {category: "Missing a case the ticket asked
-     for", text: <the findings>, action: "review-kickback", at: <now>}`, and
-     append the findings as a `[ph-reviewer]` note. The automation reverts
-     the ticket's commits off the train and queues a rebuild
-     (`processRevertFromTrain`), which reads `lastFailureReason`.
-   - Third kick-back and later: write exactly the same PATCH. The automation
-     passes the ticket to the senior model at the cap (22 Dec 2026). Never flag
-     it for a person.
+     and `lastFailureReason: {cause: <why>, causes: [<one per finding>],
+     category: <the cause in words>, text: <the findings, the first line
+     saying the most serious one>, action: "review-kickback", at: <now>}`, and
+     append the findings to the history the same way. Nothing is reverted yet:
+     the automation first asks the advisor for the quickest safe fix (23 Dec
+     2026, "The Triage flow" below). A wrong sentence is corrected on the train;
+     wrong files are put back right; only a fault in the code is rebuilt. With no
+     decision in 10 minutes the commits come off the train and it is rebuilt
+     (`processRevertFromTrain`). So write each finding for whoever has to fix it:
+     the file, what is wrong, what right looks like and the test or document line
+     that shows it.
+   - **`cause` is required** (23 Dec 2026); the board's rules refuse a
+     kick-back without one. It is exactly one of: `code-wrong` ("Code wrong":
+     behaviour, a missed case, a failing test step), `docs-wrong` ("Docs
+     wrong": only a document, its wording or the `[docs-impact]` note),
+     `packaging-wrong` ("Packaging wrong": files missing, stale, extra or in
+     the wrong place), `ticket-conflict` ("Conflict with another ticket") or
+     `unrelated-test` ("Unrelated test": it fails without this ticket too).
+     With several findings, `cause` is the most serious, in that order:
+     code wrong outranks the rest. The last two are recorded and never count
+     towards the advisor taking over. Never write "Missing a case the ticket asked for" for
+     a documents-only kick-back.
+   - Second kick-back and later: write exactly the same PATCH. From the 2nd
+     counted send-back the advisor owns the ticket and directs the build until
+     it passes. Never flag it for a person.
+   - **A fire that says "Review only the documents correction in <commit>"**: the
+     code commit before it has been reviewed and did not change. Check that commit
+     touches only documents and that they are now right, then flag the ticket as
+     usual (`reviewedCommit` = its current `deployCommit`). Do not review the code
+     again.
    A kick-back also counts as a send-back in the ticket's testing rounds
    (`REQUIREMENTS.md` → "Testing rounds"): the automation records it from
-   `lastFailureReason` (`action: "review-kickback"`), and on the ticket's 3rd
-   send-back by tests or review the next build is the senior model's. Don't write `testRound`, `sendBacks`, `sendBackCount` or
-   `countedSendBacks` yourself.
+   `lastFailureReason` (`action: "review-kickback"`). Don't write `testRound`, `sendBacks`, `sendBackCount`,
+   `countedSendBacks`, `buildCount`, `reworkMinutes`, `triage`, `fixNote` or `advisorOwned` yourself.
    Deploy to Main stays a clean yes/no: it does only the light
    integration/drift check, and a ticket that breaks the combined train is
    ejected by the automation while the rest deploy (`ejectRedCulprits`).
@@ -2153,6 +2250,75 @@ flag on those tickets before it presents them.
 
 Report: each ticket, its flag and one-line reason, regression results, and
 any bugs raised.
+
+## The Triage flow (a differently-shaped fire) (23 Dec 2026)
+
+A fire whose `text` starts with `=== TRIAGE REQUEST for "<project>" ===` asks
+**the advisor** (Fable, `claude-fable-5-2`) what to do about **one** ticket that
+was sent back: by review, by the train's tests, by a person's Failed testing, or
+because its change would not go onto the train. Nothing has been reverted or
+rebuilt yet, and Deploy to Main waits. You only decide. The automation checks
+your decision against the repository and carries it out
+(`functions/triage.js`, `handleSendBack`).
+
+**Time.** Decide within 5 minutes. Ten minutes after the request the usual revert
+and rebuild runs, and a later decision is ignored.
+
+**Never here:** no build, no code, no `patchFiles`, no push, no comment on the
+ticket, no `status`, and no change to any other field than the two below.
+
+1. **Be the advisor.** If this session is not a Fable, hand the whole request to
+   the `Agent` tool with `model: "fable"` and write down what it decides, with the
+   exact model id it reports. With no Fable, write `route: "none"` and stop.
+2. **Read** the reason, the ticket's current state (in the fire text), its history
+   when you need it, its commits
+   (`git log --grep "Backlog item: <id>" origin/<deployBranch>`) and the failing
+   evidence: the run's failed log, the document and lines the review named, or
+   both sides of the clash.
+3. **Pick the quickest safe route.**
+
+   | `route` | Use it when | Also write | Checked by the automation |
+   |---|---|---|---|
+   | `docs-fix` | Only a document is wrong; the code is right | `docs: [{path, find, replace}]` | Markdown files only; each `find` is there exactly once; the review found no fault in the code |
+   | `repackage` | The change is right, but its files were wrong (read from an older train, some missing) | `baseSha`, the full id of the commit the files were really read from; `commit`, only when the right files are in another commit of this ticket | What goes back on adds and removes exactly the lines the build did, and is not what was just sent back |
+   | `reapply` | It clashed with another ticket | `baseSha`, only when the one on the card is wrong | The lines do not clash |
+   | `rerun-test` | An unrelated test failed | `test: {file, name}`; `evidenceRunId`, a failed run of the same workflow without this ticket | Sent back by the tests; the test reads nothing the ticket changed; nothing else failed in that run; the same test also failed without the ticket; not kept once already |
+   | `rebuild` | The code is wrong, or nothing above fits | `fix: {file, wrong, right, test}`, all four | None of the four is empty |
+
+   A check that fails ends in the usual revert and rebuild. So when in doubt,
+   write a good `rebuild`: one precise fix note is what makes one rebuild enough.
+   - A test that fails because of this ticket is never unrelated, however
+     inconvenient. The release's tests have to be green before Deploy to Main
+     whatever you choose.
+   - **A person's feedback is acted on in full.** You may pick the route, never
+     that there is nothing to do. `rerun-test`, and putting the same change back,
+     are refused.
+   - A documents-only correction is the one thing the advisor writes itself. Any
+     change to code is made by a build on the ticket's own model, and reviewed again.
+4. **When the fire says "YOU NOW OWN THIS TICKET"** (its 2nd counted send-back, and
+   every one after it), a `rebuild` also needs `plan`: the fix plan the build
+   follows. Read every earlier send-back first and say why the last fix missed. The
+   build shows you its diff and test results before it hands over. Nobody is asked
+   anything, except for something only a person can supply; say so in `plan`.
+5. **Write the reasoning** as one history entry of kind `advisor` ("Ticket context"
+   above). The automation leaves the one short comment.
+6. **Write the decision** last, in one PATCH of exactly one field:
+   ```bash
+   curl -sS -X PATCH -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>?updateMask.fieldPaths=triageDecision" -H "Content-Type: application/json" \
+     -d '{"fields":{"triageDecision":{"mapValue":{"fields":{
+       "triageId":{"stringValue":"<the Triage id from the fire text>"},
+       "route":{"stringValue":"docs-fix"},"cause":{"stringValue":"docs-wrong"},
+       "reason":{"stringValue":"<two or three plain sentences>"},
+       "model":{"stringValue":"claude-fable-5-2"},"decidedAt":{"timestampValue":"<now>"},
+       "docs":{"arrayValue":{"values":[{"mapValue":{"fields":{
+         "path":{"stringValue":"backlog-tracker/REQUIREMENTS.md"},
+         "find":{"stringValue":"<the wrong words, there exactly once>"},
+         "replace":{"stringValue":"<the right ones>"}}}}]}}}}}}}'
+   ```
+   `cause` is one of the five in "The Review Batch flow", step 5.
+
+Report: the ticket, the route and why, in two lines. Do not wait to see it
+carried out.
 
 ## The "Run E2E" flow (a differently-shaped fire)
 
@@ -2281,12 +2447,16 @@ current `desc`, leave it as-is).
 `=== WEEKLY VISIBILITY RUN ===` runs the weekly search and AI visibility check
 on its own ticket. It writes check rows and its own report, nothing else: no
 code, `patchFiles`, `patchReady`, status, new ticket or Staff Kanban ticket. The
-automation writes the result comment, closes the ticket and creates next week's.
+automation writes the result comment, closes the ticket, creates next week's and,
+when anything was checked, the "Answer Engine fixes: week of <date>" ticket in PH
+Website. A run made with Run now may be there to close a check a person recorded by
+hand: if Google cannot be opened, report as step 6 says, with `"done"`, and the
+automation closes the check with those rows.
 
 1. **Heartbeat first**, then as the fire text says.
 2. **Read the questions**: `list_visibility_questions` (active ones, the three
    focus groups) and `get_visibility_summary`. Order: every
-   `uncheckedQuestions` entry first, then the rest. This run uses the PH Agent
+   `uncheckedQuestions` entry (not checked on Google yet) first, then the rest. This run uses the PH Agent
    Console's MCP tools (wait for the server with `ToolSearch`), because only
    `record_visibility_check` can write results. Without them, check nothing and
    report every question unchecked: "PH Agent Console tools not available in
@@ -2294,32 +2464,59 @@ automation writes the result comment, closes the ticket and creates next week's.
 3. **Confirm Google can be reached, once**: open one question's search with the
    preinstalled Chromium. If the network refuses `www.google.com`, or Google
    answers with a robot check, stop there: go to step 6 with that reason, exact
-   error included, for every question. Do not retry question by question, use a
+   error included, for every question (but first try the other AI engines, last
+   in step 4: they are separate sites). Do not retry question by question, use a
    proxy or another address, solve or avoid a robot check, or sign in.
 4. **Check each question** in a fresh signed-out browser context, with its
    `text` as the search, set to its `location` (Google's `gl` country; none when
    null), as in the 15 Dec 2026 baseline:
-   - surface `web-search`: personalisationhub.com's position in the first 10
-     organic results as `siteRank`, or `"none"`; `named` and `cited` null.
+   - surface `web-search`: personalisationhub.com's position in the first 20
+     organic results (open page 2 when it is not on page 1) as `siteRank`, 1 to 20,
+     or `"none"`; `named` and `cited` null. 11 to 20 shows as page 2, not as ranked.
    - surface `google-ai-overview`: `named`, `cited`, `otherVendors`,
-     `citedSources`; `siteRank` null. On `retail-media-12` to
+     `citedSources`; `siteRank` null. A source shown by name with no domain goes in
+     `sourceLabels`, as shown; never guess its domain. On `retail-media-12` to
      `retail-media-18`, add the objection tags in `MCP.md` → "Search & AI
      visibility over MCP" to `notes`.
    - **Never invent a result.** Record only what you read on the page. A page
-     that did not open, or an AI answer that did not show, gets no row: keep the
-     question id, surface and reason for step 6. A missing answer is not
-     `named: false`. Never record another source (another search engine, the
+     that did not open gets no row: keep the question id, surface and reason for
+     step 6. An AI answer that does not show is loaded once more; if it does not
+     show then either, save its row with `state: "not-shown"` and leave `named`,
+     `cited`, `siteRank`, `otherVendors`, `citedSources` and `sourceLabels` out (23 Dec 2026,
+     ticket `VKGPBGfTuJgegLosCpiE`). It is neither `named: false` nor
+     unchecked: it is counted as checked and left out of every share. Never
+     record another source (another search engine, the
      WebSearch tool, a search API) under these two surface names. If robot
      checks begin part-way, stop and report the rest unchecked.
    - Start each row's `notes` with how it was checked ("Google, signed out,
      Australia").
+   - **Then the other AI engines** (23 Dec 2026), one engine at a time once Google
+     is done: surfaces `chatgpt` (chatgpt.com), `perplexity` (www.perplexity.ai),
+     `gemini` (gemini.google.com) and `copilot` (copilot.microsoft.com). Google
+     refused in step 3 does not stop them: try each once.
+     - Signed out where the engine allows it, in a fresh context; never sign in,
+       and never try to get past a robot check. A new chat per question, the
+       question's exact `text` and no follow-up. These have no country setting: say
+       in `notes` where a located question was asked from.
+     - Record `named`, `cited`, `otherVendors`, `citedSources` and `sourceLabels`
+       under that engine's own surface, `siteRank` null. Shares are never mixed
+       across engines, so a row under the wrong name corrupts two of them. Never
+       record another source (an API, the WebSearch tool, another engine, what you
+       know yourself) under an engine's name.
+     - An engine you cannot reach, that needs a sign-in or that stops part-way has
+       no rows for the questions it did not answer, and one reason (step 6). It
+       never makes the run fail.
+     - These engines never hold the report back. Save every Google row before you
+       start them: once each question has a row on both Google surfaces, the week
+       counts as completed even if you are stopped, or break, part-way through them.
 5. **Save as you go** with `record_visibility_check`, in batches of about 10
-   questions, all with the `runDate` in the fire text. It is the Sydney day the
+   questions (or one call per AI engine: the whole run is at most 396 rows and a call
+   takes 500), all with the `runDate` in the fire text. It is the Sydney day the
    run first started and stays the same after midnight and after a restart; rows
    under any other date are not counted. Re-sending a row replaces it. If the
    heartbeat shows you are a restarted run, skip what `get_visibility_summary`
    already shows for that date. Then add content gaps as proposed
-   questions, as `MCP.md` → "Question bank over MCP" → "Fed by search" says, with
+   questions, as `MCP.md` → "Answer Engine over MCP" → "Fed by search" says, with
    `why` ("Content gap found by the weekly visibility check") and `runId` (this
    session's id); a refusal means the bank already has it. Never approve or publish one.
 6. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of
@@ -2330,6 +2527,29 @@ automation writes the result comment, closes the ticket and creates next week's.
    when the run itself broke, or when a Claude usage limit stopped it ("Usage
    limits" above: the board starts it again by itself). The automation counts the stored rows, so a
    question you leave out reads "The run gave no reason".
+   Add `weeklyCheck.unreachedEngines` to the same PATCH and mask: an array of
+   `{surface, reason}`, one per other AI engine not asked every question, with the
+   exact error or what it asked for; `weeklyCheck.unchecked` stays Google's two.
+
+## "Answer Engine fixes" tickets (PH Website)
+
+(Ticket `VKGPBGfTuJgegLosCpiE`, 23 Dec 2026.) "Answer Engine fixes: week of
+<date>" is an ordinary PH Website build ticket: follow "For each Backlog item
+found" and every PH Website section above. Three things are its own:
+
+- **The brief is data from the last weekly check**, not a guess: build for the
+  questions it lists. Where it says a fix is already on its way, read that ticket
+  first and add only what it does not do.
+- **`targetQuestionIds` says what the ticket targets**, and later checks report on
+  exactly those. If you drop or add a question, say so in your note and change the
+  field with `update_backlog_item`. Any other website change aimed at a
+  visibility question sets it too.
+- **Never repeat a fix marked "needs another approach"** (`fixes` in
+  `get_visibility_summary`): change the form of the answer, its page or its sources.
+  The brief leaves such questions out, and those whose live fix still waits for its two
+  checks: do not add them back to this ticket, because a weekly ticket never restarts
+  the count. A different fix is a ticket of its own, with `targetQuestionIds`: once it is
+  live the question is counted afresh and can come back into a brief.
 
 ## Board tools over MCP (when the Routine has the PH Agent Console connector)
 

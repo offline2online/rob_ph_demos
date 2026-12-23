@@ -29,7 +29,7 @@ assert.doesNotMatch(roundChipHTML(two), /round-chip-warn/);
 
 // Hover lists every earlier send-back; the uncounted one says so.
 const chip = roundChipHTML(round3);
-assert.match(chip, /title="Round 3\. Sent back 2 times \(plus 1 not counted\):/);
+assert.match(chip, /title="Built 3 times\. Latest cause: Not recorded\.\nRound 3\. Sent back 2 times \(plus 1 not counted\):/);
 assert.match(chip, /header count wrong/);
 assert.match(chip, /flaky \(not counted\)/);
 assert.doesNotMatch(chip, /round-history/, "the list opens on tap only");

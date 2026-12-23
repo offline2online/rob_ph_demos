@@ -5,7 +5,7 @@
 // and the target to beat stay in visibility-core.js, which the MCP tools share; nothing here
 // changes a figure they return. test/visibility-view-core.test.mjs drives them directly.
 import {
-  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, industryLabel, isFocusGroup, isValidDate, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames,
+  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, answerNotShown, industryLabel, isFocusGroup, isValidDate, isAiRow, isNotShown, hasFigures, isTop10, RANK_MAX, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames,
 } from "./visibility-core.js";
 
 // ── Colours ─────────────────────────────────────────────────────────────────
@@ -65,7 +65,8 @@ export function vendorColours(checks) {
 // cites its website. The same for Personalisation Hub and every competitor, so they compare. Where
 // personalisationhub.com ranks is stored for no competitor, so it is shown beside the result and never scored.
 export const SCORE_HELP = "Score, 0 to 2, from the question's latest AI answers: 1 when an answer names the vendor, plus 1 when one cites its website. Ranking is recorded for Personalisation Hub only, so it is shown with its result and not scored. Nothing is estimated.";
-function isAnswer(r) { return r.named != null; }
+// Google's AI answer only: another engine's answers are in its own head-to-head and trend, never in a score.
+const isAnswer = isAiRow;
 // "docs.broadsign.com" -> ["broadsign", "broadsigncom"]; "onqdigitalgroup.com.au" -> ["onqdigitalgroup", …].
 function domainKeys(domain) {
   const p = String(domain || "").toLowerCase().split(".").filter(Boolean);
@@ -101,6 +102,9 @@ export const trendSide = (gap, before) => (gap == null || before == null ? 0 : M
 
 // ── The grid ────────────────────────────────────────────────────────────────
 export const NOT_CHECKED = "Not checked";
+// The last AI answer did not show after two loads: checked, with nothing to score. Who is winning and
+// the scores stay those of the question's last answer that did show.
+export const NOT_SHOWN_TEXT = "Not shown";
 export const NOBODY = "none";
 // One row per question of the focus groups (industries: buildVisibility's, with their competitors):
 // the ones a competitor wins and Personalisation Hub is missing from first, then the other checked
@@ -118,18 +122,20 @@ export function gridRows(industries) {
       const gap = (s) => (s ? bestOf(s, comps) - s.ph.score : null);
       const top = scores ? Math.max(scores.ph.score, bestOf(scores, comps)) : 0;
       const winners = !scores || !top ? [] : [PH, ...comps].filter((k) => scores[k.key].score === top).map(({ key, name }) => ({ key, name }));
-      const ranks = q.latest.map((r) => r.siteRank).filter((r) => r != null), top10 = ranks.filter((r) => typeof r === "number");
-      const siteRank = top10.length ? Math.min(...top10) : ranks.length ? "none" : null;
+      const ranks = q.latest.map((r) => r.siteRank).filter((r) => r != null), placed = ranks.filter((r) => typeof r === "number");
+      const siteRank = placed.length ? Math.min(...placed) : ranks.length ? "none" : null;
+      const hidden = answerNotShown(q.history), none = hidden ? NOT_SHOWN_TEXT : NOT_CHECKED;
       const result = scores ? { named: scores.ph.named, cited: scores.ph.cited, siteRank } : { named: null, cited: null, siteRank };
       rows.push({
         id: q.id, question: q.text, industry: g.slug, sector: industryLabel(g.slug), active: q.active, location: q.location,
         latest: q.latest, history: q.history, scores, tracked: comps.map((k) => k.key),
-        winners, winner: !scores ? NOT_CHECKED : !winners.length ? "No one named" : winners.length > 1 ? `Tied: ${vendorNames(winners)}` : winners[0].name,
+        winners, winner: !scores ? none : !winners.length ? "No one named" : winners.length > 1 ? `Tied: ${vendorNames(winners)}` : winners[0].name,
         losing: Boolean(scores) && !scores.ph.named && comps.some((k) => scores[k.key].named),
-        ph: scores ? answerText(result) : NOT_CHECKED, rank: siteRank == null ? "" : rankText(result), siteRank,
-        phState: !scores ? "unchecked" : scores.ph.named ? "named" : "absent",
+        notShown: hidden, none,
+        ph: hidden ? NOT_SHOWN_TEXT : scores ? answerText(result) : NOT_CHECKED, rank: siteRank == null ? "" : rankText(result), siteRank,
+        phState: hidden ? "not-shown" : !scores ? "unchecked" : scores.ph.named ? "named" : "absent",
         gap: gap(scores), previousGap: gap(before), trend: gapTrend(gap(scores), gap(before)),
-        answerDate: dates[0] || "", lastChecked: q.history.length ? q.history[0].runDate : "",
+        answerDate: dates[0] || "", lastChecked: q.lastChecked,
       });
     }
   }
@@ -154,10 +160,10 @@ export function nullsLast(a, b, _na, _nb, descending) {
   if (b == null) return descending ? 1 : -1;
   return a < b ? -1 : a > b ? 1 : 0;
 }
-// A row's Personalisation Hub result as a number to sort by: its score, then the better search rank. null: never checked.
+// A row's Personalisation Hub result as a number to sort by: its score, then the better search rank (page 2 after every top 10 place). null: never checked.
 export function phSort(r) {
   if (!r.scores && r.siteRank == null) return null;
-  return (r.scores ? r.scores.ph.score * 100 : 0) + (typeof r.siteRank === "number" ? 11 - r.siteRank : 0);
+  return (r.scores ? r.scores.ph.score * 100 : 0) + (isTop10(r.siteRank) ? 11 - r.siteRank : typeof r.siteRank === "number" ? (RANK_MAX + 1 - r.siteRank) / 20 : 0);
 }
 
 // ── The summary ─────────────────────────────────────────────────────────────
@@ -172,11 +178,12 @@ export const STALE_DAYS = 7;
 export const todayLocal = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 export const daysBetween = (from, to) => (isValidDate(from) && isValidDate(to) ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) : null);
 // The last check over the focus groups: {date, days, stale, unchecked (active questions never
-// checked), groups: [{slug, name, date, days, stale, unchecked}]}. stale: more than STALE_DAYS days
-// old. With a fresh date, behind names the categories whose own last check is stale.
+// checked on Google), groups: [{slug, name, date, days, stale, unchecked}]}. stale: more than STALE_DAYS days
+// old. A run that reached only other AI engines is not a check (that week counts as missed); one in which Google's AI answer did not show is. With a fresh date, behind names the categories whose own last check is stale.
 export function checkStatus(industries, today = todayLocal()) {
   const groups = industries.map((g) => {
-    const date = g.runs.length ? g.runs[g.runs.length - 1].date : "";
+    const hidden = g.questionRows.flatMap((q) => q.history.filter(isNotShown).map((r) => r.runDate));
+    const date = g.runs.filter(hasFigures).map((r) => r.date).concat(hidden).sort().pop() || "";
     const days = date ? daysBetween(date, today) : null;
     return { slug: g.slug, name: g.name, date, days, stale: days != null && days > STALE_DAYS, unchecked: g.uncheckedCount };
   });
