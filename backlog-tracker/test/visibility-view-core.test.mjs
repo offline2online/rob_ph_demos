@@ -115,4 +115,16 @@ test("line labels never overlap and stay inside the plot; markers on one spot ar
   assert.deepEqual([...same], [["x|0", ["a", "b"]]]);
 });
 
+test("another engine's answer never changes a question's score; page 2 is shown and sorts after every top 10 place", () => {
+  const id = "retail-media-1", build1 = (more) => view.gridRows(build([q(id)], [row("2026-12-15", id, ["Broadsign"]), ...more]))[0];
+  const alone = build1([]), beside = build1([row("2026-12-15", id, ["Engagis"], { surface: "chatgpt", named: true, cited: true })]);
+  assert.deepEqual([beside.scores, beside.winner, beside.losing, beside.ph], [alone.scores, "Broadsign", true, alone.ph]);
+  assert.equal(beside.latest.length, 2, "its own answer is in the panel");
+  const web = build1([row("2026-12-15", id, [], { surface: "web-search", named: null, cited: null, siteRank: 14 })]);
+  assert.deepEqual([web.rank, web.siteRank], ["Page 2 (#14)", 14]);
+  const order = [1, 10, 11, 14, 20, "none"].map((siteRank) => view.phSort({ scores: null, siteRank }));
+  assert.deepEqual(order, order.slice().sort((a, b) => b - a));
+  assert.equal(new Set(order).size, order.length);
+});
+
 console.log(`visibility view: ${n} passed`);

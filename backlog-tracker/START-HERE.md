@@ -3,8 +3,7 @@
 This is the index of every operating document for the PH Agent Console
 (the Prototype Backlog board, its MCP server, the deployment train) and the
 Help Centre. It is mirrored to this project's documents on the console as
-"0 — Start here: reading order, ticket flow and deploy map", so a person or
-an agent opening the project sees it first.
+"0 — Start here: reading order, ticket flow and deploy map".
 
 **The repo wins.** Each document below marked *copy* is rewritten from its
 repo file, so edit the file in `offline2online/rob_ph_demos`, never the
@@ -14,7 +13,7 @@ are cut and what they are called is declared in
 `backlog-tracker/test/bt-handover-docs.test.js`.
 
 The board holds at most 20,000 characters per document, so a longer file
-is copied in parts, cut at its headings. A part's name says which part it is.
+is copied in parts, cut at its headings.
 
 ## Reading order
 
@@ -42,16 +41,17 @@ Every copy, by the exact name the console lists it under:
 - 1 — Project rules, CLAUDE.md (5/7): MCP server, Support Inbox, project header · `CLAUDE.md`
 - 1 — Project rules, CLAUDE.md (6/7): iPad rules, Docs page, archive, categories · `CLAUDE.md`
 - 1 — Project rules, CLAUDE.md (7/7): iframed prototypes, ph-designer, docs in step, secrets · `CLAUDE.md`
-- 2 — Console MCP guide (01/10): connect an agent, add a member · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (02/10): read tools, Staff Kanban basics · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (03/10): Staff Kanban criteria, attachments, bulk upload, API contracts · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (04/10): ticket history, MCP Apps, write tools, build order · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (05/10): your own Routine, agent tickets, owner scoping · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (06/10): skills library, help centre, copied documents · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (07/10): Answer Engine · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (08/10): client view, auth, deploy, tests, articles · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (09/10): leads, Routine setup, Code Mode · `backlog-tracker/MCP.md`
-- 2 — Console MCP guide (10/10): PH Agent Context · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (01/11): connect an agent, add a member · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (02/11): read tools, Staff Kanban basics · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (03/11): Staff Kanban criteria, attachments, bulk upload, API contracts · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (04/11): ticket history, MCP Apps, write tools, build order · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (05/11): your own Routine, agent tickets, owner scoping · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (06/11): skills library, help centre, copied documents · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (07/11): Answer Engine · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (08/11): client view, auth, deploy, tests, articles · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (09/11): leads, Routine setup, Code Mode · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (10/11): PH Agent Context · `backlog-tracker/MCP.md`
+- 2 — Console MCP guide (11/11): Search & AI visibility · `backlog-tracker/MCP.md`
 - 3 — Help Centre (faq/): how it works and how it is edited · `faq/README.md`
 - 4 — Documentation standard (1/2): principles, types, repository rules, FAQ standard · `docs/CONTRIBUTING-docs.md`
 - 4 — Documentation standard (2/2): user guides, accessibility, templates, checklist · `docs/CONTRIBUTING-docs.md`
@@ -70,13 +70,13 @@ Where to begin, by role:
 
 - **Anyone new**: this file, then the Requirements block for what the
   console is for, then the README's "Deployment" section.
-- **Connecting an agent over MCP**: "2 — Console MCP guide (01/10)" to connect,
-  then "(2/8)" to "(6/8)" for what the agent can and can't do.
+- **Connecting an agent over MCP**: "2 — Console MCP guide (01/11)" to connect,
+  then "(02/11)" to "(07/11)" for what the agent can and can't do.
 - **Writing or editing help-centre articles**: "3 — Help Centre (faq/)",
   then "4 — Documentation standard (1/2)" before writing. Classify
   every article's `docType` as that standard says.
 - **Changing sign-in, rules or the MCP server**: "5 — Console security and
-  performance review (1/3)", "(2/3)" and "(3/3)", then "2 — Console MCP guide (08/10)"
+  performance review (1/3)", "(2/3)" and "(3/3)", then "2 — Console MCP guide (08/11)"
   for how authentication works. Read them before touching
   `backlog-tracker/public/js/auth-gate.js`, `backlog-tracker/firestore.rules`
   or `backlog-tracker/functions/mcp-server.js`.
@@ -143,7 +143,7 @@ Also in the flow: `.github/workflows/e2e-quick.yml` (a required check on every
 pull request to main, a passing no-op unless the change is for the Display
 Types project), `.github/workflows/e2e-nightly.yml` (02:00 Sydney on main,
 files tickets for failures) and the MCP tool `demote_project`, which turns a
-project back into a concept (see "2 — Console MCP guide (02/10)").
+project back into a concept (see "2 — Console MCP guide (02/11)").
 
 ### When a copy refreshes
 

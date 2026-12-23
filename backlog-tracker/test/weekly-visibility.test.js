@@ -537,6 +537,39 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     const src = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
     assert.match(src, /set\(\{ lastFire, .*weeklyVisibility\.firstStart\(item, f\).*\{ merge: true \}\)/);
   });
+  await test("the other AI engines: counted on their own, one reason each, and never a missed week or a required question", async () => {
+    const id = await firstRun();
+    row("2026-12-22", "web-search", "retail-media-01"); row("2026-12-22", "google-ai-overview", "retail-media-01");
+    row("2026-12-22", "chatgpt", "retail-media-01", { named: true }); row("2026-12-22", "chatgpt", "retail-media-12");
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "It asked to sign in." }, { surface: "copilot", reason: "copilot.microsoft.com is refused by the network settings" }] }) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    const text = lastNote(id);
+    assert.match(text, /- Retail media: .*; named 0 of 1; cited 0 of 1\./, "Google's shares, without ChatGPT's");
+    assert.match(text, /- ChatGPT, 2 of 3 questions checked: Retail media named 1 of 2, cited 0 of 2\. The others: It asked to sign in\./);
+    assert.match(text, /- Copilot, not checked: copilot\.microsoft\.com is refused by the network settings\./);
+    assert.match(text, /- Perplexity, not checked: The run gave no reason\./);
+    assert.strictEqual(card(id).weeklyCheck.result.missedCount, 4, "only Google's two are required");
+    assert.deepStrictEqual(w.SURFACES, ["web-search", "google-ai-overview"]);
+    assert.deepStrictEqual(w.AI_ENGINES, ["chatgpt", "perplexity", "gemini", "copilot"]);
+    const run = w.fireText({ item: { id, title: "t", weeklyCheck: {} }, projectId: "p", projectName: "P", buildAttemptId: "a", now: NOW });
+    assert.match(run, /"chatgpt", "perplexity", "gemini", "copilot"/);
+    assert.match(run, /weeklyCheck\.unreachedEngines/);
+  });
+  await test("a run that reached only another AI engine keeps its rows, says so, and is not a completed week", async () => {
+    const id = await firstRun();
+    row("2026-12-22", "chatgpt", "retail-media-01", { named: true }); row("2026-12-22", "perplexity", "retail-media-01", { named: null, cited: null });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unchecked: w.SURFACES.map((surface) => ({ questionId: "retail-media-01", surface, reason: "www.google.com is refused" })) }) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "missed");
+    assert.match(card(id).weeklyCheck.missedReason, /^Google could not be checked\. www\.google\.com is refused/);
+    const text = lastNote(id);
+    assert.match(text, /^Nothing was checked on Google this week; what the other AI engines answered on 2026-12-22 is kept\. Google web search: 0 of 3/);
+    assert.match(text, /- ChatGPT, 1 of 3 questions checked: Retail media named 1 of 1/);
+    assert.match(text, /- Perplexity, 1 of 3 questions checked\. The others:/, "a row with no figure to give");
+    const r = { ...w.runResult({ card: { weeklyCheck: {} }, questions: [], checks: [] }), engineAny: true, runDate: "2026-12-22" };
+    assert.match(w.resultComment(r, [], [], "it stalled"), /^This week's check was missed: it stalled\. Nothing was checked on Google this week; /);
+  });
   await test("the routine instructions hold the section the run text names", () => {
     const md = fs.readFileSync(path.join(__dirname, "../ROUTINE_INSTRUCTIONS.md"), "utf8");
     assert.match(md, /^## The weekly visibility run/m);
