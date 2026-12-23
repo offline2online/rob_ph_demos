@@ -5,7 +5,7 @@
 // and the target to beat stay in visibility-core.js, which the MCP tools share; nothing here
 // changes a figure they return. test/visibility-view-core.test.mjs drives them directly.
 import {
-  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, industryLabel, isFocusGroup, isValidDate, isAiRow, isTop10, RANK_MAX, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames,
+  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, industryLabel, isFocusGroup, isValidDate, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames,
 } from "./visibility-core.js";
 
 // ── Colours ─────────────────────────────────────────────────────────────────
@@ -65,8 +65,7 @@ export function vendorColours(checks) {
 // cites its website. The same for Personalisation Hub and every competitor, so they compare. Where
 // personalisationhub.com ranks is stored for no competitor, so it is shown beside the result and never scored.
 export const SCORE_HELP = "Score, 0 to 2, from the question's latest AI answers: 1 when an answer names the vendor, plus 1 when one cites its website. Ranking is recorded for Personalisation Hub only, so it is shown with its result and not scored. Nothing is estimated.";
-// Google's AI answer only: another engine's answers are in its own head-to-head and trend, never in a score.
-const isAnswer = isAiRow;
+function isAnswer(r) { return r.named != null; }
 // "docs.broadsign.com" -> ["broadsign", "broadsigncom"]; "onqdigitalgroup.com.au" -> ["onqdigitalgroup", …].
 function domainKeys(domain) {
   const p = String(domain || "").toLowerCase().split(".").filter(Boolean);
@@ -119,8 +118,8 @@ export function gridRows(industries) {
       const gap = (s) => (s ? bestOf(s, comps) - s.ph.score : null);
       const top = scores ? Math.max(scores.ph.score, bestOf(scores, comps)) : 0;
       const winners = !scores || !top ? [] : [PH, ...comps].filter((k) => scores[k.key].score === top).map(({ key, name }) => ({ key, name }));
-      const ranks = q.latest.map((r) => r.siteRank).filter((r) => r != null), placed = ranks.filter((r) => typeof r === "number");
-      const siteRank = placed.length ? Math.min(...placed) : ranks.length ? "none" : null;
+      const ranks = q.latest.map((r) => r.siteRank).filter((r) => r != null), top10 = ranks.filter((r) => typeof r === "number");
+      const siteRank = top10.length ? Math.min(...top10) : ranks.length ? "none" : null;
       const result = scores ? { named: scores.ph.named, cited: scores.ph.cited, siteRank } : { named: null, cited: null, siteRank };
       rows.push({
         id: q.id, question: q.text, industry: g.slug, sector: industryLabel(g.slug), active: q.active, location: q.location,
@@ -155,10 +154,10 @@ export function nullsLast(a, b, _na, _nb, descending) {
   if (b == null) return descending ? 1 : -1;
   return a < b ? -1 : a > b ? 1 : 0;
 }
-// A row's Personalisation Hub result as a number to sort by: its score, then the better search rank (page 2 after every top 10 place). null: never checked.
+// A row's Personalisation Hub result as a number to sort by: its score, then the better search rank. null: never checked.
 export function phSort(r) {
   if (!r.scores && r.siteRank == null) return null;
-  return (r.scores ? r.scores.ph.score * 100 : 0) + (isTop10(r.siteRank) ? 11 - r.siteRank : typeof r.siteRank === "number" ? (RANK_MAX + 1 - r.siteRank) / 20 : 0);
+  return (r.scores ? r.scores.ph.score * 100 : 0) + (typeof r.siteRank === "number" ? 11 - r.siteRank : 0);
 }
 
 // ── The summary ─────────────────────────────────────────────────────────────
