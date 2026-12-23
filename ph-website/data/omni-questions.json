@@ -1,0 +1,505 @@
+{
+ "about": "The questions ticket 3P41p97Ib8sk3PFBzyfH adds to the PH Agent Console's question bank (Support > Question bank), one owner page each. The bank holds the master copy: once created there, change a question in the console, never here. `node ph-website/tools/omni-platform-pages.mjs questions` prints them as upsert_site_question calls. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check and, where it names another vendor, Rob's approval.",
+ "ticket": "3P41p97Ib8sk3PFBzyfH",
+ "why": "Search & AI: omnichannel personalisation alternatives and how-to answers (ticket 3P41p97Ib8sk3PFBzyfH).",
+ "questions": [
+  {
+   "ownerPath": "/personalisation/",
+   "order": 12,
+   "question": "How do you use online customer data to personalise the in-store experience?",
+   "answer": "Recognise the customer when they arrive, look up what they did online, and let that decide what the screens show and what staff see.\n\nChoose an identifier your customer data platform can look up, such as a hashed email address. Capture it when the customer joins a queue, arrives for an appointment, collects an order or scans a QR code. Your platform then posts what it knows to the Visitor API, the matching campaign plays, and the staff tablet shows the customer's profile. Finish by comparing results by store.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-06"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/",
+     "title": "Trigger campaigns from customer or decisioning data",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/personalisation/",
+   "order": 13,
+   "question": "How do you use loyalty data to personalise offers in store and online?",
+   "answer": "Set up each offer once, decide which members should see it, and run it on every channel from that one rule.\n\nBuild one campaign with a default offer and a version for each group of members, then switch on the website, the mobile app, the store's screens, mobile store sites and staff tablets. Members are known online when they sign in, and in store when they check in. The data stays in your own AWS account, and brands that fund offers see results, never member data.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-07"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/dynamic-yield-alternatives/",
+   "order": 1,
+   "question": "What are the alternatives to Dynamic Yield for a retailer?",
+   "answer": "It depends on the job. Bloomreach and Nosto cover on-site search, merchandising and product recommendations. Insider One combines a customer data platform with a journey builder. Adobe Target covers testing and targeted content. For the physical store, Personalisation Hub runs the screens, queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-09"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.bloomreach.com/en",
+     "title": "The AI Platform for Personalization",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.nosto.com/commerce-experience-platform/product-experience-cloud/",
+     "title": "Product Experience Cloud",
+     "publisher": "Nosto"
+    },
+    {
+     "kind": "external",
+     "url": "https://insiderone.com/enterprise-cdp-comparison-insider-one-vs-competitors/",
+     "title": "Enterprise CDP Comparison: Insider One vs Competitors",
+     "publisher": "Insider One"
+    },
+    {
+     "kind": "external",
+     "url": "https://business.adobe.com/products/target",
+     "title": "Adobe Target",
+     "publisher": "Adobe"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/dynamic-yield-alternatives/",
+   "order": 2,
+   "question": "Can I keep Dynamic Yield and personalise my stores too?",
+   "answer": "Yes. Keep Dynamic Yield for your website and app, and use Personalisation Hub in the store. Your customer data platform or decisioning system sends what it knows about a visitor to Personalisation Hub's Visitor API, and the store's screens and staff tablet respond. Dynamic Yield's Experience APIs can also reach in-store kiosks, so compare the two if a kiosk is all you need.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/dynamic-yield-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.mastercard.com/us/en/business/consumer-acquisition-and-engagement/personalization/dynamic-yield/solutions/experience-apis.html",
+     "title": "Experience APIs for Server-Side Personalization",
+     "publisher": "Mastercard"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/",
+     "title": "Connect your mobile app or third-party system to the Visitor API",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/emarsys-alternatives/",
+   "order": 1,
+   "question": "Which platforms can replace Emarsys for retail marketing?",
+   "answer": "Braze covers messages triggered by customer behaviour, Klaviyo covers email and SMS for ecommerce brands, Insider One combines a customer data platform with a journey builder, Bloomreach joins messaging to site search, and Salesforce Marketing Cloud (now sold as Agentforce Marketing) covers cross-channel journeys. None of them is a like-for-like copy, so choose by the job you need done.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-10"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://insiderone.com/enterprise-cdp-comparison-insider-one-vs-competitors/",
+     "title": "Enterprise CDP Comparison: Insider One vs Competitors",
+     "publisher": "Insider One"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.bloomreach.com/en",
+     "title": "The AI Platform for Personalization",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
+     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "publisher": "Salesforce"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/emarsys-alternatives/",
+   "order": 2,
+   "question": "Is Emarsys now called SAP Engagement Cloud?",
+   "answer": "Yes. SAP renamed SAP Emarsys to SAP Engagement Cloud on 19 February 2026, and says the existing features remain available under the new name.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/emarsys-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://news.sap.com/2026/02/sap-engagement-cloud-advances-enterprise-engagement-strategy/",
+     "title": "SAP Renames SAP Emarsys Solution to SAP Engagement Cloud, Advancing Its Enterprise Engagement Strategy",
+     "publisher": "SAP"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/moengage-alternatives/",
+   "order": 1,
+   "question": "What should a retailer use instead of MoEngage?",
+   "answer": "For messages and journeys, look at CleverTap, Braze or Insider One. For ecommerce email and SMS, look at Klaviyo. For messaging joined to site search, look at Bloomreach. If your messages already work and the gap is the physical store, keep MoEngage and add Personalisation Hub for screens, queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-11"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://clevertap.com/omnichannel-engagement/customer-retention-management-platform/",
+     "title": "Customer Retention Management Platform to Reduce Churn and Maximize CLV",
+     "publisher": "CleverTap"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://insiderone.com/enterprise-cdp-comparison-insider-one-vs-competitors/",
+     "title": "Enterprise CDP Comparison: Insider One vs Competitors",
+     "publisher": "Insider One"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.bloomreach.com/en",
+     "title": "The AI Platform for Personalization",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/moengage-alternatives/",
+   "order": 2,
+   "question": "Does MoEngage use in-store purchase data?",
+   "answer": "Yes. MoEngage says retailers can combine in-store purchases and loyalty card use with online behaviour in one customer profile, and use that profile for its messages. Personalisation Hub does a different job: it changes what the store's own screens and staff tablet show while the customer is there.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/moengage-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.moengage.com/blog/offline-online-integration/",
+     "title": "Is Your Customer Data Strategy Stuck in the 2010s? The Case for Offline-Online (O2O)Integration",
+     "publisher": "MoEngage"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.moengage.com/blog/what-is-moengage/",
+     "title": "What Is MoEngage? Features, Uses, Reviews, and Pricing",
+     "publisher": "MoEngage"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/salesforce-marketing-cloud-alternatives/",
+   "order": 1,
+   "question": "What can a retailer use instead of Salesforce Marketing Cloud?",
+   "answer": "Adobe Journey Optimizer, SAP Engagement Cloud (formerly SAP Emarsys), Bloomreach, Klaviyo and Braze all run customer messages across channels. Salesforce agreed to buy Braze in October 2026, so ask both companies what that means before you switch. For the physical store, add Personalisation Hub for screens, queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-12"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://business.adobe.com/products/journey-optimizer",
+     "title": "Adobe Journey Optimizer",
+     "publisher": "Adobe"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.sap.com/products/crm/engagement-cloud.html",
+     "title": "SAP Engagement Cloud",
+     "publisher": "SAP"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.bloomreach.com/en",
+     "title": "The AI Platform for Personalization",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/press-releases/salesforce-signs-definitive-agreement-to-acquire-braze",
+     "title": "Salesforce Signs Definitive Agreement to Acquire Braze",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/salesforce-marketing-cloud-alternatives/",
+   "order": 2,
+   "question": "Is Salesforce Marketing Cloud now Agentforce Marketing?",
+   "answer": "Yes. Salesforce describes Agentforce Marketing as its marketing platform and the successor to Marketing Cloud. Salesforce describes Marketing Cloud Engagement+ as an enhanced version of its earlier Marketing Cloud Engagement product that includes access to Marketing Cloud Next.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/salesforce-marketing-cloud-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
+     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "external",
+     "url": "https://help.salesforce.com/s/articleView?language=en_US&id=mktg.mke_access_features.htm&type=5",
+     "title": "Access the Features of Marketing Cloud Engagement+",
+     "publisher": "Salesforce"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/best-omnichannel-personalisation-platforms/",
+   "order": 1,
+   "question": "What is the best omnichannel personalisation platform for retailers?",
+   "answer": "There is no single best one, because the category covers three jobs. For messages, look at Braze, Klaviyo, MoEngage, SAP Engagement Cloud and Salesforce Marketing Cloud. For the website, look at Dynamic Yield, Bloomreach and Nosto. For the physical store, look at Personalisation Hub, which runs the screens, queues and staff tablets from your own customer data.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-05"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.moengage.com/blog/what-is-moengage/",
+     "title": "What Is MoEngage? Features, Uses, Reviews, and Pricing",
+     "publisher": "MoEngage"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.sap.com/products/crm/engagement-cloud.html",
+     "title": "SAP Engagement Cloud",
+     "publisher": "SAP"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
+     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.mastercard.com/global/en/business/consumer-acquisition-and-engagement/personalization/how-it-works.html",
+     "title": "Personalize with Experience OS from Dynamic Yield by Mastercard",
+     "publisher": "Mastercard"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.bloomreach.com/en",
+     "title": "The AI Platform for Personalization",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.nosto.com/commerce-experience-platform/product-experience-cloud/",
+     "title": "Product Experience Cloud",
+     "publisher": "Nosto"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/best-omnichannel-personalisation-platforms/",
+   "order": 2,
+   "question": "Which customer engagement platform suits omnichannel retailers?",
+   "answer": "Look for one that covers the channels your customers use and can take in your store data. Klaviyo adds point of sale receipts to each customer's profile. MoEngage combines in-store purchases with online behaviour. SAP Engagement Cloud has an in-store app for associates. A customer engagement platform sends the messages; the store's own screens and queues are a separate job, which is what Personalisation Hub does.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-08"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/use-cases/retail",
+     "title": "Retail Marketing: Connect In-Store and Online Shoppers",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.moengage.com/blog/offline-online-integration/",
+     "title": "Is Your Customer Data Strategy Stuck in the 2010s? The Case for Offline-Online (O2O)Integration",
+     "publisher": "MoEngage"
+    },
+    {
+     "kind": "external",
+     "url": "https://emarsys.com/cross-channel-marketing-automation/instore/",
+     "title": "In Store Marketing Automation",
+     "publisher": "SAP"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries"
+  }
+ ]
+}

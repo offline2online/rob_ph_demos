@@ -728,6 +728,12 @@ ok( 0 === $eng_rc, 'engagis-comparison-pages.test.mjs: ' . implode( ' ', $eng_ou
 exec( 'node ' . escapeshellarg( __DIR__ . '/retail-media-guide-pages.test.mjs' ) . ' 2>&1', $gd_out, $gd_rc );
 ok( 0 === $gd_rc, 'retail-media-guide-pages.test.mjs: ' . implode( ' ', $gd_out ) );
 
+/* Answer-first sections from the question bank (22 Dec 2026, LfaRMA7R22tpixAwyTDK): own processes, no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/faq-answers.test.php' ) . ' 2>&1', $fas_out, $fas_rc );
+ok( 0 === $fas_rc, 'faq-answers.test.php: ' . implode( ' ', $fas_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/answer-sections.test.mjs' ) . ' 2>&1', $ans_out, $ans_rc );
+ok( 0 === $ans_rc, 'answer-sections.test.mjs: ' . implode( ' ', $ans_out ) );
+
 /* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
 ok( 0 === $cx_rc, 'connected.test.php: ' . implode( ' ', $cx_out ) );
@@ -744,6 +750,12 @@ ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/legacy-copy-v5.test.php' ) . ' 2>&1', $lc5_out, $lc5_rc );
 ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
 
+/* Retail digital signage answers on /digital-signage/ (22 Dec 2026, T39NSNVCakiai4z6cL8I): the text and its sources, and the Elementor edit; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-answers.test.php' ) . ' 2>&1', $sga_out, $sga_rc );
+ok( 0 === $sga_rc, 'signage-answers.test.php: ' . implode( ' ', $sga_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-answers-pages.test.mjs' ) . ' 2>&1', $sgp_out, $sgp_rc );
+ok( 0 === $sgp_rc, 'signage-answers-pages.test.mjs: ' . implode( ' ', $sgp_out ) );
+
 /* The rebuilt omnichannel personalisation page's markdown twin (15 Dec 2026, CzF19shxuN94GBbYNMQj): own process */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omnichannel-page.test.php' ) . ' 2>&1', $omni_out, $omni_rc );
 ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );
@@ -755,6 +767,12 @@ ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
+
+/* Omnichannel alternatives, best platforms and how-tos (23 Dec 2026, ticket 3P41p97Ib8sk3PFBzyfH): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omni-platforms.test.php' ) . ' 2>&1', $omp_out, $omp_rc );
+ok( 0 === $omp_rc, 'omni-platforms.test.php: ' . implode( ' ', $omp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/omni-platform-pages.test.mjs' ) . ' 2>&1', $ompj_out, $ompj_rc );
+ok( 0 === $ompj_rc, 'omni-platform-pages.test.mjs: ' . implode( ' ', $ompj_out ) );
 
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

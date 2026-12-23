@@ -2,7 +2,9 @@
 
 Ticket CzF19shxuN94GBbYNMQj (15 Dec 2026). /personalisation/ (page 3566) is rebuilt on the industry pages' section pattern. It builds on nFeLypYPSzSufeVsJzDQ (`pages/search-ai-pages.md`): the SEO title, meta description, H1, two-sentence definition and the eleven-question FAQ are kept as that ticket set them.
 
-The whole page is one file, `elementor/personalisation-page.json`, applied by `tools/omnichannel-page.mjs` (tests: `tests/omnichannel-page.test.mjs`, `tests/omnichannel-page.test.php`). The content is in Elementor; no snippet prints anything into the page.
+Its sections, except the `ph-omni-howto` band below, are one file, `elementor/personalisation-page.json`, applied by `tools/omnichannel-page.mjs` (tests: `tests/omnichannel-page.test.mjs`, `tests/omnichannel-page.test.php`). The content is in Elementor; no snippet prints anything into the page.
+
+**Do not re-apply that file as it is** (ticket 3P41p97Ib8sk3PFBzyfH): `omnichannel-page.mjs apply` would drop the `ph-omni-howto` band, which has its own file and tool, and the page's questions section added on 17 Dec 2026. See `README.md` → "Omnichannel personalisation page rebuilt on the industry page pattern", "One file, one tool".
 
 ## What is on the page
 
@@ -16,6 +18,7 @@ Elementor V4 elements styled with the industry pages' global classes (the same e
 | `ph-omni-first-party` | "Your data stays yours" with the animated first-party data diagram (`ph-omni-data`): everything inside the retailer's own cloud |
 | `ph-omni-walkthrough` | The guided walkthrough (`ph-omni-tour`) with its three steps as text above it |
 | `ph-omni-connect` | The four online and in-store points, once each, numbered 1 to 4 (the carousel repeated them) |
+| `ph-omni-howto` (ticket 3P41p97Ib8sk3PFBzyfH, not in the file above) | Two answers as numbered steps: using online customer data in store, and using loyalty data for offers in store and online; one link to /best-omnichannel-personalisation-platforms/. From `elementor/personalisation-howto.json`, added by `tools/omni-platform-pages.mjs` |
 | `ph-omni-features` | The six feature cards |
 | `ph-omni-related` | Links to /digital-signage/, /white-label-retail-media-platform/, /industries/retail-media/ and /store-sites/ with descriptive anchor text |
 | `ph-omni-industries` | A link to each industry page and to /industries/ |
