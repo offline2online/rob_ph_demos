@@ -8,7 +8,8 @@
 //   2. The grid (#funnel-vis-questions): one AG Grid row per tracked question, a sortable score
 //      column per competitor. Selecting a category sets its Sector filter. A row opens a side panel
 //      with the latest answers, the scores and every run.
-//   3. The detail (#funnel-vis-more) of the selected category: PH vs competitors by run, then folded
+//   3. The detail (#funnel-vis-more) of the selected category, for one AI engine at a time (Google's AI
+//      answer first; every figure above is Google's only, never mixed): PH vs competitors by run, then folded
 //      away the latest run by surface, the scorecard and weekly trend, the vendors named instead and
 //      the search and AI work.
 // Figures come from visibility-core.js, which the MCP tools share; colours, scores and rows from
@@ -23,7 +24,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-aut
 import { loadAgGrid } from "./docs-grid.js";
 import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader } from "./grid-filters.js";
 import {
-  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, vendorOf,
+  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, ANSWER_SURFACE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, vendorOf,
   fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
   WORK_TITLE_PREFIXES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
 } from "./visibility-core.js";
@@ -37,10 +38,11 @@ const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00Z`)
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const nOf = (x) => `${x.n} of ${x.of}`;
 
-const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation and Digital signage for retail. A weekly agent check records the results. Select a category to see its detail and filter the questions to it.";
+const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation and Digital signage for retail. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. A weekly agent check records the results. Select a category to see its detail and filter the questions to it.";
 const TILE_LABELS = { ranked: "In top 10", named: "Named in AI answers", cited: "Cited in AI answers" };
 const SCORE_CARD_HELP = `The latest run on its own: the share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and the previous run. The category cards take the last ${TOP_RULE.runs} runs together, so they can differ.`;
 const WINDOW_HELP = `The last ${TOP_RULE.runs} runs together`;
+const ENGINE_HELP = "The AI engine the comparison, scorecard and weekly trend below are for. Each engine is counted on its own; In top 10 is always web search.";
 const FIX_HELP = "Questions whose latest AI answer names a competitor and not Personalisation Hub: those naming a leader first, then those naming the most competitors.";
 const GRID_HELP = `One row per tracked question. ${SCORE_HELP} Losing: a competitor is named and Personalisation Hub is not. ${NOT_CHECKED}: no run has an AI answer for it yet.`;
 const TREND_HELP = "Personalisation Hub's distance from the best competitor's score, against the question's run before. – with one run.";
@@ -64,6 +66,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   let questions = [], checks = [], loaded = { q: false, c: false };
   let unsubs = [], bound = false;
   let industry = "";
+  let engine = ANSWER_SURFACE; // the AI engine the detail shows
   // The selected category (a focus group), the page filter it last followed, and whether a tab route
   // in the URL still has to scroll the section into view once the data is there.
   let tab = VIS_FOCUS_GROUPS[0], lastFilter = null, scrollPending = false;
@@ -223,6 +226,14 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         target.focus({ preventScroll: true });
         return;
       }
+      const eng = t.closest("[data-vis-engine]");
+      if (eng) {
+        engine = eng.dataset.visEngine;
+        draw();
+        const b = root.querySelector(`[data-vis-engine="${CSS.escape(engine)}"]`);
+        if (b) b.focus({ preventScroll: true });
+        return;
+      }
       const leg = t.closest("[data-vis-line]");
       if (leg) {
         const chart = leg.closest("[data-vis-chart]"), k = leg.dataset.visLine;
@@ -349,7 +360,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         + (t.provisional ? `<span class="vis-pill" data-vis-target-provisional title="${esc(`Answers to ${plural(t.questions, "question")} so far; ${TOP_RULE.minQuestions} are needed to rank vendors`)}">Provisional</span>` : "") + `</span>`
       : `<span class="vis-none">Not checked yet</span>`;
     const said = t ? ` title="${esc(`${t.leaders.length ? `${vendorNames(t.leaders)}: ${nOf(t.leader)} AI answers` : "No competitor named"}. ${t.runs.length > 1 ? `${t.runs.length} runs, ${fmtDate(t.runs[0])} to ${fmtDate(t.runs[t.runs.length - 1])}` : `1 run, ${fmtDate(t.runs[0])}`}.`)}"` : "";
-    return `<button type="button" role="tab" class="funnel-card vis-card" id="funnel-vis-tab-${esc(g.slug)}" data-vis-tab="${esc(g.slug)}" aria-selected="${on}" aria-controls="funnel-vis-panel" tabindex="${on ? "0" : "-1"}"${said}><span class="vis-card-title">${esc(g.name)}</span>${body}</button>`;
+    return `<button type="button" role="tab" class="funnel-card vis-card" id="funnel-vis-tab-${esc(g.slug)}" data-vis-tab="${esc(g.slug)}" aria-selected="${on}" aria-controls="funnel-vis-panel" tabindex="${on ? "0" : "-1"}"${said}><span class="vis-card-title">${esc(g.name)}</span><span class="vis-of" data-vis-card-count>${esc(plural(g.activeQuestions, "question"))}</span>${body}</button>`;
   }
   function barsHtml(g) {
     const bars = rankedBars(g);
@@ -372,7 +383,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   }
 
   // ── The grid ─────────────────────────────────────────────────────────────
-  const scoreText = (s) => `${s.named ? "Named" : "Not named"}, ${s.sources ? (s.cited ? "website cited" : "website not cited") : "no cited sources recorded"}`;
+  const scoreText = (s) => `${s.named ? "Named" : "Not named"}, ${s.sources ? (s.cited ? "website cited" : "website not cited") : "no cited websites recorded"}`;
   function columns() {
     const muted = (t) => el("span", "qb-none", t);
     const list = (values, extra = {}) => ({ filter: ListFilter, filterParams: { values, ...extra } });
@@ -415,7 +426,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       { colId: "question", field: "question", headerName: "Question", cellRenderer: question, ...head() },
       { colId: "sector", field: "industry", headerName: "Sector", width: 200, valueFormatter: (p) => industryLabel(p.value), tooltipValueGetter: (p) => p.data.sector, ...list(() => VIS_FOCUS_GROUPS.map((s) => [s, industryLabel(s)])), ...head() },
       { colId: "winner", field: "winner", headerName: "Who is winning", width: 178, cellRenderer: winner, tooltipValueGetter: (p) => p.value, ...list(winners, { keys: (r) => (r.winners.length ? r.winners.map((k) => k.key) : [r.scores ? NOBODY : "unchecked"]) }), ...head() },
-      { colId: "ph", headerName: "PH result", width: 172, valueGetter: (p) => phSort(p.data), comparator: nullsLast, cellRenderer: result, tooltipValueGetter: (p) => [p.data.ph, p.data.rank].filter(Boolean).join(" · "), ...plain("Personalisation Hub in the question's latest results: named and cited by AI answers, and personalisationhub.com's place in the top 10 of search.", () => markOf(PH.key)) },
+      { colId: "ph", headerName: "PH result", width: 172, valueGetter: (p) => phSort(p.data), comparator: nullsLast, cellRenderer: result, tooltipValueGetter: (p) => [p.data.ph, p.data.rank].filter(Boolean).join(" · "), ...plain("Personalisation Hub in the question's latest results: named and cited by AI answers, and personalisationhub.com's place in the first two pages of search.", () => markOf(PH.key)) },
       ...vendors.map((k) => ({
         colId: `v-${k.key}`, headerName: k.name, width: Math.max(108, 62 + Math.round(k.name.length * 6.8)), valueGetter: (p) => (p.data.scores && p.data.tracked.includes(k.key) ? p.data.scores[k.key].score : null), comparator: nullsLast, cellRenderer: score(k),
         tooltipValueGetter: (p) => (p.data.scores && p.data.tracked.includes(k.key) ? `${k.name}, ${fmtDate(p.data.answerDate)}: ${scoreText(p.data.scores[k.key])}` : ""),
@@ -537,7 +548,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   const pill = (attr, text, title = "") => `<span class="vis-pill" ${attr}${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
   function answerHtml(r) {
     const site = (d) => `<a href="${esc(`https://${d}`)}" target="_blank" rel="noopener">${esc(d)}</a>`;
-    const rows = [["Vendors named", r.otherVendors.length ? r.otherVendors.map(vendorChip).join("") : `<span class="vis-none">None</span>`], ["Cited sources", r.citedSources.length ? r.citedSources.map(site).join(", ") : `<span class="vis-none">None recorded</span>`]];
+    const rows = [["Vendors named", r.otherVendors.length ? r.otherVendors.map(vendorChip).join("") : `<span class="vis-none">None</span>`], ["Cited sources", [r.citedSources.map(site).join(", "), r.sourceLabels.map((s) => `<span class="vis-pill" data-vis-source-label title="Source name shown without a domain">${esc(s)}</span>`).join("")].filter(Boolean).join(" ") || `<span class="vis-none">None recorded</span>`]];
     return `<div class="vis-answer" data-vis-answer="${esc(r.surface)}"><div class="vis-answer-head"><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-of">${esc(fmtDate(r.runDate))}</span></div><div>${esc(resultText(r))}</div>`
       + rows.map(([k, h]) => `<div class="vis-answer-row"><span class="vis-of">${k}</span><div>${h}</div></div>`).join("") + (r.notes ? `<div class="vis-hist-more">${esc(r.notes)}</div>` : "") + `</div>`;
   }
@@ -549,7 +560,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       out.push(part("Scores", `<ul class="vis-scores">${list.map((x) => `<li data-vis-panel-score="${esc(x.k)}">${markOf(x.k)}<span>${esc(x.name)}</span><span class="vis-of">${esc(scoreText(x.s))}</span><b>${x.s.score}</b></li>`).join("")}</ul>`, SCORE_HELP));
     }
     out.push(part("History", r.history.length ? `<ul class="vis-hist" data-vis-history="${esc(r.id)}">${r.history.map((h) => `<li><span class="vis-hist-date">${esc(fmtDate(h.runDate))}</span><span class="vis-hist-surface">${esc(surfaceLabel(h.surface))}</span><b>${esc(resultText(h))}</b>`
-      + (h.otherVendors.length ? `<span class="vis-hist-more">Named: ${esc(h.otherVendors.join(", "))}</span>` : "") + (h.citedSources.length ? `<span class="vis-hist-more">Cited: ${esc(h.citedSources.join(", "))}</span>` : "") + (h.notes ? tip(h.notes) : "") + `</li>`).join("")}</ul>` : `<span class="vis-none">No runs yet</span>`));
+      + (h.otherVendors.length ? `<span class="vis-hist-more">Named: ${esc(h.otherVendors.join(", "))}</span>` : "") + (h.citedSources.length || h.sourceLabels.length ? `<span class="vis-hist-more">Cited: ${esc(h.citedSources.concat(h.sourceLabels).join(", "))}</span>` : "") + (h.notes ? tip(h.notes) : "") + `</li>`).join("")}</ul>` : `<span class="vis-none">No runs yet</span>`));
     return out.join("");
   }
   function openPanel(id, from) {
@@ -599,6 +610,13 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         + tip(`${alsoNamedTip(k)}${more ? `. ${more}` : ""}`) + `</div>`;
     }).join("");
   }
+  // One engine's figures in the shape the detail draws: its own shares, runs and trend, never another's.
+  const engineView = (v) => {
+    const e = v.engines.find((x) => x.surface === engine) || v.engines[0];
+    return { ...v, engine: e, latest: e.latest, runs: e.runs, vendorRuns: e.vendorRuns, droppedCompetitors: e.surface === ANSWER_SURFACE ? v.droppedCompetitors : [] };
+  };
+  const enginesHtml = (v) => `<div class="vis-engines" role="group" aria-label="AI engine">${v.engines.map((e) => `<button type="button" class="qb-chip" data-vis-engine="${esc(e.surface)}" aria-pressed="${e.surface === v.engine.surface}">${esc(e.name)}</button>`).join("")}${tip(ENGINE_HELP)}</div>`;
+  const enginePill = (v) => pill("data-vis-engine-name", v.engine.name);
   // PH vs competitors: per run, the share of AI answers naming Personalisation Hub and each of the
   // category's competitors, the fixed ones and those added from the data (marked "From data").
   function headToHeadHtml(v) {
@@ -616,7 +634,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         pill: k.source === "data" && k.since ? `<span class="vis-pill" data-vis-from-data title="${esc(`In the top ${TOP_RULE.top} since ${fmtDate(k.since)}`)}">From data</span>` : "",
         points: runs.map((r) => ({ date: r.runDate, value: r[k.key] ? r[k.key].share : null, title: r[k.key] ? `${k.name}, ${fmtDate(r.runDate)}: ${fmtShare(r[k.key].share)} (${r[k.key].n} of ${r.answers} answers)` : "" })),
       }));
-      const label = `AI answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
+      const label = `${v.engine.name} answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
       body = plotHtml({ id: "h2h", label, series, dates: runs.map((r) => r.runDate) }) + droppedHtml(v);
     }
     return `<div class="vis-part vis-h2h" data-vis-h2h="${esc(v.slug)}" data-vis-competitors="${comps.length ? "set" : "none"}"><div class="vis-part-head"><h4 id="funnel-vis-h-${esc(v.slug)}"><span data-vis-h2h-title>${esc(h2hTitle(comps))}</span></h4>${tip(info)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>${body}</div>`;
@@ -646,7 +664,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       return `<tr data-vis-tile-metric="${m}"><th scope="row">${esc(TILE_LABELS[m])}</th><td class="vis-tile-share" title="${esc(of)}">${esc(fmtShare(d.share))}</td>`
         + `<td class="vis-tile-of">${esc(of || "–")}</td><td>${vsBase}</td><td>${deltaHtml(d.change, prevTitle, 'data-vis-vs="previous"')}</td></tr>`;
     }).join("");
-    return `<div class="vis-tile" data-vis-tile="${esc(v.slug)}"><div class="vis-part-head"><h5 id="funnel-vis-score-${esc(v.slug)}">Scorecard</h5>${tip(SCORE_CARD_HELP)}</div>`
+    return `<div class="vis-tile" data-vis-tile="${esc(v.slug)}"><div class="vis-part-head"><h5 id="funnel-vis-score-${esc(v.slug)}">Scorecard</h5>${tip(SCORE_CARD_HELP)}${enginePill(v)}</div>`
       + `<table class="vis-tile-table" aria-labelledby="funnel-vis-score-${esc(v.slug)}"><thead><tr><th scope="col"><span class="funnel-sr">Measure</span></th><th scope="col">Latest</th><th scope="col">Of</th><th scope="col">vs baseline</th><th scope="col">vs previous</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   // Personalisation Hub's three measures over every run from the baseline, with each search and AI work live date marked.
@@ -662,7 +680,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     const under = (axis) => `<line class="vis-base" data-vis-baseline="${esc(base)}" x1="${axis.x(base)}" y1="0" x2="${axis.x(base)}" y2="100"/>`;
     const over = (axis) => marks.map((m) => `<span class="vis-mark" data-vis-mark="${esc(m.date)}" style="left:${axis.x(m.date)}%" title="${esc(`Went live ${fmtDate(m.date)}: ${m.items.map((i) => i.title).join("; ")}`)}"></span>`).join("");
     const legendMore = `<li><span class="vis-swatch-base" aria-hidden="true"></span><span>Baseline</span></li>${marks.length ? `<li><span class="vis-swatch-mark" aria-hidden="true"></span><span>Work went live</span></li>` : ""}`;
-    return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><div class="vis-part-head"><h5>Weekly trend</h5>${tip("Personalisation Hub's own results, every run from the baseline (the first run), 0 to 100%. Flags mark search and AI work going live; hover one for the tickets.")}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>`
+    return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><div class="vis-part-head"><h5>Weekly trend</h5>${tip("Personalisation Hub's own results, every run from the baseline (the first run), 0 to 100%. Flags mark search and AI work going live; hover one for the tickets.")}${enginePill(v)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>`
       + plotHtml({ id: "trend", label, series, dates: runs.map((r) => r.date).concat(marks.map((m) => m.date)), axisLabel: `Baseline ${fmtDate(base)}`, under, over, legendMore }) + `</div>`;
   }
   function vendorsHtml(v) {
@@ -691,8 +709,9 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         + `</tbody></table></div>`
       : `<span class="vis-none" data-vis-work-state="empty">No search and AI work yet</span>`;
   }
-  function detailHtml(v) {
-    return `<div data-vis-detail="${esc(v.slug)}">${headToHeadHtml(v)}<div class="vis-folds">`
+  function detailHtml(all) {
+    const v = engineView(all);
+    return `<div data-vis-detail="${esc(v.slug)}">${enginesHtml(v)}${headToHeadHtml(v)}<div class="vis-folds">`
       + folds.html("vis-surfaces", "Latest run by surface", surfacesHtml(v), { help: tip("The latest run's answers on each surface: how many named and cited Personalisation Hub, and named each competitor.") })
       + folds.html("vis-scorecard", "Scorecard and weekly trend", `<div class="vis-two">${scorecardHtml(v)}${trendHtml(v)}</div>`)
       + folds.html("vis-instead", "Named instead", vendorsHtml(v), { help: tip("Vendors named in AI answers to this area's questions, by how many answers named them, over every run.") })

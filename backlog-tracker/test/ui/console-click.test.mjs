@@ -170,6 +170,7 @@ const questionBankSeed = () => seed({
         c1: { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: "none", named: null, cited: null },
         c2: { runDate: "2026-12-15", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: 4, named: null, cited: null },
         c3: { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "grocery-07", industry: "grocery", siteRank: null, named: true, cited: false },
+        c4: { runDate: "2026-12-22", surface: "chatgpt", questionId: "grocery-07", industry: "grocery", siteRank: null, named: false, cited: false },
       },
 });
 // ── Scenarios ──────────────────────────────────────────────────────────────
@@ -5310,6 +5311,10 @@ const scenarios = [
       await until(async () => /Old one[\s\S]*Missing · \+1 more/.test(await c.text(row("personalisation-02", "articles"))), "the missing article flagged", 5000);
       assert.match(await c.text(row("ai-agents-01", "articles")), /Draft one[\s\S]*Not published · \+1 more/);
       assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
+      // Another AI engine's later answer is in the question's drawer with its own date, and changes nothing of Google's.
+      await c.click(`${G} [data-qb-open="q-new"]`, "the tracked question");
+      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
+      await c.page.keyboard.press("Escape");
       assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
       // Test steps 3 and 4: filters combine and stay in the URL.
       await pick("articles", "how-qr-control-works");
@@ -5577,6 +5582,58 @@ const scenarios = [
       assert.deepStrictEqual(colours, ["rgb(214, 40, 40)"]);
       assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // Even coverage and more AI engines (23 Dec 2026): each category card has its number of questions; the detail shows one
+    // AI engine at a time and ChatGPT's answers change nothing of Google's; a search place of 14 reads "Page 2" and is not
+    // ranked; source names shown without a domain are beside the cited sources.
+    name: "Conversion Funnel: Search & AI visibility - question counts per tab, an AI engine at a time, page 2 and source labels",
+    seed: () => seed({
+      visibilityQuestions: Object.fromEntries([["retail-media", 33], ["omnichannel-personalisation", 19], ["retail-digital-signage", 14]].flatMap(([slug, n]) => Array.from({ length: n }, (_, i) => [`${slug}-${String(i + 1).padStart(2, "0")}`, { industry: slug, text: `${slug} question ${i + 1}`, active: true, order: i + 1 }]))
+        .concat([["omnichannel-personalisation-99", { industry: "omnichannel-personalisation", text: "An inactive one", active: false, order: 99 }]])),
+      visibilityChecks: Object.fromEntries([
+        ["web-search", 1, { siteRank: 14, named: null, cited: null, otherVendors: [], citedSources: [] }],
+        ["google-ai-overview", 1, { siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: ["yodeck.com"], sourceLabels: ["Digital Signage Today", "Capterra"] }],
+        ["chatgpt", 1, { siteRank: null, named: true, cited: true, otherVendors: ["Engagis"], citedSources: [] }],
+        ["chatgpt", 2, { siteRank: null, named: true, cited: false, otherVendors: [], citedSources: [] }],
+      ].map(([surface, i, x]) => [`2026-12-22_${surface}_retail-media-0${i}`, { runDate: "2026-12-22", surface, questionId: `retail-media-0${i}`, industry: "retail-media", ...x }])),
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions"]);
+      // Google's figures, without ChatGPT's two answers.
+      const card = (k) => c.text(`#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"]);
+      await unfold(c, "vis-surfaces", "vis-scorecard");
+      const cell = (s, k) => c.text(`#funnel-vis [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((x) => x.trim());
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("chatgpt", "ph"), await cell("chatgpt", "engagis")], ["0 of 1", "1 of 1", "2 of 2", "1 of 2"], "a line each");
+      // One engine at a time: Google's first, then ChatGPT's own, then one no run has reached.
+      const share = (m) => c.text(`#funnel-vis [data-vis-tile-metric="${m}"] .vis-tile-share`).then((x) => x.trim());
+      const pressed = () => c.page.$$eval("#funnel-vis [data-vis-engine]", (els) => els.map((e) => `${e.textContent}${e.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join());
+      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT,Perplexity,Gemini,Copilot");
+      assert.deepStrictEqual([await share("ranked"), await share("named")], ["0%", "0%"], "14 is not in the top 10");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt"]', "ChatGPT");
+      await until(async () => (await pressed()).includes("ChatGPT*"), "ChatGPT to be chosen", 3000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt", "the button keeps the focus");
+      assert.deepStrictEqual([await share("named"), await share("cited")], ["100%", "50%"]);
+      assert.match(await c.page.getAttribute('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', "title"), /100% \(2 of 2 answers\)/);
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"], "the cards stay Google's");
+      await c.click('#funnel-vis [data-vis-engine="copilot"]', "Copilot");
+      await until(async () => /Not checked yet/.test(await c.text("#funnel-vis [data-vis-h2h]")), "an engine no run has reached", 3000);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      // Page 2 in the grid and the panel; source labels beside the cited sources.
+      await until(async () => /Page 2 \(#14\)/.test(await c.text(visCell("retail-media-01", "ph"))), "page 2 in the grid", 8000);
+      await c.click('#funnel-vis [data-vis-question="retail-media-01"]', "open the question");
+      await c.visible('#vis-drawer [data-vis-answer="chatgpt"]', "ChatGPT's answer in the panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="web-search"]'), /Page 2 \(#14\)/);
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /yodeck\.com/);
+      assert.deepStrictEqual(await c.page.$$eval('#vis-drawer [data-vis-answer="google-ai-overview"] [data-vis-source-label]', (els) => els.map((e) => e.textContent)), ["Digital Signage Today", "Capterra"]);
+      assert.match(await c.text("#vis-drawer [data-vis-history]"), /Cited: yodeck\.com, Digital Signage Today, Capterra/);
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      if (process.env.SHOTS) { await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-panel-${c.width}.png` }); await c.page.keyboard.press("Escape"); await c.page.evaluate(() => document.querySelector("#funnel-vis .vis-engines").scrollIntoView({ block: "center" })); await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-${c.width}.png` }); }
     },
   },
   {

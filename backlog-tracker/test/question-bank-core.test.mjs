@@ -27,6 +27,17 @@ const vis = visibilityIndex([normaliseQuestion("v1", { text: "Best retail media 
 const ai = (d) => aiText(aiPerformance(entry(d), vis));
 assert.strictEqual(ai({ question: "Other?", source: { kind: "visibility", ref: "v1" } }), "#4 · Named, not cited");
 assert.strictEqual(ai({}), "Not checked yet", "tied by the same question, no run yet");
+// Another AI engine's answers are kept beside Google's and never change its result, on the same day or a later one.
+{
+  const q = [normaliseQuestion("v1", { text: "Best retail media platform", industry: "retail-media" })];
+  const google = [check("c1", "v1", { runDate: "2026-12-15", surface: "web-search", siteRank: 14 }), check("c2", "v1", { runDate: "2026-12-15", surface: "google-ai-overview", named: false, cited: false })];
+  const gpt = (runDate) => check(`g${runDate}`, "v1", { runDate, surface: "chatgpt", named: true, cited: true });
+  const of = (checks) => aiPerformance(entry({ source: { kind: "visibility", ref: "v1" } }), visibilityIndex(q, checks));
+  const x = of([...google, gpt("2026-12-15"), gpt("2026-12-22")]);
+  assert.strictEqual(aiText(x), "Page 2 (#14) · Not named, not cited");
+  assert.deepStrictEqual([x.runDate, x.rows.length, x.engines.map((r) => [r.surface, r.runDate])], ["2026-12-15", 2, [["chatgpt", "2026-12-22"]]]);
+  assert.strictEqual(aiText(of([gpt("2026-12-22")])), "Not checked yet", "Google has not been");
+}
 assert.strictEqual(ai({ question: "Is it quick?" }), "Not tracked");
 assert.strictEqual(ai({ question: "Is it quick?", source: { kind: "visibility", ref: "deleted" } }), "Not tracked");
 
