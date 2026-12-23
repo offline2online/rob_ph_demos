@@ -180,6 +180,8 @@ train" → "Deploy queue".
 Ticket 36KDXzYu1f8PehhD51rM. One document per recurring task; its tickets carry
 `scheduleSeriesId`. The Scheduled panel, the next-run step and the missed-week
 check all read it. See "The Scheduled panel" and "The weekly visibility check".
+`scheduleSeries/weekly-blog` (PH Website, 23 Dec 2026) is the second: "The weekly
+blog post".
 
 ```
 {
@@ -303,7 +305,7 @@ copy `public/js/release-groups.js`).
   schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
   scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
   scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
-  weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check"
+  weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check". kind "blog" (lwxXgb1dPU9d3v2Yifrj) marks a weekly blog run, with its own states and fields: see "The weekly blog post"
     kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
     dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
     startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
@@ -6019,6 +6021,72 @@ of every weekly check pass.
   eight checks through the real sweep, each fixes ticket going live 1, 3 or 6 days later; the
   gap's cases run there too (one loss then unchanged weeks, an answer not shown and back, a
   gain after a loss, the oldest check leaving the last four).
+
+## The weekly blog post
+
+Ticket lwxXgb1dPU9d3v2Yifrj (23 Dec 2026): the weekly post on personalisationhub.com
+goes live every Tuesday at 7:00 am Sydney time, and the only thing a person does is
+approve it before then. `functions/weekly-blog.js`; `sweepWeeklyBlog`
+(`scripts/run-backlog-automation.js`); `ROUTINE_INSTRUCTIONS.md` → "The weekly blog
+run".
+
+- **One ticket a week in PH Website**, "Weekly blog post: for <the Tuesday>",
+  marked `weeklyCheck.kind: "blog"` and started by `scheduledBuildAt`. Default
+  **Mondays 10:00 am Sydney time**: after the 6:40 am visibility check, which it
+  reads but never waits for, and early enough for the approval ticket to be up by
+  Monday evening. Its series record is `scheduleSeries/weekly-blog`, made by the
+  automation on its first pass; the PH Website Scheduled panel shows it with its
+  next time, and an admin edits the time, pauses, removes or runs it now there.
+- **The go-live time** is the first Tuesday 7:00 am Sydney after the run's planned
+  start (`PUBLISH`, `publishAtOf`), kept through daylight saving, stored as
+  `weeklyCheck.publishAt` once the draft is in.
+- **Two steps, one ticket** (`weeklyCheck.state`):
+  1. `open`, the **draft** step: the session scans the week's news before
+     choosing a topic, reads the latest visibility check, records the shortlist
+     and the reason for the topic as a `[news-shortlist]` note, writes the post
+     as a WordPress **draft** carrying the go-live date (`date_gmt`), writes the
+     LinkedIn copy as a `[linkedin-copy]` note, and raises one approval ticket on
+     Staff Kanban for the account owner with every item as a link. It reports
+     `weeklyCheck.report` (`postId`, `postTitle`, `previewUrl`, `kanbanKey`,
+     `linkedinUrl`, `topic`).
+  2. `awaiting-approval`: the automation reads that Staff Kanban ticket on every
+     pass (`approvalOf`, with `approvalPlan` from `functions/kanban-core.js`).
+  3. `approved`, the **publish** step: started by the automation the moment it
+     reads the approval, and only before the go-live time. The session checks
+     the approval itself, then schedules the post (`ph-blog/update-post`,
+     `status: "publish"` with the same `date_gmt`) and reports
+     `weeklyCheck.publish` (`postStatus`, `link`).
+- **Without approval nothing publishes.** The draft step never sends `publish`,
+  and a WordPress draft does not publish itself whatever its date. At the go-live
+  time without an approval the run ends `not-approved`: the ticket is archived
+  with a comment, the post stays a draft, and an approval given later publishes
+  nothing by itself. A missing session, a dead automation, an unreadable approval
+  ticket and a paused series all leave a draft. Only a ticket that is an approval
+  ticket (label `approval`) made after the run started counts, so a run cannot be
+  released by an older, already approved ticket.
+- **How a run ends**: `completed` (the post is scheduled or live; the ticket goes
+  straight to Merged to Main as a no-deployment card, the finished run before it
+  archived), `not-approved`, `missed` (the draft step reported no post or no
+  approval ticket, broke, or did not start before its go-live time; or the publish
+  step did not schedule the post) or `cancelled` (the series was switched off
+  before it started). In the Scheduled panel a `not-approved` run shows as Missed
+  with that reason, and the next ticket carries `startNotice {kind:
+  "weekly-missed"}`.
+- **Next week's ticket** is created as soon as this week's run has started, so the
+  panel always shows a next time. Pausing or removing the series holds or cancels
+  a run that has not started; it never stops a draft that is already waiting for
+  approval from being published when approved in time.
+- **Run now** makes one extra run (`weeklyCheck.extra`), refused while a run is
+  under way. Its post takes the next Tuesday 7:00 am like any other.
+- **Sent to build by hand while it waits** (Ready for Dev): the session is told to
+  do nothing (`Step: wait`), so there is never a second draft or approval ticket.
+- **Like the visibility run**: no skills block, no patch (one handed over is not
+  used), not held by a closing release, its 24 hours counted from
+  `weeklyCheck.dueAt`, a usage limit does not end it.
+- **Run-made posts live in WordPress**, not in `ph-website/posts/`: a run has no
+  patch, so the post's text is the draft, and its LinkedIn copy and news shortlist
+  are comments on the run's ticket.
+- **Tests**: `test/weekly-blog.test.js` (in `test:train-lock`).
 
 ## Project membership and per-user visibility
 

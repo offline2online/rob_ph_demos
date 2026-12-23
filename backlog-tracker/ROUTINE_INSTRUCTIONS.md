@@ -129,6 +129,10 @@ investigate-and-fix run, or vice versa:
   search and AI visibility check: a data run, not a build. Do the board access
   part of Setup, then skip straight to **"The weekly visibility run"** below
   and follow only that section.
+- `text` starts with `=== WEEKLY BLOG RUN ===` → this is the weekly blog post
+  for personalisationhub.com: a content run, not a build. Do the board access
+  part of Setup, then skip straight to **"The weekly blog run"** below and
+  follow only that section.
 - Anything else (the plain "Project X has N items in Backlog" shape) → this
   is the default, investigate-and-fix request. Continue reading this file
   top to bottom from Setup below.
@@ -2551,6 +2555,125 @@ found" and every PH Website section above. Three things are its own:
   the count. A different fix is a ticket of its own, with `targetQuestionIds`: once it is
   live the question is counted afresh and can come back into a brief.
 
+## The weekly blog run (a differently-shaped fire)
+
+(Ticket `lwxXgb1dPU9d3v2Yifrj`, 23 Dec 2026.) A fire whose `text` starts with
+`=== WEEKLY BLOG RUN ===` runs one step of the weekly blog post on its own PH
+Website ticket. The post goes live at 7:00 am Tuesday, Sydney time, **only if it
+was approved before then**. The fire text names the step, the go-live time and
+its `date_gmt`. It is a content run: no code, `patchFiles`, `patchReady`, status
+change or Agent Board ticket. The automation reads the approval, starts the
+publish step, settles the ticket and creates next week's (`functions/weekly-blog.js`,
+`sweepWeeklyBlog`). The site connection is the personalisationhub.com WordPress
+MCP as `ph-mcp`, found as "PH Website builds: the personalisationhub.com
+WordPress MCP is the only site connection" says (native `ph-wordpress` tools, or
+`ph-wp-mcp.js`); the PH Agent Console's MCP tools (wait for them with
+`ToolSearch`) give the visibility summary and the Staff Kanban ticket. If the
+WordPress MCP, the console tools or a live web search is missing, write nothing
+on the site and report `"error"` naming what was missing: the week is then
+recorded as missed and nothing is published.
+
+**Heartbeat first**, then as the fire text says (`buildSession.phase` is
+`"reading"` while you research and `"building"` while you write).
+
+### Step: draft (Monday)
+
+1. **News scan first, before any topic decision.** Search the web, live, for
+   the last seven days' news in (a) retail media, (b) digital signage, (c)
+   omnichannel personalisation and (d) the wider retail and technology industry
+   (for example a cyber security incident retailers are reacting to). Never
+   from memory: every item on the shortlist has a source link and its date.
+   Aim for five to eight items.
+2. **The weekly search and AI visibility check as input.** Call
+   `get_visibility_summary` (and `list_visibility_questions` where it helps).
+   Use the latest completed check: the questions where the site is absent, not
+   named or not cited say which topic and which wording would help most. This
+   Monday's check may still be running; then use the one before and say so.
+   Never wait for it.
+3. **Pick the topic**: the most relevant, timely item at that moment that ties
+   back to retail media, digital signage or omnichannel personalisation. A
+   wider industry story qualifies only through that tie. If last week's post
+   is still an unpublished draft (not approved in time), say so in the note
+   and either build on it or leave it; never delete a post.
+4. **Record it**: append ONE note on the ticket (Setup → "Append a note")
+   starting `[news-shortlist]`: each shortlisted item (headline, source, date,
+   link, one line on why it matters), the visibility findings used, the chosen
+   topic and why it won over the others.
+5. **Write the post** in Rob's voice, first person, as the published posts on
+   /blog/ read (read the two newest before writing), under the blog's rules in
+   `ph-website/README.md` ("PH Blog publishing abilities" and the post
+   sections after it): 600 to 900 words; "personalisation" with an s, UK
+   spelling; **no client or brand names** (a public company named in the news
+   item itself may be named once as the source of the story, linked); no
+   internal project names; every figure linked inline to its source; the
+   question a buyer would search for answered in the first two paragraphs,
+   worded as the visibility questions are; one call to action. Content is
+   Gutenberg block markup through `ph-blog/create-post`, never Elementor data
+   and never a snippet.
+6. **Hero image**: a generic in-store scene, no text, no logos or brands, any
+   screen in it showing content; made with the image tool this session has and
+   uploaded with `ph-blog/upload-image` (alt text describing the scene). With
+   no image tool, reuse a generic hero already in the Media Library and say so
+   on the approval ticket.
+7. **Create the WordPress draft**: `ph-blog/create-post` with `status`
+   `"draft"`, `date_gmt` exactly as the fire text gives it, the category, the
+   excerpt and `featured_media_id`; author Rob Geerdink. Read it back: `draft`,
+   comments and pings closed, the date, the image. **Never send `status:
+   "publish"` in this step**: a post with that status and a future date
+   publishes itself, approved or not.
+8. **LinkedIn copy**: 120 to 150 words in Rob's voice, the same rules, ending
+   with the post's future URL. Append it as ONE note on the ticket starting
+   `[linkedin-copy]`.
+9. **Preview link**: `ph-blog/create-preview-link` with `hours` enough to
+   outlast the go-live time by a day; fetch it with no cookie and check it
+   answers 200, shows the title and carries `noindex` ("Blog approvals carry a
+   no-login preview link").
+10. **ONE approval ticket on Staff Kanban** (`kanban_create_task`), for the
+    account owner, Rob (`assignee`: find him with `kanban_list_people`; never
+    write an address into a file), by Monday evening:
+    title "Approve this week's blog post and LinkedIn copy: <post title>",
+    label `approval`, `project` PH Website, `due` the go-live date, one
+    acceptance criterion "Blog post and LinkedIn copy approved" (one Approve
+    for the lot), and a description that says the deadline in words ("Approve
+    before 7:00 am Tuesday <date>, Sydney time: not approved by then, the post
+    does not go live"), then every item as a link that opens in a new tab
+    (`<a href="..." target="_blank" rel="noopener">`): the post preview (with
+    its expiry) and the LinkedIn copy (this ticket's page,
+    `https://backlog-tracker-e4ed2.web.app/#item-<ticket id>`, with the copy
+    also written out under the link). Read the ticket back and check each link.
+11. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of
+    `weeklyCheck.report` (`{postId (integer), postTitle, previewUrl,
+    kanbanKey, linkedinUrl, topic}`), `buildSession.status` and
+    `buildSession.finishedAt`. Without a `postId` and a `kanbanKey` the week
+    is recorded as missed. If the run breaks after the approval ticket exists,
+    comment on that ticket that the post is not ready before you report
+    `"error"`.
+
+### Step: publish (started by the automation once the approval is read)
+
+1. Read the Staff Kanban ticket the fire text names (`kanban_get_task`). Go on
+   only if its approval criterion is ticked. If it is not, or the ticket
+   cannot be read, change nothing on the site and report `weeklyCheck.publish`
+   `{postStatus: "draft", reason}`.
+2. `ph-blog/update-post` on the post id in the fire text with `status`
+   `"publish"` and the fire text's `date_gmt`. Before that time the result's
+   `status` is `future` (scheduled; it goes live by itself at 7:00 am); at or
+   after it the post publishes at once, which is right for a post approved in
+   time. Never create a second post.
+3. Read it back (status, author, comments closed, hero image), comment on the
+   Staff Kanban ticket with the go-live time and the post's URL, and report
+   `weeklyCheck.publish` `{postStatus: "future" | "publish", link}`,
+   `buildSession.status` and `buildSession.finishedAt` in one PATCH.
+
+### Step: wait
+
+A person sent the ticket to build while it waits for its approval. Send the
+heartbeat, change nothing anywhere, and report `buildSession.status: "done"`.
+
+**Never, in any step**: publish or schedule a post whose approval you did not
+read yourself; make a draft public, private or password-protected to show it;
+use offline2online.com; set `blocked`; ask a question.
+
 ## Board tools over MCP (when the Routine has the PH Agent Console connector)
 
 Normally this Routine reaches the board only over Firestore's REST API
@@ -2565,6 +2688,10 @@ things in this file, both read-only presentation:
   below.
 - `get_approved_for_deployment_board` (`projectId`) — the first action of
   the Deploy flow above.
+
+(The weekly visibility run and the weekly blog run use the tools their own
+sections name: those runs write data or a Staff Kanban ticket, never a
+pipeline field.)
 
 Both are MCP Apps: a host that renders MCP Apps (claude.ai, Claude Desktop)
 shows the column inline as ticket cards, and every host — Claude Code

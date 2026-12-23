@@ -7,7 +7,8 @@
 //    every named container and with none, passes, so a snippet that prints into a hero turns the train red.
 // 3. The CLI (hero-layout.mjs) against a local server: exit 0 on a clean page, 1 on a broken one, 2 on a 404, a redirect or a login
 //    page (never a pass), --baseline counts only regressions, --strict pages must pass outright except a check they already failed (PRE-EXISTING), --fixes pages with no exception, --shots writes PNGs, --cookie-env sends
-//    cookies to the page's own host, --dry-run lists the 18 pages.
+//    cookies to the page's own host, --dry-run lists the 18 pages. A page whose own stylesheet answers 404 exits 1 with a "stylesheet"
+//    line naming the file; one whose stylesheet is rate limited exits 2; another host's stylesheet never counts (oHzRO8IiTcmvP5qCjyyZ).
 // 4. Pointer line links: enhance.css followed by the kit's link style; the links keep the line's size, weight and case, underlined.
 // Skips (exit 0) when Playwright or php is not available.
 import { createRequire } from "module";
@@ -18,7 +19,7 @@ import http from "http";
 import assert from "assert";
 import { spawnSync, spawn } from "child_process";
 import { fileURLToPath } from "url";
-import { checkHero, compareWithBaseline, heroPages, regressions, unusable } from "./hero-layout.mjs";
+import { checkHero, compareWithBaseline, heroPages, regressions, stylesheetProblem, unusable } from "./hero-layout.mjs";
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -121,6 +122,8 @@ try {
   const server = http.createServer((req, res) => {
     seen.push({ url: req.url, cookie: req.headers.cookie || "" });
     const u = req.url.split("?")[0];
+    if (u === "/css/ok.css") { res.writeHead(200, { "Content-Type": "text/css" }); return res.end(".unused{color:red}"); }
+    if (u === "/css/busy.css") { res.writeHead(429, { "Content-Type": "text/plain" }); return res.end("slow down"); }
     if (u === "/moved/") { res.writeHead(302, { Location: "/clean/" }); return res.end(); }
     const r = routes[u];
     res.writeHead(r ? r[0] : 404, { "Content-Type": "text/html" });
@@ -128,6 +131,13 @@ try {
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = "http://127.0.0.1:" + server.address().port;
+  // Stylesheets (23 Dec 2026, oHzRO8IiTcmvP5qCjyyZ): the same clean hero with a stylesheet link that loads, one that is gone (404), one
+  // that is rate limited (429), and one on another host that is gone (a third-party widget: never the page's layout).
+  const withCss = (href) => page(CLEAN).replace("</head>", '<link rel="stylesheet" href="' + href + '"></head>');
+  routes["/css-ok/"] = [200, withCss("/css/ok.css")];
+  routes["/css-gone/"] = [200, withCss("/wp-content/uploads/elementor/css/local-10785-frontend-desktop.css?ver=1")];
+  routes["/css-busy/"] = [200, withCss("/css/busy.css")];
+  routes["/css-other-host/"] = [200, withCss("http://localhost:" + server.address().port + "/css/gone-elsewhere.css")];
   const cli = (args, env = {}) => new Promise((resolve) => {
     const c = spawn(process.execPath, [path.join(here, "hero-layout.mjs"), ...args], { env: { ...process.env, ...env } });
     let out = "";
@@ -147,6 +157,18 @@ try {
     ok(r.code === 2 && /COULD NOT CHECK/.test(r.out) && /HTTP 404/.test(r.out), "CLI: a 404 exits 2 (never a pass): " + r.out);
     r = await cli(["--url", "x=" + base + "/moved/"]);
     ok(r.code === 2 && /redirected/.test(r.out), "CLI: a redirect exits 2 (a draft without access redirects): " + r.out);
+    r = await cli(["--url", "x=" + base + "/css-ok/"]);
+    ok(r.code === 0 && !/stylesheet/.test(r.out), "CLI: a page whose stylesheets load exits 0 with no stylesheet line: " + r.out);
+    const cssJson = path.join(tmp, "css.json");
+    r = await cli(["--url", "x=" + base + "/css-gone/", "--json", cssJson]);
+    ok(r.code === 1 && /FAIL\s+x 1280x800/.test(r.out) && /stylesheet: "\/wp-content\/uploads\/elementor\/css\/local-10785-frontend-desktop\.css" did not load \(HTTP 404\)/.test(r.out) && /generated Elementor stylesheets loaded: 0/.test(r.out), "CLI: a page whose own stylesheet answers 404 exits 1 and names the file: " + r.out);
+    ok(JSON.parse(fs.readFileSync(cssJson, "utf8")).every((x) => x.failures.length === 1 && x.failures[0].check === "stylesheet" && x.info.generatedCss === 0), "CLI: --json carries the stylesheet failure, once per file, and the count of generated stylesheets");
+    r = await cli(["--url", "x=" + base + "/css-gone/", "--baseline", json]);
+    ok(r.code === 1 && /REGRESSION x 1280x800 stylesheet/.test(r.out), "CLI: against a baseline written before this check existed, a stylesheet that did not load is a regression: " + r.out);
+    r = await cli(["--url", "x=" + base + "/css-busy/"]);
+    ok(r.code === 2 && /COULD NOT CHECK\s+x 1280x800: stylesheet \/css\/busy\.css answered HTTP 429 \(rate limited\)/.test(r.out) && !/FAIL/.test(r.out), "CLI: a rate limited stylesheet exits 2 (could not check), never a layout fail: " + r.out);
+    r = await cli(["--url", "x=" + base + "/css-other-host/"]);
+    ok(r.code === 0 && !/stylesheet/.test(r.out), "CLI: another host's stylesheet that does not load is not the page's: " + r.out);
     r = await cli(["--url", "x=" + base + "/login/"]);
     ok(r.code === 2 && /login page/.test(r.out), "CLI: a login page exits 2: " + r.out);
     // Baseline: the stray page failed before and still fails -> no regression; a page that passed before and fails now -> exit 1.
@@ -203,6 +225,15 @@ try {
   const pages = heroPages();
   ok(pages.length === 18 && pages.some((p) => p.path === "/white-label-retail-media-platform/") && !pages.some((p) => p.path === "/industries/industries/" || p.path === "//"), "heroPages(): 9 industry pages, 8 feature pages and /run-your-own-rmn/");
   ok(unusable(200, "https://x/a/", "https://x/a/", "<html></html>") === "" && /302/.test(unusable(302, "a", "a", "")) && /redirected/.test(unusable(200, "https://x/?p=1&preview=true", "https://x/wp-login.php", "")), "unusable(): 200 on the same URL only");
+  {
+    const P = "https://personalisationhub.com/run-your-own-rmn/", C = "https://personalisationhub.com/wp-content/uploads/elementor/css/local-10785-frontend-desktop.css?ver=6b2b5fec54746";
+    const gone = stylesheetProblem(P, C, 404);
+    ok(gone && gone.kind === "fail" && gone.detail.includes('"/wp-content/uploads/elementor/css/local-10785-frontend-desktop.css" did not load (HTTP 404)') && !gone.detail.includes("ver="), "stylesheetProblem(): a 404 on the page's own stylesheet is a named failure, without the query string");
+    ok(stylesheetProblem(P, C, 410).kind === "fail" && stylesheetProblem(P, C, 500).kind === "fail" && stylesheetProblem(P, C, 403).kind === "fail", "stylesheetProblem(): 410, 500 and a plain 403 are failures");
+    ok(stylesheetProblem(P, C, 429).kind === "error" && stylesheetProblem(P, C, 503).kind === "error" && stylesheetProblem(P, C, 403, true).kind === "error" && stylesheetProblem(P, C, 0).kind === "error", "stylesheetProblem(): 429, 503, a challenge and a request with no answer are could-not-check");
+    ok(stylesheetProblem(P, C, 200) === null && stylesheetProblem(P, C, 304) === null && stylesheetProblem(P, C, 301) === null, "stylesheetProblem(): a stylesheet that loads says nothing");
+    ok(stylesheetProblem(P, "https://assets.calendly.com/assets/external/widget.css", 0) === null && stylesheetProblem(P, "https://assets.calendly.com/assets/external/widget.css", 404) === null && stylesheetProblem(P, "not a url", 404) === null, "stylesheetProblem(): another host's stylesheet never counts");
+  }
   ok(regressions([{ label: "a", viewport: "1280x800", failures: [{ check: "between", detail: "" }] }], [{ label: "a", viewport: "1280x800", failures: [{ check: "between" }] }], []).length === 0
     && regressions([{ label: "a", viewport: "1280x800", failures: [{ check: "between", detail: "" }] }], [{ label: "a", viewport: "1280x800", failures: [] }], []).length === 1, "regressions(): only a check that passed in the baseline counts");
   {

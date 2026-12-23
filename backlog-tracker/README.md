@@ -431,6 +431,17 @@ of its fixes, which another weekly ticket never restarts. It leaves that state w
 moves, or when a fix that is not a weekly ticket goes live. Time, pause and remove: PH Website's Scheduled panel. Full rules:
 `REQUIREMENTS.md` → "The weekly fixes ticket".
 
+### The weekly blog post schedules itself (23 Dec 2026)
+
+PH Website has a second recurring task, `scheduleSeries/weekly-blog`: a ticket that
+runs every Monday at 10:00 am Sydney time, scans the week's news, drafts the blog
+post and its LinkedIn copy and raises one approval on Staff Kanban. The automation
+(`sweepWeeklyBlog`, `functions/weekly-blog.js`) reads that approval; approved
+before 7:00 am Tuesday, a second short session schedules the post for 7:00 am.
+Not approved by then, the post stays a draft and nothing is published. Its Routine
+needs the personalisationhub.com WordPress MCP, the PH Agent Console connector and
+web search. Full rules: `REQUIREMENTS.md` → "The weekly blog post".
+
 ### The deployment train — one branch and one PR per project
 
 **Late arrivals, the deploy queue and shared files (15 Nov 2026,

@@ -366,7 +366,7 @@ More browsers become buyers, and every basket leaves fuller.
 ## How a visit is personalised
 1. **Browsing online** (Web, app and store site): The store site shows what\'s in stock nearby and lets shoppers book a styling session. Result: A reason to visit this week.
 2. **Passing the window** (Shopfront screens): Window creative adapts to the audience walking past and the local weather. Result: More people walk in.
-3. **On the floor** (In-store screens and QR): QR Control lets shoppers browse the range on any screen from their own phone. Result: Engagement without waiting for staff.
+3. **On the floor** (In-store screens and QR): Shoppers scan a screen to check in with QR Control, then browse the range on it from their own phone. Result: Engagement without waiting for staff.
 4. **The fitting room** (Virtual queue): Shoppers join the fitting-room queue and keep browsing until a room is free. Result: More items tried on, fewer walk-outs.
 5. **Collecting an order** (Click and collect check-in): Arrival check-in has the order ready, with a relevant add-on on the counter screen. Result: Collection becomes a second sale.
 
@@ -411,7 +411,7 @@ Higher order values and more repeat visits from every screen you run.
 1. **Before the visit** (App and restaurant site): Each restaurant\'s site shows local offers, opening hours and order-ahead. Result: More visits planned.
 2. **Ordering** (Menu boards and drive-thru): Promotions change by daypart, weather and audience mix. Result: Higher order value.
 3. **Waiting** (Virtual queue): Customers wait for collection on their phone instead of crowding the counter. Result: A calmer counter.
-4. **Dining in** (Dining room screens and QR): QR Control lets diners interact with screens from their phone, with an offer for next time. Result: More repeat visits.
+4. **Dining in** (Dining room screens and QR): Diners scan a screen to check in with QR Control, then interact with it from their phone, with an offer for next time. Result: More repeat visits.
 
 ## Examples
 - **Cold morning · new to brand:** localisation (Mon 7:15am · breakfast; Cold morning · 7°C; Hash browns · high stock); customer data (New to brand · first app order; Commuter · orders coffee; Upsell · free hash brown with coffee); campaign "Make it a hot breakfast." shown on mobile app, drive-thru screen, menu board and self-order kiosk.
