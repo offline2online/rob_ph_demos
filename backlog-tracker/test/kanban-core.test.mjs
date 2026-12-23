@@ -603,4 +603,17 @@ t("approval tickets: detected by label or title; Approve ticks approvals only an
   assert.ok(!q.includes("waiting on this approval"), "a Kanban ticket it blocks is not an agent ticket");
 });
 
+t("kanbanStanding: one or two plain lines at every stage (KB-CTX-3)", () => {
+  const name = () => "Huy", t = (x) => ({ key: "PH-1", status: "backlog", assignee: "huy@ph.example", ...x });
+  const say = (x, lock) => k.kanbanStanding(t(x), { name, lock });
+  assert.deepEqual(say({}), ["Backlog, with Huy.", "Next: Huy checks it and moves it to Ready for Dev."]);
+  assert.deepEqual(say({ assignee: "" }), ["Backlog, not assigned.", "Next: someone takes it."]);
+  assert.deepEqual(say({ status: "in-progress", agentTotal: 3, agentDone: 1 }), ["In Progress, with Huy. 1 of 3 agent tickets built.", "Next: the agents finish building, then it goes to testing."]);
+  assert.deepEqual(say({ status: "done", resolution: "completed" }), ["Completed. Nothing more to do."]);
+  assert.deepEqual(say({ status: "done", resolution: "withdrawn" }), ["Withdrawn. Nothing more is planned."]);
+  assert.match(say({ needsMoreWork: { reason: "x ".repeat(200), by: "a", at: "b" } })[0], /^Sent back from testing: .{1,95}$/);
+  assert.match(say({}, { locked: true, waitingOn: [{ key: "PH-2", title: "The menu", closed: false }] })[0], /^Waiting for The menu\.$/);
+  for (const s of k.STATUS_KEYS) assert.ok(say({ status: s }).length <= 2 && say({ status: s }).length >= 1, s);
+});
+
 console.log(`\n${n} passed`);

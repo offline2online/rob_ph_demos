@@ -16,8 +16,14 @@
 // to Firestore included. Nothing is refused and nothing is lost: the full text
 // is stored in the same write that shortens the comment. A comment typed by a
 // person is never touched.
+//
+// A Staff Kanban ticket keeps its file the same way, under its PH key
+// (R5nDyepqJ5b6v34kp4X2): kanbanTasks/{PH-n}/context/state and
+// /contextHistory. Everything below takes either kind of id; what only the
+// Staff Kanban needs is in kanban-context.js.
 const crypto = require("crypto");
 const { automationShort } = require("./note-shorts");
+const { isKanbanKey } = require("./build-order");
 
 const NOTE_MAX_CHARS = 160;
 const NOTE_MAX_LINES = 2;
@@ -260,7 +266,11 @@ function shortenNotes(item, { keyed = true } = {}) {
 }
 
 // ── Firestore (Admin SDK) ─────────────────────────────────────────────────
-const itemRefOf = (db, itemId) => db.collection("backlogItems").doc(String(itemId));
+const ticketPath = (id) => (isKanbanKey(id) ? `kanbanTasks/${String(id).trim().toUpperCase()}` : `backlogItems/${id}`);
+const statePath = (id) => `${ticketPath(id)}/${STATE_COLLECTION}/${STATE_DOC}`;
+function itemRefOf(db, id) {
+  return isKanbanKey(id) ? db.collection("kanbanTasks").doc(String(id).trim().toUpperCase()) : db.collection("backlogItems").doc(String(id));
+}
 const stateRef = (itemRef) => itemRef.collection(STATE_COLLECTION).doc(STATE_DOC);
 const historyRef = (itemRef, id) => (id ? itemRef.collection(HISTORY_COLLECTION).doc(id) : itemRef.collection(HISTORY_COLLECTION).doc());
 
@@ -321,15 +331,26 @@ async function readState(db, itemId) {
 
 // ── Going live: the final summary, and the file closes ────────────────────
 const isLive = (item) => !!item && item.status === "published-live";
+// The working state a final summary carries on: the state as it stands, or,
+// when the ticket was reopened and nobody rewrote it, the one inside the last
+// final summary, so a ticket closed twice does not nest summaries.
+const FINAL_HEAD = "# Final summary";
+const PRIOR_HEAD = "## Current state when it ";
+function priorState(state) {
+  const text = state && !state.closed && typeof state.current === "string" ? state.current.trim() : "";
+  if (!text.startsWith(FINAL_HEAD)) return text;
+  const at = text.indexOf(`\n${PRIOR_HEAD}`);
+  return at < 0 ? "" : text.slice(text.indexOf("\n", at + 1) + 1).trim();
+}
 function finalSummary(item, state, docsImpact) {
   const day = (isoOf(item.mergedAt) || new Date().toISOString()).slice(0, 10);
-  const prior = state && !state.closed && typeof state.current === "string" ? state.current.trim() : "";
+  const prior = priorState(state);
   return [
-    "# Final summary",
+    FINAL_HEAD,
     `**${String(item.title || "Untitled ticket").trim()}** went live on ${day}${item.prNumber ? ` (PR #${item.prNumber})` : ""}.`,
     `## What shipped\n${String(item.testSummary || item.desc || "Not recorded.").trim()}`,
     docsImpact ? `## Documents\n${docsImpact.replace(TAG_RE, "").trim()}` : "",
-    prior ? `## Current state when it went live\n${prior}` : "",
+    prior ? `${PRIOR_HEAD}went live\n${prior}` : "",
   ].filter(Boolean).join("\n\n").slice(0, STATE_MAX_CHARS);
 }
 async function latestDocsImpact(db, itemId, item) {
@@ -340,12 +361,14 @@ async function latestDocsImpact(db, itemId, item) {
 }
 // On a status change: live writes the final summary and closes the file;
 // leaving live for any other column but the archive opens it again.
-async function syncClosed(db, FieldValue, itemId, item) {
+// A Staff Kanban ticket closes when it is Completed or Withdrawn, with its own
+// summary: `closes` and `summary` (kanban-context.js).
+async function syncClosed(db, FieldValue, itemId, item, { closes = isLive(item), summary = null } = {}) {
   const ref = stateRef(itemRefOf(db, itemId));
   const state = await readState(db, itemId);
-  if (isLive(item)) {
+  if (closes) {
     if (state && state.closed) return "already-closed";
-    const current = finalSummary(item, state, await latestDocsImpact(db, itemId, item));
+    const current = summary ? await summary(state) : finalSummary(item, state, await latestDocsImpact(db, itemId, item));
     await ref.set({ current, updatedAt: FieldValue.serverTimestamp(), updatedBy: PIPELINE_AUTHOR, closed: true, closedAt: FieldValue.serverTimestamp() }, { merge: true });
     return "closed";
   }
@@ -362,6 +385,8 @@ async function onTicketWritten(db, FieldValue, itemId, before, after, logger = c
   const attempt = async (what, fn) => { try { out[what] = await fn(); } catch (err) { logger.error(`ticket context: ${what} failed`, { itemId, error: String((err && err.message) || err) }); } };
   if (shortenNotes(after, { keyed: false })) await attempt("shortened", () => shortenStoredNotes(db, itemId, { keyed: false }));
   if (after.status !== (before || {}).status) await attempt("file", () => syncClosed(db, FieldValue, itemId, after));
+  // Live, and sent from a Staff Kanban ticket: its final summary goes to that ticket's file too.
+  if (isLive(after) && !isLive(before) && after.kanbanKey) await attempt("staff", () => require("./kanban-context").agentWentLive(db, itemId, after));
   return out;
 }
 
@@ -411,12 +436,12 @@ const HOW = 'ROUTINE_INSTRUCTIONS.md → "Ticket context".';
 function buildContextBlock(item, state) {
   const current = state && typeof state.current === "string" ? state.current.trim() : "";
   const clipped = current.length > STATE_IN_FIRE_MAX;
-  const deps = (Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : []).filter((x) => typeof x === "string" && !/^PH-\d+$/i.test(x));
+  const deps = (Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : []).filter((x) => typeof x === "string");
   return `\n\n=== TICKET CONTEXT (read first) ===\n` +
     (current
-      ? `Current state, last written ${isoOf(state.updatedAt) || "earlier"} by ${state.updatedBy || "an agent"}${clipped ? ` (the first ${STATE_IN_FIRE_MAX} characters; read the rest from backlogItems/${item.id}/${STATE_COLLECTION}/${STATE_DOC})` : ""}. Start from it:\n${clipped ? current.slice(0, STATE_IN_FIRE_MAX) : current}\n`
-      : `No current state has been written yet: backlogItems/${item.id}/${STATE_COLLECTION}/${STATE_DOC}. This session writes the first one.\n`) +
-    (deps.length ? `Tickets this one builds after have their own file; read each one's current state too: ${deps.map((d) => `backlogItems/${d}/${STATE_COLLECTION}/${STATE_DOC}`).join(", ")}.\n` : "") +
+      ? `Current state, last written ${isoOf(state.updatedAt) || "earlier"} by ${state.updatedBy || "an agent"}${clipped ? ` (the first ${STATE_IN_FIRE_MAX} characters; read the rest from ${statePath(item.id)})` : ""}. Start from it:\n${clipped ? current.slice(0, STATE_IN_FIRE_MAX) : current}\n`
+      : `No current state has been written yet: ${statePath(item.id)}. This session writes the first one.\n`) +
+    (deps.length ? `Tickets this one builds after have their own file; read each one's current state too: ${deps.map(statePath).join(", ")}.\n` : "") +
     `Before you finish, rewrite the current state (what is being done, decisions, what is left, files touched, open risks) and put the full pre-flight, advisor, build and docs-impact notes in the history. ${COMMENT_RULE} How: ${HOW}\n=== END TICKET CONTEXT ===`;
 }
 // The line on a review's and a deploy's fire text.
@@ -425,6 +450,6 @@ const SESSION_CONTEXT_LINE = `\n\nTICKET CONTEXT: before you start on a ticket, 
 module.exports = {
   NOTE_MAX_CHARS, NOTE_MAX_LINES, STATE_MAX_CHARS, ENTRY_MAX_CHARS, STATE_COLLECTION, STATE_DOC, HISTORY_COLLECTION, KINDS, TAG_RE,
   WORDPRESS_SIDE_RE, hash, isoOf, isAgentNote, needsShortening, shortText, shortenNote, shortenNotes, noteText, isNoteOf, entryIdOf, entryDocs, kindOf,
-  stateRef, historyRef, itemRefOf, shortenStoredNotes, prepareNote, archivedState, archiveReplacedState, fullNotes, readState,
+  stateRef, historyRef, itemRefOf, statePath, isKanbanKey, priorState, FINAL_HEAD, PRIOR_HEAD, clip, shortenStoredNotes, prepareNote, archivedState, archiveReplacedState, fullNotes, readState,
   finalSummary, syncClosed, onTicketWritten, backfill, buildContextBlock, SESSION_CONTEXT_LINE, COMMENT_RULE,
 };

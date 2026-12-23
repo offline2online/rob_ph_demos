@@ -3270,6 +3270,53 @@ T("KB-C42", "an estimate under an hour keeps its minutes: 20 entered in minutes 
   await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
   await p.done();
 });
+T("KB-C43", "agent context (KB-CTX): where the ticket stands is above its comments; ⋮ → View agent context opens the file read-only, over the ticket; nothing else shows it", { timeout: 60000 }, async (prof) => {
+  const at = (s) => ({ $ts: Date.parse(s) });
+  const seed = kanbanSeed({ extra: {
+    "kanbanTasks/PH-20/context": { state: { current: "## Left to do\nThe tablet view.", updatedBy: ROB, updatedAt: at("2026-10-21T08:00:00Z") } },
+    "kanbanTasks/PH-20/contextHistory": {
+      b: { at: at("2026-10-21T07:30:00Z"), author: ROB, kind: "comment", text: "Second entry" },
+      a: { at: at("2026-10-21T07:00:00Z"), author: ROB, kind: "note", text: "First entry <img src=x onerror=alert(1)>" },
+    },
+  } });
+  const p = await open(prof, "#staff-kanban/ticket/PH-20", { seed });
+  await until(() => p.$("#task-backdrop:not([hidden]) #f-standing .ticket-standing"), "where the ticket stands");
+  const lines = await p.locator("#f-standing p").allTextContents();
+  assert.ok(lines.length >= 1 && lines.length <= 2 && /^Next: /.test(lines[1] || "Next: "), JSON.stringify(lines));
+  const box = (sel) => p.locator(sel).boundingBox();
+  assert.ok((await box("#f-standing")).y < (await box("#f-comments")).y, "above the comments");
+  assert.ok(!(await p.textContent("#task-backdrop")).includes("The tablet view"), "no context on the ticket itself");
+  // The header's controls stay on one line, inside the dialog, at every width.
+  const head = await p.evaluate(() => { const r = (e) => e.getBoundingClientRect(); const bs = [...document.querySelectorAll(".kb-modal-head-actions button")].filter((b) => b.offsetParent && !b.closest(".ticket-options-menu")).map(r); const panel = r(document.querySelector(".kb-task-panel")); return { n: bs.length, mids: bs.map((b) => Math.round(b.top + b.height / 2)), right: Math.max(...bs.map((b) => b.right)), left: Math.min(...bs.map((b) => b.left)), title: r(document.querySelector("#task-title-h")).right, pr: panel.right }; });
+  assert.ok(head.n >= 5 && Math.max(...head.mids) - Math.min(...head.mids) <= 3, `one line (${JSON.stringify(head)})`);
+  assert.ok(head.right <= head.pr && head.title <= head.left + 1, `inside the dialog, clear of the key (${JSON.stringify(head)})`);
+  assert.equal(await p.isVisible("#task-view-context"), false, "the menu starts closed");
+  await press(p, "#task-options-btn");
+  await until(() => p.isVisible("#task-view-context"), "the menu");
+  const m = await box("#task-view-context");
+  assert.ok(m.x >= 0 && m.x + m.width <= prof.width, "the menu fits the screen");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-menu-${prof.width}.png` });
+  await press(p, "#task-view-context");
+  await until(async () => /The tablet view\./.test(await p.textContent("#tc-state")), "the current state");
+  assert.match(await p.textContent("#tc-ticket"), /^PH-20 /);
+  assert.equal(await p.evaluate(() => { const r = document.querySelector("#tc-title").getBoundingClientRect(); return !!document.elementFromPoint(r.left + 4, r.top + 4).closest("#tc-backdrop"); }), true, "it lies over the ticket");
+  await press(p, "#tc-history-toggle");
+  await until(async () => /Second entry/.test(await p.textContent("#tc-history")), "the history");
+  const past = await p.textContent("#tc-history");
+  assert.ok(past.indexOf("First entry") < past.indexOf("Second entry"), "oldest first");
+  assert.equal(await p.locator("#tc-history img").count(), 0, "text is never markup");
+  assert.ok((await box("#tc-history .tc-entry:first-of-type .ei-note-meta > b")).height < 24, "an entry's kind stays on one line beside a long name");
+  assert.equal(await p.locator("#tc-backdrop input, #tc-backdrop textarea, #tc-backdrop select, #tc-backdrop [contenteditable]").count(), 0, "read-only");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-context-${prof.width}.png` });
+  await p.keyboard.press("Escape");
+  await until(async () => !(await p.isVisible("#tc-backdrop")), "Escape closes the context");
+  assert.equal(await p.isVisible("#task-backdrop"), true, "and only the context");
+  assert.deepEqual(await writes(p, /^kanbanTasks\/PH-20\/context/), [], "nothing was written");
+  await press(p, "#task-close");
+  await openNewTask(p);
+  assert.equal(await p.isVisible("#task-options-btn"), false, "a new ticket has no file yet");
+  await p.done();
+});
 // ── run ──────────────────────────────────────────────────────────────────────
 for (const [name, fn] of queue) await test(name, fn);
 await h.close();

@@ -30,6 +30,9 @@ console under Settings, Team & agent access.
   ticket in full with its comments.
 - Staff Kanban is separate from the agent board: `kanban_list_tasks`,
   `kanban_get_task`, `kanban_my_work`, `kanban_release_report`.
+- To pick up the person's Staff Kanban work, call `kanban_active_context`
+  first: each ticket they have In Progress or Ready for Dev, with where the
+  last agent left it. `get_ticket_context` with a ticket's key has the rest.
 - Answer product questions from `search_faq` and `get_faq_article`, not
   from memory.
 - To take a project over, read its start-here document (`startHereDocId`

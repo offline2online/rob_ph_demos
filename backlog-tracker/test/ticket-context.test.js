@@ -186,7 +186,7 @@ const LONG = "It was checked on a phone and on a desktop. ".repeat(80);
     assert.strictEqual((await ctx.fullNotes(db, item))[0].text, said);
     const block = ctx.buildContextBlock(item, { current: "Left: the tablet view.", updatedAt: new Date(AT), updatedBy: "claude" });
     for (const want of [/Left: the tablet view\./, /backlogItems\/dep1\/context\/state/, /at most 2 lines and 160 characters/]) assert.match(block, want);
-    assert.doesNotMatch(block, /PH-12/);
+    assert.match(block, /kanbanTasks\/PH-12\/context\/state/, "a Staff Kanban ticket's own file"); // KB-CTX
     assert.match(ctx.buildContextBlock(item, null), /No current state has been written yet/);
     const src = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
     assert.strictEqual(src.split("${ticketContext.SESSION_CONTEXT_LINE}").length, 3, "the review and the deploy fire text carry it too");

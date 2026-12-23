@@ -35,6 +35,7 @@ const kanbanDeps = require("./kanban-deps");
 const identity = require("./identity");
 const notify = require("./kanban-notify");
 const capture = require("./kanban-capture");
+const kanbanContext = require("./kanban-context");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const TASKS = "kanbanTasks";
@@ -938,6 +939,7 @@ function kanbanTools(h) {
   const activity = (batch, key, email, texts) => {
     for (const text of texts) if (text) batch.set(tasks().doc(key).collection("activity").doc(), { who: email, text: String(text).slice(0, 500), at: FieldValue.serverTimestamp() });
   };
+  const shortenedNote = (said, key) => (said.shortened ? { shortened: true, comment: said.text, note: `The comment was over 2 lines or 160 characters. The thread shows this short version; the full text is in the ticket's agent context (get_ticket_context, itemId ${key}, history: true).` } : {});
   const asHtml = (text) => {
     const s = String(text || "");
     if (/<\/?(p|div|ul|ol|li|br|h[1-6]|strong|em|a)\b/i.test(s)) return s;
@@ -1203,7 +1205,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_get_task",
-      description: "Staff Kanban: one ticket in full — description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns.",
+      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { key: KEY }, required: ["key"], additionalProperties: false },
       async run(args) {
@@ -1251,6 +1253,7 @@ function kanbanTools(h) {
         const depRow = (direction) => (r) => ({ direction, board: r.board, key: r.key, title: r.title, column: r.column, delivered: r.delivered, open: !r.closed });
         const dependencies = [...rows.waiting.map(depRow("is blocked by")), ...rows.blocks.map(depRow("blocks"))];
         return textResult(Object.assign(summary(t, first), {
+          standing: core.kanbanStanding(t, { name: first, lock }),
           projectName: project ? project.name : null, interface: linked,
           dependencies, locked: lock.locked, lockOverride: core.cleanLockOverride(t.lockOverride),
           description: t.descriptionText || core.htmlToText(t.description || ""), descriptionHtml: t.description || "", reporter: t.reporter || null, previousAssignee: t.previousAssignee || null,
@@ -1259,7 +1262,7 @@ function kanbanTools(h) {
           level, levelName: core.levelName(level, t.type), children: kids, childrenOmitted: kidDocs && kidDocs.length > EPIC_CHILDREN ? "more than " + EPIC_CHILDREN : undefined, created: iso(t.createdAt), createdBy: t.createdBy || null, updated: iso(t.updatedAt),
           agentRollup,
           commentsOmitted: Math.max(0, nCs - cs.docs.length), activityOmitted: Math.max(0, nAct - act.docs.length),
-          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text })),
+          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text, ...(c.contextId ? { shortened: true } : {}) })),
           activity: act.docs.map((d) => d.data()).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((a) => ({ who: a.who, at: iso(a.at), text: a.text })),
         }));
       },
@@ -2038,11 +2041,11 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_comment",
-      description: "Staff Kanban: comment on a ticket, labelled with your email. Mention people by email in `mention` to notify them; the assignee, reporter and watchers are notified too (the board's notification trigger does it).",
+      description: "Staff Kanban: comment on a ticket, labelled with your email. Comments are for people: at most 2 lines and 160 characters, in plain words, saying what happened and what happens next. A longer one is not refused: its full text goes to the ticket's agent context and the thread shows a short version. Put working detail there yourself with append_ticket_context (the key as itemId). Mention people by email in `mention` to notify them; the assignee, reporter and watchers are notified too (the board's notification trigger does it).",
       scope: "board.write",
       inputSchema: {
         type: "object",
-        properties: { key: KEY, text: { type: "string", description: "Up to 4000 characters." }, mention: { type: "array", items: { type: "string" }, description: "Emails of people to notify." } },
+        properties: { key: KEY, text: { type: "string", description: "The comment. Over 2 lines or 160 characters it is shortened and kept in full in the agent context." }, mention: { type: "array", items: { type: "string" }, description: "Emails of people to notify." } },
         required: ["key", "text"], additionalProperties: false,
       },
       async run(args, session) {
@@ -2051,16 +2054,17 @@ function kanbanTools(h) {
         if (!cur) return toolError(`No ticket ${args.key}.`);
         const text = String(args.text || "").trim();
         if (!text) return toolError("text is required.");
-        if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
         const members = new Set((await people(session)).map((p) => p.email));
         const mention = [...new Set((args.mention || []).map((e) => String(e).trim().toLowerCase()))].filter((e) => members.has(e) && e !== session.email);
+        const said = kanbanContext.commentWrite(db(), key, { author: session.email, text });
         const b = db().batch();
-        b.set(tasks().doc(key).collection("comments").doc(), { author: session.email, html: asHtml(text), text, mentions: mention, at: FieldValue.serverTimestamp() });
+        b.set(tasks().doc(key).collection("comments").doc(), { author: session.email, html: asHtml(said.text), text: said.text, mentions: mention, via: "mcp", ...(said.contextId ? { contextId: said.contextId } : {}), at: FieldValue.serverTimestamp() });
+        said.write(b); // the full text and its short form in one commit
         b.update(tasks().doc(key), Object.assign({ commentCount: FieldValue.increment(1) }, stamp(session.email)));
         putCard(b, key, Object.assign({}, cur, { commentCount: (cur.commentCount || 0) + 1 }), session.email);
         await b.commit();
         await audit(session, "kanban_comment", { key, chars: text.length, mentions: mention.length });
-        return textResult({ added: true, key, author: session.email, notified: mention });
+        return textResult({ added: true, key, author: session.email, notified: mention, ...shortenedNote(said, key) });
       },
     },
     {
@@ -2069,7 +2073,7 @@ function kanbanTools(h) {
       scope: "board.write",
       inputSchema: {
         type: "object",
-        properties: { key: KEY, commentId: { type: "string" }, text: { type: "string", description: "The new text, up to 4000 characters." }, mention: { type: "array", items: { type: "string" }, description: "Emails of everyone the comment should mention." } },
+        properties: { key: KEY, commentId: { type: "string" }, text: { type: "string", description: "The new text; over 2 lines or 160 characters it is shortened, as kanban_comment does." }, mention: { type: "array", items: { type: "string" }, description: "Emails of everyone the comment should mention." } },
         required: ["key", "commentId", "text"], additionalProperties: false,
       },
       async run(args, session) {
@@ -2083,15 +2087,16 @@ function kanbanTools(h) {
         if (core.canonicalEmail(c.data().author) !== session.email) return toolError("You can only edit your own comments.");
         const text = String(args.text || "").trim();
         if (!text) return toolError("text is required.");
-        if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
         const members = new Set((await people(session)).map((p) => p.email));
         const mention = [...new Set((args.mention || []).map((e) => String(e).trim().toLowerCase()))].filter((e) => members.has(e) && e !== session.email);
+        const said = kanbanContext.commentWrite(db(), key, { author: session.email, text });
         const b = db().batch();
-        b.update(ref, { html: asHtml(text), text, mentions: mention, editedAt: FieldValue.serverTimestamp() });
+        b.update(ref, { html: asHtml(said.text), text: said.text, mentions: mention, contextId: said.contextId || FieldValue.delete(), editedAt: FieldValue.serverTimestamp() });
+        said.write(b);
         activity(b, key, session.email, ["edited a comment"]);
         await b.commit();
         await audit(session, "kanban_edit_comment", { key, commentId: ref.id, chars: text.length });
-        return textResult({ edited: true, key, commentId: ref.id });
+        return textResult({ edited: true, key, commentId: ref.id, ...shortenedNote(said, key) });
       },
     },
     {
@@ -2170,6 +2175,21 @@ function kanbanTools(h) {
           unreadNotifications: unread.data().count,
           board: BOARD_URL,
         });
+      },
+    },
+    {
+      name: "kanban_active_context",
+      description: "Staff Kanban: what a person is working on, in one call, so an agent can start straight away: each of their tickets in In Progress, then in Ready for Dev, with its agent context's current state (what is being done, decisions, what is left). Backlog tickets are left out, because the person has not checked them yet. Yours by default; an admin can name another member in `assignee`. A ticket with no current state yet has the start of its description instead. get_ticket_context (the key as itemId) has the history, set_ticket_state rewrites a current state.",
+      scope: "board.read",
+      inputSchema: { type: "object", properties: { assignee: PERSON }, additionalProperties: false },
+      async run(args, session) {
+        const who = core.canonicalEmail(String(meOr(args.assignee, session) || session.email).trim().toLowerCase());
+        if (who !== session.email && session.role !== "admin") return toolError("You can ask for your own active context only; an admin can ask for another person's.");
+        if (who !== session.email && !(await people(session)).some((p) => String(p.email || "").toLowerCase() === who)) return toolError(`${who} is not a member (kanban_list_people lists them).`);
+        const found = await Promise.all(kanbanContext.ACTIVE_STATUSES.map((status) => tasks().where("assignee", "==", who).where("status", "==", status).get()));
+        const mine = found.flatMap((s) => s.docs.map((d) => Object.assign({}, d.data(), { key: d.id })));
+        const list = await kanbanContext.activeContext(db(), mine);
+        return textResult({ member: who, tickets: list.length, columns: kanbanContext.ACTIVE_STATUSES.map((s) => core.statusLabel(s, null)), active: list });
       },
     },
     {

@@ -2,7 +2,8 @@
 //   standingHTML    where the ticket stands, one or two lines above its comments
 //   noteTag         a comment's "[build]" tag as a plain label
 //   createTicketContextView   "View agent context": the file, read-only
-// The file itself (backlogItems/{id}/context/state and contextHistory) is read
+// The file itself (backlogItems/{id}/context/state and contextHistory, or the
+// same under kanbanTasks/{PH-n} for a Staff Kanban ticket) is read
 // only when someone opens it; the board never loads it. Its other half, which
 // writes it, is functions/ticket-context.js. No Firebase import, so the pure
 // parts run in node.
@@ -35,7 +36,10 @@ export function standingLines(state) {
   return [state.line, NEXT[state.waitingOn] || ""].filter(Boolean);
 }
 export function standingHTML(state) {
-  const lines = standingLines(state);
+  return standingBlock(standingLines(state));
+}
+// The same block for lines worked out elsewhere (a Staff Kanban ticket's: kanban-core.js kanbanStanding).
+export function standingBlock(lines) {
   if (!lines.length) return "";
   return `<div class="ticket-standing" role="note" aria-label="Where this ticket stands">${lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
 }
@@ -43,10 +47,10 @@ export function standingHTML(state) {
 const toDate = (at) => (at && typeof at.toDate === "function" ? at.toDate() : at ? new Date(at) : null);
 const when = (at) => { const d = toDate(at); return d && !Number.isNaN(d.getTime()) ? d.toLocaleString() : ""; };
 
-export function stateHTML(state, renderMarkdown) {
+export function stateHTML(state, renderMarkdown, closedText = "Closed: this ticket is live") {
   if (!state || !String(state.current || "").trim()) return '<p class="interface-row-empty">No agent has written the current state yet.</p>';
   const by = state.updatedBy === "backlog-automation" ? "the board" : state.updatedBy === "claude" ? "Claude" : state.updatedBy;
-  const meta = [state.closed ? "Closed: this ticket is live" : "", state.updatedAt ? `updated ${when(state.updatedAt)}` : "", by ? `by ${by}` : ""].filter(Boolean).join(" · ");
+  const meta = [state.closed ? closedText : "", state.updatedAt ? `updated ${when(state.updatedAt)}` : "", by ? `by ${by}` : ""].filter(Boolean).join(" · ");
   return `${meta ? `<p class="tc-meta">${esc(meta.charAt(0).toUpperCase() + meta.slice(1))}</p>` : ""}<div class="docs-md">${renderMarkdown(state.current)}</div>`;
 }
 // Oldest first, as it was written.
@@ -100,14 +104,15 @@ export function createTicketContextView({ readState, readHistory, renderMarkdown
     if (open) fill($("tc-history"), readHistory, historyHTML);
   });
   return {
-    open(id, from) {
+    // title, closedText: for a ticket that is not on this board (Staff Kanban).
+    open(id, from, { title, closedText } = {}) {
       itemId = id;
       opener = from || null;
-      $("tc-ticket").textContent = titleOf(id);
+      $("tc-ticket").textContent = title || titleOf(id);
       setHistory(false);
       backdrop.hidden = false;
       $("tc-close").focus();
-      return fill($("tc-state"), readState, stateHTML);
+      return fill($("tc-state"), readState, (s, md) => stateHTML(s, md, closedText));
     },
     close,
   };
