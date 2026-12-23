@@ -1995,8 +1995,9 @@ Added from the data: "Search & AI: competitors and the target to beat".
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
   baselineShare, baselineDate, baselineChange}` (points against the previous
   run / the first run that checked it); `trend`; `namedInstead`;
-  `absentQuestions` (active, nowhere in the top 10, named or cited: the weekly
-  blog routine's content gaps); `uncheckedQuestions`; `headToHead`
+  `absentQuestions` (active, nowhere in the top 10, named or cited on Google: the
+  weekly blog routine's content gaps); `uncheckedQuestions` (active, not checked on
+  Google: an answer from another engine is not a check); `headToHead`
   `{latestRun, surfaces: [{surface, answers, brandNamed, brandChecked,
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
@@ -2011,13 +2012,27 @@ Added from the data: "Search & AI: competitors and the target to beat".
 - `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
   visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
-  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]}`,
-  up to 500 rows. `surface`: `google-web`, `google-ai-overview`, `web-search` or
-  any lower-case slug; `siteRank` 1-10, `"none"` or null (no ranking); `named` /
+  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?,
+  notes?}]}`, up to 500 rows. `surface`: `google-web`, `google-ai-overview`,
+  `web-search`, `chatgpt`, `perplexity`, `gemini`, `copilot` or
+  any lower-case slug; `siteRank` 1-20 (11-20 is page 2: stored and shown, not
+  counted as ranked), `"none"` (not in the first 20) or null (no ranking); `named` /
   `cited` true, false or null; `citedSources` become domains. Any invalid id,
   surface, industry, rank or date refuses the whole call. Row id
   `runDate_surface_questionId`: re-sending a run replaces its rows.
-- Each tool first runs the seed steps, each once under its own marker (52
+  Optional `sourceLabels` (up to 30): source names the answer shows without a
+  domain, as shown, never guessed into `citedSources`.
+- **AI engines are never mixed** (23 Dec 2026). `named`, `cited`, `trend`,
+  `ranking`, `targetToBeat`, `targetQuestions` and `namedInstead` are Google's AI
+  answer (`google-ai-overview`) only; `absentQuestions` and `uncheckedQuestions`
+  count Google's rows only, web results and AI answer (a question's `latest` still
+  lists every engine). `engines` has each engine on its own,
+  `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`: Google's,
+  ChatGPT, Perplexity, Gemini, Copilot, then any other recorded; `latestRun` null
+  means no run has reached it. `headToHead` has a line per surface. An engine a run
+  could not reach gets no rows and a reason in its report, and another source is
+  never recorded under its name.
+- Each tool first runs the seed steps, each once under its own marker (66
   active questions on a fresh database, the focus groups' only; steps and
   baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
   A person's edits and runs are left as they are. Questions are edited on the page.

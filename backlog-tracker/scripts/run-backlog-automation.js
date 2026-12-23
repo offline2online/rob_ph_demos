@@ -2012,7 +2012,8 @@ async function patchDocFields(docPath, fields) {
   });
   if (!res.ok) throw new Error(`PATCH ${docPath} failed: ${res.status} ${await res.text()}`);
 }
-async function settleWeeklyRun(card, action, reason, now) {
+async function settleWeeklyRun(card, outcome, now) {
+  let { action, reason } = outcome;
   const stamp = new Date(now);
   let result = null;
   let text = weekly.missedText(reason, !!card.weeklyCheck.extra);
@@ -2021,8 +2022,11 @@ async function settleWeeklyRun(card, action, reason, now) {
     const questions = (await runQuery({ from: [{ collectionId: "visibilityQuestions" }] })).map((q) => visibilityCore.normaliseQuestion(q.id, q));
     const checks = (await runQuery({ from: [{ collectionId: "visibilityChecks" }] })).map((c) => ({ ...visibilityCore.normaliseCheck(c.id, c), recordedAt: c.recordedAt }));
     result = weekly.runResult({ card, questions, checks });
+    const final = weekly.finalOutcome(outcome, result);
+    action = final.action;
     text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra);
-    if (action === "finish" && !result.checkedAny) reason = `nothing could be checked. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
+    if (final.endedEarly) text += `\nGoogle was checked in full, so this run counts, although ${final.endedEarly.replace(/\.$/, "")}.`;
+    if (action === "finish" && !result.checkedAny) reason = `${result.engineAny ? "Google could not be checked" : "nothing could be checked"}. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
   const completed = action === "finish" && result.checkedAny;
   const ended = {
@@ -2064,7 +2068,7 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   const plan = weekly.sweepPlan(cards, settings, now);
   // A ticket that cannot be settled throws: nothing new is created beside it, and the next run tries again.
   let completedNow = null;
-  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s.action, s.reason, now)) completedNow = s.card;
+  for (const s of plan.settle) if (await settleWeeklyRun(s.card, s, now)) completedNow = s.card;
   // The board keeps the latest finished run only.
   if (completedNow) {
     for (const c of cards.filter((x) => x.id !== completedNow.id && x.status === "published-live")) {

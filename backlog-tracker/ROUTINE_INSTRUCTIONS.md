@@ -2452,7 +2452,7 @@ automation writes the result comment, closes the ticket and creates next week's.
 1. **Heartbeat first**, then as the fire text says.
 2. **Read the questions**: `list_visibility_questions` (active ones, the three
    focus groups) and `get_visibility_summary`. Order: every
-   `uncheckedQuestions` entry first, then the rest. This run uses the PH Agent
+   `uncheckedQuestions` entry (not checked on Google yet) first, then the rest. This run uses the PH Agent
    Console's MCP tools (wait for the server with `ToolSearch`), because only
    `record_visibility_check` can write results. Without them, check nothing and
    report every question unchecked: "PH Agent Console tools not available in
@@ -2460,15 +2460,18 @@ automation writes the result comment, closes the ticket and creates next week's.
 3. **Confirm Google can be reached, once**: open one question's search with the
    preinstalled Chromium. If the network refuses `www.google.com`, or Google
    answers with a robot check, stop there: go to step 6 with that reason, exact
-   error included, for every question. Do not retry question by question, use a
+   error included, for every question (but first try the other AI engines, last
+   in step 4: they are separate sites). Do not retry question by question, use a
    proxy or another address, solve or avoid a robot check, or sign in.
 4. **Check each question** in a fresh signed-out browser context, with its
    `text` as the search, set to its `location` (Google's `gl` country; none when
    null), as in the 15 Dec 2026 baseline:
-   - surface `web-search`: personalisationhub.com's position in the first 10
-     organic results as `siteRank`, or `"none"`; `named` and `cited` null.
+   - surface `web-search`: personalisationhub.com's position in the first 20
+     organic results (open page 2 when it is not on page 1) as `siteRank`, 1 to 20,
+     or `"none"`; `named` and `cited` null. 11 to 20 shows as page 2, not as ranked.
    - surface `google-ai-overview`: `named`, `cited`, `otherVendors`,
-     `citedSources`; `siteRank` null. On `retail-media-12` to
+     `citedSources`; `siteRank` null. A source shown by name with no domain goes in
+     `sourceLabels`, as shown; never guess its domain. On `retail-media-12` to
      `retail-media-18`, add the objection tags in `MCP.md` → "Search & AI
      visibility over MCP" to `notes`.
    - **Never invent a result.** Record only what you read on the page. A page
@@ -2479,8 +2482,28 @@ automation writes the result comment, closes the ticket and creates next week's.
      checks begin part-way, stop and report the rest unchecked.
    - Start each row's `notes` with how it was checked ("Google, signed out,
      Australia").
+   - **Then the other AI engines** (23 Dec 2026), one engine at a time once Google
+     is done: surfaces `chatgpt` (chatgpt.com), `perplexity` (www.perplexity.ai),
+     `gemini` (gemini.google.com) and `copilot` (copilot.microsoft.com). Google
+     refused in step 3 does not stop them: try each once.
+     - Signed out where the engine allows it, in a fresh context; never sign in,
+       and never try to get past a robot check. A new chat per question, the
+       question's exact `text` and no follow-up. These have no country setting: say
+       in `notes` where a located question was asked from.
+     - Record `named`, `cited`, `otherVendors`, `citedSources` and `sourceLabels`
+       under that engine's own surface, `siteRank` null. Shares are never mixed
+       across engines, so a row under the wrong name corrupts two of them. Never
+       record another source (an API, the WebSearch tool, another engine, what you
+       know yourself) under an engine's name.
+     - An engine you cannot reach, that needs a sign-in or that stops part-way has
+       no rows for the questions it did not answer, and one reason (step 6). It
+       never makes the run fail.
+     - These engines never hold the report back. Save every Google row before you
+       start them: once each question has a row on both Google surfaces, the week
+       counts as completed even if you are stopped, or break, part-way through them.
 5. **Save as you go** with `record_visibility_check`, in batches of about 10
-   questions, all with the `runDate` in the fire text. It is the Sydney day the
+   questions (or one call per AI engine: the whole run is at most 396 rows and a call
+   takes 500), all with the `runDate` in the fire text. It is the Sydney day the
    run first started and stays the same after midnight and after a restart; rows
    under any other date are not counted. Re-sending a row replaces it. If the
    heartbeat shows you are a restarted run, skip what `get_visibility_summary`
@@ -2496,6 +2519,9 @@ automation writes the result comment, closes the ticket and creates next week's.
    when the run itself broke, or when a Claude usage limit stopped it ("Usage
    limits" above: the board starts it again by itself). The automation counts the stored rows, so a
    question you leave out reads "The run gave no reason".
+   Add `weeklyCheck.unreachedEngines` to the same PATCH and mask: an array of
+   `{surface, reason}`, one per other AI engine not asked every question, with the
+   exact error or what it asked for; `weeklyCheck.unchecked` stays Google's two.
 
 ## Board tools over MCP (when the Routine has the PH Agent Console connector)
 

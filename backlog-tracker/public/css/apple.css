@@ -633,6 +633,7 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-leg > span { color: var(--text); }
 .vis-leg[aria-pressed="true"] > span, .vis-leg.is-on > span { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .vis-legend .vis-pill { margin-left: 0; }
+.vis-engines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ap-s1); margin-bottom: var(--ap-s2); }
 .vis-plot-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 16px 132px; gap: 0 6px; margin-top: 10px; }
 .vis-scale { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: 236px; margin: -8px 0; font-size: 11px; line-height: 16px; text-align: right; color: var(--text-muted); }
 .vis-plot { position: relative; height: 220px; }

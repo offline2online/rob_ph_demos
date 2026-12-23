@@ -2,7 +2,7 @@
 // the bank (site-questions-core.js), the console's Help Centre articles and the weekly search and AI
 // checks (visibility-core.js). Pure: no page, no database (tested in test/question-bank-core.test.mjs).
 import { answerLinks, gateOf, isWaiting, marksOf, matchesCheck, ownerQueue, pageLabel, questionKey, GATE_LABELS, MARK_LABELS } from "./site-questions-core.js";
-import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText } from "./visibility-core.js";
+import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText, rankText, isGoogleRow } from "./visibility-core.js";
 
 const SITE = "https://personalisationhub.com";
 export const NO_PAGE = "none"; // the Web page filter's value for a question with no page
@@ -55,17 +55,24 @@ export const categoryLabel = industryLabel;
 const categoriesOf = (e) => CATEGORIES.filter((c) => e.slugs.includes(c));
 
 // ── AI performance ───────────────────────────────────────────────────────────
-// The visibility questions by id and by wording, each with the rows of the last run that checked it.
+// The visibility questions by id and by wording, each with Google's rows of the last run that checked it
+// there, and every other AI engine's own last answer (engines): never mixed, as in Search & AI visibility.
 export function visibilityIndex(questions, checks) {
-  const rows = new Map(), byId = new Map(), byKey = new Map();
-  for (const c of checks) {
-    const had = rows.get(c.questionId);
-    if (!had || c.runDate > had[0].runDate) rows.set(c.questionId, [c]);
+  const google = new Map(), engines = new Map(), byId = new Map(), byKey = new Map();
+  const keepLatest = (map, key, c) => {
+    const had = map.get(key);
+    if (!had || c.runDate > had[0].runDate) map.set(key, [c]);
     else if (c.runDate === had[0].runDate) had.push(c);
+  };
+  // Google's rows: the latest run per question. Another engine's: the latest run per question and engine.
+  for (const c of checks) {
+    if (isGoogleRow(c)) keepLatest(google, c.questionId, c);
+    else keepLatest(engines, `${c.questionId}|${c.surface}`, c);
   }
+  const others = [...engines.values()].flat().sort((a, b) => a.surface.localeCompare(b.surface));
   // One still being checked answers for a wording before one that is switched off.
   for (const q of questions.slice().sort((a, b) => Number(b.active) - Number(a.active) || a.order - b.order)) {
-    const x = { question: q, rows: (rows.get(q.id) || []).slice().sort((a, b) => a.surface.localeCompare(b.surface)) };
+    const x = { question: q, rows: (google.get(q.id) || []).slice().sort((a, b) => a.surface.localeCompare(b.surface)), engines: others.filter((c) => c.questionId === q.id) };
     byId.set(q.id, x);
     const k = questionKey(q.text);
     if (k && !byKey.has(k)) byKey.set(k, x);
@@ -75,15 +82,15 @@ export function visibilityIndex(questions, checks) {
 // Tied only when the question came from a visibility question or asks the same thing as one.
 export function aiPerformance(e, visibility) {
   const x = (e.source.kind === "visibility" && visibility.byId.get(e.source.ref)) || visibility.byKey.get(questionKey(e.question));
-  if (!x) return { tracked: false, rows: [], runDate: "", question: null };
-  return { tracked: true, rows: x.rows, runDate: x.rows.length ? x.rows[0].runDate : "", question: x.question };
+  if (!x) return { tracked: false, rows: [], engines: [], runDate: "", question: null };
+  return { tracked: true, rows: x.rows, engines: x.engines, runDate: x.rows.length ? x.rows[0].runDate : "", question: x.question };
 }
-// "#4 · Named, not cited": the best rank on any search, and whether any AI answer named or cited PH.
+// "#4 · Named, not cited": the best rank on any search, and whether Google's AI answer named or cited PH.
 export function aiText(ai) {
   if (!ai.tracked) return "Not tracked";
   const ranks = ai.rows.map((r) => r.siteRank).filter((r) => typeof r === "number");
   const any = (k) => { const v = ai.rows.map((r) => r[k]).filter((x) => x != null); return v.length ? v.includes(true) : null; };
-  const rank = ranks.length ? `#${Math.min(...ranks)}` : ai.rows.some((r) => r.siteRank === "none") ? "Not in top 10" : "";
+  const rank = ranks.length ? rankText({ siteRank: Math.min(...ranks) }) : ai.rows.some((r) => r.siteRank === "none") ? "Not in top 10" : "";
   return [rank, answerText({ named: any("named"), cited: any("cited") })].filter(Boolean).join(" · ") || "Not checked yet";
 }
 
