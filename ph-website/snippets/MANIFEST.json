@@ -68,7 +68,7 @@
         "faq-entries.php": 45839
       },
       "fileMatchesRepo": {
-        "main.php": false,
+        "main.php": true,
         "ld.php": true,
         "md.php": true,
         "llms.php": true,
@@ -187,11 +187,6 @@
         "sha256": "370214487c243c6e3ea1e95ecd90d57070ca851521e15c78b339b4034b55c6c0"
       },
       {
-        "name": "faq-answers.php",
-        "bytes": 11354,
-        "sha256": "a1bd8a8420d3cc477ba52c6dbd1b6ac453b8e80fe75e74981f77f773b9cb36fe"
-      },
-      {
         "name": "faq-entries.php",
         "bytes": 45839,
         "sha256": "d291dd3b3b8bcc374f234c3b7300a09aa5aa3bf61ff09ef6b791d9b4181976d1"
@@ -273,8 +268,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9187,
-        "sha256": "9ce23eb13913d192f2715cd63ee8f9eae92c191642107050105c5f30028ab065"
+        "bytes": 9097,
+        "sha256": "d9b8516265d848e2f4bd6cc85e3368c631a64ce6d1f879bb94627037cf1d992e"
       },
       {
         "name": "md.php",

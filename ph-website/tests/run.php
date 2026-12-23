@@ -728,12 +728,6 @@ ok( 0 === $eng_rc, 'engagis-comparison-pages.test.mjs: ' . implode( ' ', $eng_ou
 exec( 'node ' . escapeshellarg( __DIR__ . '/retail-media-guide-pages.test.mjs' ) . ' 2>&1', $gd_out, $gd_rc );
 ok( 0 === $gd_rc, 'retail-media-guide-pages.test.mjs: ' . implode( ' ', $gd_out ) );
 
-/* Answer-first sections from the question bank (22 Dec 2026, LfaRMA7R22tpixAwyTDK): own processes, no WordPress, no network */
-exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/faq-answers.test.php' ) . ' 2>&1', $fas_out, $fas_rc );
-ok( 0 === $fas_rc, 'faq-answers.test.php: ' . implode( ' ', $fas_out ) );
-exec( 'node ' . escapeshellarg( __DIR__ . '/answer-sections.test.mjs' ) . ' 2>&1', $ans_out, $ans_rc );
-ok( 0 === $ans_rc, 'answer-sections.test.mjs: ' . implode( ' ', $ans_out ) );
-
 /* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
 ok( 0 === $cx_rc, 'connected.test.php: ' . implode( ' ', $cx_out ) );

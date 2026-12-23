@@ -42,7 +42,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, answerQuestions, READS, esc, entryHtml, loopCss, sectionData, faqPages, plain,
+  IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, READS, esc, entryHtml, loopCss, sectionData, faqPages, plain,
   checkLoopMarkup, wp, fetchText, freshUrl, clearElementorCache,
 } from './faq-entries.mjs';
 
@@ -527,10 +527,8 @@ export function checkMovedPage(html, list) {
   const problems = [...checkLoopMarkup(html, list.length).problems];
   // Presence and order inside the loop only (loopQuestions()): a question may also be a heading elsewhere on the page.
   const looped = loopQuestions(html);
-  const sections = answerQuestions(html); // answer-first sections (faq-answers.php): shown above the loop, not in it
   let last = -1;
   for (const [q] of qa) {
-    if (sections.includes(plain(q).trim())) continue;
     const i = looped.indexOf(plain(q).trim());
     if (i === -1) problems.push(`question not in the FAQ loop: ${q}`);
     else if (i < last) problems.push(`question out of order: ${q}`);
@@ -547,13 +545,9 @@ export function checkMovedPage(html, list) {
   return problems;
 }
 
-/**
- * A twin (?format=md) against the entries: each question exactly once as a "### " heading, or, for an answer-first section (its h2 in a
- * twin made from the page), once as a "## " heading. A page's own band may ask the same question as an "## " above the FAQ.
- */
+/** A twin (?format=md) against the entries: each question exactly once as a "### " heading. */
 export function checkTwin(md, list) {
-  const n = (mark, q) => md.split('\n').filter((l) => l.trim() === `${mark} ${q}`).length;
-  return list.filter((e) => n('###', e.question) !== 1 && !(n('###', e.question) === 0 && n('##', e.question) === 1)).map((e) => `twin: "${e.question}" not exactly once`);
+  return list.filter((e) => md.split(`### ${e.question}\n`).length !== 2).map((e) => `twin: "${e.question}" not exactly once`);
 }
 
 /* ------------------------------------------------------------------ CLI */

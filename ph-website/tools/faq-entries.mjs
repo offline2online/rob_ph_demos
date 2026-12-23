@@ -300,15 +300,6 @@ export function loopQuestions(html) {
   return out;
 }
 
-/**
- * The questions shown as answer-first sections, in order (faq-answers.php, ticket LfaRMA7R22tpixAwyTDK): each section.ph-answer's h2. An
- * entry written as a direct answer plus steps is shown there and left out of the loop, so the checks count both.
- */
-export function answerQuestions(html) {
-  const body = String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
-  return [...body.matchAll(/<section[^>]*class=["'][^"']*\bph-answer(?=[\s"'])[^>]*>[\s\S]*?<h2[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => plain(m[1]).trim());
-}
-
 /** How many times a live check reads each page: renders after the first come from Elementor's caches. */
 export const READS = 3;
 
@@ -320,7 +311,7 @@ export function checkLoopMarkup(html, n) {
   if (!hasClass('ph-faq-loop')) problems.push('no .ph-faq-loop container: the page does not show the FAQ loop');
   if (hasClass('ph-cmp-faq')) problems.push('the old HTML FAQ (.ph-cmp-faq) is still in the page');
   if (/e-loop-nothing-found-message/.test(body)) problems.push('the Loop Grid printed its "nothing found" message');
-  const got = answerQuestions(html).length + (body.match(/<details[^>]*class=["'][^"']*\bph-faq-entry\b/g) || []).length; // an answer-first section stands for its entry
+  const got = (body.match(/<details[^>]*class=["'][^"']*\bph-faq-entry\b/g) || []).length;
   if (got !== n) problems.push(`${got} details.ph-faq-entry in the page (${n} expected)`);
   // Every item its own entry (17 Dec 2026 01:17: from the second render every item printed the loop's last entry, six faq-6 anchors).
   const anchors = [...body.matchAll(/<details[^>]*\bid=["'](faq-\d+)["']/g)].map((m) => m[1]);

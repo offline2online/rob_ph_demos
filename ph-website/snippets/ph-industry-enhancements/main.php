@@ -18,7 +18,6 @@ require_once __DIR__ . '/connected.php';
 require_once __DIR__ . '/stats.php';
 require_once __DIR__ . '/signage-answers.php';
 require_once __DIR__ . '/faq-entries.php';
-require_once __DIR__ . '/faq-answers.php';
 require_once __DIR__ . '/comparison.php';
 require_once __DIR__ . '/cta.php';
 require_once __DIR__ . '/calculators-wp.php';
