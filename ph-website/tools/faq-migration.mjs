@@ -130,11 +130,7 @@ export const SCHEDULED = [
 ];
 export const pageOf = (id) => PAGES.find((p) => p.pageId === Number(id));
 const scheduledPage = (id) => SCHEDULED.find((p) => p.pageId === Number(id));
-// In this plan each comparison page's questions name only its own competitor; the 2027 guide compares them all.
-// The exceptions are the alternatives pages (README -> "Alternatives pages" and "Omnichannel personalisation alternatives, the best
-// platforms page and two how-tos"): their text and their own bank questions name every option they compare, each with a source. Those
-// questions are proposed straight to the bank and fact checked there; they are not in this plan, so the rule below never sees them and
-// stays as it is.
+// Each comparison page names only its own competitor; the 2027 guide compares them all.
 const COMPETITORS = [
   [/broadsign/i, ['/broadsign-alternative/']],
   [/\bonq\b|onq-digital/i, ['/onq-digital-alternative/']],
@@ -347,7 +343,6 @@ export function checkPlan(p = plan(), src = source()) {
     const text = `${e.question} ${e.answer}`;
     if (/personaliz/i.test(text)) problems.push(`${e.id}: "personalisation" is spelt with an s`);
     // Each competitor (by name or by its comparison page's path, as a link) only on its own comparison page and the scheduled guide.
-    // This holds for the questions this plan moves; an alternatives page's own bank questions are the exception (see COMPETITORS).
     for (const [re, own] of COMPETITORS) {
       if (re.test(text) && !own.includes(e.ownerPath) && !scheduledPage(e.ownerPageId)) problems.push(`${e.id}: names ${text.match(re)[0]} off its comparison page`);
     }
