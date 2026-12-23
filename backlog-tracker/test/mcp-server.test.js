@@ -749,6 +749,138 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("scheduleSeries").delete("weekly-visibility");
     await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
+  await test("recurring scheduled tasks over MCP (6BjqQaeN0XKqfcRPYq4w): create, list, update, pause, resume and delete; admin only; Sydney time only; every write audited", async () => {
+    const st = require("../functions/schedule-time.js");
+    const tasks = require("../functions/scheduled-tasks-core.js");
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const other = { email: "other.admin@ph.example", role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args, as = admin) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, as);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const refused = async (p, re) => { const r = await p; assert.strictEqual(r.isError, true, JSON.stringify(r)); if (re) assert.match(r.content[0].text, re); };
+    const series = env.store.col("scheduleSeries");
+    const audits = (tool) => [...env.store.col("mcpAuditLog").values()].filter((r) => r.tool === tool);
+    const WRITES = ["create_scheduled_task", "update_scheduled_task", "pause_scheduled_task", "resume_scheduled_task", "delete_scheduled_task"];
+    for (const name of WRITES) {
+      const tool = mcp.__test.TOOLS.find((x) => x.name === name);
+      assert.deepStrictEqual([tool.role, tool.scope], ["admin", "board.write"], name);
+      assert.match(tool.description, /Logged to mcpAuditLog/);
+    }
+    assert.strictEqual(mcp.__test.TOOLS.find((x) => x.name === "list_scheduled_tasks").scope, "board.read");
+    const instructions = "Write this week's blog post for the website from the latest release notes and leave it as a draft for review.";
+    const weekly = { projectId: "proj1", title: "Weekly blog post", instructions, recurrence: { unit: "week", weekday: "tuesday", time: "07:00" }, model: "standard" };
+    // Not an admin: refused by the server before the tool runs, nothing written.
+    await refused(call("create_scheduled_task", weekly), /requires the admin role/);
+    assert.strictEqual(series.size, 0);
+    // Refused with nothing created.
+    for (const [bad, re] of [
+      [{ ...weekly, projectId: "nope" }, /No project with id nope/], [{ ...weekly, title: " " }, /title is needed/], [{ ...weekly, instructions: "blog" }, /too thin/],
+      [{ ...weekly, model: "opus-please" }, /model must be one of/], [{ ...weekly, recurrence: { unit: "week", time: "07:00" } }, /recurrence\.weekday/],
+      [{ ...weekly, recurrence: { unit: "month", dayOfMonth: 31, time: "07:00" } }, /from 1 to 28/], [{ ...weekly, recurrence: { unit: "day", time: "02:30" } }, /clocks change/],
+      [{ ...weekly, ownerEmail: "someone.else@ph.example" }, /only be your own email/], [{ ...weekly, category: "Nope" }, /category is one of/],
+    ]) await refused(run("create_scheduled_task", bad), re);
+    assert.strictEqual(series.size, 0);
+    assert.strictEqual(audits("create_scheduled_task").length, 0);
+
+    const before = Date.now();
+    const made = json(await run("create_scheduled_task", weekly));
+    const id = made.task.seriesId;
+    assert.ok(made.created && id.startsWith("task-"));
+    const want = st.nextStart(weekly.recurrence, before);
+    assert.deepStrictEqual([made.task.title, made.task.runs, made.task.model, made.task.ownerEmail, made.task.enabled, made.task.paused, made.task.timeZone],
+      ["Weekly blog post", "Tuesdays, 7:00 am", "standard", null, true, false, "Australia/Sydney"]);
+    assert.deepStrictEqual(made.task.nextRun, { sydney: st.sydneyIso(want), label: st.formatSydney(want) });
+    assert.deepStrictEqual(made.task.recurrence, { unit: "week", time: "07:00", weekday: "tuesday", everyWeeks: 1, timeZone: "Australia/Sydney", text: "Tuesdays, 7:00 am" });
+    const stored = series.get(id);
+    assert.deepStrictEqual([stored.kind, stored.projectId, stored.name, stored.instructions, stored.model, stored.createdByEmail, stored.createdVia], ["task", "proj1", "Weekly blog post", instructions, "standard", TEAMMATE, "mcp"]);
+    assert.deepStrictEqual(stored.frequency, { every: 1, weekday: "tuesday", time: "07:00", unit: "week" });
+    assert.deepStrictEqual(audits("create_scheduled_task").map((r) => [r.email, r.seriesId, r.projectId, r.title, r.runs]), [[TEAMMATE, id, "proj1", "Weekly blog post", "Tuesdays, 7:00 am"]]);
+    // Straight away in the project's Scheduled panel, before the automation has made a ticket.
+    const [row] = st.scheduleRows("proj1", [], [{ id, ...stored }], Date.now());
+    assert.deepStrictEqual([row.kind, row.title, row.nextAt, st.nextRunText(row)], ["recurring", "Weekly blog post", want, st.formatSydney(want)]);
+    const board = JSON.parse((await call("list_backlog_items", { projectId: "proj1", limit: 1 })).content[0].text);
+    const inList = board.scheduledTasks.find((x) => x.seriesId === id);
+    assert.deepStrictEqual([inList.kind, inList.runs, inList.nextRun.sydney], ["recurring", "Tuesdays, 7:00 am", st.sydneyIso(want)]);
+
+    // Daily and monthly.
+    const daily = json(await run("create_scheduled_task", { ...weekly, title: "Daily link check", recurrence: { unit: "day", time: "06:30" }, ownerEmail: TEAMMATE.toUpperCase() }));
+    const monthly = json(await run("create_scheduled_task", { ...weekly, title: "Monthly numbers", recurrence: { unit: "month", dayOfMonth: 1, time: "09:00" }, model: "auto" }));
+    assert.deepStrictEqual([daily.task.runs, daily.task.ownerEmail, daily.task.nextRun.sydney], ["Every day, 6:30 am", TEAMMATE, st.sydneyIso(st.nextStart({ unit: "day", time: "06:30" }, Date.now()))]);
+    assert.deepStrictEqual([monthly.task.runs, monthly.task.model, monthly.task.recurrence.dayOfMonth], ["Monthly on the 1st, 9:00 am", "auto", 1]);
+    assert.match(monthly.task.nextRun.sydney, /-01T09:00:00\+1[01]:00$/);
+
+    // list: any reader of the project; the automation's own series is listed with its own tool.
+    series.set("weekly-visibility", { projectId: "proj1", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [{ itemId: "wk1", title: "Weekly check: 21 Dec", state: "completed", at: new Date("2026-12-20T19:40:00Z"), summary: "ok" }] });
+    const listRaw = (await call("list_scheduled_tasks", { projectId: "proj1" })).content[0].text;
+    const list = JSON.parse(listRaw);
+    assert.deepStrictEqual(list.tasks.map((t) => t.title).sort(), ["Daily link check", "Monthly numbers", "Weekly blog post", "Weekly check"]);
+    const wk = list.tasks.find((t) => t.kind === "visibility");
+    assert.deepStrictEqual([wk.changedWith, wk.instructions, wk.lastRun.state, wk.lastRun.at.sydney], ["set_visibility_check_schedule, or the board's Scheduled panel", undefined, "completed", "2026-12-21T06:40:00+11:00"]);
+    assert.strictEqual(list.tasks.find((t) => t.seriesId === id).instructions, instructions);
+    await refused(call("list_scheduled_tasks", { projectId: "nope" }), /No project with id nope/);
+
+    // update: the time, then the unit; refused values change nothing.
+    await refused(run("update_scheduled_task", { seriesId: id }), /Nothing to change/);
+    await refused(run("update_scheduled_task", { seriesId: id, recurrence: { time: "02:15" } }), /clocks change/);
+    await refused(run("update_scheduled_task", { seriesId: id, recurrence: { unit: "month" } }), /recurrence\.time is needed/);
+    await refused(run("update_scheduled_task", { seriesId: "weekly-visibility", title: "Mine now" }), /set_visibility_check_schedule/);
+    await refused(run("update_scheduled_task", { seriesId: "task-nope", title: "x" }), /No scheduled task with id task-nope/);
+    assert.deepStrictEqual(series.get(id).frequency, { every: 1, weekday: "tuesday", time: "07:00", unit: "week" });
+    const moved = json(await run("update_scheduled_task", { seriesId: id, recurrence: { time: "08:30", everyWeeks: 2 }, title: "Fortnightly blog post", model: "auto" }));
+    assert.deepStrictEqual([moved.changed, moved.task.runs, moved.task.model, moved.task.title], [["title", "model", "recurrence"], "Every 2 weeks on Tuesday, 8:30 am", "auto", "Fortnightly blog post"]);
+    assert.strictEqual(moved.task.nextRun.sydney, st.sydneyIso(st.nextStart({ weekday: "tuesday", time: "08:30" }, Date.now())));
+    assert.deepStrictEqual([series.get(id).frequency, series.get(id).model, series.get(id).updatedByEmail], [{ every: 2, weekday: "tuesday", time: "08:30", unit: "week" }, null, TEAMMATE]);
+    assert.strictEqual(audits("update_scheduled_task").length, 1);
+
+    // pause and resume, as the panel's own writes.
+    const paused = json(await run("pause_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([paused.changed, paused.task.paused, paused.task.nextRun, paused.task.nextRunLabel], [true, true, null, "Paused"]);
+    assert.ok(series.get(id).paused === true && series.get(id).pausedAt);
+    assert.strictEqual(st.scheduleRows("proj1", [], [{ id, ...series.get(id) }])[0].paused, true);
+    assert.strictEqual(json(await run("pause_scheduled_task", { seriesId: id })).changed, false);
+    const resumed = json(await run("resume_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([resumed.changed, resumed.task.paused, !!resumed.task.nextRun], [true, false, true]);
+    assert.ok(series.get(id).paused === false && series.get(id).resumedAt);
+    assert.strictEqual(json(await run("resume_scheduled_task", { seriesId: id })).changed, false);
+    assert.deepStrictEqual([audits("pause_scheduled_task").length, audits("resume_scheduled_task").length], [1, 1], "a call that changed nothing is not logged");
+
+    // An owner's task: only the owner changes it; any admin may remove it.
+    const mine = daily.task.seriesId;
+    for (const [name, args] of [["update_scheduled_task", { seriesId: mine, title: "Taken" }], ["pause_scheduled_task", { seriesId: mine }], ["resume_scheduled_task", { seriesId: mine }]]) {
+      await refused(run(name, args, other), new RegExp(`${TEAMMATE.replace(/\./g, "\\.")}'s task`));
+    }
+    assert.strictEqual(series.get(mine).name, "Daily link check");
+    assert.strictEqual(json(await run("delete_scheduled_task", { seriesId: mine }, other)).deleted, true);
+    assert.deepStrictEqual([series.get(mine).enabled, series.get(mine).removedByEmail], [false, "other.admin@ph.example"]);
+    await refused(run("update_scheduled_task", { seriesId: mine, enabled: true }, other), /only they can change it/);
+
+    // delete: switched off, out of the list and the panel, history kept; switched on again.
+    const gone = json(await run("delete_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([gone.deleted, gone.changed, gone.task.enabled, gone.task.nextRun], [true, true, false, null]);
+    assert.ok(series.has(id), "nothing is erased");
+    assert.deepStrictEqual(st.scheduleRows("proj1", [], [{ id, ...series.get(id) }]), []);
+    assert.ok(!JSON.parse((await call("list_scheduled_tasks", { projectId: "proj1" })).content[0].text).tasks.some((t) => t.seriesId === id));
+    assert.ok(JSON.parse((await call("list_scheduled_tasks", { projectId: "proj1", includeRemoved: true })).content[0].text).tasks.some((t) => t.seriesId === id && !t.enabled));
+    await refused(run("pause_scheduled_task", { seriesId: id }), /was removed/);
+    await refused(run("update_scheduled_task", { seriesId: id, title: "x" }), /enabled true/);
+    await refused(run("update_scheduled_task", { seriesId: id, enabled: false }), /delete_scheduled_task/);
+    const back = json(await run("update_scheduled_task", { seriesId: id, enabled: true }));
+    assert.deepStrictEqual([back.task.enabled, back.task.paused, !!back.task.nextRun], [true, false, true]);
+    assert.strictEqual(audits("delete_scheduled_task").length, 2);
+
+    // No answer of these tools carries a UTC time.
+    const texts = [listRaw, JSON.stringify(made), JSON.stringify(moved), JSON.stringify(paused), JSON.stringify(resumed), JSON.stringify(gone), JSON.stringify(back)];
+    for (const t of texts) assert.ok(!/\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z"/.test(t) && !/UTC/.test(t), t.slice(0, 300));
+
+    // The cap on tasks per project.
+    for (let n = series.size; [...series.values()].filter((d) => d.kind === "task" && d.projectId === "proj1" && d.enabled !== false).length < tasks.MAX_ACTIVE_PER_PROJECT; n++) {
+      series.set(`task-fill-${n}`, { kind: "task", projectId: "proj1", name: `Fill ${n}`, enabled: true });
+    }
+    await refused(run("create_scheduled_task", weekly), /at most 20 recurring tasks/);
+    for (const k of [...series.keys()]) series.delete(k);
+    const log = env.store.col("mcpAuditLog");
+    for (const [k, r] of [...log]) if (r.email === other.email) log.delete(k);
+  });
   await test("target questions (VKGPBGfTuJgegLosCpiE): set and returned over MCP, unknown ids refused, in the work list whatever the title; the fixes ticket's time; a widened gap in pipeline health", async () => {
     const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
     const run = (name, args) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, admin);
@@ -2608,7 +2740,7 @@ async function rpc(token, method, params, id = 1) {
 
   await test("only the delete tools are flagged destructive", async () => {
     const destructive = mcp.__test.TOOLS.filter((t) => t.destructive).map((t) => t.name).sort();
-    assert.deepStrictEqual(destructive, ["delete_backlog_items", "delete_interface", "delete_lead", "delete_project_document", "delete_skill"]);
+    assert.deepStrictEqual(destructive, ["delete_backlog_items", "delete_interface", "delete_lead", "delete_project_document", "delete_scheduled_task", "delete_skill"]);
   });
 
   // ── Composable UI: Ready for Testing / Approved for Deployment boards ────

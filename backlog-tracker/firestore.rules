@@ -785,10 +785,29 @@ service cloud.firestore {
     // belong to nobody, so only an admin may change them, and only an admin may
     // change this: frequency, on, paused, run now, each stamped with who and when.
     function seriesFrequencyOk(f) {
-      return f is map && f.keys().hasOnly(["every", "weekday", "time"])
+      return f is map && f.keys().hasOnly(["every", "weekday", "time", "unit", "dayOfMonth"])
         && f.every in [1, 2, 4]
         && f.weekday in ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        && f.time is string && f.time.matches("^([01][0-9]|2[0-3]):[0-5][0-9]$") && !f.time.matches("^02:.*");
+        && f.time is string && f.time.matches("^([01][0-9]|2[0-3]):[0-5][0-9]$") && !f.time.matches("^02:.*")
+        && seriesUnitOk(f);
+    }
+    // A task made over MCP (6BjqQaeN0XKqfcRPYq4w) may also run every day or monthly on a day
+    // from 1 to 28; `unit` absent is weeks, as the first series were stored.
+    function seriesUnitOk(f) {
+      return (!("unit" in f) && !("dayOfMonth" in f))
+        || (f.unit == "week" && !("dayOfMonth" in f))
+        || (f.unit == "day" && f.every == 1 && !("dayOfMonth" in f))
+        || (f.unit == "month" && f.every == 1 && f.dayOfMonth is int && f.dayOfMonth >= 1 && f.dayOfMonth <= 28);
+    }
+    // Such a task (kind "task") always names its unit, so a page loaded before daily and monthly
+    // existed cannot turn one weekly. One with an owner runs on that owner's Routine: only they
+    // change it, and any admin may still switch it off. Its name, instructions and model are
+    // changed over MCP only.
+    function seriesTaskOk(changed) {
+      return resource.data.get("kind", null) != "task"
+        || (("unit" in incoming().frequency)
+          && (resource.data.get("ownerEmail", null) == null || resource.data.ownerEmail == callerEmail()
+            || (changed.hasOnly(["enabled", "updatedAt", "updatedByEmail"]) && incoming().enabled == false)));
     }
     function seriesTimeOk(changed, field) {
       return !changed.hasAny([field]) || incoming()[field] == request.time;
@@ -800,6 +819,7 @@ service cloud.firestore {
         && incoming().diff(resource.data).affectedKeys().hasOnly(["frequency", "enabled", "paused", "pausedAt", "resumedAt", "runNowRequestedAt", "updatedAt", "updatedByEmail"])
         && incoming().updatedAt == request.time && incoming().updatedByEmail == callerEmail()
         && seriesFrequencyOk(incoming().frequency) && incoming().enabled is bool && incoming().paused is bool
+        && seriesTaskOk(incoming().diff(resource.data).affectedKeys())
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "pausedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "resumedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "runNowRequestedAt");

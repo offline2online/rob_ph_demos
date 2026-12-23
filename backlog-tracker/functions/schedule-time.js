@@ -189,6 +189,10 @@ function scheduleChipText(item, now = Date.now()) {
 // ── Recurring tasks ────────────────────────────────────────────────────────
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const FREQUENCY_WEEKS = [1, 2, 4];
+// A task made over MCP may also run every day, or monthly on one day of the month
+// (1 to 28, so every month has it). `unit` absent means weeks, as the first series were stored.
+const FREQUENCY_UNITS = ["day", "week", "month"];
+const MONTH_DAY_MAX = 28;
 const DEFAULT_FREQUENCY = { every: 1, weekday: "monday", time: "06:40" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const capital = (s) => s[0].toUpperCase() + s.slice(1);
@@ -200,16 +204,25 @@ function timeProblem(t) {
 }
 function normaliseFrequency(f) {
   const d = f || {};
-  return {
+  const weekly = {
     every: FREQUENCY_WEEKS.includes(Number(d.every)) ? Number(d.every) : DEFAULT_FREQUENCY.every,
     weekday: WEEKDAYS.includes(d.weekday) ? d.weekday : DEFAULT_FREQUENCY.weekday,
     time: timeProblem(d.time) ? DEFAULT_FREQUENCY.time : d.time,
   };
+  if (d.unit === "day") return { ...weekly, every: 1, unit: "day" };
+  if (d.unit === "month") {
+    const day = Number(d.dayOfMonth);
+    return { ...weekly, every: 1, unit: "month", dayOfMonth: Number.isInteger(day) && day >= 1 && day <= MONTH_DAY_MAX ? day : 1 };
+  }
+  return d.unit === "week" ? { ...weekly, unit: "week" } : weekly;
 }
+const ordinal = (n) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 const clock12 = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${pad(m)} ${h < 12 ? "am" : "pm"}`; };
-// "Mondays, 6:40 am" or "Every 2 weeks on Monday, 6:40 am".
+// "Mondays, 6:40 am", "Every 2 weeks on Monday, 6:40 am", "Every day, 7:00 am" or "Monthly on the 1st, 7:00 am".
 function frequencyText(f) {
   const n = normaliseFrequency(f);
+  if (n.unit === "day") return `Every day, ${clock12(n.time)}`;
+  if (n.unit === "month") return `Monthly on the ${ordinal(n.dayOfMonth)}, ${clock12(n.time)}`;
   return n.every === 1 ? `${capital(n.weekday)}s, ${clock12(n.time)}` : `Every ${n.every} weeks on ${capital(n.weekday)}, ${clock12(n.time)}`;
 }
 // How often a series runs, in words: one that follows another names no day.
@@ -224,6 +237,20 @@ const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS
 function nextStart(frequency, after, last = 0) {
   const f = normaliseFrequency(frequency);
   let from = sydneyDay(after);
+  if (f.unit === "day") {
+    for (let i = 0; i <= 2; i++) {
+      const ms = sydneyWallToInstant(`${addDays(from, i)}T${f.time}`).ms;
+      if (ms > after) return ms;
+    }
+  }
+  if (f.unit === "month") {
+    let [y, m] = from.split("-").map(Number);
+    for (let i = 0; i <= 2; i++) {
+      const ms = sydneyWallToInstant(`${y}-${pad(m)}-${pad(f.dayOfMonth)}T${f.time}`).ms;
+      if (ms > after) return ms;
+      if (++m > 12) { m = 1; y++; }
+    }
+  }
   if (f.every > 1 && last > 0) {
     const earliest = addDays(sydneyDay(last), f.every * 7);
     if (earliest > from) from = earliest;
@@ -311,7 +338,7 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
       running: runs.some((r) => r.state === "running") || cards.some(buildRunning),
       starting: extra || toMs(s.runNowRequestedAt) > (toMs(s.runNowHandledAt) || 0),
       syncing: toMs(s.updatedAt) > (toMs(s.syncedAt) || 0),
-      lastRun, runs, warn: badRun(lastRun), ownerEmail: null, setBy: s.updatedByEmail || null,
+      lastRun, runs, warn: badRun(lastRun), ownerEmail: s.ownerEmail || null, setBy: s.updatedByEmail || null,
     });
   }
   for (const i of mine) {
@@ -352,4 +379,4 @@ function nextRunText(row, now = Date.now()) {
 }
 const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };
 
-module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, SERIES_TICKET_LEAD_MS, seriesTicketDue, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };
+module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, SERIES_TICKET_LEAD_MS, seriesTicketDue, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, FREQUENCY_UNITS, MONTH_DAY_MAX, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };

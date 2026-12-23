@@ -90,6 +90,7 @@ const weeklyBlog = require("../functions/weekly-blog");
 const kanbanCore = require("../functions/kanban-core");
 // The fixes ticket each weekly check leaves behind (VKGPBGfTuJgegLosCpiE).
 const answerFixes = require("../functions/answer-engine-fixes");
+const scheduledTasks = require("../functions/scheduled-tasks-core");
 const visibilityFixes = require("../functions/visibility-fixes");
 const siteQuestionsCore = require("../functions/site-questions-core");
 const kanbanHeal = require("./kanban-e2e-heal");
@@ -2119,6 +2120,93 @@ async function sweepWeeklyVisibility(now = Date.now()) {
   // Its own failure never stops the weekly check: the next pass tries again.
   try { await sweepAnswerEngineFixes(cards, now); } catch (err) { console.error(`[answer-engine-fixes] sweep failed: ${err.message}`); }
   return made;
+}
+
+// ── Recurring tasks made over MCP (6BjqQaeN0XKqfcRPYq4w, 23 Dec 2026) ──────
+// create_scheduled_task writes a scheduleSeries record with kind "task"; this plans each next
+// run on the record and, from 24 hours before its start (s6Z6U1Z7eiLydXhyDKK0), makes its one
+// upcoming ticket, whose Outcome is the task's instructions. sweepScheduledBuilds then
+// starts it at its time like any scheduled ticket, and it builds, is tested and ships like any
+// other. The rules are in functions/scheduled-tasks-core.js. A ticket's id is its task and its
+// planned start and the write is create-only, so two passes never make the same run twice; one
+// task that fails never stops the others.
+async function sweepScheduledTasks(now = Date.now()) {
+  const all = await runQuery({
+    from: [{ collectionId: "scheduleSeries" }],
+    where: { fieldFilter: { field: { fieldPath: "kind" }, op: "EQUAL", value: { stringValue: scheduledTasks.KIND } } },
+  });
+  for (const series of all) {
+    try { await sweepScheduledTask(series, now); } catch (err) { console.error(`[scheduled-task] ${series.id}: ${err.message}`); }
+  }
+}
+async function sweepScheduledTask(series, now) {
+  const seriesPath = `scheduleSeries/${series.id}`;
+  const stamp = new Date(now);
+  const tickets = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: series.id } } },
+  });
+  // A Finalised project takes no new work: nothing is made or moved until it is unfrozen.
+  const project = await getProject(series.projectId).catch(() => null);
+  if (project && project.finalised && series.enabled !== false) return;
+  const plan = scheduledTasks.sweepPlan(tickets, series, now);
+  for (const t of plan.cancel) {
+    const notes = await appendNote(t, "Its task was removed from the schedule, so this run was archived before it started.");
+    await patchItem(t.id, { scheduledBuildAt: null, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
+    Object.assign(t, { scheduledBuildAt: null, status: "archived" });
+  }
+  if (plan.skip) {
+    const t = plan.skip;
+    const at = new Date(scheduleTime.toMs(t.scheduledBuildAt));
+    const notes = await appendNote(t, scheduledTasks.SKIP_REASON);
+    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: scheduledTasks.SKIP_REASON };
+    await patchItem(t.id, { scheduledBuildAt: null, scheduledRun, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
+    Object.assign(t, { scheduledBuildAt: null, scheduledRun, status: "archived" });
+    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped, the run before it is still being built`);
+  }
+  if (plan.move) {
+    const t = plan.upcoming;
+    const notes = await appendNote(t, `${plan.resumed ? "Its task was resumed after this run's time had passed" : "Its task's time was changed"}: it now starts ${scheduleTime.formatSydney(plan.move)}.`);
+    await patchItem(t.id, { scheduledBuildAt: new Date(plan.move), title: scheduledTasks.titleFor(series, plan.move), notes, updatedAt: stamp.toISOString() });
+    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
+    t.scheduledBuildAt = plan.move;
+  }
+  // Its new start is over 24 hours away: no ticket until a day before it. Not a missed run.
+  if (plan.withdraw) {
+    const t = plan.withdraw.ticket;
+    const notes = await appendNote(t, `Withdrawn: a scheduled run gets its ticket only 24 hours before it starts (${scheduleTime.formatSydney(plan.withdraw.at)}).`);
+    await patchItem(t.id, { scheduledBuildAt: null, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
+    Object.assign(t, { scheduledBuildAt: null, status: "archived" });
+  }
+  // The next run. Its id is the task and the start, so two passes make one ticket. A start
+  // whose ticket exists but no longer waits (the task was removed and switched on again, or a
+  // person took that ticket's schedule off) gets a second ticket for the same start.
+  if (plan.create) {
+    const at = plan.create;
+    const next = scheduledTasks.ticketFor({ series, at, now });
+    // The planned time first: if this stops here, the ticket is made by the next pass.
+    await patchDocFields(seriesPath, { plannedAt: new Date(at) });
+    for (let n = 1; n <= 5; n++) {
+      const id = n === 1 ? next.id : `${next.id}-${n}`;
+      if (await createItem(id, next.fields)) {
+        tickets.push({ id, ...next.fields });
+        console.log(`[scheduled-task] ${series.id}: created ${id}, starts ${scheduleTime.formatSydney(at)}`);
+        break;
+      }
+      const there = await getItem(id);
+      if (there && scheduleTime.scheduleWaiting(there)) { tickets.push(there); break; }
+    }
+  }
+  // Run now: one extra ticket, due at once; the upcoming one keeps its time.
+  if (plan.runNow) {
+    if (plan.runNow.at) {
+      const extra = scheduledTasks.ticketFor({ series, at: plan.runNow.at, extraFor: plan.runNow.asked, now });
+      if (await createItem(extra.id, extra.fields)) tickets.push({ id: extra.id, ...extra.fields });
+    }
+    await patchDocFields(seriesPath, { runNowHandledAt: new Date(plan.runNow.asked) });
+    console.log(`[scheduled-task] ${series.id}: run now, ${plan.runNow.at ? "one extra run created" : "a run is already going, nothing created"}`);
+  }
+  await syncSeries(seriesPath, series, scheduledTasks.seriesState(tickets, series, now), now);
 }
 
 // ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
@@ -10340,6 +10428,12 @@ async function main() {
   } catch (err) {
     console.error(`[weekly-visibility] sweep failed: ${err.message}`);
   }
+  // Before the scheduler, as the weekly check is: it makes and moves the run tickets that step starts.
+  try {
+    await sweepScheduledTasks();
+  } catch (err) {
+    console.error(`[scheduled-task] sweep failed: ${err.message}`);
+  }
   try {
     await sweepWeeklyBlog();
   } catch (err) {
@@ -10636,6 +10730,8 @@ module.exports = {
   rebuildRequestOutcome, rebuildNeverStartedNote, fireRetryDue, REBUILD_NEVER_STARTED_MS, REBUILD_START_RETRIES,
   sweepScheduledBuilds, sweepWeeklyVisibility, sweepWeeklyBlog,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
+  // test/scheduled-tasks.test.js — recurring tasks made over MCP
+  sweepScheduledTasks,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
   // test/preview-build-state.test.js — "Rebuilding test link…" until the bundle includes the ticket

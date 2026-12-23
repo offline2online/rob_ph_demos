@@ -390,6 +390,18 @@ the next-run step and the missed-week check all read; the weekly visibility
 check is the first. Edit, run now, pause, resume and remove are in each row's ⋮
 menu. Full rules: `REQUIREMENTS.md` → "The Scheduled panel".
 
+**Recurring tasks made over MCP** (23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w): an
+admin's agent creates a recurring task directly with `create_scheduled_task`
+(title, instructions, recurrence, model, optional owner) and lists, updates,
+pauses, resumes or removes it with `list_scheduled_tasks`, `update_scheduled_task`,
+`pause_scheduled_task`, `resume_scheduled_task` and `delete_scheduled_task`
+(`functions/scheduled-tasks.js`, rules in `functions/scheduled-tasks-core.js`). It
+runs every day, every 1, 2 or 4 weeks on a weekday, or monthly on a day from 1 to
+28, at a Sydney time. It shows in the panel at once; the automation
+(`sweepScheduledTasks`) then gives each run its ticket 24 hours before it starts,
+with the instructions as its Outcome, and records how each run went. Full rules: `REQUIREMENTS.md` →
+"Recurring scheduled tasks over MCP".
+
 ### The weekly visibility check schedules itself (22 Dec 2026)
 
 The weekly search and AI visibility check is a ticket in this project that runs,

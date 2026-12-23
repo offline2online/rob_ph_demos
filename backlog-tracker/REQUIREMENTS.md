@@ -206,6 +206,20 @@ the first group's `frequency`, `enabled`, `paused` and the request times, stampe
 with their own address and the server's time (`firestore.rules`). Nobody creates
 or deletes one from a browser.
 
+**A task made over MCP** (23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w) has `kind:
+"task"` and the same fields, plus `instructions: string` (what each run does),
+`model: "standard" | "advanced" | "fable" | null` (null: the board picks),
+`ownerEmail: string | null`, `category: string | null`, `plannedAt` (the start the
+automation gave the upcoming ticket), `createdByEmail`, `createdVia: "mcp"` and,
+once removed, `removedAt` and `removedByEmail`. Its `frequency` always names its
+`unit`: `"week"` (the shape above), `"day"` (`every` 1) or `"month"` (`every` 1 and
+`dayOfMonth` 1 to 28). A frequency with no `unit` is weeks, which is how the two
+series above are stored. From a browser, an admin changes the same fields as for
+any series; a task with an owner is changed only by that owner, though any admin
+may switch it off (`enabled: false` alone); its name, instructions and model are
+changed over MCP only. A run's `state` may also be `"failed"`. See "Recurring
+scheduled tasks over MCP".
+
 `scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
 line, runDate, lost: [question ids]}]}`, the focus groups whose gap to the leader
 widened in the last check against the one before, for Needs attention (server-written).
@@ -5804,7 +5818,8 @@ generated copy), the page in `public/js/schedule-panel.js`.
     time asks for a new one.
   - *Remove*, one-off: the ticket returns to Backlog. Recurring: the task is
     switched off and its upcoming ticket archived; switching it on again is
-    `set_visibility_check_schedule {enabled: true}`. Until the automation has
+    `set_visibility_check_schedule {enabled: true}` (a task made over MCP:
+    `update_scheduled_task {enabled: true}`). Until the automation has
     archived it, that ticket keeps a row saying its schedule was removed, with
     no actions.
   - *Every 2 weeks or more* counts from the last planned run: the next one is
@@ -5822,6 +5837,82 @@ generated copy), the page in `public/js/schedule-panel.js`.
 - **Tests**: `test/schedule-time.test.mjs`, `test/weekly-visibility.test.js`,
   `test/firestore-rules.test.js`, `test/mcp-server.test.js`, and the
   console-click scenarios "scheduled panel: …".
+
+## Recurring scheduled tasks over MCP
+
+Ticket 6BjqQaeN0XKqfcRPYq4w (Rob, 23 Dec 2026): a recurring job used to need a
+ticket that built it before it appeared in a project's Scheduled panel. An agent
+now creates one directly. Rules in `functions/scheduled-tasks-core.js`, the tools
+in `functions/scheduled-tasks.js`, the automation's step `sweepScheduledTasks` in
+`scripts/run-backlog-automation.js`.
+
+- **The tools.** `create_scheduled_task` (project, title, instructions,
+  recurrence, model, optional owner), `list_scheduled_tasks`,
+  `update_scheduled_task`, `pause_scheduled_task`, `resume_scheduled_task` and
+  `delete_scheduled_task`. Arguments and answers: `MCP.md` → "Recurring scheduled
+  tasks over MCP".
+- **It appears straight away.** The tool writes the series record with its next
+  run, so the project's Scheduled panel and `list_backlog_items` `scheduledTasks`
+  show the task and its next run (Sydney time) before any ticket exists. The row
+  reads "Updating, within a few minutes" until the automation has taken the
+  task up.
+- **Recurrence.** Every day; every 1, 2 or 4 weeks on a weekday; or monthly on a
+  day from 1 to 28 (so every month has it). Always at a Sydney wall-clock time,
+  kept through daylight saving, and never 2:00 to 2:59 am. The panel shows "Every
+  day, 7:00 am" and "Monthly on the 1st, 7:00 am"; its Edit dialog offers the time
+  for a daily task and the day and time for a monthly one, and never changes the
+  unit.
+- **A run is an ordinary ticket, made 24 hours before its start.** The rule for
+  every recurring task applies ("The Scheduled panel" → "A recurring run's
+  ticket"): until a day before, the run is a time on the task (`nextRunAt`) and
+  its row in the panel, with no ticket. Then the automation makes its one
+  upcoming ticket: in Backlog, waiting in the panel, titled `<task>: <date>`, with
+  the instructions as its Outcome and the other three sections left for the build
+  session, the task's model, and `scheduleSeriesId`. The scheduler starts it at
+  its time and it is built, tested and shipped like any other ticket. Its id is
+  the task and the planned start, written create-only, so a run is never made
+  twice. If the automation was away for the whole day before a start, the ticket
+  is still made, late, and the usual rules start it or record it as missed.
+- **How a run went** is read from its ticket onto the task (`runs`): running,
+  finished (with where the ticket is: Built, Ready for Testing, Approved for
+  Deployment, Live), failed with the session's error, or missed with the reason.
+  The panel's row, its past runs and its amber badge, and `scheduledTasks` and
+  `list_scheduled_tasks` over MCP, all show it.
+- **Not stacked.** A run that falls due while the run before it is still being
+  built is skipped: its ticket is archived as missed with that reason, and the run
+  after it is planned as usual. A run already built and waiting for a tester does
+  not hold the next one.
+- **Change, pause, resume, remove** behave as the panel's own actions. A changed
+  time moves the next run within a few minutes; a ticket it already has moves with
+  it when the new start is a day away or less, and is otherwise withdrawn (archived
+  with a comment, neither a run nor a missed one) and made again a day before,
+  unless a person gave that ticket its own time or it is flagged. Paused: nothing
+  starts, nothing is made and no run is missed; a run whose time passed while
+  paused moves to the next start. Removed
+  (`delete_scheduled_task`, or Remove schedule): the task is switched off, its
+  upcoming ticket is archived and it leaves the panel; its record and past runs
+  are kept, and `update_scheduled_task {enabled: true}` switches it on again, with
+  a new ticket for its next start. New
+  instructions apply from the next ticket made.
+- **Who.** The same rule as the panel: only an admin creates or changes a
+  recurring task; anyone who can read the project can list them. An owner is
+  optional and can only be the caller: the runs are then that person's agent
+  tickets, started on their own Routine, so only they change, pause, resume or run
+  the task, in the tools, the panel and `firestore.rules` alike. Any admin may
+  still remove it, since stopping it uses nobody's Routine.
+- **Limits.** At most 20 active tasks made this way per project; a title of 120
+  characters; instructions of 8,000, and enough of them to be an Outcome. A
+  Finalised project takes none, and while a project is Finalised the automation
+  makes and moves no run ticket for its tasks.
+- **Sydney time only.** No answer of these tools carries a UTC time: each time is
+  an ISO time with Sydney's offset and a label.
+- **Audit.** Every write is a row in `mcpAuditLog` under the caller's email.
+- **The server instructions** name the five write tools. To stay within the
+  3,700 characters a host delivers whole, they no longer list the read tools of
+  concepts, leads, prospects and skills; those are in the tool list as before.
+- **Tests**: `test/scheduled-tasks.test.js`, `test/schedule-time.test.mjs`,
+  `test/mcp-server.test.js`, `test/firestore-rules.test.js` and the console-click
+  scenario "scheduled panel: a task made over MCP …".
 
 ## The weekly visibility check
 

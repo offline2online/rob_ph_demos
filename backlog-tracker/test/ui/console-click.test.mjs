@@ -1935,6 +1935,66 @@ const scenarios = [
     },
   },
   {
+    name: "scheduled panel: a task made over MCP runs daily or monthly and keeps its unit when edited; an owner's task offers another admin only Remove",
+    seed: () => {
+      const s = only("b1");
+      const task = (name, frequency, more = {}) => ({ projectId: PID, kind: "task", name, description: "Writes the post and leaves a draft.", instructions: "Write the post.", frequency, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), runs: [], updatedAt: t(T0), syncedAt: t(T0), ...more });
+      s.docs.scheduleSeries = {
+        "task-month": task("Monthly numbers", { every: 1, weekday: "monday", time: "09:00", unit: "month", dayOfMonth: 1 }),
+        "task-day": task("Daily link check", { every: 1, weekday: "monday", time: "06:30", unit: "day" }, { nextRunAt: t(SCHEDULE_AT + 60000) }),
+        "task-week": task("Weekly blog post", { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, { nextRunAt: t(SCHEDULE_AT + 120000) }),
+        "task-theirs": task("Ada's own task", { every: 1, weekday: "monday", time: "08:00", unit: "day" }, { ownerEmail: "ada@ph.example", nextRunAt: t(SCHEDULE_AT + 180000) }),
+      };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
+      await c.boardReady();
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.waitText(row("task-month"), "Monthly on the 1st, 9:00 am");
+      await c.waitText(row("task-day"), "Every day, 6:30 am");
+      await c.waitText(row("task-week"), "Tuesdays, 7:00 am");
+      assert.match(await c.text(row("task-month")), /Writes the post and leaves a draft\./);
+      let n = 0;
+      c.at("monthly: day of the month and time");
+      await menu("task-month", "edit");
+      await c.waitText("#dialog-fields", "Day of the month");
+      await c.page.selectOption("#dialog-field-0", "15");
+      await c.page.fill("#dialog-field-1", "10:30");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-month-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      let w = await lastWrite("scheduleSeries/task-month", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "10:30", unit: "month", dayOfMonth: 15 });
+      await c.waitText(row("task-month"), "Monthly on the 15th, 10:30 am");
+      c.at("daily: only its time");
+      await menu("task-day", "edit");
+      await c.page.fill("#dialog-field-0", "07:45");
+      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "a daily task has no day to pick");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-day", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "07:45", unit: "day" });
+      c.at("weekly: the unit is kept");
+      await menu("task-week", "edit");
+      await c.page.selectOption("#dialog-field-1", "friday");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-week", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "07:00", unit: "week" });
+      c.at("another admin's own task: only Remove");
+      await c.click(`${row("task-theirs")} .sched-menu-btn`, "⋮ of an owner's task");
+      await c.waitText(`${row("task-theirs")} .project-options-menu`, "Only ada@ph.example can change this task");
+      for (const act of ["edit", "run-now", "hold-on"]) assert.strictEqual(await c.page.locator(`${row("task-theirs")} [data-act="${act}"]`).count(), 0, act);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/owner-menu-${c.width}.png` });
+      await c.click(`${row("task-theirs")} [data-act="remove"]`, "Remove schedule");
+      await c.click("#dialog-ok", "confirm Remove");
+      w = await lastWrite("scheduleSeries/task-theirs", ++n);
+      assert.deepStrictEqual([w.enabled, w.updatedByEmail, Object.keys(w).sort()], [false, "editor@ph.example", ["enabled", "updatedAt", "updatedByEmail"]]);
+      await c.hidden(row("task-theirs"));
+    },
+  },
+  {
     name: "scheduled panel: empty state, no badge at zero; the Epic view still reaches scheduled tickets; a non-admin can't change a recurring task",
     seed: () => {
       const s = only("b1");

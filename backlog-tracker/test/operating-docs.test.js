@@ -32,7 +32,9 @@ const mcpSource = read(path.join(BT, "functions", "mcp-server.js")) + "\n" + rea
   // Code Mode's tools and insight names (functions/code-mode).
   + "\n" + read(path.join(BT, "functions", "code-mode", "index.js"))
   // PH Agent Context's tools (functions/context).
-  + "\n" + read(path.join(BT, "functions", "context", "tools.js"));
+  + "\n" + read(path.join(BT, "functions", "context", "tools.js"))
+  // Recurring scheduled tasks' tools (functions/scheduled-tasks.js).
+  + "\n" + read(path.join(BT, "functions", "scheduled-tasks.js"));
 const indexSource = read(path.join(BT, "functions", "index.js"));
 
 let passed = 0;

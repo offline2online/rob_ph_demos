@@ -903,6 +903,27 @@ async function main() {
   await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
   await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
   await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
+  // Tasks made over MCP (6BjqQaeN0XKqfcRPYq4w): daily and monthly, the unit always named, an owner's task its owner's.
+  await env.withSecurityRulesDisabled(async (c) => {
+    const task = { projectId: "p1", kind: "task", name: "Weekly blog post", frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null };
+    await setDoc(doc(c.firestore(), "scheduleSeries/t1"), task);
+    await setDoc(doc(c.firestore(), "scheduleSeries/t2"), { ...task, ownerEmail: "sam@ph.example" });
+    await setDoc(doc(c.firestore(), "scheduleSeries/t3"), { ...task, ownerEmail: "ada@ph.example" });
+  });
+  const taskAs = (id, who, patch) => () => updateDoc(doc(as(who), `scheduleSeries/${id}`), patch);
+  await check("An admin can make a task daily", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "day" } }));
+  await check("An admin can make a task monthly on a day up to 28", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "month", dayOfMonth: 28 } }));
+  await check("An admin CANNOT set a day some months lack", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "month", dayOfMonth: 29 } }));
+  await check("An admin CANNOT set a day of the month on a weekly task", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week", dayOfMonth: 3 } }));
+  await check("An admin CANNOT run a task every 2 days", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "tuesday", time: "07:00", unit: "day" } }));
+  await check("An older page CANNOT turn a task weekly by leaving its unit out", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "friday", time: "09:15" } }));
+  await check("An admin CANNOT rename a task or change its instructions from a browser", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, name: "Mine", instructions: "Something else" }));
+  await check("An admin CANNOT pause another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
+  await check("An admin CANNOT ask for a run now of another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
+  await check("An admin can remove another member's own task", "allow", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: false }));
+  await check("An admin CANNOT switch another member's own task back on", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: true }));
+  await check("An admin can change and pause their own task", "allow", taskAs("t3", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp(), frequency: { every: 1, weekday: "tuesday", time: "08:00", unit: "week" } }));
+  await check("An owner who is not an admin CANNOT change their task", "deny", taskAs("t2", MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: true, pausedAt: serverTimestamp() }));
   // Contract-change review (ZmEWDC40NYOiojehfPjk): the automation flags a
   // dependent; no browser can set, fake or dismiss the flag.
   await check("A human editor CANNOT set contractReview", "deny", () =>
