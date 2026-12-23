@@ -22,7 +22,6 @@ require_once __DIR__ . '/faq-answers.php';
 require_once __DIR__ . '/comparison.php';
 require_once __DIR__ . '/omni-platforms.php';
 require_once __DIR__ . '/cta.php';
-require_once __DIR__ . '/alternatives.php';
 require_once __DIR__ . '/calculators-wp.php';
 require_once __DIR__ . '/home-industries.php';
 require_once __DIR__ . '/legacy-copy.php';
