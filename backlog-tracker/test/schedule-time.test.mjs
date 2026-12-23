@@ -33,6 +33,16 @@ await test("the CommonJS copy is generated from the module and matches it", () =
   for (const k of Object.keys(st)) assert.ok(k in c, `CommonJS copy exports ${k}`);
 });
 
+await test("a recurring run's ticket is due 24 hours before its start, not a moment sooner", () => {
+  const start = NOW + 3 * 24 * 3600e3;
+  assert.strictEqual(st.SERIES_TICKET_LEAD_MS, 24 * 3600e3);
+  assert.strictEqual(st.seriesTicketDue(start, NOW), false);
+  assert.strictEqual(st.seriesTicketDue(start, start - st.SERIES_TICKET_LEAD_MS - 1), false);
+  assert.strictEqual(st.seriesTicketDue(start, start - st.SERIES_TICKET_LEAD_MS), true);
+  assert.strictEqual(st.seriesTicketDue(new Date(start), start + 1), true, "a start that has passed is due");
+  assert.strictEqual(st.seriesTicketDue(null, NOW), false);
+});
+
 await test("a Sydney wall time is that instant in summer (AEDT) and winter (AEST)", () => {
   assert.strictEqual(new Date(st.sydneyWallToInstant("2026-12-22T09:00").ms).toISOString(), "2026-12-21T22:00:00.000Z");
   assert.strictEqual(new Date(st.sydneyWallToInstant("2026-07-01T09:00").ms).toISOString(), "2026-06-30T23:00:00.000Z");

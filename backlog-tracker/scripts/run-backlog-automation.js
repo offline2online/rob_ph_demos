@@ -1990,9 +1990,10 @@ async function sweepScheduledBuilds(now = Date.now()) {
 // ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
 // One ticket a week that runs a check and closes itself; the rules are in
 // functions/weekly-visibility.js. Every run of this job: settle what ended
-// (finished, failed, stalled, dropped or archived), then make sure one ticket is
-// upcoming. The session never creates it, so a bad week cannot end the chain,
-// and running this twice finds the ticket the first pass made.
+// (finished, failed, stalled, dropped or archived), then make sure the next run is
+// planned: a time on the series record, and a ticket from 24 hours before its start
+// (s6Z6U1Z7eiLydXhyDKK0). The session never creates it, so a bad week cannot end
+// the chain, and running this twice finds the ticket the first pass made.
 async function getDocOrNull(docPath) {
   const res = await fetch(`${FIRESTORE_BASE}/${docPath}`, { headers: await firestoreHeaders() });
   if (res.status === 404) return null;
@@ -2112,8 +2113,9 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     await patchDocFields(seriesPath, { runNowHandledAt: new Date(asked.asked) });
     console.log(`[weekly-visibility] run now: ${asked.ticket ? `created ${asked.ticket.id}` : "a run is already going, nothing created"}`);
   }
-  const made = plan.needsNext ? await createNextWeeklyRun(cards, settings, now) : null;
-  await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings), now);
+  // Only 24 hours before its start (s6Z6U1Z7eiLydXhyDKK0): until then the run is a time on the series record.
+  const made = plan.needsNext && weekly.nextDue(cards, settings, now, series) ? await createNextWeeklyRun(cards, settings, now, series) : null;
+  await syncSeries(seriesPath, series, weekly.seriesState(cards, series, settings, now), now);
   // Its own failure never stops the weekly check: the next pass tries again.
   try { await sweepAnswerEngineFixes(cards, now); } catch (err) { console.error(`[answer-engine-fixes] sweep failed: ${err.message}`); }
   return made;
@@ -2218,10 +2220,10 @@ async function syncSeries(seriesPath, series, state, now) {
   // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
   await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });
 }
-async function createNextWeeklyRun(cards, settings, now) {
+async function createNextWeeklyRun(cards, settings, now, series = null) {
   const count = weekly.missedInARow(cards);
   const last = cards.filter((c) => c.weeklyCheck.state === "missed" && weekly.isRegular(c)).sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-  const next = weekly.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
+  const next = weekly.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null, series);
   const made = await createItem(next.id, next.fields);
   if (made) cards.push({ id: next.id, ...next.fields });
   console.log(`[weekly-visibility] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);

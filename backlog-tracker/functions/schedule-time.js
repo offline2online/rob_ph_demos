@@ -21,6 +21,7 @@
 //   scheduleDuePlan(item, project, now, ctx) → what the sweep does with a ticket
 //   scheduleChipText(item, now)      → the card's line, or ""
 //   nextStart(frequency, after, last) → a recurring task's next start
+//   seriesTicketDue(at, now)         → a recurring run's ticket may exist (24 hours before its start)
 //   scheduleWaiting(item)            → off the board, in the Scheduled panel
 //   scheduleRows(project, items, series, now) → the panel's rows (also over MCP)
 //
@@ -43,6 +44,13 @@ const SCHEDULE_TZ_LABEL = "Sydney time";
 const SCHEDULE_STALE_MS = 24 * 60 * 60 * 1000;
 // How far ahead a start time may be set.
 const SCHEDULE_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+// A recurring task's run gets its ticket only this long before its start (ticket
+// s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours before").
+// Until then the run is a time on its series record (nextRunAt) and a row in the
+// Scheduled panel, with no ticket anywhere.
+const SERIES_TICKET_LEAD_MS = 24 * 60 * 60 * 1000;
+// True once a run starting at `at` may have its ticket.
+const seriesTicketDue = (at, now = Date.now()) => Number.isFinite(toMs(at)) && toMs(at) - now <= SERIES_TICKET_LEAD_MS;
 
 function toMs(v) {
   if (v == null || v === "") return NaN;
@@ -344,4 +352,4 @@ function nextRunText(row, now = Date.now()) {
 }
 const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };
 
-module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };
+module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, SERIES_TICKET_LEAD_MS, seriesTicketDue, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };

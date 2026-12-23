@@ -394,6 +394,9 @@ menu. Full rules: `REQUIREMENTS.md` → "The Scheduled panel".
 
 The weekly search and AI visibility check is a ticket in this project that runs,
 closes itself and is followed by next week's (Mondays 6:40 am Sydney time).
+A run's ticket is made only 24 hours before its start; until then it is the
+"next run" time on the task's row in the Scheduled panel, with no ticket in
+Backlog (23 Dec 2026; one made earlier is withdrawn and made again a day before).
 `sweepWeeklyVisibility` in the backlog automation keeps the chain
 (`functions/weekly-visibility.js`), so a failed, stalled, dropped or archived run
 only costs that week: the next ticket says "Last weekly check was missed" under

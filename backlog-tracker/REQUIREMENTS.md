@@ -198,6 +198,9 @@ blog post".
 }
 ```
 
+`nextRunAt` with no `nextItemId` is the usual state: a run has no ticket until 24
+hours before its start ("The Scheduled panel" → "A recurring run's ticket").
+
 Every member may read it. Only an admin may change it from a browser, and only
 the first group's `frequency`, `enabled`, `paused` and the request times, stamped
 with their own address and the server's time (`firestore.rules`). Nobody creates
@@ -5766,6 +5769,19 @@ generated copy), the page in `public/js/schedule-panel.js`.
   "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
   throughout. A recurring task is one row whatever the number of its tickets; its
   past runs open in the row, each linking to its ticket.
+- **A recurring run's ticket is made 24 hours before its start, never earlier**
+  (ticket s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours
+  before the schedule commencement"). Until then the run is a time on its series
+  record (`nextRunAt`, `nextItemId` null) and the task's row in the panel shows it
+  as the next run, with a name that is not a link: there is no ticket in Backlog,
+  in the panel's lists or over MCP. The one rule is `seriesTicketDue` /
+  `SERIES_TICKET_LEAD_MS` in `public/js/schedule-time.js`, for every recurring
+  task. A run's ticket found waiting more than 24 hours ahead (made under the
+  earlier rule, or left behind by a change of day or a resume) is withdrawn:
+  archived with a comment, counted neither as a run nor as a missed one, and made
+  again a day before the start. A ticket a person gave another time by hand, a
+  flagged one and a paused task's are left alone. A one-off ticket is the
+  person's own ticket and is not affected: it waits in the panel as before.
 - **On the board or in the panel, never neither.** `scheduleWaiting` is the one
   test: in Backlog, with a start time, not building and not built. The column,
   its count, the project total, Ready for Dev, Groom Backlog and Select all leave
@@ -5819,13 +5835,16 @@ complete, it schedules a new ticket for the following week." Rules in
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
   How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
   changed in the Scheduled panel or with the admin MCP tool
-  `set_visibility_check_schedule`; the upcoming ticket follows it unless a person
-  moved that ticket's time. The automation makes the record once, from the earlier
+  `set_visibility_check_schedule`; the planned run follows it, and so does its
+  ticket once it has one (from 24 hours before the start), unless a person
+  moved that ticket's time. A change that puts the run more than 24 hours away
+  withdraws the ticket instead of moving it. The automation makes the record once, from the earlier
   `consoleConfig/weeklyVisibility` setting (not read after that), and earlier run
   tickets join it (`scheduleSeriesId`).
 - **Paused.** No run is started and no ticket created, and an unstarted run is not
   a missed week; a run already going finishes. The upcoming ticket keeps its time.
-  On resume, a run whose time has passed moves to the next start; it is never
+  On resume, a run whose time has passed moves to the next start (its ticket is
+  withdrawn when that is more than 24 hours away, and made again a day before); it is never
   fired late. The series step runs before `sweepScheduledBuilds`, which also
   refuses a paused series' run by itself. A run that was due but had not begun when
   the check was paused (a usage limit held it, or its fire was to be retried) gets its time back and
@@ -5888,10 +5907,16 @@ complete, it schedules a new ticket for the following week." Rules in
 - **A Claude usage limit is not a miss.** The run stops with the tag and starts
   again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
   release does not hold its restart.
-- **Exactly one upcoming ticket.** The automation creates it, never the session,
-  only when no run is open, with an id made from the planned day and a
-  create-only write, so repeating the step creates nothing. A deleted ticket is
-  replaced; switching the check off is how it stops.
+- **At most one upcoming ticket, made 24 hours before its start.** The automation
+  creates it, never the session, only when no run is open and the planned start
+  is 24 hours away or less (`nextDue`), with an id made from the planned day and a
+  create-only write, so repeating the step creates nothing. Before that the run
+  is only `nextRunAt` on the series record, which the panel shows. A "Last weekly
+  check was missed" notice goes on the ticket when it is made. A deleted ticket is
+  replaced; switching the check off is how it stops. If the automation was away
+  for the whole day before a planned start, the ticket is still made, late, and
+  the usual rules start it or record it as missed, so no week is skipped silently
+  (not after a pause).
 - **It holds up nothing**: it joins no build lane, a closing release does not
   hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
   upcoming run alone.

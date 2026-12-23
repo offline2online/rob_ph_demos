@@ -12,8 +12,14 @@
 // automation (scripts/run-backlog-automation.js → sweepWeeklyVisibility) counts
 // what was really stored, writes the result comment, closes the ticket (straight to
 // Merged to Main as a no-deployment card; the finished run before it is archived)
-// and creates the next one. The chain is kept by the automation, never by the session,
+// and plans the next one. The chain is kept by the automation, never by the session,
 // so a run that fails, stalls, is dropped or is archived cannot break it.
+//
+// A run's ticket is made only 24 hours before its start (ticket s6Z6U1Z7eiLydXhyDKK0,
+// 23 Dec 2026; st.SERIES_TICKET_LEAD_MS). Until then the run is a time on the series
+// record (nextRunAt, no nextItemId), which the Scheduled panel shows as the next run. A
+// ticket found waiting further ahead than that (made under the earlier rule, or after a
+// change of day) is withdrawn and made again when its time is a day away.
 //
 // backlogItems.weeklyCheck (a pipeline field) marks these tickets:
 //   { kind: "visibility", catchUp, extra (a "Run now" run), at (the planned start),
@@ -51,6 +57,8 @@ const RUN_DEADLINE_MS = st.SCHEDULE_STALE_MS;
 const CATCH_UP_DELAY_MS = 20 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_REASON = "The run gave no reason.";
+// The start of the comment on a ticket withdrawn because its run is over 24 hours away.
+const EARLY_TEXT = "This run's ticket was withdrawn: a scheduled run gets its ticket only 24 hours before it starts.";
 // How old a check recorded by hand may be when a "Run now" run closes it (ticket VKGPBGfTuJgegLosCpiE).
 const HAND_CHECK_DAYS = 7;
 
@@ -131,12 +139,12 @@ function idFor(at, catchUp, taken = new Set()) {
 // No file paths or code names in the Outcome: the build order would queue other tickets behind it.
 function descFor(catchUp) {
   return `## Outcome
-Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened stays unchecked with the reason; an answer of Google's AI that did not show after two loads is recorded as not shown. ChatGPT, Perplexity, Gemini and Copilot are asked the same questions where the run can reach them, each recorded under its own name; one it cannot reach has no result and a reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next week's ticket is created automatically.
+Every active question in the three focus groups is checked on Google web search and on Google's AI answer, signed out, from each question's own location, and the results are recorded${catchUp ? ". This is the catch-up run" : ""}. Questions that have never been checked come first. A question whose page could not be opened stays unchecked with the reason; an answer of Google's AI that did not show after two loads is recorded as not shown. ChatGPT, Perplexity, Gemini and Copilot are asked the same questions where the run can reach them, each recorded under its own name; one it cannot reach has no result and a reason. This ticket changes data, not code: it has no patch, no test by a person and no deployment, and it closes itself with the result as a comment. The next run's ticket is created automatically, 24 hours before its start.
 
 ## Test steps
 1. When the run finishes, this ticket has a comment with the questions checked and missed and the change per category, and it is closed without passing through Ready for Testing.
 2. Search & AI visibility shows the new run date if anything was checked.
-3. Exactly one upcoming weekly check ticket exists.
+3. The Scheduled panel shows the next run's time; its ticket appears 24 hours before that, and never more than one is upcoming.
 
 ## Dependencies
 None
@@ -168,16 +176,20 @@ function ticketFor({ at, catchUp = false, extraFor = null, missed = null, taken,
 // Everything one sweep does. `cards` is every ticket carrying weeklyCheck, archived
 // ones included. The order matters: settle what ended, then make sure one is upcoming.
 //   settle: [{card, action: "finish" | "missed", reason}]
-//   cancel: [{card, reason}]  switched off, or its ticket was removed while paused
+//   cancel: [{card, reason}]  switched off, its ticket was removed while paused, or it
+//           waits more than 24 hours ahead (withdrawn; made again a day before its start)
 //   hold:   [{card, at}]  paused before a run that was already due had begun
 //   move:   [{card, at, resumed}]  the frequency changed, or its time passed while paused
-//   needsNext: true when no regular ticket is left open after `settle`
+//   needsNext: true when no regular ticket is left open after `settle`. Its ticket is
+//           made once nextDue() says its start is within 24 hours.
 // Paused: a run already going is settled as usual; the upcoming ticket keeps its
 // time, is not started (scheduleDuePlan) and is never a missed week; none is created.
 function sweepPlan(cards, settings, now) {
   const open = (cards || []).filter((c) => isWeekly(c) && isOpen(c));
   const out = { settle: [], cancel: [], hold: [], move: [], needsNext: false };
   const next = (card) => { const last = lastPlanned(cards.filter((c) => c !== card)); return nextStart(settings, Math.max(now, last), last); };
+  // The run's start is over 24 hours away: no ticket yet. Not a missed week.
+  const withdraw = (card, at) => out.cancel.push({ card, reason: `${EARLY_TEXT} It will be made again 24 hours before the run starts (${st.formatSydney(at)}). This is not a missed week.` });
   let left = 0;
   for (const card of open) {
     const started = hasStarted(card);
@@ -193,7 +205,11 @@ function sweepPlan(cards, settings, now) {
       }
       // Its time passed while the check was paused: it moves to the next start instead of being missed.
       const due = dueAt(card);
-      if ((card.status || "backlog") === "backlog" && due <= now && st.toMs(settings.resumedAt) > due) { left++; out.move.push({ card, at: next(card), resumed: true }); continue; }
+      if ((card.status || "backlog") === "backlog" && due <= now && st.toMs(settings.resumedAt) > due) {
+        const at = next(card);
+        if (st.seriesTicketDue(at, now)) { left++; out.move.push({ card, at, resumed: true }); } else withdraw(card, at);
+        continue;
+      }
     }
     // Before runOutcome: a week that passed while paused is not missed when the check is then removed.
     if (!settings.enabled && !started) { out.cancel.push({ card, reason: "The weekly check was switched off, so this run was cancelled." }); continue; }
@@ -205,7 +221,10 @@ function sweepPlan(cards, settings, now) {
     // Follow the frequency, unless a person moved this ticket's time by hand.
     if (!started && !card.weeklyCheck.catchUp && planned > now && st.toMs(card.scheduledBuildAt) === planned) {
       const want = next(card);
-      if (want !== planned) out.move.push({ card, at: want, resumed: false });
+      // Flagged: a person may be answering it, so it stays. Otherwise a ticket whose run is
+      // over 24 hours away is withdrawn, whether it was made early or its day has changed.
+      if (!st.seriesTicketDue(want, now) && !(card.blocked && card.blocked.reason) && (card.status || "backlog") === "backlog") { left--; withdraw(card, want); }
+      else if (want !== planned) out.move.push({ card, at: want, resumed: false });
     }
   }
   out.needsNext = settings.enabled && !settings.paused && left === 0;
@@ -213,13 +232,26 @@ function sweepPlan(cards, settings, now) {
 }
 const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isWeekly(c) && isRegular(c) && !c.weeklyCheck.catchUp && c.weeklyCheck.state !== "cancelled").map((c) => st.toMs(c.weeklyCheck.at) || 0));
 
-// The ticket to create when needsNext. The very first is the catch-up run.
-function nextTicket(cards, settings, now, missed = null) {
+// When the next regular run starts, with no ticket for it yet. The very first is the catch-up run.
+// `series`: the record as read. If the time it holds for a run with no ticket has passed (the
+// automation was away for the whole day before it), that run's ticket is still made, late, and the
+// usual rules start it, or record it as missed once it is over 24 hours late: a week is never
+// skipped without a trace. Not after a pause: a run is never fired late on resume.
+function nextPlanned(cards, settings, now, series = null) {
   const mine = (cards || []).filter(isWeekly);
-  const taken = new Set(mine.map((c) => c.id));
-  if (!mine.length) return ticketFor({ at: now + CATCH_UP_DELAY_MS, catchUp: true, taken, now });
+  if (!mine.length) return { at: now + CATCH_UP_DELAY_MS, catchUp: true };
   const last = lastPlanned(mine);
-  return ticketFor({ at: nextStart(settings, Math.max(now, last), last), missed, taken, now });
+  const stored = series && !series.nextItemId ? st.toMs(series.nextRunAt) : NaN;
+  if (stored > last && stored <= now && !(st.toMs(settings.resumedAt) > stored)) return { at: stored, catchUp: false };
+  return { at: nextStart(settings, Math.max(now, last), last), catchUp: false };
+}
+// True once that run is 24 hours away or less: only then does it get its ticket.
+const nextDue = (cards, settings, now, series = null) => st.seriesTicketDue(nextPlanned(cards, settings, now, series).at, now);
+// The ticket to create when needsNext and nextDue.
+function nextTicket(cards, settings, now, missed = null, series = null) {
+  const taken = new Set((cards || []).filter(isWeekly).map((c) => c.id));
+  const { at, catchUp } = nextPlanned(cards, settings, now, series);
+  return catchUp ? ticketFor({ at, catchUp, taken, now }) : ticketFor({ at, missed, taken, now });
 }
 
 // "Run now": one extra ticket, due at once, beside the upcoming one, which keeps
@@ -234,8 +266,9 @@ function runNowPlan(cards, series, now) {
 }
 
 // The automation's half of the series record: the next run and the runs so far,
-// newest first. A run whose ticket was deleted keeps its line.
-function seriesState(cards, series, settings) {
+// newest first. A run whose ticket was deleted keeps its line. With `now`, a next run
+// that has no ticket yet (it is over 24 hours away) is still given its time.
+function seriesState(cards, series, settings, now = null) {
   const mine = (cards || []).filter(isWeekly);
   const upcoming = mine.find((c) => isOpen(c) && isRegular(c) && !hasStarted(c) && (c.status || "backlog") === "backlog" && c.scheduledBuildAt);
   const fromCards = mine.filter((c) => (isOpen(c) ? hasStarted(c) : c.weeklyCheck.state !== "cancelled")).map((c) => {
@@ -250,7 +283,9 @@ function seriesState(cards, series, settings) {
   const have = new Set(mine.map((c) => c.id));
   const kept = (Array.isArray(series.runs) ? series.runs : []).filter((r) => r && r.itemId && r.state !== "running" && !have.has(r.itemId)).map((r) => ({ ...r, at: new Date(st.toMs(r.at)) }));
   const runs = [...fromCards, ...kept].sort((a, b) => b.at - a.at).slice(0, RUNS_KEPT);
-  const nextAt = upcoming && settings.enabled && !settings.paused ? new Date(st.toMs(upcoming.scheduledBuildAt)) : null;
+  const on = settings.enabled && !settings.paused;
+  const planned = !upcoming && on && now != null && mine.length ? nextPlanned(mine, settings, now, series).at : NaN;
+  const nextAt = upcoming && on ? new Date(st.toMs(upcoming.scheduledBuildAt)) : Number.isFinite(planned) ? new Date(planned) : null;
   return { nextItemId: upcoming ? upcoming.id : null, nextRunAt: nextAt, runs };
 }
 
@@ -377,6 +412,6 @@ const firstStart = (item, fired) => (isWeekly(item) && fired.sessionId && !item.
 
 module.exports = {
   KIND, PROJECT_ID, SETTINGS_DOC, SERIES_ID, WEEKDAYS, DEFAULTS, SURFACES, AI_ENGINES, RUN_DEADLINE_MS, CATCH_UP_DELAY_MS, NO_REASON,
-  timeProblem, settingsFrom, settingsText, seriesFrom, nextStart, isWeekly, hasStarted, titleFor, runOutcome, finalOutcome, ticketFor, sweepPlan, nextTicket, runNowPlan, seriesState, isRegular,
+  timeProblem, settingsFrom, settingsText, seriesFrom, nextStart, isWeekly, hasStarted, titleFor, runOutcome, finalOutcome, ticketFor, sweepPlan, nextTicket, nextPlanned, nextDue, runNowPlan, seriesState, isRegular, EARLY_TEXT,
   missedInARow, runResult, missedText, resultComment, fireText, firstStart,
 };

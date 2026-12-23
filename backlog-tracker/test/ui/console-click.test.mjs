@@ -1941,7 +1941,7 @@ const scenarios = [
       Object.assign(s.docs.backlogItems.b1, { boardOwnerEmail: "editor@ph.example" });
       s.docs.projects[PID].memberEmails = ["editor@ph.example"];
       s.docs.projects.p2 = { name: "Weekly Project", createdAt: t(T0), memberEmails: ["editor@ph.example"] };
-      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "hidden", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
+      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
       return s;
     },
     async run(c) {
@@ -1949,6 +1949,9 @@ const scenarios = [
       await c.page.selectOption("#board-group-by", "epic");
       await c.click('.sched-strip .sched-btn[data-project-id="p2"]', "Scheduled in Weekly Project, above the epic lanes");
       await c.waitText('.sched-row[data-row-id="weekly"]', "Mondays, 6:40 am");
+      // Its next run has no ticket until 24 hours before it (s6Z6U1Z7eiLydXhyDKK0): the row is there, its name is not a link.
+      await c.visible('.sched-row[data-row-id="weekly"] span.sched-name', "the task's name, as plain text");
+      assert.strictEqual(await c.page.locator('.sched-row[data-row-id="weekly"] button.sched-name').count(), 0, "no ticket to open yet");
       await c.click('.sched-row[data-row-id="weekly"] .sched-menu-btn', "⋮");
       await c.waitText('.sched-row[data-row-id="weekly"] .project-options-menu', "Only an admin can change");
       await c.page.keyboard.press("Escape"); await c.page.keyboard.press("Escape");

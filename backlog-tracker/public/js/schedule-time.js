@@ -19,6 +19,7 @@
 //   scheduleDuePlan(item, project, now, ctx) → what the sweep does with a ticket
 //   scheduleChipText(item, now)      → the card's line, or ""
 //   nextStart(frequency, after, last) → a recurring task's next start
+//   seriesTicketDue(at, now)         → a recurring run's ticket may exist (24 hours before its start)
 //   scheduleWaiting(item)            → off the board, in the Scheduled panel
 //   scheduleRows(project, items, series, now) → the panel's rows (also over MCP)
 //
@@ -41,6 +42,13 @@ export const SCHEDULE_TZ_LABEL = "Sydney time";
 export const SCHEDULE_STALE_MS = 24 * 60 * 60 * 1000;
 // How far ahead a start time may be set.
 export const SCHEDULE_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+// A recurring task's run gets its ticket only this long before its start (ticket
+// s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours before").
+// Until then the run is a time on its series record (nextRunAt) and a row in the
+// Scheduled panel, with no ticket anywhere.
+export const SERIES_TICKET_LEAD_MS = 24 * 60 * 60 * 1000;
+// True once a run starting at `at` may have its ticket.
+export const seriesTicketDue = (at, now = Date.now()) => Number.isFinite(toMs(at)) && toMs(at) - now <= SERIES_TICKET_LEAD_MS;
 
 export function toMs(v) {
   if (v == null || v === "") return NaN;
