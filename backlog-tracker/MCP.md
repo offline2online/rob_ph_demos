@@ -510,7 +510,7 @@ as text until Anthropic switches on its MCP Apps host.
 | --- | --- | --- | --- | --- | --- |
 | `create_backlog_item` (always into the Backlog column; optional `scheduledBuildAt` — see "Scheduled builds" below; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
 | `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`, `scheduledBuildAt`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
-| `add_item_comment` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen, numbered artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
+| `add_item_comment`, `set_ticket_state`, `append_ticket_context` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
 | | `create_project_document` / `update_project_document` / `delete_project_document` | | `report_skill_miss` (tags a real gap, never edits the skill's own content) | | |
 | | `create_interface` / `update_interface` / `delete_interface` (an interface joins any two projects or concepts: pass `endpoints` `[{type, id}, {type, id}]`, or `projectIds` for two projects; `update_interface` can re-point with `endpoints`) | | | | |
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
@@ -1013,6 +1013,30 @@ list it as a prompt to attach. An agent never calls `prompts/get` by itself,
 which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
+
+### Ticket context: the agents' file, and short comments
+
+Every ticket has a context file for agents, apart from its comments
+(`functions/ticket-context.js`; `ROUTINE_INSTRUCTIONS.md` → "Ticket context").
+Access is the ticket's own: a ticket you cannot see answers "No ticket with id …".
+
+- `get_ticket_context` (`itemId`): the current state only. `history: true` adds
+  the dated history, oldest first, about 60,000 characters a page (`nextCursor`
+  → `cursor`).
+- `set_ticket_state` (`itemId`, `currentState`, `expectedUpdatedAt?`): rewrites
+  the current state, up to 100,000 characters. The version it replaces goes to
+  the history. Refused on another member's agent ticket. With `expectedUpdatedAt`, a state rewritten since you read it is
+  refused rather than replaced.
+- `append_ticket_context` (`itemId`, `text`, `kind?`): one history entry of any
+  length. Each is its own document, so two sessions can append at once.
+- `add_item_comment` is for people: 2 lines, 160 characters. A longer comment is
+  shortened on the thread (`shortened: true` in the answer and in
+  `get_backlog_item`'s `notes`) and stored whole in the history; `fail_testing`
+  does the same with a long reason. A build session is given the full text of a
+  comment sent over MCP, so a decision is read word for word.
+  The same comment sent again within 10 minutes is stored once (`added: false`, `duplicate: true`).
+- Once the ticket is live the file is closed: the current state is the final
+  summary and both write tools refuse.
 
 ### Question bank over MCP
 

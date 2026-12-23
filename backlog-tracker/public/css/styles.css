@@ -360,6 +360,14 @@ body {
 .card.is-deleting { pointer-events: none; }
 .modal-header .ei-delete { margin-left: auto; min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
 .modal-panel.ap-sheet .modal-header .ei-delete + .modal-close { margin-left: 4px; }
+/* A ticket's ⋮ menu, beside Delete and Close (9Gxdfdteegh4JzjnJ1La). */
+.modal-header .ticket-options { margin-left: auto; }
+.modal-header .ticket-options + .ei-delete, .modal-panel.ap-sheet .modal-header .ticket-options + .modal-close { margin-left: 4px; }
+.modal-header .ticket-options-btn { min-width: 32px; min-height: 32px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; }
+.ticket-options-btn .material-symbols-outlined { font-size: 20px; }
+.modal-header .ticket-options-menu { left: auto; right: 0; min-width: 200px; }
+.modal-header .ticket-options-menu[hidden] { display: none; }
+@media (pointer: coarse) { .modal-header .ticket-options-btn, .ticket-options .options-menu-item { min-width: 44px; min-height: 44px; } }
 @media (pointer: coarse) { .modal-header .ei-delete { min-width: 44px; min-height: 44px; } }
 .delete-status {
   position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 1100; /* above every sheet and the chat launcher */
@@ -781,9 +789,9 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
    and kills the default <a> underline that .notify-claude-btn-working's
    cursor:default would otherwise leave in place. */
 .notify-claude-btn-clickable { cursor: pointer; text-decoration: none; }
-.project-options { position: relative; flex-shrink: 0; }
+.project-options, .ticket-options { position: relative; flex-shrink: 0; }
 .project-options-btn { font-size: 18px; line-height: 1; padding: 7px 11px; }
-.project-options-menu {
+.project-options-menu, .ticket-options-menu {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 15;
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .14); min-width: 250px; max-width: 88vw;
@@ -1449,6 +1457,14 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .ei-note-meta > * { min-width: 0; overflow-wrap: anywhere; }
 .ei-note-meta > span { flex-shrink: 0; overflow-wrap: normal; }
 .ei-note-text { margin: 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Where a ticket stands, above its comments, and its agent context (ticket-context-view.js). */
+.ticket-standing { background: var(--primary-tint); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; min-width: 0; }
+.ticket-standing p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.tc-ticket { margin: 0 0 12px; color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.tc-meta { margin: 0 0 8px; font-size: 12px; color: var(--text-muted); }
+.tc-body { min-width: 0; overflow-wrap: anywhere; }
+.tc-entry { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+#tc-state { margin-bottom: 16px; }
 /* Why this ticket came back (rejection-summary.js): one headline and one
    line per earlier send-back, above the comment thread. */
 .rejection-summary { background: var(--danger-tint); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; min-width: 0; }

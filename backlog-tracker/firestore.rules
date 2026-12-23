@@ -736,6 +736,23 @@ service cloud.firestore {
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
       }
+
+      // The ticket's agent context (functions/ticket-context.js): read by
+      // whoever may read the ticket, never written from a browser. The history
+      // is append-only for the automation account too.
+      function contextTicketReadable() {
+        let ticket = get(/databases/$(database)/documents/backlogItems/$(itemId)).data;
+        return isBoardReader() && (ownsTicket(ticket) || routedToMe(ticket));
+      }
+      match /context/{docId} {
+        allow read: if seesAll() || contextTicketReadable();
+        allow write: if isAutomationAccount();
+      }
+      match /contextHistory/{entryId} {
+        allow read: if seesAll() || contextTicketReadable();
+        allow create: if isAutomationAccount();
+        allow update, delete: if false;
+      }
     }
 
     // A recurring scheduled task (36KDXzYu1f8PehhD51rM): how often it runs, whether
