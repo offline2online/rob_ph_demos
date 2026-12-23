@@ -5812,26 +5812,17 @@ complete, it schedules a new ticket for the following week." Rules in
   `google-ai-overview`, never-checked questions first, and records rows with
   `record_visibility_check`. It gets no skills, tests or patch instructions, and
   a patch on such a ticket is never landed.
-- **Then the other AI engines, each on its own** (23 Dec 2026): `chatgpt`,
-  `perplexity`, `gemini` and `copilot` (`AI_ENGINES` in `weekly-visibility.js`),
-  one at a time after Google, the exact question with no follow-up, signed out
-  where the engine allows it. They are not required: an engine the run cannot
-  reach, or not for every question, has no rows for what it did not answer and one
-  reason in `weeklyCheck.unreachedEngines` (`[{surface, reason}]`), and never makes
-  the week a missed one. Nor do they stand in for Google: a run that reached only
-  other engines keeps their rows and is still a missed week. The result comment has
-  a line per engine with its own counts. Another source is never recorded under an engine's name.
 - **Never an invented result.** A question that could not be opened, or whose AI
   answer did not show, has no row and a reason. The result is counted from the
   stored rows for the run's date, not from what the session says.
 - **One date per run**: the Sydney day of its first start (`weeklyCheck.startedAt`),
   given to the session in its text. A restart, even after midnight, keeps it; rows
   under another date are not counted.
-- **It closes itself.** With at least one Google result: a comment (checked and missed
+- **It closes itself.** With at least one result: a comment (checked and missed
   per surface, change per group since the run before, reasons), then straight to
   Merged to Main as `noDeploymentRequired`, never through Ready for Testing or
   the train; the finished run before it is archived. No Staff Kanban ticket.
-- **A missed week** is a run that reported an error, checked nothing on Google, was
+- **A missed week** is a run that reported an error, checked nothing, was
   archived or moved, or had not finished 24 hours after its time (stalled,
   flagged, or dropped by the scheduler). It is archived with the reason and a
   count of any results it saved first (they are kept), and the
@@ -8393,35 +8384,12 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     createdByEmail, updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
     instead. `visibilityChecks/{runDate_surface_questionId}` `{runDate, surface,
-    questionId, industry, question (the text when checked), siteRank (1-20,
+    questionId, industry, question (the text when checked), siteRank (1-10,
     "none", or null when the surface has no ranking), named, cited (true, false,
-    or null when not checked), otherVendors[], citedSources[] (domains),
-    sourceLabels[] (optional source names, below), notes,
+    or null when not checked), otherVendors[], citedSources[] (domains), notes,
     recordedAt, recordedByEmail}`: members read; written only by the MCP tool
     `record_visibility_check` (rules deny clients). Surfaces are an open list:
-    `google-web`, `google-ai-overview`, `web-search`, `chatgpt`, `perplexity`,
-    `gemini`, `copilot`, or any lower-case slug.
-  - **AI engines, never mixed (23 Dec 2026):** the weekly run asks five AI engines
-    (`AI_ENGINES` in `visibility-core.js`): Google's AI answer
-    (`google-ai-overview`), ChatGPT, Perplexity, Gemini and Copilot. Every named and
-    cited share, the trend, ranking, competitors added from the data, target to
-    beat, Fix next, Named instead, question scores and category cards count
-    **Google's AI answer only** (`ANSWER_SURFACE`), so a new engine never moves them.
-    Each engine has its own line in the latest run by surface (`headToHead`) and its
-    own shares, trend and vendor counts (`engines`). On the page, buttons above "PH
-    vs competitors" choose the engine for that chart, the scorecard and the weekly
-    trend (Google's first); one no run has reached reads "Not checked yet". The
-    question's side panel shows the latest answer of every engine.
-  - **Page 2 (23 Dec 2026):** `siteRank` takes 1 to 20. 11 to 20 is page 2 and
-    reads "Page 2 (#14)" in the grid, the side panel and Support › Answer Engine, so progress shows before
-    the top 10. **Ranked still counts 1 to 10 only** (`isTop10`), and a question on
-    page 2 is still a content gap. "none" means not in the first 20 results; rows
-    before this date looked at the first 10, so it still reads "Not in top 10".
-  - **Source labels (23 Dec 2026):** an answer often shows a source's name and not
-    its domain. `sourceLabels` (optional, up to 30 of 80 characters) keeps those
-    names as shown, beside `citedSources` in the side panel (latest answer and
-    history). A name is never turned into a domain, and never counts as a vendor's
-    website being cited.
+    `google-web`, `google-ai-overview`, `web-search`, or any lower-case slug.
   - **Seed:** the first call of any of the three MCP tools runs the seed steps,
     each once, in order, each under its own marker in `consoleConfig`, with
     fixed ids, so a step never runs twice and never puts back an edited or
@@ -8542,27 +8510,6 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        Each starting competitor is named in one alternatives and one comparison
        question, so the wording favours none. Create-only. After it, 52 active
        questions, 14 of them Omni-channel personalisation.
-    12. `visibilitySeedCoverage` (23 Dec 2026: measure the three focus groups
-       evenly; `COVERAGE_QUESTIONS`), all active with no rows (the weekly run
-       records their baseline). Nine Digital signage for retail questions,
-       `retail-digital-signage-06` to `-14`: "Best digital signage software for
-       retail stores", "Best digital signage software Australia" (location
-       Australia), "OptiSigns / Yodeck / ScreenCloud alternatives for retail" (three
-       questions, the vendors this group's AI answers name most), "Digital signage
-       software that sells advertising to brands", "Digital signage that changes
-       content using loyalty and POS data", "Digital signage for pharmacies" and
-       "Self-hosted digital signage software for retail chains". Five Omni-channel
-       personalisation questions, `omnichannel-personalisation-15` to `-19`:
-       "Bloomreach alternatives for retail", "Braze alternatives for retail",
-       "Klaviyo alternatives for omnichannel retail", "Personalisation software for
-       in-store screens and staff tablets" and "Self-hosted personalisation platform
-       for retail". `omnichannel-personalisation-04` is set inactive, whoever last
-       edited it, its text and rows kept: Google answers it with help desk and
-       point-of-sale tools, another market. `omnichannel-personalisation-20`,
-       "Software to personalise the in-store experience using online customer data",
-       takes its place in the order. After it, 66 active questions: 33 Retail media,
-       19 Omni-channel personalisation, 14 Digital signage for retail; each
-       category's card shows its number.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -8574,7 +8521,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     the section reads "Not checked yet".
   - **Shares (per industry, latest run):** **Ranked top 10**: questions with a
     top-10 `siteRank` on any surface, of the questions whose ranking was checked
-    (a non-null `siteRank`). **Named in AI answers** / **Site cited**: `google-ai-overview` rows with
+    (a non-null `siteRank`). **Named in AI answers** / **Site cited**: rows with
     `named` / `cited` true, of the rows where it was checked. Each metric reads
     the latest run that checked it, and its change is in percentage points
     against the previous run that checked it ("–" with none). Rows count by run,
@@ -8586,8 +8533,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     tools share. Top to bottom:
     1. **Summary.** The date of the last check, with an amber warning when it is
        more than 7 days old (`STALE_DAYS`, local calendar days; a category whose own
-       last check is older than that is named even when another's is fresh; a run that
-       reached only other AI engines does not count as a check), and
+       last check is older than that is named even when another's is fresh), and
        "n questions never checked", a button that filters the grid to them. One
        card per category: PH's and the leader's share of AI answers, each with
        its "n of m", the gap, and its change against the previous run's gap:
@@ -8621,7 +8567,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        - **Trend:** PH's distance from the best competitor's score against the
          question's previous run ("–" with one run).
        - **A row opens a side panel** with the latest answer per surface (result,
-         vendors named, cited sources and source labels, notes), every score and every run.
+         vendors named, cited sources, notes), every score and every run.
        - This is the tracked search questions only (`list_visibility_questions`).
          The website's own questions and answers are in Support › Answer Engine,
          which the section's heading links to once.
@@ -8711,7 +8657,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Top performers added from the data (ticket goHunyb85omM2rNY1m70; Rob, 22 Dec
     2026: track PH against the vendors that perform best in AI answers).** After
     every run each focus group's vendors are ranked by share of AI answers (rows
-    where `named` was checked, Google's AI answer only) over the last four runs
+    where `named` was checked, whatever the surface) over the last four runs
     that have an AI answer (a run where none showed does not use up a place). The
     top 5, named in at least two of those answers, are tracked beside the fixed
     competitors, everywhere a competitor is counted (`TOP_RULE`, `rankVendors`,
@@ -8835,10 +8781,6 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     default list and is kept, with its history, under the **Inactive** chip; its side
     panel carries an Inactive pill. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
-  - **MCP, per engine (23 Dec 2026):** `get_visibility_summary` returns `engines` per
-    group, `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`, the five
-    in order and then any other engine with an answer (`latestRun` null for one no
-    run has reached); a question's `latest` rows carry `sourceLabels`.
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
     "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
@@ -11013,10 +10955,9 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     another topic set in `visibility-core.js`); a website industry is not a category.
   - **AI performance** only where the question is tied to a visibility question: it came
     from one (`source.kind` visibility), or it asks the same question as one
-    (`questionKey` equal). It shows the last run that checked it on Google: the best search
-    rank, and whether Google's AI answer named and cited Personalisation Hub. The other
-    AI engines' last answers are in the drawer only, each with its date (23 Dec 2026).
-    "Not checked yet" when no Google run has; "Not tracked" when there is no tie. Never estimated.
+    (`questionKey` equal). It shows the last run that checked it: the best search rank,
+    and whether an AI answer named and cited Personalisation Hub. "Not checked yet" when
+    no run has; "Not tracked" when there is no tie. Never estimated.
   - **A question** (`#question-bank/<id>`) opens in a drawer: the live answer, the change
     that waits, web page, help articles, AI performance per surface, sources, fact check,
     near-duplicates, details (came from, variant, position, website sync state) and

@@ -44,7 +44,7 @@ const PAGE_SIZE = 50;
 const HEAD_HELP = {
   articles: "The Help Centre articles the answer links to. A link to an article that does not exist, or is not on the website, is marked.",
   categories: "The search and AI topic the question serves.",
-  ai: "The last weekly check of the visibility question this one is tied to: its best search rank, and whether Google's AI answer named and cited Personalisation Hub. The question's own page also has the other AI engines' answers. Not tracked: it is not tied to one.",
+  ai: "The last weekly check of the visibility question this one is tied to: its best search rank, and whether AI answers named and cited Personalisation Hub. Not tracked: it is not tied to one.",
   sources: "What the answer's facts rest on.",
 };
 const EVENT_LABELS = { created: "Added", changed: "Changed", "change-proposed": "Change asked for", "retire-requested": "Retirement asked for", "take-off-requested": "Removal from its page asked for", "taken-off": "Taken off its page", reviewed: "Fact checked", published: "Published", retired: "Retired", decided: "Decided", withdrawn: "Change withdrawn" };
@@ -393,7 +393,7 @@ export function mountQuestionBankSection({ db, canEdit, isOwner, apiHeaders, art
     out.push(part("Help Centre articles", arts.length ? `<ul class="vis-hist" data-qb-articles>${arts.map((a) => `<li data-qb-article="${esc(a.key)}"><a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.title)}</a>${ARTICLE_STATE_LABELS[a.state] ? `<span class="vis-pill" data-qb-article-flag="${esc(a.state)}">${esc(ARTICLE_STATE_LABELS[a.state])}</span>` : ""}</li>`).join("")}</ul>` : NONE));
     const ai = row ? row.ai : { tracked: false };
     out.push(part("AI performance", !ai.tracked ? `<span class="vis-none" data-qb-ai-detail="none">Not tracked</span>`
-      : `<div data-qb-ai-detail="tracked">${ai.rows.length || ai.engines.length ? `<ul class="vis-hist">${ai.rows.concat(ai.engines).map((r) => `<li><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-hist-more">${esc([resultText(r), r.runDate === ai.runDate ? "" : `checked ${fmtDay(r.runDate)}`].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul>` : `<span class="vis-none">Not checked yet</span>`}<span class="vis-hist-more">${esc([ai.question.text, ai.runDate ? `checked ${fmtDay(ai.runDate)}` : ""].filter(Boolean).join(" · "))}</span></div>`, HEAD_HELP.ai));
+      : `<div data-qb-ai-detail="tracked">${ai.rows.length ? `<ul class="vis-hist">${ai.rows.map((r) => `<li><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-hist-more">${esc(resultText(r))}</span></li>`).join("")}</ul>` : `<span class="vis-none">Not checked yet</span>`}<span class="vis-hist-more">${esc([ai.question.text, ai.runDate ? `checked ${fmtDay(ai.runDate)}` : ""].filter(Boolean).join(" · "))}</span></div>`, HEAD_HELP.ai));
     out.push(part("Sources", e.sources.length ? `<ul class="vis-hist">${sourcesHtml(e.sources)}</ul>` : NONE));
     // The fact check of the live text (or a proposed one): its marks, then what the reviewer said.
     const marks = e.status === "retired" ? [] : marksOf(e);

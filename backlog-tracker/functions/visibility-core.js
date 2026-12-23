@@ -18,10 +18,10 @@
 //     check row's question always exists.
 //   visibilityChecks/{runDate_surface_questionId}: one row per question per
 //     surface per run: {runDate "YYYY-MM-DD", surface, questionId, industry,
-//     question (the text when checked), siteRank (1-20: 11-20 is page 2; "none" when the site is
-//     not in the top 20, or, before 23 Dec 2026, the top 10; null when the surface has no ranking), named / cited
+//     question (the text when checked), siteRank (1-10, "none" when the site is
+//     not in the top 10, null when the surface has no ranking), named / cited
 //     (true, false, or null when not checked), otherVendors[], citedSources[]
-//     (domains), sourceLabels[] (source names an answer shows without a domain), notes}. Server-written only (MCP record_visibility_check); the
+//     (domains), notes}. Server-written only (MCP record_visibility_check); the
 //     doc id makes a re-sent run replace its rows instead of adding to them.
 // And, read only, the board's search and AI work tickets (backlogItems whose title
 // starts "Search & AI:" or "SEO": workFromItems) for the work status list and the
@@ -32,9 +32,6 @@
 // Ticket goHunyb85omM2rNY1m70: beside each group's fixed competitors, the vendors AI answers name
 // most are tracked too (trackedVendors, TOP_RULE; never one in EXCLUDED_VENDORS), and each group
 // has a target to beat (targetToBeat, targetQuestions) that the weekly optimisation run works from.
-// 23 Dec 2026: ChatGPT, Perplexity, Gemini and Copilot are checked beside Google's
-// AI answer. Shares are never mixed across engines: every named and cited share, the trend, the
-// ranking and the target to beat are Google's AI answer (ANSWER_SURFACE); `engines` holds each engine's own.
 
 // The nine website industries (personalisationhub.com/industries/<slug>/), the
 // same map as INDUSTRY_NAMES in funnel-core.js (test/visibility.test.mjs checks).
@@ -70,16 +67,12 @@ const isFocusGroup = (v) => VIS_FOCUS_GROUPS.includes(String(v || ""));
 // rows and history stay stored.
 const VIS_RETIRED_GROUPS = ["convenience", "grocery", "connected-experiences"];
 // The surfaces checked so far. The list is open: any lower-case slug is accepted
-// (claude, grok, ...), these only get a friendlier label.
-const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Google AI Overview", "web-search": "Web search",
-  chatgpt: "ChatGPT", perplexity: "Perplexity", gemini: "Gemini", copilot: "Copilot" };
+// (perplexity, chatgpt, ...), these only get a friendlier label.
+const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Google AI Overview", "web-search": "Web search" };
 const KNOWN_SURFACES = Object.keys(SURFACE_LABELS);
-// The engine the headline figures are from, and every AI engine the weekly run asks, in the order shown.
-const ANSWER_SURFACE = "google-ai-overview";
-const AI_ENGINES = [ANSWER_SURFACE, "chatgpt", "perplexity", "gemini", "copilot"];
 const SURFACE_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500, location: 60, labels: 30, label: 80 };
+const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500, location: 60 };
 const BASELINE_DATE = "2026-12-12";
 
 const isIndustrySlug = (v) => Object.prototype.hasOwnProperty.call(VIS_INDUSTRY_NAMES, String(v || ""));
@@ -318,33 +311,6 @@ const OMNI_QUESTIONS = [
   "Dynamic Yield vs Salesforce Personalization",
   "Emarsys vs MoEngage",
 ].map((text, i) => ({ id: `omnichannel-personalisation-${String(i + 5).padStart(2, "0")}`, industry: "omnichannel-personalisation", text, active: true, order: i + 5 }));
-// ── Even coverage of the three focus groups (23 Dec 2026) ───────────────────
-// Digital signage for retail had 5 questions against Retail media's 33: nine more, three of them
-// alternatives to the vendors its AI answers name most. Five more for Omni-channel personalisation,
-// and its question 04 replaced: Google answers it with help desk and point-of-sale tools, which is
-// another market. 04 is set inactive, never reworded or deleted, so its rows stay what was asked; the
-// replacement takes its place in the order. One seed step, no rows: the weekly run records the baseline.
-const SIGNAGE_QUESTIONS = [
-  ["Best digital signage software for retail stores", null],
-  ["Best digital signage software Australia", "Australia"],
-  ["OptiSigns alternatives for retail", null],
-  ["Yodeck alternatives for retail", null],
-  ["ScreenCloud alternatives for retail", null],
-  ["Digital signage software that sells advertising to brands", null],
-  ["Digital signage that changes content using loyalty and POS data", null],
-  ["Digital signage for pharmacies", null],
-  ["Self-hosted digital signage software for retail chains", null],
-].map(([text, location], i) => ({ id: `retail-digital-signage-${String(i + 6).padStart(2, "0")}`, industry: "retail-digital-signage", text, active: true, order: i + 6, ...(location ? { location } : {}) }));
-const OMNI_MORE_QUESTIONS = [
-  "Bloomreach alternatives for retail",
-  "Braze alternatives for retail",
-  "Klaviyo alternatives for omnichannel retail",
-  "Personalisation software for in-store screens and staff tablets",
-  "Self-hosted personalisation platform for retail",
-].map((text, i) => ({ id: `omnichannel-personalisation-${i + 15}`, industry: "omnichannel-personalisation", text, active: true, order: i + 15 }));
-const OMNI_SWAP = { retire: "omnichannel-personalisation-04",
-  add: { id: "omnichannel-personalisation-20", industry: "omnichannel-personalisation", text: "Software to personalise the in-store experience using online customer data", active: true, order: 4 } };
-const COVERAGE_QUESTIONS = SIGNAGE_QUESTIONS.concat(OMNI_MORE_QUESTIONS, [OMNI_SWAP.add]);
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 function dec15SeedChecks() {
@@ -361,13 +327,10 @@ function dec15SeedChecks() {
 // ── Normalising stored documents ─────────────────────────────────────────────
 const str = (v) => (v == null ? "" : String(v));
 const tri = (v) => (v === true ? true : v === false ? false : null);
-// The lowest place recorded: the end of Google's second page. Only the top 10 counts as ranked.
-const RANK_MAX = 20;
-const isTop10 = (rank) => typeof rank === "number" && rank <= 10;
 function rankOf(v) {
   if (v === "none") return "none";
   const n = Number(v);
-  return v != null && v !== "" && Number.isInteger(n) && n >= 1 && n <= RANK_MAX ? n : null;
+  return v != null && v !== "" && Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
 }
 function normaliseQuestion(id, d) {
   const x = d || {};
@@ -385,7 +348,6 @@ function normaliseCheck(id, d) {
     siteRank: rankOf(x.siteRank), named: tri(x.named), cited: tri(x.cited),
     otherVendors: Array.isArray(x.otherVendors) ? x.otherVendors.map(str).filter(Boolean) : [],
     citedSources: Array.isArray(x.citedSources) ? x.citedSources.map(str).filter(Boolean) : [],
-    sourceLabels: Array.isArray(x.sourceLabels) ? x.sourceLabels.map(str).filter(Boolean) : [],
     notes: str(x.notes),
   };
 }
@@ -423,7 +385,7 @@ function cleanList(list, max, maxLen) {
   return out;
 }
 // record_visibility_check's input: {runDate, rows: [{questionId, surface, industry?,
-// siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?, notes?}]} against the
+// siteRank?, named?, cited?, otherVendors?, citedSources?, notes?}]} against the
 // stored questions (a Map of id -> normalised question). Returns {errors, rows}:
 // rows are the documents to write, each with its id; nothing is written on an error.
 function checkRowsFromInput(input, questionsById) {
@@ -451,7 +413,7 @@ function checkRowsFromInput(input, questionsById) {
     if (r.siteRank === "none" || r.siteRank === 0) siteRank = "none";
     else if (r.siteRank != null && r.siteRank !== "") {
       const n = Number(r.siteRank);
-      if (!Number.isInteger(n) || n < 1 || n > RANK_MAX) bad.push("siteRank is 1 to 20, \"none\" when the site is not in the top 20, or null when the surface has no ranking.");
+      if (!Number.isInteger(n) || n < 1 || n > 10) bad.push("siteRank is 1 to 10, \"none\" when the site is not in the top 10, or null when the surface has no ranking.");
       else siteRank = n;
     }
     for (const k of ["named", "cited"]) if (r[k] != null && typeof r[k] !== "boolean") bad.push(`${k} is true, false or null.`);
@@ -470,7 +432,6 @@ function checkRowsFromInput(input, questionsById) {
       named: tri(r.named), cited: tri(r.cited),
       otherVendors: cleanList(r.otherVendors, VIS_LIMITS.vendors, VIS_LIMITS.vendor),
       citedSources: sources.slice(0, VIS_LIMITS.sources),
-      sourceLabels: cleanList(r.sourceLabels, VIS_LIMITS.labels, VIS_LIMITS.label),
       notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes),
     });
   });
@@ -481,13 +442,12 @@ function checkRowsFromInput(input, questionsById) {
 const pct = (n, of) => (of ? Math.round((n / of) * 1000) / 10 : null);
 // One run's three shares for one industry's rows.
 //   ranked: questions with a top-10 rank on any surface, of the questions with a ranking checked.
-//   named / cited: one engine's AI answers naming / citing the site, of its answers where it was checked.
-function runShares(rows, engine = ANSWER_SURFACE) {
+//   named / cited: AI answers naming / citing the site, of the answers where it was checked.
+function runShares(rows) {
   const rankQ = new Map();
   let named = 0, namedOf = 0, cited = 0, citedOf = 0;
   for (const r of rows) {
-    if (r.siteRank != null) rankQ.set(r.questionId, rankQ.get(r.questionId) || isTop10(r.siteRank));
-    if (engineOf(r) !== engine) continue;
+    if (r.siteRank != null) rankQ.set(r.questionId, rankQ.get(r.questionId) || typeof r.siteRank === "number");
     if (r.named != null) { namedOf++; if (r.named) named++; }
     if (r.cited != null) { citedOf++; if (r.cited) cited++; }
   }
@@ -499,8 +459,6 @@ function runShares(rows, engine = ANSWER_SURFACE) {
   };
 }
 const METRICS = ["ranked", "named", "cited"];
-// The engine an AI answer came from; a stored row with no surface is Google's.
-const engineOf = (r) => r.surface || ANSWER_SURFACE;
 // ── PH vs competitors, and vendors also named (tickets 3HzORHZRWJdeNCzfWzxm,
 // 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn) ───
 // Two lists of tracked vendors, each in the order shown. COMPETITORS: the vendors
@@ -687,12 +645,7 @@ const competitorNames = (comps = COMPETITORS) => listText(comps.map((k) => k.nam
 // Why a vendor is in ALSO_NAMED, for the page's info tooltip.
 const alsoNamedTip = (k) => `Tracked to see whether Personalisation Hub appears next to ${k.name}; not a competitor`;
 // ── Top performers and the target to beat (ticket goHunyb85omM2rNY1m70) ─────
-// An answer the headline figures count: Google's only, so shares are never mixed across engines.
-const isAiRow = (r) => r.named != null && Boolean(r.runDate) && engineOf(r) === ANSWER_SURFACE;
-// Google's rows, its web results and its AI answer: every row but another engine's answer.
-const isGoogleRow = (r) => engineOf(r) === ANSWER_SURFACE || (r.named == null && !AI_ENGINES.includes(r.surface));
-// A run with a figure in it for the engine it was measured for, or a search rank (runShares).
-const hasFigures = (run) => METRICS.some((m) => run[m].of > 0);
+const isAiRow = (r) => r.named != null && Boolean(r.runDate);
 const aiDatesOf = (rows) => [...new Set(rows.filter(isAiRow).map((r) => r.runDate))].sort(byDate);
 // The AI answers of the last TOP_RULE.runs runs up to (and with) one: {dates, rows, questions, thin}.
 function rankWindow(rows, upTo) {
@@ -802,11 +755,14 @@ function weekOf(date) {
   return d.toISOString().slice(0, 10);
 }
 const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-// A group's runs, latest shares with the change against the previous run that checked the same
-// metric, and the weekly trend, with one engine's named and cited shares.
-function engineMeasures(rows, engine) {
+// One industry's runs, latest shares with the change against the previous run
+// that checked the same metric, the weekly trend, "named instead" and the
+// question drill-down.
+function industrySummary(slug, questions, checks) {
+  const qs = questions.filter((q) => q.industry === slug).sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
+  const rows = checks.filter((r) => r.industry === slug && r.runDate);
   const dates = [...new Set(rows.map((r) => r.runDate))].sort(byDate);
-  const runs = dates.map((date) => ({ date, ...runShares(rows.filter((r) => r.runDate === date), engine) }));
+  const runs = dates.map((date) => ({ date, ...runShares(rows.filter((r) => r.runDate === date)) }));
   const latest = {};
   const pts = (a, b) => Math.round((a - b) * 10) / 10;
   for (const m of METRICS) {
@@ -823,35 +779,15 @@ function engineMeasures(rows, engine) {
   // Weekly trend: the latest run in each week, per metric.
   const weeks = new Map();
   for (const r of runs) {
-    if (!hasFigures(r)) continue; // a run on another engine only
     const w = weekOf(r.date);
     const cur = weeks.get(w) || { week: w };
     for (const m of METRICS) if (r[m].of > 0) cur[m] = r[m].share;
     weeks.set(w, cur);
   }
   const trend = [...weeks.values()].sort((a, b) => byDate(a.week, b.week)).map((w) => ({ week: w.week, ranked: w.ranked ?? null, named: w.named ?? null, cited: w.cited ?? null }));
-  return { runs, latest, trend };
-}
-// The engines of a group, each on its own: the five the weekly run asks, with nothing in them until a
-// run has reached one, then any other engine with an answer:
-// [{surface, name, latestRun, runs, latest, trend, vendorRuns}].
-function enginesOf(rows, comps, also) {
-  const others = [...new Set(rows.filter((r) => r.named != null).map(engineOf))].filter((s) => !AI_ENGINES.includes(s)).sort();
-  return AI_ENGINES.concat(others).map((surface) => {
-    const vendorRuns = vendorShareRuns(rows, comps, also, surface);
-    return { surface, name: surfaceLabel(surface), latestRun: vendorRuns.length ? vendorRuns[vendorRuns.length - 1].runDate : null, ...engineMeasures(rows, surface), vendorRuns };
-  });
-}
-// One industry's runs, latest shares and trend (Google's AI answer: ANSWER_SURFACE), every engine's
-// own (engines), "named instead" and the question drill-down.
-function industrySummary(slug, questions, checks) {
-  const qs = questions.filter((q) => q.industry === slug).sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
-  const rows = checks.filter((r) => r.industry === slug && r.runDate);
-  const { runs, latest, trend } = engineMeasures(rows, ANSWER_SURFACE);
   // Named instead: every vendor named in this industry's answers, with how many answers named it.
-  // Google's (its web results too) only: the other engines' vendors are in their own head-to-head and trend.
   const vendors = new Map();
-  for (const r of rows.filter(isGoogleRow)) for (const v of r.otherVendors) {
+  for (const r of rows) for (const v of r.otherVendors) {
     const k = v.toLowerCase();
     const cur = vendors.get(k) || { vendor: v, count: 0, lastSeen: "" };
     cur.count++; if (r.runDate > cur.lastSeen) cur.lastSeen = r.runDate;
@@ -875,19 +811,19 @@ function industrySummary(slug, questions, checks) {
   return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows,
     competitors: comps.map(({ aliases, ...k }) => k), droppedCompetitors: tracked.dropped, ranking: { ...tracked.ranking, vendors: tracked.ranking.vendors.slice(0, 10) },
     targetToBeat: target, targetQuestions: targetQuestions(questionRows, comps, target), alsoNamed: also.map(({ key, name }) => ({ key, name })), headToHead: headToHead(rows, comps, also),
-    baselineDate: runs.length ? runs[0].date : null, vendorRuns: vendorShareRuns(rows, comps, also), engines: enginesOf(rows, comps, also),
+    baselineDate: runs.length ? runs[0].date : null, vendorRuns: vendorShareRuns(rows, comps, also),
     uncheckedCount: questionRows.filter((q) => q.active && !q.latest.length).length };
 }
-// Per run, oldest first, the share of one engine's AI answers (rows where naming Personalisation Hub
+// Per run, oldest first, the share of AI answers (rows where naming Personalisation Hub
 // was checked) that name Personalisation Hub, and that name each of the group's competitors
 // and also-named vendors (ticket QYFI58W1pVdzP0lvK08R; per group since CmyZ9LwO1iig8O16FmhS):
 // {runDate, answers, ph: {n, share}, <key>: {n, share}}. The page charts Personalisation Hub
 // and the competitors only. A run with no AI answer is left out.
-function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED, engine = ANSWER_SURFACE) {
+function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED) {
   const dates = [...new Set(rows.filter((r) => r.runDate).map((r) => r.runDate))].sort(byDate);
   const out = [];
   for (const runDate of dates) {
-    const ai = rows.filter((r) => r.runDate === runDate && r.named != null && engineOf(r) === engine);
+    const ai = rows.filter((r) => r.runDate === runDate && r.named != null);
     if (!ai.length) continue;
     const ph = ai.filter((r) => r.named).length;
     const run = { runDate, answers: ai.length, ph: { n: ph, share: pct(ph, ai.length) } };
@@ -901,7 +837,7 @@ const surfaceOrder = (s) => { const i = KNOWN_SURFACES.indexOf(s); return i < 0 
 // top 10 nor named nor cited.
 function isAbsent(latestRows) {
   if (!latestRows.length) return false;
-  return latestRows.every((r) => !isTop10(r.siteRank) && r.named !== true && r.cited !== true);
+  return latestRows.every((r) => typeof r.siteRank !== "number" && r.named !== true && r.cited !== true);
 }
 // The section's groups: the filtered one only (even with nothing in it), or the three focus
 // groups (VIS_FOCUS_GROUPS, ticket CmyZ9LwO1iig8O16FmhS), in tab order, each even with nothing
@@ -925,12 +861,11 @@ function visibilitySummary(questions, checks, industry) {
     targetToBeat: s.targetToBeat, targetQuestions: s.targetQuestions,
     competitors: s.competitors, droppedCompetitors: s.droppedCompetitors, ranking: s.ranking, alsoNamed: s.alsoNamed,
     headToHead: s.headToHead,
-    engines: s.engines.map((e) => ({ surface: e.surface, name: e.name, latestRun: e.latestRun, named: e.latest.named, cited: e.latest.cited, trend: e.trend.filter((t) => t.named != null || t.cited != null).map(({ week, named, cited }) => ({ week, named, cited })), vendorRuns: e.vendorRuns })),
     absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, location: q.location, latest: q.latest.map(resultView) })),
     uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.latest.length).map((q) => ({ id: q.id, text: q.text, location: q.location })),
   }));
 }
-const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, sourceLabels: r.sourceLabels || [], notes: r.notes || null });
+const resultView = (r) => ({ runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, notes: r.notes || null });
 
 // ── Scorecard and work status (ticket QYFI58W1pVdzP0lvK08R) ─────────────────
 // The groups' order everywhere a list is sorted: the focus groups in tab order, then the
@@ -1049,7 +984,7 @@ function fmtPoints(c) {
 }
 function rankText(r) {
   if (!r) return "–";
-  return typeof r.siteRank === "number" ? (isTop10(r.siteRank) ? `#${r.siteRank}` : `Page 2 (#${r.siteRank})`) : r.siteRank === "none" ? "Not in top 10" : "";
+  return typeof r.siteRank === "number" ? `#${r.siteRank}` : r.siteRank === "none" ? "Not in top 10" : "";
 }
 function answerText(r) {
   if (!r || (r.named == null && r.cited == null)) return "";
@@ -1058,7 +993,7 @@ function answerText(r) {
   if (r.cited != null) parts.push(r.cited ? "cited" : "not cited");
   return parts.join(", ");
 }
-// "#7" / "Page 2 (#14)" / "Not in top 10" / "Not named, not cited" / "#3 · Named, cited".
+// "#7" / "Not in top 10" / "Not named, not cited" / "#3 · Named, cited".
 function resultText(r) {
   const parts = [rankText(r), answerText(r)].filter((s) => s && s !== "–");
   return parts.length ? parts.join(" · ") : "–";
@@ -1082,4 +1017,4 @@ function trendLines(trend, w, h) {
   return out;
 }
 
-module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, VIS_FOCUS_GROUPS, isFocusGroup, VIS_RETIRED_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, ANSWER_SURFACE, AI_ENGINES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, ONQ_QUESTIONS, FUSION_ENGAGIS_QUESTIONS, OMNI_QUESTIONS, SIGNAGE_QUESTIONS, OMNI_MORE_QUESTIONS, OMNI_SWAP, COVERAGE_QUESTIONS, dec15SeedChecks, RANK_MAX, isTop10, normaliseQuestion, locationOf, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, VENDORS, GROUP_VENDORS, EXCLUDED_VENDORS, VENDOR_SPELLINGS, TOP_RULE, competitorsFor, alsoNamedFor, COMPETITORS, ALSO_NAMED, DEPRECATED_NAMED_FIELDS, DEPRECATED_NAMED_ALIASES, RIVAL, vendorKey, isExcludedVendor, vendorOf, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, alsoNamedCount, headToHeadText, alsoNamedText, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, isAiRow, isGoogleRow, hasFigures, rankVendors, trackedVendors, targetToBeat, targetQuestions, gapText, vendorNames, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, aimedAtOf, workFromItems, workForGroup, workForFocus, VIS_TAB_ROUTE, visTabHash, visTabFromHash, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
+module.exports = { VIS_INDUSTRY_NAMES, VIS_INDUSTRIES, VIS_TOPIC_NAMES, VIS_TOPICS, VIS_GROUP_NAMES, VIS_GROUPS, VIS_FOCUS_GROUPS, isFocusGroup, VIS_RETIRED_GROUPS, SURFACE_LABELS, KNOWN_SURFACES, VIS_LIMITS, BASELINE_DATE, isIndustrySlug, isTopicSlug, isGroupSlug, isSurface, industryLabel, surfaceLabel, industrySlugOf, isValidDate, checkId, SEED_QUESTIONS, RETAIL_MEDIA_QUESTIONS, BROADSIGN_QUESTION, EVALUATION_QUESTIONS, OBJECTION_TAGS, SWAP_QUESTIONS, BASELINE_AI_ROWS, UNCHECKED_AI_QUESTIONS, RETAIL_MEDIA_AI_ROWS, seedChecks, retailMediaSeedChecks, baselineAiChecks, uncheckedAiCheckIds, DEC15_DATE, DEC15_QUESTIONS, DEC15_BASELINE, ONQ_QUESTIONS, FUSION_ENGAGIS_QUESTIONS, OMNI_QUESTIONS, dec15SeedChecks, normaliseQuestion, locationOf, normaliseCheck, questionFromInput, domainOf, checkRowsFromInput, runShares, METRICS, VENDORS, GROUP_VENDORS, EXCLUDED_VENDORS, VENDOR_SPELLINGS, TOP_RULE, competitorsFor, alsoNamedFor, COMPETITORS, ALSO_NAMED, DEPRECATED_NAMED_FIELDS, DEPRECATED_NAMED_ALIASES, RIVAL, vendorKey, isExcludedVendor, vendorOf, namesCompetitor, namesRival, headToHeadCounts, headToHead, competitorCount, alsoNamedCount, headToHeadText, alsoNamedText, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, rankVendors, trackedVendors, targetToBeat, targetQuestions, gapText, vendorNames, weekOf, industrySummary, vendorShareRuns, isAbsent, buildVisibility, visibilitySummary, resultView, SCORECARD_ORDER, scorecardSort, WORK_TITLE_PREFIXES, isSeoGeoTitle, WORK_COLUMNS, workGroupsOf, dayOf, aimedAtOf, workFromItems, workForGroup, workForFocus, VIS_TAB_ROUTE, visTabHash, visTabFromHash, workMarkers, timeAxis, seriesLines, fmtShare, fmtPoints, rankText, answerText, resultText, trendLines };
