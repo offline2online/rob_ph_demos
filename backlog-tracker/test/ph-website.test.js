@@ -132,6 +132,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // paragraph in each hero, move the rest word for word to a band after it and size the H1 (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hero-fix-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 23 Dec 2026 (jmvbW9v9PN8X4ans730C): the AI model wording on four pages: each page's sentence becomes the ticket's text naming OpenAI,
+// Anthropic, Google Gemini and LTX as examples of the defaults, and nothing else on the page changes (pure functions on fixture pages, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "ai-model-wording.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (CzF19shxuN94GBbYNMQj): the rebuilt omnichannel personalisation page: its Elementor sections (one H1, heading order, copy
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "omnichannel-page.test.mjs")], { encoding: "utf8" });
