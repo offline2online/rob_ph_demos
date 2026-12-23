@@ -1014,7 +1014,8 @@ async function main() {
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
   for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40],
-    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }]]) {
+    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }],
+    ["factClaims", []], ["factCheckNotApplicable", "It names no other company."], ["factCheck", { status: "passed" }], ["factCheckResult", { checkId: "x" }], ["deployRefusal", { status: "open" }]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
@@ -1022,6 +1023,20 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/i1"), { triageDecision: { triageId: "x", route: "rebuild" } }, { merge: true }));
   await check("A human editor CANNOT ask for a triage session (triageRequestedAt)", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/p1"), { triageRequestedAt: new Date(), triageScope: { itemIds: ["i1"] } }, { merge: true }));
+  // The fact check before testing, and reading its sources (23 Dec 2026).
+  await check("The checking session (automation user) can write its answer", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { factCheckResult: { checkId: "x", model: "claude-opus-5-6", runId: "s" } }, { merge: true }));
+  await check("The automation user keeps the pages' words beside the ticket", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1/factSources/0"), { url: "https://kevel.com/", text: "x" }));
+  await check("A human editor CANNOT write a source's words", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1/factSources/0"), { text: "forged" }));
+  for (const [field, value] of [["factCheckRequestedAt", new Date()], ["factCheckScope", { itemIds: ["i1"] }], ["deployRefused", null]]) {
+    await check(`A human editor CANNOT write projects.${field}`, "deny", () => setDoc(doc(as(MEMBER), "projects/p1"), { [field]: value === null ? { key: "k" } : value }, { merge: true }));
+  }
+  await check("The automation user can ask for a source page", "allow", () => setDoc(doc(as(BOT), "sourceReads/s1"), { url: "https://kevel.com/" }));
+  await check("...but never write its answer", "deny", () => setDoc(doc(as(BOT), "sourceReads/s1"), { result: { outcome: "read" } }, { merge: true }));
+  await check("...nor create one with an answer in it", "deny", () => setDoc(doc(as(BOT), "sourceReads/s2"), { url: "https://kevel.com/", result: { outcome: "read" } }));
+  await check("A human editor CANNOT ask for a source page", "deny", () => setDoc(doc(as(MEMBER), "sourceReads/s3"), { url: "https://kevel.com/" }));
+  await check("A human editor CANNOT read a source page's answer", "deny", () => getDoc(doc(as(MEMBER), "sourceReads/s1")));
+  await check("The automation user clears its request away", "allow", () => deleteDoc(doc(as(BOT), "sourceReads/s1")));
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
   // Send-back causes (23 Dec 2026): a review kick-back always names one.

@@ -669,6 +669,52 @@ async function click(db, mod, extra = {}) {
     assert.ok(!db.__state.backlogItems.c.triage.fire);
   });
 
+  // The fact check before testing (a1url1yfUzDeQ2TIRPyZ).
+  await test("a fact check starts a session of its own per ticket, recorded on the card, and its answer starts the automation at once", async () => {
+    const sd = seed();
+    const fc = require("../functions/fact-check");
+    const claims = [{ statement: "Kevel lets you build your own platform.", urls: ["https://www.kevel.com/a"] }];
+    const open = { factClaims: claims, factCheck: { id: "2026-12-23T01:00:00.000Z", status: "requested", tries: 1, pending: fc.claimsOf({ factClaims: claims }).map((c) => c.hash), pages: [{ url: "https://www.kevel.com/a", outcome: "read", reason: "", doc: "0" }] } };
+    Object.assign(sd.backlogItems.a, open);
+    Object.assign(sd.backlogItems.b, open, { factCheckResult: { checkId: open.factCheck.id } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    const after = { name: "PH Website", factCheckRequestedAt: ts(5), factCheckScope: { itemIds: ["a", "b"], requestedAt: ts(5) } };
+    const ask = (b) => mod.notifyOnProjectFactCheck({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => after } } });
+    try { await ask(after); assert.strictEqual(stub.calls.length, 0); await ask({}); } finally { global.fetch = realFetch; }
+    assert.strictEqual(stub.calls.length, 1, "the one with no answer yet");
+    for (const w of ["=== FACT CHECK REQUEST for", claims[0].statement, "https://www.kevel.com/a (read: factSources/0)", "BOARD ACCESS"]) assert.ok(stub.calls[0].includes(w), w);
+    assert.deepStrictEqual([db.__state.backlogItems.a.factCheck.fire.sessionId, db.__state.backlogItems.a.factCheck.status], ["session_1", "requested"]);
+    let dispatched = 0;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onBacklogItemReadyForAutomation({ params: { itemId: "a" }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const answered = { ...open, factCheckResult: { checkId: open.factCheck.id } };
+    try { await write(open, answered); await write(answered, { ...answered, title: "t" }); await write(open, { ...open, factCheckResult: { checkId: "older" } }); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a Deploy session that stops with an error starts the automation, which takes a refused ticket off", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    let dispatched = 0;
+    const realFetch = global.fetch;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onProjectReadyForAutomation({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const at = (status, more) => ({ deployRoutine: { status, sessionId: "s", ...more } });
+    try { await write(at("in-progress"), at("error")); await write(at("error"), at("error", { x: 1 })); await write(at("in-progress"), at("done")); await write(at("in-progress"), at("error", { sessionId: null })); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a source page request is answered once, on its own document", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), secrets);
+    const sets = [];
+    const event = (data) => ({ params: { readId: "r1" }, data: { after: { data: () => data, ref: { set: async (d, o) => sets.push([d, o]) } } } });
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/" }));
+    assert.deepStrictEqual([sets.length, sets[0][0].result.outcome, sets[0][1]], [1, "refused", { merge: true }]);
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/", result: { outcome: "refused" } }));
+    assert.strictEqual(sets.length, 1);
+  });
+
   await test("the advisor's decision, and a session that could not start, each start the automation at once", async () => {
     const mod = loadIndex(makeFakeDb(seed()), { ...secrets, GH_DISPATCH_TOKEN: "gh" });
     const open = { triage: { id: "x", status: "requested" } }, answered = { ...open, triageDecision: { triageId: "x", route: "rebuild" } };

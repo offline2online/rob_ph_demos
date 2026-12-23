@@ -231,7 +231,9 @@ service cloud.firestore {
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
       return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
         // The automation's request to the advisor about sent-back tickets.
-        "triageRequestedAt", "triageScope"])
+        "triageRequestedAt", "triageScope",
+        // Its request for a fact check, and what a refused Deploy to Main held.
+        "factCheckRequestedAt", "factCheckScope", "deployRefused"])
         // The project's own Routine (Flow 8/9): only an admin says one is set.
         && (!changed.hasAny(["routineBoundAt"]) || isAdmin())
         && (!changed.hasAny(["trainLocked"]) || incoming().trainLocked == true)
@@ -559,6 +561,11 @@ service cloud.firestore {
         // build is told, and that the advisor owns the ticket. The automation
         // acts on them, so a browser never writes them.
         "triage", "triageDecision", "fixNote", "advisorOwned",
+        // The fact check before testing (23 Dec 2026, functions/fact-check.js):
+        // the statements, the checking run's answer and what has passed. And a
+        // ticket refused at deploy for its own content. A browser never writes
+        // them: a pass is what lets a ticket land.
+        "factClaims", "factCheckNotApplicable", "factCheck", "factCheckResult", "deployRefusal",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the
@@ -758,6 +765,12 @@ service cloud.firestore {
       // branch, so — like patchFiles on the card — never a browser's to
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
+        allow read, write: if isAutomationAccount();
+      }
+
+      // The words of the pages a ticket's statements rest on, for the session that
+      // checks them (functions/fact-check.js). Gone once the check is settled.
+      match /factSources/{docId} {
         allow read, write: if isAutomationAccount();
       }
 
@@ -2123,6 +2136,16 @@ service cloud.firestore {
     // settings/deployQueue (wPoSOXfp8Em06Vzp3Cz7) is the deploy queue the
     // automation keeps with its service account: no browser writes it, an
     // admin included — a queue entry decides which train merges next.
+    // A vendor page a session asks the server to read (functions/source-pages.js,
+    // onSourceReadRequested). The request is the automation user's alone, holds an
+    // address and nothing else, and only the server writes the answer.
+    match /sourceReads/{readId} {
+      allow read, delete: if isBoardAutomation();
+      allow create: if isBoardAutomation()
+        && incoming().keys().hasOnly(["url"])
+        && incoming().url is string && incoming().url.size() <= 500;
+      allow update: if false;
+    }
     match /settings/{docId} {
       allow read: if isBoardReader();
       allow create, update: if isAdmin() && docId != "deployQueue"
