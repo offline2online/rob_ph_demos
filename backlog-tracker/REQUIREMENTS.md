@@ -2293,7 +2293,7 @@ entry `{target: "projectDoc" | "projectDoc.deleted", docId, projectId, name,
 contentMd, chars, replacedAt, replacedByEmail, via: "trigger"}` holding the
 BEFORE text. Creations, empty previous text, unchanged text and non-mirror
 documents record nothing. Sync writes to Requirements/README stay
-unrecorded (800k characters may not fit through a trigger event).
+unrecorded (1,000,000 bytes may not fit through a trigger event).
 
 **The rules enforce the same thing in the database** (`firestore.rules` →
 `projectDocs`). On a document that has a `sourcePath`, no caller but the
