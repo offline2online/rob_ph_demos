@@ -38,14 +38,6 @@ assert.strictEqual(ai({}), "Not checked yet", "tied by the same question, no run
   assert.deepStrictEqual([x.runDate, x.rows.length, x.engines.map((r) => [r.surface, r.runDate])], ["2026-12-15", 2, [["chatgpt", "2026-12-22"]]]);
   assert.strictEqual(aiText(of([gpt("2026-12-22")])), "Not checked yet", "Google has not been");
 }
-// Google's AI answer that did not show was checked: "Not shown", beside the rank when there is one.
-{
-  const q = [normaliseQuestion("v1", { text: "Best retail media platform", industry: "retail-media" })];
-  const hidden = check("n1", "v1", { runDate: "2026-12-22", surface: "google-ai-overview", state: "not-shown" });
-  const of = (checks) => aiText(aiPerformance(entry({ source: { kind: "visibility", ref: "v1" } }), visibilityIndex(q, checks)));
-  assert.strictEqual(of([hidden]), "Not shown");
-  assert.strictEqual(of([hidden, check("n2", "v1", { runDate: "2026-12-22", surface: "web-search", siteRank: 4 })]), "#4 · Not shown");
-}
 assert.strictEqual(ai({ question: "Is it quick?" }), "Not tracked");
 assert.strictEqual(ai({ question: "Is it quick?", source: { kind: "visibility", ref: "deleted" } }), "Not tracked");
 

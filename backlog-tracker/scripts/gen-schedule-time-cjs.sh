@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.." || exit 1
   echo '// GENERATED from public/js/schedule-time.js by scripts/gen-schedule-time-cjs.sh — edit that file, then run this script.'
   sed 's/^export //' public/js/schedule-time.js
   echo
-  echo 'module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };'
+  echo 'module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, sydneyDay, nextStart, scheduleWaiting, outcomeLine, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };'
 } > functions/schedule-time.js

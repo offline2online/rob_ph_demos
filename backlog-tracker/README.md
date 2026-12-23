@@ -409,28 +409,6 @@ records why nothing was checked. Its Routine also needs the PH Agent Console
 connector, the only way to save results. Full rules: `REQUIREMENTS.md` → "The weekly
 visibility check".
 
-Until Google can be opened there, a check is recorded by hand: save the rows with
-`record_visibility_check`, then click Run now on the check's row in the Scheduled
-panel. That run closes the check with the hand-recorded rows.
-
-### Answer Engine fixes: each check leaves a ticket, and reports on the last ones (23 Dec 2026)
-
-When a weekly check closes with results, `sweepAnswerEngineFixes` creates one build
-ticket in PH Website, "Answer Engine fixes: week of <date>", for 9:00 am Sydney time that
-day (`functions/answer-engine-fixes.js`). Its brief comes from the stored rows: three
-questions per focus group, with the vendors named, the sources, our rank and the owner
-page. A ticket's target questions (`backlogItems.targetQuestionIds`: Edit item, or MCP) let
-later checks say whether it worked: the check's comment and Search & AI visibility →
-"Did last week's fixes work" show each question before and after, on Google's results only
-(`public/js/visibility-fixes.js`; its copy in `functions/` is made by
-`node test/visibility-fixes-copy.mjs --write`). The comment also lists answers waiting
-over seven days and fixes built but not live, and a gap that widened is under Needs
-attention. A question whose live fix still waits for its two checks is not asked for again,
-nor is one that reads "Needs another approach": two unchanged checks counted from the first
-of its fixes, which another weekly ticket never restarts. It leaves that state when a check
-moves, or when a fix that is not a weekly ticket goes live. Time, pause and remove: PH Website's Scheduled panel. Full rules:
-`REQUIREMENTS.md` → "The weekly fixes ticket".
-
 ### The deployment train — one branch and one PR per project
 
 **Late arrivals, the deploy queue and shared files (15 Nov 2026,
