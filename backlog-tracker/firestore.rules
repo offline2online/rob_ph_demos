@@ -229,7 +229,9 @@ service cloud.firestore {
     function humanProjectUpdateOk(changed) {
       // trainHold (incl. "queued", the deploy queue's hold) is the automation's too.
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
-      return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope"])
+      return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
+        // The automation's request to the advisor about sent-back tickets.
+        "triageRequestedAt", "triageScope"])
         // The project's own Routine (Flow 8/9): only an admin says one is set.
         && (!changed.hasAny(["routineBoundAt"]) || isAdmin())
         && (!changed.hasAny(["trainLocked"]) || incoming().trainLocked == true)
@@ -552,6 +554,11 @@ service cloud.firestore {
         "testRound", "sendBacks", "sendBackCount", "countedSendBacks",
         // The rework log's totals (23 Dec 2026).
         "buildCount", "reworkMinutes",
+        // The advisor takes every send-back first (23 Dec 2026): the
+        // automation's record of asking, the advisor's decision, what the next
+        // build is told, and that the advisor owns the ticket. The automation
+        // acts on them, so a browser never writes them.
+        "triage", "triageDecision", "fixNote", "advisorOwned",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the

@@ -1339,7 +1339,7 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
     },
   },
   {
@@ -1410,6 +1410,39 @@ const scenarios = [
       const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
       assert.ok(fit, "nothing runs off the side");
       if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/rework-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
+    name: "Send-backs: a held card says the advisor is choosing the fix, and the log shows the route and its minutes",
+    seed: () => {
+      const s = only("b1", "r1");
+      const at = (ms) => new Date(T0 + ms).toISOString();
+      const sb = { by: "review", who: "ph-reviewer", counted: true };
+      Object.assign(s.docs.backlogItems.b1, { deployCommit: "abc1", revertRequested: true, rebuildAfterRevert: true, triage: { id: at(0), status: "requested", from: "review", requestedAt: at(0) } });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, buildCount: 2, reworkMinutes: 27, sendBackCount: 3, countedSendBacks: 2, sendBacks: [
+        { ...sb, at: at(0), line: "no answer in time", cause: "code-wrong", route: "fallback", triageMinutes: 10, action: "rebuilt", minutes: 20 },
+        { ...sb, at: at(30000), by: "tests", counted: false, line: "the clock test failed", cause: "unrelated-test", route: "rerun-test", triageMinutes: 4, action: "carried-on", minutes: 4 },
+        { ...sb, at: at(60000), line: "one wrong sentence", cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 3 },
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"]', "Sent back · the advisor is choosing the fix");
+      assert.match(await c.page.getAttribute('.card[data-id="r1"] .round-chip', "title"), /Advisor: document corrected, code kept, decided in 3 min/);
+      await c.click('.card[data-id="r1"] .round-chip', "tap the Round chip");
+      await c.waitText('.card[data-id="r1"] .round-history', "Advisor: document corrected, code kept, decided in 3 min");
+      const list = await c.page.evaluate(() => { const e = document.querySelector('.card[data-id="r1"] .round-history'); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(list, "the list stays inside the card");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/triage-card-${c.width}.png` });
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Docs wrong · patched, 3 min Advisor: document corrected, code kept, decided in 3 min", "Advisor: logged as a flaky test and run again, decided in 4 min", "No usable advisor decision after 10 min: taken off and rebuilt as usual"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/triage-log-${c.width}.png` }); }
       assert.deepStrictEqual(await c.writes(), []);
     },
   },

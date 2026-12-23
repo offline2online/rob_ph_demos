@@ -14,6 +14,7 @@ const auto = require("../scripts/run-backlog-automation.js");
 const F = (n) => require(`../functions/${n}`);
 const [queue, preflight, order, requirement, routine, preview, schedule, rounds, lock, usage, weekly, owner, contract] =
   ["deploy-queue", "build-preflight", "build-order", "model-requirement", "notify-routine", "preview-links", "schedule-time", "test-rounds", "train-lock", "usage-limits", "weekly-visibility", "owner-firing", "contract-review"].map(F);
+const triage = F("triage");
 const heal = require("../scripts/kanban-e2e-heal");
 const docsImpact = require("../scripts/docs-impact");
 
@@ -167,10 +168,9 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     const { rejectionsOf } = await import("../public/js/rejection-summary.js");
     const { expr } = appended.find((a) => a.expr.startsWith("`Sent back automatically"));
     const text = "console tests (firestore-rules-test.yml) failed on this ticket's own commit cf61da7 while everything before it on deploy/x passed: https://x/1 (it failed again when re-run)";
-    const said = (o) => evaluate(expr, { summary: "The menu did not open on a tablet", text, wasApproved: false, plan: { action: "rebuild" }, ...o });
-    const loop = { sendBacks: [1, 2, 3].map((n) => ({ at: AT, by: "tests", category: "tests", line: `reason ${n}` })), sendBackCount: 3, countedSendBacks: 3 };
-    assert.strictEqual(short(said()), "Sent back automatically (Failed testing [tests]): Why: The menu did not open on a tablet\nNext: it is rebuilt by itself.");
-    assert.match(short(said({ plan: { action: "escalate", sentence: rounds.loopCapNote(loop) } })), /Next: the senior model rebuilds it\.$/);
+    const said = (o) => evaluate(expr, { summary: "The menu did not open on a tablet", text, wasApproved: false, plan: { action: "rebuild" }, triage, ...o });
+    assert.strictEqual(short(said()), "Sent back automatically (Failed testing [tests]): Why: The menu did not open on a tablet\nNext: the advisor picks the quickest safe fix.");
+    assert.match(short(said({ plan: { action: "escalate", sentence: plan({ autoRebuilds: 9 }, project).sentence } })), /Next: the senior model rebuilds it\.$/);
     assert.match(short(said({ summary: "" })), /The console tests failed\.\nNext/);
     for (const o of [{}, { summary: "a.test.js: the menu, which opens from the side of the page on a phone and from the top on a desktop, did not open at all on a tablet" }]) {
       const stored = short(said(o));
@@ -178,7 +178,12 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
       assert.ok(rejectionsOf([{ text: stored, at: AT }])[0].line.length > 20, stored);
       assert.strictEqual(rounds.backfillFields({ notes: [{ author: "backlog-automation", text: stored, at: AT }] }).countedSendBacks, 1);
     }
-    assert.match(short(rounds.loopCapNote(loop)), /^Sent back 3 times[^\n]*\nNext: the senior model/);
+    // The advisor's one comment on a send-back, with its reasoning (triage.js).
+    for (const route of ["requested", ...triage.ROUTES, "fallback"]) for (const takeOver of [false, true]) for (const landing of [false, true]) {
+      const plain = triage.noteText(route, { takeOver, landing });
+      assert.ok(plain.length <= 160 && plain.split("\n").length === 2, `short as written (${plain.length}): ${plain}`);
+      assert.strictEqual(short(triage.noteText(route, { takeOver, landing, why: `it reads \`a/b.js\` at ${SHA}`, reason: "Because the sentence is wrong. ".repeat(20) })), plain, "the reasoning goes to the history");
+    }
     assert.match(short(requirement.modelEscalation({ countedSendBacks: 2 }).note), /Raised to Advanced/);
   });
 
@@ -224,8 +229,9 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
   await test("coming off the release, and reverting what is live", () => {
     const gate = lock.wordpressGateNoteText;
     all([
-      [inPlace("Taken off the train", { commits: [SHA], item: { rebuildAfterRevert: true } }), /its change was reverted/, /rebuilt by itself/],
-      [inPlace("Taken off the train", { commits: [SHA], item: {} }), /waits in Backlog until someone starts it/],
+      [inPlace("Taken off the train", { commits: [SHA], item: { rebuildAfterRevert: true }, reland: null }), /its change was reverted/, /rebuilt by itself/],
+      [inPlace("Taken off the train", { commits: [SHA], item: { rebuildAfterRevert: true } }), /its change was reverted/, /the same change goes back on/],
+      [inPlace("Taken off the train", { commits: [SHA], item: {}, reland: null }), /waits in Backlog until someone starts it/],
       [inPlace("Could not take this ticket off the train", { blockedBy: ["a"], blockerNames: ["a"] }), /^Could not take this off the release/, /deploy is held/, /someone sends the later tickets back/],
       [inPlace("Sent back to Backlog: this card's change rode", {}), /^Sent back to Backlog/, /until someone starts it/],
       [inPlace("Nothing of its own to revert", {}), /stays in the release/, /send that ticket back/],

@@ -341,7 +341,8 @@ otherwise; `status` still decides when given, and `archivedHidden` says how
 many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
 carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
 read limit was hit, so pass `projectId`. `get_backlog_item` includes
-`lastFailureReason` (why it last failed testing or was ejected), and a
+`lastFailureReason` (why it last failed testing or was ejected), `reworkLog`,
+and a
 `blocked` flag carries `question` and `options` when a person is being asked
 to pick. Example:
 `list_backlog_items({projectId: "mIPdOCAWevhrgD8g2tCZ", search: "Failed testing", searchIn: ["notes"]})`.
@@ -392,17 +393,15 @@ delivers whole).
   link may be out of date") and "Test this (previous build)" while rebuilding.
 - **Testing rounds** (15 Nov 2026; `REQUIREMENTS.md` → "Testing rounds").
   `get_ready_for_testing_board` also returns, per card, `testRound` (at least
-  1), `sendBackCount` (every send-back ever, counted or not), `inTestingLoop`
-  (`true` from round 3, `FIRST_CAP` in `functions/test-rounds.js`) and
-  `lastSendBack` (`{at, by, who, category, line}` of the last counted
-  send-back, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
+  1), `sendBackCount` (all, counted or not), `inTestingLoop`
+  (`true` from round 3, `LOOP_ROUND` in `functions/test-rounds.js`) and
+  `lastSendBack` (`{at, by, who, category, line, cause, route}` of the last counted
+  one, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
   Tickets in a testing loop are listed first, highest round first; the rest
   stay newest first. The first text line then starts its counts with "N in a
   testing loop (round 3 or later, listed first)". The MCP App card shows a
   "Round N" pill from round 2 (warning colour from round 3) and, from round
-  2, "Sent back last time: <line>" under the title. The rounds are read with
-  `loopState`, so a card written before the fields existed is read from its
-  notes.
+  2, "Sent back last time: <line>" under the title.
 - `get_backlog_item`'s `train` block adds `previewState`, `previewSha`,
   `previewUpdatedAt`.
 - **Preview links** (14 Dec 2026; `REQUIREMENTS.md` → "Preview links on PH
@@ -757,11 +756,12 @@ logged to `mcpAuditLog` under the caller's email.**
 - **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, `cause`, optional
   `reason` and `category`) is the board's **Failed testing → "Something's wrong — send
   it back"**, admin only like the two above. Each named Ready for Testing
-  ticket goes to Backlog with `revertRequested: true` (the automation reverts
-  its commits off the train), `lastFailureReason` `{category, cause, text, action:
-  "failed-testing", at, who}` and a note, and `rebuildAfterRevert: true`, so a
-  rebuild is queued by itself once the revert has landed (the board button
-  leaves that to a later Ready for Dev). `category` is one of the board's
+  ticket goes to Backlog with `revertRequested: true`, `lastFailureReason`
+  `{category, cause, text, action: "failed-testing", at, who}`, a note and
+  `rebuildAfterRevert: true`. The advisor picks the quickest safe fix within 10
+  minutes; without one the automation reverts its commits off the train and
+  rebuilds it (REQUIREMENTS.md → "The advisor takes every send-back first").
+  `category` is one of the board's
   failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
   `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
   `unrelated-test`; a call without one is refused, listing the five. The last
@@ -771,13 +771,13 @@ logged to `mcpAuditLog` under the caller's email.**
   is not in this project's Ready for Testing or is already marked for revert,
   and logs to `mcpAuditLog` with the reason. It records the send-back on the
   card at once (`recordSendBack` in `functions/test-rounds.js`: a `sendBacks`
-  entry by `"person"`, `who` the caller's email, and `sendBackCount` /
-  `countedSendBacks` raised; category "Blocking a release, not a rebuild" is
-  recorded uncounted), so the automation does not record it again when it
-  reverts the ticket, and applies the loop cap there: the 3rd
-  send-back by tests or review passes the ticket to the senior model. New or
-  changed `reason` text from a person never counts towards that; the same text
-  again does, and the third identical send-back passes the ticket on. It does not offer the dialog's
+  entry by `"person"`, `who` the caller's email; category "Blocking a release,
+  not a rebuild" uncounted). From the 2nd counted send-back the advisor owns the
+  ticket. `get_backlog_item`'s `reworkLog` lists every send-back, newest last: `{at,
+  by, line, counted, cause, route, triageMinutes, action, minutes, summary}`.
+  `route` is the advisor's (`docs-fix`, `repackage`, `rerun-test`, `reapply`,
+  `rebuild`), or `fallback` for the usual revert and rebuild; it and
+  `triageMinutes` are `null` when the advisor was never asked. It does not offer the dialog's
   "it works, but I want something more" choice; file that with
   `create_backlog_item`.
 

@@ -1595,9 +1595,9 @@ async function clearBlocked(id) {
   // blockedClearedAt: the automation's unbuilt-report sweep must not raise
   // the flag again on a card a person has just cleared.
   const item = allItems.find((i) => i.id === id);
-  // A ticket at the testing-loop cap (on its way to the senior model, set by
-  // test-rounds) is built again when the flag is cleared, the same way the
-  // Answer button rebuilds it; the next cap is two send-backs later.
+  // A ticket flagged on its way to the senior model (set by test-rounds until 23
+  // Dec 2026, when the advisor took this over) is built again when the flag is
+  // cleared, the same way the Answer button rebuilds it.
   const loopCap = !!(item && item.blocked && item.blocked.setBy === "test-rounds" && item.status === "backlog");
   const pid = item ? item.projectId || GENERAL_PROJECT_ID : null;
   const project = loopCap ? projects.find((p) => p.id === pid) : null;
@@ -4079,6 +4079,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // badge, and deployCommit above already puts it on the train.
   "carriedByCommit", "carriedByItem",
   "revertRequested", "revertBlockedBy", "revertedCommits", "ejectedFromTrain",
+  // Held for the advisor: the status line says so (card-state.js).
+  "triage",
   "lastFailureReason",
   "prUrl", "prNumber", "mergedAt",
   // Provenance for a card that's actually landed — which commit it merged

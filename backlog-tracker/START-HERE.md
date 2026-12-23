@@ -120,8 +120,8 @@ Functions) unless a file is named.
 7. **Ready for Testing**: `notifyOnItemsReadyForTesting()` presents the
    column for testing, with test links pinned to the landing commit.
 8. **Approve, or Failed testing**: ticking the cards and approving is the
-   only gate. Failed testing writes `revertRequested`, and the automation
-   reverts that card's commits.
+   only gate. Failed testing writes `revertRequested`; the advisor picks a
+   fix, or its commits come off.
 9. **Deploy to Main**: shown only when the whole train is approved (in a
    release group, every member project's tickets on the shared train; one
    PR and one version bump for the group).

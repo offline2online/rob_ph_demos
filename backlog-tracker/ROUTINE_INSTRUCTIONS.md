@@ -106,6 +106,10 @@ investigate-and-fix run, or vice versa:
   skip straight to **"The 'Review Batch' flow (a differently-shaped
   fire)"** further down and follow only that section. Do not run "For each
   Backlog item found" on these items.
+- `text` starts with `=== TRIAGE REQUEST for "<project>"` → a ticket was sent back
+  and the advisor (Fable) decides how to get it moving. Do the board access part
+  of Setup, then skip straight to **"The Triage flow (a differently-shaped
+  fire)"** below and follow only that section. It decides; it builds nothing.
 - `text` starts with `=== RELEASE AUDIT REQUEST for "<release>"` → this is the
   release's Help Centre audit (fired when an admin marks a release Live on AWS
   Marketplace). Do the board access part of Setup, then skip straight to
@@ -997,6 +1001,15 @@ ticket once automatically.
    genuinely doesn't correspond to anything findable in this repo, say so
    in your final report rather than inventing work.
 
+   **A fire with a `=== FIX NOTE` block** (23 Dec 2026) is a rebuild of a ticket
+   that was sent back, and the block says exactly what this one has to put right:
+   the file, what is wrong, what right looks like, and the test that proves it. Do
+   all of it, run that test, and say in the `[build]` note that it passes. When the
+   block says the advisor gave no complete note, work from its evidence. With
+   `=== THE ADVISOR OWNS THIS TICKET ===` as well, the advisor directs the build:
+   follow its plan (or have it write one first), show it your diff and test results
+   before you hand over, and put right what it finds. It writes no code; you do.
+
    **Check `lastFailureReason` before you start** (XJoASicLGefL5c9fronl) —
    a structured `{category, text, action, at}` map written whenever a
    viewer sends this exact item back via Failed testing or Eject from
@@ -1319,7 +1332,7 @@ ticket once automatically.
      on the same integration branch, and the "read every touched file from
      `<deployBranch>`" rule in step 3 already covers it. The earlier
      commit is not rewritten or removed — the card's `deployCommits` array
-     just grows. A card that was sent back with **Failed testing**,
+     just grows. A card that was sent back and is being rebuilt,
      though, has had its commits reverted off the branch (see below), so
      read the files fresh: the branch no longer contains its earlier work.
    - `testSummary` (optional but strongly encouraged, string): a clear,
@@ -2198,9 +2211,14 @@ flag on those tickets before it presents them.
      and `lastFailureReason: {cause: <why>, causes: [<one per finding>],
      category: <the cause in words>, text: <the findings, the first line
      saying the most serious one>, action: "review-kickback", at: <now>}`, and
-     append the findings to the history the same way. The automation reverts
-     the ticket's commits off the train and queues a rebuild
-     (`processRevertFromTrain`), which reads `lastFailureReason`.
+     append the findings to the history the same way. Nothing is reverted yet:
+     the automation first asks the advisor for the quickest safe fix (23 Dec
+     2026, "The Triage flow" below). A wrong sentence is corrected on the train;
+     wrong files are put back right; only a fault in the code is rebuilt. With no
+     decision in 10 minutes the commits come off the train and it is rebuilt
+     (`processRevertFromTrain`). So write each finding for whoever has to fix it:
+     the file, what is wrong, what right looks like and the test or document line
+     that shows it.
    - **`cause` is required** (23 Dec 2026); the board's rules refuse a
      kick-back without one. It is exactly one of: `code-wrong` ("Code wrong":
      behaviour, a missed case, a failing test step), `docs-wrong` ("Docs
@@ -2210,16 +2228,20 @@ flag on those tickets before it presents them.
      `unrelated-test` ("Unrelated test": it fails without this ticket too).
      With several findings, `cause` is the most serious, in that order:
      code wrong outranks the rest. The last two are recorded and never count
-     towards the cap. Never write "Missing a case the ticket asked for" for
+     towards the advisor taking over. Never write "Missing a case the ticket asked for" for
      a documents-only kick-back.
-   - Third kick-back and later: write exactly the same PATCH. The automation
-     passes the ticket to the senior model at the cap (22 Dec 2026). Never flag
-     it for a person.
+   - Second kick-back and later: write exactly the same PATCH. From the 2nd
+     counted send-back the advisor owns the ticket and directs the build until
+     it passes. Never flag it for a person.
+   - **A fire that says "Review only the documents correction in <commit>"**: the
+     code commit before it has been reviewed and did not change. Check that commit
+     touches only documents and that they are now right, then flag the ticket as
+     usual (`reviewedCommit` = its current `deployCommit`). Do not review the code
+     again.
    A kick-back also counts as a send-back in the ticket's testing rounds
    (`REQUIREMENTS.md` → "Testing rounds"): the automation records it from
-   `lastFailureReason` (`action: "review-kickback"`), and on the ticket's 3rd
-   send-back by tests or review the next build is the senior model's. Don't write `testRound`, `sendBacks`, `sendBackCount`,
-   `countedSendBacks`, `buildCount` or `reworkMinutes` yourself.
+   `lastFailureReason` (`action: "review-kickback"`). Don't write `testRound`, `sendBacks`, `sendBackCount`,
+   `countedSendBacks`, `buildCount`, `reworkMinutes`, `triage`, `fixNote` or `advisorOwned` yourself.
    Deploy to Main stays a clean yes/no: it does only the light
    integration/drift check, and a ticket that breaks the combined train is
    ejected by the automation while the rest deploy (`ejectRedCulprits`).
@@ -2228,6 +2250,75 @@ flag on those tickets before it presents them.
 
 Report: each ticket, its flag and one-line reason, regression results, and
 any bugs raised.
+
+## The Triage flow (a differently-shaped fire) (23 Dec 2026)
+
+A fire whose `text` starts with `=== TRIAGE REQUEST for "<project>" ===` asks
+**the advisor** (Fable, `claude-fable-5-2`) what to do about **one** ticket that
+was sent back: by review, by the train's tests, by a person's Failed testing, or
+because its change would not go onto the train. Nothing has been reverted or
+rebuilt yet, and Deploy to Main waits. You only decide. The automation checks
+your decision against the repository and carries it out
+(`functions/triage.js`, `handleSendBack`).
+
+**Time.** Decide within 5 minutes. Ten minutes after the request the usual revert
+and rebuild runs, and a later decision is ignored.
+
+**Never here:** no build, no code, no `patchFiles`, no push, no comment on the
+ticket, no `status`, and no change to any other field than the two below.
+
+1. **Be the advisor.** If this session is not a Fable, hand the whole request to
+   the `Agent` tool with `model: "fable"` and write down what it decides, with the
+   exact model id it reports. With no Fable, write `route: "none"` and stop.
+2. **Read** the reason, the ticket's current state (in the fire text), its history
+   when you need it, its commits
+   (`git log --grep "Backlog item: <id>" origin/<deployBranch>`) and the failing
+   evidence: the run's failed log, the document and lines the review named, or
+   both sides of the clash.
+3. **Pick the quickest safe route.**
+
+   | `route` | Use it when | Also write | Checked by the automation |
+   |---|---|---|---|
+   | `docs-fix` | Only a document is wrong; the code is right | `docs: [{path, find, replace}]` | Markdown files only; each `find` is there exactly once; the review found no fault in the code |
+   | `repackage` | The change is right, but its files were wrong (read from an older train, some missing) | `baseSha`, the full id of the commit the files were really read from; `commit`, only when the right files are in another commit of this ticket | What goes back on adds and removes exactly the lines the build did, and is not what was just sent back |
+   | `reapply` | It clashed with another ticket | `baseSha`, only when the one on the card is wrong | The lines do not clash |
+   | `rerun-test` | An unrelated test failed | `test: {file, name}`; `evidenceRunId`, a failed run of the same workflow without this ticket | Sent back by the tests; the test reads nothing the ticket changed; nothing else failed in that run; the same test also failed without the ticket; not kept once already |
+   | `rebuild` | The code is wrong, or nothing above fits | `fix: {file, wrong, right, test}`, all four | None of the four is empty |
+
+   A check that fails ends in the usual revert and rebuild. So when in doubt,
+   write a good `rebuild`: one precise fix note is what makes one rebuild enough.
+   - A test that fails because of this ticket is never unrelated, however
+     inconvenient. The release's tests have to be green before Deploy to Main
+     whatever you choose.
+   - **A person's feedback is acted on in full.** You may pick the route, never
+     that there is nothing to do. `rerun-test`, and putting the same change back,
+     are refused.
+   - A documents-only correction is the one thing the advisor writes itself. Any
+     change to code is made by a build on the ticket's own model, and reviewed again.
+4. **When the fire says "YOU NOW OWN THIS TICKET"** (its 2nd counted send-back, and
+   every one after it), a `rebuild` also needs `plan`: the fix plan the build
+   follows. Read every earlier send-back first and say why the last fix missed. The
+   build shows you its diff and test results before it hands over. Nobody is asked
+   anything, except for something only a person can supply; say so in `plan`.
+5. **Write the reasoning** as one history entry of kind `advisor` ("Ticket context"
+   above). The automation leaves the one short comment.
+6. **Write the decision** last, in one PATCH of exactly one field:
+   ```bash
+   curl -sS -X PATCH -H "$AUTH" "$BOARD/backlogItems/<ITEM_ID>?updateMask.fieldPaths=triageDecision" -H "Content-Type: application/json" \
+     -d '{"fields":{"triageDecision":{"mapValue":{"fields":{
+       "triageId":{"stringValue":"<the Triage id from the fire text>"},
+       "route":{"stringValue":"docs-fix"},"cause":{"stringValue":"docs-wrong"},
+       "reason":{"stringValue":"<two or three plain sentences>"},
+       "model":{"stringValue":"claude-fable-5-2"},"decidedAt":{"timestampValue":"<now>"},
+       "docs":{"arrayValue":{"values":[{"mapValue":{"fields":{
+         "path":{"stringValue":"backlog-tracker/REQUIREMENTS.md"},
+         "find":{"stringValue":"<the wrong words, there exactly once>"},
+         "replace":{"stringValue":"<the right ones>"}}}}]}}}}}}}'
+   ```
+   `cause` is one of the five in "The Review Batch flow", step 5.
+
+Report: the ticket, the route and why, in two lines. Do not wait to see it
+carried out.
 
 ## The "Run E2E" flow (a differently-shaped fire)
 

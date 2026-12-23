@@ -3280,7 +3280,7 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(r3.testRound, 3);
     assert.strictEqual(r3.sendBackCount, 3);
     assert.strictEqual(r3.inTestingLoop, true);
-    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong" }, "the last COUNTED one");
+    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong", cause: "Not recorded", route: null }, "the last COUNTED one");
     const fresh = structuredContent.items.find((i) => i.id === "loop-new");
     assert.strictEqual(fresh.testRound, 1);
     assert.strictEqual(fresh.lastSendBack, null);
@@ -3586,6 +3586,20 @@ async function rpc(token, method, params, id = 1) {
     const get = async (id) => JSON.parse((await rpc(token, "tools/call", { name: "get_backlog_item", arguments: { itemId: id } })).body.result.content[0].text);
     assert.deepStrictEqual((await get("lf1")).lastFailureReason, { category: "Visual or layout issue", summary: null, text: "header overlaps", action: "failed-testing", at: "2026-10-01T10:00:00.000Z" });
     assert.strictEqual((await get("lf2")).lastFailureReason, null);
+  });
+
+  await test("get_backlog_item returns the rework log: each cause, the advisor's route and minutes, and what was done", async () => {
+    const token = await accessTokenFor("pager5@ph.example", "admin");
+    const at = "2026-12-23T01:00:00.000Z";
+    env.store.col("backlogItems").set("rw1", {
+      projectId: "lfproj", title: "T", desc: "d", type: "bug", category: "HQ Admin", status: "ready-for-testing", updatedAt: stubTs(1), sendBackCount: 2, countedSendBacks: 1,
+      sendBacks: [{ at, by: "review", line: "a", counted: true, cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4 }, { at, by: "tests", line: "b", counted: false }],
+    });
+    const log = JSON.parse((await rpc(token, "tools/call", { name: "get_backlog_item", arguments: { itemId: "rw1" } })).body.result.content[0].text).reworkLog;
+    assert.deepStrictEqual(log, [
+      { at, by: "review", line: "a", counted: true, cause: "Docs wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4, summary: "Advisor: document corrected, code kept, decided in 3 min · patched, 4 min" },
+      { at, by: "tests", line: "b", counted: false, cause: "Not recorded", route: null, triageMinutes: null, action: null, minutes: null, summary: "" },
+    ]);
   });
 
   await test("a viewer can page with a cursor", async () => {

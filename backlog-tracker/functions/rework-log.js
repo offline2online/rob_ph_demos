@@ -13,6 +13,9 @@
 //             send-back when the rebuild was refused before it could land, so
 //             the entries of one ticket never count the same minutes twice.
 //   minutes   from `at` to `endedAt`.
+//   route     how the advisor chose to get the ticket moving (ugWwh1Mvgc0QqSA56lRn):
+//             one of ROUTES' keys, or missing on a send-back it never looked at.
+//   triageMinutes  from asking the advisor to acting on its decision.
 //
 // Plain ESM with no imports, no DOM and no Firebase. functions/rework-log.js
 // is its generated CommonJS copy (scripts/gen-rework-log-cjs.sh);
@@ -28,6 +31,16 @@ const CAUSES = [
 ];
 const CAUSE_KEYS = CAUSES.map((c) => c.key);
 const NOT_RECORDED = "Not recorded";
+// What the board says about each route. "fallback" is the usual revert and rebuild
+// when the advisor gave no decision in time, or one that failed its check.
+const ROUTES = {
+  "docs-fix": "document corrected, code kept",
+  repackage: "same change put back from the right files",
+  "rerun-test": "logged as a flaky test and run again",
+  reapply: "same change put back on the latest release",
+  rebuild: "rebuilt once with a fix note",
+  fallback: "taken off and rebuilt as usual",
+};
 const ACTIONS = { rebuilt: "rebuilt", patched: "patched", resubmitted: "resubmitted", "carried-on": "carried on" };
 
 // The board's Failed testing categories, each mapped to a cause, so a person
@@ -99,6 +112,13 @@ function outcomeText(s) {
   return s.minutes ? `${ACTIONS[s.action]}, ${formatMinutes(s.minutes)}` : ACTIONS[s.action];
 }
 
+// "Advisor: document corrected, code kept, decided in 3 min"; "" when the advisor was never asked.
+function routeText(s) {
+  if (!s || !ROUTES[s.route]) return "";
+  const took = formatMinutes(s.triageMinutes);
+  return s.route === "fallback" ? `No usable advisor decision after ${took}: ${ROUTES.fallback}` : `Advisor: ${ROUTES[s.route]}, decided in ${took}`;
+}
+
 const WEEK_DAYS = 7;
 // The weekly roll-up. `logs` is one sendBacks array per ticket. A send-back
 // and its minutes belong to the day it was sent back, so the roll-up is
@@ -130,4 +150,4 @@ function weeklyRework(logs, now = Date.now(), days = WEEK_DAYS) {
   };
 }
 
-module.exports = { CAUSES, CAUSE_KEYS, NOT_RECORDED, ACTIONS, CATEGORY_CAUSES, causeKey, causeLabel, causeCounts, worstCause, buildsOf, reworkMinutesOf, formatMinutes, buildsText, outcomeText, WEEK_DAYS, weeklyRework };
+module.exports = { CAUSES, CAUSE_KEYS, NOT_RECORDED, ROUTES, ACTIONS, CATEGORY_CAUSES, causeKey, causeLabel, causeCounts, worstCause, buildsOf, reworkMinutesOf, formatMinutes, buildsText, outcomeText, routeText, WEEK_DAYS, weeklyRework };

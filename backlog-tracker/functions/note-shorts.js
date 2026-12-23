@@ -105,10 +105,14 @@ const SHORTS = [
   [/^Passed on re-run: (.+?) failed on this ticket's commit/, (t, m) => [`The ${m[1]} failed, then passed when run again. Not sent back.`, "if this ticket touches that area, check it before approving."]],
   // The heads of these two are read word for word (test-rounds.js, rejection-summary.js).
   [/^Not sent back: main is broken, not this ticket\. /, () => ["Not sent back: main is broken, not this ticket.", "someone fixes main; this ticket is then tested again by itself."]],
+  // The advisor's one comment on a send-back (triage.js → noteText): already two
+  // short lines, with the reasoning under them.
+  [/^((?:Sent back|Not this ticket's fault|Another ticket changed)[^\n]*)\nNext: ([^\n]+)/, (t, m) => [m[1], m[2]]],
   [/^(Sent back automatically \(Failed testing \[[^\]]+\]\): )(?:Why: ([^\n]*)\n)?(.*)/s, (t, m, x) => {
     const label = /^(.+?) \([\w.-]+\) failed on this ticket's own commit/.exec(m[3]);
     const why = m[2] ? x.plain(m[2]) : "";
-    const next = /senior model/.test(m[3]) ? "the senior model rebuilds it." : "it is rebuilt by itself.";
+    const next = /advisor looks at it first/.test(m[3]) ? "the advisor picks the quickest safe fix."
+      : /senior model/.test(m[3]) ? "the senior model rebuilds it." : "it is rebuilt by itself.";
     const head = `${m[1]}${why ? "Why: " : ""}`;
     return [`${head}${x.fit(why || `The ${label ? label[1] : "tests"} failed.`, LIMIT - head.length - next.length - 7)}`, next];
   }],
@@ -125,7 +129,8 @@ const SHORTS = [
   [/^The test link has been rebuilding for over/, () => ["The test link is slow to rebuild and may still show the previous build.", "someone checks the rebuild on GitHub before testing."]],
   [/^Approved for deployment automatically: /, () => ["Approved automatically: only test files changed, and the tests passed.", "it ships with this release."]],
   // ── Sent back, taken off, reverted ──────────────────────────────────────
-  [/^Taken off the train: reverted/, (t) => ["Taken off this release: its change was reverted.", /it is rebuilt automatically/.test(t) ? "it is rebuilt by itself." : "it waits in Backlog until someone starts it."]],
+  [/^Taken off the train: reverted/, (t) => ["Taken off this release: its change was reverted.", /it is rebuilt automatically/.test(t) ? "it is rebuilt by itself."
+    : /the same change goes back/.test(t) ? "the same change goes back on, from the right files." : "it waits in Backlog until someone starts it."]],
   [/^Sent back \d+ times/, (t) => [/^Sent back \d+ times/.exec(t)[0] + " without getting through.", "the senior model works out why and rebuilds it. Nothing to answer."]],
   [/^Sent back to Backlog: this card's change rode on/, () => ["Sent back to Backlog: the ticket that carried this change was taken off the release.", "it waits until someone starts it."]],
   [/^Could not take this ticket off the train automatically/, () => ["Could not take this off the release: later work conflicts, so the deploy is held.", "someone sends the later tickets back, or fixes the branch by hand."]],

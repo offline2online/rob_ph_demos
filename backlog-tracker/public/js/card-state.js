@@ -309,6 +309,11 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   }
 
   // Backlog.
+  // Sent back, and held while the advisor picks the quickest safe fix
+  // (functions/triage.js). It is asked once and answers within 10 minutes.
+  if (it.triage && it.triage.status === "requested" && !it.patchReady) {
+    return result("triage", "Sent back · the advisor is choosing the fix", "automation", toMillis(it.triage.requestedAt) || entered, now);
+  }
   if (it.revertRequested) {
     const by = Array.isArray(it.revertBlockedBy) ? it.revertBlockedBy : [];
     if (by.length) {
@@ -433,7 +438,8 @@ export function deployGate(project, items, ctx = {}) {
   if (p.trainStatus === "deploying" || p.trainStatus === "awaiting-human-merge") return { kind: "deploying", title: "", line: "" };
   if (reverting.length) {
     const t = reverting[0].title || "a ticket";
-    return { kind: "revert", title: t, line: `Deploy to Main appears when the revert of ${t} finishes` };
+    const deciding = reverting[0].triage && reverting[0].triage.status === "requested";
+    return { kind: "revert", title: t, line: deciding ? `Deploy to Main waits while the advisor decides about ${t}` : `Deploy to Main appears when the revert of ${t} finishes` };
   }
   if (!approved.length) return testing.length ? { kind: "empty", title: "", line: "" } : null;
   if (testing.length) {

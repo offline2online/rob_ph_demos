@@ -78,7 +78,7 @@ test("Test step 3: unrelated test and conflict are recorded and never move the c
   }
   assert.equal(card.sendBackCount, 4);
   assert.equal(card.countedSendBacks, 0);
-  assert.equal(tr.capCount(card.sendBacks), 0);
+  assert.equal(tr.takesOver(card), false);
   assert.equal(tr.arrivalFields({ ...card, status: "backlog" }).testRound, 1);
   const src = read("../scripts/run-backlog-automation.js");
   for (const c of ["main is broken", "flaky"]) assert.match(src, new RegExp(`category: "${c}", line: .*cause: "unrelated-test", action: "carried-on"`));

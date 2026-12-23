@@ -251,7 +251,7 @@ copy `public/js/release-groups.js`).
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
-  rebuildAfterRevert?: boolean,        // queue a rebuild once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
+  rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
   lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
@@ -306,12 +306,16 @@ copy `public/js/release-groups.js`).
   builtByModel?: string,        // exact model id that built it (e.g. "claude-opus-5-5"), written by the build session with patchReady. Pipeline field (automation only)
   reviewedByModel?: string,     // exact model id that reviewed it, written by the Review Batch session with its review flag. Pipeline field (automation only)
   testRound?: number, // Testing rounds (hm84opFjizq3vekk0fC1): 1 on first arrival in Ready for Testing, +1 on each later arrival after a counted send-back. Pipeline field — automation only. See "Testing rounds"
-  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-conflict" | "unrelated-test" | null, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number }], // newest last, last 30 kept; cause to minutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
+  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-conflict" | "unrelated-test" | null, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number, route?: "docs-fix" | "repackage" | "rerun-test" | "reapply" | "rebuild" | "fallback", triageMinutes?: number }], // newest last, last 30 kept; cause to triageMinutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
   sendBackCount?: number, // every send-back ever, not capped
-  countedSendBacks?: number, // the send-backs that count towards the loop cap (counted: true)
+  countedSendBacks?: number, // the send-backs that count (counted: true); from the 2nd the advisor owns the ticket
   buildCount?: number, // every build: each landing, and each build refused before it landed. Pipeline field
   reworkMinutes?: number, // all rework ever, send-back to landing again. Pipeline field
-  lastFailureReason?: { category: string, cause?: string, causes?: string[] /* a review, one per finding */, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback", at: timestamp, who?: string }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
+  triage?: { id: string, status: "requested" | "done", from: "review" | "tests" | "person" | "landing", requestedAt: timestamp, takeOver: boolean, why?: string, fire?: { sessionId?, sessionUrl?, error?, at }, route?: string, minutes?: number, reland?: { base, commit, exact, kept } | null, docsCommit?: string }, // the advisor was asked about a send-back (id = its time). Pipeline field. See "The advisor takes every send-back first"
+  triageDecision?: { triageId: string, route: string, cause: string, reason: string, model: string, decidedAt: timestamp, docs?: [{ path, find, replace }], baseSha?, commit?, test?: { file, name }, evidenceRunId?, fix?: { file, wrong, right, test }, plan? }, // the advisor's, written by its session. Pipeline field
+  fixNote?: { file?, wrong?, right?, test?, plan?, problem?, evidence?, at } | null, // what the next build is told; cleared when it lands. Pipeline field
+  advisorOwned?: { since: timestamp, sendBacks: number }, // from the 2nd counted send-back. Pipeline field
+  lastFailureReason?: { category: string, cause?: string, causes?: string[] /* a review, one per finding */, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback", at: timestamp, who?: string, run?: { id, workflow, url, sha, attempt } /* the failing train test */, wasApproved?: boolean }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
   followUpOf?: string,          // id of the Ready for Testing ticket whose tester asked for "something more" (Failed testing → "It works, but I want something more"); the original stays on its train, this new ticket waits in Backlog. Not a pipeline field
   ejectedFromTrain?: boolean,   // FVrOIVAAp46NdcgGovMW — set by ejectFromTrain(), distinguishing an explicit release-unblocking eject from an ordinary Failed testing reject in the card's history; see "The deployment train" below
 
@@ -663,7 +667,7 @@ busy. Now:
   question written, no person asked (22 Dec 2026)**: a senior build that ends
   with neither a build nor a question goes back to the senior model to decide
   or to write one, after 30 minutes, then 1, 2, 4 hours and at most a day
-  apart. A flag of kind `rebuilds-used`, `sent-back` (the send-back cap) or
+  apart. A flag of kind `rebuilds-used`, `sent-back` (the send-back cap until 23 Dec 2026) or
   `ceiling` (3 hours) skips the two answers and goes to the senior model at
   once (`SENIOR_FIRST_KINDS`). A flag the pipeline raised is handled the same
   way when the ticket has dependencies (`isDependencyFlag`). A flag a person
@@ -723,7 +727,8 @@ busy. Now:
   `trainLocked`), and `sweepDeferredBuilds` requests its build on the first
   run after the train has merged (`deferredBuildOutcome`).
 - **Failed testing rebuilds automatically**: the board's send-back writes
-  `rebuildAfterRevert: true` (`sendBackFields`), so the ticket is rebuilt
+  `rebuildAfterRevert: true` (`sendBackFields`), so, unless the advisor finds a
+  quicker way ("The advisor takes every send-back first"), the ticket is rebuilt
   with the tester's Details as its brief once its commits are off the
   train — except for the category "Blocking a release, not a rebuild".
   When the release is closing (`trainLocked`), `processRevertFromTrain`
@@ -1172,7 +1177,9 @@ re-run of everything. The rules now:
 - **Three flakes of one case in 7 days file ONE Backlog bug** in Backlog
   Tracker & FAQs, titled "Flaky test: <case>", with the four intake sections
   filled. Never a second while one is open (Backlog, Ready for Testing or
-  Approved for Deployment). It is not started automatically.
+  Approved for Deployment). It is not started automatically. **One at once**
+  (23 Dec 2026): a test that sent back a ticket it has nothing to do with is filed
+  the same way on its first time ("The advisor takes every send-back first").
 - **A wall-clock limit never decides a train.** KB-SCALE times the 2,000 and
   5,000-ticket boards against the 39-ticket board on the same runner and
   limits the ratio; cases wait on the condition they assert (`eventually`,
@@ -1440,8 +1447,9 @@ Requirements that follow from it:
 - **Nothing leaves Ready for Testing rejected without coming off the
   branch.** A card in Backlog must never have live commits on a train, or
   a rejected ticket ships in the next deploy anyway. Failed testing writes
-  `revertRequested`; `processRevertFromTrain` reverts the card's commits,
-  newest first, and pushes. If a later ticket built on top of it the revert
+  `revertRequested`, which keeps Deploy to Main closed while the advisor decides
+  (10 minutes at most, "The advisor takes every send-back first"); then
+  `processRevertFromTrain` reverts the card's commits, newest first, and pushes. If a later ticket built on top of it the revert
   conflicts: nothing is force-pushed, the card is still sent back, and
   `revertBlockedBy` names the tickets a human must decide about (send them
   back too, or fix the branch by hand). The card shows that state, and
@@ -1672,23 +1680,19 @@ rebuilt with no cap at all. The loop is now stored and shown.
   time: <line>" under its title. The Ready for Testing header shows "N in a
   testing loop" when a card is at round 3 or later; it toggles a filter to
   those cards (per viewer, not saved).
-- **The cap (reworked 22 Dec 2026).** On the 3rd send-back by tests or review
-  the next build is the senior model's, not a question for a person: once its
-  commits are off the train the ticket carries `blocked: {reason:
-  "waiting-on-input", kind: "sent-back", setBy: "test-rounds"}` with a note
-  listing the reasons, and the next run passes it to the senior model
-  (`sweepAutoAnswers`); again at 5, then 7. **New or changed feedback from a
-  person does not count** (`capCount`): it is rebuilt every time, however
-  often. The same feedback again (compared by `feedbackKey`, a key of the whole
-  text ignoring case, spacing and punctuation) does count, and when the same
-  words come back a third time the first telling counts too: three identical
-  send-backs are three, so the third goes to the senior model. Rounds are
-  unchanged: every counted send-back still adds one. Assumed: this holds for
-  any person who tests, not only the owner. This replaces `autoRebuilds` for
-  send-backs, so there is one number: a test send-back no longer spends
-  `autoRebuilds`, which is left to the other automatic rebuilds (a conflict,
-  a migration number clash). A Review Batch kick-back is one of these
-  send-backs, the third included.
+- **Two counted send-backs, then the advisor owns the ticket (23 Dec 2026).**
+  From the 2nd counted send-back on (`TAKE_OVER_AT`, `takesOver`), whoever sent it
+  back, the card carries `advisorOwned` and the advisor writes the fix plan and
+  directs the build until the ticket passes ("The advisor takes every send-back
+  first" below). No person is asked. This replaced the cap of 22 Dec 2026 (the 3rd
+  send-back went to the senior model, and new feedback from a person did not
+  count): taking over asks nobody anything, so every counted send-back counts.
+  When a person had to say the same thing twice (compared by `feedbackKey`, a key
+  of the whole text ignoring case, spacing and punctuation), the advisor is told
+  the last fix missed it. A send-back does not spend `autoRebuilds`, which is left
+  to the other automatic rebuilds (a migration number clash, a section left
+  unfilled, a landing conflict). A card flagged `sent-back` before this still goes
+  to the senior model by itself.
 - **Over MCP**, `get_ready_for_testing_board` returns `testRound`,
   `sendBackCount`, `inTestingLoop` and `lastSendBack` per card and lists
   looping tickets first.
@@ -1720,7 +1724,7 @@ a case the ticket asked for". Every send-back now names its cause, on the same
 - **Five causes**, most serious first: code wrong, docs wrong, packaging wrong,
   conflict with another ticket, unrelated test (`CAUSES` in
   `public/js/rework-log.js`). The last two are recorded and never count towards
-  the cap or add a round.
+  the advisor taking over or add a round.
 - **Who sets it.**
   - A review names it in `lastFailureReason.cause`, with `causes` holding one
     per finding; the most serious wins. `firestore.rules` (`reviewCauseOk`)
@@ -1757,7 +1761,72 @@ a case the ticket asked for". Every send-back now names its cause, on the same
   logs; one not landed again yet shows no time.
 - **From before this**: the cause reads "Not recorded" and no time is made up.
   A card with no stored `buildCount` counts from its rounds or commits.
-- Recording only: nothing acts on the cause yet.
+- **The advisor's route and minutes** are on the same entry (`route`,
+  `triageMinutes`; `ROUTES`, `routeText`) and shown with it: in both ticket
+  dialogs, on the Round chip, and over MCP (`get_backlog_item` → `reworkLog`,
+  `get_ready_for_testing_board` → `lastSendBack`). "Advisor: document corrected,
+  code kept, decided in 3 min"; "No usable advisor decision after 10 min: taken
+  off and rebuilt as usual".
+- What acts on the cause: the next section.
+
+### The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026)
+
+A review kick-back always reverted the commit and started a full rebuild, even
+for one wrong sentence in a document. Now a sent-back ticket is held as it is
+while the advisor (Fable) picks the quickest safe way to get it moving. Code that
+has passed review is not built again. Rules: `functions/triage.js`; what needs
+the repository: `handleSendBack` and below it in `run-backlog-automation.js`, and
+`scripts/triage-git.js`.
+
+- **Which send-backs.** Every one that used to be reverted and rebuilt
+  (`revertRequested` with `rebuildAfterRevert`): a review kick-back, a train test,
+  a person's Failed testing, MCP `fail_testing`. And a patch that clashes with
+  another ticket as it lands (`from: "landing"`). Not: "Blocking a release, not a
+  rebuild", Eject from train, a card riding on another ticket's commit, and the
+  other landing refusals (a migration number clash, an unfilled section, a missing
+  document), which are rebuilt at once as before.
+- **Asked once, held meanwhile.** Whoever sends the ticket back writes what they
+  always did. The automation records the request (`triage`), leaves the commits on
+  the train (so Deploy to Main stays closed), and writes the project's
+  `triageRequestedAt` with `triageScope {itemIds, requestedAt}`.
+  `notifyOnProjectTriage` starts one session per ticket, on the owner's Routine
+  for an agent ticket. The card reads "Sent back · the advisor is choosing the
+  fix". The session follows ROUTINE_INSTRUCTIONS.md → "The Triage flow" and writes
+  only `triageDecision`, which starts the automation at once.
+- **Five routes, each checked before it is carried out** (never trusted blindly):
+
+  | Cause | Route | What happens | It must hold that |
+  |---|---|---|---|
+  | Docs wrong | `docs-fix` | The corrections land as a small commit of the ticket's own; the code commit stays; only that commit is reviewed; the train is tested again | Only Markdown files change (no links), each text to correct is there exactly once, and the review found no fault in the code |
+  | Packaging wrong | `repackage` | The bad commit comes off when a test failed on it or it changes lines the build never did, else it stays; the same change goes back on the train's head from its own files | Added and removed lines are exactly the build's, and not what was just sent back |
+  | Conflict with another ticket | `reapply` | The same, onto the current head | The same lines do not clash |
+  | Unrelated test | `rerun-test` | The ticket stays on the train, approved if it was; a "Flaky test: <case>" bug is filed at once and counted on the flake ledger; the run starts again | The test reads nothing the ticket changed (`testReach`, which errs towards "it does"), nothing else failed in that run, the same test failed in a run without the ticket, and it was not kept once already on that commit |
+  | Code wrong | `rebuild` | Revert and one rebuild, with a fix note in its fire text (`fixNote`, `fixNoteBlock`) | The note has the file, what is wrong, what right looks like and the test that proves it |
+
+- **When a check fails, or there is no answer in 10 minutes** (`TRIAGE_TIMEOUT_MS`),
+  or the session could not start, or the decision is not the advisor's: the usual
+  revert and rebuild, told why and given the evidence there is. No ticket gets
+  stuck. The target for a decision is 5 minutes; the log shows what it took.
+- **Never skipped.** The train's tests have to be green before Deploy to Main
+  (`trainTestsRed` and the test gate are untouched). Any change to code lands
+  through `processApplyPatch` with all its checks and is reviewed again.
+- **A person's feedback is always acted on.** The advisor picks the route, but
+  "unrelated test" and putting the same change back are refused, and their
+  send-back always counts.
+- **From the 2nd counted send-back the advisor owns the ticket** (`advisorOwned`).
+  A rebuild also needs its fix plan, and the build shows the advisor its diff and
+  test results before it hands over. A person is asked only for something only a
+  person can supply. The advisor writes no code: documents-only corrections are
+  its own, every code change is the ticket's own model's ("Per-ticket model
+  requirement").
+- **One comment**, two lines, updated in place (key `triage:<id>`). The advisor's
+  reasoning goes to the ticket's context history.
+- Assumed: a person's Failed testing is triaged too (the other option: leave it on
+  the usual revert and rebuild). A test/package.json line that another ticket also
+  changed no longer has the reviewed text once merged, so `repackage` falls back to
+  a rebuild there.
+- Tests, one per ticket Test step: `test/triage-flow.test.js`; the rules:
+  `test/triage.test.js`; the fires: `test/notify-fanout.test.js`.
 
 ### Release groups — one deployable, one train (Flow 9/9, 16 Nov 2026)
 
@@ -4750,7 +4819,7 @@ not in Ready for Testing or marked for revert, and tickets whose train tests
 are not green unless `acknowledgeTests` is true). **`fail_testing`** (25 Oct 2026)
 is the board's Failed testing → send back for named Ready for Testing tickets,
 admin only, with a required `cause` (23 Dec 2026): status `backlog`, `revertRequested`, `lastFailureReason`, a note
-and `rebuildAfterRevert` (the rebuild queues itself after the revert); it
+and `rebuildAfterRevert` (the advisor picks the quickest safe fix; without one, reverted and rebuilt by itself); it
 refuses any ticket not in Ready for Testing or already reverting, writing
 nothing, and logs the reason to `mcpAuditLog`. These refuse the whole call
 on any failing ticket and log to `mcpAuditLog`; no MCP tool moves a card any

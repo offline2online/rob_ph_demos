@@ -174,6 +174,16 @@ test("the lines the ticket names", () => {
   assert.strictEqual(L({}, "ready-to-publish", PROJECTS.queued), "Queued behind DSP's deploy");
 });
 
+test("a send-back the advisor is looking at says so, and waits on nobody; once decided the revert shows as before", () => {
+  for (const m of [esm, cjs]) {
+    const it = { id: "t", projectId: "p1", title: "T", status: "backlog", deployCommit: "c", revertRequested: true, triage: { status: "requested", requestedAt: iso(3 * 60000) } };
+    const c = m.cardState(it, PROJECTS.idle, NOW, { itemsById: {} });
+    assert.deepStrictEqual([c.line, c.waitingOn, c.warn], ["Sent back · the advisor is choosing the fix", "automation", false]);
+    assert.strictEqual(m.cardState({ ...it, triage: { status: "done" } }, PROJECTS.idle, NOW, { itemsById: {} }).line, "Being taken off the release");
+    assert.strictEqual(m.deployGate({ id: "p1" }, [it]).line, "Deploy to Main waits while the advisor decides about T");
+  }
+});
+
 test("waitingOn names who the card waits for", () => {
   const W = (flags, status = "backlog", project = PROJECTS.idle) => esm.cardState({ id: "i", status, statusEnteredAt: iso(H), ...flags }, project, NOW, { itemsById: {} }).waitingOn;
   assert.strictEqual(W({}, "ready-for-testing"), "tester");

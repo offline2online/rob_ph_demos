@@ -532,7 +532,8 @@ What the train changes:
   itself** (`ejectRedCulprits`, 9 Oct 2026): the first ticket whose own run
   failed while everything before it passed, if it is still in Ready for
   Testing, gets exactly what a person's Failed testing click does — back to
-  Backlog, `revertRequested`, its commits reverted off the branch — and is
+  Backlog, `revertRequested` — and the advisor decides what happens next (below);
+  without a quicker route its commits are reverted off the branch and it is
   rebuilt once (`rebuildAfterRevert`, after the revert, so the rebuild starts
   from a clean train) with the failing run on its notes. A red ticket
   is not sent back when a later ticket on the train, which carries it, has
@@ -545,7 +546,7 @@ What the train changes:
   PR #412) it was only ejected once Deploy to Main had been parked red on it.
   **One note per event** (15 Nov 2026, Flow 6/9): an automation note can carry
   a `key` (`train-test:<sha>:<workflow>`, `train-red:<branch>:<spell start>`,
-  `build-silent:<attempt>`, `revert:<sha>`), and `appendNote` with a key the
+  `build-silent:<attempt>`, `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
   card already holds replaces that note (text and time, `firstAt` kept) in
   the same `:commit` (`removeAllFromArray` then `appendMissingElements`). A
   train-test failure is one note that moves from "failed, re-running" to
@@ -567,10 +568,8 @@ What the train changes:
   **Testing rounds** (15 Nov 2026): every send-back is stored on the card
   (`testRound`, `sendBacks`, `sendBackCount`, `countedSendBacks` —
   `functions/test-rounds.js`, read by `public/js/test-rounds-view.js`), a
-  "Round N" chip shows from round 2 in every column, and the 3rd counted
-  send-back by tests or review (new feedback from a person does not count; the
-  same words a third time do)
-  passes the ticket to the senior model; the ⋮
+  "Round N" chip shows from round 2 in every column, and from the 2nd counted
+  send-back the advisor owns the ticket; the ⋮
   menu's **Testing loops** lists the looping tickets.
   **Send-back causes and the rework log** (23 Dec 2026, `9ClIN7yjQo8UPfizcstf`):
   each `sendBacks` entry also names its cause, what was done about it and the
@@ -580,6 +579,17 @@ What the train changes:
   `scripts/gen-rework-log-cjs.sh` (its copy is `functions/rework-log.js`).
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
   REQUIREMENTS.md → "Testing rounds".
+  **The advisor takes every send-back first** (23 Dec 2026, `ugWwh1Mvgc0QqSA56lRn`):
+  a sent-back card is held, its commits still on the train, while an advisor
+  session (`notifyOnProjectTriage`, `=== TRIAGE REQUEST ===`) picks a route:
+  correct the document, put the same change back from the right files, run an
+  unrelated test again, or rebuild once from a precise fix note.
+  `handleSendBack` in `run-backlog-automation.js` checks the decision
+  (`functions/triage.js`, `scripts/triage-git.js`) and carries it out; a check
+  that fails, or no answer in 10 minutes, ends in the revert and rebuild below.
+  The route and minutes are in the rework log. REQUIREMENTS.md → "The advisor
+  takes every send-back first". Tests: `test/triage.test.js`,
+  `test/triage-flow.test.js`.
   **A failed train test is re-run once before anyone acts on it** (19 Oct
   2026): `trainRunVerdict` reads GitHub's attempt number — red on attempt 1
   is `rerun`, red on attempt 2 is `failed` — so a flaky test no longer sends
@@ -609,8 +619,8 @@ What the train changes:
   "Something's wrong — send it back" reverts; "It works, but I want something
   more" keeps the card and its commit on the train and files a linked
   follow-up ticket in Backlog (`public/js/follow-up.js`). Sending it back on a card writes
-  `revertRequested`, and the automation reverts that card's commits back
-  off the branch. **A card in Backlog must never have live commits on a
+  `revertRequested`, and unless the advisor finds a quicker safe fix (above) the
+  automation reverts that card's commits back off the branch. **A card in Backlog must never have live commits on a
   train**, or a "rejected" ticket would still ship in the next deploy. If
   a later ticket built on top of it the revert conflicts: nothing is
   force-pushed, the card is still sent back, and `revertBlockedBy` names
@@ -1457,7 +1467,7 @@ change to a mirror replaces.
 **No tool merges or moves a card's status by its own route — with three
 deliberate, narrowly-scoped, admin-only exceptions, each the board's own
 button for tickets named by id (20 Oct 2026):** `send_to_build` (Ready for
-Dev) and `fail_testing` (Failed testing: Ready for Testing tickets back to Backlog with a reason, rebuild queued), `approve_for_deployment` (Ready for Testing → Approved for
+Dev) and `fail_testing` (Failed testing: Ready for Testing tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
 Deployment; non-green tests need `acknowledgeTests`), then
 `approve_deploy_to_main` (admin only, since 27 Sep 2026) fires the exact same trigger
 the console's own **Deploy to Main** button writes; it never merges

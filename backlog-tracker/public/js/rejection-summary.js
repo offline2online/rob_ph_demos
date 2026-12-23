@@ -6,7 +6,7 @@
 // and gives every rejection (a person's Failed testing or Eject from train,
 // the automation's send-back) and every "held, main is broken" as one line,
 // newest first. Plain ESM, no DOM: test/rejection-summary.test.mjs.
-import { buildsOf, buildsText, reworkMinutesOf, formatMinutes, causeLabel, outcomeText } from "./rework-log.js";
+import { buildsOf, buildsText, reworkMinutesOf, formatMinutes, causeLabel, outcomeText, routeText } from "./rework-log.js";
 
 const MAX = 280;
 const clip = (s) => (s.length > MAX ? `${s.slice(0, MAX - 1)}…` : s);
@@ -83,11 +83,11 @@ export function storedRejections(item) {
     const counted = s.counted !== false;
     const kind = held ? "held" : (counted ? "sent-back" : "uncounted");
     const line = s.by === "person" && s.category && !String(s.line || "").startsWith(`${s.category}:`) ? `${s.category}: ${s.line || ""}` : String(s.line || "");
-    return { kind, who: s.by === "tests" ? "automation" : (s.who || "a tester"), at: toDate(s.at), line: clip(line), cause: s.cause, outcome: outcomeText(s) };
+    return { kind, who: s.by === "tests" ? "automation" : (s.who || "a tester"), at: toDate(s.at), line: clip(line), cause: s.cause, outcome: outcomeText(s), route: routeText(s) };
   }).sort((a, b) => (b.at ? b.at.getTime() : 0) - (a.at ? a.at.getTime() : 0));
 }
 
-const reworkHTML = (r) => `<span class="rejection-rework"><b>${esc(causeLabel(r.cause))}</b>${r.outcome ? ` · ${esc(r.outcome)}` : ""}</span>`;
+const reworkHTML = (r) => `<span class="rejection-rework"><b>${esc(causeLabel(r.cause))}</b>${r.outcome ? ` · ${esc(r.outcome)}` : ""}${r.route ? `<br>${esc(r.route)}` : ""}</span>`;
 // A card with no stored build count: at least one build per send-back, and the one on the board now.
 function loopBuilds(item, backs) {
   return buildsOf(item, Math.max(Number(item.testRound) || 0, backs + (item.status && item.status !== "backlog" ? 1 : 0)));

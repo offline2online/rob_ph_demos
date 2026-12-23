@@ -22,6 +22,7 @@ const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./r
 const { createHelpApi } = require("./help-search");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
 const ticketContext = require("./ticket-context");
+const triage = require("./triage");
 const { advancePackageQueue } = require("./package-queue");
 const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseModelRequirement } = require("./model-requirement");
 // Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): the model each build fires on is
@@ -404,7 +405,7 @@ function perItemFireText({ item, siblings, projectId, projectName, prefix = "", 
   const siblingBlock = others.length
     ? `\n\nThis ticket is ONE of ${siblings.length} sent together; each of the others is being built right now by its own parallel session, so do not build, edit or re-title them here:\n${others.map((s) => `- ${s.id}: ${s.title}`).join("\n")}\nIf this ticket genuinely cannot be built until one of them has landed (it needs code that ticket adds), do not leave it in Backlog with only a note: set dependsOnItemIds to those ids and blocked to {reason: "waiting-on-dependency", note: "Waiting for: <ticket titles>"} (plain English, no ticket ids; never use waiting-on-input for a dependency, it is not a question and shows an Answer button) — the automation clears the flag and starts this ticket again by itself the moment they reach Ready for Testing. Read ROUTINE_INSTRUCTIONS.md → "Parallel builds" before packaging.`
     : "";
-  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
+  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${triage.fixNoteBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
   // The comments take what the rest of the text leaves, up to their own limit.
   return text(itemNotesBlock(item, { maxBytes: Math.min(NOTES_BLOCK_MAX_BYTES, FIRE_TEXT_MAX_BYTES - Buffer.byteLength(text(""))) }));
 }
@@ -1580,7 +1581,7 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
     const selfReportHint = `\n\nWhen you finish this run (whether you reviewed every ticket or stopped early on a blocker), PATCH projects/${event.params.projectId} with reviewRoutine.status set to "done" (or "error" with an errorMessage, if you stopped early) and reviewRoutine.finishedAt set to now — the board shows a working/spinning state on its Review Batch button until it sees this.`;
     const reviewText = (batch, group) => {
       const itemLines = batch
-        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}`)
+        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}${triage.reviewScopeLine(i)}`)
         .join("\n");
       const ownerLine = group.owner
         ? `These are ${group.owner}'s agent tickets, so this session runs under their own Claude account. Review only the tickets listed here.\n\n`
@@ -1658,6 +1659,48 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
           projectId: event.params.projectId,
           error: err instanceof Error ? err.message : String(err),
         });
+      }
+    }
+  }
+);
+
+// The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026).
+// run-backlog-automation.js writes projects/{id}.triageRequestedAt with
+// triageScope {itemIds, requestedAt}, and this starts one session per ticket, so
+// one hard case does not hold up the others: a decision is due in 5 minutes and
+// the usual rebuild runs after 10 (functions/triage.js). A session that could
+// not start says so on the card, and the automation stops waiting for it. No
+// Slack post: it is a step inside the pipeline, not something to act on. See
+// ROUTINE_INSTRUCTIONS.md's "The Triage flow".
+exports.notifyOnProjectTriage = onDocumentUpdated(
+  { document: "projects/{projectId}", timeoutSeconds: 300, secrets: [CLAUDE_ROUTINE_FIRE_URL, CLAUDE_ROUTINE_TOKEN, BOARD_API_KEY] },
+  async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    const askedMs = after?.triageRequestedAt?.toMillis?.() ?? 0;
+    if (!askedMs || askedMs <= (before?.triageRequestedAt?.toMillis?.() ?? 0)) return;
+    const projectId = event.params.projectId;
+    const db = getFirestore();
+    const ids = Array.isArray(after.triageScope?.itemIds) ? after.triageScope.itemIds : [];
+    const snaps = await Promise.all(ids.map((id) => db.collection("backlogItems").doc(id).get()));
+    const items = ids.map((id, n) => ({ id, ...(snaps[n].exists ? snaps[n].data() : {}) })).filter((i) => triage.isOpen(i) && !triage.decisionOf(i));
+    if (!items.length) return;
+
+    // An agent ticket is triaged under its owner's own Claude account, as it is built and reviewed.
+    const { groups, refused } = await ownerSessionGroups(db, items, null, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value(), projectId);
+    const record = (item, fire) => db.collection("backlogItems").doc(item.id).set({ triage: { fire: { ...fire, at: new Date() } } }, { merge: true });
+    for (const r of refused) await record(r.item, { error: r.message });
+    const projectName = after.name || "A project";
+    const prefix = (after.routinePromptMd || "").trim()
+      ? `=== PROJECT-SPECIFIC INSTRUCTIONS FOR "${projectName}" (from this project's Docs page) ===\n${after.routinePromptMd.trim()}\n=== END PROJECT-SPECIFIC INSTRUCTIONS ===\n\n`
+      : "";
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (!group.fireUrl || !group.token) { await record(item, { error: "no Claude Routine is set up to start it" }); continue; }
+        const contextState = await ticketContext.readState(db, item.id).then((s) => (s && s.current) || "", () => "");
+        const text = triage.fireText(item, { projectId, projectName, deployBranch: item.deployBranch || after.deployBranch || "", contextState, prefix, suffix: boardAccessBlock() });
+        const r = await fireRoutineSession(group.fireUrl, group.token, text, { projectId, kind: "triage", itemCount: 1, firedVia: group.via });
+        await record(item, r.fireError || !r.sessionId ? { error: r.fireError || "the Routine fire did not start a session" } : { sessionId: r.sessionId, sessionUrl: r.sessionUrl });
       }
     }
   }
@@ -2229,6 +2272,12 @@ exports.onBacklogItemReadyForAutomation = onDocumentWritten(
     // schedule as everything else without this, and a rejected ticket
     // sitting on the branch is exactly the state worth shortening.
     const reasons = ["patchReady", "mergeReady", "revertRequested"].filter(turnedOn);
+    // The advisor has decided about a send-back, or its session could not start
+    // (functions/triage.js): act on it now, not on the next scheduled run.
+    if (triage.isOpen(after)) {
+      if (triage.decisionOf(after) && !(before && triage.decisionOf(before))) reasons.push("triageDecision");
+      if (after.triage.fire?.error && !before?.triage?.fire?.error) reasons.push("triageFailed");
+    }
     if (reasons.length === 0) {
       return;
     }

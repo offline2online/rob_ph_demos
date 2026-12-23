@@ -16,11 +16,11 @@
 //                     later arrival that follows a counted send-back.
 //   sendBacks         [{at, by: "person"|"tests"|"review"|"automation", who,
 //                     category, line, counted, cause, action, endedAt,
-//                     minutes}], newest last, the last 30 kept. The last four
-//                     are the rework log: why, what was done, how long
-//                     (rework-log.js).
+//                     minutes, route, triageMinutes}], newest last, the last
+//                     30 kept. From `cause` on it is the rework log: why, what
+//                     was done, how long, the advisor's route (rework-log.js).
 //   sendBackCount     every send-back ever (not capped).
-//   countedSendBacks  the send-backs that count towards the loop cap.
+//   countedSendBacks  the send-backs that count towards the advisor taking over.
 //   buildCount        every build: each landing, and each refused before landing.
 //   reworkMinutes     all the rework ever, from send-back to landing again.
 //
@@ -31,13 +31,13 @@
 // automation refuses before it lands (by "automation") is recorded uncounted
 // too: autoRebuilds already limits those.
 //
-// The cap (22 Dec 2026): on the 3rd send-back by tests or review, or a person
-// repeating the same feedback, the next build goes to the senior model, then
-// again at 5, then 7. New or changed feedback from a person does not count
-// (capCount). Until then the 3rd counted send-back asked a person.
-// That replaces autoRebuilds for send-backs, so there is one number: a test
-// send-back no longer spends autoRebuilds, which is left to the other
-// automatic rebuilds (a patch that conflicted, a migration number clash).
+// The advisor takes over (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026): from the 2nd
+// counted send-back on, the advisor owns the ticket (takesOver). It writes the
+// fix plan and directs the build until the ticket passes; no person is asked.
+// Every send-back goes to the advisor first anyway (functions/triage.js), which
+// records its route and minutes on the entry (recordRoute). A send-back does not
+// spend autoRebuilds, which is left to the other automatic rebuilds (a migration
+// number clash, a section left unfilled).
 //
 // Shared by scripts/run-backlog-automation.js, functions/mcp-server.js and
 // scripts/backfill-test-rounds.js. public/js/test-rounds-view.js is the
@@ -47,8 +47,13 @@ const rework = require("./rework-log");
 
 const SEND_BACKS_KEPT = 30;
 const NO_REBUILD_CATEGORY = "Blocking a release, not a rebuild";
-const FIRST_CAP = 3;
-const CAP_STEP = 2;
+// The advisor owns the ticket from this many counted send-backs on.
+const TAKE_OVER_AT = 2;
+// From this round a ticket is "in a testing loop" (the board's own copy is in
+// public/js/test-rounds-view.js).
+const LOOP_ROUND = 3;
+// Who flagged a ticket at the old cap (until 23 Dec 2026): such cards still get
+// going by themselves (run-backlog-automation.js → oldFlagPlan, autoAnswerPlan).
 const LOOP_FLAG_SET_BY = "test-rounds";
 const LINE_MAX = 280;
 const ON_BOARD = ["ready-for-testing", "ready-to-publish", "published-live", "archived"];
@@ -76,7 +81,8 @@ function isCountedCategory(category) {
 }
 
 // A short key for what was said, so the same words sent back twice are known to
-// be the same feedback whatever their case, spacing or punctuation.
+// be the same feedback whatever their case, spacing or punctuation. The advisor
+// is told when a person had to say the same thing again (functions/triage.js).
 function feedbackKeyOf(text) {
   const t = String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   let h = 5381;
@@ -259,10 +265,12 @@ function closeSendBacks(sendBacks, { at, action, onBoard }) {
 // each counted send-back. An uncounted one (taken off a release, held for a
 // red main, a flaky red) adds no round.
 // It also counts the build and ends the rework of the send-back it answers:
-// `action` is what was done about it, `at` when it landed.
-function arrivalFields(item, { at = new Date(), action = "rebuilt" } = {}) {
+// `action` is what was done about it, `at` when it landed. `built: false` when
+// nothing was built: the ticket stayed on the train, or the very same change went
+// back on it (functions/triage.js).
+function arrivalFields(item, { at = new Date(), action = "rebuilt", built = true } = {}) {
   const s = loopState(item);
-  const fields = { testRound: Math.max(s.testRound, s.countedSendBacks + 1, 1), buildCount: rework.buildsOf(item, s.testRound) + 1 };
+  const fields = { testRound: Math.max(s.testRound, s.countedSendBacks + 1, 1), buildCount: rework.buildsOf(item, s.testRound) + (built ? 1 : 0) };
   const { closed, minutes, changed } = closeSendBacks(s.sendBacks, { at, action, onBoard: ON_BOARD.includes(item && item.status) });
   if (!changed) return fields;
   return {
@@ -271,89 +279,46 @@ function arrivalFields(item, { at = new Date(), action = "rebuilt" } = {}) {
   };
 }
 
-// The send-backs that count towards the cap (22 Dec 2026). A person sending a
-// ticket back with new or changed feedback is asking for more work, not
-// showing that the build is stuck, so it adds a round but never brings the cap
-// nearer; the same feedback again does, and the same words a third time are
-// three send-backs, the first telling included. Tests and reviews count as before.
-function capCount(sendBacks) {
-  const said = new Map(); // feedback key → times sent back with it
-  let n = 0;
-  for (const s of sendBacks || []) {
-    if (!s || s.counted === false) continue;
-    if (s.by === "person") {
-      const key = s.feedbackKey || feedbackKeyOf(s.line);
-      const times = (said.get(key) || 0) + 1;
-      said.set(key, times);
-      if (times === 1) continue;
-      if (times === FIRST_CAP) n += 1; // the first telling, not counted until now
-    }
-    n += 1;
-  }
-  return n;
+// Does the advisor own this ticket now?
+function takesOver(item) {
+  return loopState(item).countedSendBacks >= TAKE_OVER_AT;
 }
 
-// 3, then 5, 7, … — the capCount at which the ticket goes to the senior model.
-function capReached(count) {
-  const c = Number(count) || 0;
-  return c >= FIRST_CAP && (c - FIRST_CAP) % CAP_STEP === 0;
-}
-function nextCap(countedSendBacks) {
-  const c = Number(countedSendBacks) || 0;
-  if (c < FIRST_CAP) return FIRST_CAP;
-  return c + (CAP_STEP - ((c - FIRST_CAP) % CAP_STEP));
-}
-
-function loopCapReasons(sendBacks, n = FIRST_CAP) {
-  return (sendBacks || []).filter((s) => s.counted !== false).slice(-n);
-}
-// Did this send-back bring the ticket to the cap? Only one that itself counts
-// can: new feedback arriving after two failed tests rebuilds as usual.
-function capAt(state, latest) {
-  if (!latest) return false;
-  const before = state.sendBacks.slice(0, state.sendBacks.indexOf(latest));
-  // The count can rise by two at once, so ask whether a cap was passed, not hit.
-  return capCount([...before, latest]) >= nextCap(capCount(before));
-}
-// Not a question and not a person's (22 Dec 2026): the senior model reads the
-// reasons and makes the call. The automation takes this flag on its next run
-// (autoAnswerPlan, kind "sent-back").
-function loopCapBlock(state, nowIso = new Date().toISOString()) {
+// Writes the advisor's route on the send-back it decided about: { route,
+// triageMinutes }, and the cause it found, when it names another one than was
+// recorded. `at` is the send-back's own time. A cause that does not count takes
+// the round back, but never for a person's send-back: their feedback counts
+// whatever the advisor calls it. null when there is no such entry.
+function recordRoute(item, { at, route, triageMinutes = 0, cause } = {}) {
+  const s = loopState(item);
+  const i = s.sendBacks.findIndex((x) => timeMs(x.at) === timeMs(at));
+  if (i < 0 || !rework.ROUTES[route]) return null;
+  const had = s.sendBacks[i];
+  const key = rework.causeKey(cause) || rework.causeKey(had.cause);
+  const wasCounted = had.counted !== false;
+  const counted = wasCounted && (had.by === "person" || rework.causeCounts(key));
+  const entry = { ...had, cause: key, counted, route, triageMinutes: Math.max(0, Math.round(Number(triageMinutes) || 0)) };
   return {
-    reason: "waiting-on-input", kind: "sent-back",
-    note: `Sent back ${capCount(state.sendBacks)} times without getting through. It goes to the senior model, which reads every reason, decides what to change and builds it. Nothing to answer.`,
-    setBy: LOOP_FLAG_SET_BY,
-    setAt: nowIso,
+    sendBacks: s.sendBacks.map((x, n) => (n === i ? entry : x)),
+    sendBackCount: s.sendBackCount,
+    countedSendBacks: s.countedSendBacks - (wasCounted && !counted ? 1 : 0),
+    testRound: s.testRound,
   };
 }
-function loopCapNote(state) {
-  const reasons = loopCapReasons(state.sendBacks);
-  return `Sent back ${capCount(state.sendBacks)} times (tests, reviews and repeated feedback; new feedback from a person does not count), so the next build is the senior model's, told to work out why it keeps coming back. Nothing to answer.\n` +
-    reasons.map((s, i) => `${i + 1}. ${toIso(s.at) ? `${toIso(s.at).slice(0, 16).replace("T", " ")} ` : ""}${s.by === "tests" ? "tests" : s.by === "review" ? "review" : s.who}: [${rework.causeKey(s.cause) && s.by !== "person" ? rework.causeLabel(s.cause) : s.category}] ${s.line}`).join("\n");
-}
 
-// What processRevertFromTrain does once a sent-back card is off its train:
-// record the send-back its lastFailureReason describes (unless recorded
-// already), then either rebuild or stop at the cap.
-//   { fields: loop fields to write (or {}), cap: bool, block, note }
-function revertLoopPlan(item, { nowIso, who } = {}) {
+// What processRevertFromTrain and the triage request write for a sent-back
+// card: the send-back its lastFailureReason describes, unless recorded already.
+//   { fields: loop fields to write (or {}), state, latest: that entry or null }
+function revertLoopPlan(item, { who } = {}) {
   const entry = sendBackFromFailureReason(item, who);
   const recorded = entry ? recordSendBack(item, entry) : null;
   const state = { ...loopState(item), ...(recorded || {}) };
-  const latest = entry ? state.sendBacks.find((s) => timeMs(s.at) === timeMs(entry.at)) : null;
-  const cap = !!(item && item.rebuildAfterRevert && latest && capAt(state, latest));
-  return {
-    fields: recorded || {},
-    cap,
-    block: cap ? loopCapBlock(state, nowIso) : null,
-    note: cap ? loopCapNote(state) : null,
-    state,
-  };
+  return { fields: recorded || {}, state, latest: entry ? state.sendBacks.find((s) => timeMs(s.at) === timeMs(entry.at)) || null : null };
 }
 
 module.exports = {
-  SEND_BACKS_KEPT, NO_REBUILD_CATEGORY, FIRST_CAP, CAP_STEP, LOOP_FLAG_SET_BY,
+  SEND_BACKS_KEPT, NO_REBUILD_CATEGORY, TAKE_OVER_AT, LOOP_ROUND, LOOP_FLAG_SET_BY,
   isCountedCategory, sendBackEntry, sendBackFromFailureReason, sendBacksFromNotes,
   hasStoredLoop, loopState, backfillFields, recordSendBack, refusedBuild, testCause, arrivalFields,
-  capCount, capAt, capReached, nextCap, loopCapBlock, loopCapNote, revertLoopPlan,
+  takesOver, recordRoute, revertLoopPlan,
 };

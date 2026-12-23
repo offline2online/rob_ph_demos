@@ -992,10 +992,15 @@ async function main() {
   // server's record. A browser's Failed testing keeps its existing write
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
-  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40]]) {
+  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40],
+    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
+  await check("The advisor's session (automation user) can write its decision", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { triageDecision: { triageId: "x", route: "rebuild" } }, { merge: true }));
+  await check("A human editor CANNOT ask for a triage session (triageRequestedAt)", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1"), { triageRequestedAt: new Date(), triageScope: { itemIds: ["i1"] } }, { merge: true }));
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
   // Send-back causes (23 Dec 2026): a review kick-back always names one.

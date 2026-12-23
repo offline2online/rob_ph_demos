@@ -2084,6 +2084,13 @@ function itemDetail(id, d, projects) {
           at: tsToISO(d.lastFailureReason.at),
         }
       : null,
+    // The rework log, newest last: why it came back, the advisor's route and what
+    // was done about it, with the minutes each took (rework-log.js).
+    reworkLog: testRounds.loopState(d).sendBacks.map((s) => ({
+      at: s.at, by: s.by, line: s.line, counted: s.counted !== false, cause: rework.causeLabel(s.cause),
+      route: s.route || null, triageMinutes: s.triageMinutes ?? null, action: s.action || null, minutes: s.minutes ?? null,
+      summary: [rework.routeText(s), rework.outcomeText(s)].filter(Boolean).join(" · "),
+    })),
     // Read-only window onto the deployment train. An agent can see where a
     // ticket is in the pipeline; nothing here is writable through MCP.
     train: {
@@ -2937,7 +2944,7 @@ const TOOLS = [
   },
   {
     name: "get_backlog_item",
-    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
+    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -3531,7 +3538,7 @@ const TOOLS = [
       // Testing rounds: a ticket in its 3rd round or later is in a testing
       // loop and is listed first (highest round first), the rest newest first.
       rows.forEach((r) => { r.loop = testRounds.loopState(r.d); });
-      const loopRank = (r) => (r.loop.testRound >= testRounds.FIRST_CAP ? r.loop.testRound : 0);
+      const loopRank = (r) => (r.loop.testRound >= testRounds.LOOP_ROUND ? r.loop.testRound : 0);
       rows.sort((x, y) => (loopRank(y) - loopRank(x)) || ((y.d.updatedAt?.toMillis?.() || 0) - (x.d.updatedAt?.toMillis?.() || 0)));
 
       const cards = rows.map(({ doc, d, loop }) => {
@@ -3550,8 +3557,8 @@ const TOOLS = [
           testVersion: d.testVersion || null,
           testRound: Math.max(1, loop.testRound || 0),
           sendBackCount: loop.sendBackCount,
-          inTestingLoop: loop.testRound >= testRounds.FIRST_CAP,
-          lastSendBack: last ? { at: last.at, by: last.by, who: last.who, category: last.category, line: last.line } : null,
+          inTestingLoop: loop.testRound >= testRounds.LOOP_ROUND,
+          lastSendBack: last ? { at: last.at, by: last.by, who: last.who, category: last.category, line: last.line, cause: rework.causeLabel(last.cause), route: rework.routeText(last) || null } : null,
           deployCommit: d.deployCommit || null,
           ...previewStateFields(d),
           trainTest: trainTestOut(d),
@@ -3565,7 +3572,7 @@ const TOOLS = [
       const rebuilding = cards.filter((c) => c.previewState === "rebuilding").length;
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const looping = cards.filter((c) => c.inTestingLoop).length;
-      const counts = [looping ? `${looping} in a testing loop (round ${testRounds.FIRST_CAP} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
+      const counts = [looping ? `${looping} in a testing loop (round ${testRounds.LOOP_ROUND} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
       const payload = { kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
       return boardToolResult(
         `${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
@@ -3956,7 +3963,7 @@ const TOOLS = [
   {
     name: "fail_testing",
     role: "admin",
-    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button, with a rebuild started for you. Each ticket goes to Backlog, its commits are reverted off the project's train (revertRequested), and the reason is recorded as its lastFailureReason and a note so the rebuild targets what failed. A rebuild is queued automatically once the revert has landed. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the ticket's cap. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3999,8 +4006,8 @@ const TOOLS = [
       const text = reason || "No reason given.";
       const batch = db().batch();
       ids.forEach((id) => {
-        // Testing rounds: the send-back is recorded here; the automation
-        // applies the loop cap when it takes the ticket off the train.
+        // Testing rounds: the send-back is recorded here; the automation asks the
+        // advisor what to do about it (functions/triage.js).
         const loop = testRounds.recordSendBack(byId.get(id), { at, by: "person", who: session.email, category, text, cause });
         const ref = db().collection("backlogItems").doc(id);
         const stored = ticketContext.prepareNote(ref, { author: session.email, via: "mcp", text: `Failed testing [${category}] (via MCP): ${text}`, at });
@@ -4008,7 +4015,7 @@ const TOOLS = [
         batch.update(ref, {
           status: "backlog",
           revertRequested: true,
-          // The automation queues the rebuild once the revert has landed.
+          // The usual ending: reverted, then rebuilt. The advisor may pick a quicker one.
           rebuildAfterRevert: true,
           ...(loop || {}),
           lastFailureReason: { category, cause, text, action: "failed-testing", at, who: session.email },
@@ -4022,7 +4029,7 @@ const TOOLS = [
 
       return textResult({
         sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category,
-        note: "These tickets are back in Backlog and their commits are being reverted off the train; a rebuild starts by itself once that has landed. This call returns before that — watch the board or list_backlog_items.",
+        note: "These tickets are back in Backlog. The advisor picks the quickest safe fix for each within 10 minutes; without a decision its commits are reverted off the train and it is rebuilt by itself. Deploy to Main waits meanwhile. This call returns before that — watch the board, or get_backlog_item's reworkLog.",
       });
     },
   },

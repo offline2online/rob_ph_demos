@@ -7,7 +7,7 @@
 // the same rules the backfill used. Plain ESM, no DOM, no Firebase:
 // test/test-rounds-view.test.mjs.
 import { rejectionsOf } from "./rejection-summary.js";
-import { buildsOf, buildsText, causeLabel, outcomeText, weeklyRework } from "./rework-log.js";
+import { buildsOf, buildsText, causeLabel, outcomeText, routeText, weeklyRework } from "./rework-log.js";
 
 export const NO_REBUILD_CATEGORY = "Blocking a release, not a rebuild";
 // From this round on a ticket is "in a testing loop": warning colour, the
@@ -71,7 +71,7 @@ const byLabel = (s) => (s.by === "tests" ? "tests" : s.by === "review" ? "review
 const whyLabel = (s) => [causeLabel(s.cause), s.by === "person" ? s.category : ""].filter(Boolean).join(" · ");
 
 function historyLine(s) {
-  return `${when(s.at)} · ${byLabel(s)} · ${whyLabel(s)} · ${s.line}${outcomeText(s) ? ` · ${outcomeText(s)}` : ""}${s.counted ? "" : " (not counted)"}`;
+  return `${when(s.at)} · ${byLabel(s)} · ${whyLabel(s)} · ${s.line}${outcomeText(s) ? ` · ${outcomeText(s)}` : ""}${routeText(s) ? ` · ${routeText(s)}` : ""}${s.counted ? "" : " (not counted)"}`;
 }
 
 // The "Round N" chip, from round 2, in every column. A button so a tap
@@ -88,7 +88,7 @@ export function roundChipHTML(item, { expanded = false } = {}) {
     ? `Round ${loop.round}. Sent back ${loop.counted} time${loop.counted === 1 ? "" : "s"}${loop.sendBackCount > loop.counted ? ` (plus ${loop.sendBackCount - loop.counted} not counted)` : ""}:\n${loop.sendBacks.map(historyLine).join("\n")}`
     : `Round ${loop.round}`);
   const list = expanded && loop.sendBacks.length
-    ? `<p class="round-history-head">${esc(head)}</p><ol class="round-history">${loop.sendBacks.map((s) => `<li class="${s.counted ? "" : "round-history-uncounted"}"><span class="round-history-when">${esc(when(s.at))}</span> <span class="round-history-who">${esc(byLabel(s))}</span> <span class="round-history-cat">${esc(whyLabel(s))}</span> <span class="round-history-line">${esc(s.line)}</span>${outcomeText(s) ? ` <span class="round-history-done">${esc(outcomeText(s))}</span>` : ""}${s.counted ? "" : ' <span class="round-history-flag">not counted</span>'}</li>`).join("")}</ol>`
+    ? `<p class="round-history-head">${esc(head)}</p><ol class="round-history">${loop.sendBacks.map((s) => `<li class="${s.counted ? "" : "round-history-uncounted"}"><span class="round-history-when">${esc(when(s.at))}</span> <span class="round-history-who">${esc(byLabel(s))}</span> <span class="round-history-cat">${esc(whyLabel(s))}</span> <span class="round-history-line">${esc(s.line)}</span>${outcomeText(s) ? ` <span class="round-history-done">${esc(outcomeText(s))}</span>` : ""}${routeText(s) ? ` <span class="round-history-done">${esc(routeText(s))}</span>` : ""}${s.counted ? "" : ' <span class="round-history-flag">not counted</span>'}</li>`).join("")}</ol>`
     : "";
   return `<button type="button" class="round-chip${warn ? " round-chip-warn" : ""}" data-id="${esc(item.id)}" aria-expanded="${expanded ? "true" : "false"}" title="${esc(title)}"><span class="material-symbols-outlined" aria-hidden="true">replay</span>Round ${loop.round}</button>${list}`;
 }
