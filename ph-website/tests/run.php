@@ -764,6 +764,12 @@ ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/stats.test.php' ) . ' 2>&1', $sts_out, $sts_rc );
 ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
 
+/* Alternatives pages: the answer first, then the options by layer (22 Dec 2026, HcHIMgZgTx5jDSk62EVT): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/alternatives.test.php' ) . ' 2>&1', $alt_out, $alt_rc );
+ok( 0 === $alt_rc, 'alternatives.test.php: ' . implode( ' ', $alt_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/alternatives-pages.test.mjs' ) . ' 2>&1', $altp_out, $altp_rc );
+ok( 0 === $altp_rc, 'alternatives-pages.test.mjs: ' . implode( ' ', $altp_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
