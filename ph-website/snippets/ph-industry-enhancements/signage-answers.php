@@ -48,7 +48,7 @@ function sa_help() {
 
 /**
  * The sections. Each: band (CSS id), targets (the visibility question ids it aims at), question (the H2), answer (40 to 60 words),
- * check (the "What to check" list; the security section has points and a risk note instead of a checklist and a table), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
+ * check (the "What to check" list; the security section has points and risks (the cited incidents, each with its source, one paragraph each) instead of a checklist and a table), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
  * row_src (the same for each row; 'page:<path>' is one of our own published pages), and links (text => path), shown under the table.
  * The last section is the comparison: its rows also carry vs_src, the vendor's own pages behind the vendor cell.
  */
@@ -69,12 +69,17 @@ function sa_content() {
 				array( 'Your updates.', 'No update is pushed into your account automatically.', array( 'security' ) ),
 				array( 'Your data.', 'Personalisation Hub itself holds none of your store, campaign or customer data. Campaign briefs, copy and brand guidelines go to the AI models you choose.', array( 'security' ) ),
 			),
-			// The risk is real; this is not a case for self-hosting, and says so.
-			'risk'     => array(
+			// The risk is real; this is not a case for self-hosting, and says so. Two incidents: one on an installation the customer ran, one on
+			// a vendor's own cloud (ticket 4K05gst1iXwOxwt6tQ3J). The second names no vendor and gives no count: its source confirms none.
+			'risks'    => array( array(
 				'text'  => 'The risk is real. In April 2025, attackers got into a Canadian digital signage network through phishing and changed the content on hundreds of screens. A user account was hacked, not the signage software, and the customer ran that installation itself. So where you host is one part of the answer: protect every account and restrict access too.',
 				'label' => 'invidis, April 2025',
 				'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
-			),
+			), array(
+				'text'  => 'In December 2026, attackers broke into the cloud platform of a major digital signage provider and pushed unauthorised software to customers\' players. Screens went blank, and customer contact details were accessed.',
+				'label' => 'invidis, December 2026',
+				'url'   => 'https://invidis.com/news/2026/12/cms-yodeck-recovers-after-serious-security-incident/',
+			) ),
 			'src'      => array( 'security', 'aws' ),
 			'links'    => array( 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 		),
