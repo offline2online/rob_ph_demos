@@ -16,7 +16,7 @@
 //      draft, so the preview copy shows the page's published questions and those two as text (previewQuestions()).
 //
 //   node ph-website/tools/omni-platform-pages.mjs plan                       what would change (reads only)
-//   node ph-website/tools/omni-platform-pages.mjs preview --ticket <id> [--only <slug>]   the five drafts and a draft copy of 3566
+//   node ph-website/tools/omni-platform-pages.mjs preview --ticket <id> [--only <slug,...>]   the five drafts and a draft copy of 3566
 //   node ph-website/tools/omni-platform-pages.mjs questions                  the question bank writes (upsert_site_question), as JSON
 //   node ph-website/tools/omni-platform-pages.mjs apply --snapshots <dir> [--date "24 December 2026"]   DEPLOY ONLY: publishes the five
 //        drafts, then adds the band to 3566's own current data (snapshotted), then trashes the preview copy of 3566. All five pages and the
@@ -27,6 +27,12 @@
 //   node ph-website/tools/omni-platform-pages.mjs layout --snapshots <dir> [--date "24 December 2026"]   DEPLOY ONLY: puts the five live
 //        pages in that order, in place by page id: it moves the elements each page has now and sends nothing but its Elementor data
 //   node ph-website/tools/omni-platform-pages.mjs layout --restore <dir>     DEPLOY ONLY: writes those snapshots back
+// Three pages were added on 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24; README -> "Bloomreach and Braze alternatives, Dynamic Yield
+// vs Salesforce Personalization, ..."): NEW_PAGES. Make and publish them with --only <slug,slug,slug>, never a plain preview or apply, which
+// would also write the five live pages. The best platforms page (11746) then links them:
+//   node ph-website/tools/omni-platform-pages.mjs links --preview <ticket>   a draft copy of 11746 with the new links
+//   node ph-website/tools/omni-platform-pages.mjs links --snapshots <dir>    DEPLOY ONLY: the same edit on 11746, in place, once every page
+//        it links is published; --restore <dir> writes the snapshot back
 // The pure builders are exported for tests/omni-platform-pages.test.mjs.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -42,10 +48,13 @@ export const TICKET = '3P41p97Ib8sk3PFBzyfH';
 export const TEMPLATE_PAGE = 10927; // /broadsign-alternative/
 /** The five live pages. The Answer Engine holds these ids, so a page is always edited in place, never made again. */
 export const LIVE = { 'dynamic-yield-alternatives': 11742, 'emarsys-alternatives': 11743, 'moengage-alternatives': 11744, 'salesforce-marketing-cloud-alternatives': 11745, 'best-omnichannel-personalisation-platforms': 11746 };
+/** The pages of ticket answer-engine-fixes-2026-12-24: drafts until its deploy publishes them (they keep their ids). */
+export const NEW_PAGES = ['bloomreach-alternatives', 'braze-alternatives', 'dynamic-yield-vs-salesforce-personalization'];
+export const GUIDE = 'best-omnichannel-personalisation-platforms';
 export const HOWTO = JSON.parse(fs.readFileSync(path.join(here, '..', 'elementor', 'personalisation-howto.json'), 'utf8'));
 export const QUESTIONS = JSON.parse(fs.readFileSync(path.join(here, '..', 'data', 'omni-questions.json'), 'utf8'));
 
-/** The five pages' text, from the snippet. */
+/** The pages' text, from the snippet. */
 export function content() {
   return JSON.parse(execFileSync('php', [path.join(here, 'omni-content.php')], { encoding: 'utf8' }));
 }
@@ -97,6 +106,22 @@ function readTemplate(templateData, faq) {
   return { box, table, button, problems };
 }
 
+/** A page's line of links to the other pages. */
+function alsoHtml(c) {
+  const links = c.links.map(([l, u]) => link(l, u));
+  return `<p class="ph-cmp-also">${c.also_label ? esc(c.also_label) + ' ' + joinAnd(links) + '.' : links.join('')}</p>`;
+}
+
+/** The best platforms page's own current data with its line of links as the snippet has it now; nothing else changes. Idempotent. */
+export function editLinks(data, c) {
+  const out = JSON.parse(JSON.stringify(data || []));
+  const found = out.flatMap((b) => b.elements || []).filter((e) => e.widgetType === 'html' && /^<p class="ph-cmp-also">/.test((e.settings || {}).html || ''));
+  if (found.length !== 1) return { data: null, problems: [`expected one line of links, found ${found.length}`], changed: false };
+  const changed = found[0].settings.html !== alsoHtml(c);
+  found[0].settings.html = alsoHtml(c);
+  return { data: out, problems: [], changed };
+}
+
 const updatedHtml = (date) => `<p class="ph-cmp-updated">Last updated ${esc(date)}</p>`;
 const isUpdated = (e) => /class="ph-cmp-updated"/.test((e.settings || {}).editor || '');
 
@@ -125,7 +150,7 @@ export function heroFirst(data, updated = '') {
 }
 
 /**
- * One page's Elementor data on the template page's data (container settings, button, table and FAQ styles). index: 0-4, for its fixed
+ * One page's Elementor data on the template page's data (container settings, button, table and FAQ styles). index: its place in omni_pages(), for its fixed
  * element ids. faq: {sectionId} embeds the FAQ section template; {preview: true} shows the proposed questions as static text.
  */
 export function buildPage(templateData, c, index, { updated, faq }) {
@@ -154,8 +179,7 @@ export function buildPage(templateData, c, index, { updated, faq }) {
   if (faq.preview) {
     els.push(h('Questions'), w('html', { html: questionsHtml(questionsOf(c.path)) }));
   } else els.push(w('template', { template_id: String(faq.sectionId) }));
-  const links = c.links.map(([l, u]) => link(l, u));
-  els.push(w('html', { html: `<p class="ph-cmp-also">${c.also_label ? esc(c.also_label) + ' ' + joinAnd(links) + '.' : links.join('')}</p>` }));
+  els.push(w('html', { html: alsoHtml(c) }));
   els.push(cta());
   // The parts above are in the order their ids were given on 23 Dec 2026, so a rebuilt page keeps the live page's element ids.
   return heroFirst([{ id: boxId, elType: 'container', settings: JSON.parse(JSON.stringify(box.settings)), elements: els, isInner: false }]);
@@ -200,7 +224,7 @@ export function previewQuestions(data, published) {
 
 /** The bank writes: upsert_site_question with no id (the bank gives its own), proposed, one owner page each. ids: path -> page id. */
 export function bankWrites(ids) {
-  return QUESTIONS.questions.map((q) => ({ tool: 'upsert_site_question', args: { ...q, ownerPageId: ids[q.ownerPath] || null, why: QUESTIONS.why } }));
+  return QUESTIONS.questions.map((q) => ({ tool: 'upsert_site_question', args: { ...q, ownerPageId: ids[q.ownerPath] || null, why: q.why || QUESTIONS.why } }));
 }
 
 /* ------------------------------------------------------------------ WordPress REST (as ph-mcp) */
@@ -270,7 +294,7 @@ async function buildAll(template, { updated, faq, only }) {
   const { pages } = content();
   const out = [];
   for (const [i, slug] of Object.keys(pages).entries()) {
-    if (only && only !== slug) continue;
+    if (only && !only.includes(slug)) continue;
     const existing = await findPage(slug);
     const built = buildPage(dataOf(template), pages[slug], i, { updated, faq });
     console.log(`/${slug}/: ${existing ? `page ${existing.id}, status ${existing.status}` : 'not on the site yet'}`);
@@ -452,10 +476,44 @@ async function writeData(id, data, done) {
   return ok;
 }
 
-async function questions() {
+/** The best platforms page's links (editLinks()): a draft copy, or the live page in place. */
+async function links({ preview: ticket, snapshots, restore }) {
+  const id = LIVE[GUIDE];
+  const file = `${snapshots || restore}/page-${id}-links.json`;
+  if (restore) return (await writeData(id, JSON.parse(JSON.parse(fs.readFileSync(file, 'utf8'))._elementor_data), 'restored')) ? 0 : 1;
+  const c = content().pages[GUIDE];
+  const page = await readPage(id);
+  const r = editLinks(dataOf(page), c);
+  if (page.slug !== GUIDE || page.status !== 'publish') r.problems.push(`expected the published page /${GUIDE}/, found /${page.slug}/ (${page.status})`);
+  if (!ticket) {
+    for (const [, u] of c.links) {
+      const p = await findPage(u.replace(/\//g, ''));
+      if (!p || p.status !== 'publish') r.problems.push(`${u} is not published yet`);
+    }
+  }
+  console.log(`${id} /${GUIDE}/: ${r.problems.length ? 'PROBLEM' : r.changed ? `its line of links names ${c.links.length} pages` : 'already has these links'}`);
+  for (const p of r.problems) console.log('  ! ' + p);
+  if (r.problems.length) return 1;
+  if (!ticket) {
+    if (!r.changed) return 0;
+    fs.mkdirSync(snapshots, { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ id, modified_gmt: page.modified_gmt, title: page.title.raw, _elementor_data: page.meta._elementor_data }));
+    return (await writeData(id, r.data, 'linked')) ? 0 : 1;
+  }
+  for (const old of (await previewCopies(ticket)).filter((p) => p.title.raw === `${page.title.raw} (preview ${ticket})`)) await wp('DELETE', `/wp/v2/pages/${old.id}?force=true`);
+  const qs = await publishedQuestions(id);
+  const shown = qs.length ? withStaticFaq(r.data, qs) : r.data;
+  const made = await wp('POST', '/wp/v2/pages', { title: `${page.title.raw} (preview ${ticket})`, status: 'draft', template: page.template, comment_status: 'closed', ping_status: 'closed', meta: copyMeta(page, shown) });
+  const back = await readPage(made.id);
+  const ok = back.status === 'draft' && same(dataOf(back), shown) && back.comment_status === 'closed';
+  console.log(`  PREVIEW ${JSON.stringify({ label: `Page: ${page.title.raw} (three new links)`, id: made.id, sourceId: id, url: `${SITE}/?page_id=${made.id}&preview=true`, ok })}`);
+  return ok ? 0 : 1;
+}
+
+async function questions(only) {
   const ids = { [HOWTO.path]: HOWTO.page };
   for (const s of Object.keys(content().pages)) ids[`/${s}/`] = ((await findPage(s)) || {}).id;
-  console.log(JSON.stringify(bankWrites(ids), null, 1));
+  console.log(JSON.stringify(bankWrites(ids).filter((x) => !only || only.includes(x.args.ownerPath.replace(/\//g, ''))), null, 1));
   return Object.values(ids).every(Boolean) ? 0 : 1;
 }
 
@@ -463,22 +521,25 @@ async function questions() {
 export async function main(argv) {
   const cmd = argv[0];
   const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : '');
-  if (!['plan', 'preview', 'questions', 'apply', 'check', 'layout'].includes(cmd)) {
-    console.error('usage: omni-platform-pages.mjs plan | preview --ticket <id> [--only <slug>] | questions | apply --snapshots <dir> [--date "<d Month yyyy>"] | check | layout --preview <ticket> | layout --snapshots <dir> [--date "<d Month yyyy>"] | layout --restore <dir>');
+  if (!['plan', 'preview', 'questions', 'apply', 'check', 'layout', 'links'].includes(cmd)) {
+    console.error('usage: omni-platform-pages.mjs plan | preview --ticket <id> [--only <slug,...>] | questions [--only <slug,...>] | apply --snapshots <dir> [--date "<d Month yyyy>"] [--only <slug,...>] | check [--only <slug,...>] | links --preview <ticket> | links --snapshots <dir> | links --restore <dir> | layout --preview <ticket> | layout --snapshots <dir> [--date "<d Month yyyy>"] | layout --restore <dir>');
     return 2;
   }
-  if (cmd === 'questions') return questions();
+  const only = arg('--only').split(',').filter(Boolean);
+  const unknown = only.filter((x) => !(x in content().pages));
+  if (unknown.length) throw new Error(`no such page: ${unknown.join(', ')}`);
+  if (cmd === 'questions') return questions(only.length ? only : null);
   const ticket = arg('--ticket');
   const dir = arg('--snapshots');
-  if (cmd === 'layout') {
+  if (cmd === 'layout' || cmd === 'links') {
     const o = { preview: arg('--preview'), snapshots: dir, restore: arg('--restore'), updated: arg('--date') };
-    if ([o.preview, o.snapshots, o.restore].filter(Boolean).length !== 1) throw new Error('layout needs one of --preview <ticket>, --snapshots <dir> or --restore <dir>');
-    return layout(o);
+    if ([o.preview, o.snapshots, o.restore].filter(Boolean).length !== 1) throw new Error(`${cmd} needs one of --preview <ticket>, --snapshots <dir> or --restore <dir>`);
+    return cmd === 'layout' ? layout(o) : links(o);
   }
   if (cmd === 'preview' && !ticket) throw new Error('preview needs --ticket <id>');
   if (cmd === 'apply' && !dir) throw new Error('apply needs --snapshots <dir>');
   const template = await readPage(TEMPLATE_PAGE);
-  const opts = { updated: arg('--date') || longDate(), only: arg('--only'), faq: cmd === 'preview' ? { preview: true } : { sectionId: await faqSectionId() } };
+  const opts = { updated: arg('--date') || longDate(), only: only.length ? only : null, faq: cmd === 'preview' ? { preview: true } : { sectionId: await faqSectionId() } };
   if (cmd === 'plan') return plan(template, opts);
   if (cmd === 'preview') return preview(template, opts, ticket);
   if (cmd === 'apply') return apply(template, opts, dir);

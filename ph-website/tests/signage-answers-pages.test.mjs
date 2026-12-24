@@ -1,6 +1,6 @@
 // node ph-website/tests/signage-answers-pages.test.mjs : the Elementor edit that adds the answer sections to /digital-signage/
 // (ph-website/tools/signage-answers-pages.mjs; ticket T39NSNVCakiai4z6cL8I). Pure functions only, no network.
-import { ANCHOR, SECURITY, applyEdits, band, content, isApplied, pointsHtml, tableHtml } from "../tools/signage-answers-pages.mjs";
+import { ANCHOR, SECURITY, applyEdits, band, content, isApplied, pointsHtml, summaryHtml, tableHtml } from "../tools/signage-answers-pages.mjs";
 
 let fails = 0;
 let count = 0;
@@ -31,6 +31,19 @@ const change = (fn) => { const d = JSON.parse(before); fn(d); return applyEdits(
 ok(change((d) => { d[0].elements[0].elements[0].settings.editor = "<p>edited by hand</p>"; }).problems.length === 1, "a hero intro someone has edited is reported, not overwritten");
 ok(change((d) => { d[4].elements[0].settings.title = "Another heading"; }).problems.length === 1, "a low section that has changed is reported, not removed");
 ok(isApplied(r.data) && !isApplied(page), "isApplied");
+
+// The three lower sections whose text is now a summary with a link (ticket 3Ik60BYnBoph6BMBAjpJ)
+const { summaries } = content().page;
+const lower = Object.entries(summaries).map(([id, s]) => ({ ...box("s" + id.slice(1)), elements: [w("h" + id.slice(1), "heading", { title: "Heading" }), w(id, "text-editor", { editor: s.old, _margin: 1 })] }));
+const long = [...JSON.parse(before), ...lower];
+const r4 = applyEdits(long);
+const texts = r4.data.slice(-3).map((e) => e.elements[1].settings);
+ok(r4.problems.length === 0 && Object.values(summaries).every((s, i) => texts[i].editor === summaryHtml(s.new) && texts[i]._margin === 1 && /<a href="\/[^"]+"/.test(texts[i].editor)), "each lower section's text becomes a summary with its link, its settings kept");
+ok(r4.data.slice(-3).every((e) => e.elements[0].settings.title === "Heading") && isApplied(r4.data) && same(applyEdits(r4.data).data, r4.data), "their headings stay, and a second run changes nothing");
+ok(!isApplied([...r.data, ...lower]), "a lower section with its old text is not the current page");
+const hand = JSON.parse(JSON.stringify(long));
+hand[hand.length - 1].elements[1].settings.editor = "<p>edited by hand</p>";
+ok(applyEdits(hand).problems.length === 1, "a lower section someone has edited is reported, not overwritten");
 ok(same(applyEdits(r.data).data, r.data), "a second run changes nothing");
 
 // Another ticket's change to the page is kept; an old text is replaced where it stands

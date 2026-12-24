@@ -786,5 +786,17 @@ ok( 0 === $omp_rc, 'omni-platforms.test.php: ' . implode( ' ', $omp_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/omni-platform-pages.test.mjs' ) . ' 2>&1', $ompj_out, $ompj_rc );
 ok( 0 === $ompj_rc, 'omni-platform-pages.test.mjs: ' . implode( ' ', $ompj_out ) );
 
+/* Digital signage alternatives and the best software guide (24 Dec 2026, ticket e2bjXjHtFzeMNnhZG7Rd): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-platforms.test.php' ) . ' 2>&1', $sgp_out, $sgp_rc );
+ok( 0 === $sgp_rc, 'signage-platforms.test.php: ' . implode( ' ', $sgp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-platform-pages.test.mjs' ) . ' 2>&1', $sgpj_out, $sgpj_rc );
+ok( 0 === $sgpj_rc, 'signage-platform-pages.test.mjs: ' . implode( ' ', $sgpj_out ) );
+
+/* Digital signage angle pages: loyalty and POS data, self-hosted, ad sales (24 Dec 2026, ticket 3Ik60BYnBoph6BMBAjpJ): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-angles.test.php' ) . ' 2>&1', $siga_out, $siga_rc );
+ok( 0 === $siga_rc, 'signage-angles.test.php: ' . implode( ' ', $siga_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-angle-pages.test.mjs' ) . ' 2>&1', $sigaj_out, $sigaj_rc );
+ok( 0 === $sigaj_rc, 'signage-angle-pages.test.mjs: ' . implode( ' ', $sigaj_out ) );
+
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

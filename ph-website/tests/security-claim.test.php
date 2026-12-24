@@ -39,7 +39,7 @@ foreach ( array_keys( alt_pages() ) as $s ) {
 foreach ( array_keys( omni_pages() ) as $s ) {
 	$twins[ $s ] = omni_twin( $s );
 }
-ok( 13 === count( $twins ), 'thirteen pages' );
+ok( 16 === count( $twins ), 'sixteen pages' );
 foreach ( $twins as $s => $md ) {
 	ok( false !== strpos( $md, sec_claim() . ' ' . sec_mirror() ), "$s: the claim, then when a vendor-hosted platform may suit" );
 	ok( ! preg_match( '/unhackable|can(no|\')?t be hacked|cannot be hacked|closed by default|zero vendor access|already compliant|never leaves your building|unlike every|ever crossing|the only platform|safer than|more secure than/i', $md ), "$s: nothing the ticket rules out" );

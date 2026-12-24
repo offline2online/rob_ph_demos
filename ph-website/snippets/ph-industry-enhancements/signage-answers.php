@@ -81,7 +81,7 @@ function sa_content() {
 				'url'   => 'https://invidis.com/news/2026/12/cms-yodeck-recovers-after-serious-security-incident/',
 			) ),
 			'src'      => array( 'security', 'aws' ),
-			'links'    => array( 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+			'links'    => array( 'Self-hosted digital signage for retail chains' => '/self-hosted-digital-signage/', 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 		),
 		array(
 			'band'     => 'ph-ds-answers',
@@ -120,13 +120,14 @@ function sa_content() {
 			'cols'     => array( 'Signal', 'What the screen can do' ),
 			'rows'     => array(
 				array( 'The store', 'Play the metro, regional or airport version of a campaign.' ),
+				array( 'Weather and stock', 'Switch to the version for the store\'s temperature, and stop a product campaign when the store sells out.' ),
 				array( 'The queue', 'Play a campaign that matches why most people in the queue are there.' ),
 				array( 'A passer-by', 'Play the campaign that fits the estimated gender or age range. The model runs on the display\'s own device and no images leave it.' ),
 				array( 'A known customer', 'Play an offer that matches their profile after they check in, for example by scanning the QR code on the screen.' ),
 			),
 			'src'      => array( 'target', 'about', 'vision', 'visitor' ),
-			'row_src'  => array( array( 'segments' ), array( 'industry', 'target' ), array( 'about', 'vision' ), array( 'visitor' ) ),
-			'links'    => array( 'Omnichannel personalisation' => '/personalisation/' ),
+			'row_src'  => array( array( 'segments' ), array( 'segments', 'industry' ), array( 'industry', 'target' ), array( 'about', 'vision' ), array( 'visitor' ) ),
+			'links'    => array( 'Digital signage that uses loyalty and POS data' => '/digital-signage-loyalty-pos-data/', 'Omnichannel personalisation' => '/personalisation/' ),
 		),
 		array(
 			'band'     => 'ph-ds-ai',
@@ -217,7 +218,8 @@ function sa_content() {
 			'vs_show'  => array( 0 ), // rows whose vendor sources are visible links in the cell
 			'vs_site'  => 'https://fusionsignage.com.au',
 			'note'     => 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.',
-			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/' ),
+			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
+			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/', 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
 		),
 	);
 }
@@ -227,7 +229,11 @@ function sa_content() {
  * H1 as it was and as it is now, which names the risk. 'merged': the two low sections the security section replaces, by element id and
  * heading. Their lines "Zero vendor access", "you're already compliant", "Your Data Never Leaves Your Building", "Unlike every SaaS digital
  * signage platform on the market" and "without that data ever crossing your security perimeter" had no source, or were not true as written
- * (campaign briefs go to the AI model providers the customer chooses), so they are not carried over.
+ * (campaign briefs go to the AI model providers the customer chooses), so they are not carried over. 'summaries' (ticket
+ * 3Ik60BYnBoph6BMBAjpJ): three lower sections whose subject now has its own page or band (signage-angles.php): element id => the text as it was
+ * (an edited one stops the tool), and the summary that replaces it, [ text, [ link label, path ], text ]. Heading and picture stay. "Full
+ * attribution connects every screen impression to the transactions it influenced" and "the natural operating system" said more than the Help
+ * Centre does, so they are gone.
  */
 function sa_page_edit() {
 	$def = 'AI-native digital signage is screen software that chooses what each in-store screen plays from live store data and the shopper in front of it, instead of looping one fixed playlist. ';
@@ -240,6 +246,20 @@ function sa_page_edit() {
 		'merged' => array( '91d1387' => 'Your Data Never Leaves Your Building', '5e33615' => 'Fully Contained in Your Own VPC' ),
 		// With the first of them gone, the two sections above it swap sides so text and picture still alternate down the page (desktop only).
 		'sides'  => array( '5b2e9ef' => 'row-reverse', '3c70cfd' => 'row' ),
+		'summaries' => array(
+			'b73c3a9' => array( // Proof of Play. Plus Proof of Purchase
+				'old' => '<p><strong>Most platforms tell you what played. Personalisation Hub tells you what sold. </strong></p><p>Full attribution connects every screen impression to the transactions it influenced - giving you a single view of campaign performance across every channel and every store.</p>',
+				'new' => array( 'What each screen played is compared with your point of sale data, in the same store and hour. See ', array( 'digital signage that uses loyalty and POS data', '/digital-signage-loyalty-pos-data/' ), '.' ),
+			),
+			'3991baa' => array( // Move Beyond Scheduling. Start Targeting
+				'old' => '<p><strong>Standard digital signage gives you playlists, schedules and basic rules.</strong></p><p>Personalisation Hub gives you individual-level targeting - powered by your own first-party customer data, running entirely inside your own infrastructure.</p><p><strong>The same screens. Completely different conversations.</strong></p>',
+				'new' => array( 'A schedule plays the same thing to everyone. When a loyalty member checks in, the screen can play the offer that fits their profile. See ', array( 'how loyalty data reaches the screen', '/digital-signage-loyalty-pos-data/' ), '.' ),
+			),
+			'55cf36c' => array( // Retail Media Network Ready
+				'old' => '<p>Built-in campaign targeting, performance reporting and attribution make Personalisation Hub the natural operating system for retailers building a Retail Media Network.</p><p>Use your first-party and loyalty data to target advertiser campaigns on in-store screens, lift conversion on offers in the aisle and at the point of sale – and prove the ROI to every advertiser.</p>',
+				'new' => array( 'Keep some ad slots for your own campaigns and sell the rest to brands: direct deals, programmatic guaranteed deals or open auction. Nothing plays until you approve it. See ', array( 'which digital signage software sells advertising to brands', '/industries/retail-media/#ph-rm-signage' ), '.' ),
+			),
+		),
 	);
 }
 

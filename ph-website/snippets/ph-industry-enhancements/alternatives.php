@@ -463,7 +463,8 @@ function alt_live_slugs() {
 /** A live page's twin, with its questions from the bank's published entries. */
 function alt_live_twin( $slug ) {
 	$also = alt_also( $slug, alt_live_slugs() );
-	return alt_twin( $slug, cmp_updated( $slug ), $also, cmp_guide_live(), cmp_faq_moved( $slug ) ? cmp_faq_md( $slug ) : array() );
+	$twin = alt_twin( $slug, cmp_updated( $slug ), $also, cmp_guide_live(), cmp_faq_moved( $slug ) ? cmp_faq_md( $slug ) : array() );
+	return (string) apply_filters( 'ph_alt_twin', $twin, $slug ); // signage-platforms.php adds the line two of these pages carry
 }
 
 function alt_current_slug() {

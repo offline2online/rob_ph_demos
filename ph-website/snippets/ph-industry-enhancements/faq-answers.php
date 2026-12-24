@@ -13,7 +13,8 @@
  *   printed and the FAQ shows every entry as before.
  * - An entry shown as a section is left out of the FAQ loop below it, so no question is printed twice. It keeps its #faq-<order>
  *   anchor and stays in the page's one FAQPage (faq-entries.php reads every published entry for that) and in the ?format=md twin.
- * - /llms.txt lists each section's question and direct answer under "## Retail media", from the same entries.
+ * - /llms.txt lists each section's question and direct answer under the page's heading there ("## Retail media", or "## Industries" for
+ *   the pharmacy page), from the same entries.
  * Pure functions first (tested by tests/faq-answers.test.php), then the WordPress glue.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -25,7 +26,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** The Elementor mount container's CSS ID. */
 const FAQ_ANSWERS_MOUNT = 'ph-answers';
 /** The pages with the container (path => WordPress page id), for /llms.txt; the page itself is recognised by its container. */
-const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266 );
+const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270 );
+/** The /llms.txt heading a page's lines go under when it is not "Retail media". */
+const FAQ_ANSWERS_HEADINGS = array( '/industries/pharmacy/' => 'Industries' );
 
 /**
  * An entry's stored answer (<p> paragraphs, faq_answer_html()) as [ 'lead' => [html], 'blocks' => [[type, [html, ...]], ...] ]:
@@ -122,8 +125,9 @@ function faq_answers_fill( $content, $sections ) {
 }
 
 /**
- * /llms.txt with each section's question (linked to its anchor) and direct answer at the end of "## Retail media".
- * $pages: [[page url, entries], ...]. Unchanged without sections or without that heading; a line is never added twice.
+ * /llms.txt with each section's question (linked to its anchor) and direct answer at the end of its page's part of the file.
+ * $pages: [[page url, entries, heading ("Retail media" when left out)], ...]. Unchanged without sections or without that heading; a line
+ * is never added twice.
  */
 function faq_answers_llms( $text, $pages ) {
 	$text  = (string) $text;
@@ -133,15 +137,17 @@ function faq_answers_llms( $text, $pages ) {
 			$x    = faq_answer_parts( $e[1] );
 			$line = '- [' . $e[0] . '](' . $p[0] . '#faq-' . (int) $e[2] . '): ' . faq_answer_text( '<p>' . implode( '</p><p>', $x['lead'] ) . '</p>' );
 			if ( false === strpos( $text, $line ) ) {
-				$lines[] = $line;
+				$lines[ $p[2] ?? 'Retail media' ][] = $line;
 			}
 		}
 	}
-	if ( ! $lines || 1 !== preg_match( '/^## Retail media[ \t]*\n.*?(?=^## |\z)/ms', $text, $m, PREG_OFFSET_CAPTURE ) ) {
-		return $text;
+	foreach ( $lines as $heading => $add ) {
+		if ( 1 === preg_match( '/^## ' . preg_quote( $heading, '/' ) . '[ \t]*\n.*?(?=^## |\z)/ms', $text, $m, PREG_OFFSET_CAPTURE ) ) {
+			$part = rtrim( $m[0][0] ) . "\n" . implode( "\n", $add ) . "\n\n";
+			$text = substr( $text, 0, $m[0][1] ) . $part . substr( $text, $m[0][1] + strlen( $m[0][0] ) );
+		}
 	}
-	$part = rtrim( $m[0][0] ) . "\n" . implode( "\n", $lines ) . "\n\n";
-	return substr( $text, 0, $m[0][1] ) . $part . substr( $text, $m[0][1] + strlen( $m[0][0] ) );
+	return $text;
 }
 
 /** The sections' styles (printed only on a page that shows one): the site's font and the FAQ loop's line colour, two columns from 1024px. */
@@ -207,7 +213,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 		$pages = array();
 		foreach ( FAQ_ANSWERS_PAGES as $path => $id ) {
 			if ( 'publish' === get_post_status( $id ) ) {
-				$pages[] = array( home_url( $path ), faq_answers_entries( $id ) );
+				$pages[] = array( home_url( $path ), faq_answers_entries( $id ), FAQ_ANSWERS_HEADINGS[ $path ] ?? 'Retail media' );
 			}
 		}
 		return faq_answers_llms( $text, $pages );
