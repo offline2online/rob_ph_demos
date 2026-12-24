@@ -3000,47 +3000,6 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(auditRow.projectId, "depproj");
   });
 
-  await test("approve_deploy_to_main is refused while the release is already going, and writes nothing; a new click after a refusal works (23 Dec 2026)", async () => {
-    const projects = env.store.col("projects");
-    const first = new Date(Date.now() - 30 * 60000).toISOString();
-    const fire = () => asAdmin(() => rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "goingproj" } }));
-    const board = async () => (await rpc(tokens.access_token, "tools/call", { name: "get_approved_for_deployment_board", arguments: { projectId: "goingproj" } })).body.result.structuredContent;
-    env.store.col("backlogItems").set("going1", { projectId: "goingproj", title: "Approved", desc: "x", type: "bug", category: "HQ Admin", status: "ready-to-publish", deployCommit: "sha-going1" });
-    const base = { name: "Going", deployBranch: "deploy/goingproj", trainLocked: true, deployNotifyRequestedAt: first, deployRequestHandledAt: first };
-    const audits = () => [...env.store.col("mcpAuditLog").values()].filter((r) => r.tool === "approve_deploy_to_main" && r.projectId === "goingproj").length;
-    for (const [what, state] of Object.entries({
-      resuming: { trainReady: true, trainStatus: "deploying" },
-      "waiting for its tests": { trainReady: true, trainStatus: "deploying", trainHold: "tests-running" },
-      "waiting for a person to merge": { trainReady: false, trainStatus: "awaiting-human-merge" },
-      "its session still running": { trainReady: false, trainStatus: "idle", deployRequestHandledAt: null, deployNotifyRequestedAt: new Date(Date.now() - 60000).toISOString() },
-    })) {
-      projects.set("goingproj", { ...base, ...state });
-      const before = JSON.stringify(projects.get("goingproj"));
-      const res = await fire();
-      assert.strictEqual(res.body.result.isError, true, what);
-      assert.strictEqual(res.body.result.content[0].text, "Already deploying, no need to click.", what);
-      assert.strictEqual(JSON.stringify(projects.get("goingproj")), before, `${what}: nothing written`);
-      const shown = await board();
-      assert.strictEqual(shown.readyToDeploy, true, "the train itself is ready");
-      assert.strictEqual(shown.readyLine, "Already deploying, no need to click.");
-    }
-    // The pipeline resumes the release between the guard's read and the write.
-    projects.set("goingproj", { ...base, trainReady: false, trainStatus: "conflict" });
-    const real = env.db.runTransaction;
-    env.db.runTransaction = (fn) => { Object.assign(projects.get("goingproj"), { trainReady: true, trainStatus: "deploying" }); return real.call(env.db, fn); };
-    try { assert.match((await fire()).body.result.content[0].text, /^Already deploying/); } finally { env.db.runTransaction = real; }
-    assert.strictEqual(projects.get("goingproj").deployNotifyRequestedAt, first);
-    assert.strictEqual(audits(), 0, "a refused click is not logged as a deploy");
-    // Refused for real: a new click goes through.
-    projects.set("goingproj", { ...base, trainReady: false, trainStatus: "idle", trainNote: "Not merged: …" });
-    const ok = await fire();
-    assert.ok(!ok.body.result.isError, JSON.stringify(ok.body.result));
-    assert.notStrictEqual(projects.get("goingproj").deployNotifyRequestedAt, first);
-    assert.strictEqual(audits(), 1);
-    env.store.col("backlogItems").delete("going1");
-    projects.delete("goingproj");
-  });
-
   await test("approve_deploy_to_main refuses while a pending revert sits on the train", async () => {
     env.store.col("projects").set("revertproj", { name: "Revert Playground", deployBranch: "deploy/revertproj" });
     env.store.col("backlogItems").set("rev1", {

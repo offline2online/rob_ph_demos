@@ -15,7 +15,6 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import * as releaseGroups from "../public/js/release-groups.js";
-import { deployClickPending } from "../public/js/card-state.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, "..", "public", "js", "app.js"), "utf8");
@@ -51,8 +50,6 @@ function board(project, cards) {
   const ctx = {
     GENERAL_PROJECT_ID: "general",
     items: cards, allItems: cards,
-    deployClickPending,
-    deployReadyCountForProject: (pid) => cards.filter((c) => c.projectId === pid && c.status === "ready-to-publish").length,
     // Release groups (release-groups.js): none here, so every project is its own train.
     projects: [project], releaseGroupsList: [],
     withReleaseGroup: releaseGroups.withReleaseGroup, trainProjectIdsOf: releaseGroups.trainProjectIdsOf, trainReadiness: releaseGroups.trainReadiness,
@@ -229,17 +226,6 @@ test("a click that held tickets says so beside Ready for Dev", () => {
   assert.doesNotMatch(board(old, cards).html(), /order-chip-click/, "gone after two hours");
   const locked = { id: P, trainReady: true, notifyRoutine: { buildOrder: { summary, at: ts(now - 60e3) } } };
   assert.doesNotMatch(board(locked, cards).html(), /order-chip-click/, "not in the deploy phase");
-});
-
-// 23 Dec 2026: a second click is refused while the click's session is still
-// going, so the button is not live then either, past the 20 minutes too.
-test("a Deploy session still sending heartbeats after 20 minutes keeps Deploying…; a silent one gives the button back", () => {
-  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }];
-  const project = (beatMinAgo) => ({ id: P, trainLocked: true, deployNotifyRequestedAt: ts(now - 41 * 60e3),
-    deployRoutine: { status: "in-progress", firedAt: ts(now - 40 * 60e3), heartbeatAt: ts(now - beatMinAgo * 60e3), sessionUrl: "https://claude.ai/code/s" } });
-  assert.match(board(project(3), cards).deploy(), /Deploying/);
-  assert.doesNotMatch(board(project(3), cards).deploy(), /data-project-id/, "nothing to click");
-  assert.match(board(project(26), cards).deploy(), /data-project-id="p1"/);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

@@ -290,22 +290,6 @@ function fakeEvent({ itemId, before, after }) {
     assert.strictEqual(db.__state.projects.p1.trainReady, false);
   });
 
-  await test("23 Dec 2026, through the real trigger: the second click's report hands the release over although a resumed run was refused meanwhile", async () => {
-    const second = { ...clicked, repoFolder: "ph-website", deployNotifyRequestedAt: "2026-12-23T21:02:52.123Z", deployRequestHandledAt: "2026-12-23T20:10:00.250Z",
-      trainNote: "Not merged yet: …", deployRoutine: { status: "in-progress", firedAt: "2026-12-23T21:02:55Z" } };
-    const settled = { ...second, deployRoutine: { status: "done", firedAt: "2026-12-23T21:02:55Z", finishedAt: "2026-12-23T21:16:47Z" } };
-    const db = makeFakeDb({ projects: { p1: settled } });
-    const mod = loadIndexFresh(db);
-    await mod.onDeployRoutineSettled(projectEvent(second, settled));
-    assert.strictEqual(db.__state.projects.p1.trainReady, true);
-    // Consumed at its own time, the same report again changes nothing.
-    const used = { ...settled, deployRequestHandledAt: settled.deployNotifyRequestedAt };
-    const db2 = makeFakeDb({ projects: { p1: used } });
-    const mod2 = loadIndexFresh(db2);
-    await mod2.onDeployRoutineSettled(projectEvent({ ...used, deployRoutine: second.deployRoutine }, used));
-    assert.strictEqual(db2.__state.projects.p1.trainReady, false);
-  });
-
   console.log(`\n${passed} passed, ${failures.length} failed\n`);
   if (failures.length) {
     for (const [name, err] of failures) console.error(`--- ${name}\n${err && err.stack ? err.stack : err}\n`);

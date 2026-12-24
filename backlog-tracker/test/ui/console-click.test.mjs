@@ -1217,36 +1217,6 @@ const scenarios = [
     },
   },
   {
-    // 23 Dec 2026: Deploy to Main was clicked four seconds after the pipeline
-    // had resumed the same release. The button on screen is the old one.
-    name: "Deploy to Main on a release already going is refused in one line and writes nothing; a click after a refusal works",
-    seed: () => {
-      const s = only("d1");
-      s.user = { email: "admin@ph.example", role: "admin" };
-      Object.assign(s.docs.projects[PID], { trainLocked: true, trainStatus: "idle", trainReady: false });
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      const btn = `.project[data-project-id="${PID}"] .deploy-notify-btn[data-project-id="${PID}"]`;
-      await c.visible(btn, "Deploy to Main is offered");
-      // The pipeline resumes the release on the server; this page has not heard yet.
-      const setServer = (fields, heard) => c.page.evaluate(([pid, f, tell]) => { const b = globalThis.__fbStub, col = b.col("projects"); col.set(pid, { ...col.get(pid), ...f }); if (tell) b.notify(); }, [PID, fields, !!heard]);
-      await setServer({ trainReady: true, trainStatus: "deploying" });
-      await c.click(btn, "click Deploy to Main on the stale button");
-      await c.waitText("#dialog-message", "Already deploying, no need to click.", "the refusal is said in one line");
-      assert.deepStrictEqual(await c.writes(), [], "a refused click writes nothing");
-      await c.click("#dialog-ok", "close the message");
-      // Refused for real by the pipeline: a new click goes through.
-      await setServer({ trainReady: false, trainStatus: "idle", trainNote: "Not merged: …" }, true);
-      await c.click(btn, "click Deploy to Main after the refusal");
-      const [w] = await c.waitWrites(1, "the click is written");
-      assert.strictEqual(w.path, `projects/${PID}`);
-      assert.ok("deployNotifyRequestedAt" in w.data);
-      assert.strictEqual((await c.writes()).length, 1);
-    },
-  },
-  {
     name: "Shared files: chips on train cards, the warning variant on a conflict, the header line, and a held patch in Backlog",
     seed: () => {
       const s = only("r1", "d1", "b1");

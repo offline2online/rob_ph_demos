@@ -2328,24 +2328,6 @@ async function deployOwnerRefusal(pid, projectData, session) {
     : `${projectData.name || pid} has no deployment owner, so Deploy to Main is run by an admin. An admin can name one on the project's Docs page → Members.`) + hint;
 }
 
-// Why Deploy to Main on `pid` would be a second click on a release already
-// going, or null. `read(id)` returns a project snapshot, so the same check runs
-// inside approve_deploy_to_main's transaction. In a release group the train's
-// state counts from any member; a click still with its own Deploy session
-// counts only on the project that was clicked.
-async function deployInFlightReason(read, pid, trainIds) {
-  const now = Date.now();
-  for (const id of trainIds) {
-    const snap = await read(id);
-    const p = snap.exists ? (snap.data() || {}) : {};
-    if (!(id === pid ? cardState.deployInFlight(p, now) : cardState.trainInFlight(p))) continue;
-    // Held on failing tests: no click helps, but something still has to be fixed.
-    const held = p.trainHold === "tests-red" && p.trainNote ? ` ${p.trainNote}` : "";
-    return `${cardState.ALREADY_DEPLOYING}${held}`;
-  }
-  return null;
-}
-
 async function deployGuardForProject(pid) {
   // A project in a release group (functions/release-groups.js) shares its
   // train with the group's other projects: readiness is the whole group's,
@@ -2371,14 +2353,6 @@ async function deployGuardForProject(pid) {
   const group = project.releaseGroup
     ? { id: project.releaseGroup.id, name: project.releaseGroup.name, projectIds: project.releaseGroup.projectIds, deployBranch: project.releaseGroup.deployBranch }
     : null;
-  // The whole train is approved. When the release is already on its way a
-  // second click is refused, not joined (deployInFlight in card-state.js; the
-  // board's button refuses the same way); `inFlight` says the train itself is
-  // ready, so a Deploy session reading it does not take it for a blocker.
-  const readyUnlessInFlight = async (deployItems) => {
-    const inFlight = await deployInFlightReason((id) => db().collection("projects").doc(id).get(), pid, trainIds);
-    return { ok: !inFlight, inFlight: !!inFlight, deployItems, reason: inFlight, releaseGroup: group, blockedBy: [], trainIds };
-  };
   const whose = (i) => (i.projectId && i.projectId !== pid ? ` in ${projectsById[i.projectId] ? projectsById[i.projectId].name : i.projectId}` : "");
   const trainWord = group ? `the ${group.name} release group's shared deployment train` : "this project's deployment train";
   const readiness = releaseGroups.trainReadiness(project, items, projectsById);
@@ -2411,14 +2385,14 @@ async function deployGuardForProject(pid) {
         reason: `The tests on ${trainWord} are failing (${red.join(" and ")}), so the board shows "Tests failing" instead of Deploy to Main. Each ticket's notes link the failing run; fix it or send the ticket that broke it back with Failed testing.`,
       };
     }
-    return readyUnlessInFlight(trainItems);
+    return { ok: true, deployItems: trainItems, reason: null, releaseGroup: group, blockedBy: [] };
   }
 
   const legacyItems = items.filter((i) => i.status === "ready-to-publish" && !i.deployCommit && !i.noDeploymentRequired);
   if (!legacyItems.length) {
     return { ok: false, deployItems: [], releaseGroup: group, blockedBy: [], reason: `Nothing is Approved for Deployment for ${group ? "any project in the group" : "this project"} yet — the board's own Deploy to Main button is hidden for the same reason.` };
   }
-  return readyUnlessInFlight(legacyItems);
+  return { ok: true, deployItems: legacyItems, reason: null, releaseGroup: group, blockedBy: [] };
 }
 
 // What happens to a Requirements/README write, from the project's own fields:
@@ -3727,7 +3701,7 @@ const TOOLS = [
       const counts = [rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
       const payload = {
         kind: "approved-for-deployment", projectId: a.projectId || null, projectLabel, count: cards.length,
-        readyToDeploy: guard ? guard.ok || guard.inFlight === true : null, readyLine, items: cards,
+        readyToDeploy: guard ? guard.ok : null, readyLine, items: cards,
         releaseGroup: guard ? (guard.releaseGroup || null) : null,
         blockedBy: guard ? (guard.blockedBy || []) : [],
       };
@@ -3756,7 +3730,7 @@ const TOOLS = [
     // Approval routing (5IrenAlxufZqgRYWz2Dn): the project's own deployment
     // owner, and admins — checked in run() (deployOwnerRefusal); board.write
     // keeps viewers out.
-    description: "Admins and the project's own deployment owner only. Fire this project's Deploy to Main trigger — exactly the same action as clicking the board's own 'Deploy to Main' button. It does not merge anything itself: it only fires the existing Routine, which verifies the train and the existing pipeline then merges it. Only offered when every ticket on this project's deployment train is already Approved for Deployment and Ready for Testing is empty for it — the same condition that shows the console's own button — and refuses otherwise, naming what's blocking it. While the release is already deploying, resuming or waiting for its tests it refuses with \"Already deploying, no need to click.\" and changes nothing: do not call it again, the release goes ahead by itself. A project in a release group shares one train with the group's other projects: readiness is the whole group's, and each member's deployment owner deploys it with their own project's id. Logged to mcpAuditLog under your email.",
+    description: "Admins and the project's own deployment owner only. Fire this project's Deploy to Main trigger — exactly the same action as clicking the board's own 'Deploy to Main' button. It does not merge anything itself: it only fires the existing Routine, which verifies the train and the existing pipeline then merges it. Only offered when every ticket on this project's deployment train is already Approved for Deployment and Ready for Testing is empty for it — the same condition that shows the console's own button — and refuses otherwise, naming what's blocking it. A project in a release group shares one train with the group's other projects: readiness is the whole group's, and each member's deployment owner deploys it with their own project's id. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3773,23 +3747,15 @@ const TOOLS = [
       const guard = await deployGuardForProject(projectId);
       if (!guard.ok) return toolError(guard.reason);
 
-      // Checked again as it is written: the pipeline can resume this release
-      // by itself between the guard's read and this write (23 Dec 2026).
-      const inFlight = await db().runTransaction(async (tx) => {
-        const why = await deployInFlightReason((id) => tx.get(db().collection("projects").doc(id)), projectId, guard.trainIds);
-        if (why) return why;
-        tx.set(db().collection("projects").doc(projectId), {
-          deployNotifyRequestedAt: FieldValue.serverTimestamp(),
-          // Provenance, same spirit as create_backlog_item's createdVia/
-          // createdByEmail — not a train field (see PROJECT_WRITABLE_FIELDS'
-          // own comment on what counts as one) and not read by the pipeline,
-          // just an audit trail on the project doc itself.
-          deployNotifyRequestedVia: "mcp",
-          deployNotifyRequestedByEmail: session.email,
-        }, { merge: true });
-        return null;
-      });
-      if (inFlight) return toolError(inFlight);
+      await db().collection("projects").doc(projectId).set({
+        deployNotifyRequestedAt: FieldValue.serverTimestamp(),
+        // Provenance, same spirit as create_backlog_item's createdVia/
+        // createdByEmail — not a train field (see PROJECT_WRITABLE_FIELDS'
+        // own comment on what counts as one) and not read by the pipeline,
+        // just an audit trail on the project doc itself.
+        deployNotifyRequestedVia: "mcp",
+        deployNotifyRequestedByEmail: session.email,
+      }, { merge: true });
 
       await audit(session, "approve_deploy_to_main", {
         projectId, deployCount: guard.deployItems.length,

@@ -159,72 +159,6 @@ function deployRunning(project, items) {
   return { since: fired, heartbeat: toMillis(r.heartbeatAt) || 0 };
 }
 
-// ── A release already on its way takes no second Deploy to Main click ─────
-// 23 Dec 2026: Deploy to Main was clicked four seconds after the pipeline had
-// resumed the same release by itself, and the release then waited for ever
-// (functions/train-lock.js → consumedClickStamp has the timeline). Shared by
-// the board (app.js requestDeployNotify), the MCP server
-// (approve_deploy_to_main) and the pipeline, so all three agree on it.
-const DEPLOY_ROUTINE_ABANDONED_MS = 25 * 60 * 1000; // no report, or no heartbeat, for this long
-const DEPLOY_FIRE_GRACE_MS = 5 * 60 * 1000; // a click with no Deploy session yet
-const DEPLOY_ROUTINE_HARD_CAP_MS = 2 * 60 * 60 * 1000; // whatever the heartbeats say
-const DEPLOY_HANDOVER_WAIT_MS = 30 * 60 * 1000; // a "done" report the pipeline has not picked up
-const ALREADY_DEPLOYING = "Already deploying, no need to click.";
-
-// This click's own Deploy session: fired after it, or reported after it (a
-// report can drop firedAt). An earlier click's session does not count.
-function sessionForClick(routine, requestedAt) {
-  if (!routine) return false;
-  if (toMillis(routine.firedAt) >= requestedAt) return true;
-  return (routine.status === "done" || routine.status === "error") && toMillis(routine.finishedAt) >= requestedAt;
-}
-
-// The latest Deploy to Main click when no run has used it up yet, in ms, or 0.
-function openDeployClickMs(project) {
-  const p = project || {};
-  const requestedAt = toMillis(p.deployNotifyRequestedAt);
-  return requestedAt && toMillis(p.deployRequestHandledAt) < requestedAt ? requestedAt : 0;
-}
-
-// True while the latest click's own Deploy session has still to report: it is
-// running, or is about to be fired. The limits are trainHandover's
-// (functions/train-lock.js), so a click is pending exactly until that decides
-// it, and never for ever: test/train-lock.test.js checks the two agree.
-function deployClickPending(project, now = Date.now()) {
-  const requestedAt = openDeployClickMs(project);
-  if (!requestedAt) return false;
-  const r = project.deployRoutine;
-  if (!sessionForClick(r, requestedAt)) return now - requestedAt < DEPLOY_FIRE_GRACE_MS;
-  if (r.status !== "in-progress") return false;
-  const fired = toMillis(r.firedAt);
-  const beat = toMillis(r.heartbeatAt);
-  if (!beat || beat < fired) return now - fired < DEPLOY_ROUTINE_ABANDONED_MS;
-  return now - fired < DEPLOY_ROUTINE_HARD_CAP_MS && now - beat < DEPLOY_ROUTINE_ABANDONED_MS;
-}
-
-// True when the latest click will be handed over with nobody clicking again:
-// its session is still to report, or has just reported "done".
-function deployClickWillHandOver(project, now = Date.now()) {
-  if (deployClickPending(project, now)) return true;
-  const requestedAt = openDeployClickMs(project);
-  const r = requestedAt ? project.deployRoutine : null;
-  if (!r || r.status !== "done" || !sessionForClick(r, requestedAt)) return false;
-  return now - Math.max(requestedAt, toMillis(r.finishedAt)) < DEPLOY_HANDOVER_WAIT_MS;
-}
-
-// The pipeline has this train now: resuming, queued, waiting for its tests or
-// for a person to merge its PR, or merging.
-function trainInFlight(project) {
-  const p = project || {};
-  return p.trainReady === true || p.trainStatus === "deploying" || p.trainStatus === "awaiting-human-merge";
-}
-
-// Would a Deploy to Main click now be a second one? A refused, conflicted or
-// merged release is not in flight, so a new click there still works.
-function deployInFlight(project, now = Date.now()) {
-  return trainInFlight(project) || deployClickWillHandOver(project, now);
-}
-
 // The first sentence of a refusal, short enough for one status line.
 function refusalLine(note) {
   const text = String(note || "").replace(/\s+/g, " ").trim().replace(/^(Deploy refused|WordPress side (?:NOT|not) applied)[:.]?\s*/i, "");
@@ -684,4 +618,4 @@ function statusEnteredPatch(before, after, nowIso) {
   return { statusEnteredAt: nowIso };
 }
 
-module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, ALREADY_DEPLOYING, deployClickPending, deployClickWillHandOver, trainInFlight, deployInFlight };
+module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine };

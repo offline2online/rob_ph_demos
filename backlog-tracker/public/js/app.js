@@ -32,7 +32,7 @@ import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js"
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
+import { cardState, deployGate, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -2519,10 +2519,7 @@ function deployNotifyButtonHTML(project) {
   const routine = project.deployRoutine;
   const firedMs = routine ? tsMillis(routine.firedAt) : 0;
   const isStale = routine?.status === "in-progress" && firedMs && (Date.now() - firedMs) > DEPLOY_ROUTINE_STALE_MS;
-  // A session past the 20 minutes that the pipeline is still waiting for (it
-  // sends heartbeats) is still deploying, and a click would be refused: no
-  // live button for it.
-  const inProgress = routine?.status === "in-progress" && (!isStale || deployClickPending(project));
+  const inProgress = routine?.status === "in-progress" && !isStale;
 
   if (!inProgress && deployHandedOver(project)) {
     // The pipeline holds an approved deploy until the train's own tests pass
@@ -5358,12 +5355,6 @@ async function deployToFeatureNow(pid) {
 // state (see deployNotifyButtonHTML) once projects/{id}.deployRoutine
 // reflects the click — a better, ongoing signal than a one-time dismissable
 // dialog that told you nothing about whether the deploy was still running.
-//
-// A second click on a release already going is refused and writes nothing
-// (deployInFlight in card-state.js; approve_deploy_to_main refuses the same
-// way). The transaction reads the project from the server, because the button
-// can be a few seconds old: on 23 Dec 2026 a click landed four seconds after
-// the pipeline had resumed the same release by itself.
 async function requestDeployNotify(pid) {
   const count = deployReadyCountForProject(pid);
   if (count === 0) {
@@ -5377,34 +5368,19 @@ async function requestDeployNotify(pid) {
   render();
 
   try {
-    // In a release group the train's state counts from any member this viewer
-    // can read (the rules refuse a read of the others).
-    const members = trainProjectIdsFor(pid).filter((id) => id !== pid && projects.some((p) => p.id === id));
-    const alreadyDeploying = await runTransaction(db, async (tx) => {
-      for (const id of [pid, ...members]) {
-        const p = (await tx.get(doc(db, "projects", id))).data() || {};
-        if (id === pid ? deployInFlight(p) : trainInFlight(p)) return true;
-      }
-      tx.set(doc(db, "projects", pid), {
-        deployNotifyRequestedAt: serverTimestamp(),
-        // deployNotifyRequestedByEmail already existed (written by the
-        // approve_deploy_to_main MCP tool, tagged deployNotifyRequestedVia:
-        // "mcp") — this now populates the same field for a plain console
-        // click too, so resolveRoutineCredentials (functions/index.js) can
-        // resolve either path's per-member routine binding the same way (see
-        // requestNotify's own comment above). Clearing deployNotifyRequestedVia
-        // keeps its documented "absent for a console click" meaning true even
-        // after an earlier MCP-triggered request left it set to "mcp".
-        deployNotifyRequestedByEmail: (auth.currentUser && auth.currentUser.email) || null,
-        deployNotifyRequestedVia: null,
-      }, { merge: true });
-      return false;
-    });
-    if (alreadyDeploying) {
-      delete deployOptimisticClicks[pid];
-      render();
-      await showAlert(ALREADY_DEPLOYING);
-    }
+    await setDoc(doc(db, "projects", pid), {
+      deployNotifyRequestedAt: serverTimestamp(),
+      // deployNotifyRequestedByEmail already existed (written by the
+      // approve_deploy_to_main MCP tool, tagged deployNotifyRequestedVia:
+      // "mcp") — this now populates the same field for a plain console
+      // click too, so resolveRoutineCredentials (functions/index.js) can
+      // resolve either path's per-member routine binding the same way (see
+      // requestNotify's own comment above). Clearing deployNotifyRequestedVia
+      // keeps its documented "absent for a console click" meaning true even
+      // after an earlier MCP-triggered request left it set to "mcp".
+      deployNotifyRequestedByEmail: (auth.currentUser && auth.currentUser.email) || null,
+      deployNotifyRequestedVia: null,
+    }, { merge: true });
   } catch (err) {
     // Refused (e.g. not this project's deployment owner, or the role changed
     // since the button was drawn): clear the spinner and say why.
