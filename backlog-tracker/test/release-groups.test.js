@@ -269,6 +269,30 @@ test("once the shared train is empty, one sweep resets it and unlocks every memb
   assert.strictEqual(store.projects.BT.trainNote, null);
 });
 
+test("a sweep that finds the train empty uses up every member's open Deploy to Main click: the old session's report never arms the next ticket", async () => {
+  const CLICK = "2026-12-23T21:02:52.123Z", FIRED = "2026-12-23T21:02:55Z";
+  const running = { status: "in-progress", firedAt: FIRED };
+  const open = { trainLocked: true, trainStatus: "idle", trainReady: false, deployNotifyRequestedAt: CLICK, deployRoutine: running };
+  const repo = repoWithBranch(GROUP.deployBranch, []);
+  seed({ BT: member(BT, open), SK: member(SK, open) }, { k1: { projectId: "SK", status: "backlog" } });
+  await inRepo(repo, () => auto.reconcileLockedTrains());
+  for (const id of ["BT", "SK"]) {
+    assert.strictEqual(store.projects[id].trainLocked, false, id);
+    assert.strictEqual(store.projects[id].deployRequestHandledAt, CLICK, `${id}: used up at the click's own time`);
+    const used = projectPatches.findIndex(([p, f]) => p === id && f.deployRequestHandledAt);
+    const unlocked = projectPatches.findIndex(([p, f]) => p === id && f.trainLocked === false);
+    assert.ok(used < unlocked, `${id}: before the unlock`);
+  }
+  // A new ticket is approved. First 25 minutes pass with no report, then a late one.
+  store.backlogItems.k2 = { projectId: "SK", title: "New", status: "ready-to-publish", deployCommit: "f".repeat(40) };
+  for (const id of ["BT", "SK"]) store.projects[id].trainLocked = true;
+  await auto.reconcileDeployRequests({ now: Date.parse(FIRED) + 26 * 60 * 1000 });
+  for (const id of ["BT", "SK"]) assert.strictEqual(store.projects[id].trainReady, false, `${id}: silent session`);
+  for (const id of ["BT", "SK"]) store.projects[id].deployRoutine = { status: "done", firedAt: FIRED, finishedAt: "2026-12-23T21:30:00Z" };
+  await auto.reconcileDeployRequests({ now: Date.parse("2026-12-23T21:31:00Z") });
+  for (const id of ["BT", "SK"]) assert.strictEqual(store.projects[id].trainReady, false, `${id}: nobody clicked for the new ticket`);
+});
+
 test("Deploy from either member refuses while the other has a ticket in Ready for Testing, and names it", async () => {
   seed({ BT: member(BT, { trainReady: true, trainLocked: true }), SK: member(SK, { trainLocked: true }) }, {
     a: { projectId: "BT", title: "Console fix", status: "ready-to-publish", deployCommit: "1111111" },
@@ -327,6 +351,20 @@ test("a project with no group reads only its own train", async () => {
   const p = await auto.withGroup({ id: "DSP", ...store.projects.DSP });
   assert.deepStrictEqual(p.trainProjectIds, ["DSP"]);
   assert.deepStrictEqual((await auto.itemsForTrain(p)).map((i) => i.id), ["d"]);
+});
+
+test("a click on either member while the shared train deploys stays open, and is used up at its own time once the train ships (23 Dec 2026)", async () => {
+  const click = new Date(Date.now() - 60000).toISOString(), older = new Date(Date.now() - 3600000).toISOString();
+  const repo = repoWithBranch(GROUP.deployBranch, [["a", "a.txt"]]);
+  seed({ BT: member(BT, { trainReady: true, trainLocked: true, deployNotifyRequestedAt: older }), SK: member(SK, { trainReady: true, trainLocked: true, deployNotifyRequestedAt: click }) },
+    { a: { projectId: "BT", title: "Console fix", status: "ready-for-testing", deployCommit: repo.shas.a } });
+  await auto.processDeployTrain({ id: "BT", ...store.projects.BT }); // refused: still in testing
+  assert.strictEqual(store.projects.BT.deployRequestHandledAt, older);
+  assert.ok(!store.projects.SK.deployRequestHandledAt, "its own session has not reported");
+  const project = await auto.withGroup({ id: "BT", ...store.projects.BT });
+  await inRepo(repo, () => auto.finishTrain(project, GROUP.deployBranch, 43, [{ id: "a", ...store.backlogItems.a }], { touchesBacklogTracker: false }));
+  assert.strictEqual(store.projects.SK.deployRequestHandledAt, click);
+  assert.strictEqual(store.projects.BT.deployRequestHandledAt, older);
 });
 
 (async () => {

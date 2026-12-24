@@ -15,7 +15,7 @@ const logger = require("firebase-functions/logger");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { applyIntake, isIntakeFlag, INTAKE_SETTER } = require("./intake");
-const { isTrainRelevantItem, trainLockShouldClear, trainHandover } = require("./train-lock");
+const { isTrainRelevantItem, trainLockShouldClear, trainHandover, consumedClickStamp, deployClickFailed, isWaitingForSessionNote, SESSION_FAILED_NOTE } = require("./train-lock");
 const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
 const { shouldStampReportedAt, inFlightItemIds } = require("./notify-routine");
 const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
@@ -2569,6 +2569,13 @@ exports.backfillTicketContextOnPipelineRun = onDocumentWritten({ document: "syst
   } catch (err) { logger.error("ticket context backfill failed", { error: String((err && err.message) || err) }); }
 });
 
+// Every project on this project's train: itself, or its release group's members.
+async function trainProjectIdsFor(db, projectId, project) {
+  if (!project.releaseGroupId) return [projectId];
+  const groupSnap = await db.collection("releaseGroups").doc(String(project.releaseGroupId)).get();
+  return trainProjectIdsOf(withReleaseGroup({ id: projectId, ...project }, groupSnap.exists ? [{ id: groupSnap.id, ...groupSnap.data() }] : []));
+}
+
 // Fixes "Ready for Dev CTA stays hidden after all train tickets are
 // deleted (stuck trainLocked)". projects/{id}.trainLocked only ever
 // LATCHES true from app.js's deployToFeature() — firestore.rules lets the
@@ -2615,11 +2622,13 @@ exports.onBacklogItemTrainLockRecompute = onDocumentWritten(
     // A release group's train is shared (functions/release-groups.js): it is
     // empty only when no member project has a ticket on it, and emptying it
     // unlocks every member.
-    let trainProjectIds = [projectId];
-    if (project.releaseGroupId) {
-      const groupSnap = await db.collection("releaseGroups").doc(String(project.releaseGroupId)).get();
-      const grouped = withReleaseGroup({ id: projectId, ...project }, groupSnap.exists ? [{ id: groupSnap.id, ...groupSnap.data() }] : []);
-      trainProjectIds = trainProjectIdsOf(grouped);
+    const trainProjectIds = await trainProjectIdsFor(db, projectId, project);
+    // Read before the tickets: a click made after this found the train empty
+    // is for a ticket approved since, and must stay open.
+    const otherProjects = [];
+    for (const id of trainProjectIds.filter((pid) => pid !== projectId)) {
+      const snap = await db.collection("projects").doc(id).get();
+      otherProjects.push([id, snap.exists ? snap.data() : null]);
     }
     const items = [];
     for (const pid of trainProjectIds) {
@@ -2631,9 +2640,18 @@ exports.onBacklogItemTrainLockRecompute = onDocumentWritten(
     logger.info("Train emptied by a backlogItems write — clearing trainLocked", {
       projectId, itemId: event.params.itemId, trainProjectIds,
     });
-    for (const otherId of trainProjectIds.filter((id) => id !== projectId)) {
+    // A Deploy to Main click still open on any member has nothing left to
+    // deploy, so it is used up with the unlock, at its own time. Left open, its
+    // session's report (or the 25-minute hand-over) would set trainReady for
+    // the next ticket approved, which nobody clicked for.
+    const now = Date.now();
+    const usedUp = (p) => {
+      const stamp = consumedClickStamp(p, now, { merged: true });
+      return stamp ? { deployRequestHandledAt: stamp } : {};
+    };
+    for (const [otherId, other] of otherProjects) {
       await db.collection("projects").doc(otherId).set({
-        trainLocked: false, trainStatus: "idle", trainNote: null, updatedAt: FieldValue.serverTimestamp(),
+        trainLocked: false, trainStatus: "idle", trainNote: null, ...usedUp(other), updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
     }
     await projectRef.set({
@@ -2643,6 +2661,7 @@ exports.onBacklogItemTrainLockRecompute = onDocumentWritten(
       // "conflict" left over from before the tickets were removed) stops
       // applying — there is nothing left on the train for it to describe.
       trainNote: null,
+      ...usedUp(project),
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   }
@@ -2687,6 +2706,12 @@ exports.onProjectReadyForAutomation = onDocumentWritten(
 // time-based cases (a Routine that never reports back) are the automation
 // sweep's job — reconcileDeployRequests — since nothing writes the doc
 // while nothing happens.
+//
+// An "error" report hands nothing over. But when a refused merge was waiting
+// for this very session, the project's note still says "No need to click",
+// which is now wrong: that note, and no other, is replaced on every member of
+// the train with one asking for a new click (reconcileDeployRequests is the
+// safety net for this too).
 exports.onDeployRoutineSettled = onDocumentWritten(
   { document: "projects/{projectId}" },
   async (event) => {
@@ -2696,6 +2721,19 @@ exports.onDeployRoutineSettled = onDocumentWritten(
     const routineBefore = JSON.stringify(before?.deployRoutine ?? null);
     const routineAfter = JSON.stringify(after.deployRoutine ?? null);
     if (routineBefore === routineAfter) return; // only the Routine's own reports (and the fire's write) are events here
+    if (deployClickFailed(after)) {
+      const db = getFirestore();
+      // Read again: a new click, or the pipeline, may have come since.
+      const fresh = await db.collection("projects").doc(event.params.projectId).get();
+      if (!fresh.exists || !deployClickFailed(fresh.data())) return;
+      for (const id of await trainProjectIdsFor(db, event.params.projectId, after)) {
+        const ref = db.collection("projects").doc(id);
+        const snap = await ref.get();
+        if (!snap.exists || !isWaitingForSessionNote(snap.data().trainNote)) continue;
+        await ref.set({ trainNote: SESSION_FAILED_NOTE, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
+      return;
+    }
     const handover = trainHandover(after, Date.now());
     if (!handover) return;
     // A PH Website train whose WordPress step did not finish (no Deploy
