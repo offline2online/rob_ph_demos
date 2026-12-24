@@ -373,8 +373,8 @@
       },
       {
         "name": "signage-platforms.php",
-        "bytes": 34318,
-        "sha256": "9842c936707db59a13208419b21d34d0850fd70d8ce0d1cb6099346b8d87755c"
+        "bytes": 34202,
+        "sha256": "80d1b5f7dfbd1dd403d9bb64ee16329b39b2f68343d55ec5eb8f7824b4ed2b16"
       },
       {
         "name": "simple-lead.php",

@@ -307,18 +307,12 @@
    "ownerPath": "/screencloud-alternatives/",
    "order": 2,
    "question": "Can you sell ad space on store screens with ScreenCloud?",
-   "answer": "Yes. ScreenCloud's guides explain how to sell time slots or screen zones, and its Vengo app lets national programmatic campaigns bid for spots on your screens. Personalisation Hub is the alternative when brands should book slots themselves in your own network, you approve every creative, and campaigns are personalised at the screen.",
+   "answer": "Yes. ScreenCloud's guide explains how to set up an advertising network on your screens, and its Vengo app lets national programmatic campaigns bid for spots on them. Personalisation Hub is the alternative when brands should book slots themselves in your own network, you approve every creative, and campaigns are personalised at the screen.",
    "source": {
     "kind": "search-query",
     "ref": "ScreenCloud advertising"
    },
    "sources": [
-    {
-     "kind": "external",
-     "url": "https://screencloud.com/retail/monetize-your-stores-digital-signage",
-     "title": "How to Monetize Digital Signage: Practical Strategies to Generate Revenue",
-     "publisher": "ScreenCloud"
-    },
     {
      "kind": "external",
      "url": "https://screencloud.com/digital-signage/ad-network",

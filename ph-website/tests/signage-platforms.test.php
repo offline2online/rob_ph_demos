@@ -190,6 +190,14 @@ foreach ( $pages as $slug => $p ) {
 }
 \ok( count( $refs ) === count( $ids ) && count( $by ) === count( $slugs ), 'each target question is asked once, on its own page' );
 
+// Corrections after the fact check of 24 Dec 2026 (ticket QfiyxgaktTahLYTOWCHB).
+$src_all = file_get_contents( __DIR__ . '/../snippets/ph-industry-enhancements/signage-platforms.php' );
+\ok( 'Digital signage software for retail, with touch and sensor-based interactive displays that help shoppers explore and compare products.' === $vendors['scala']['what'] && array( 'Interactive experiences' => 'https://www.scala.com/solutions/interactive-experiences/', 'IXM Platform' => 'https://www.scala.com/ixm-platform/' ) === $vendors['scala']['src'], 'Scala: the corrected sentence and the two pages it rests on' );
+\ok( false !== strpos( $src_all, "'Its guide explains how to set up an advertising network on your screens, and its Vengo app lets national programmatic campaigns bid for spots on them.', array( 'Ad networks' => 'https://screencloud.com/digital-signage/ad-network' )" ), 'ScreenCloud: the corrected ad-selling sentence, with the ad network page as its only source' );
+\ok( false === stripos( $src_all, 'Lift and Learn' ) && false === stripos( $src_all, 'time slots or screen zones' ) && false === strpos( $src_all, 'monetize-your-stores-digital-signage' ) && false === strpos( $src_all, 'scala.com/en/' ), 'the statements and addresses that failed the fact check are gone' );
+$sq = file_get_contents( __DIR__ . '/../data/signage-questions.json' );
+\ok( false !== strpos( $sq, "ScreenCloud's guide explains how to set up an advertising network on your screens" ) && false === strpos( $sq, 'monetize-your-stores-digital-signage' ) && false === strpos( $sq, 'time slots or screen zones' ), 'the ScreenCloud question carries the same correction' );
+
 fwrite( STDOUT, $fails ? "signage-platforms: $fails of $count checks FAILED\n" : "signage-platforms: all $count checks passed\n" );
 exit( $fails ? 1 : 0 );
 }
