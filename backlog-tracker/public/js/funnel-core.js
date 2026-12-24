@@ -906,6 +906,8 @@ export function buildIndustries(f, data, status, sort = { key: "visitors", dir: 
 
 // ── Header controls ────────────────────────────────────────────────────────
 export const RANGE_PRESETS = [["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["month", "MTD"], ["custom", "Custom"]];
+// The range the page opens on; Compare is on by default too (funnel-page.js).
+export const DEFAULT_PRESET = "7d";
 // The applied filters as removable chips, in the Filter sheet's order: [{key, label, value}].
 export function activeFilterChips(f) {
   return FILTER_KEYS.filter((k) => String((f && f[k]) || "").trim()).map((k) => ({ key: k, label: FILTER_LABELS[k], value: String(f[k]).trim() }));

@@ -33,6 +33,16 @@ await test("the CommonJS copy is generated from the module and matches it", () =
   for (const k of Object.keys(st)) assert.ok(k in c, `CommonJS copy exports ${k}`);
 });
 
+await test("a recurring run's ticket is due 24 hours before its start, not a moment sooner", () => {
+  const start = NOW + 3 * 24 * 3600e3;
+  assert.strictEqual(st.SERIES_TICKET_LEAD_MS, 24 * 3600e3);
+  assert.strictEqual(st.seriesTicketDue(start, NOW), false);
+  assert.strictEqual(st.seriesTicketDue(start, start - st.SERIES_TICKET_LEAD_MS - 1), false);
+  assert.strictEqual(st.seriesTicketDue(start, start - st.SERIES_TICKET_LEAD_MS), true);
+  assert.strictEqual(st.seriesTicketDue(new Date(start), start + 1), true, "a start that has passed is due");
+  assert.strictEqual(st.seriesTicketDue(null, NOW), false);
+});
+
 await test("a Sydney wall time is that instant in summer (AEDT) and winter (AEST)", () => {
   assert.strictEqual(new Date(st.sydneyWallToInstant("2026-12-22T09:00").ms).toISOString(), "2026-12-21T22:00:00.000Z");
   assert.strictEqual(new Date(st.sydneyWallToInstant("2026-07-01T09:00").ms).toISOString(), "2026-06-30T23:00:00.000Z");
@@ -251,6 +261,32 @@ await test("rows: a recurring task just removed keeps its waiting ticket in the 
   assert.deepStrictEqual(st.scheduleRows("P1", [{ ...item, status: "archived" }], [off], NOW), []);
   assert.deepStrictEqual(st.scheduleRows("P1", [{ ...item, scheduledBuildAt: null }], [off], NOW), [], "a started one is on the board");
   assert.strictEqual(st.scheduleRows("P1", [item], [{ ...off, enabled: true }], NOW)[0].removed, undefined);
+});
+
+await test("frequency: every day and monthly on a day up to 28; a unit that is not given is weeks, as before", () => {
+  const at = (text) => st.sydneyWallToInstant(text).ms;
+  assert.deepStrictEqual(st.normaliseFrequency({ every: 2, weekday: "friday", time: "09:15" }), { every: 2, weekday: "friday", time: "09:15" }, "the first series keep their shape");
+  assert.deepStrictEqual(st.normaliseFrequency({ unit: "week", every: 2, weekday: "friday", time: "09:15" }), { every: 2, weekday: "friday", time: "09:15", unit: "week" });
+  assert.deepStrictEqual(st.normaliseFrequency({ unit: "day", every: 4, time: "07:00" }), { every: 1, weekday: "monday", time: "07:00", unit: "day" });
+  assert.deepStrictEqual(st.normaliseFrequency({ unit: "month", dayOfMonth: 31, time: "07:00" }), { every: 1, weekday: "monday", time: "07:00", unit: "month", dayOfMonth: 1 }, "a day some months lack is never kept");
+  assert.deepStrictEqual([st.FREQUENCY_UNITS, st.MONTH_DAY_MAX], [["day", "week", "month"], 28]);
+  assert.strictEqual(st.frequencyText({ unit: "day", time: "07:00" }), "Every day, 7:00 am");
+  assert.deepStrictEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 28].map((d) => st.frequencyText({ unit: "month", dayOfMonth: d, time: "13:05" }).replace(/^Monthly on the |, .*$/g, "")),
+    ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "28th"]);
+  const day = { unit: "day", time: "07:00" };
+  assert.strictEqual(st.nextStart(day, at("2026-12-24T06:59")), at("2026-12-24T07:00"));
+  assert.strictEqual(st.nextStart(day, at("2026-12-24T07:00")), at("2026-12-25T07:00"), "strictly after");
+  // The same wall-clock time through the end of daylight saving (Sun 4 Apr 2027).
+  assert.strictEqual(st.nextStart(day, at("2027-04-03T07:00")), at("2027-04-04T07:00"));
+  assert.strictEqual(at("2027-04-04T07:00") - at("2027-04-03T07:00"), 25 * 60 * 60 * 1000);
+  const month = { unit: "month", dayOfMonth: 28, time: "06:00" };
+  assert.strictEqual(st.nextStart(month, at("2026-12-28T05:00")), at("2026-12-28T06:00"));
+  assert.strictEqual(st.nextStart(month, at("2026-12-28T06:00")), at("2027-01-28T06:00"), "over the year's end");
+  assert.strictEqual(st.nextStart(month, at("2027-02-01T00:00")), at("2027-02-28T06:00"));
+  // A series row carries the task's owner, for who may change it.
+  const s = { id: "task-1", projectId: "P1", kind: "task", name: "Daily check", frequency: day, enabled: true, ownerEmail: "ada@ph.example", nextRunAt: at("2026-12-25T07:00") };
+  const [row] = st.scheduleRows("P1", [], [s], at("2026-12-24T08:00"));
+  assert.deepStrictEqual([row.often, row.ownerEmail, row.nextAt, row.frequency.unit], ["Every day, 7:00 am", "ada@ph.example", at("2026-12-25T07:00"), "day"]);
 });
 
 await test("wiring: the job runs the sweep before it flushes build requests", () => {

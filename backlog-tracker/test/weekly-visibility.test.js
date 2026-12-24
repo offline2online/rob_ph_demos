@@ -23,6 +23,7 @@ async function test(name, fn) {
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const NOW = Date.parse("2026-12-22T00:00:00Z"); // Tue 22 Dec 2026, 11:00 am in Sydney
 const MONDAY = Date.parse("2026-12-27T19:40:00Z"); // Mon 28 Dec 2026, 6:40 am AEDT
+const DAY_BEFORE = MONDAY - 24 * 3600e3; // when Monday's run gets its ticket (s6Z6U1Z7eiLydXhyDKK0)
 
 // ── In-memory Firestore ──
 const key = require("crypto").generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
@@ -179,11 +180,18 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.match(text, /Retail media: in the top 10 1 of 2 \(up 50 points since 2026-12-15\)/i);
     assert.match(text, /No AI answer was shown\. \(retail-media-12\)/);
     assert.match(text, /The run gave no reason\. \(retail-digital-signage-01\)/);
+    // Monday's run is a time on the series record until 24 hours before it: no ticket yet.
+    assert.deepStrictEqual(upcoming(), []);
+    assert.deepStrictEqual([Date.parse(series().nextRunAt), series().nextItemId], [MONDAY, null]);
+    assert.strictEqual(await auto.sweepWeeklyVisibility(DAY_BEFORE - 1000), null);
+    assert.deepStrictEqual(upcoming(), [], "a second before the day: still none");
+    assert.strictEqual(await auto.sweepWeeklyVisibility(DAY_BEFORE), "weekly-visibility-2026-12-28");
     assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-28"]);
     assert.strictEqual(Date.parse(card("weekly-visibility-2026-12-28").scheduledBuildAt), MONDAY);
     assert.strictEqual(card("weekly-visibility-2026-12-28").startNotice, undefined);
-    // The completion step again: still one.
-    await auto.sweepWeeklyVisibility(NOW + 3 * HOUR);
+    assert.strictEqual(series().nextItemId, "weekly-visibility-2026-12-28");
+    // The same step again: still one.
+    await auto.sweepWeeklyVisibility(DAY_BEFORE + HOUR);
     assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-28"]);
     assert.strictEqual(ids().length, 2);
     // Next Monday's finished run archives this one and makes the week after.
@@ -193,6 +201,9 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     await auto.sweepWeeklyVisibility(MONDAY + HOUR + 1000);
     assert.strictEqual(card(id).status, "archived");
     assert.strictEqual(card(next).status, "published-live");
+    assert.deepStrictEqual(upcoming(), [], "the week after has no ticket for six days");
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY + 7 * DAY);
+    await auto.sweepWeeklyVisibility(MONDAY + 6 * DAY);
     assert.deepStrictEqual(upcoming(), ["weekly-visibility-2027-01-04"]);
   });
   await test("a run that checked nothing, or saved rows under another date, is a missed week with the reason", async () => {
@@ -205,9 +216,10 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
       assert.strictEqual(card(id).status, "archived");
       assert.match(lastNote(id), /^Nothing was checked this week/);
       assert.match(lastNote(id), /refused by the network settings\. \(retail-media-01, /);
+      await auto.sweepWeeklyVisibility(DAY_BEFORE); // the next run's ticket, made a day before it, still says so
       const n = { id: "n", ...card("weekly-visibility-2026-12-28") };
       assert.match(n.startNotice.text, /weekly visibility check was missed\. Latest reason: nothing could be checked/);
-      assert.match(cardState(n, { id: "p" }, NOW + 3 * HOUR).line || JSON.stringify(cardState(n, { id: "p" }, NOW + 3 * HOUR)), /Last weekly check was missed/);
+      assert.match(cardState(n, { id: "p" }, DAY_BEFORE + HOUR).line || JSON.stringify(cardState(n, { id: "p" }, DAY_BEFORE + HOUR)), /Last weekly check was missed/);
     }
   });
   await test("an error, a stall, a drop, a long block and an archive each leave next week's ticket, flagged", async () => {
@@ -224,9 +236,11 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
       patch(id, change);
       await auto.sweepWeeklyVisibility(at);
       assert.match(card(id).weeklyCheck.missedReason, why);
+      assert.deepStrictEqual(upcoming(), [], String(why));
+      await auto.sweepWeeklyVisibility(DAY_BEFORE);
       assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-28"], String(why));
       assert.match(card("weekly-visibility-2026-12-28").startNotice.text, why);
-      await auto.sweepWeeklyVisibility(at + 60e3);
+      await auto.sweepWeeklyVisibility(DAY_BEFORE + 60e3);
       assert.strictEqual(ids().length, 2);
     }
   });
@@ -262,6 +276,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
       assert.strictEqual(card(id).status, "backlog", "still its own 24 hours");
       await pass(due + 25 * HOUR);
       assert.match(card(id).weeklyCheck.missedReason, /did not finish within 24 hours/);
+      await pass(DAY_BEFORE);
       assert.strictEqual(upcoming().length, 1);
     }
   });
@@ -273,6 +288,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     patch(id, fired(due + 24 * HOUR));
     await pass(due + 24 * HOUR + 60e3);
     assert.strictEqual(card(id).weeklyCheck.state, "missed");
+    await pass(DAY_BEFORE);
     assert.strictEqual(upcoming().length, 1);
     const lateStart = { status: "backlog", weeklyCheck: { kind: "visibility", at: NOW, state: "open", startedAt: NOW + 23 * HOUR }, lastFire: { sessionId: "s", at: NOW + 23 * HOUR } };
     assert.strictEqual(w.runOutcome(lateStart, NOW + 25 * HOUR), null);
@@ -306,6 +322,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
       await auto.sweepWeeklyVisibility(at);
       assert.strictEqual(card(id).weeklyCheck.state, "missed");
       assert.match(lastNote(id), /^This week's check was missed: the run .*What it saved for 2026-12-22 before that is kept\. Google web search: 1 of 3 questions checked/);
+      await auto.sweepWeeklyVisibility(DAY_BEFORE);
       assert.match(card(upcoming()[0]).startNotice.text, /was missed/);
     }
   });
@@ -318,6 +335,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     await auto.sweepWeeklyVisibility(NOW + 26 * HOUR);
     assert.match(card(id).weeklyCheck.missedReason, /usage limit stopped it/);
     assert.strictEqual(card(id).usageLimit, null);
+    await auto.sweepWeeklyVisibility(DAY_BEFORE);
     assert.strictEqual(upcoming().length, 1);
   });
   await test("a closing release does not hold a run's restart after a usage limit", async () => {
@@ -331,28 +349,97 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.ok(card(id).usageReportSeenAt && !card(id).buildAfterTrain);
     assert.strictEqual(card("b").buildAfterTrain, true, "a build still waits for the release");
   });
-  await test("changing the setting moves the upcoming ticket; switching it off cancels it; on again makes one", async () => {
+  await test("changing the setting moves the upcoming ticket, or withdraws it when the new time is over a day away; switching it off cancels it; on again plans one", async () => {
     const id = await firstRun();
     patch(id, { status: "archived" });
     await auto.sweepWeeklyVisibility(NOW);
-    const up = "weekly-visibility-2026-12-28";
+    assert.deepStrictEqual(upcoming(), [], "Monday is over a day away");
+    // Wednesday 7:15 am is 20 hours away: its ticket is made at once.
     change({ frequency: { every: 1, weekday: "wednesday", time: "07:15" } });
-    await auto.sweepWeeklyVisibility(NOW + 60e3);
+    assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 60e3), "weekly-visibility-2026-12-23");
+    const up = "weekly-visibility-2026-12-23";
     assert.strictEqual(st.formatSydney(Date.parse(card(up).scheduledBuildAt)), "Wed 23 Dec 2026, 7:15 am AEDT");
+    change({ frequency: { every: 1, weekday: "wednesday", time: "08:00" } });
+    await auto.sweepWeeklyVisibility(NOW + 90e3);
+    assert.strictEqual(st.formatSydney(Date.parse(card(up).scheduledBuildAt)), "Wed 23 Dec 2026, 8:00 am AEDT", "still within a day: moved");
     assert.match(card(up).title, /23 Dec 2026$/);
+    // Friday is over a day away: the ticket is withdrawn, not moved, and the run stays planned.
+    change({ frequency: { every: 1, weekday: "friday", time: "07:15" } });
+    await auto.sweepWeeklyVisibility(NOW + 100e3);
+    assert.deepStrictEqual(upcoming(), []);
+    assert.deepStrictEqual([card(up).status, card(up).weeklyCheck.state, card(up).scheduledBuildAt], ["archived", "cancelled", null]);
+    assert.match(lastNote(up), /withdrawn: a scheduled run gets its ticket only 24 hours before it starts\. It will be made again 24 hours before the run starts \(Fri 25 Dec 2026, 7:15 am AEDT\)\. This is not a missed week\./);
+    assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Fri 25 Dec 2026, 7:15 am AEDT");
+    assert.strictEqual(series().nextItemId, null);
+    assert.ok(!series().runs.some((r) => r.itemId === up), "a withdrawn ticket is not a run");
+    assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 110e3), null, "withdrawn once, not made and withdrawn in turn");
+    change({ frequency: { every: 1, weekday: "wednesday", time: "07:15" } });
+    assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 115e3), "weekly-visibility-2026-12-23-2");
     change({ enabled: false });
     await auto.sweepWeeklyVisibility(NOW + 120e3);
     assert.deepStrictEqual(upcoming(), []);
+    assert.strictEqual(series().nextRunAt, null);
     assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 180e3), null);
     change({ enabled: true, frequency: { every: 1, weekday: "monday", time: "06:40" } });
-    assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 240e3), "weekly-visibility-2026-12-28-2");
+    assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 240e3), null, "on again: planned, no ticket yet");
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY);
+    assert.strictEqual(await auto.sweepWeeklyVisibility(DAY_BEFORE), "weekly-visibility-2026-12-28");
+    assert.strictEqual(Date.parse(card("weekly-visibility-2026-12-28").scheduledBuildAt), MONDAY);
+  });
+  await test("a ticket made early under the earlier rule is withdrawn and made again a day before; one a person moved or that is flagged stays", async () => {
+    const early = async (over = {}) => {
+      const id = await firstRun();
+      patch(id, { status: "archived" });
+      await auto.sweepWeeklyVisibility(NOW); // settles the catch-up; Monday is planned
+      const t = w.ticketFor({ at: MONDAY, taken: new Set(), now: NOW });
+      put(`backlogItems/${t.id}`, { ...t.fields, ...over });
+      await auto.sweepWeeklyVisibility(NOW + 60e3);
+      return t.id;
+    };
+    const up = await early();
+    assert.deepStrictEqual([card(up).status, card(up).weeklyCheck.state], ["archived", "cancelled"]);
+    assert.match(lastNote(up), /withdrawn.*\(Mon 28 Dec 2026, 6:40 am AEDT\)\. This is not a missed week\./);
+    assert.deepStrictEqual([Date.parse(series().nextRunAt), series().nextItemId], [MONDAY, null]);
+    const rows = st.scheduleRows(w.PROJECT_ID, ids().map((x) => ({ id: x, ...card(x) })).filter((c) => c.status !== "archived"), [{ id: "weekly-visibility", ...series() }], NOW + HOUR);
+    assert.deepStrictEqual([rows.length, rows[0].nextAt, rows[0].itemId], [1, MONDAY, null], "the panel still shows the next run, with no ticket");
+    assert.strictEqual(await auto.sweepWeeklyVisibility(DAY_BEFORE), "weekly-visibility-2026-12-28-2");
     assert.strictEqual(Date.parse(card("weekly-visibility-2026-12-28-2").scheduledBuildAt), MONDAY);
+    assert.strictEqual(w.missedInARow(ids().map((x) => ({ id: x, ...card(x) }))), 1, "only the catch-up: the withdrawn ticket is not a miss");
+    const moved = await early({ scheduledBuildAt: new Date(MONDAY + 2 * HOUR) });
+    assert.strictEqual(card(moved).status, "backlog", "a time a person gave it is left alone");
+    const flagged = await early({ blocked: { reason: "waiting-on-input", note: "x" } });
+    assert.strictEqual(card(flagged).status, "backlog", "a flagged one is left for its answer");
+  });
+  await test("the automation was away as a planned run fell due: its ticket is made late, and a week is never skipped without a trace", async () => {
+    for (const [late, state] of [[HOUR, "open"], [30 * HOUR, "missed"]]) {
+      const id = await firstRun();
+      put("projects/oTcLAbnhUUO2S7NkbsuV", { name: "P" });
+      patch(id, { status: "archived" });
+      await auto.sweepWeeklyVisibility(NOW);
+      assert.strictEqual(Date.parse(series().nextRunAt), MONDAY);
+      assert.strictEqual(await auto.sweepWeeklyVisibility(MONDAY + late), "weekly-visibility-2026-12-28");
+      await auto.sweepScheduledBuilds(MONDAY + late + 1000);
+      await auto.sweepWeeklyVisibility(MONDAY + late + 2000);
+      const c = card("weekly-visibility-2026-12-28");
+      assert.strictEqual(c.weeklyCheck.state, state);
+      if (state === "open") assert.match(lastNote("weekly-visibility-2026-12-28"), /^Started on schedule/);
+      else assert.match(c.weeklyCheck.missedReason, /did not start within 24 hours/);
+      assert.strictEqual(Date.parse(series().nextRunAt), MONDAY + 7 * DAY, "and the week after is planned");
+    }
+    // Not after a pause: a run is never fired late on resume.
+    const cards = [{ id: "c", weeklyCheck: { kind: "visibility", at: MONDAY - 7 * DAY, state: "completed" } }];
+    const stored = { nextItemId: null, nextRunAt: new Date(MONDAY) };
+    assert.strictEqual(w.nextPlanned(cards, w.DEFAULTS, MONDAY + HOUR, stored).at, MONDAY);
+    assert.strictEqual(w.nextPlanned(cards, { ...w.DEFAULTS, resumedAt: new Date(MONDAY + 30 * 60e3) }, MONDAY + HOUR, stored).at, MONDAY + 7 * DAY);
+    assert.strictEqual(w.nextPlanned(cards, w.DEFAULTS, MONDAY + HOUR, null).at, MONDAY + 7 * DAY);
+    assert.deepStrictEqual([w.nextDue(cards, w.DEFAULTS, DAY_BEFORE - 1), w.nextDue(cards, w.DEFAULTS, DAY_BEFORE)], [false, true]);
   });
   // One regular ticket upcoming for Monday, nothing running.
   async function upcomingMonday() {
     const id = await firstRun();
     patch(id, { status: "archived" });
     await auto.sweepWeeklyVisibility(NOW);
+    await auto.sweepWeeklyVisibility(DAY_BEFORE); // its ticket is made a day before it
     return "weekly-visibility-2026-12-28";
   }
   await test("the series record: made once from the older setting, runs made before it join it, nothing is doubled or lost", async () => {
@@ -391,10 +478,15 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     await auto.sweepWeeklyVisibility(back + 1000);
     await auto.sweepScheduledBuilds(back + 2000);
     await auto.sweepWeeklyVisibility(back + 60e3);
-    assert.deepStrictEqual(upcoming(), [up]);
-    assert.strictEqual(st.formatSydney(Date.parse(card(up).scheduledBuildAt)), "Mon 11 Jan 2027, 6:40 am AEDT");
-    assert.match(card(up).title, /11 Jan 2027$/);
-    assert.strictEqual(card(up).startNotice === undefined || !/2 weekly/.test(card(up).startNotice.text), true);
+    // The next start is five days on: the ticket is withdrawn, and made again a day before it.
+    assert.deepStrictEqual(upcoming(), []);
+    assert.strictEqual(card(up).weeklyCheck.state, "cancelled");
+    assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Mon 11 Jan 2027, 6:40 am AEDT");
+    const next = await auto.sweepWeeklyVisibility(MONDAY + 13 * DAY);
+    assert.deepStrictEqual(upcoming(), [next]);
+    assert.strictEqual(st.formatSydney(Date.parse(card(next).scheduledBuildAt)), "Mon 11 Jan 2027, 6:40 am AEDT");
+    assert.match(card(next).title, /11 Jan 2027$/);
+    assert.strictEqual(card(next).startNotice === undefined || !/2 weekly/.test(card(next).startNotice.text), true, "a paused week is not a missed one");
   });
   await test("paused after its time came but before it began (a usage limit held it): it is put back, not started and not missed", async () => {
     const up = await upcomingMonday();
@@ -407,7 +499,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     await auto.sweepWeeklyVisibility(MONDAY + 2 * DAY);
     await auto.sweepScheduledBuilds(MONDAY + 2 * DAY);
     assert.strictEqual(card(up).weeklyCheck.state, "open");
-    const back = MONDAY + 2 * DAY + HOUR;
+    const back = MONDAY + 6 * DAY + HOUR; // resumed within a day of the next start: the ticket moves to it
     change({ paused: false, resumedAt: new Date(back) }, back);
     await auto.sweepWeeklyVisibility(back + 1000);
     assert.strictEqual(Date.parse(card(up).scheduledBuildAt), MONDAY + 7 * DAY);
@@ -453,13 +545,16 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.deepStrictEqual(upcoming(), []);
     change({ paused: false, resumedAt: new Date(NOW + 4 * HOUR) });
     await auto.sweepWeeklyVisibility(NOW + 4 * HOUR);
+    assert.deepStrictEqual(upcoming(), []);
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY, "planned again on resume");
+    await auto.sweepWeeklyVisibility(DAY_BEFORE);
     assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-28"]);
     change({ paused: true });
     patch("weekly-visibility-2026-12-28", { status: "archived" });
-    await auto.sweepWeeklyVisibility(NOW + 5 * HOUR);
+    await auto.sweepWeeklyVisibility(DAY_BEFORE + HOUR);
     assert.strictEqual(card("weekly-visibility-2026-12-28").weeklyCheck.state, "cancelled");
-    change({ paused: false, resumedAt: new Date(NOW + 6 * HOUR) });
-    await auto.sweepWeeklyVisibility(NOW + 6 * HOUR);
+    change({ paused: false, resumedAt: new Date(DAY_BEFORE + 2 * HOUR) });
+    await auto.sweepWeeklyVisibility(DAY_BEFORE + 2 * HOUR);
     assert.strictEqual(upcoming().length, 1);
     assert.strictEqual(card(upcoming()[0]).startNotice, undefined);
   });
@@ -488,12 +583,13 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     patch(up, { ...fired(MONDAY), ...done(MONDAY + HOUR, { ...asDates(card(up)).weeklyCheck, startedAt: new Date(MONDAY) }) });
     await auto.sweepWeeklyVisibility(MONDAY + HOUR + 1000);
     assert.strictEqual(card(up).weeklyCheck.state, "missed");
-    assert.deepStrictEqual(upcoming(), ["weekly-visibility-2027-01-04"]);
+    assert.deepStrictEqual(upcoming(), [], "next week's ticket comes a day before it");
     assert.deepStrictEqual(series().runs.map((x) => x.state), ["missed", "completed", "missed"], "newest first");
     const rows = st.scheduleRows(w.PROJECT_ID, ids().map((x) => ({ id: x, ...card(x) })).filter((c) => c.status !== "archived"), [{ id: "weekly-visibility", ...series() }], MONDAY + 2 * HOUR);
     assert.strictEqual(rows.length, 1, "one row, not one per week");
     assert.ok(rows[0].warn);
-    assert.strictEqual(rows[0].nextAt, MONDAY + 7 * DAY);
+    assert.strictEqual(rows[0].nextAt, MONDAY + 7 * DAY, "from the series record: there is no ticket yet");
+    assert.strictEqual(rows[0].itemId, null);
   });
   await test("every 2 weeks counts from the last planned run", async () => {
     const two = { ...w.DEFAULTS, every: 2 };
@@ -588,6 +684,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
         assert.match(lastNote(id), /^Weekly check of 2026-12-22 finished\. Google web search: 3 of 3/);
         assert.match(lastNote(id), why);
         assert.match(lastNote(id), /- ChatGPT, 1 of 3 questions checked/);
+        await auto.sweepWeeklyVisibility(DAY_BEFORE);
         assert.ok(!card(upcoming()[0]).startNotice, "nothing was missed");
       }
     }

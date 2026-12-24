@@ -9,7 +9,7 @@
 // Address: "#scheduled/<projectId>", with "?ticket=<id>" to point at one ticket.
 import { esc, tip } from "./ap-components.js";
 import {
-  FREQUENCY_WEEKS, WEEKDAYS, SCHEDULE_TZ_LABEL, formatSydney, nextRunText, RUN_STATE_TEXT, scheduleOwnerOk, scheduleRows,
+  FREQUENCY_WEEKS, MONTH_DAY_MAX, WEEKDAYS, SCHEDULE_TZ_LABEL, formatSydney, nextRunText, RUN_STATE_TEXT, scheduleOwnerOk, scheduleRows,
   scheduleWaiting, seriesOf, timeProblem, toMs, toSydneyInputValue, validateNewSchedule,
 } from "./schedule-time.js";
 
@@ -41,7 +41,7 @@ function runLine(run) {
   return `${state} ${esc(formatSydney(run.at))}`;
 }
 
-export function rowHTML(row, { can, why, expanded, focused, answer, now }) {
+export function rowHTML(row, { can, why, only, expanded, focused, answer, now }) {
   const pills = [
     row.paused ? `<span class="ap-pill">Paused</span>` : "",
     row.running ? `<span class="ap-pill">Running now</span>` : row.starting ? `<span class="ap-pill">Starting shortly</span>` : "",
@@ -58,7 +58,7 @@ export function rowHTML(row, { can, why, expanded, focused, answer, now }) {
       recurring || waiting ? (row.paused ? item("hold-off", "Resume") : item("hold-on", "Pause")) : "",
       item("remove", waiting || recurring ? "Remove schedule" : "Clear from this list"),
     ].join("")
-    : `<div class="options-menu-item options-menu-item-static">${esc(why)}</div>`;
+    : `<div class="options-menu-item options-menu-item-static">${esc(why)}</div>${only === "remove" ? item("remove", "Remove schedule") : ""}`;
   const past = row.runs.filter((r) => r.state !== "running");
   const pastHTML = recurring && past.length ? `
       <button type="button" class="sched-past-btn" data-act="past" data-row="${id}" aria-expanded="${expanded}">${icon(expanded ? "expand_less" : "expand_more")}${plural(past.length, "past run")}</button>
@@ -99,7 +99,12 @@ export function createSchedulePanel(deps) {
   function permission(row) {
     if (!deps.canEdit()) return { can: false, why: "You can look, but not change this board." };
     if (row.removed) return { can: false, why: "Its schedule was removed. This ticket is archived within a few minutes." };
-    if (row.kind === "recurring") return { can: deps.isAdmin(), why: "Only an admin can change a recurring task." };
+    if (row.kind === "recurring") {
+      if (!deps.isAdmin()) return { can: false, why: "Only an admin can change a recurring task." };
+      // A task with an owner runs on that owner's Routine: theirs to change, any admin's to stop.
+      if (!scheduleOwnerOk(row, deps.me())) return { can: false, only: "remove", why: `Only ${row.ownerEmail} can change this task: its runs use their own Routine. You can still remove it.` };
+      return { can: true, why: "" };
+    }
     return { can: scheduleOwnerOk(row, deps.me()), why: `Only ${row.ownerEmail} can change this agent ticket's schedule, as only they can start it.` };
   }
 
@@ -187,6 +192,7 @@ export function createSchedulePanel(deps) {
   async function editSeries(row) {
     const f = row.frequency;
     if (row.follows) { await editFollowing(row); return; }
+    if (f.unit === "day" || f.unit === "month") { await editDayOrMonth(row); return; }
     const v = await deps.dialog({
       title: "Edit time or frequency", message: `${row.title}. The upcoming run moves within a few minutes, unless its own ticket was given another time by hand.`, okLabel: "Save",
       fields: [
@@ -199,7 +205,25 @@ export function createSchedulePanel(deps) {
     const time = String(v.time || "").slice(0, 5);
     const bad = timeProblem(time);
     if (bad) { await deps.alert(bad); return; }
-    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { every: Number(v.every), weekday: v.weekday, time } }));
+    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { every: Number(v.every), weekday: v.weekday, time, ...(f.unit ? { unit: f.unit } : {}) } }));
+  }
+
+  // A task that runs every day has one setting, its time; a monthly one also its day of the month.
+  async function editDayOrMonth(row) {
+    const f = row.frequency;
+    const monthly = f.unit === "month";
+    const v = await deps.dialog({
+      title: monthly ? "Edit day or time" : "Edit time", message: `${row.title}. The upcoming run moves within a few minutes, unless its own ticket was given another time by hand.`, okLabel: "Save",
+      fields: [
+        ...(monthly ? [{ id: "day", label: "Day of the month", type: "select", value: String(f.dayOfMonth), options: Array.from({ length: MONTH_DAY_MAX }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })) }] : []),
+        { id: "time", label: `Time (${SCHEDULE_TZ_LABEL})`, type: "time", value: f.time },
+      ],
+    });
+    if (!v) return;
+    const time = String(v.time || "").slice(0, 5);
+    const bad = timeProblem(time);
+    if (bad) { await deps.alert(bad); return; }
+    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { ...f, time, ...(monthly ? { dayOfMonth: Number(v.day) } : {}) } }));
   }
 
   // A series that follows another has one setting, its time.
@@ -216,7 +240,8 @@ export function createSchedulePanel(deps) {
   }
 
   async function act(name, row) {
-    if (!permission(row).can) return;
+    const allowed = permission(row);
+    if (!allowed.can && allowed.only !== name) return;
     const recurring = row.kind === "recurring";
     if (name === "edit") {
       if (recurring) { await editSeries(row); return; }

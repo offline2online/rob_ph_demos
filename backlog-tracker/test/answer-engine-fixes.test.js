@@ -218,6 +218,8 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     const briefs = [];
     for (let n = 0; n < count; n++) {
       const start = EIGHT + n * 7 * DAY - HOUR, close = EIGHT + n * 7 * DAY, date = st.sydneyDay(close);
+      // The next check's ticket is made a day before its start, not when the last one closed (s6Z6U1Z7eiLydXhyDKK0).
+      if (n) await auto.sweepWeeklyVisibility(start - 12 * HOUR);
       await before(n, start);
       const [k] = [...docs.keys()].filter((x) => x.startsWith("backlogItems/weekly-visibility-") && auto.fdoc(docs.get(x)).weeklyCheck.state === "open");
       const c = auto.fdoc(docs.get(k));
