@@ -83,7 +83,19 @@ $sec = sa_content()[0];
 $pts = implode( ' ', array_column( $sec['points'], 1 ) );
 ok( 'ph-ds-security' === $sec['band'] && 'What is the most secure way to run digital signage?' === $sec['question'], 'digital-signage: the section comes first' );
 ok( false !== strpos( $pts, 'until a restriction is active, every IP address has access' ) && false !== strpos( $pts, 'are public by design' ) && false !== strpos( $pts, 'Campaign briefs, copy and brand guidelines go to the AI models you choose' ), 'digital-signage: says what is optional, what is public and what leaves the account' );
-ok( false !== strpos( $sec['risk']['text'], 'hundreds of screens' ) && false !== strpos( $sec['risk']['text'], 'the customer ran that installation itself' ) && 0 === strpos( $sec['risk']['url'], 'https://invidis.com/' ), 'digital-signage: the incident as its source tells it, and not as a case for self-hosting' );
+/* Two cited incidents (ticket 4K05gst1iXwOxwt6tQ3J), each as its source tells it, and neither as a case for self-hosting */
+ok( 2 === count( $sec['risks'] ), 'digital-signage: two cited incidents' );
+list( $apr, $dec ) = $sec['risks'];
+ok( array(
+	'text'  => 'The risk is real. In April 2025, attackers got into a Canadian digital signage network through phishing and changed the content on hundreds of screens. A user account was hacked, not the signage software, and the customer ran that installation itself. So where you host is one part of the answer: protect every account and restrict access too.',
+	'label' => 'invidis, April 2025',
+	'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
+) === $apr, 'digital-signage: April 2025 comes first, word for word as published' );
+ok( 0 === strpos( $dec['text'], 'In December 2026, ' ) && 'invidis, December 2026' === $dec['label'] && 0 === strpos( $dec['url'], 'https://invidis.com/news/2026/12/' ), 'digital-signage: December 2026 comes second, with its source' );
+ok( false !== strpos( $dec['text'], 'unauthorised software' ) && false !== strpos( $dec['text'], 'contact details were accessed' ) && ! preg_match( '/malicious|malware|crypto|botnet|payment|card/i', $dec['text'] ), 'digital-signage: December 2026 says what the source says, and nothing less firmly sourced' );
+ok( ! preg_match( '/yodeck/i', $dec['text'] . $dec['label'] ), 'digital-signage: the vendor is not named in the visible copy' );
+ok( ! preg_match( '/\d|hundreds|thousands|percent|every customer|all customers/i', str_replace( 'December 2026', '', $dec['text'] ) ), 'digital-signage: no count of devices or customers' );
+ok( ! preg_match( '/self-host|Personalisation Hub|own (AWS|cloud|account)|safer|unhackable|most secure/i', $dec['text'] ), 'digital-signage: December 2026 is not used as proof for self-hosting' );
 $rows = sa_content()[1]['rows'];
 ok( SEC_ROW === $rows[0][0] && SEC_ROW === sa_content()[6]['rows'][0][0], 'digital-signage: the row in "What should retailers look for" and in "When is a plain CMS enough"' );
 

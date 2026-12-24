@@ -91,7 +91,7 @@ const updatedHtml = (date) => `<p class="ph-cmp-updated">Last updated ${esc(date
  * "Last updated" in its own container after the main one: the hero pattern keeps the date out of the container that holds the H1. The two
  * containers' padding is set so the date sits as close to the closing button as the elements above it do to each other.
  */
-function withEnd(box, updated, endId, updatedId) {
+export function withEnd(box, updated, endId, updatedId) {
   const pad = { ...clone(box.settings.padding || { unit: 'px', right: '20', left: '20' }), isLinked: false };
   box.settings.padding = { ...pad, bottom: '20' };
   return { id: endId, elType: 'container', settings: { ...clone(box.settings), padding: { ...pad, top: '0', bottom: '80' } }, elements: [widget(updatedId, 'text-editor', { editor: updated })], isInner: false };

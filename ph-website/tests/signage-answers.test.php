@@ -68,7 +68,12 @@ $fusion[] = cmp_fusion_content()['opening'][2];
 $fusion   = strtolower( implode( ' ', $fusion ) );
 foreach ( $all as $s ) {
 	if ( isset( $s['points'] ) ) {
-		ok( ! preg_match( '/Fusion|Yodeck|OptiSigns|ScreenCloud|Look DS|Storeplay|Engagis|Mandoe|Broadsign|onQ|Samsung|MagicINFO/i', json_encode( $s ) ), $s['question'] . ': names no vendor' );
+		$seen = $s; // what a reader sees: a source's address may name the vendor its article is about, the copy and the link text may not
+		foreach ( $seen['risks'] as &$r ) {
+			unset( $r['url'] );
+		}
+		unset( $r );
+		ok( ! preg_match( '/Fusion|Yodeck|OptiSigns|ScreenCloud|Look DS|Storeplay|Engagis|Mandoe|Broadsign|onQ|Samsung|MagicINFO/i', json_encode( $seen ) ), $s['question'] . ': names no vendor' );
 		continue;
 	}
 	if ( count( $s['cols'] ) < 3 ) {
@@ -137,7 +142,11 @@ foreach ( $all as $s ) {
 		ok( false !== strpos( $md, '| ' . implode( ' | ', $r ) . $end ), 'twin has the row: ' . $r[0] );
 	}
 }
-ok( 2 === substr_count( $md, 'Source:' ) && false === strpos( $md, '<!--' ) && false !== strpos( $md, '](https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/)' ) && false !== strpos( $md, '](https://fusionsignage.com.au/features)' ) && false === strpos( $md, 'border-collapse' ), 'twin shows the two visible sources, and has no comment and no style' );
+ok( 3 === substr_count( $md, 'Source:' ) && false === strpos( $md, '<!--' ) && false !== strpos( $md, '](https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/)' ) && false !== strpos( $md, '](https://fusionsignage.com.au/features)' ) && false === strpos( $md, 'border-collapse' ), 'twin shows the three visible sources, and has no comment and no style' );
+foreach ( $all[0]['risks'] as $r ) {
+	ok( false !== strpos( $md, $r['text'] . ' Source: [' . $r['label'] . '](' . $r['url'] . ').' ), 'twin has the incident with its source: ' . $r['label'] );
+}
+ok( ! preg_match( '/yodeck/i', preg_replace( '/\]\([^)]*\)/', ']', $md ) ) && ! preg_match( '/yodeck/i', preg_replace( '/ href="[^"]*"/', '', $html ) ), 'the vendor\'s name is in the link address only, on the page and in the twin' );
 
 /* The file */
 $src = (string) file_get_contents( $dir . '/signage-answers.php' );

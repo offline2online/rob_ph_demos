@@ -63,7 +63,7 @@ ok(g.data[0].elements.filter((e, i) => JSON.stringify(e) !== JSON.stringify(live
 // Nothing goes live without a fact check from another run.
 const list = factCheckList(t);
 const pass = { model: 'claude-opus-5-6', runId: 'deploy-1', checks: list.map((v) => ({ ...v, result: 'pass' })) };
-ok(['security:broadsign-alternative', 'security:onq-digital-alternative', 'security:fusion-signage-alternative', 'security:engagis-alternative', 'security:risk', 'security:digital-signage', 'answer:broadsign-alternative'].every((v) => list.some((x) => x.vendor === v && x.urls.length)), 'fact check: every security statement about another vendor, the incident and the opening answers');
+ok(['security:broadsign-alternative', 'security:onq-digital-alternative', 'security:fusion-signage-alternative', 'security:engagis-alternative', 'security:risk', 'security:risk-2', 'security:digital-signage', 'answer:broadsign-alternative'].every((v) => list.some((x) => x.vendor === v && x.urls.length)), 'fact check: every security statement about another vendor, the two incidents and the opening answers');
 ok(stopsApply(list, pass).length === 0 && stopsApply(list, null).length === 1, 'fact check: a full pass opens the gate, none stops it');
 ok(stopsApply(list, { ...pass, runId: `build-${TICKET}-1` }).length === 1, 'fact check: not by the build itself');
 ok(stopsApply(list, { ...pass, checks: pass.checks.map((c) => (c.vendor === 'security:risk' ? { ...c, result: 'fail', note: 'x' } : c)) }).length === 1, 'fact check: a fail stops it');
