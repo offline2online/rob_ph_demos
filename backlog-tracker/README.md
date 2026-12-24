@@ -702,6 +702,22 @@ What the train changes:
     project's lock once every train-relevant item is gone, so ejecting one
     stuck ticket can never itself reopen Backlog to new work while others
     are still mid-build.
+  - **A ticket refused at deploy comes off by itself** (23 Dec 2026,
+    `a1url1yfUzDeQ2TIRPyZ`): `sweepDeployRefusals` / `takeRefusedOff` in
+    `run-backlog-automation.js` revert it, send it back with the reason and
+    make the same deploy request again for the rest; when another ticket is
+    built on it, the deploy stops and names that one. The sweep also finds a
+    Deploy session's own failed check (`factCheckResult.checkId: "deploy"`)
+    when that session reported "error" and wrote no refusal. Statements about other
+    companies are checked before a ticket lands (`functions/fact-check.js`,
+    `factCheckAllowsLanding`), on pages read by `functions/source-pages.js`.
+    A list of statements counts only for the patch it came with, and a
+    failed check stays open until another run clears it. One whose WordPress
+    side was live already is marked `wordpressStep.status: "restore"`: the
+    next Deploy session puts the page back first.
+    REQUIREMENTS.md → "Fact check before testing". Tests:
+    `test/fact-check-flow.test.js`, `test/fact-check.test.js`,
+    `test/source-pages.test.js`.
 - **Deploy** (`processDeployTrain`, triggered by `projects/{id}.trainReady`)
   — merge `main` in, bump `APP_VERSION` once, open ONE PR
   (`Deploy <project> — N tickets`, body listing every `Backlog item:`
@@ -763,7 +779,11 @@ What the train changes:
   ordinary **Deploy to Main** button, so each click looked unheard and hit
   the same conflict, and the tickets never moved. Now:
   - The project header shows **Deploy blocked — retry** with a warning
-    icon and the pipeline's reason on hover. A click still retries.
+    icon and the pipeline's reason on hover. A click still retries. Since 23
+    Dec 2026 a merge conflict or a red pull request shows no button, only the
+    reason, until the train changes (`deployRefused`); the retry button is
+    left for a deploy run that failed for another reason, and for a conflict
+    found while landing a ticket.
   - The conflict records the branch and `main` tips it was found against
     (`trainConflictAt`). `resumeConflictedTrain`, called from
     `resumeRedTrains`, re-arms `trainReady` once either has moved, for
@@ -1555,7 +1575,7 @@ change to a mirror replaces.
 **No tool merges or moves a card's status by its own route — with three
 deliberate, narrowly-scoped, admin-only exceptions, each the board's own
 button for tickets named by id (20 Oct 2026):** `send_to_build` (Ready for
-Dev) and `fail_testing` (Failed testing: Ready for Testing tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
+Dev) and `fail_testing` (Failed testing: Ready for Testing or Approved for Deployment tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
 Deployment; non-green tests need `acknowledgeTests`), then
 `approve_deploy_to_main` (admin only, since 27 Sep 2026) fires the exact same trigger
 the console's own **Deploy to Main** button writes; it never merges
@@ -3637,6 +3657,7 @@ management" scenario in `test/ui/console-click.test.mjs`.
 - `functions/agent-traffic-ingest.js` — AI agent and crawler requests from personalisationhub.com (HTTP function `agentTrafficIngest`, `POST /agentTrafficIngest/v1/submit` with the `LEAD_INGEST_KEY` as `X-Lead-Key`, 11 Dec 2026): each day's aggregates replace that day's `funnelDaily` `ai-agents` rows; status in `consoleConfig/funnelIngest.sources["ai-agents"]`. Feeds the Conversion Funnel's AI agent requests card and Human vs AI section, never the funnel. See REQUIREMENTS.md → "Human vs AI traffic".
 - `functions/pc-export.js` — the Partner Central S3 data export importer (24 Nov 2026): the funnel ingest's `pc-export` source reads the newest export run from the PH-owned bucket set in `consoleConfig/funnelIngest.pcExportBucket` (+ `pcExportPrefix`, `pcExportRegion`), with the Partner Central role's own short-lived credentials (no key; `s3:ListBucket`/`s3:GetObject` on that bucket only, `deploy/aws/partner-central-role.yaml` → `ExportBucketName`). Columns are read by header aliases (`HEADER_ALIASES`); each opportunity's attributed revenue, Marketplace revenue and funding used become `pc-export` rows in `funnelDaily`, joined on the ACE opportunity id and then the company to Prospects (TAM) and Leads, with any Demand Center campaign. They feed the funnel's Revenue stage. Until a bucket is set the Revenue row reads "Not set up yet". Set-up steps: `deploy/aws/README.md` → "Partner Central data export". Test: `node test/funnel-ingest.test.js`.
 - **Support › Answer Engine** (`#question-bank`; `#answer-engine` and `#support/answer-engine` open it too; 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; `public/js/question-bank-section.js`, `question-bank-core.js`, `question-bank-route.js`): every question the website answers in one AG Grid, moved out of the Conversion Funnel (old links redirect), with header-row filters kept in the URL (`public/js/grid-filters.js`, shared with Prospects), Needs you, the Help Centre articles each answer links to (missing or unpublished ones flagged), AI performance where a question is tied to a visibility question, the duplicate report and the sync log. One line under the heading says what it is for. "The bank" here and in the code is its stored set of questions; ids, collections, files and MCP tool names were not renamed (23 Dec 2026). Editors edit, approve or retire from the "⋯" menu: `POST /mcp/site-questions/{save,approve,retire}` runs the same functions as the MCP tools, so a person's change goes through the same fact check and sync; only the account owner can approve a held question. Spec: `REQUIREMENTS.md` → "Support: Answer Engine".
+- `functions/fact-check.js`, `functions/source-pages.js` (+ `source-hosts.json`): a ticket's statements about other companies are checked before it lands (23 Dec 2026, ticket a1url1yfUzDeQ2TIRPyZ); the second reads one public vendor page safely. Asked by `notifyOnProjectFactCheck` and `onSourceReadRequested`; `scripts/source-read.js` and `scripts/fact-check.js` are the sessions' side. REQUIREMENTS.md → "Fact check before testing".
 - `functions/site-questions.js` — the Answer Engine's MCP tools and its **fact check gate** (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`). Agents add, reword and retire questions on their own, but a change waits beside the live version until the top Claude model (Opus or above), in a run other than the writer's, passes that exact text against its `sources` (`record_site_question_review`; queue: `list_site_questions {check: "needs-review"}`). A change that names a competitor (`VENDORS` in `visibility-core.js`) or has no source is held for the account owner, who decides signed in to the console (`POST /mcp/site-questions/decide`), never over MCP. The strictest result for an exact text stands (`verdicts`, by hash): a later pass never lifts a fail, a hold or a rejection. Moving a live question off its page waits like a retirement. The sync refuses text with no approval for its hash and leaves the website as it is. Every step is in `siteQuestionHistory`, listed newest first by its number (`seq`, counted per question in `historySeq`), not its time. A one-off backfill keeps what was live, tags each question's `industry` and applies `site-questions-factcheck.json` (in functions/), the first fact check of the 215 published questions. See REQUIREMENTS.md → Support: Answer Engine → Fact check gate.
 - `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. With no account owner (the `owner: true` claim) it cannot be raised: the marker `consoleConfig/siteQuestionsReview` then carries `noOwner` and Needs attention says so (24 Dec 2026). `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
 - `functions/site-questions-sync.js` — the Answer Engine's one-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS), started by three Firestore triggers in `functions/index.js` (no scheduler job): `onSiteQuestionWritten` on `siteQuestions/{questionId}` (a write that changes the question, answer, owner page, order, status or parent of an entry on a synced page, or one already pushed, pushes that entry); `onSiteQuestionPageWritten` on `siteQuestionPages/{pageId}` (turning a page's `synced` on or off runs the sync for that page); and `retrySiteQuestionSyncOnPipelineRun` on `systemStatus/pipeline` (each backlog automation run, the same document `syncDocMirrorsOnPipelineRun` listens on: the retry sweep `retryIfDue`, at most every 2 minutes, `consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check (`driftIfDue`) runs on the hourly `aceToGa4` call. See REQUIREMENTS.md → Support: Answer Engine → One-way sync to WordPress.

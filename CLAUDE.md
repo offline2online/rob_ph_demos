@@ -562,7 +562,9 @@ board:
   `fail_testing` and an automatic send-back rebuild the ticket once its
   commits are off the train, with the failure as its brief (not for "Blocking
   a release, not a rebuild"; while a release is closing the rebuild follows
-  the merge, `buildAfterTrain`). After 3 automatic rebuilds, the same words
+  the merge, `buildAfterTrain`). A ticket refused at deploy for its own
+  content comes off the same way by itself and the rest deploys
+  (`deployRefusal`). After 3 automatic rebuilds, the same words
   sent back three times, or a build over the 3-hour limit, the ticket goes to
   the senior model, not to a person. A build that can't be started or goes
   silent is started again by itself ("Build not started"), and one stopped by a
@@ -627,8 +629,11 @@ board:
   each added a test to adjacent lines of `backlog-tracker/test/package.json`,
   and Deploy to Main stopped at every click until this existed. A conflict
   the merge genuinely can't resolve is reported on the card and the project.
-  The header then shows **Deploy blocked — retry**, and the approved deploy
-  retries by itself once a person merges main into the branch. Before
+  One found at Deploy to Main shows the reason and no button, and the approved
+  deploy carries on by itself once a person merges main into the branch
+  (`deployRefused`, 23 Dec 2026). **Deploy blocked — retry** is left for a
+  deploy run that failed for another reason, and for a conflict found while
+  landing a ticket. Before
   merging straight to `main`, check open `deploy/*` branches for the same
   files anyway.
 - **A push straight to `main` is not done until main's tests are green.**
