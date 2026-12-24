@@ -823,6 +823,14 @@ service cloud.firestore {
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "pausedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "resumedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "runNowRequestedAt");
+      // What a session prepared for a coming run that has no ticket yet (xiu0ADsPwCrGYTjnLMb3).
+      // Sessions sign in as the board automation user, so it alone may write this one field, or
+      // set it back to null. It is not a change to the schedule, so updatedAt and updatedByEmail,
+      // which make the automation take a change up, stay as they are.
+      allow update: if isAutomationAccount()
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["preparation"])
+        && (incoming().get("preparation", null) == null
+          || (incoming().preparation is string && incoming().preparation.size() <= 20000));
     }
 
     // An interface is a maintained contract document shared between exactly

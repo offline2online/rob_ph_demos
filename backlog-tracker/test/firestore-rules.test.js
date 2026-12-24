@@ -903,6 +903,18 @@ async function main() {
   await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
   await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
   await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
+  // What a session prepared for a coming run (xiu0ADsPwCrGYTjnLMb3): the automation user writes `preparation`, and only that.
+  await check("The automation user can set preparation to null when there is none", "allow", series(BOT, { preparation: null }));
+  await check("The automation user can write what was prepared for a coming run", "allow", series(BOT, { preparation: "Run of 28 Dec: write about shelf-edge screens." }));
+  await check("The automation user can write a preparation at the size limit", "allow", series(BOT, { preparation: "x".repeat(20000) }));
+  await check("The automation user CANNOT write a preparation over the size limit", "deny", series(BOT, { preparation: "x".repeat(20001) }));
+  await check("The automation user CANNOT write a preparation that is a number", "deny", series(BOT, { preparation: 7 }));
+  await check("The automation user CANNOT write a preparation that is a map", "deny", series(BOT, { preparation: { topic: "Screens" } }));
+  await check("The automation user CANNOT change preparation together with another field", "deny", series(BOT, { preparation: "Screens", enabled: false }));
+  await check("The automation user can clear a preparation once a run has used it", "allow", series(BOT, { preparation: null }));
+  await check("A member CANNOT write a preparation", "deny", series(MEMBER, { preparation: "Mine" }));
+  await check("An admin CANNOT write a preparation", "deny", series(TEAM_ADMIN, { preparation: "Mine" }));
+  await check("An admin CANNOT add a preparation to a change they may make", "deny", series(TEAM_ADMIN, { ...byAda, paused: false, preparation: "Mine" }));
   // Tasks made over MCP (6BjqQaeN0XKqfcRPYq4w): daily and monthly, the unit always named, an owner's task its owner's.
   await env.withSecurityRulesDisabled(async (c) => {
     const task = { projectId: "p1", kind: "task", name: "Weekly blog post", frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null };
