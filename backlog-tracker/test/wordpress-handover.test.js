@@ -139,7 +139,6 @@ async function test(name, fn) {
     assert.strictEqual(card("test").blocked, undefined);
     assert.notStrictEqual(project().trainReady, true, "nothing merges without the WordPress side");
     assert.match(project().trainNote, /^Not merged: no Deploy Routine run was recorded/);
-    assert.strictEqual(project().deployRefused.retry, true, "another click is what clears it, so it is still offered");
     assert.ok(project().deployRequestHandledAt, "the click is consumed, so the sweep does not repeat it");
     assert.ok(!/desktop prompt/i.test(JSON.stringify(docs.get(`${DOCS}/backlogItems/snip`))), "no desktop prompt anywhere on the card");
     // The next sweep leaves it alone.
@@ -221,7 +220,6 @@ async function test(name, fn) {
       assert.match(card(id).blocked.note, /^Not deployed: no WordPress step was recorded for this deploy/);
     }
     assert.strictEqual(card("test").blocked, undefined, "a test-only ticket is not gated");
-    assert.strictEqual(project().deployRefused.retry, true, "no record for this click: clicking again is what clears it");
   });
 
   await test("an applied record from an EARLIER click does not let this one merge, and an unavailable MCP shows its exact error", async () => {
@@ -233,12 +231,6 @@ async function test(name, fn) {
     assert.strictEqual(project().trainReady, false);
     assert.match(card("snip").blocked.note, /earlier Deploy to Main click/);
     assert.match(card("elem").blocked.note, /could not run: ph-wp-mcp: PH_WP_MCP_AUTH is not set/);
-    // The same click would fail the same way: not offered until its flag is cleared (a1url1yfUzDeQ2TIRPyZ).
-    const { deployWithheld } = require("../functions/card-state");
-    const now = () => CARDS.map((c) => ({ ...card(c.id), id: c.id }));
-    assert.match(deployWithheld(project(), now()).reason, /^Hero spacing: its WordPress step could not run/);
-    assert.match(deployWithheld(project(), now()).action, /clear the flag on Hero spacing/);
-    assert.strictEqual(deployWithheld(project(), now().map((c) => (c.id === "elem" ? { ...c, blocked: null } : c))), null);
   });
 
   await test("every WordPress-side ticket applied with live checks passed for this click: the gate passes and clears its earlier flags", async () => {

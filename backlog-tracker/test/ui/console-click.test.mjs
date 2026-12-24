@@ -13,7 +13,6 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import * as siteQuestions from "../../public/js/site-questions-core.js";
-import { deployTrainKey } from "../../public/js/card-state.js";
 import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
@@ -2341,37 +2340,6 @@ const scenarios = [
       await c.boardReady();
       await c.waitText(".notify-claude-stalled", "report back", "the stalled chip is shown");
       assert.strictEqual(await c.page.locator(".notify-claude-spinner").count(), 0, "a stalled record must not spin");
-    },
-  },
-  {
-    // a1url1yfUzDeQ2TIRPyZ (23 Dec 2026): after a refusal the same train is not
-    // offered again; the header says why and what clears it. A train that
-    // changed since is offered, and a built ticket says its facts are checked.
-    name: "Deploy to Main refused: no button while nothing changed, the reason and what clears it instead",
-    seed: () => {
-      const s = only("b1", "d1");
-      const now = Date.now();
-      const key = deployTrainKey([{ id: "d1", ...s.docs.backlogItems.d1 }]);
-      const refused = (k) => ({ key: k, reason: "Hero spacing: the live check failed on 4 pages.", action: "Put that right, then clear the flag on Hero spacing. Deploy to Main then returns.", at: new Date(now - 600_000).toISOString() });
-      Object.assign(s.docs.projects[PID], { trainLocked: true, deployRefused: refused(key) });
-      Object.assign(s.docs.backlogItems.b1, { patchReady: true, factCheck: { status: "requested", requestedAt: new Date(now - 60_000).toISOString() } });
-      s.docs.projects.p2 = { name: "Changed since", createdAt: t(T0), deployBranch: "deploy/changed", repoFolder: "changed", trainLocked: true, deployRefused: refused("x1:older:ready-to-publish:0:") };
-      s.docs.backlogItems.x1 = { projectId: "p2", title: "Rebuilt since", desc: "x", type: "bug", category: "HQ Admin", status: "ready-to-publish", deployCommit: "fff", createdAt: t(T0), updatedAt: t(now) };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      await c.visible('.deploy-gate-hint[data-project-id="p1"][data-gate="refused"]', "the header says the deploy was refused");
-      const hint = await c.text('.deploy-gate-hint[data-project-id="p1"]');
-      assert.match(hint, /Deploy to Main was refused: Hero spacing: the live check failed on 4 pages\. Next: Put that right, then clear the flag on Hero spacing\. Deploy to Main then returns\./);
-      assert.strictEqual(await c.page.locator('.project[data-project-id="p1"] .deploy-notify-btn').count(), 0, "Deploy to Main is not offered for the same train");
-      assert.match(await c.page.locator('.card[data-id="d1"] .card-state-line').first().innerText(), /Approved · Deploy to Main was refused/);
-      assert.match(await c.page.locator('.card[data-id="b1"] .card-state-line').first().innerText(), /Built · its facts are being checked/);
-      await c.visible('.project[data-project-id="p2"] .deploy-notify-btn[data-project-id="p2"]', "a train that changed since is offered again");
-      assert.strictEqual(await c.page.locator('.deploy-gate-hint[data-project-id="p2"]').count(), 0);
-      const fits = await c.page.evaluate(() => { const el = document.querySelector('.deploy-gate-hint[data-project-id="p1"]'); return el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
-      assert.ok(fits, "the reason wraps inside the header at every width");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/deploy-refused-${c.width}.png` });
     },
   },
   {
