@@ -1,10 +1,11 @@
 <?php
 /**
- * PH Agent Endpoint (Angie snippet). Version 1.8.0
+ * PH Agent Endpoint (Angie snippet). Version 1.9.0
  *
  * Markdown twins (?format=md), one shared JSON-LD graph and llms.txt sections
  * for the allow-listed pages in lib.php. Industries, Blog and Support Centre
  * keep their own twins and graphs; they reference the shared nodes by @id.
+ * The agent runbook for the AWS free trial (runbook.php) is served at /agents/aws-free-trial.md.
  *
  * Performance (design guide s.7): inline JSON-LD only, no assets, no remote
  * calls; twins are cached in a transient (5 min) plus max-age=300.
@@ -302,7 +303,36 @@ function tool_source() {
 			}
 			return null;
 		},
+		'help'        => __NAMESPACE__ . '\help_by_id',
 	);
+}
+
+/** A published Support Centre article of the live release by its Help Centre id: [title, url, md], or null. Read live, for runbook.php. */
+function help_by_id( $cid ) {
+	if ( ! function_exists( SC_NS . 'html_to_md' ) || ! defined( SC_NS . 'LIVE' ) || ! constant( SC_NS . 'LIVE' ) ) {
+		return null;
+	}
+	unset( $_GET['release'] ); // Never let a visitor pick a release: only the live one is served.
+	$a = call_user_func( SC_NS . 'art_by_cid', $cid );
+	return $a ? array( 'title' => $a['title'], 'url' => call_user_func( SC_NS . 'art_url', $a ), 'md' => call_user_func( SC_NS . 'html_to_md', call_user_func( SC_NS . 'body_html', $a ) ) ) : null;
+}
+
+/**
+ * The runbook, built from the live articles and kept 5 minutes (a saved article starts a new generation), 1 minute when a part was not
+ * found. '' when the install articles are not there at all.
+ */
+function runbook_body() {
+	$key = 'ph_ae_rb_' . md5( (string) tools_generation() );
+	$md  = get_transient( $key );
+	if ( is_string( $md ) && '' !== $md ) {
+		return $md;
+	}
+	$b = runbook_build( __NAMESPACE__ . '\help_by_id' );
+	if ( ! $b['ready'] ) {
+		return '';
+	}
+	set_transient( $key, $b['md'], $b['missing'] ? 60 : 300 );
+	return $b['md'];
 }
 
 /**
@@ -492,6 +522,22 @@ function llms_full_body() {
 add_action( 'template_redirect', function () {
 	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security
 	$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	if ( is_runbook_path( $path ) ) {
+		/* The agent runbook. Public but not a page: noindex, in no menu or sitemap. The same text for everyone. Not cached at the edge,
+		   so every request reaches PH AI Traffic and an article change shows within minutes. */
+		$md = runbook_body();
+		status_header( '' === $md ? 503 : 200 );
+		nocache_headers();
+		if ( '' === $md ) {
+			header( 'Retry-After: 300' );
+			$md = "# " . RUNBOOK_TITLE . "\n\nThe install articles this page is built from cannot be read just now. Try again in a few minutes, or read them in the Support Centre: " . PH_AE_SITE . SC_BASE_PATH . "\n";
+		}
+		header( 'Content-Type: text/markdown; charset=utf-8' );
+		header( 'X-Robots-Tag: noindex' );
+		header( 'X-Content-Type-Options: nosniff' );
+		echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
+		exit;
+	}
 	if ( '/llms-full.txt' === $path ) {
 		status_header( 200 );
 		header( 'Content-Type: text/plain; charset=utf-8' );

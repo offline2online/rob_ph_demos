@@ -7,7 +7,7 @@
  * matched early against agents.php (the one maintained list) and the agent-facing endpoints:
  *   - a listed User-Agent token                     -> its agent, operator and purpose
  *   - a Signature-Agent header (Web Bot Auth)       -> "AI agent (signed)"
- *   - /llms.txt, /llms-full.txt, ?format=md, /.well-known/mcp.json, /mcp, /help-api/* (and its alias /helpSearch/*), the ph-agent/v1 REST routes
+ *   - /llms.txt, /llms-full.txt, /agents/*.md (the AWS free trial runbook), ?format=md, /.well-known/mcp.json, /mcp, /help-api/* (and its alias /helpSearch/*), the ph-agent/v1 REST routes
  *     (the WebMCP tools call these)                 -> counted whatever the User-Agent (pageGroup "agent endpoint")
  * Stored: daily aggregates only (date in the site time zone, operator, agent, purpose, pageGroup, industry, verified,
  * hits). No IP, no User-Agent, no query string, no personal data. Rows older than 24 months are purged daily.
@@ -64,6 +64,9 @@ function is_agent_endpoint( $path, array $query = array() ) {
 		return true;
 	}
 	if ( in_array( rtrim( $p, '/' ), array( '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json', '/mcp', '/help-api', '/helpSearch' ), true ) ) {
+		return true;
+	}
+	if ( preg_match( '#^/agents/[a-z0-9-]+\.md/?$#', $p ) ) {
 		return true;
 	}
 	if ( 0 === strpos( $p, '/help-api/' ) || 0 === strpos( $p, '/helpSearch/' ) || preg_match( '#^/wp-json/ph-agent/v1(/|$)#', $p ) ) {

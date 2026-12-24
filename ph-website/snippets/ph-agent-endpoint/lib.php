@@ -511,7 +511,8 @@ function twin_links( $text ) {
  * exposable right now (the caller has already dropped everything else).
  */
 function llms_sections( $text, array $pages ) {
-	$text = twin_links( $text );
+	require_once __DIR__ . '/tools.php';
+	$text = runbook_llms( twin_links( $text ) ); // The AWS free trial section, near the top (runbook.php).
 	$add  = '';
 	$line = function ( $id ) use ( $pages ) {
 		$s = trim( $pages[ $id ][1] ) !== '' ? ': ' . trim( preg_replace( '/\s+/', ' ', $pages[ $id ][1] ) ) : '';
@@ -543,7 +544,6 @@ function llms_sections( $text, array $pages ) {
 		}
 	}
 	if ( ! has_section( $text, 'For AI agents' ) ) {
-		require_once __DIR__ . '/tools.php';
 		$add .= agents_llms_md();
 	}
 	return rtrim( $text ) . "\n" . $add;

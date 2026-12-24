@@ -153,6 +153,10 @@ The tour page used to load a visitor's company logo straight from the console's 
 
 Residual: the first visitor from a company waits for one fetch (5 s at most; the tour shows the initials meanwhile). A logo replaced in the console at the same address is served from the cache until the copy is 30 days old.
 
+### 3.10 AWS free trial runbook (24 Dec 2026, snippet 10646 1.9.0)
+
+`GET /agents/aws-free-trial.md` is a new public, read-only address. It takes no input: the path must match exactly and the query is ignored, including `?release=`. It reads published articles of the live release only, by fixed ids. It is built at most once per cache generation (5 minutes, or 1 minute when a part was not found), so a loop of requests does no repeated work (with the install articles missing it is not kept: 17 lookups, then a 503). It sends `nosniff` and `X-Robots-Tag: noindex`, and names no console address or internal article id. It holds no customer data, and the set-up pack has no field for a value. Tests: `tests/runbook.test.php` and `tests/leak.php` (an article outside the live release is never read).
+
 ## 4. Other tickets' gates
 
 | Ticket | Check | Result |
