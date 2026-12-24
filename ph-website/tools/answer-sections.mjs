@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Answer-first sections from the question bank (22 Dec 2026, ticket LfaRMA7R22tpixAwyTDK): the empty Elementor container with CSS ID
-// ph-answers on /industries/retail-media/ (9971) and /white-label-retail-media-platform/ (3266), straight before the page's FAQ band.
+// ph-answers on /industries/retail-media/ (9971), /white-label-retail-media-platform/ (3266), /industries/pharmacy/ (9893) and the 2027
+// guide /best-retail-media-platforms/ (11270, scheduled for 1 January 2027), straight before the page's FAQ.
 // snippets/ph-industry-enhancements/faq-answers.php fills it from the page's published question bank entries that are written as a direct
 // answer plus steps. ph-website/README.md -> "Answer-first sections from the question bank: retail media capability answers".
 //
@@ -10,6 +11,8 @@
 //   node ph-website/tools/answer-sections.mjs apply --snapshots <dir>     DEPLOY ONLY: snapshot each live page, then add the container
 //   node ph-website/tools/answer-sections.mjs check [--expect <bank id,...>]   the live pages against their published entries (exit 0 / 1);
 //        --expect also fails when one of these entries is not showing as a section yet
+//        a page that is scheduled, or whose FAQ is not the question bank's yet (the guide until its FAQ moves), is checked for the container only
+//   --pages <id,...>  with plan, preview, apply or check: these pages only
 //   node ph-website/tools/answer-sections.mjs clean --ticket <id>         trash the ticket's preview drafts (never a published page)
 //
 // Everything goes over the WordPress REST API as ph-mcp (PH_WP_MCP_AUTH, never printed). The edit is made on the page's own current
@@ -26,10 +29,16 @@ const SITE = 'https://personalisationhub.com';
 const SNIPPET = path.join(here, '..', 'snippets', 'ph-industry-enhancements', 'faq-answers.php');
 export const TICKET = 'LfaRMA7R22tpixAwyTDK';
 export const MOUNT_ID = 'ph-answers';
-/** `embed`: the FAQ list's Template widget on the page (faq-migration.mjs idsFor()); the container goes before the band that holds it. */
+/**
+ * `embed`: the FAQ list's Template widget on the page (faq-migration.mjs idsFor()); the container goes before the band that holds it.
+ * `inside`: the page is one container (the guide), so the mount goes inside it, straight before the FAQ's own elements: `before` is its
+ * "Questions" heading until the FAQ moves to the question bank, `embed` after that.
+ */
 export const PAGES = [
   { pageId: 9971, path: '/industries/retail-media/', name: 'Retail Media', embed: 'f0b219971', mount: 'a1f0c001' },
   { pageId: 3266, path: '/white-label-retail-media-platform/', name: 'White Label Retail Media Platform', embed: 'f0b213266', mount: 'a1f0c002' },
+  { pageId: 9893, path: '/industries/pharmacy/', name: 'Pharmacy', embed: 'f0b219893', mount: 'a1f0c003' },
+  { pageId: 11270, path: '/best-retail-media-platforms/', name: 'Best retail media platforms (2027 guide)', embed: 'f0b2111270', before: 'b7d0a17', inside: true, mount: 'a1f0c004' },
 ];
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -67,7 +76,15 @@ export function pageEdit(pg, data) {
   walk(out, (e) => (have += cssId(e) === MOUNT_ID ? 1 : 0));
   if (have > 1) return { data: out, changes: [], problems: [`${have} ${MOUNT_ID} containers (one expected)`] };
   if (have === 1) return { data: out, changes: [], problems: [] };
-  const at = out.findIndex((e) => holds(e, pg.embed));
+  const at = pg.inside ? -1 : out.findIndex((e) => holds(e, pg.embed));
+  if (pg.inside) {
+    const spots = [];
+    walk([{ elements: out }], (e) => (e.elements || []).forEach((x, i) => [pg.before, pg.embed].includes(x.id) && spots.push([e.elements, i])));
+    if (spots.length !== 1) return { data: out, changes: [], problems: [`expected one FAQ (${pg.before} or ${pg.embed}) on the page, found ${spots.length}`] };
+    const [els, i] = spots[0];
+    els.splice(i, 0, mountElement(pg.mount));
+    return { data: out, changes: [`add the empty container #${MOUNT_ID} (${pg.mount}) before ${els[i + 1].id}`], problems: [] };
+  }
   if (at < 0) return { data: out, changes: [], problems: [`no FAQ list (widget ${pg.embed}) on the page: its FAQ has moved or changed`] };
   out.splice(at, 0, mountElement(pg.mount));
   return { data: out, changes: [`add the empty container #${MOUNT_ID} (${pg.mount}) before the FAQ band ${out[at + 1].id}`], problems: [] };
@@ -96,7 +113,7 @@ export function previewData(pg, data, entries) {
   if (r.problems.length) return r;
   const x = render(entries);
   const html = (id, h) => ({ id, elType: 'widget', widgetType: 'html', settings: { html: h }, elements: [] });
-  const note = `<!-- Preview (ticket ${TICKET}): a static rendering; the live page prints this from the question bank's published entries. -->`;
+  const note = `<!-- Preview: a static rendering; the live page prints this from the question bank's published entries. -->`;
   walk(r.data, (e) => {
     if (cssId(e) === MOUNT_ID) e.elements = [html('a1f0c0e1', `${note}<style>${x.css}</style>${x.sections}`)];
     if (e.id === pg.embed) Object.assign(e, html('a1f0c0e2', `${note}<style>${loopCss()}</style><div class="ph-faq-loop">${x.inLoop.map((q) => entryHtml(q.question, q.html, q.order)).join('')}</div>`));
@@ -178,8 +195,21 @@ async function main(argv) {
   const llms = cmd === 'check' ? (await fetchText(freshUrl(SITE + '/llms.txt'))).text : '';
   const expect = arg('--expect').split(',').filter(Boolean);
   const seen = [];
-  for (const pg of PAGES) {
+  const ids = arg('--pages').split(',').filter(Boolean).map(Number);
+  const missing = ids.filter((id) => !PAGES.some((p) => p.pageId === id));
+  if (missing.length) throw new Error(`no such page: ${missing.join(', ')}`);
+  for (const pg of PAGES.filter((p) => !ids.length || ids.includes(p.pageId))) {
     if (cmd === 'check') {
+      if (pg.inside) {
+        const page = await readPage(pg.pageId);
+        const waits = page.status !== 'publish' ? `it is ${page.status}` : !JSON.stringify(dataOf(page)).includes(`"${pg.embed}"`) ? "its FAQ is not the question bank's yet" : '';
+        if (waits) {
+          const has = !pageEdit(pg, dataOf(page)).changes.length;
+          console.log(`${has ? 'PASS' : 'FAIL'} ${pg.path}: ${has ? 'has the container' : 'no container'}; nothing more to check while ${waits}`);
+          if (!has) rc = 1;
+          continue;
+        }
+      }
       const entries = (await wp('GET', `/ph-faq/v1/entries?owner_page_id=${pg.pageId}`)).filter((e) => e.status === 'publish');
       const mine = expect.filter((id) => entries.some((e) => e.bank_id === id));
       seen.push(...mine);
@@ -226,7 +256,7 @@ async function main(argv) {
   }
   if (cmd === 'apply') clearElementorCache();
   for (const id of expect.filter((x) => !seen.includes(x))) {
-    console.log(`FAIL ${id} is not a published entry of either page`);
+    console.log(`FAIL ${id} is not a published entry of these pages`);
     rc = 1;
   }
   return rc;

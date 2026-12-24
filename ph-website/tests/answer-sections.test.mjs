@@ -4,7 +4,7 @@
 // snippet; no network. Run from tests/run.php.
 import { MOUNT_ID, PAGES, pageEdit, previewData, bankEntries, render, checkPage, checkText, walk } from "../tools/answer-sections.mjs";
 import { checkLoopMarkup, answerQuestions, entryHtml } from "../tools/faq-entries.mjs";
-import { checkMovedPage, checkTwin, idsFor } from "../tools/faq-migration.mjs";
+import { checkMovedPage, checkTwin, idsFor, pageEdit as moveFaq, SCHEDULED } from "../tools/faq-migration.mjs";
 
 let fails = 0;
 let count = 0;
@@ -17,22 +17,34 @@ const ok = (c, m) => {
 };
 
 const band = (id, elements = [], settings = {}) => ({ id, elType: "e-flexbox", settings, elements });
-const pageOf = (pg) => [band("hero"), band("stats"), band("faqband", [band("in", [{ id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11615" }, elements: [] }])]), band("cta")];
+// The 2027 guide is one container with its questions still in its own FAQ; the others hold the FAQ list the migration placed.
+const pageOf = (pg) => pg.inside ? [{ ...band("box", [band("table"), { id: pg.before, elType: "widget", widgetType: "heading", settings: { title: "Questions" }, elements: [] }, band("faqhtml"), band("cta")]) }] : [band("hero"), band("stats"), band("faqband", [band("in", [{ id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11615" }, elements: [] }])]), band("cta")];
 
 /* ---------- the container ---------- */
-ok(PAGES.map((p) => p.pageId).join() === "9971,3266" && PAGES.every((p) => p.embed === idsFor(p.pageId).embed), "the two owner pages, found by the FAQ list widget the migration placed");
+ok(PAGES.map((p) => p.pageId).join() === "9971,3266,9893,11270" && PAGES.every((p) => p.embed === idsFor(p.pageId).embed) && new Set(PAGES.map((p) => p.mount)).size === PAGES.length, "the four owner pages, found by the FAQ list widget the migration placed");
+const guide = PAGES.find((p) => p.inside);
+ok(guide.before === SCHEDULED.find((p) => p.pageId === guide.pageId).headingId, "the guide is found by its Questions heading until its FAQ moves");
 for (const pg of PAGES) {
   const before = pageOf(pg);
   const copy = JSON.stringify(before);
   const r = pageEdit(pg, before);
-  ok(!r.problems.length && r.changes.length === 1 && r.data.map((e) => e.id).join() === `hero,stats,${pg.mount},faqband,cta`, `${pg.path}: the container goes straight before the FAQ band`);
-  const m = r.data[2];
+  const flat = pg.inside ? r.data[0].elements : r.data;
+  const nx = flat.findIndex((e) => e.id === pg.mount) + 1;
+  ok(!r.problems.length && r.changes.length === 1 && flat.map((e) => e.id).join() === (pg.inside ? `table,${pg.mount},${pg.before},faqhtml,cta` : `hero,stats,${pg.mount},faqband,cta`), `${pg.path}: the container goes straight before the FAQ band`);
+  const m = flat[nx - 1];
   ok(m.settings._cssid.value === MOUNT_ID && m.elements.length === 0 && !/"size":(?!0\b|100\b)/.test(JSON.stringify(m.styles)), `${pg.path}: it is empty and takes no space until it is filled`);
-  ok(JSON.stringify(r.data.filter((e) => e.id !== pg.mount)) === copy && JSON.stringify(before) === copy, `${pg.path}: nothing else on the page changes`);
+  ok(JSON.stringify(pg.inside ? [{ ...r.data[0], elements: flat.filter((e) => e.id !== pg.mount) }] : r.data.filter((e) => e.id !== pg.mount)) === copy && JSON.stringify(before) === copy, `${pg.path}: nothing else on the page changes`);
   const again = pageEdit(pg, r.data);
   ok(!again.changes.length && !again.problems.length && JSON.stringify(again.data) === JSON.stringify(r.data), `${pg.path}: idempotent`);
   ok(pageEdit(pg, [band("hero")]).problems.length === 1, `${pg.path}: refused when the FAQ list is not there`);
 }
+// The planned move of the guide's FAQ to the question bank (faq-migration.mjs) leaves the container where it is, and it is found either way
+const guideWas = pageEdit(guide, [band("box", [{ id: guide.before, elType: "widget", widgetType: "heading", settings: { title: "Questions" }, elements: [] }, { id: "b7d0a18", elType: "widget", widgetType: "html", settings: { html: '<div class="ph-cmp-faq"></div>' }, elements: [] }])]).data;
+const guideMoved = moveFaq(SCHEDULED[0], guideWas, { section: 11614, list: 11615 });
+ok(!guideMoved.problems.length && guideMoved.data[0].elements.map((e) => e.id).join() === `${guide.mount},${guide.embed}` && !pageEdit(guide, guideMoved.data).changes.length, "the guide: its FAQ can still move with the container in place");
+const pvg = previewData(guide, pageOf(guide), [{ question: "Best?", answer: "It depends.\n\n- A. One.\n\n- B. Two.", order: 7 }, { question: "Other?", answer: "Yes.", order: 1 }]);
+ok(!pvg.problems.length && JSON.stringify(pvg.data).includes(">Best?</h2>") && !JSON.stringify(pvg.data).includes("Other?"), "the guide's preview shows the section; its own FAQ stays as it is");
+
 ok(pageEdit(PAGES[0], [...pageEdit(PAGES[0], pageOf(PAGES[0])).data, ...pageEdit(PAGES[0], pageOf(PAGES[0])).data]).problems.length === 1, "two containers are a problem, not a choice");
 
 /* ---------- the preview: the bank's waiting text, as the snippet prints it ---------- */

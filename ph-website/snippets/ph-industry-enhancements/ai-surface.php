@@ -264,6 +264,8 @@ function industry_twin( $key, $updated = null ) {
 	}
 	/* "Connected across app, web and store" (ticket HUjKekXDdgYX69DEh6wy): the band every industry page shows, before the FAQ. */
 	$md = function_exists( __NAMESPACE__ . '\\ind_twin_with_connected' ) ? ind_twin_with_connected( $md, $key ) : $md;
+	/* What another file adds to the page itself (signage-angles.php, ticket 3Ik60BYnBoph6BMBAjpJ): each adds it here once the page shows it. */
+	$md = function_exists( 'apply_filters' ) ? (string) apply_filters( 'ph_industry_twin', $md, $key ) : $md;
 	return ai_twin_with_updated( $md, null === $updated ? ai_industry_modified_date( $key ) : $updated );
 }
 

@@ -1,0 +1,452 @@
+{
+ "about": "The questions ticket e2bjXjHtFzeMNnhZG7Rd adds to the PH Agent Console's Answer Engine, one owner page each, for tools/signage-platform-pages.mjs previews and tests. The Answer Engine holds the master copy: once created there, change a question in the console, never here. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check in another run and, where it names another vendor, Rob's approval.",
+ "ticket": "e2bjXjHtFzeMNnhZG7Rd",
+ "questions": [
+  {
+   "id": "q-my10nx3235e0d6",
+   "ownerPageId": 11866,
+   "ownerPath": "/optisigns-alternatives/",
+   "order": 1,
+   "question": "What are the best OptiSigns alternatives for retail?",
+   "answer": "It depends on what the screens must do. To schedule your own content, look at Yodeck, ScreenCloud or Fusion Signage. If you want a supplier to make and manage the content, look at Mood Media or Engagis. If each screen should respond to the store, the audience and loyalty members, and brands will pay for ad slots, look at Personalisation Hub, which runs in your own AWS account.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-08"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.yodeck.com/solutions/retail-digital-signage/",
+     "title": "Retail Digital Signage Solutions to Boost Sales",
+     "publisher": "Yodeck"
+    },
+    {
+     "kind": "external",
+     "url": "https://screencloud.com/studio",
+     "title": "ScreenCloud Studio: Content Management Digital Signage Software",
+     "publisher": "ScreenCloud"
+    },
+    {
+     "kind": "external",
+     "url": "https://fusionsignage.com.au/features",
+     "title": "Features",
+     "publisher": "Fusion Signage"
+    },
+    {
+     "kind": "external",
+     "url": "https://us.moodmedia.com/sight/retail-digital-signage/",
+     "title": "Retail Digital Signage",
+     "publisher": "Mood Media"
+    },
+    {
+     "kind": "external",
+     "url": "https://engagis.com/products-services/content-services/media-management/",
+     "title": "Media Management",
+     "publisher": "Engagis"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10o14c3745ef",
+   "ownerPageId": 11866,
+   "ownerPath": "/optisigns-alternatives/",
+   "order": 2,
+   "question": "Is OptiSigns enough for a chain of stores?",
+   "answer": "It can be. OptiSigns covers playlists, scheduling, templates and apps, and its AI camera feature can change content by the estimated gender and age group of the viewer. Look further when you want offers for loyalty members who have checked in, brands booking ad slots themselves, or the whole platform in your own AWS account. Personalisation Hub is made for that.",
+   "source": {
+    "kind": "search-query",
+    "ref": "OptiSigns for retail chains"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.optisigns.com/pricing",
+     "title": "Pricing",
+     "publisher": "OptiSigns"
+    },
+    {
+     "kind": "external",
+     "url": "https://support.optisigns.com/hc/en-us/articles/360058259834-Audience-Intelligence-AI-Camera-FAQs",
+     "title": "Audience Intelligence (AI Camera) FAQs",
+     "publisher": "OptiSigns"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10o6cq52fe11",
+   "ownerPageId": 11867,
+   "ownerPath": "/yodeck-alternatives/",
+   "order": 1,
+   "question": "Which Yodeck alternatives suit a retailer?",
+   "answer": "For scheduling content, look at OptiSigns, ScreenCloud or Fusion Signage. For hardware, content and support from one supplier, look at Spectrio, and for a managed service, Engagis. For screens that respond to the store, the audience and loyalty members, with ad slots sold to brands, look at Personalisation Hub, which runs in your own AWS account.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-09"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.optisigns.com/pricing",
+     "title": "Pricing",
+     "publisher": "OptiSigns"
+    },
+    {
+     "kind": "external",
+     "url": "https://screencloud.com/studio",
+     "title": "ScreenCloud Studio: Content Management Digital Signage Software",
+     "publisher": "ScreenCloud"
+    },
+    {
+     "kind": "external",
+     "url": "https://fusionsignage.com.au/features",
+     "title": "Features",
+     "publisher": "Fusion Signage"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.spectrio.com/industries/retail/",
+     "title": "Increase Customer Engagement in your Retail Store",
+     "publisher": "Spectrio"
+    },
+    {
+     "kind": "external",
+     "url": "https://engagis.com/products-services/content-services/media-management/",
+     "title": "Media Management",
+     "publisher": "Engagis"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10oawtf92bbc",
+   "ownerPageId": 11867,
+   "ownerPath": "/yodeck-alternatives/",
+   "order": 2,
+   "question": "When should a store network stay with Yodeck?",
+   "answer": "Stay with Yodeck when the job is scheduling your own content. It plays promotions by time, day or location, and an annual subscription includes a player for each screen. Consider Personalisation Hub when brands will book and pay for ad slots, when a loyalty member who checks in should see their own offer, or when the platform must run in your own AWS account.",
+   "source": {
+    "kind": "search-query",
+    "ref": "Yodeck for retail stores"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.yodeck.com/solutions/retail-digital-signage/",
+     "title": "Retail Digital Signage Solutions to Boost Sales",
+     "publisher": "Yodeck"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.yodeck.com/pricing/",
+     "title": "Yodeck Digital Signage Pricing Plans",
+     "publisher": "Yodeck"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10ogbo8f1c9b",
+   "ownerPageId": 11928,
+   "ownerPath": "/screencloud-alternatives/",
+   "order": 1,
+   "question": "What can a retail chain use instead of ScreenCloud?",
+   "answer": "To schedule content, look at OptiSigns, Yodeck or TelemetryTV. For a team that can make and manage the content, look at Mood Media or Engagis. To personalise each screen by store, audience and loyalty data, and sell ad slots to brands from the same platform, look at Personalisation Hub, which runs in your own AWS account.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-10"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.optisigns.com/pricing",
+     "title": "Pricing",
+     "publisher": "OptiSigns"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.yodeck.com/solutions/retail-digital-signage/",
+     "title": "Retail Digital Signage Solutions to Boost Sales",
+     "publisher": "Yodeck"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.telemetrytv.com/verticals/retail-digital-signage/",
+     "title": "Digital Signage Retail Software to Boost Store Sales",
+     "publisher": "TelemetryTV"
+    },
+    {
+     "kind": "external",
+     "url": "https://us.moodmedia.com/sight/retail-digital-signage/",
+     "title": "Retail Digital Signage",
+     "publisher": "Mood Media"
+    },
+    {
+     "kind": "external",
+     "url": "https://engagis.com/products-services/content-services/media-management/",
+     "title": "Media Management",
+     "publisher": "Engagis"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10okdzda5971",
+   "ownerPageId": 11928,
+   "ownerPath": "/screencloud-alternatives/",
+   "order": 2,
+   "question": "Can you sell ad space on store screens with ScreenCloud?",
+   "answer": "Yes. ScreenCloud's guide explains how to set up an advertising network on your screens, and its Vengo app lets national programmatic campaigns bid for spots on them. Personalisation Hub is the alternative when brands should book slots themselves in your own network, you approve every creative, and campaigns are personalised at the screen.",
+   "source": {
+    "kind": "search-query",
+    "ref": "ScreenCloud advertising"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://screencloud.com/digital-signage/ad-network",
+     "title": "Launching a Digital Signage Ad Network: Tips for Success",
+     "publisher": "ScreenCloud"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10opzy98a876",
+   "ownerPageId": 11929,
+   "ownerPath": "/best-digital-signage-software-for-retail/",
+   "order": 1,
+   "question": "What is the best digital signage platform for retail stores?",
+   "answer": "There is no single best one: it depends on the job. For scheduling content, look at OptiSigns, Yodeck, ScreenCloud or Fusion Signage. For a managed service, look at Mood Media, Spectrio or Engagis. For selling screen time, look at Broadsign or onQ Digital. For screens personalised by store, audience and loyalty data in your own AWS account, look at Personalisation Hub.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-06"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.optisigns.com/pricing",
+     "title": "Pricing",
+     "publisher": "OptiSigns"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.yodeck.com/solutions/retail-digital-signage/",
+     "title": "Retail Digital Signage Solutions to Boost Sales",
+     "publisher": "Yodeck"
+    },
+    {
+     "kind": "external",
+     "url": "https://screencloud.com/studio",
+     "title": "ScreenCloud Studio: Content Management Digital Signage Software",
+     "publisher": "ScreenCloud"
+    },
+    {
+     "kind": "external",
+     "url": "https://fusionsignage.com.au/features",
+     "title": "Features",
+     "publisher": "Fusion Signage"
+    },
+    {
+     "kind": "external",
+     "url": "https://us.moodmedia.com/sight/retail-digital-signage/",
+     "title": "Retail Digital Signage",
+     "publisher": "Mood Media"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.spectrio.com/industries/retail/",
+     "title": "Increase Customer Engagement in your Retail Store",
+     "publisher": "Spectrio"
+    },
+    {
+     "kind": "external",
+     "url": "https://engagis.com/products-services/content-services/media-management/",
+     "title": "Media Management",
+     "publisher": "Engagis"
+    },
+    {
+     "kind": "external",
+     "url": "https://broadsign.com/global-programmatic-ssp/",
+     "title": "Global Programmatic SSP",
+     "publisher": "Broadsign"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.onqdigitalgroup.com.au/services/retail-media-cms",
+     "title": "Retail Media CMS",
+     "publisher": "onQ Digital"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  },
+  {
+   "id": "q-my10otb2ed7e4d",
+   "ownerPageId": 11929,
+   "ownerPath": "/best-digital-signage-software-for-retail/",
+   "order": 2,
+   "question": "How should a retailer choose between digital signage platforms?",
+   "answer": "Start with the job, not the feature list. Ask whether you only need to schedule your own content, whether someone else should run it, whether brands will pay for screen time, and whether two shoppers should see different content. Then check where the platform is hosted, who can reach it, and whether it runs on the screens you already have. If scheduling is the whole job, a signage CMS is enough.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-07"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage alternatives pages and best software guide (ticket e2bjXjHtFzeMNnhZG7Rd)."
+  }
+ ]
+}
