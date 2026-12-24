@@ -1736,7 +1736,9 @@ own `readyToDeploy` is information, not permission.
      merges a PH Website train only when each ticket with a WordPress side
      carries a record for THIS Deploy to Main click (`processDeployTrain` →
      `wordpressStepGate`, `functions/train-lock.js`); without one the train
-     is refused and the tickets are flagged. Read the project's
+     is refused and the tickets are flagged (not flagged while your session is
+     still running: your "done" report hands the release over, even if the
+     pipeline had resumed an earlier deploy by itself meanwhile). Read the project's
      `deployNotifyRequestedAt` once at the start and copy it exactly into
      every record as `deployClickAt` (a timestampValue). One masked PATCH per
      ticket (`updateMask.fieldPaths=wordpressStep`), times from `date -u`:

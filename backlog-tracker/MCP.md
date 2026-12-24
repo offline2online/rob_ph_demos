@@ -697,7 +697,8 @@ shows that button in the first place — every ticket on the project's
 deployment train already Approved for Deployment, and Ready for Testing
 empty for that project — and refuses otherwise, naming what's blocking it,
 so calling it directly can never fire a deploy the console's own button
-would currently be hiding. Gated to `board.write` like every other write
+would currently be hiding. A release already going is refused ("Already
+deploying, no need to click."), writing nothing. Gated to `board.write` like every other write
 tool here (never a viewer), and every call is logged to `mcpAuditLog`
 under the caller's email, same as any other write.
 

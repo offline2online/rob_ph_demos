@@ -900,6 +900,34 @@ be an ancestor of the branch — on top of its existing nothing-in-testing,
 merge and CI guards. `test/train-lock.test.js` and
 `test/train-lock-trigger.test.js` cover the predicate and the trigger.
 
+**A run uses up only the click it acts on, and a second click on a release
+already going is refused** (23 Dec 2026). The pipeline resumed a PH Website
+release by itself; Deploy to Main was clicked four seconds later; the resumed
+run stamped `deployRequestHandledAt` with the current time, so the new click
+counted as handled. When that click's own Deploy session reported "done",
+nothing handed the release over and it waited for another click. Now:
+
+- `deployRequestHandledAt` is the time of the click that was used up, never
+  the clock (`consumedClickStamp()` in `functions/train-lock.js`), so a later
+  click stays open.
+- A click whose own Deploy session has still to report (running, or not fired
+  yet within the 5 minutes) is not used up by a run that something older
+  armed. If the WordPress step check stops that run, the tickets are not
+  flagged and the project's note says no click is needed: the session's
+  report hands the release over as usual. If the session dies, the 25-minute
+  and 2-hour limits below still decide it.
+- When the release ships, every click made on it so far is used up, so a
+  report arriving afterwards cannot start the next release.
+- While the release is resuming, deploying, queued, waiting for its tests or
+  for a person to merge its PR, or while the click's own session is running, a
+  second click is refused with "Already deploying, no need to click." and
+  writes nothing: the board's button (`requestDeployNotify`) and the
+  `approve_deploy_to_main` MCP tool share one check, `deployInFlight()` in
+  `public/js/card-state.js`, made again in the transaction that writes the
+  click. After a refusal, a conflict or a merge, a new click works as before.
+
+`test/wordpress-handover.test.js` replays the timeline.
+
 **A PH Website train waits for the WordPress step** (14 Dec 2026). Its
 Deploy session applies the site changes before it reports (Deploy flow step
 3d) and writes `deployRoutine.heartbeatAt` / `lastAppliedItemId` when it
@@ -1523,7 +1551,8 @@ Deployment; non-green tests need `acknowledgeTests`), then
 the console's own **Deploy to Main** button writes; it never merges
 anything itself, and only when every ticket on the project's train is
 already Approved for Deployment and Ready for Testing is empty for it —
-the same condition that shows that button — logging every call to
+the same condition that shows that button, and never while the release is
+already going ("Already deploying, no need to click.") — logging every call to
 `mcpAuditLog`. Two read-only tools, `get_ready_for_testing_board` and
 `get_approved_for_deployment_board`, are MCP Apps: each binds a
 `ui://backlog-tracker/…` view (`functions/mcp-app-views.js`, served via

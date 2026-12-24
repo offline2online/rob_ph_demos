@@ -414,7 +414,7 @@ editor may only latch trainLocked true, nothing else.
   deployBranch?: string,        // "deploy/<project-slug>", created from main on first use
   trainLocked?: boolean,        // a release is closing: no new ticket may join it, so the build CTAs hide
   trainReady?: boolean,         // the Deploy flow verified the train; the automation merges it. Set by the Routine — or by the pipeline itself when the Routine reported without setting it, never reported, or was never fired (trainHandoverReason in functions/train-lock.js)
-  deployRequestHandledAt?: timestamp, // stamped by processDeployTrain as it consumes a Deploy to Main click, so that click is never handed over again once merged or refused
+  deployRequestHandledAt?: timestamp, // stamped by processDeployTrain as it consumes a Deploy to Main click, so that click is never handed over again once merged or refused. Holds that click's own time (its deployNotifyRequestedAt), never the clock, so a later click stays open (23 Dec 2026)
   trainPrNumber?: number,       // the train's single PR
   trainStatus?: "idle" | "deploying" | "conflict" | "awaiting-human-merge",
   trainNote?: string,           // why it isn't merged, when it isn't
@@ -2122,6 +2122,29 @@ project, locked or not) — and
 `deployCommit` is an ancestor of the branch) and step 2 (nothing still in
 testing) before merging. A consumed click is stamped
 `deployRequestHandledAt` so it can never re-arm the train.
+
+**A Deploy to Main click never strands a release that is already going**
+(23 Dec 2026: a click four seconds after the pipeline had resumed the same
+release was used up by the resumed run, and the release waited for ever).
+
+- A run consumes only the click it acts on, stamped with that click's own
+  time (`consumedClickStamp()` in `functions/train-lock.js`). A click made
+  later, or one whose own Deploy session has still to report, stays open, at
+  the start of the run and when the WordPress step check refuses the merge.
+  That session's "done" report hands the release over with no further click.
+  In that case the tickets are not flagged waiting-on-input and `trainNote`
+  says no click is needed.
+- When the release ships, or its train turns out to be empty, the latest
+  click is consumed too: its report must not arm the next release.
+- While the release is resuming, deploying, queued, waiting for its tests or
+  for a person to merge its PR, or while the last click's own session is
+  running, a second click is refused with "Already deploying, no need to
+  click." and writes nothing. The board's button and `approve_deploy_to_main`
+  use the same check (`deployInFlight()`, `public/js/card-state.js`). The
+  button shows **Deploying…** for as long as the pipeline waits for the
+  session, past 20 minutes when it sends heartbeats.
+- A new click after a real refusal, a merge conflict, a session's error or a
+  merge works as before.
 
 The one deliberate exception is `noDeploymentRequired` (set from the Edit
 item modal — a plain checkbox, self-service, not something only the
@@ -4878,7 +4901,9 @@ button. It enforces the same condition that shows that button at all
 Deployment, and Ready for Testing empty for that project — mirrored
 server-side by `deployGuardForProject`, so calling the tool directly can
 never fire a deploy the console's own button would currently be hiding)
-and refuses otherwise, naming what's blocking it. Every call is logged to
+and refuses otherwise, naming what's blocking it. While the release is
+already going it refuses with "Already deploying, no need to click." and
+writes nothing (23 Dec 2026). Every call is logged to
 `mcpAuditLog` under the caller's email, same as any other write. Beyond
 this one trigger, campaign triggering stays on the triggered Routine and
 the release pipeline keeps its human gates — an agent files, reads,

@@ -329,6 +329,20 @@ test("a project with no group reads only its own train", async () => {
   assert.deepStrictEqual((await auto.itemsForTrain(p)).map((i) => i.id), ["d"]);
 });
 
+test("a click on either member while the shared train deploys stays open, and is used up at its own time once the train ships (23 Dec 2026)", async () => {
+  const click = new Date(Date.now() - 60000).toISOString(), older = new Date(Date.now() - 3600000).toISOString();
+  const repo = repoWithBranch(GROUP.deployBranch, [["a", "a.txt"]]);
+  seed({ BT: member(BT, { trainReady: true, trainLocked: true, deployNotifyRequestedAt: older }), SK: member(SK, { trainReady: true, trainLocked: true, deployNotifyRequestedAt: click }) },
+    { a: { projectId: "BT", title: "Console fix", status: "ready-for-testing", deployCommit: repo.shas.a } });
+  await auto.processDeployTrain({ id: "BT", ...store.projects.BT }); // refused: still in testing
+  assert.strictEqual(store.projects.BT.deployRequestHandledAt, older);
+  assert.ok(!store.projects.SK.deployRequestHandledAt, "its own session has not reported");
+  const project = await auto.withGroup({ id: "BT", ...store.projects.BT });
+  await inRepo(repo, () => auto.finishTrain(project, GROUP.deployBranch, 43, [{ id: "a", ...store.backlogItems.a }], { touchesBacklogTracker: false }));
+  assert.strictEqual(store.projects.SK.deployRequestHandledAt, click);
+  assert.strictEqual(store.projects.BT.deployRequestHandledAt, older);
+});
+
 (async () => {
   for (const [name, fn] of asyncTests) {
     try { await fn(); passed += 1; console.log(`  ok  ${name}`); }
