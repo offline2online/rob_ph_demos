@@ -317,6 +317,57 @@ ok( false !== strpos( $src, "hash( 'sha256', \$token )" ) && false === strpos( $
 $rm2 = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
 ok( false !== strpos( $rm2, '## Blog approvals carry a no-login preview link' ) && false !== strpos( $rm2, 'private window' ), 'README: the no-login preview standard and its signed-out check' );
 
+/* The post for 29 Dec 2026 (B9lrdecJg0tnwi55cTZC): self-hosted or shared cloud signage after the December 2026 attacks */
+$hf = dirname( __DIR__ ) . '/posts/self-hosted-or-shared-cloud-digital-signage.md';
+$ht = is_file( $hf ) ? (string) file_get_contents( $hf ) : '';
+ok( '' !== $ht, 'posts/self-hosted-or-shared-cloud-digital-signage.md exists' );
+$hb = substr( $ht, (int) strpos( $ht, "\n---\n" ) + 5 );
+$hx = (string) preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $hb );
+$hw = str_word_count( preg_replace( '/\]\([^)]*\)/', ']', $hx ) );
+ok( $hw >= 600 && $hw <= 900, "hosting post: 600 to 900 words ($hw)" );
+ok( false !== strpos( $ht, '**Slug**: `self-hosted-or-shared-cloud-digital-signage`' ) && false !== strpos( $ht, '**Category**: Stores & Experience' ) && false !== strpos( $ht, '2026-12-28T20:00:00Z' ), 'hosting post: slug, category and the 7:00am Tue 29 Dec go-live time' );
+$hfirst = (string) substr( $hb, 0, (int) strpos( $hb, '## ' ) );
+ok( false !== stripos( $hfirst, 'Should a retail chain self-host its digital signage software' ) && false !== strpos( $hfirst, 'Self-hosted means' ) && false !== strpos( $hfirst, 'Shared cloud means' ), 'hosting post: the buyer\'s question is asked and answered before the first heading' );
+// No vendor is named in the copy: link addresses may hold a name, the words may not.
+$hvis = (string) preg_replace( '/\]\([^)]*\)/', ']', $hb );
+ok( ! preg_match( '/yodeck|screenly|novisign|algomill|rockbot|grafana|ez ad|optisigns|screencloud|fusion signage|broadsign|engagis|onq\b/i', $hvis ), 'hosting post: no vendor named in the copy or in link text' );
+ok( ! preg_match( '/unhackable|can(no|\')?t be hacked|cannot be hacked|the most secure|most secure|safer than|more secure than|ISO ?27001|SOC ?2|certifi|crypto|botnet|miner|the only platform|personaliz|australia|sydney|[\x{2013}\x{2014}]/iu', $hvis ), 'hosting post: none of the excluded claims, no certification, no cryptomining or botnet, wording rules' );
+ok( ! preg_match( '/\bsix\b|\b\d[\d,.]*\s*(platforms|players|devices|screens|customers|licen[cs]es)\b|hundreds|thousands/i', $hvis ), 'hosting post: no count of platforms, devices, screens or customers' );
+ok( false !== strpos( $hb, 'so I won\'t repeat it as fact' ) && false !== strpos( $hb, 'the facts are still moving' ), 'hosting post: the wider press report is not stated as fact, and the facts are dated' );
+// The shared security wording, word for word from security-claim.php.
+$hsec = (string) file_get_contents( dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/security-claim.php' );
+ok( preg_match( "/const SEC_CORE = '([^']+)'/", $hsec, $hm ) && false !== strpos( $hb, 'If you want ' . $hm[1] . ', Personalisation Hub is the right choice. If you are happy with shared infrastructure, a vendor-hosted platform may suit you.' ) && false !== strpos( $hsec, "'If you are happy with shared infrastructure, a vendor-hosted platform may suit you.'" ), 'hosting post: the shared security claim, word for word' );
+ok( false !== strpos( $hb, 'This doesn\'t prove self-hosting is safer' ) && false !== strpos( $hb, 'the customer ran that installation itself' ) && false !== strpos( $hb, 'No platform is immune to an attack, mine included' ), 'hosting post: not proof that self-hosting is safer, and no claim that Personalisation Hub could not be attacked' );
+foreach ( array( '**Where is it hosted?**', '**Who can push code to my players?**', '**Who holds my data?**', '**How is it restored?**' ) as $w ) {
+	ok( false !== strpos( $hb, $w ), "hosting post: vendor question $w" );
+}
+ok( false !== strpos( $hb, 'Self-hosting has real downsides' ) && false !== strpos( $hb, '**The work is yours.**' ) && false !== strpos( $hb, 'every address has access' ), 'hosting post: the honest downsides of self-hosting' );
+ok( false !== strpos( $hb, '## When a vendor-hosted platform is the right choice' ) && false !== strpos( $hb, 'a vendor-hosted platform is probably right for you' ), 'hosting post: an honest reason to choose vendor-hosted signage' );
+ok( false !== strpos( $hb, '](https://personalisationhub.com/digital-signage/)' ) && false !== strpos( $hb, '](https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/)' ), 'hosting post: links /digital-signage/ and the Help Centre security article' );
+ok( ! preg_match( '/-alternative\/|alternatives\//', $hb ), 'hosting post: does not link the alternatives pages' );
+// Every paragraph that states a fact about an incident carries its source link, and its last sentence of fact is followed by one.
+$hinc  = 0;
+$hbare = array();
+foreach ( preg_split( '/\n\s*\n/', $hx ) as $para ) {
+	if ( preg_match( '/19 December 2026, an unauthorised|have since said they were targeted|In April 2025, attackers/', $para ) ) {
+		$hinc++;
+		if ( ! preg_match( '/\]\(https:\/\/(invidis\.com\/news\/|www\.screenly\.io\/blog\/)[^)]*\)\)[.,]?( so I won\'t repeat it as fact\.)?$/', trim( $para ) ) ) {
+			$hbare[] = $para;
+		}
+	}
+}
+ok( 3 === $hinc && ! $hbare, 'hosting post: each paragraph of fact about an incident ends on its source link (' . $hinc . ' paragraphs' . ( $hbare ? '; unsourced: ' . implode( ' | ', $hbare ) : '' ) . ')' );
+ok( 4 === preg_match_all( '/\]\(https:\/\/invidis\.com\/news\/2026\/12\//', $hx ) && 2 === preg_match_all( '/\]\(https:\/\/www\.screenly\.io\/blog\/2026\/12\/22\//', $hx ) && 1 === preg_match_all( '/\]\(https:\/\/invidis\.com\/news\/2025\/04\//', $hx ), 'hosting post: seven inline source links, one after each sourced statement' );
+ok( false !== strpos( $hb, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $hb, 'https://calendly.com/rob-offline2online/30min' ), 'hosting post: standard Try Free with AWS and demo CTA' );
+ok( array() === retire_on_publish( 'publish', 'draft', 'self-hosted-or-shared-cloud-digital-signage' ) && null === post_move_target( '/self-hosted-or-shared-cloud-digital-signage/' ), 'hosting post: publishing it retires no post and redirects nothing' );
+$hl  = (string) file_get_contents( dirname( __DIR__ ) . '/social/2026-12-29-self-hosted-or-shared-cloud-signage/linkedin-post.txt' );
+$hlw = str_word_count( preg_replace( '/^https:.*$/ms', '', $hl ) );
+ok( $hlw >= 120 && $hlw <= 150 && false !== strpos( $hl, 'https://personalisationhub.com/self-hosted-or-shared-cloud-digital-signage/' ), "hosting linkedin: 120 to 150 words before the link, links to the post ($hlw)" );
+ok( ! preg_match( '/yodeck|screenly|novisign|unhackable|most secure|certifi|crypto|botnet|\bsix\b|the only platform|personaliz|[\x{2013}\x{2014}]/iu', $hl ) && false !== strpos( $hl, 'vendor-hosted platform is the right choice' ), 'hosting linkedin: no vendor names or excluded claims, and it says when vendor-hosted is right' );
+$hr = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
+$hs = (string) substr( $hr, (int) strpos( $hr, '## Blog post: self-hosted or shared cloud signage' ) );
+ok( false !== strpos( $hs, 'Do not publish draft 11842' ) && false !== strpos( $hs, 'one approval ticket' ), 'hosting post: README says the deploy publishes nothing and the weekly run raises the one approval ticket' );
+
 if ( ! empty( $standalone ) ) {
 	fwrite( STDOUT, $fails ? "ph-blog-abilities: $fails of $n FAILED\n" : "ph-blog-abilities: all $n checks passed\n" );
 	exit( $fails ? 1 : 0 );
