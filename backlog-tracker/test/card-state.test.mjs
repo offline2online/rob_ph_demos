@@ -257,43 +257,6 @@ for (const [name, m] of [["esm", esm], ["cjs", cjs]]) {
   });
 }
 
-// a1url1yfUzDeQ2TIRPyZ (23 Dec 2026): what was refused is remembered, so the
-// reason and what clears it are shown instead of the same button.
-test("a refusal holds while the train is what was refused, says why and what clears it, and ends when anything on it changes", () => {
-  const items = [train("ready-to-publish", { id: "a", title: "Alternatives" }), train("ready-to-publish", { id: "b" })];
-  for (const m of [esm, cjs]) {
-    const p = { id: "p1", trainLocked: true, deployRefused: { key: m.deployTrainKey(items), reason: "Not merged: the hero check failed.", action: "Send Alternatives back.", at: iso(H) } };
-    const gate = m.deployGate(p, items);
-    assert.deepStrictEqual([gate.kind, gate.line], ["refused", "Deploy to Main was refused: the hero check failed. Next: Send Alternatives back."]);
-    assert.strictEqual(m.trainStuckReason(p, items), "deploy-refused");
-    assert.strictEqual(m.trainState(p, items, NOW).state, "deploy-refused");
-    assert.strictEqual(m.cardState(items[1], p, NOW, { projectItems: items }).line, "Approved · Deploy to Main was refused · 60 min".replace("60 min", "1 h"));
-    const flagged = [{ ...items[0], blocked: { reason: "waiting-on-input" } }, items[1]];
-    assert.match(m.deployRefusedAction(flagged), /clear the flag on Alternatives/);
-    const held = { ...p, deployRefused: { ...p.deployRefused, key: m.deployTrainKey(flagged) } };
-    assert.ok(m.deployWithheld(held, flagged));
-    assert.strictEqual(m.deployWithheld(held, items), null, "the flag was cleared");
-    assert.strictEqual(m.deployWithheld(p, [items[1]]), null, "a ticket came off");
-    assert.strictEqual(m.deployWithheld({ ...p, deployRefused: { ...p.deployRefused, retry: true } }, items), null);
-    assert.strictEqual(m.deployWithheld({ id: "p1" }, items), null);
-    // The key is the same whether a time came from the browser's SDK or REST.
-    const when = "2026-12-23T05:00:00.123456Z";
-    assert.strictEqual(m.deployTrainKey([{ ...items[0], approvedAt: when }]), m.deployTrainKey([{ ...items[0], approvedAt: { toMillis: () => Date.parse(when) } }]));
-  }
-});
-
-test("a ticket refused at deploy says it is coming off by itself, or why it could not", () => {
-  const p = { id: "p1", trainLocked: true };
-  const refused = (more) => train("ready-to-publish", { id: "a", deployRefusal: { status: "open", reason: "Kevel's line has no source.", at: iso(H), ...more } });
-  const off = esm.cardState(refused(), p, NOW, { projectItems: [refused()] });
-  assert.deepStrictEqual([off.state, off.waitingOn], ["deploy-taken-off", "automation"]);
-  assert.match(off.line, /^Refused at deploy · being taken off the release · Kevel's line has no source/);
-  const stuck = refused({ stopped: "Kevel's line has no source. It stays on the release because \"Guide\" is built on it." });
-  const s = esm.cardState(stuck, p, NOW, { projectItems: [stuck] });
-  assert.deepStrictEqual([s.state, s.waitingOn], ["deploy-refused", "decision"]);
-  assert.strictEqual(esm.cardState({ status: "backlog", patchReady: true, factCheck: { status: "requested", requestedAt: iso(H) } }, p, NOW).line, "Built · its facts are being checked");
-});
-
 test("a red train with a pinned culprit is not 'no culprit'; a change of reason restarts the clock", () => {
   const items = [train("ready-to-publish", { trainTest: { state: "failed", sha: "c1" } })];
   assert.strictEqual(esm.trainStuckReason({ id: "p1", trainHold: "tests-red", trainTestsRed: { w: {} } }, items), null);

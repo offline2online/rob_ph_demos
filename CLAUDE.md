@@ -561,9 +561,7 @@ board:
   `fail_testing` and an automatic send-back rebuild the ticket once its
   commits are off the train, with the failure as its brief (not for "Blocking
   a release, not a rebuild"; while a release is closing the rebuild follows
-  the merge, `buildAfterTrain`). A ticket refused at deploy for its own
-  content comes off the same way by itself and the rest deploys
-  (`deployRefusal`). After 3 automatic rebuilds, the same words
+  the merge, `buildAfterTrain`). After 3 automatic rebuilds, the same words
   sent back three times, or a build over the 3-hour limit, the ticket goes to
   the senior model, not to a person. A build that can't be started or goes
   silent is started again by itself ("Build not started"), and one stopped by a

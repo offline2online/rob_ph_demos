@@ -51,7 +51,7 @@ function makeFakeDb(seed) {
         if (op !== "==") throw new Error(`stub: unsupported operator ${op}`);
         return {
           async get() {
-            const docs = Object.values(state[name]).filter((d) => d[field] === value).map((d) => ({ id: d.id, data: () => d }));
+            const docs = Object.values(state[name]).filter((d) => d[field] === value).map((d) => ({ data: () => d }));
             return { docs };
           },
         };
@@ -264,26 +264,6 @@ function fakeEvent({ itemId, before, after }) {
     const mod = loadIndexFresh(db);
     await mod.onDeployRoutineSettled(projectEvent(running, settled));
     assert.notStrictEqual(db.__state.projects.p1.trainReady, true);
-  });
-
-  await test("an error report records what was refused, so the same train is not offered again; not for a session that never started, nor a refusal the pipeline recorded (a1url1yfUzDeQ2TIRPyZ)", async () => {
-    const { deployWithheld } = require("../functions/card-state");
-    const ticket = { id: "t1", projectId: "p1", title: "Alternatives", status: "ready-to-publish", deployCommit: "c1", blocked: { reason: "waiting-on-input" } };
-    const settle = async (routine, more = {}, was = {}) => {
-      const settled = { ...clicked, deployRoutine: { status: "error", sessionId: "s1", firedAt: "2026-09-25T23:14:56Z", errorMessage: "The hero check failed on 4 pages.", ...routine }, ...more };
-      const db = makeFakeDb({ projects: { p1: settled }, backlogItems: { t1: ticket } });
-      await loadIndexFresh(db).onDeployRoutineSettled(projectEvent({ ...clicked, deployRoutine: { status: "in-progress", sessionId: "s1", firedAt: "2026-09-25T23:14:56Z" }, ...was }, settled));
-      return db.__state.projects.p1;
-    };
-    const p = await settle({});
-    const held = deployWithheld(p, [ticket]);
-    assert.strictEqual(held.reason, "The hero check failed on 4 pages.");
-    assert.match(held.action, /clear the flag on Alternatives/);
-    assert.strictEqual(deployWithheld(p, [{ ...ticket, blocked: null }]), null);
-    assert.strictEqual(deployWithheld(await settle({ retry: true }), [ticket]), null, "the session said the cause was outside the tickets");
-    assert.strictEqual((await settle({ sessionId: null })).deployRefused, undefined);
-    const own = { key: "k", reason: "the pipeline's", retry: true };
-    assert.deepStrictEqual((await settle({}, { deployRefused: own })).deployRefused, own);
   });
 
   await test("a report for a request the pipeline already consumed changes nothing", async () => {

@@ -132,8 +132,6 @@ function deployRefusal(project, items) {
   const p = project || {};
   const train = (items || []).filter((i) => i && onTrain(i) && i.status === "ready-to-publish");
   if (!train.length) return null;
-  const own = train.find(refusedForItself);
-  if (own) return { note: refusedNote(own), since: toMillis(own.deployRefusal.at) || toMillis(p.deployNotifyRequestedAt) || 0 };
   const flagged = train.find((i) => i.blocked && i.blocked.reason);
   if (flagged) return { note: String(flagged.blocked.note || ""), since: toMillis(flagged.blocked.setAt) || toMillis(p.deployNotifyRequestedAt) || 0 };
   const r = p.deployRoutine || {};
@@ -142,44 +140,6 @@ function deployRefusal(project, items) {
   const lastApproval = Math.max(0, ...train.map((i) => toMillis(i.approvedAt) || toMillis(i.statusEnteredAt)));
   if (!finished || finished < lastApproval) return null;
   return { note: String(r.errorMessage || ""), since: finished };
-}
-
-// A ticket refused at deploy for its own content (a1url1yfUzDeQ2TIRPyZ, 23 Dec
-// 2026): deployRefusal {status: "open", reason, cause, at, stopped}. The
-// automation takes it off the train and the rest deploys; `stopped` says why it
-// could not (another ticket is built on it, or its revert conflicts).
-function refusedForItself(item) {
-  return !!(item && item.deployRefusal && item.deployRefusal.status === "open");
-}
-function refusedNote(item) {
-  const r = item.deployRefusal;
-  return String(r.stopped || r.reason || "");
-}
-
-// What was on the train, as one text: a new, rebuilt, approved again, taken off
-// or unflagged ticket changes it.
-function deployTrainKey(items) {
-  return (items || []).filter((i) => i && onTrain(i))
-    .map((i) => [i.id, String(i.deployCommit).slice(0, 12), i.status, toMillis(i.approvedAt), i.blocked && i.blocked.reason ? "flagged" : ""].join(":")).sort().join("|");
-}
-// Deploy to Main is not offered again while the train is exactly what was
-// refused: a second click ran the same refusal twice on 23 Dec 2026.
-// projects/{id}.deployRefused = {key, reason, action, retry, at}, written with
-// each refusal. `retry` marks one that said nothing about the train (no Deploy
-// session ran, or it stopped reporting): clicking again is what clears it.
-// `items` is the whole train, every member project's in a release group.
-// → {reason, action, since} or null.
-function deployWithheld(project, items) {
-  const r = project && project.deployRefused;
-  if (!r || r.retry === true || !r.key || r.key !== deployTrainKey(items)) return null;
-  return { reason: String(r.reason || "Deploy to Main was refused.").trim(), action: String(r.action || DEPLOY_REFUSED_ACTION).trim(), since: toMillis(r.at) };
-}
-const DEPLOY_REFUSED_ACTION = "Send the ticket it names back, or change this release. Deploy to Main then returns.";
-// What clears a refusal nobody named an action for.
-function deployRefusedAction(items) {
-  const flagged = (items || []).filter((i) => i && onTrain(i) && i.blocked && i.blocked.reason);
-  if (!flagged.length) return DEPLOY_REFUSED_ACTION;
-  return `Put right what it says, then clear the flag on ${flagged[0].title || "the flagged ticket"}. Deploy to Main then returns.`;
 }
 
 // A Deploy session working on this train right now (deployRoutine
@@ -316,8 +276,7 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     }
     if (ts === "conflict") return result("deploy-conflict", "Deploy blocked · merge conflict", "decision", toMillis(p.trainStuckSince) || entered, now, { action: "deploy" });
     const projectItems = ctx.projectItems || projectItemsFrom(ctx, p.id);
-    if (refusedForItself(it) && !it.deployRefusal.stopped) return result("deploy-taken-off", `Refused at deploy · being taken off the release · ${refusalLine(refusedNote(it))}`, "automation", toMillis(it.deployRefusal.at) || entered, now);
-    const refused = refusedForItself(it) ? { note: refusedNote(it), since: toMillis(it.deployRefusal.at) || entered } : it.blocked && it.blocked.reason ? { note: String(it.blocked.note || ""), since: toMillis(it.blocked.setAt) || entered } : deployRefusal(p, projectItems);
+    const refused = it.blocked && it.blocked.reason ? { note: String(it.blocked.note || ""), since: toMillis(it.blocked.setAt) || entered } : deployRefusal(p, projectItems);
     if (refused) {
       const why = refusalLine(refused.note);
       return result("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(refused.since)}`, "decision", refused.since || entered, now, { threshold: "backlog-blocked", action: "open" });
@@ -328,7 +287,6 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     if (gate && gate.kind === "testing") return result("approved-waiting", `Approved · waits for ${gate.title} to be approved`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "revert") return result("approved-waiting", `Approved · waits for the revert of ${gate.title}`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "tests-red") return result("approved-tests-red", `Approved · train tests failing${age(entered)}`, "decision", entered, now, { threshold: "ready-to-publish" });
-    if (gate && gate.kind === "refused") return result("deploy-refused", `Approved · Deploy to Main was refused${age(gate.since)}`, "decision", gate.since || entered, now, { threshold: "backlog-blocked" });
     return result("approved", `Approved · ready for Deploy to Main${age(entered)}`, "approver", entered, now, { threshold: "ready-to-publish", action: "deploy" });
   }
 
@@ -417,8 +375,6 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
       return result("start-notice", line, "automation", at, now, { threshold: "backlog-blocked" });
     }
   }
-  // Its statements about other companies are being checked by another run (functions/fact-check.js).
-  if (it.patchReady && it.factCheck && it.factCheck.status === "requested") return result("fact-check", "Built · its facts are being checked", "automation", toMillis(it.factCheck.requestedAt) || entered, now);
   if (it.patchReady && it.buildAfterTrain) return result("held-patch", "Built · joins the next release", "automation", entered, now);
   if (it.patchReady) return result("landing", "Built · landing on the train", "automation", toMillis(it.updatedAt) || entered, now);
   if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
@@ -466,7 +422,7 @@ function projectItemsFrom(ctx, projectId) {
 }
 
 // Why Deploy to Main is not offered for an otherwise approvable train, or
-// null. {kind: "testing"|"revert"|"tests-red"|"queued"|"conflict"|"deploying"|"empty"|"refused", title, line}
+// null. {kind: "testing"|"revert"|"tests-red"|"queued"|"conflict"|"deploying"|"empty", title, line}
 function deployGate(project, items, ctx = {}) {
   const p = project || {};
   const list = (items || []).filter((i) => i && (!p.id || !i.projectId || i.projectId === p.id));
@@ -493,14 +449,7 @@ function deployGate(project, items, ctx = {}) {
     return { kind: "testing", title: t, line: `Deploy to Main appears when ${t} is approved or sent back${testing.length > 1 ? ` (and ${testing.length - 1} more)` : ""}` };
   }
   if (red.length) return redGate();
-  const held = deployWithheld(p, ctx.trainItems || list);
-  if (held) return { kind: "refused", title: "", since: held.since, line: `Deploy to Main was refused: ${refusedText(held.reason)}. Next: ${held.action}` };
   return null;
-}
-// A refusal's own words, for a line that may wrap: without "Not merged:" and the like.
-function refusedText(note) {
-  const t = String(note || "").replace(/\s+/g, " ").trim().replace(/^(?:Not merged|Not deployed|Deploy refused)[:.]?\s*/i, "");
-  return (t.length > 320 ? `${t.slice(0, 317)}…` : t).replace(/\.$/, "");
 }
 
 // The ticket a red train names as its cause: a train card whose own test
@@ -519,7 +468,7 @@ function trainStuckReason(project, items) {
   const red = p.trainHold === "tests-red" || Object.keys(p.trainTestsRed || {}).length > 0;
   if (red && !redCulprit(p, list)) return "tests-red-no-culprit";
   if (list.some((i) => (i.status || "backlog") === "backlog" && i.revertRequested && Array.isArray(i.revertBlockedBy) && i.revertBlockedBy.length)) return "revert-blocked";
-  if (deployRefusal(p, list) || deployWithheld(p, list)) return "deploy-refused";
+  if (deployRefusal(p, list)) return "deploy-refused";
   if (p.trainLocked) {
     const train = list.filter(onTrain);
     if (train.some((i) => i.status === "ready-to-publish") && train.some((i) => i.status === "ready-for-testing")) return "locked-unapproved";
@@ -579,7 +528,6 @@ function trainState(project, items, now = Date.now(), ctx = {}) {
   if (!train.length) return out("idle", "No release on the train", "nobody", 0);
   const gate = deployGate(p, list, ctx);
   if (reason === "locked-unapproved") return out("locked-unapproved", `Release locked · ${gate && gate.title ? `${gate.title} not approved yet` : "a ticket not approved yet"}${age(since)}`, "tester", since, "test");
-  if (gate && gate.kind === "refused") return out("deploy-refused", `${gate.line}${age(since || gate.since)}`, "decision", since || gate.since);
   if (gate && gate.line) return out("waiting", gate.line, gate.kind === "tests-red" ? "decision" : (gate.kind === "queued" ? "another project" : "tester"), 0, gate.kind === "testing" ? "test" : "open");
   const running = deployRunning(p, list);
   if (running && reason !== "deploy-refused") return out("deploying", `Deploying · Deploy session applying the site${age(running.since)}`, "automation", running.since);
@@ -670,4 +618,4 @@ function statusEnteredPatch(before, after, nowIso) {
   return { statusEnteredAt: nowIso };
 }
 
-module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, deployTrainKey, deployWithheld, deployRefusedAction };
+module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine };

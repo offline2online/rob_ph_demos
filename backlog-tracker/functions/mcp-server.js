@@ -2367,15 +2367,6 @@ async function deployGuardForProject(pid) {
         reason: `The tests on ${trainWord} are failing (${red.join(" and ")}), so the board shows "Tests failing" instead of Deploy to Main. Each ticket's notes link the failing run; fix it or send the ticket that broke it back with Failed testing.`,
       };
     }
-    // Refused, and the train is still what was refused: the same click would get
-    // the same refusal, so the board hides the button (card-state.js).
-    const held = cardState.deployWithheld(projectData, trainItems);
-    if (held) {
-      return {
-        ok: false, deployItems: [], releaseGroup: group, blockedBy,
-        reason: `Deploy to Main was refused and nothing on ${trainWord} has changed since. Why: ${held.reason} What clears it: ${held.action}`,
-      };
-    }
     return { ok: true, deployItems: trainItems, reason: null, releaseGroup: group, blockedBy: [] };
   }
 
@@ -4004,13 +3995,13 @@ const TOOLS = [
   {
     name: "fail_testing",
     role: "admin",
-    description: "ADMIN ONLY. Send named Ready for Testing or Approved for Deployment tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. An Approved ticket comes off the train the same way; its release waits only until it is off, and its rebuild starts once that release has merged. Refuses the whole call if a ticket is in neither column of this project, is already marked for revert, needs no deployment, or its release is being merged. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
         projectId: { type: "string", description: "Which project (from list_projects)." },
-        itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the tickets that failed (from get_ready_for_testing_board or get_approved_for_deployment_board)." },
+        itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the Ready for Testing tickets that failed (from get_ready_for_testing_board)." },
         reason: { type: "string", maxLength: 2000, description: "What failed, recorded on each ticket. Optional but strongly recommended: the rebuild reads it." },
         cause: { type: "string", enum: rework.CAUSE_KEYS, description: "Why it goes back. Several reasons: the first of these that applies." },
         category: { type: "string", enum: FAILED_TESTING_CATEGORIES, description: "The kind of miss. Default 'Other'." },
@@ -4020,7 +4011,7 @@ const TOOLS = [
     async run(args, session) {
       const projectId = String(args.projectId || "");
       const ids = [...new Set((Array.isArray(args.itemIds) ? args.itemIds : []).map((x) => String(x || "").trim()).filter(Boolean))];
-      if (!ids.length) return toolError("itemIds must name at least one Ready for Testing or Approved for Deployment ticket. This tool never fails 'everything' — get_ready_for_testing_board and get_approved_for_deployment_board show the ids.");
+      if (!ids.length) return toolError("itemIds must name at least one Ready for Testing ticket. This tool never fails 'everything' — get_ready_for_testing_board shows the ids.");
       if (ids.length > 50) return toolError("At most 50 tickets per call.");
       const cause = rework.causeKey(args.cause);
       if (!cause) return toolError(`Nothing was sent back. cause must say why, as one of: ${rework.CAUSES.map((c) => `${c.key} (${c.label})`).join(", ")}.`);
@@ -4038,15 +4029,8 @@ const TOOLS = [
         const it = byId.get(id);
         if (!it) { problems.push(`${id}: not a ticket of this project`); continue; }
         const label = `${id} "${it.title || ""}"`;
-        if (!["ready-for-testing", "ready-to-publish"].includes(it.status)) problems.push(`${label}: is in ${it.status || "backlog"}, not Ready for Testing or Approved for Deployment`);
+        if (it.status !== "ready-for-testing") problems.push(`${label}: is in ${it.status || "backlog"}, not Ready for Testing`);
         else if (it.revertRequested === true) problems.push(`${label}: is already marked for revert`);
-        else if (it.status === "ready-to-publish") {
-          // As the board: an Approved card with nothing to deploy has nothing to
-          // take off, and one that is merging can no longer be stopped.
-          const train = projectSnap.data() || {};
-          if (it.noDeploymentRequired && !it.deployCommit) problems.push(`${label}: needs no deployment, so it is on no train`);
-          else if (it.mergeReady === true || (train.trainStatus === "deploying" && !train.trainHold) || train.trainStatus === "awaiting-human-merge") problems.push(`${label}: its release is being merged now`);
-        }
       }
       if (problems.length) return toolError(`Nothing was sent back. ${problems.join("; ")}.`);
 
@@ -4073,11 +4057,10 @@ const TOOLS = [
       });
       await batch.commit();
 
-      const approved = ids.filter((id) => byId.get(id).status === "ready-to-publish");
-      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null, ...(approved.length ? { fromApproved: approved } : {}) });
+      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null });
 
       return textResult({
-        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category, ...(approved.length ? { fromApproved: approved } : {}),
+        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category,
         note: "These tickets are back in Backlog. The advisor picks the quickest safe fix for each within 10 minutes; without a decision its commits are reverted off the train and it is rebuilt by itself. Deploy to Main waits meanwhile. This call returns before that — watch the board, or get_backlog_item's reworkLog.",
       });
     },

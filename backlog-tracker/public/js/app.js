@@ -32,7 +32,7 @@ import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js"
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
+import { cardState, deployGate, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -945,7 +945,7 @@ const CARD_STATE_ICONS = {
 };
 function cardStateContext(projectId) {
   const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i]));
-  return { itemsById, projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId), trainItems: trainItemsForProject(projectId) };
+  return { itemsById, projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId) };
 }
 function cardStateFor(item, now = Date.now()) {
   const pid = item.projectId || GENERAL_PROJECT_ID;
@@ -2309,7 +2309,7 @@ function deployGateHintHTML(project) {
   if (!project || project.id === GENERAL_PROJECT_ID) return "";
   const pid = project.id;
   const projectItems = items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === pid);
-  const gate = deployGate(project, projectItems, cardStateContext(pid));
+  const gate = deployGate(project, projectItems);
   const train = trainState(project, projectItems, Date.now(), cardStateContext(pid));
   const stuck = train.stuckReason && train.since;
   let line = "";
@@ -2607,11 +2607,6 @@ function deployNotifyButtonHTML(project) {
       <span class="notify-claude-label">Tests failing</span>
     </button>`;
     }
-    // Refused, and nothing on the train has changed since (a1url1yfUzDeQ2TIRPyZ,
-    // 23 Dec 2026): not offered again, because the same click gets the same
-    // refusal. The line under the header says why and what clears it
-    // (deployGateHintHTML; deployWithheld in card-state.js).
-    if (deployWithheld(project, onTrain)) return "";
     // The last Deploy to Main stopped on a merge conflict (20 Oct 2026):
     // the button used to come straight back as an ordinary "Deploy to Main",
     // so each click looked unheard and hit the same conflict. Say so, with

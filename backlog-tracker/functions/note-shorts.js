@@ -79,12 +79,6 @@ const SHORTS = [
   [/^Not built: a PH Website ticket needs at least one working preview/, (t) => ["Not built: the change came without a working preview link.", rebuildNext(t)]],
   [/^Not built: since this patch was written/, (t) => ["Not built: another change landed in the same places first.", rebuildNext(t)]],
   [/^Not built: this patch adds a migration/, (t) => ["Not built: another ticket already uses the same migration number.", rebuildNext(t)]],
-  // The fact check before testing (fact-check.js).
-  [/^Not built: its statements about other companies cannot be checked/, (t) => ["Not built: its statements about other companies came without their sources.", rebuildNext(t)]],
-  [/^Not built: a source address does not exist/, (t) => ["Not built: a page it names as a source does not exist.", rebuildNext(t)]],
-  [/^Not built: the fact check, in a run of its own, did not pass (\d+)/, (t, m) => [`Not built: ${m[1]} statement${m[1] === "1" ? "" : "s"} did not pass the fact check.`, rebuildNext(t)]],
-  [/^Fact check asked for: /, (t) => ["Built. A separate run is checking its facts against their sources.", /Not read by the automation: /.test(t) ? "it goes to testing once every source is read and they pass." : "it goes to testing once they pass."]],
-  [/^Fact check passed: /, () => ["Its facts passed their check, in a run of its own.", "it goes to testing."]],
   [/^Not built: this patch changes /, (t) => ["Not built: the change left out the document that describes it.", rebuildNext(t)]],
   [/^Not built: These tickets wait for each other/, () => ["Not built: this ticket and another one wait for each other.", "someone picks which builds first, in Edit item, \"Builds after\"."]],
   // Owner-only agent tickets (functions/index.js, owner-firing.js).
@@ -135,8 +129,6 @@ const SHORTS = [
   [/^The test link has been rebuilding for over/, () => ["The test link is slow to rebuild and may still show the previous build.", "someone checks the rebuild on GitHub before testing."]],
   [/^Approved for deployment automatically: /, () => ["Approved automatically: only test files changed, and the tests passed.", "it ships with this release."]],
   // ── Sent back, taken off, reverted ──────────────────────────────────────
-  [/^Refused at deploy for its own content.*?Reason: (.*)/s, (t, m, x) => [`Refused at deploy: ${x.fit(m[1], 60)}.`, "it is rebuilt, and the other tickets deploy without it."]],
-  [/^Refused at deploy, and it could not be taken off this release: .*\nWhat to do: (.*)/s, () => ["Refused at deploy. Another ticket is built on it, so nothing was deployed.", "send that other ticket back too; the note's details name it."]],
   [/^Taken off the train: reverted/, (t) => ["Taken off this release: its change was reverted.", /it is rebuilt automatically/.test(t) ? "it is rebuilt by itself."
     : /the same change goes back/.test(t) ? "the same change goes back on, from the right files." : "it waits in Backlog until someone starts it."]],
   [/^Sent back \d+ times/, (t) => [/^Sent back \d+ times/.exec(t)[0] + " without getting through.", "the senior model works out why and rebuilds it. Nothing to answer."]],
