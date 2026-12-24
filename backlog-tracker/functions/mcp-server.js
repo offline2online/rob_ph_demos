@@ -356,6 +356,21 @@ exports.kanbanAgentRollup = onDocumentWritten("backlogItems/{itemId}", (event) =
 const kanbanDeps = require("./kanban-deps");
 exports.kanbanDepsTask = onDocumentWritten("kanbanTasks/{key}", (event) => kanbanDeps.taskWritten(event));
 exports.kanbanDepsAgent = onDocumentWritten("backlogItems/{itemId}", (event) => kanbanDeps.agentWritten(event));
+// The agent context of a Staff Kanban ticket (functions/kanban-context.js,
+// KB-CTX): completing the ticket writes the final summary and closes the file,
+// reopening it opens it; a replaced current state is kept in the history; and a
+// long comment an agent wrote straight to Firestore is shortened.
+const kanbanContext = require("./kanban-context");
+const docOf = (s) => (s && s.exists ? s.data() : null);
+exports.kanbanContextTask = onDocumentWritten("kanbanTasks/{key}", (event) => kanbanContext.taskWritten(db(), FieldValue, event.params.key, docOf(event.data && event.data.before), docOf(event.data && event.data.after), logger));
+exports.kanbanContextState = onDocumentWritten("kanbanTasks/{key}/context/{docId}", async (event) => {
+  if (event.params.docId !== ticketContext.STATE_DOC) return;
+  await ticketContext.archiveReplacedState(db(), event.params.key, docOf(event.data && event.data.before), docOf(event.data && event.data.after));
+});
+exports.kanbanContextComment = onDocumentWritten("kanbanTasks/{key}/comments/{commentId}", async (event) => {
+  if (docOf(event.data && event.data.before)) return; // a new comment only: an edit is its author's
+  await kanbanContext.commentCreated(db(), event.params.key, event.params.commentId, docOf(event.data && event.data.after));
+});
 // The helpers Staff Kanban's browser endpoints share with the rest of this file.
 const kanbanHelpers = {
   requireConsoleUser: (req, minRole) => requireConsoleUser(req, minRole),
@@ -2161,6 +2176,9 @@ const FAILED_TESTING_CATEGORIES = [
 // One page of a ticket's context history (get_ticket_context).
 const CONTEXT_PAGE_CHARS = 60000;
 const CONTEXT_CLOSED = "This ticket is live, so its agent context is closed: the current state is the final summary. New work on it belongs in a new ticket.";
+const KANBAN_CONTEXT_CLOSED = "This ticket is closed, so its agent context is too: the current state is the final summary. Moving the ticket out of Completed / Withdrawn opens it again.";
+const contextClosed = (id) => (ticketContext.isKanbanKey(id) ? KANBAN_CONTEXT_CLOSED : CONTEXT_CLOSED);
+const CONTEXT_ID = { type: "string", description: "Ticket id, or a Staff Kanban key (PH-12)." };
 
 async function audit(session, tool, detail) {
   try {
@@ -3373,23 +3391,23 @@ const TOOLS = [
   },
   {
     name: "get_ticket_context",
-    description: "A ticket's agent context file: the full working context agents keep, apart from the short comments people read. Returns the current state (what is being done, decisions, what is left, files touched, open risks), which is where a new agent starts. history: true also returns the dated history, oldest first (pre-flight, advisor, build, docs impact, review log, test evidence), a page at a time: pass nextCursor back as cursor until it is null. closed is true once the ticket went live; its current state is then the final summary.",
+    description: "A ticket's agent context file: the full working context agents keep, apart from the short comments people read. Returns the current state (what is being done, decisions, what is left, files touched, open risks), which is where a new agent starts. history: true also returns the dated history, oldest first (pre-flight, advisor, build, docs impact, review log, test evidence), a page at a time: pass nextCursor back as cursor until it is null. closed is true once the ticket went live (a Staff Kanban ticket: is Completed or Withdrawn); its current state is then the final summary.",
     scope: "board.read",
     inputSchema: {
       type: "object",
       properties: {
-        itemId: { type: "string", description: "Ticket id." },
+        itemId: CONTEXT_ID,
         history: { type: "boolean", description: "Also return the history. Default false: the current state only." },
         cursor: { type: "string", description: "nextCursor from the previous history page." },
       },
       required: ["itemId"], additionalProperties: false,
     },
     async run(args) {
-      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const ref = ticketContext.itemRefOf(db(), args.itemId);
       const snap = await ref.get();
       if (!snap.exists) return toolError(`No ticket with id ${args.itemId}.`);
       const item = snap.data() || {};
-      const state = (await ticketContext.readState(db(), ref.id)) || {};
+      const state = (await ticketContext.readState(db(), args.itemId)) || {};
       const out = {
         itemId: ref.id, title: item.title || null, status: item.status || "backlog", closed: state.closed === true,
         currentState: state.current || null, updatedAt: tsToISO(state.updatedAt), updatedBy: state.updatedBy || null,
@@ -3414,12 +3432,12 @@ const TOOLS = [
   },
   {
     name: "set_ticket_state",
-    description: "Rewrite the current state at the top of a ticket's agent context file. Send the whole text in Markdown: what is being done, decisions, what is left, files touched, open risks. It must be enough for a new agent to carry on from alone. Read it first with get_ticket_context and pass its updatedAt as expectedUpdatedAt, so a state another session wrote meanwhile is not replaced unseen. The version it replaces is kept in the history. Refused once the ticket is live (the file is closed), and on another member's agent ticket (append_ticket_context stays open).",
+    description: "Rewrite the current state at the top of a ticket's agent context file. Send the whole text in Markdown: what is being done, decisions, what is left, files touched, open risks. It must be enough for a new agent to carry on from alone. Read it first with get_ticket_context and pass its updatedAt as expectedUpdatedAt, so a state another session wrote meanwhile is not replaced unseen. The version it replaces is kept in the history. Refused once the ticket is live or, on the Staff Kanban, closed (the file is closed), and on another member's agent ticket (append_ticket_context stays open).",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
-        itemId: { type: "string", description: "Ticket id." },
+        itemId: CONTEXT_ID,
         currentState: { type: "string", description: `The whole current state, in Markdown. Up to ${ticketContext.STATE_MAX_CHARS} characters; put detail in the history.` },
         expectedUpdatedAt: { type: "string", description: "Optional: updatedAt as you read it. Refused if the state has changed since." },
       },
@@ -3429,15 +3447,16 @@ const TOOLS = [
       const current = String(args.currentState || "").trim();
       if (!current) return toolError("currentState is required.");
       if (current.length > ticketContext.STATE_MAX_CHARS) return toolError(`currentState is ${current.length} characters; the limit is ${ticketContext.STATE_MAX_CHARS}. Move the detail to the history with append_ticket_context and keep here what the next agent needs.`);
-      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const ref = ticketContext.itemRefOf(db(), args.itemId);
       const ticket = await ref.get();
       if (!ticket.exists) return toolError(`No ticket with id ${args.itemId}.`);
-      const ownerRefusal = ownerFiring.ownerEditRefusal(ticket.data() || {}, session.email, "rewrite the current state of");
+      // A Staff Kanban ticket is anyone's to update, as it is on the board.
+      const ownerRefusal = !ticketContext.isKanbanKey(args.itemId) && ownerFiring.ownerEditRefusal(ticket.data() || {}, session.email, "rewrite the current state of");
       if (ownerRefusal) return toolError(ownerRefusal);
       const refusal = await db().runTransaction(async (tx) => {
         const snap = await tx.get(ticketContext.stateRef(ref));
         const before = snap.exists ? snap.data() || {} : {};
-        if (before.closed === true) return CONTEXT_CLOSED;
+        if (before.closed === true) return contextClosed(args.itemId);
         if (args.expectedUpdatedAt && tsToISO(before.updatedAt) !== args.expectedUpdatedAt) return `The current state was rewritten ${tsToISO(before.updatedAt) || "never"} by ${before.updatedBy || "nobody"}, after you read it. Read it again with get_ticket_context, merge, and send the whole text.`;
         for (const e of ticketContext.archivedState(before)) tx.set(ticketContext.historyRef(ref, e.id), e.data);
         tx.set(ticketContext.stateRef(ref), { current, updatedAt: FieldValue.serverTimestamp(), updatedBy: session.email }, { merge: true });
@@ -3445,17 +3464,17 @@ const TOOLS = [
       });
       if (refusal) return toolError(refusal);
       await audit(session, "set_ticket_state", { itemId: ref.id, chars: current.length });
-      return textResult({ saved: true, itemId: ref.id, updatedAt: tsToISO(((await ticketContext.readState(db(), ref.id)) || {}).updatedAt) });
+      return textResult({ saved: true, itemId: ref.id, updatedAt: tsToISO(((await ticketContext.readState(db(), args.itemId)) || {}).updatedAt) });
     },
   },
   {
     name: "append_ticket_context",
-    description: "Add one dated entry to the history of a ticket's agent context file: a full pre-flight, advisor answer, build report, docs impact, review log or test evidence. Any length. Entries are never changed or removed, and two sessions can append at the same moment. People do not see it on the board: leave them a short comment with add_item_comment. Refused once the ticket is live (the file is closed).",
+    description: "Add one dated entry to the history of a ticket's agent context file: a full pre-flight, advisor answer, build report, docs impact, review log or test evidence. Any length. Entries are never changed or removed, and two sessions can append at the same moment. People do not see it on the board: leave them a short comment with add_item_comment (Staff Kanban: kanban_comment). Refused once the ticket is live or, on the Staff Kanban, closed (the file is closed).",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
-        itemId: { type: "string", description: "Ticket id." },
+        itemId: CONTEXT_ID,
         text: { type: "string", description: "The entry, in Markdown." },
         kind: { type: "string", enum: ["build", "docs-impact", "ph-reviewer", "advisor", "pre-flight", "spec-sync-check", "note"], description: "What it is. Default: read from a [tag] at the start of the text, else note." },
       },
@@ -3464,9 +3483,9 @@ const TOOLS = [
     async run(args, session) {
       const text = String(args.text || "").trim();
       if (!text) return toolError("text is required.");
-      const ref = db().collection("backlogItems").doc(String(args.itemId));
+      const ref = ticketContext.itemRefOf(db(), args.itemId);
       if (!(await ref.get()).exists) return toolError(`No ticket with id ${args.itemId}.`);
-      if (((await ticketContext.readState(db(), ref.id)) || {}).closed === true) return toolError(CONTEXT_CLOSED);
+      if (((await ticketContext.readState(db(), args.itemId)) || {}).closed === true) return toolError(contextClosed(args.itemId));
       const kind = args.kind || ticketContext.kindOf({ text, author: session.email });
       const batch = db().batch();
       // A fresh id per call: two sessions never write the same document.

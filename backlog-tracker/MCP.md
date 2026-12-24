@@ -248,11 +248,12 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`, unless it is locked by a cross-board or same-board blocker, `parentsLocked`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
 | `kanban_search_tickets` (number or words, best 50, server-side) | `kanban_assign_task`, `kanban_flag_task` |
 | | `kanban_send_to_my_agents` (a ticket assigned to you → your own agent tickets; a dry run unless `dryRun: false`; see below) |
-| `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (`mention` notifies people on the board's bell) |
+| `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (2 lines, 160 characters; a longer one is shortened and kept whole in the agent context; `mention` notifies people on the board's bell) |
 | `kanban_list_notifications` (your notifications, unread first; only the unread ones, `limit`: "what's new for me on the board?") | `kanban_check_criteria` (tick or untick acceptance criteria by id; see below) |
 | | `kanban_edit_comment`, `kanban_delete_comment` (your own comment by `commentId` from `kanban_get_task`; an admin may delete any; an edit notifies only newly named people) |
 | | `kanban_attach_file` (a small screenshot, image or pdf as base64), `kanban_create_upload_url` + `kanban_attach_uploaded` (the route for anything over ~20 KB), `kanban_remove_attachment`; see below |
 | | `kanban_capture_screenshot`, `kanban_capture_screenshots` (the board renders an artifact page itself and puts the screenshot on the ticket; see below) |
+| `kanban_active_context` (what you are working on, with each ticket's agent context: In Progress, then Ready for Dev; an admin may name an `assignee`; see below) | `set_ticket_state`, `append_ticket_context` (a PH key as `itemId`; see "Ticket context") |
 | `kanban_my_work` (your open tickets by column, overdue, due this week, flagged, unread count; see below) | `kanban_mark_notifications_read` (`ids` or `all: true`; the open bell updates without a reload) |
 | | `kanban_create_tasks` (up to 100 tickets in one call; see below) |
 | | `kanban_create_contract_ticket` (API contract first: interface, ticket and blocks in one step; see below) |
@@ -321,6 +322,8 @@ A call answers from the copy (synced hourly, on a Leads page load after 15 minut
 **API contract first — `kanban_create_contract_ticket`** (`title`, `project`, `interface` {`name`, `contentMd`, `with` {`type`, `id`}}, `blocks` [PH keys]; optional `artifactVersion`, usual ticket fields). One all-or-nothing step: it creates the interface (`create_interface`'s rules and 20,000-character cap, between `project` and `with`), a Backlog ticket labelled `api-contract` with `project` and `interfaceId`, and a "blocks" link to each story, stored on both tickets. Every problem (unknown story key, oversized `contentMd`, a missing endpoint, an `artifactVersion` the project lacks) comes back together and nothing is created. `artifactVersion` (PH-20) is stored on the ticket. `kanban_get_task` returns `interface` {`id`, `name`, `docsUrl`}; the modal shows "Interface: <name>", opening that project's Docs page at it (`#docs/<projectId>?interface=<id>`). Needs `board.write`.
 
 **Your own work — `kanban_my_work`** (no arguments): your open tickets grouped by column (`columns`, in board order, empty columns left out), `overdue` (due before today), `dueThisWeek` (today to Sunday, UTC), `flagged`, and `unreadNotifications`: the board's "My tasks" in one call. It reads only your tickets (up to 500; `truncated` says if there are more).
+
+**Start on your work — `kanban_active_context`** (optional `assignee`, admins only for anyone but themselves). One call for an agent picking up a person's work: `active` lists each of their tickets in In Progress, then in Ready for Dev, with `currentState`, `updatedAt`, `updatedBy`, `url` and any `agentTickets` (title, column, built). Backlog is left out. A ticket with no current state yet has `description` instead. Current states share 60,000 characters; one that did not fit whole says so in `cut` and is read with `get_ticket_context`.
 
 Example prompts: *"Create these 20 tasks from this list in Staff Kanban: one epic 'Menu Board launch' and the rest as its stories, assign the first five to Huy, with kanban_create_tasks. Do a dry run first."* and *"What's on my plate? Use kanban_my_work and tell me what is overdue."* and *"Finalise the Staff Kanban artifact: draft the API contract and block the FE and BE stories on it."*.
 
@@ -1044,6 +1047,12 @@ Access is the ticket's own: a ticket you cannot see answers "No ticket with id �
   The same comment sent again within 10 minutes is stored once (`added: false`, `duplicate: true`).
 - Once the ticket is live the file is closed: the current state is the final
   summary and both write tools refuse.
+- **Staff Kanban tickets** have the same file: pass the key (`PH-12`) as `itemId`
+  to the same three tools. Any member reads it and any editor writes it. It closes
+  when the ticket is Completed or Withdrawn and opens again when it is reopened.
+  `kanban_comment` and `kanban_edit_comment` shorten a long comment the same way.
+  An agent ticket sent from a Staff Kanban ticket starts with that ticket's current
+  state, and its final summary is added to that ticket's history when it goes live.
 
 ### Search & AI: target questions, and whether a fix worked
 

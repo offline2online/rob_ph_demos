@@ -1,6 +1,6 @@
 // node ph-website/tests/signage-answers-pages.test.mjs : the Elementor edit that adds the answer sections to /digital-signage/
 // (ph-website/tools/signage-answers-pages.mjs; ticket T39NSNVCakiai4z6cL8I). Pure functions only, no network.
-import { ANCHOR, applyEdits, band, content, isApplied, tableHtml } from "../tools/signage-answers-pages.mjs";
+import { ANCHOR, SECURITY, applyEdits, band, content, isApplied, pointsHtml, tableHtml } from "../tools/signage-answers-pages.mjs";
 
 let fails = 0;
 let count = 0;
@@ -16,23 +16,31 @@ const box = (id, css) => ({ id, elType: "container", settings: css ? { _element_
 const { bands, sections } = content();
 const cssOf = (d) => d.map((e) => e.settings._element_id || e.id);
 
-const page = [box("aaa0001"), box("b5d1a01", ANCHOR), box("aaa0002"), box("f0b2370", "questions")];
+const { hero, merged } = content().page;
+const w = (id, widgetType, settings) => ({ id, elType: "widget", widgetType, settings, elements: [] });
+const top = () => ({ ...box("8dd72b1"), elements: [{ ...box("56d8bb6"), elements: [w(hero.id, "text-editor", { editor: `<p>${hero.old}</p>` })] }] });
+const low = Object.entries(merged).map(([id, title]) => ({ ...box(id), elements: [w("t" + id, "heading", { title }), w("e" + id, "text-editor", { editor: "<p>old</p>" })] }));
+const page = [top(), box("aaa0001"), box("b5d1a01", ANCHOR), box("aaa0002"), low[0], box("aaa0003"), low[1], box("f0b2370", "questions")];
 const before = JSON.stringify(page);
 const r = applyEdits(page);
 ok(JSON.stringify(page) === before, "the input is not changed in place");
-ok(r.problems.length === 0 && same(cssOf(r.data), ["aaa0001", ANCHOR, ...bands, "aaa0002", "questions"]), "the four bands go straight after the industry band, in order");
-ok(same(r.data.filter((e) => !bands.includes(e.settings._element_id)), page), "nothing else on the page changes");
+ok(r.problems.length === 0 && same(cssOf(r.data), ["8dd72b1", SECURITY, "aaa0001", ANCHOR, ...bands.slice(1), "aaa0002", "aaa0003", "questions"]), "the security section goes straight after the hero, the other four after the industry band, and the two merged sections are gone");
+ok(same(r.data.filter((e) => /^aaa|^f0b|^b5d/.test(e.id)), page.filter((e) => /^aaa|^f0b|^b5d/.test(e.id))), "nothing else on the page changes");
+ok(r.data[0].elements[0].elements[0].settings.editor === `<p>${hero.new}</p>` && /[Hh]acked screens are a real risk/.test(hero.new), "the hero intro names the risk");
+const change = (fn) => { const d = JSON.parse(before); fn(d); return applyEdits(d); };
+ok(change((d) => { d[0].elements[0].elements[0].settings.editor = "<p>edited by hand</p>"; }).problems.length === 1, "a hero intro someone has edited is reported, not overwritten");
+ok(change((d) => { d[4].elements[0].settings.title = "Another heading"; }).problems.length === 1, "a low section that has changed is reported, not removed");
 ok(isApplied(r.data) && !isApplied(page), "isApplied");
 ok(same(applyEdits(r.data).data, r.data), "a second run changes nothing");
 
 // Another ticket's change to the page is kept; an old text is replaced where it stands
 const moved = JSON.parse(JSON.stringify(r.data));
-moved.splice(3, 0, box("ccc0001", "someone-elses-band"));
+moved.splice(4, 0, box("ccc0001", "someone-elses-band"));
 moved.find((e) => e.settings._element_id === "ph-ds-ai").elements[0].elements[0].settings.title = "Old question?";
 ok(!isApplied(moved), "an old text is not the current one");
 const r2 = applyEdits(moved);
 ok(same(cssOf(r2.data), cssOf(moved)) && isApplied(r2.data), "the band is replaced in place and the other ticket's band stays");
-ok(applyEdits([box("aaa0001")]).problems.length === 1 && applyEdits([box("aaa0001")]).data.length === 1, "no industry band: reported, nothing inserted");
+ok(applyEdits([top()]).problems.length === 1 && applyEdits([top()]).data.length === 1, "no industry band: reported, nothing inserted");
 let threw = false;
 try {
   applyEdits({});
@@ -43,9 +51,11 @@ ok(threw, "data that is not a list is refused");
 
 // Markup
 const widgets = bands.flatMap((id) => band(id).elements.flatMap((c) => c.elements));
-ok(widgets.length === sections.length * 3, "three widgets a section: question, answer with what to check, table");
+ok(widgets.length === (sections.length - 1) * 3 + 2, "three widgets a section: question, answer with what to check, table; two in the security section");
 ok(widgets.filter((w) => w.widgetType === "heading").every((w, i) => w.settings.header_size === "h2" && w.settings.title.endsWith("?")), "each question is an H2");
-for (const s of sections) {
+const sec = sections[0];
+ok(sec.band === SECURITY && sec.points.every(([lead, text]) => pointsHtml(sec).includes(`<li><strong>${lead}</strong> ${text}</li>`)) && pointsHtml(sec).includes(`href="${sec.risk.url}"`), "the security section: every point, and the incident with its source link");
+for (const s of sections.slice(1)) {
   const h = tableHtml(s);
   ok((h.match(/<tr>/g) || []).length === s.rows.length + 1 && (h.match(/scope="row"/g) || []).length === s.rows.length, `${s.question}: one table row per row, each with a row heading`);
   ok((h.match(/<!-- Source: https:\/\/fusionsignage\.com\.au\//g) || []).length === (s.vs_src ? s.rows.length : 0), `${s.question}: every vendor cell carries its source`);

@@ -1523,3 +1523,30 @@ export function requestChangesPrompt(t, { links = [], waitingOn = [], blocks = [
   return lines.filter(Boolean).join("\n\n");
 }
 export const requestChangesUrl = (t, ctx) => `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(requestChangesPrompt(t, ctx))}`;
+
+// ── Where a ticket stands (KB-CTX-3) ──────────────────────────────────────
+// One or two plain lines for the top of its comments: where it is and what
+// happens next. Worked out from the ticket itself, so it is right at every
+// stage without anyone writing it. name(email) → the person's name; lock: its
+// kanbanLocks doc or lockOf() result.
+export function kanbanStanding(t, { name = (e) => String(e).split("@")[0], lock = null } = {}) {
+  if (!t || !t.status) return [];
+  const cut = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x; };
+  const who = t.assignee ? name(t.assignee) : "";
+  if (t.status === "done") return t.resolution === "withdrawn" ? ["Withdrawn. Nothing more is planned."] : ["Completed. Nothing more to do."];
+  const total = Number.isInteger(t.agentTotal) ? t.agentTotal : 0, built = Number.isInteger(t.agentDone) ? t.agentDone : 0;
+  const agents = total ? ` ${built} of ${total} agent ticket${total > 1 ? "s" : ""} built.` : "";
+  const open = lock && lock.locked ? (lock.open || (lock.waitingOn || []).filter((r) => !r.closed)) : [];
+  if (open.length) return [`Waiting for ${cut(open[0].title || open[0].key, 70)}${open.length > 1 ? ` and ${open.length - 1} more` : ""}.`, "Next: it unlocks by itself once that is delivered."];
+  const sentBack = normNeedsWork(t.needsMoreWork);
+  if (sentBack && ADVANCE_FROM.includes(t.status)) return [`Sent back from testing: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} fixes it and sends it back to testing.`];
+  const at = `${statusLabel(t.status, null)}${who ? `, with ${who}` : ", not assigned"}.${agents}`;
+  const next = {
+    backlog: who ? `${who} checks it and moves it to Ready for Dev.` : "someone takes it.",
+    "ready-for-dev": who ? `${who} starts it.` : "someone takes it.",
+    "in-progress": total && built < total ? "the agents finish building, then it goes to testing." : `${who || "someone"} finishes it and sends it to testing.`,
+    "ready-for-testing": who ? `${who} tests it.` : "someone tests it.",
+    approved: "it is released, then marked Completed.",
+  }[t.status];
+  return next ? [at, `Next: ${next}`] : [at];
+}

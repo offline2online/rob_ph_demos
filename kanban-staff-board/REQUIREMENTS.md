@@ -101,8 +101,8 @@ button (link icon, beside Watch and Flag; not shown on a new, unsaved
 ticket). One click copies the ticket's address to the clipboard and confirms
 with a "Link copied" toast and a tick on the button for two seconds. If the
 browser will not copy, the toast shows the address to copy by hand. On a phone
-the header's Watch and Flag buttons are icon-only so the five controls fit on
-one line. AC: open PH-20, click Share link, the clipboard holds
+the header's Watch and Flag buttons are icon-only so its controls (six with the
+⋮ menu, KB-CTX-4) fit on one line. AC: open PH-20, click Share link, the clipboard holds
 `…#staff-kanban/ticket/PH-20`, "Link copied" shows, and that link opens PH-20.
 
 **KB-LINK-4 Copy link on the card.** Every card on the board has a **Copy
@@ -701,6 +701,51 @@ agent ticket's column, owner, blocked state and last failure reason, read-only, 
 live. TC-71, TC-72, `kanban-mcp.test.js` ("send to agent: …", "agent status roll-up: …")
 and `kanban-core.test.mjs`.
 
+**KB-CTX Agent context, short comments and active work (22 Dec 2026, ticket
+R5nDyepqJ5b6v34kp4X2).** Agents keep a ticket's full working context in one file
+and people read short comments, the same way as on the Agent Board: the same file,
+storage rules and MCP tools (`backlog-tracker/functions/ticket-context.js`), under
+this ticket's key. What only this board needs is in `functions/kanban-context.js`.
+- **KB-CTX-1 One file per ticket.** A **Current state**, rewritten each session
+  (what is being done, decisions, what is left), and a dated, append-only
+  **History**, where a replaced current state is kept. Agents read and write it by
+  key with `get_ticket_context`, `set_ticket_state` and `append_ticket_context`
+  (`itemId`: `PH-12`). Any editor may write it and any member may read it, as for
+  the ticket.
+- **KB-CTX-2 Short comments.** A comment sent over MCP (`kanban_comment`,
+  `kanban_edit_comment`), or written by the automation account, is at most 2 lines
+  and 160 characters. A longer one is not refused: the ticket shows a short version
+  and its full text goes to the History in the same write. Mentions notify as
+  before. A comment a person types or dictates on the board is never changed.
+- **KB-CTX-3 Where it stands.** One or two lines above the comments say where the
+  ticket is and what happens next ("In Progress, with Lê Quang Huy. 1 of 3 agent
+  tickets built." / "Next: …"), worked out from the saved ticket, its lock and its
+  Needs more work stamp (`kanbanStanding`), so they are never out of date.
+  `kanban_get_task` returns them as `standing`.
+- **KB-CTX-4 Reviewable, not shown.** A saved ticket's header has a **⋮** menu with
+  **View agent context**: the file, read-only, over the ticket, history folded. It
+  is read only when opened, and nothing else on the ticket or the board shows it.
+- **KB-CTX-5 Active work in one call.** `kanban_active_context` returns each of a
+  person's assigned tickets in **In Progress**, then in **Ready for Dev**, in the
+  board's order, with its current state (a ticket with none yet: the start of its
+  description). Backlog tickets are left out: the person has not checked them yet.
+  Yours by default; only an admin may ask for another person's. This limits the
+  call, not who can read a ticket.
+- **KB-CTX-6 Sent to agents.** Each agent ticket made from this one starts with
+  this ticket's current state (when it has one) as its own, and this ticket's
+  History links to them. When an agent ticket this one lists goes live, its final
+  summary is added to this ticket's History, once.
+- **KB-CTX-7 Closing.** Completed or Withdrawn writes a final summary (what it was
+  for, criteria, agent tickets, the last current state) as the current state and
+  closes the file: the write tools refuse. Moving the ticket out of that column
+  opens it again.
+AC: a member with tickets in Backlog, Ready for Dev and In Progress gets the last two,
+In Progress first; a colleague's is refused, an admin's request answered; a long
+comment over MCP shows two lines and is whole in the History; ⋮ → View agent context
+opens it read-only; a completed ticket's file is closed and a reopened one's is open.
+KB-C43, `kanban-mcp.test.js` ("context: …", "active context: …"),
+`kanban-core.test.mjs` (kanbanStanding) and `kanban-rules.test.js`.
+
 **KB-TASK-6 Ticket search picker.** Wherever a ticket is chosen (linked
 tickets, adding an existing ticket to an epic) the user types a number (`36`,
 `PH-36`) or words from the title or description; results rank exact key, key
@@ -1063,7 +1108,7 @@ server, attributed to the calling member: `kanban_list_tasks` (filters as on
 the board), `kanban_get_task`, `kanban_create_task`, `kanban_update_task`,
 `kanban_move_task` (status + resolution; applies the testing hand-off),
 `kanban_assign_task`, `kanban_comment`, `kanban_edit_comment` / `kanban_delete_comment` (by `commentId`, which `kanban_get_task` returns with each comment; your own comments only, an admin deletes any), `kanban_flag_task`,
-`kanban_create_tasks` (up to 100 tickets in one call: the same fields as `kanban_create_task` plus a temporary `ref` that other rows use as their `epic`, the whole batch validated first with every problem returned by row and field, nothing written if any row fails unless `partial: true`, `dryRun` to validate only; keys from one counter transaction, writes in batches under 500, 500 tickets an hour per member, one audit row per call), `kanban_my_work` (the caller's open tickets by column, overdue, due this week, flagged, unread count), `kanban_create_contract_ticket` (API contract first: one all-or-nothing step creates the interface, an `api-contract` ticket with `project` and `interfaceId`, and "blocks" links to each named story, stored on both tickets; every problem returned together, nothing created on any; `kanban_get_task` returns `interface` {id, name, docsUrl} and the modal shows "Interface: <name>" linking to the project's Docs page),
+`kanban_create_tasks` (up to 100 tickets in one call: the same fields as `kanban_create_task` plus a temporary `ref` that other rows use as their `epic`, the whole batch validated first with every problem returned by row and field, nothing written if any row fails unless `partial: true`, `dryRun` to validate only; keys from one counter transaction, writes in batches under 500, 500 tickets an hour per member, one audit row per call), `kanban_my_work` (the caller's open tickets by column, overdue, due this week, flagged, unread count), `kanban_active_context` (KB-CTX-5), `kanban_create_contract_ticket` (API contract first: one all-or-nothing step creates the interface, an `api-contract` ticket with `project` and `interfaceId`, and "blocks" links to each named story, stored on both tickets; every problem returned together, nothing created on any; `kanban_get_task` returns `interface` {id, name, docsUrl} and the modal shows "Interface: <name>" linking to the project's Docs page),
 `kanban_list_notifications` (unread first; `unread_only`, `limit`), `kanban_mark_notifications_read` (`ids` or `all`),
 `kanban_search_tickets`, `kanban_release_report`, `kanban_check_criteria` (tick or
 untick acceptance criteria by id, KB-TASK-12), `kanban_attach_file` (a
@@ -1138,7 +1183,9 @@ stored by lowercased email; release ids are the console's `releases` ids.
 | `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at}` or null, KB-BOARD-5a), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
 | `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `lockOverride` (`{by, at, reason, blockers[]}`, an admin's unlock, KB-TASK-5b; admin-only in rules, cleared by the server), `questionReview` (`{since: {questionId: date}, raisedAt}`, only on the Answer Engine's review ticket, written by the server; KB-TASK-12b), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By`. A link's `key` is a PH key or, on blocks / is blocked by, an Agent Board ticket id (KB-TASK-5b) |
 | `kanbanLocks/{PH-n}` | Cross-board dependencies (KB-TASK-5b), written only by the server (`functions/kanban-deps.js`), read by every member: `key`, `locked`, `overridden`, `override`, `waitingOn[]` and `blocks[]` (`{board: "kanban"\|"agent", key, title, column, status, delivered, closed, gone, withdrawn}`), `updatedAt`. Exists only for a ticket with a blocks / is blocked by link; `firestore.rules` reads `locked` to refuse a move past Ready for Dev |
-| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit) |
+| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit; `"mcp"` when an agent sent it), `contextId` (the History entry holding its full text, once shortened, KB-CTX-2) |
+| `kanbanTasks/{PH-n}/context/state` | The agent context's current state (KB-CTX): `current` (Markdown, at most 100,000 characters), `updatedAt/By`, `closed`, `closedAt`. Members read; no browser writes |
+| `kanbanTasks/{PH-n}/contextHistory/{id}` | Its History, one document per entry: `at`, `author`, `kind`, `text`, `part` / `parts` (a very long entry). Append-only; no browser writes |
 | `kanbanTasks/{PH-n}/activity/{id}` | `who`, `at`, `text` (moves, field changes with old and new value, links, flags); append-only. The History tab reads these lines back (KB-HIST-1) |
 | `kanbanCounters/main` | `nextNumber`, advanced in the same transaction as the ticket it numbers |
 | `kanbanSettings/main` | `fields {key: {show, required}}`, `tester`, `currentRelease`, `releaseDates {releaseId: date}`, `labels[]`, `firstNames {email: name}`, `linksTwoSidedAt` (server-stamped), `updatedAt/By` |

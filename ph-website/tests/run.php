@@ -770,6 +770,12 @@ ok( 0 === $alt_rc, 'alternatives.test.php: ' . implode( ' ', $alt_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/alternatives-pages.test.mjs' ) . ' 2>&1', $altp_out, $altp_rc );
 ok( 0 === $altp_rc, 'alternatives-pages.test.mjs: ' . implode( ' ', $altp_out ) );
 
+/* Cyber security as a core selling point (24 Dec 2026, CxXjJCQ1xd1Wp6LxGYyW): one wording on thirteen pages, what may not be claimed, and the Elementor edits; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/security-claim.test.php' ) . ' 2>&1', $sec_out, $sec_rc );
+ok( 0 === $sec_rc, 'security-claim.test.php: ' . implode( ' ', $sec_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/security-pages.test.mjs' ) . ' 2>&1', $secp_out, $secp_rc );
+ok( 0 === $secp_rc, 'security-pages.test.mjs: ' . implode( ' ', $secp_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );

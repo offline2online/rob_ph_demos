@@ -71,11 +71,14 @@ function makeSources(origin) {
     kanban: {
       collection: "kanbanTasks",
       sub: "comments",
+      // Its agent context's current state (ticket-context.js), as a ticket's is.
+      file: "context",
       build(id, d, comments) {
+        const file = ((comments && comments.file) || []).map((c) => str(c && c.current)).filter((t) => t.trim());
         const said = (comments || []).map((c) => ({ text: str(c.text) || core.stripTags(c.html), at: c.createdAt || c.at }));
         return {
           title: `${str(d.key) || id} ${str(d.title)}`.trim(),
-          text: join(core.stripTags(d.description), lines(d.labels), commentText(said)),
+          text: join(core.stripTags(d.description), lines(d.labels), commentText(said), file.length ? `Agent context: ${file[0].slice(0, 20000)}` : ""),
           projectId: str(d.project) || null, status: str(d.status) || "backlog", type: str(d.type) || "task",
           owner: str(d.assignee).toLowerCase() || null,
           open: d.open !== false && d.status !== "done", archived: false,

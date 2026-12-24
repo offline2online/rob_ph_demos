@@ -244,7 +244,12 @@ html[data-page="staff-kanban"] .topbar { position: relative; }
 .kb-task-flag.on { background: #faad14; color: #3d2a00; }
 /* Share link: an icon-only pill beside Watch and Flag; turns green for a moment once copied. */
 .kb-task-share { width: 36px; padding: 0; justify-content: center; flex: none; }
-/* On a phone the header holds the key and five controls: Watch and Flag become icon-only (their words stay for screen readers). */
+/* Its ⋮ menu opens the agent context, which lies over the ticket. */
+.kb-task-options .ticket-options-menu { left: auto; right: 0; min-width: 200px; }
+.kb-task-options .ticket-options-menu[hidden] { display: none; }
+.kb-task-options .options-menu-item { justify-content: center; }
+#tc-backdrop { z-index: 50; }
+/* On a phone the header holds the key and six controls: Watch and Flag become icon-only (their words stay for screen readers). */
 @media (max-width: 640px) {
   .kb-modal-head-actions { gap: 4px; }
   .kb-modal-head-actions .kb-task-flag { width: 36px; padding: 0; justify-content: center; flex: none; }

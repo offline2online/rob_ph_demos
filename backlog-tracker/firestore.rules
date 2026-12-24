@@ -1989,6 +1989,18 @@ service cloud.firestore {
         allow read: if isBoardReader();
         allow write: if false;
       }
+      // The ticket's agent context (functions/ticket-context.js, KB-CTX): read
+      // by whoever may read the ticket, never written from a browser. The
+      // history is append-only for the automation account too.
+      match /context/{docId} {
+        allow read: if isBoardReader();
+        allow write: if isAutomationAccount();
+      }
+      match /contextHistory/{entryId} {
+        allow read: if isBoardReader();
+        allow create: if isAutomationAccount();
+        allow update, delete: if false;
+      }
       // Append-only: who moved, reassigned or flagged what, and when.
       match /activity/{entryId} {
         allow read: if isBoardReader();

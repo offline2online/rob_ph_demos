@@ -1527,4 +1527,31 @@ function requestChangesPrompt(t, { links = [], waitingOn = [], blocks = [], tick
 }
 const requestChangesUrl = (t, ctx) => `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(requestChangesPrompt(t, ctx))}`;
 
-module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts, APPROVAL_LABEL_RE, isApprovalTicket, approvalCriteria, approvalPlan, linksInHtml, CLAUDE_NEW_CHAT, requestChangesPrompt, requestChangesUrl };
+// ── Where a ticket stands (KB-CTX-3) ──────────────────────────────────────
+// One or two plain lines for the top of its comments: where it is and what
+// happens next. Worked out from the ticket itself, so it is right at every
+// stage without anyone writing it. name(email) → the person's name; lock: its
+// kanbanLocks doc or lockOf() result.
+function kanbanStanding(t, { name = (e) => String(e).split("@")[0], lock = null } = {}) {
+  if (!t || !t.status) return [];
+  const cut = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x; };
+  const who = t.assignee ? name(t.assignee) : "";
+  if (t.status === "done") return t.resolution === "withdrawn" ? ["Withdrawn. Nothing more is planned."] : ["Completed. Nothing more to do."];
+  const total = Number.isInteger(t.agentTotal) ? t.agentTotal : 0, built = Number.isInteger(t.agentDone) ? t.agentDone : 0;
+  const agents = total ? ` ${built} of ${total} agent ticket${total > 1 ? "s" : ""} built.` : "";
+  const open = lock && lock.locked ? (lock.open || (lock.waitingOn || []).filter((r) => !r.closed)) : [];
+  if (open.length) return [`Waiting for ${cut(open[0].title || open[0].key, 70)}${open.length > 1 ? ` and ${open.length - 1} more` : ""}.`, "Next: it unlocks by itself once that is delivered."];
+  const sentBack = normNeedsWork(t.needsMoreWork);
+  if (sentBack && ADVANCE_FROM.includes(t.status)) return [`Sent back from testing: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} fixes it and sends it back to testing.`];
+  const at = `${statusLabel(t.status, null)}${who ? `, with ${who}` : ", not assigned"}.${agents}`;
+  const next = {
+    backlog: who ? `${who} checks it and moves it to Ready for Dev.` : "someone takes it.",
+    "ready-for-dev": who ? `${who} starts it.` : "someone takes it.",
+    "in-progress": total && built < total ? "the agents finish building, then it goes to testing." : `${who || "someone"} finishes it and sends it to testing.`,
+    "ready-for-testing": who ? `${who} tests it.` : "someone tests it.",
+    approved: "it is released, then marked Completed.",
+  }[t.status];
+  return next ? [at, `Next: ${next}`] : [at];
+}
+
+module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts, APPROVAL_LABEL_RE, isApprovalTicket, approvalCriteria, approvalPlan, linksInHtml, CLAUDE_NEW_CHAT, requestChangesPrompt, requestChangesUrl, kanbanStanding };
