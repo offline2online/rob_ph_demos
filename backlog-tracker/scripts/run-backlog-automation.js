@@ -2321,10 +2321,9 @@ async function createNextWeeklyRun(cards, settings, now, series = null) {
 // ── The weekly blog post (lwxXgb1dPU9d3v2Yifrj, 23 Dec 2026) ───────────────
 // One PH Website ticket a week; the rules are in functions/weekly-blog.js. Every
 // run of this job: read the approval of each run that waits for one, settle what
-// ended, start the publish step of a run approved in time, then make sure the next
-// run is planned: a time on the series record, and a ticket from 24 hours before its
-// start (xiu0ADsPwCrGYTjnLMb3). A post is only ever scheduled by that publish step,
-// so nothing here can put an unapproved post live.
+// ended, start the publish step of a run approved in time, then make sure one
+// ticket is upcoming. A post is only ever scheduled by that publish step, so
+// nothing here can put an unapproved post live.
 async function kanbanTaskOrNull(key) {
   const k = String(key || "").trim().toUpperCase();
   return /^PH-\d+$/.test(k) ? getDocOrNull(`kanbanTasks/${k}`) : null;
@@ -2395,19 +2394,6 @@ async function sweepWeeklyBlog(now = Date.now()) {
     await patchItem(c.id, { ...weeklyPatch({ state: "cancelled", settledAt: new Date(now) }), scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
     Object.assign(c, { status: "archived", scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, state: "cancelled" } });
   }
-  // Its run is over 24 hours away: off the board until a day before it, when nextTicket brings
-  // this same ticket back. Neither a run nor a missed one.
-  for (const { card: c, at } of plan.withdraw) {
-    const stamp = new Date(now);
-    const notes = await appendNote(c, weeklyBlog.withdrawComment(at));
-    await patchItem(c.id, {
-      ...weeklyPatch({ state: "cancelled", settledAt: stamp, withdrawnAt: stamp }),
-      usageLimit: null, usageRestartAt: null, rebuildRequestedAt: null, startRetryAt: null, scheduledBuildAt: null,
-      status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString(),
-    });
-    Object.assign(c, { status: "archived", scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, state: "cancelled", settledAt: stamp, withdrawnAt: stamp } });
-    console.log(`[weekly-blog] ${c.id}: withdrawn, its run starts ${scheduleTime.formatSydney(at)}`);
-  }
   for (const h of plan.hold) {
     await patchItem(h.card.id, { scheduledBuildAt: new Date(h.at), usageLimit: null, usageRestartAt: null, rebuildRequestedAt: null, startRetryAt: null, updatedAt: new Date(now).toISOString() });
     h.card.scheduledBuildAt = h.at;
@@ -2424,30 +2410,14 @@ async function sweepWeeklyBlog(now = Date.now()) {
     console.log(`[weekly-blog] run now: ${asked.ticket ? `created ${asked.ticket.id}` : "a run is already under way, nothing created"}`);
   }
   let made = null;
-  if (plan.needsNext && weeklyBlog.nextDue(cards, settings, now, series)) {
+  if (plan.needsNext) {
     const count = weeklyBlog.missedInARow(cards);
     const last = cards.filter((c) => ["missed", "not-approved"].includes(c.weeklyCheck.state) && weeklyBlog.isRegular(c)).sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-    const next = weeklyBlog.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null, series);
-    let card = null;
-    if (next.revive) {
-      const { weeklyCheck, fields, notes: texts } = next.revive;
-      card = next.revive.card;
-      let notes;
-      for (const text of texts) notes = await appendNote(card, text);
-      await patchItem(card.id, { ...weeklyPatch(weeklyCheck), ...fields, notes, updatedAt: new Date(now).toISOString() });
-      Object.assign(card, fields, { weeklyCheck: { ...card.weeklyCheck, ...weeklyCheck } });
-    } else if (await createItem(next.id, next.fields)) {
-      card = { id: next.id, ...next.fields };
-      cards.push(card);
-    }
-    made = card && card.id;
-    console.log(`[weekly-blog] ${next.id}: ${made ? `${next.revive ? "brought back" : "created"}, starts ${scheduleTime.formatSydney(scheduleTime.toMs(card.scheduledBuildAt))}` : "already exists"}`);
-    // Made so late that its post's go-live time has passed too: missed now, or sweepScheduledBuilds,
-    // next in this same job, would start a draft that nobody can approve in time.
-    const late = card && weeklyBlog.runOutcome(card, now);
-    if (late) await settleBlogRun(card, late.action, late.reason, now);
+    const next = weeklyBlog.nextTicket(cards, settings, now, count && last ? { count, reason: last.weeklyCheck.missedReason || "no reason recorded" } : null);
+    if (await createItem(next.id, next.fields)) { cards.push({ id: next.id, ...next.fields }); made = next.id; }
+    console.log(`[weekly-blog] ${next.id}: ${made ? `created, starts ${scheduleTime.formatSydney(next.fields.scheduledBuildAt.getTime())}` : "already exists"}`);
   }
-  await syncSeries(seriesPath, series, weeklyBlog.seriesState(cards, series, settings, now), now);
+  await syncSeries(seriesPath, series, weeklyBlog.seriesState(cards, series, settings), now);
   return made;
 }
 

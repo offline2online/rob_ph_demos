@@ -455,10 +455,7 @@ post and its LinkedIn copy and raises one approval on Staff Kanban. The automati
 before 7:00 am Tuesday, a second short session schedules the post for 7:00 am.
 Not approved by then, the post stays a draft and nothing is published. Its Routine
 needs the personalisationhub.com WordPress MCP, the PH Agent Console connector and
-web search. As for every recurring task, a run's ticket exists only from 24 hours
-before its start; one found waiting earlier is withdrawn, and the same ticket comes
-back a day before the run with its comments and agent context. Full rules:
-`REQUIREMENTS.md` → "The weekly blog post".
+web search. Full rules: `REQUIREMENTS.md` → "The weekly blog post".
 
 ### The deployment train — one branch and one PR per project
 

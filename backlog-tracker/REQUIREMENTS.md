@@ -200,9 +200,6 @@ blog post".
 
 `nextRunAt` with no `nextItemId` is the usual state: a run has no ticket until 24
 hours before its start ("The Scheduled panel" → "A recurring run's ticket").
-`scheduleSeries/weekly-blog` may also carry `preparation: string | null`: what a
-session prepared for a coming run that has no ticket yet. The run's draft step reads
-it and sets it back to null; the automation never touches it.
 
 Every member may read it. Only an admin may change it from a browser, and only
 the first group's `frequency`, `enabled`, `paused` and the request times, stamped
@@ -5831,9 +5828,8 @@ generated copy), the page in `public/js/schedule-panel.js`.
   task. A run's ticket found waiting more than 24 hours ahead (made under the
   earlier rule, or left behind by a change of day or a resume) is withdrawn:
   archived with a comment, counted neither as a run nor as a missed one, and made
-  again a day before the start (the weekly blog post's is the same ticket brought
-  back: "The weekly blog post" → "The next run's ticket"). A ticket a person gave
-  another time by hand, a flagged one and a paused task's are left alone. A one-off ticket is the
+  again a day before the start. A ticket a person gave another time by hand, a
+  flagged one and a paused task's are left alone. A one-off ticket is the
   person's own ticket and is not affected: it waits in the panel as before.
 - **On the board or in the panel, never neither.** `scheduleWaiting` is the one
   test: in Backlog, with a start time, not building and not built. The column,
@@ -6224,29 +6220,11 @@ run".
   archived), `not-approved`, `missed` (the draft step reported no post or no
   approval ticket, broke, or did not start before its go-live time; or the publish
   step did not schedule the post) or `cancelled` (the series was switched off
-  before it started, or the ticket was only withdrawn: `withdrawnAt`). In the Scheduled panel a `not-approved` run shows as Missed
+  before it started). In the Scheduled panel a `not-approved` run shows as Missed
   with that reason, and the next ticket carries `startNotice {kind:
   "weekly-missed"}`.
-- **The next run's ticket** is made 24 hours before its start, never earlier (24 Dec
-  2026, ticket xiu0ADsPwCrGYTjnLMb3; the rule of "The Scheduled panel" → "A
-  recurring run's ticket"). Until then the run is `nextRunAt` on the series record,
-  with `nextItemId` null, which the panel shows (`nextPlanned`, `nextDue`). If the
-  automation was away for that whole day the ticket is still made, late; past its
-  post's go-live time it is recorded as missed at once and no draft is started.
-- **A ticket found waiting more than 24 hours ahead is withdrawn**: archived with a
-  comment, `weeklyCheck.state: "cancelled"` and `withdrawnAt`, neither a run nor a
-  missed one. A day before the next run the **same ticket** comes back (`reviveFor`):
-  in Backlog, open, with that run's time and title. So its comments, agent context
-  and history are never copied and cannot be lost, and one run never has two
-  tickets. It stays away while the series is off or paused. Left alone: a flagged
-  ticket, a paused task's, one a person gave another time and one whose build has
-  been asked for.
-- **What was prepared for a run is used by it.** The draft step reads its ticket's
-  comments and agent context first. A WordPress draft named there is that week's
-  post: no second post, no second approval ticket. Preparation goes on the run's
-  ticket or the series (`preparation`), never on a build ticket that holds the PH Website release
-  until the run (`ROUTINE_INSTRUCTIONS.md` → "The weekly blog run").
-- Pausing or removing the series holds or cancels
+- **Next week's ticket** is created as soon as this week's run has started, so the
+  panel always shows a next time. Pausing or removing the series holds or cancels
   a run that has not started; it never stops a draft that is already waiting for
   approval from being published when approved in time.
 - **Run now** makes one extra run (`weeklyCheck.extra`), refused while a run is

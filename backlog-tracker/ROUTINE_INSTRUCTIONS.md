@@ -2565,8 +2565,8 @@ Website ticket. The post goes live at 7:00 am Tuesday, Sydney time, **only if it
 was approved before then**. The fire text names the step, the go-live time and
 its `date_gmt`. It is a content run: no code, `patchFiles`, `patchReady`, status
 change or Agent Board ticket. The automation reads the approval, starts the
-publish step, settles the ticket and creates the next run's, 24 hours before its start
-(`functions/weekly-blog.js`, `sweepWeeklyBlog`). The site connection is the personalisationhub.com WordPress
+publish step, settles the ticket and creates next week's (`functions/weekly-blog.js`,
+`sweepWeeklyBlog`). The site connection is the personalisationhub.com WordPress
 MCP as `ph-mcp`, found as "PH Website builds: the personalisationhub.com
 WordPress MCP is the only site connection" says (native `ph-wordpress` tools, or
 `ph-wp-mcp.js`); the PH Agent Console's MCP tools (wait for them with
@@ -2578,31 +2578,7 @@ recorded as missed and nothing is published.
 **Heartbeat first**, then as the fire text says (`buildSession.phase` is
 `"reading"` while you research and `"building"` while you write).
 
-### Preparing a coming run (any session, before the run)
-
-(Ticket `xiu0ADsPwCrGYTjnLMb3`, 24 Dec 2026.) A topic request, a prepared
-WordPress draft or LinkedIn copy for a coming run goes on **that run's own
-ticket**, as a short comment with the details in its agent context, or, while the
-run has no ticket yet (it gets one only 24 hours before its start), on the
-**series**: its latest withdrawn run ticket if there is one (archived, with
-`weeklyCheck.withdrawnAt`; it comes back for the next run), otherwise the text
-field `preparation` of the task's record, `scheduleSeries/weekly-blog` (PATCH with
-`updateMask.fieldPaths=preparation`; say which run it is for). **Never leave it on a separate build ticket
-that sits in Ready for Testing on the PH Website release waiting for the run**:
-that holds up every other ticket on the release. If a build ticket did the
-preparation, hand it over as above and let that ticket finish by itself. Raise no
-approval ticket while preparing: the automation counts only one made after the
-run has started.
-
 ### Step: draft (Monday)
-
-**First read what was prepared**: this ticket's comments, its agent context
-(`backlogItems/<ticket id>/context/state`) and the `preparation` field of
-`scheduleSeries/weekly-blog` (set it to `null` once this run has used it). A topic asked for there is the topic. If a WordPress
-draft is named, use that draft: do the news scan and check its facts, update it in
-place (`ph-blog/update-post`, `status` `"draft"`, the fire text's `date_gmt`)
-where step 7 says create, and report its post id. Raise no second post and no
-second approval ticket: step 10's is the only one.
 
 1. **News scan first, before any topic decision.** Search the web, live, for
    the last seven days' news in (a) retail media, (b) digital signage, (c)
