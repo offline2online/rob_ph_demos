@@ -155,7 +155,7 @@
    "ownerPath": "/emarsys-alternatives/",
    "order": 1,
    "question": "Which platforms can replace Emarsys for retail marketing?",
-   "answer": "Braze covers messages triggered by customer behaviour, Klaviyo covers email and SMS for ecommerce brands, Insider One combines a customer data platform with a journey builder, Bloomreach joins messaging to site search, and Salesforce Marketing Cloud (now sold as Agentforce Marketing) covers cross-channel journeys. None of them is a like-for-like copy, so choose by the job you need done.",
+   "answer": "Braze covers messages triggered by customer behaviour, Klaviyo covers email and SMS for ecommerce brands, Insider One combines a customer data platform with a journey builder, Bloomreach joins messaging to site search, and Salesforce Marketing Cloud covers cross-channel journeys. None of them is a like-for-like copy, so choose by the job you need done.",
    "source": {
     "kind": "visibility",
     "ref": "omnichannel-personalisation-10"
@@ -187,8 +187,8 @@
     },
     {
      "kind": "external",
-     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
-     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "url": "https://www.salesforce.com/marketing/cloud/",
+     "title": "What is Marketing Cloud? A Comprehensive Guide",
      "publisher": "Salesforce"
     }
    ],
@@ -593,7 +593,7 @@
    "ownerPath": "/braze-alternatives/",
    "order": 1,
    "question": "Which platforms can replace Braze for a retailer?",
-   "answer": "Klaviyo covers email and SMS for ecommerce brands, MoEngage and CleverTap cover app-led messaging, Insider One combines a customer data platform with a journey builder, and Salesforce Marketing Cloud (now sold as Agentforce Marketing) suits teams already on Salesforce. For the physical store, Personalisation Hub runs the screens, virtual queues and staff tablets.",
+   "answer": "Klaviyo covers email and SMS for ecommerce brands, MoEngage and CleverTap cover app-led messaging, Insider One combines a customer data platform with a journey builder, and Salesforce Marketing Cloud suits teams already on Salesforce. For the physical store, Personalisation Hub runs the screens, virtual queues and staff tablets.",
    "source": {
     "kind": "visibility",
     "ref": "omnichannel-personalisation-16"
@@ -625,8 +625,8 @@
     },
     {
      "kind": "external",
-     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
-     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "url": "https://www.salesforce.com/marketing/cloud/",
+     "title": "What is Marketing Cloud? A Comprehensive Guide",
      "publisher": "Salesforce"
     },
     {

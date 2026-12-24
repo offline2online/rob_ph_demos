@@ -103,8 +103,8 @@ foreach ( $vendors as $k => $v ) {
 	}
 	\ok( count( $v['src'] ) >= 2 && '' !== $v['best'] && '' !== $v['covers'] && '' !== $v['store'], "$k: a sourced row with every cell filled" );
 }
-\ok( 'SAP Engagement Cloud (formerly SAP Emarsys)' === $vendors['emarsys']['name'] && 'Salesforce Marketing Cloud (now sold as Agentforce Marketing)' === $vendors['salesforce']['name'] && false !== strpos( $vendors['dynamicyield']['covers'], 'Owned by Mastercard' ), 'renamed and acquired vendors carry their current names' );
-\ok( false !== strpos( omni_get( 'emarsys-alternatives' )['answer'], 'SAP Engagement Cloud (formerly SAP Emarsys)' ) && false !== strpos( omni_get( OMNI_GUIDE )['answer'], 'SAP Engagement Cloud (formerly SAP Emarsys)' ) && false !== strpos( omni_get( 'salesforce-marketing-cloud-alternatives' )['keep'][0], 'now sold under the Agentforce Marketing name' ), 'the pages use the full current names in their text' );
+\ok( 'SAP Engagement Cloud (formerly SAP Emarsys)' === $vendors['emarsys']['name'] && 'Salesforce Marketing Cloud' === $vendors['salesforce']['name'] && 'https://www.salesforce.com/marketing/cloud/' === $vendors['salesforce']['src']['Marketing Cloud'] && false !== strpos( $vendors['dynamicyield']['covers'], 'Owned by Mastercard' ), 'renamed and acquired vendors carry their current names' );
+\ok( false !== strpos( omni_get( 'emarsys-alternatives' )['answer'], 'SAP Engagement Cloud (formerly SAP Emarsys)' ) && false !== strpos( omni_get( OMNI_GUIDE )['answer'], 'SAP Engagement Cloud (formerly SAP Emarsys)' ) && 0 === strpos( omni_get( 'salesforce-marketing-cloud-alternatives' )['keep'][0], 'Keep Salesforce Marketing Cloud if your sales and service teams' ) && false === stripos( file_get_contents( __DIR__ . '/../snippets/ph-industry-enhancements/omni-platforms.php' ), 'Agentforce Marketing' ), 'the pages use the full current names in their text' );
 \ok( false !== strpos( $vendors['braze']['covers'], 'Salesforce agreed to buy Braze' ), 'Braze: the agreed sale to Salesforce is stated' );
 
 /* Copy rules: pages, questions and the how-to band */

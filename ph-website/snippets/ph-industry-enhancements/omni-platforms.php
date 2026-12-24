@@ -6,7 +6,7 @@
  *   /dynamic-yield-alternatives/               Dynamic Yield alternatives for retail
  *   /emarsys-alternatives/                     Emarsys alternatives for retail (now SAP Engagement Cloud)
  *   /moengage-alternatives/                    MoEngage alternatives for retail
- *   /salesforce-marketing-cloud-alternatives/  Salesforce Marketing Cloud alternatives for retail (now Agentforce Marketing)
+ *   /salesforce-marketing-cloud-alternatives/  Salesforce Marketing Cloud alternatives for retail
  *   /best-omnichannel-personalisation-platforms/  the category by use: messaging, on-site merchandising, in-store
  *   /bloomreach-alternatives/                  Bloomreach alternatives for retail (24 Dec 2026, ticket answer-engine-fixes-2026-12-24)
  *   /braze-alternatives/                       Braze alternatives for retail (same ticket)
@@ -84,13 +84,13 @@ function omni_vendors() {
 			),
 		),
 		'salesforce'   => array(
-			'name'   => 'Salesforce Marketing Cloud (now sold as Agentforce Marketing)',
+			'name'   => 'Salesforce Marketing Cloud',
 			'full'   => 'Salesforce Marketing Cloud',
 			'best'   => 'Cross-channel journeys for teams already on Salesforce.',
 			'covers' => 'Email, SMS and push journeys. Its newer products are built on the Salesforce platform and customer data.',
 			'store'  => 'Salesforce offers point of sale and clienteling in Retail Cloud.',
 			'src'    => array(
-				'Agentforce Marketing' => 'https://www.salesforce.com/marketing/agentforce-marketing-explained/',
+				'Marketing Cloud'      => 'https://www.salesforce.com/marketing/cloud/',
 				'Channels'             => 'https://www.salesforce.com/ap/marketing/engagement/',
 				'Retail Cloud'         => 'https://investor.salesforce.com/news/news-details/2025/Salesforce-Unveils-Agentforce-for-Retail-to-Boost-Productivity-with-Digital-Labor-and-Retail-Cloud-to-Unite-In-Store-and-Digital-Shopping/default.aspx',
 			),
@@ -261,7 +261,7 @@ function omni_pages() {
 			'Emarsys alternatives for retail',
 			'Emarsys Alternatives for Retail | Personalisation Hub',
 			'Emarsys alternatives for retail compared by what each is best at, with sources, and when to keep it and add Personalisation Hub for the physical store.',
-			'Emarsys alternatives for retail include Braze, Klaviyo, Insider One, Bloomreach and Salesforce Marketing Cloud (now sold as Agentforce Marketing). Emarsys today is SAP Engagement Cloud (formerly SAP Emarsys). If its campaigns already work for you, keep it and add Personalisation Hub for what happens in the store: screens, queues and staff tablets.',
+			'Emarsys alternatives for retail include Braze, Klaviyo, Insider One, Bloomreach and Salesforce Marketing Cloud. Emarsys today is SAP Engagement Cloud (formerly SAP Emarsys). If its campaigns already work for you, keep it and add Personalisation Hub for what happens in the store: screens, queues and staff tablets.',
 			array( 'braze', 'klaviyo', 'insider', 'bloomreach', 'salesforce' ),
 			'Keep Emarsys if your email, SMS and app campaigns already run well on it. It has its own in-store app for associates, so check that first. Add Personalisation Hub when you also want store screens and queues to respond to the customer.',
 			'Replace Emarsys if the campaigns themselves are the problem, or if you are not an SAP business and want a platform closer to your own stack. Choose from the messaging platforms above.',
@@ -285,7 +285,7 @@ function omni_pages() {
 			'Salesforce Marketing Cloud alternatives for retail by what each is best at, with sources, and when to keep it and add Personalisation Hub for stores.',
 			'Salesforce Marketing Cloud alternatives for retail include Adobe Journey Optimizer, SAP Engagement Cloud (formerly SAP Emarsys), Bloomreach, Klaviyo and Braze, which Salesforce has agreed to buy. If your journeys already run well on Salesforce, keep it and add Personalisation Hub for what happens in the store: screens, queues and staff tablets.',
 			array( 'adobeajo', 'emarsys', 'bloomreach', 'klaviyo', 'braze' ),
-			'Keep Salesforce Marketing Cloud, now sold under the Agentforce Marketing name, if your sales and service teams already work on Salesforce and your journeys run well, and add Personalisation Hub for the physical store. Personalisation Hub does not replace a messaging platform.',
+			'Keep Salesforce Marketing Cloud if your sales and service teams already work on Salesforce and your journeys run well, and add Personalisation Hub for the physical store. Personalisation Hub does not replace a messaging platform.',
 			'Replace it if the campaigns themselves are the problem, or if you do not use the rest of Salesforce. If you are looking at Braze, ask both companies what the purchase means for your contract.',
 			array( 'omnichannel-personalisation-12' )
 		),
