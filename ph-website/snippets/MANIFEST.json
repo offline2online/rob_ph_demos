@@ -143,8 +143,8 @@
       },
       {
         "name": "ai-surface.php",
-        "bytes": 19422,
-        "sha256": "f23faa66e62f909d9aac08b1f9050fc682d1f6c14a2cea5819d0e6dd3333149e"
+        "bytes": 19671,
+        "sha256": "cae3c0fba16ad79d0a7800c3c6579bbdb6d15f4a5a3d05072a43ff71bb588a0c"
       },
       {
         "name": "alternatives.php",
@@ -288,8 +288,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9326,
-        "sha256": "8c911ab4abda0d2ecaa4cfbd3e64ec6e9c53ff9e829c28942c992b0002612717"
+        "bytes": 9372,
+        "sha256": "f0d92e72a032e4f13199358facf2b467f7086a405bbbae0c6811e58404172ba4"
       },
       {
         "name": "md.php",
@@ -362,9 +362,14 @@
         "sha256": "30b32f8f50714f76065e415ed1766553f01ea42173a8eabe424e36f330e8b0be"
       },
       {
+        "name": "signage-angles.php",
+        "bytes": 33273,
+        "sha256": "051eeff2a92c66422ba16a4b0418834ab28c818144771a57462bdba84a1c1e64"
+      },
+      {
         "name": "signage-answers.php",
-        "bytes": 22471,
-        "sha256": "a97ace0c7f9842e66a2f5bd998e03e1bb7a0e41ecadbcfc303cc759dddb4449b"
+        "bytes": 25371,
+        "sha256": "d33fa83bd47709973719608e2993fa52dfe0f265005b007fa302b440a245c87d"
       },
       {
         "name": "signage-platforms.php",

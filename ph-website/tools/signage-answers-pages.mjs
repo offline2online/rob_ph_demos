@@ -15,7 +15,8 @@
 // four straight after "Digital Signage by Industry" (ph-ds-industries). The same ticket rewords the hero intro and takes out the two low
 // sections the security section replaces (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Each is found by its CSS id: a band that is
 // already there is replaced in place by the current text, and everything else on the page is left byte for byte as it is, so another
-// ticket's change to the page is kept.
+// ticket's change to the page is kept. Three lower sections keep their heading and picture and have their text shortened to a summary that links
+// to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a page the sections link to is not published.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 export const PAGE_ID = 7020;
 export const ANCHOR = 'ph-ds-industries';
 export const SECURITY = 'ph-ds-security';
+/** The newer pages the sections link to: each is published before this page is edited. */
+export const LINKED = ['digital-signage-loyalty-pos-data', 'self-hosted-digital-signage', 'best-digital-signage-software-for-retail'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
 
@@ -66,6 +69,9 @@ export function pointsHtml(s) {
     Object.entries(s.links).map(([t, p]) => `<p>${a(t, p)}</p>`).join('')
   );
 }
+
+/** A lower section's summary: one paragraph that links to the page that now answers its subject. */
+export const summaryHtml = (parts) => `<p>${parts.map((x) => (Array.isArray(x) ? `<a href="${esc(x[1])}" style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(x[0])}</a>` : esc(x))).join('')}</p>`;
 
 /** One section's table. A cell about another vendor carries its source pages as an HTML comment, as the comparison pages do. */
 export function tableHtml(s) {
@@ -170,7 +176,7 @@ export function applyEdits(input) {
   const changes = [];
   const problems = [];
   if (!data.some((e) => cssId(e) === ANCHOR)) return { data, changes, problems: [`band #${ANCHOR} not found at the top level: nothing inserted`] };
-  const { hero, merged, sides } = content().page;
+  const { hero, merged, sides, summaries } = content().page;
   const has = (e, id) => e.id === id || (e.elements || []).some((x) => has(x, id));
   const top = data.findIndex((e) => has(e, hero.id));
   const intro = top < 0 ? null : find(data, hero.id);
@@ -187,6 +193,14 @@ export function applyEdits(input) {
       data.splice(i, 1);
       changes.push(`section "${title}" taken out (merged into #${SECURITY})`);
     }
+  }
+  for (const [id, s] of Object.entries(summaries)) {
+    const e = find(data, id);
+    if (!e) continue;
+    if (e.settings.editor === s.old) {
+      e.settings.editor = summaryHtml(s.new);
+      changes.push(`section text ${id} shortened to a summary with its link`);
+    } else if (e.settings.editor !== summaryHtml(s.new)) problems.push(`section text ${id} is not the text this edit replaces: look at the page first`);
   }
   if (problems.length) return { data, changes, problems };
   for (const [id, dir] of Object.entries(sides)) {
@@ -226,9 +240,10 @@ const wordsOf = (e, out = []) => {
 };
 /** True when the data carries every band with the current text. Elementor may add settings when it saves, so the text is compared, not the JSON. */
 export function isApplied(data) {
-  const { hero, merged } = content().page;
+  const { hero, merged, summaries } = content().page;
   const intro = find(data, hero.id);
   if (!intro || intro.settings.editor !== `<p>${hero.new}</p>` || data.some((e) => e.id in merged)) return false;
+  if (Object.entries(summaries).some(([id, s]) => { const e = find(data, id); return e && e.settings.editor !== summaryHtml(s.new); })) return false;
   return content().bands.every((id) => {
     const b = data.find((e) => cssId(e) === id);
     return !!b && JSON.stringify(wordsOf(b)) === JSON.stringify(wordsOf(band(id)));
@@ -307,6 +322,13 @@ async function main(argv) {
       console.log(`  => earlier draft ${o.id} of this ticket moved to the trash`);
     }
     return 0;
+  }
+  for (const slug of LINKED) {
+    const live = (await wp('GET', `/wp/v2/pages?status=publish&slug=${slug}`)).some((p) => p.slug === slug);
+    if (!live) {
+      console.log(`  ! /${slug}/ is not published yet, and the page would link to it: nothing was written`);
+      return 1;
+    }
   }
   const dir = arg('--snapshots');
   if (!dir) throw new Error('apply needs --snapshots <dir> (the page is saved there before it is changed)');
