@@ -519,6 +519,7 @@ as text until Anthropic switches on its MCP Apps host.
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
 | | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
+| recurring tasks (admin; see the end of this file) | | | | | |
 | | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (Answer Engine: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
@@ -823,6 +824,7 @@ seriesId, paused, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
 {itemId, state, at, sydney, label, reason}, needsLook}`, and for a recurring task
 `frequency` and its last 10 `pastRuns`. See `REQUIREMENTS.md` → "The Scheduled
 panel".
+
 
 ### Search & AI: competitors and the target to beat
 
@@ -2098,3 +2100,45 @@ Added from the data: "Search & AI: competitors and the target to beat".
   for data ownership."` Keep vendor
   names out of the notes' own wording and put any vendors the answer named in
   `otherVendors`, as on every other question.
+
+## Recurring scheduled tasks over MCP
+
+(23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w; `functions/scheduled-tasks.js`, rules in
+`functions/scheduled-tasks-core.js`.) A recurring task is created directly: no
+ticket has to be built first. It is one `scheduleSeries/{id}` record with `kind:
+"task"`, and it shows at once in its project's Scheduled panel with its next run.
+
+| Tool | Who | What it does |
+|---|---|---|
+| `list_scheduled_tasks` | anyone who can read the project | `{projectId, includeRemoved?}` → the project's recurring tasks: `seriesId`, `title`, `whatItDoes`, `instructions`, `runs` ("Tuesdays, 7:00 am"), `recurrence`, `model`, `ownerEmail`, `enabled`, `paused`, `nextRun: {sydney, label}`, `nextRunLabel`, `running`, `lastRun`, `needsLook` and the last 10 `pastRuns` (`{itemId, title, state, at: {sydney, label}, reason, summary}`). The automation's own series (the weekly check, Answer Engine fixes) are listed too, with `changedWith` naming where each is changed (the Scheduled panel, and `set_visibility_check_schedule` for those two). |
+| `create_scheduled_task` | admin | `{projectId, title, instructions, recurrence, model?, ownerEmail?, category?}`. `instructions` is what each run does: it becomes the Outcome of every run's ticket. |
+| `update_scheduled_task` | admin | `{seriesId, title?, instructions?, recurrence?, model?, category?, enabled?}`. `recurrence` takes only what changes. `enabled: true` switches a removed task on again. |
+| `pause_scheduled_task` / `resume_scheduled_task` | admin | `{seriesId}`. The panel's Pause and Resume. |
+| `delete_scheduled_task` | admin | `{seriesId}`. The panel's Remove schedule: the task is switched off, never erased. |
+
+- **`recurrence`**, always Sydney time and kept through daylight saving:
+  `{unit: "day", time}`, `{unit: "week", weekday, time, everyWeeks?: 1 | 2 | 4}` or
+  `{unit: "month", dayOfMonth: 1 to 28, time}`. `time` is `HH:MM`, 24-hour, not
+  02:00 to 02:59 (the clocks change then).
+- **Every time in these tools' answers is Sydney time**: an ISO time with Sydney's
+  offset (`sydney`) and a label (`Tue 29 Dec 2026, 7:00 am AEDT`). None is UTC.
+- **`model`**: `standard`, `advanced`, `fable` or `auto` (the default: the board
+  picks per run, as for any ticket).
+- **`ownerEmail`** is optional and may only be the caller's own email. The runs are
+  then that person's agent tickets and use their own Routine, and only they can
+  change, pause or resume the task. Any admin may still remove it.
+- **Each run** is an ordinary Backlog ticket the automation creates 24 hours
+  before the run (title `<task title>: <date>`, the instructions as its Outcome)
+  and starts at the set time. Until then the run is the task's `nextRun`, with no
+  ticket. It is built, tested and shipped like any other ticket. How it went is on
+  the task: `pastRuns` here, `scheduledTasks` in `list_backlog_items`, and the row
+  in the panel.
+- **What is refused**, with nothing written: a caller who is not an admin; an
+  unknown project or a Finalised one; instructions too thin to be an Outcome; an
+  owner other than the caller; another member's own task (except to remove it); a
+  21st active task in one project; a series the automation owns (use
+  the Scheduled panel, or `set_visibility_check_schedule` for the weekly check).
+- Each write is logged to `mcpAuditLog` under the caller's email. A pause or
+  resume that changed nothing is not logged.
+
+See `REQUIREMENTS.md` → "Recurring scheduled tasks over MCP".

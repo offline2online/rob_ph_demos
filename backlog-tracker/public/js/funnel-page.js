@@ -33,7 +33,7 @@ import { normaliseProspect } from "./prospects-core.js";
 import {
   EMPTY_FILTER, FILTER_LABELS, normaliseWebRow, joinOpportunities, joinLeads, buildFunnel, buildHeadlines, buildPaid, filterOptions, presetRange, previousRange,
   fmtCount, fmtPct, fmtChange, fmtDay, fmtMoney, ingestStatusView, ingestFailureText, fmtUpdated, ga4AccessLinks,
-  RANGE_PRESETS, activeFilterChips, sparkPoints, overNote,
+  RANGE_PRESETS, DEFAULT_PRESET, activeFilterChips, sparkPoints, overNote,
   buildIndustries, INDUSTRY_COLUMNS, ga4AudiencesUrl, buildChannels, CHANNELS, AI_CHANNEL,
   buildAiTraffic, aiChartPoints, AI_CHART_INFO,
 } from "./funnel-core.js";
@@ -68,8 +68,9 @@ export function mountFunnelPage({ db, apiHeaders, canEdit = () => false }) {
   const visibility = mountVisibilitySection({ db, $, steady, folds, canEdit });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
-  let filter = { ...EMPTY_FILTER, ...presetRange("30d"), compare: false };
-  let preset = "30d";
+  // The page opens on the last 7 days with Compare on (q6Za9vUPimOvn76w5cK8).
+  let filter = { ...EMPTY_FILTER, ...presetRange(DEFAULT_PRESET), compare: true };
+  let preset = DEFAULT_PRESET;
   let unsubs = [], started = false, built = false;
   let optionsKey = "";
   // By industry: the table's sort, and which row's "⋯" menu is open.

@@ -198,10 +198,27 @@ blog post".
 }
 ```
 
+`nextRunAt` with no `nextItemId` is the usual state: a run has no ticket until 24
+hours before its start ("The Scheduled panel" → "A recurring run's ticket").
+
 Every member may read it. Only an admin may change it from a browser, and only
 the first group's `frequency`, `enabled`, `paused` and the request times, stamped
 with their own address and the server's time (`firestore.rules`). Nobody creates
 or deletes one from a browser.
+
+**A task made over MCP** (23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w) has `kind:
+"task"` and the same fields, plus `instructions: string` (what each run does),
+`model: "standard" | "advanced" | "fable" | null` (null: the board picks),
+`ownerEmail: string | null`, `category: string | null`, `plannedAt` (the start the
+automation gave the upcoming ticket), `createdByEmail`, `createdVia: "mcp"` and,
+once removed, `removedAt` and `removedByEmail`. Its `frequency` always names its
+`unit`: `"week"` (the shape above), `"day"` (`every` 1) or `"month"` (`every` 1 and
+`dayOfMonth` 1 to 28). A frequency with no `unit` is weeks, which is how the two
+series above are stored. From a browser, an admin changes the same fields as for
+any series; a task with an owner is changed only by that owner, though any admin
+may switch it off (`enabled: false` alone); its name, instructions and model are
+changed over MCP only. A run's `state` may also be `"failed"`. See "Recurring
+scheduled tasks over MCP".
 
 `scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
 line, runDate, lost: [question ids]}]}`, the focus groups whose gap to the leader
@@ -2295,7 +2312,7 @@ entry `{target: "projectDoc" | "projectDoc.deleted", docId, projectId, name,
 contentMd, chars, replacedAt, replacedByEmail, via: "trigger"}` holding the
 BEFORE text. Creations, empty previous text, unchanged text and non-mirror
 documents record nothing. Sync writes to Requirements/README stay
-unrecorded (800k characters may not fit through a trigger event).
+unrecorded (1,000,000 bytes may not fit through a trigger event).
 
 **The rules enforce the same thing in the database** (`firestore.rules` →
 `projectDocs`). On a document that has a `sourcePath`, no caller but the
@@ -5768,6 +5785,19 @@ generated copy), the page in `public/js/schedule-panel.js`.
   "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
   throughout. A recurring task is one row whatever the number of its tickets; its
   past runs open in the row, each linking to its ticket.
+- **A recurring run's ticket is made 24 hours before its start, never earlier**
+  (ticket s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours
+  before the schedule commencement"). Until then the run is a time on its series
+  record (`nextRunAt`, `nextItemId` null) and the task's row in the panel shows it
+  as the next run, with a name that is not a link: there is no ticket in Backlog,
+  in the panel's lists or over MCP. The one rule is `seriesTicketDue` /
+  `SERIES_TICKET_LEAD_MS` in `public/js/schedule-time.js`, for every recurring
+  task. A run's ticket found waiting more than 24 hours ahead (made under the
+  earlier rule, or left behind by a change of day or a resume) is withdrawn:
+  archived with a comment, counted neither as a run nor as a missed one, and made
+  again a day before the start. A ticket a person gave another time by hand, a
+  flagged one and a paused task's are left alone. A one-off ticket is the
+  person's own ticket and is not affected: it waits in the panel as before.
 - **On the board or in the panel, never neither.** `scheduleWaiting` is the one
   test: in Backlog, with a start time, not building and not built. The column,
   its count, the project total, Ready for Dev, Groom Backlog and Select all leave
@@ -5790,7 +5820,8 @@ generated copy), the page in `public/js/schedule-panel.js`.
     time asks for a new one.
   - *Remove*, one-off: the ticket returns to Backlog. Recurring: the task is
     switched off and its upcoming ticket archived; switching it on again is
-    `set_visibility_check_schedule {enabled: true}`. Until the automation has
+    `set_visibility_check_schedule {enabled: true}` (a task made over MCP:
+    `update_scheduled_task {enabled: true}`). Until the automation has
     archived it, that ticket keeps a row saying its schedule was removed, with
     no actions.
   - *Every 2 weeks or more* counts from the last planned run: the next one is
@@ -5809,6 +5840,82 @@ generated copy), the page in `public/js/schedule-panel.js`.
   `test/firestore-rules.test.js`, `test/mcp-server.test.js`, and the
   console-click scenarios "scheduled panel: …".
 
+## Recurring scheduled tasks over MCP
+
+Ticket 6BjqQaeN0XKqfcRPYq4w (Rob, 23 Dec 2026): a recurring job used to need a
+ticket that built it before it appeared in a project's Scheduled panel. An agent
+now creates one directly. Rules in `functions/scheduled-tasks-core.js`, the tools
+in `functions/scheduled-tasks.js`, the automation's step `sweepScheduledTasks` in
+`scripts/run-backlog-automation.js`.
+
+- **The tools.** `create_scheduled_task` (project, title, instructions,
+  recurrence, model, optional owner), `list_scheduled_tasks`,
+  `update_scheduled_task`, `pause_scheduled_task`, `resume_scheduled_task` and
+  `delete_scheduled_task`. Arguments and answers: `MCP.md` → "Recurring scheduled
+  tasks over MCP".
+- **It appears straight away.** The tool writes the series record with its next
+  run, so the project's Scheduled panel and `list_backlog_items` `scheduledTasks`
+  show the task and its next run (Sydney time) before any ticket exists. The row
+  reads "Updating, within a few minutes" until the automation has taken the
+  task up.
+- **Recurrence.** Every day; every 1, 2 or 4 weeks on a weekday; or monthly on a
+  day from 1 to 28 (so every month has it). Always at a Sydney wall-clock time,
+  kept through daylight saving, and never 2:00 to 2:59 am. The panel shows "Every
+  day, 7:00 am" and "Monthly on the 1st, 7:00 am"; its Edit dialog offers the time
+  for a daily task and the day and time for a monthly one, and never changes the
+  unit.
+- **A run is an ordinary ticket, made 24 hours before its start.** The rule for
+  every recurring task applies ("The Scheduled panel" → "A recurring run's
+  ticket"): until a day before, the run is a time on the task (`nextRunAt`) and
+  its row in the panel, with no ticket. Then the automation makes its one
+  upcoming ticket: in Backlog, waiting in the panel, titled `<task>: <date>`, with
+  the instructions as its Outcome and the other three sections left for the build
+  session, the task's model, and `scheduleSeriesId`. The scheduler starts it at
+  its time and it is built, tested and shipped like any other ticket. Its id is
+  the task and the planned start, written create-only, so a run is never made
+  twice. If the automation was away for the whole day before a start, the ticket
+  is still made, late, and the usual rules start it or record it as missed.
+- **How a run went** is read from its ticket onto the task (`runs`): running,
+  finished (with where the ticket is: Built, Ready for Testing, Approved for
+  Deployment, Live), failed with the session's error, or missed with the reason.
+  The panel's row, its past runs and its amber badge, and `scheduledTasks` and
+  `list_scheduled_tasks` over MCP, all show it.
+- **Not stacked.** A run that falls due while the run before it is still being
+  built is skipped: its ticket is archived as missed with that reason, and the run
+  after it is planned as usual. A run already built and waiting for a tester does
+  not hold the next one.
+- **Change, pause, resume, remove** behave as the panel's own actions. A changed
+  time moves the next run within a few minutes; a ticket it already has moves with
+  it when the new start is a day away or less, and is otherwise withdrawn (archived
+  with a comment, neither a run nor a missed one) and made again a day before,
+  unless a person gave that ticket its own time or it is flagged. Paused: nothing
+  starts, nothing is made and no run is missed; a run whose time passed while
+  paused moves to the next start. Removed
+  (`delete_scheduled_task`, or Remove schedule): the task is switched off, its
+  upcoming ticket is archived and it leaves the panel; its record and past runs
+  are kept, and `update_scheduled_task {enabled: true}` switches it on again, with
+  a new ticket for its next start. New
+  instructions apply from the next ticket made.
+- **Who.** The same rule as the panel: only an admin creates or changes a
+  recurring task; anyone who can read the project can list them. An owner is
+  optional and can only be the caller: the runs are then that person's agent
+  tickets, started on their own Routine, so only they change, pause, resume or run
+  the task, in the tools, the panel and `firestore.rules` alike. Any admin may
+  still remove it, since stopping it uses nobody's Routine.
+- **Limits.** At most 20 active tasks made this way per project; a title of 120
+  characters; instructions of 8,000, and enough of them to be an Outcome. A
+  Finalised project takes none, and while a project is Finalised the automation
+  makes and moves no run ticket for its tasks.
+- **Sydney time only.** No answer of these tools carries a UTC time: each time is
+  an ISO time with Sydney's offset and a label.
+- **Audit.** Every write is a row in `mcpAuditLog` under the caller's email.
+- **The server instructions** name the five write tools. To stay within the
+  3,700 characters a host delivers whole, they no longer list the read tools of
+  concepts, leads, prospects and skills; those are in the tool list as before.
+- **Tests**: `test/scheduled-tasks.test.js`, `test/schedule-time.test.mjs`,
+  `test/mcp-server.test.js`, `test/firestore-rules.test.js` and the console-click
+  scenario "scheduled panel: a task made over MCP …".
+
 ## The weekly visibility check
 
 Ticket mtJeb2vTSrLvt3oFeniY (22 Dec 2026): "Each week, when that ticket is
@@ -5821,13 +5928,16 @@ complete, it schedules a new ticket for the following week." Rules in
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
   How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
   changed in the Scheduled panel or with the admin MCP tool
-  `set_visibility_check_schedule`; the upcoming ticket follows it unless a person
-  moved that ticket's time. The automation makes the record once, from the earlier
+  `set_visibility_check_schedule`; the planned run follows it, and so does its
+  ticket once it has one (from 24 hours before the start), unless a person
+  moved that ticket's time. A change that puts the run more than 24 hours away
+  withdraws the ticket instead of moving it. The automation makes the record once, from the earlier
   `consoleConfig/weeklyVisibility` setting (not read after that), and earlier run
   tickets join it (`scheduleSeriesId`).
 - **Paused.** No run is started and no ticket created, and an unstarted run is not
   a missed week; a run already going finishes. The upcoming ticket keeps its time.
-  On resume, a run whose time has passed moves to the next start; it is never
+  On resume, a run whose time has passed moves to the next start (its ticket is
+  withdrawn when that is more than 24 hours away, and made again a day before); it is never
   fired late. The series step runs before `sweepScheduledBuilds`, which also
   refuses a paused series' run by itself. A run that was due but had not begun when
   the check was paused (a usage limit held it, or its fire was to be retried) gets its time back and
@@ -5890,10 +6000,16 @@ complete, it schedules a new ticket for the following week." Rules in
 - **A Claude usage limit is not a miss.** The run stops with the tag and starts
   again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
   release does not hold its restart.
-- **Exactly one upcoming ticket.** The automation creates it, never the session,
-  only when no run is open, with an id made from the planned day and a
-  create-only write, so repeating the step creates nothing. A deleted ticket is
-  replaced; switching the check off is how it stops.
+- **At most one upcoming ticket, made 24 hours before its start.** The automation
+  creates it, never the session, only when no run is open and the planned start
+  is 24 hours away or less (`nextDue`), with an id made from the planned day and a
+  create-only write, so repeating the step creates nothing. Before that the run
+  is only `nextRunAt` on the series record, which the panel shows. A "Last weekly
+  check was missed" notice goes on the ticket when it is made. A deleted ticket is
+  replaced; switching the check off is how it stops. If the automation was away
+  for the whole day before a planned start, the ticket is still made, late, and
+  the usual rules start it or record it as missed, so no week is skipped silently
+  (not after a pause).
 - **It holds up nothing**: it joins no build lane, a closing release does not
   hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
   upcoming run alone.
@@ -9120,9 +9236,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   tooltip.
   - **Header row:** the title with its info tooltip and a **status pill**; on
     the right a segmented date control **7D · 30D · 90D · MTD · Custom**
-    (default 30D; Custom opens the from / to dates in a popover, and typing a
+    (default 7D; Custom opens the from / to dates in a popover, and typing a
     date selects Custom), a **Compare** switch and one **Filter** button (with
-    the number of applied filters).
+    the number of applied filters). **The page opens on the last 7 days with
+    Compare on** (23 Dec 2026, ticket q6Za9vUPimOvn76w5cK8; it was 30D with
+    Compare off): the 7 days ending today against the 7 days straight before
+    (`DEFAULT_PRESET` in `funnel-core.js`). The choice is not remembered:
+    every fresh load of the page starts there again.
   - **Filter sheet:** Filter opens a sheet holding Industry, Channel / source,
     Campaign, Ad group / creative, Company, Region / country and Content
     touched (each with its info tooltip), Clear all and Done. A side sheet on

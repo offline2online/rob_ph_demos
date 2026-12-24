@@ -306,6 +306,8 @@ assert.match(ingestFailureText(pcFail), /^Partner Central export didn't update \
   assert.deepStrictEqual(HEADLINES.map((h) => h.key), ["visitors", "aiAgents", "leads", "ace", "revenue"], "five cards: Human visitors, AI agent requests, Leads, ACE opportunities, Revenue");
   assert.deepStrictEqual(HEADLINES.slice(0, 2).map((h) => h.label), ["Human visitors", "AI agent requests"], "NWV0Ey4VthY6yRVkvwxV: Visitors reads Human visitors");
   assert.deepStrictEqual(RANGE_PRESETS.map(([, l]) => l), ["7D", "30D", "90D", "MTD", "Custom"]);
+  // q6Za9vUPimOvn76w5cK8: the page opens on 7 days.
+  assert.strictEqual((await import("../public/js/funnel-core.js")).DEFAULT_PRESET, "7d", "the page opens on the last 7 days");
   const wrows = [
     row("ga4-total", "2026-11-02", { users: 50 }), row("ga4-total", "2026-11-03", { users: 30 }), row("ga4-total", "2026-10-31", { users: 40 }),
     row("ga4-industry-users", "2026-11-02", { industry: "Telco", content: "Industry page", users: 9 }),

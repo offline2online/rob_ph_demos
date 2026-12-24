@@ -1935,13 +1935,73 @@ const scenarios = [
     },
   },
   {
+    name: "scheduled panel: a task made over MCP runs daily or monthly and keeps its unit when edited; an owner's task offers another admin only Remove",
+    seed: () => {
+      const s = only("b1");
+      const task = (name, frequency, more = {}) => ({ projectId: PID, kind: "task", name, description: "Writes the post and leaves a draft.", instructions: "Write the post.", frequency, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), runs: [], updatedAt: t(T0), syncedAt: t(T0), ...more });
+      s.docs.scheduleSeries = {
+        "task-month": task("Monthly numbers", { every: 1, weekday: "monday", time: "09:00", unit: "month", dayOfMonth: 1 }),
+        "task-day": task("Daily link check", { every: 1, weekday: "monday", time: "06:30", unit: "day" }, { nextRunAt: t(SCHEDULE_AT + 60000) }),
+        "task-week": task("Weekly blog post", { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, { nextRunAt: t(SCHEDULE_AT + 120000) }),
+        "task-theirs": task("Ada's own task", { every: 1, weekday: "monday", time: "08:00", unit: "day" }, { ownerEmail: "ada@ph.example", nextRunAt: t(SCHEDULE_AT + 180000) }),
+      };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
+      await c.boardReady();
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.waitText(row("task-month"), "Monthly on the 1st, 9:00 am");
+      await c.waitText(row("task-day"), "Every day, 6:30 am");
+      await c.waitText(row("task-week"), "Tuesdays, 7:00 am");
+      assert.match(await c.text(row("task-month")), /Writes the post and leaves a draft\./);
+      let n = 0;
+      c.at("monthly: day of the month and time");
+      await menu("task-month", "edit");
+      await c.waitText("#dialog-fields", "Day of the month");
+      await c.page.selectOption("#dialog-field-0", "15");
+      await c.page.fill("#dialog-field-1", "10:30");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-month-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      let w = await lastWrite("scheduleSeries/task-month", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "10:30", unit: "month", dayOfMonth: 15 });
+      await c.waitText(row("task-month"), "Monthly on the 15th, 10:30 am");
+      c.at("daily: only its time");
+      await menu("task-day", "edit");
+      await c.page.fill("#dialog-field-0", "07:45");
+      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "a daily task has no day to pick");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-day", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "07:45", unit: "day" });
+      c.at("weekly: the unit is kept");
+      await menu("task-week", "edit");
+      await c.page.selectOption("#dialog-field-1", "friday");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-week", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "07:00", unit: "week" });
+      c.at("another admin's own task: only Remove");
+      await c.click(`${row("task-theirs")} .sched-menu-btn`, "⋮ of an owner's task");
+      await c.waitText(`${row("task-theirs")} .project-options-menu`, "Only ada@ph.example can change this task");
+      for (const act of ["edit", "run-now", "hold-on"]) assert.strictEqual(await c.page.locator(`${row("task-theirs")} [data-act="${act}"]`).count(), 0, act);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/owner-menu-${c.width}.png` });
+      await c.click(`${row("task-theirs")} [data-act="remove"]`, "Remove schedule");
+      await c.click("#dialog-ok", "confirm Remove");
+      w = await lastWrite("scheduleSeries/task-theirs", ++n);
+      assert.deepStrictEqual([w.enabled, w.updatedByEmail, Object.keys(w).sort()], [false, "editor@ph.example", ["enabled", "updatedAt", "updatedByEmail"]]);
+      await c.hidden(row("task-theirs"));
+    },
+  },
+  {
     name: "scheduled panel: empty state, no badge at zero; the Epic view still reaches scheduled tickets; a non-admin can't change a recurring task",
     seed: () => {
       const s = only("b1");
       Object.assign(s.docs.backlogItems.b1, { boardOwnerEmail: "editor@ph.example" });
       s.docs.projects[PID].memberEmails = ["editor@ph.example"];
       s.docs.projects.p2 = { name: "Weekly Project", createdAt: t(T0), memberEmails: ["editor@ph.example"] };
-      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "hidden", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
+      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
       return s;
     },
     async run(c) {
@@ -1949,6 +2009,9 @@ const scenarios = [
       await c.page.selectOption("#board-group-by", "epic");
       await c.click('.sched-strip .sched-btn[data-project-id="p2"]', "Scheduled in Weekly Project, above the epic lanes");
       await c.waitText('.sched-row[data-row-id="weekly"]', "Mondays, 6:40 am");
+      // Its next run has no ticket until 24 hours before it (s6Z6U1Z7eiLydXhyDKK0): the row is there, its name is not a link.
+      await c.visible('.sched-row[data-row-id="weekly"] span.sched-name', "the task's name, as plain text");
+      assert.strictEqual(await c.page.locator('.sched-row[data-row-id="weekly"] button.sched-name').count(), 0, "no ticket to open yet");
       await c.click('.sched-row[data-row-id="weekly"] .sched-menu-btn', "⋮");
       await c.waitText('.sched-row[data-row-id="weekly"] .project-options-menu', "Only an admin can change");
       await c.page.keyboard.press("Escape"); await c.page.keyboard.press("Escape");
@@ -4685,7 +4748,13 @@ const scenarios = [
       await c.visible("#funnel-compare", "the Compare switch");
       await c.visible("#funnel-filter-btn", "the Filter button");
       assert.strictEqual(await c.page.locator("#funnel-page select:visible").count(), 0, "no dropdowns on the page");
-      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "true", "30D is the default");
+      // q6Za9vUPimOvn76w5cK8: the page opens on the last 7 days, compared with the 7 days before.
+      assert.strictEqual(await c.page.getAttribute('[data-preset="7d"]', "aria-pressed"), "true", "7D is the default");
+      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "false", "30D is no longer the default");
+      assert.strictEqual(await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000), 6, "7 days, today included");
+      assert.strictEqual(await c.page.isChecked("#funnel-compare"), true, "Compare is on by default");
+      assert.match(await c.text("#funnel-count"), / vs /, "the summary names the previous period");
+      await c.page.uncheck("#funnel-compare");
       const setRange = async (from, to) => {
         if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
         await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
@@ -4880,6 +4949,8 @@ const scenarios = [
       await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
       await c.visible("#funnel-ind", "the By industry section");
       await unfold(c, "industries");
       const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
@@ -4963,6 +5034,8 @@ const scenarios = [
       await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
       await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
       await c.visible("#funnel-ind", "the By industry section");
       await until(async () => (await c.page.$eval("#funnel-ind", (el) => el.dataset.mode)) === "industry-pages", "the industry-page fallback", 8000);
       const v = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="visitors"]`, (td) => td.textContent.trim());
