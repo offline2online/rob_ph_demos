@@ -1090,7 +1090,9 @@ ticket".
   `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
 - `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
   "visibility"`: this check's gap against the check before, over the questions answered in
-  both. `targetToBeat` is over the last four checks and does not decide it.
+  both. `targetToBeat` is over the last four checks and does not decide it. It also lists
+  `kind: "answer-engine"` while answers wait for the account owner and no account is marked
+  as one (24 Dec 2026): nobody can approve them until an admin sets the owner.
 
 ### Answer Engine over MCP
 
@@ -1202,7 +1204,8 @@ has passed its exact text in a run other than the one that wrote it.
 - **How Rob is asked**: one Staff Kanban ticket assigned to him (label `question-bank`), raised
   and kept up to date by the server, lists every question that is held, fact checked and could
   be published, live ones included. Never raise one yourself or per question; to get a held
-  question on it, record its fact check. Editing, moving or closing that ticket approves nothing.
+  question on it, record its fact check. With no account owner none can be raised, and
+  `get_pipeline_health` says so. Editing, moving or closing that ticket approves nothing.
   One he sent back is under `check: "failed"`, with his comment in `decision` (`waiting.decision`
   for a change): change the text.
 - **After any edit** to the question, answer or sources, a new check is needed. Order,

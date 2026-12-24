@@ -183,7 +183,7 @@ const events = (id) => [...col("siteQuestionHistory").values()].filter((h) => h.
     await inStep();
   });
 
-  await test("the lot is checked: empty, too many and repeated are refused; no owner means no ticket and an error logged", async () => {
+  await test("the lot is checked: empty, too many and repeated are refused; no owner means no ticket", async () => {
     for (const items of [[], Array(101).fill({ id: "x" }), [{ id: "a" }, { id: "a" }]]) assert.strictEqual((await decide(ROB, items)).statusCode, 409);
     const id = await hold(0), hash = await hashOf(id);
     assert.match((await decide(ROB, [{ id, hash, decision: "rejected", comment: " " }])).body.results[0].error, /comment/);
@@ -192,10 +192,85 @@ const events = (id) => [...col("siteQuestionHistory").values()].filter((h) => h.
     const { ownerEmail } = review;
     env.authState.users.delete(ROB);
     delete require.cache[require.resolve("../functions/site-questions-review")];
-    assert.strictEqual((await require("../functions/site-questions-review").keepQuietly("test")).action, "failed");
+    assert.strictEqual((await require("../functions/site-questions-review").keepQuietly("test")).action, "no-owner");
     assert.strictEqual(tickets().length, 0);
     env.authState.users.set(ROB, keep);
     assert.strictEqual(await ownerEmail(), ROB);
+  });
+
+  // The review module as a new server instance has it: no owner remembered.
+  const fresh = () => { delete require.cache[require.resolve("../functions/site-questions-review")]; return require("../functions/site-questions-review"); };
+  const setOwner = (on) => { env.authState.users.get(ROB).customClaims = on ? { owner: true } : { consoleRole: "admin" }; };
+  const marker = () => col("consoleConfig").get("siteQuestionsReview");
+  const cardState = require("../functions/card-state");
+
+  await test("no owner account and an answer waiting: Needs attention says so; once there is an owner the next run raises the one ticket and clears it", async () => {
+    setOwner(false);
+    const r = fresh();
+    assert.strictEqual((await r.keepQuietly("hourly")).action, "none");
+    assert.strictEqual(marker(), undefined, "nothing waits: nothing said");
+    const a = await hold(0, { check: false });
+    await r.keepQuietly("change");
+    assert.strictEqual(marker(), undefined, "not fact checked yet: it does not wait for the owner");
+    await checkIt(a);
+    assert.deepStrictEqual(await r.keepQuietly("change"), { action: "no-owner", count: 1 });
+    assert.strictEqual(tickets().length, 0);
+    const since = marker().noOwner.since;
+    let [e] = cardState.ownerAttention(marker(), Date.parse(since) + 3600e3);
+    assert.match(e.line, /^1 answer is waiting for a decision, and no account is marked as the account owner, so nobody can approve it\. .*CONSOLE_OWNER_EMAIL.*set-owner-claim\.js/);
+    assert.deepStrictEqual([e.kind, e.ageMs, e.warn], ["answer-engine", 3600e3, true]);
+    assert.ok(cardState.waitingOnMe(e, { email: KIT, canApprove: true }) && !cardState.waitingOnMe(e, { email: SAM, canApprove: false }), "an admin can fix it");
+    // Hourly again with nothing new: nothing is written. Another joins: the count follows, the start stays.
+    const written = marker();
+    await r.keepQuietly("hourly");
+    assert.strictEqual(marker(), written);
+    const b = await hold(1, { competitor: true });
+    await r.keepQuietly("change");
+    assert.deepStrictEqual(marker().noOwner, { since, count: 2 });
+    [e] = cardState.ownerAttention(marker());
+    assert.match(e.line, /^2 answers are waiting .*approve them\./);
+    // The claim is set: the very next run, on the same server instance, raises the ticket by itself.
+    setOwner(true);
+    assert.deepStrictEqual(await r.keepQuietly("hourly"), { action: "raise", key: "PH-1", count: 2 });
+    const [t] = tickets();
+    assert.deepStrictEqual([t.assignee, linked(t), t.due], [ROB, [a, b].sort(), review.addWorkingDays(review.sydneyDay(Date.now()), review.DUE_DAYS)]);
+    assert.deepStrictEqual(linked(t), await needsYou(), "the same questions as Needs you");
+    assert.strictEqual(marker().noOwner, undefined);
+    assert.deepStrictEqual(cardState.ownerAttention(marker()), []);
+    assert.strictEqual((await r.keepQuietly("hourly")).action, "none");
+    assert.strictEqual(tickets().length, 1);
+  });
+
+  await test("the missing owner is dropped when nothing waits any more, and said while a ticket is open too", async () => {
+    setOwner(false);
+    const a = await hold(0);
+    await fresh().keepQuietly("change");
+    assert.strictEqual(marker().noOwner.count, 1);
+    await bank.retireQuestion({ id: a, reason: "Not needed", runId: "w2" }, SAM);
+    assert.strictEqual((await fresh().keepQuietly("change")).action, "none");
+    assert.strictEqual(marker().noOwner, undefined);
+    setOwner(true);
+    await hold(1);
+    assert.strictEqual((await fresh().keepQuietly("change")).action, "raise");
+    setOwner(false);
+    await fresh().keepQuietly("hourly");
+    assert.deepStrictEqual([marker().key, marker().noOwner.count, openTickets().length], ["PH-1", 1, 1], "the ticket stays, and the gap is said");
+    await hold(2);
+    assert.strictEqual((await fresh().keepQuietly("change")).action, "update");
+    assert.strictEqual(marker().noOwner.count, 2, "kept when the ticket is brought up to date");
+    setOwner(true);
+    await fresh().keepQuietly("hourly");
+    assert.deepStrictEqual([marker().key, marker().noOwner], ["PH-1", undefined]);
+  });
+
+  await test("a sign-in lookup that breaks is not a missing owner: nothing is said, and the next run raises the ticket", async () => {
+    await hold(0);
+    const get = env.authState.users.get;
+    env.authState.users.get = () => { throw Object.assign(new Error("unavailable"), { code: "auth/internal-error" }); };
+    try { assert.strictEqual((await fresh().keepQuietly("hourly")).action, "failed"); } finally { delete env.authState.users.get; }
+    assert.strictEqual(env.authState.users.get, get);
+    assert.strictEqual(marker(), undefined);
+    assert.strictEqual((await fresh().keepQuietly("hourly")).action, "raise");
   });
 
   await test("the ticket is titled Answer Engine; an open one raised under the old name is retitled once, and nothing else on it changes", async () => {

@@ -655,6 +655,21 @@ function gapAttention(series, now = Date.now()) {
   }));
 }
 
+// Answers held for the account owner while no account is marked as the owner (24 Dec 2026), as an entry
+// for the same list. marker: consoleConfig/siteQuestionsReview, whose noOwner {since, count} the server writes
+// and drops (functions/site-questions-review.js). It waits on an approver: an admin sets the owner.
+function ownerAttention(marker, now = Date.now()) {
+  const gap = marker && marker.noOwner, n = gap ? Number(gap.count) || 0 : 0;
+  if (n < 1) return [];
+  const since = toMillis(gap.since) || 0;
+  return [{
+    kind: "answer-engine", id: "no-owner", projectId: null, projectName: "", title: "Answer Engine: no account owner to approve answers",
+    line: `${n} answer${n === 1 ? " is" : "s are"} waiting for a decision, and no account is marked as the account owner, so nobody can approve ${n === 1 ? "it" : "them"}. To fix it, set the CONSOLE_OWNER_EMAIL repository secret and run the Deploy backlog-tracker workflow with force ticked, or run scripts/set-owner-claim.js.`,
+    waitingOn: "approver", since: since ? new Date(since).toISOString() : null, ageMs: since ? Math.max(0, now - since) : 0, warn: true, action: "open", createdByEmail: null, state: "no-owner",
+    routedApproverEmail: null, routedDeployOwnerEmail: null,
+  }];
+}
+
 // "Waiting on me": the signed-in member created the card, was asked about it
 // (it waits on a decision and they filed it), or can approve (tester and
 // approver waits, for a member who may approve). Approval routing
@@ -684,4 +699,4 @@ function statusEnteredPatch(before, after, nowIso) {
   return { statusEnteredAt: nowIso };
 }
 
-module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, ALREADY_DEPLOYING, deployClickPending, deployClickWillHandOver, trainInFlight, deployInFlight };
+module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, ownerAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, ALREADY_DEPLOYING, deployClickPending, deployClickWillHandOver, trainInFlight, deployInFlight };

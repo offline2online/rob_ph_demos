@@ -387,6 +387,13 @@ test("statusEnteredPatch: only a real status change, never a loop, a writer's ow
   assert.strictEqual(esm.statusEnteredPatch({ status: "x" }, undefined, "now"), null, "a delete");
 });
 
+test("ownerAttention: answers waiting with no account owner, only while the server says so", () => {
+  for (const m of [null, {}, { key: "PH-1" }, { noOwner: { since: iso(H), count: 0 } }]) assert.deepStrictEqual(esm.ownerAttention(m, NOW), []);
+  const [e] = esm.ownerAttention({ key: "", noOwner: { since: iso(5 * H), count: 83 } }, NOW);
+  assert.match(e.line, /^83 answers are waiting for a decision, and no account is marked as the account owner/);
+  assert.deepStrictEqual([e.ageMs, e.warn, esm.WAITING_ON.includes(e.waitingOn)], [5 * H, true, true]);
+});
+
 test("tools-unavailable (Flow 8/9): names the missing tool, waits on a decision, and shows on Needs attention", () => {
   const card = { id: "t1", projectId: "p", status: "backlog", title: "Hero copy", blocked: { reason: "tools-unavailable", missing: ["wordpress-mcp"], setAt: iso(30 * H) } };
   const st = esm.cardState(card, {}, NOW);

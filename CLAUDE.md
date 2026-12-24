@@ -322,7 +322,8 @@ Routine's `patchFiles` hand-back: that blocked six tickets at once on
 - **A value that truly has to name someone is configuration**: a User
   Management row, a Firestore config doc (`consoleConfig/identity`), a
   repository secret or Secret Manager — never the repo. (The owner claim's
-  `CONSOLE_OWNER_EMAIL` secret is optional: admins are User Management rows.)
+  `CONSOLE_OWNER_EMAIL` secret is not needed for admins, who are User Management
+  rows; the Answer Engine's review ticket and the owner's Approve do need it.)
   Scripts that use one must not print it (Actions logs here are public).
 - **Tests use fixture identities** on reserved domains: `owner@example.com`
   (with `owner: true` on its token), `owner.alias@example.com`,

@@ -2996,7 +2996,9 @@ const TOOLS = [
       let gaps = [];
       if (seeAll && (!a.projectId || a.projectId === weeklyVisibility.PROJECT_ID)) {
         const series = await db().collection("scheduleSeries").doc(weeklyVisibility.SERIES_ID).get();
-        gaps = cardState.gapAttention(series.exists ? series.data() : null, now);
+        const review = await db().collection(questionReview.MARKER[0]).doc(questionReview.MARKER[1]).get();
+        // And the answers held for the account owner while no account is marked as one.
+        gaps = [...cardState.gapAttention(series.exists ? series.data() : null, now), ...cardState.ownerAttention(review.exists ? review.data() : null, now)];
       }
       const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,

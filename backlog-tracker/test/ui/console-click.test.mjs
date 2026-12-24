@@ -2448,6 +2448,32 @@ const scenarios = [
     },
   },
   {
+    // 24 Dec 2026: answers waited for the account owner, no account was marked as one, and nothing said so.
+    name: "Needs attention: answers waiting with no account owner, how to fix it, and Open goes to Needs you",
+    hash: "",
+    seed: () => {
+      const s = only("l1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleConfig = { ...s.docs.consoleConfig, siteQuestionsReview: { key: "", busyUntil: 0, noOwner: { since: new Date(Date.now() - 2 * 3600_000).toISOString(), count: 83 } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="answer-engine"]';
+      await c.visible(row, "the missing owner is listed");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /no account owner to approve answers.*83 answers are waiting for a decision, and no account is marked as the account owner, so nobody can approve them\. To fix it, set the CONSOLE_OWNER_EMAIL repository secret and run the Deploy backlog-tracker workflow with force ticked, or run scripts\/set-owner-claim\.js\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/no-owner-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can fix it, so it waits on them");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible("#question-bank-page", "the Answer Engine");
+      assert.strictEqual(new URL(c.page.url()).hash, "#question-bank?needs=you");
+      await until(async () => (await c.page.getAttribute("#qb-needs", "aria-pressed")) === "true", "Needs you is on", 8000);
+    },
+  },
+  {
     // kBJU2GCKW9S6XGWTwK8T: Needs attention lives on the Dashboard only. Test
     // takes you to the Agent Board with the card in view; no other page has it.
     name: "Needs attention: on the Dashboard only; Test opens the Agent Board with the card in view",

@@ -32,7 +32,7 @@ import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js"
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, trainState, needsAttention, gapAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
+import { cardState, deployGate, trainState, needsAttention, gapAttention, ownerAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -492,6 +492,7 @@ let dashboardUiLoading = null;
 // (scheduleSeries). Declared up here because renderNow() draws from both.
 let schedulePanel = null;
 let scheduleSeries = [];
+let questionsReviewMarker = null; // consoleConfig/siteQuestionsReview: noOwner, for Needs attention
 let projects = [];
 let projectsLoaded = false;
 // releaseGroups/{id} (release-groups.js): projects that ship in one
@@ -3588,7 +3589,9 @@ function needsAttentionViewer() {
 function needsAttentionEntries(now = Date.now()) {
   // A focus group further from its leader than at the check before (Search & AI visibility).
   const gaps = sectionAllowed("conversion-funnel") ? gapAttention(scheduleSeries.find((s) => s.id === "weekly-visibility"), now) : [];
-  return gaps.length ? needsAttention(items, projects, now).concat(gaps).sort((a, b) => b.ageMs - a.ageMs) : needsAttention(items, projects, now);
+  // Answers held for the account owner while no account is marked as one (Support › Answer Engine).
+  const more = gaps.concat(sectionAllowed("question-bank") ? ownerAttention(questionsReviewMarker, now) : []);
+  return more.length ? needsAttention(items, projects, now).concat(more).sort((a, b) => b.ageMs - a.ageMs) : needsAttention(items, projects, now);
 }
 function renderNeedsAttention() {
   const el = document.getElementById("needs-attention");
@@ -3612,7 +3615,7 @@ function renderNeedsAttention() {
     const act = NEEDS_ATTENTION_ACTIONS[e.action] || NEEDS_ATTENTION_ACTIONS.open;
     const age = e.ageMs ? ageLabel(e.ageMs) : "";
     return `<li class="needs-attention-row${e.warn ? " needs-attention-row-warn" : ""}" data-kind="${e.kind}" data-id="${escapeHTML(e.id)}" data-project-id="${escapeHTML(e.projectId || "")}">
-        <span class="material-symbols-outlined needs-attention-kind" aria-hidden="true">${e.kind === "ticket" ? "description" : e.kind === "visibility" ? "warning" : (e.escalated ? "notifications" : "rocket_launch")}</span>
+        <span class="material-symbols-outlined needs-attention-kind" aria-hidden="true">${e.kind === "ticket" ? "description" : ["visibility", "answer-engine"].includes(e.kind) ? "warning" : (e.escalated ? "notifications" : "rocket_launch")}</span>
         <span class="needs-attention-main">
           <span class="needs-attention-name">${escapeHTML(e.title)}${e.kind === "ticket" && e.projectName ? `<span class="needs-attention-project"> · ${escapeHTML(e.projectName)}</span>` : ""}</span>
           <span class="needs-attention-line">${escapeHTML(e.line)}</span>
@@ -3650,6 +3653,8 @@ async function runNeedsAttentionAction(btn) {
   if (action === "answer" && kind === "ticket") { openResolveModal(id, { answer: true }); return; }
   // The group's own tab of Conversion Funnel › Search & AI visibility.
   if (kind === "visibility") { setRouteHash(`#promote/conversion-funnel/visibility/${id}`); openPromotePage("conversion-funnel"); return; }
+  // The answers that wait: Support › Answer Engine, filtered to Needs you.
+  if (kind === "answer-engine") { openQuestionBankPage(questionBankRoute("#question-bank?needs=you")); return; }
   // Every other action's control lives on the Agent Board: the strip is on the
   // Dashboard, so open the board first, then bring the card or project into view.
   const dash = document.getElementById("dashboard-page");
@@ -4499,6 +4504,14 @@ onSnapshot(collection(db, "scheduleSeries"), (snap) => {
   scheduleSeries = snap.docs.map((d) => ({ ...d.data({ serverTimestamps: "estimate" }), id: d.id }));
   if (projectsLoaded) render();
 }, (err) => { console.warn("backlog-tracker: scheduleSeries listener", err && err.code); });
+
+// The Answer Engine review ticket's marker (functions/site-questions-review.js): it says when answers wait
+// and no account is marked as the account owner. A failed read only leaves that out of Needs attention.
+onSnapshot(doc(db, "consoleConfig", "siteQuestionsReview"), (snap) => {
+  const before = JSON.stringify((questionsReviewMarker || {}).noOwner || null);
+  questionsReviewMarker = snap.exists() ? snap.data() : null;
+  if (projectsLoaded && JSON.stringify((questionsReviewMarker || {}).noOwner || null) !== before) render();
+}, (err) => { console.warn("backlog-tracker: siteQuestionsReview listener", err && err.code); });
 
 // Latest signed-off artifact snapshot per project (written by the MCP server,
 // read-only here). One collection-group listener; a failure only hides the

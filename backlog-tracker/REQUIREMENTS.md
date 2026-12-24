@@ -517,8 +517,10 @@ in three files to add anyone.
 - The account owner is an admin by the `owner: true` custom claim on their
   Firebase Auth user (`isOwnerAccount()` in the rules, `isOwnerEmail()` in
   `functions/mcp-server.js`, `isOwnerUser()` in `auth-gate.js`), so an empty
-  or mis-edited collection can never lock everyone out. The claim is
-  optional — admins are ordinary `role: "admin"` rows — and is set only if
+  or mis-edited collection can never lock everyone out. Administering the
+  console does not need the claim — admins are ordinary `role: "admin"` rows —
+  but the Answer Engine's review ticket and the owner's decision on a held
+  answer do (24 Dec 2026; "The one review ticket"). It is set only if
   the `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` repository secrets are
   (`scripts/set-owner-claim.js`). Before every rules deploy that script
   checks someone can still administer the console (an owner claim or an
@@ -1043,6 +1045,14 @@ entry lasts one check unless the gap widens again; it also goes when none of the
 AI answers showed in the next check. The gap over the last four checks is the target to
 beat, and never decides this. Rules: "The weekly fixes ticket". Shown to whoever may open the
 Conversion Funnel; over MCP to an admin.
+
+It also says when **answers wait for the account owner and no account is marked as one**
+(24 Dec 2026; `ownerAttention` in `card-state.js`, from `noOwner {since, count}` on
+`consoleConfig/siteQuestionsReview`, which has a small listener of its own): how many wait,
+that nobody can approve them, and how to fix it (the `CONSOLE_OWNER_EMAIL` repository secret
+and the Deploy backlog-tracker workflow with `force`, or `scripts/set-owner-claim.js`). Open goes to the Answer Engine filtered to
+Needs you. It waits on an approver, so "Waiting on me" shows it to admins. Shown to whoever may
+open the Answer Engine; over MCP to an admin. Rules: "The one review ticket".
 
 ### Stuck trains (RC6wVNJJcPjNTR5hov9W, 16 Nov 2026)
 
@@ -11500,6 +11510,8 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     a comment back to the agent. The decision is made with a console sign-in as the
     account owner (`POST /mcp/site-questions/decide`), never over MCP; an approval
     publishes in the same write. How he is asked: "The one review ticket" below.
+    The account owner is the `owner: true` claim, never just an admin row: with no such
+    account a held answer cannot be approved by anyone, and Needs attention says so.
   - **The one review ticket (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz).** Rob, 22 Dec
     2026: it must be very easy to check and confirm.
     - **What is on it** (`ownerQueue`): every question that is held, fact checked and could be
@@ -11515,6 +11527,15 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
       ticket and is written in the transaction that raises it, so two are never open. It is
       worked out again on every write to the bank, after the backfill, after his decisions and
       hourly. Closed or deleted by hand while questions are held, it is raised again.
+    - **No account owner (24 Dec 2026).** When something is on the list and no enabled admin's
+      sign-in carries the `owner` claim, no ticket is raised and none is given to anyone else.
+      The server writes `noOwner {since, count}` on `consoleConfig/siteQuestionsReview` and
+      Needs attention shows it until it is put right, also while an earlier ticket is still
+      open. The first run that finds an owner (the next write to the bank, or the hourly one)
+      raises the one ticket, with its deadline, and drops `noOwner`; it goes too when nothing is
+      on the list. A question not fact checked yet waits for its check, not for the owner, so
+      it does not count. A sign-in lookup that breaks is not a missing owner: it is logged and
+      tried again.
     - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
       bank): each question with its proposed answer, what changed and the text until now, why it is
       held, what the fact check said, sources, page, and a link that opens it in Support › Answer

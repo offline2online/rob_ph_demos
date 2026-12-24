@@ -1557,6 +1557,12 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);
     assert.strictEqual(snapshot(), before, "it changes nothing");
+    // Answers held for the account owner while no account is marked as one: for whoever sees every ticket.
+    env.store.col("consoleConfig").set("siteQuestionsReview", { key: "", noOwner: { since: new Date(Date.now() - 3 * H).toISOString(), count: 83 } });
+    const owed = async (token) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: {} })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "answer-engine");
+    assert.deepStrictEqual(await owed(tok.body.access_token), [], "not a member's own work");
+    assert.match((await owed(await accessTokenFor("healthadmin@ph.example", "admin")))[0].line, /^83 answers are waiting .*no account is marked as the account owner/);
+    env.store.col("consoleConfig").delete("siteQuestionsReview");
     assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_pipeline_health").scope, "board.read");
     // list_backlog_items summaries carry the same state.
     const listed = JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "ready-for-testing" } })).body.result.content[0].text);

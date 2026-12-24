@@ -1616,18 +1616,40 @@ tickets sat blocked. Now:
   (read by `functions/identity.js` and the Kanban store, applied through
   `kanban-core.setPersonAliases()`). Clients can read it, nobody can write
   it but the admin SDK.
-- **No address is needed.** An admin is an ordinary row in Settings → User
-  Management with role `admin` — the owner has one like everyone else. The
-  claim is an optional break-glass for an account that must stay an admin
-  even if its row is deleted. Before any rules deploy,
+- **No address is needed to administer the console.** An admin is an ordinary
+  row in Settings → User Management with role `admin` — the owner has one like
+  everyone else. The claim also keeps that account an admin if its row is
+  deleted.
+- **The Answer Engine needs the claim** (24 Dec 2026). An admin row alone is
+  not enough for these, whoever's row it is:
+  - the **review ticket**: `functions/site-questions-review.js` assigns it to
+    the enabled admin whose sign-in carries `owner: true` (both the row and
+    the claim). With none, no ticket is raised;
+  - the owner's **Approve** and **Send back** on a held answer, on the page
+    and on the ticket (`POST /mcp/site-questions/decide` and `/approve`).
+    Another admin gets "It is held for the account owner."
+
+  Until 24 Dec 2026 a missing owner was only logged, so answers waited and
+  nobody was told. Now, while at least one answer on the "Needs you" list
+  waits and no owner is found, the server keeps `noOwner {since, count}` on
+  `consoleConfig/siteQuestionsReview`, and the Dashboard's Needs attention
+  (and `get_pipeline_health`, for an admin) says so and how to fix it. The
+  next write to the Answer Engine, or the hourly run, after the claim is set
+  raises the ticket and clears the notice. The owner signs out and in again,
+  or waits up to an hour, for their own sign-in to carry the claim.
+- **The deploy check.** Before any rules deploy,
   `deploy-backlog-tracker.yml` runs `scripts/set-owner-claim.js`, which
   checks that someone can administer the console (an owner claim, or an
   enabled admin row whose person can sign in) and stops the deploy if
-  nobody can. It never prints an address (this repo's run logs are public).
-- **Optional**: to give an account the claim, set the `CONSOLE_OWNER_EMAIL`
+  nobody can. When no account carries the claim, it says so in its log and
+  the deploy goes on. It never prints an address (this repo's run logs are
+  public).
+- **To mark the account owner**: set the `CONSOLE_OWNER_EMAIL`
   (and, for a second sign-in address of the same person,
   `CONSOLE_OWNER_ALIASES`) repository secret — `gh secret set` prompts for
-  the value — or run the script once by hand:
+  the value — then run the **Deploy backlog-tracker** workflow with `force`
+  ticked (without it, a run whose content is already live skips this step; any
+  deploy that changes the console applies it too). Or run the script once by hand:
 
 ```bash
 cd backlog-tracker/scripts
@@ -3478,7 +3500,7 @@ The code is here:
 | `functions/kanban-deps.js` | Cross-board dependencies (`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b): the `kanbanDepsTask` (kanbanTasks) and `kanbanDepsAgent` (backlogItems) triggers mirror a blocks / is blocked by link between a Staff Kanban ticket and an Agent Board ticket onto the other ticket (`kanbanBlocks`, `dependsOnItemIds`, `links`), and rebuild `kanbanLocks/{PH-n}` (what it waits on and blocks, with each one's board, title and column, and whether it is locked) as either side moves; when the last blocker is delivered the lock lifts and the assignee is notified (`kind: "unlocked"`). `lockFor` is what `kanban_move_task` checks |
 | `functions/kanban-agent.js` | Send to Agent (`kanban-staff-board/REQUIREMENTS.md` → KB-AGENT-1): `/mcp/kanban/send-to-agent` (`propose`: Claude's split of a ticket into agent tickets, or the ticket itself without a key; `confirm`: files them in an Agent Board project's Backlog with `ownerEmail` and `kanbanKey`, and lists them on the ticket), assignee only; and the `kanbanAgentRollup` trigger on `backlogItems`, which recounts a ticket's built agent tickets and moves it to Ready for Testing through `kanban_move_task` when all are built. Send to my agents (1 Dec 2026): the agent tickets also get `boardOwnerEmail`, `epicKey`, the parent's description and attachments (`kanbanAttachments`) and the classifier's model; `agentTools` is the MCP tool `kanban_send_to_my_agents` (dry run by default) |
 | `functions/kanban-notify.js` | The notification fan-out: triggers on `kanbanTasks` and its comments write one `kanbanNotifications` doc per recipient (assigned, testing, returned, commented, mention, closed; never to the actor), and a daily job deletes ones read more than 30 days ago |
-| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row). Only if the optional `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
+| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row), and says in its log when no account carries the owner claim, which the Answer Engine's review ticket and the owner's Approve depend on. Only if the `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
 | `scripts/apply-person-aliases.js` | Run on every deploy: removes an alias's `consoleUsers` / `memberDirectory` rows and moves tickets, comments, mentions and Kanban settings that name it onto its owner (idempotent; `--dry` reports only) |
 | `functions/kanban-core.js` | Generated CommonJS copy of `kanban-core.js`: `node test/kanban-core-copy.mjs --write` after changing the source (`kanban-mcp.test.js` fails until you do) |
 
@@ -3616,7 +3638,7 @@ management" scenario in `test/ui/console-click.test.mjs`.
 - `functions/pc-export.js` — the Partner Central S3 data export importer (24 Nov 2026): the funnel ingest's `pc-export` source reads the newest export run from the PH-owned bucket set in `consoleConfig/funnelIngest.pcExportBucket` (+ `pcExportPrefix`, `pcExportRegion`), with the Partner Central role's own short-lived credentials (no key; `s3:ListBucket`/`s3:GetObject` on that bucket only, `deploy/aws/partner-central-role.yaml` → `ExportBucketName`). Columns are read by header aliases (`HEADER_ALIASES`); each opportunity's attributed revenue, Marketplace revenue and funding used become `pc-export` rows in `funnelDaily`, joined on the ACE opportunity id and then the company to Prospects (TAM) and Leads, with any Demand Center campaign. They feed the funnel's Revenue stage. Until a bucket is set the Revenue row reads "Not set up yet". Set-up steps: `deploy/aws/README.md` → "Partner Central data export". Test: `node test/funnel-ingest.test.js`.
 - **Support › Answer Engine** (`#question-bank`; `#answer-engine` and `#support/answer-engine` open it too; 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; `public/js/question-bank-section.js`, `question-bank-core.js`, `question-bank-route.js`): every question the website answers in one AG Grid, moved out of the Conversion Funnel (old links redirect), with header-row filters kept in the URL (`public/js/grid-filters.js`, shared with Prospects), Needs you, the Help Centre articles each answer links to (missing or unpublished ones flagged), AI performance where a question is tied to a visibility question, the duplicate report and the sync log. One line under the heading says what it is for. "The bank" here and in the code is its stored set of questions; ids, collections, files and MCP tool names were not renamed (23 Dec 2026). Editors edit, approve or retire from the "⋯" menu: `POST /mcp/site-questions/{save,approve,retire}` runs the same functions as the MCP tools, so a person's change goes through the same fact check and sync; only the account owner can approve a held question. Spec: `REQUIREMENTS.md` → "Support: Answer Engine".
 - `functions/site-questions.js` — the Answer Engine's MCP tools and its **fact check gate** (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`). Agents add, reword and retire questions on their own, but a change waits beside the live version until the top Claude model (Opus or above), in a run other than the writer's, passes that exact text against its `sources` (`record_site_question_review`; queue: `list_site_questions {check: "needs-review"}`). A change that names a competitor (`VENDORS` in `visibility-core.js`) or has no source is held for the account owner, who decides signed in to the console (`POST /mcp/site-questions/decide`), never over MCP. The strictest result for an exact text stands (`verdicts`, by hash): a later pass never lifts a fail, a hold or a rejection. Moving a live question off its page waits like a retirement. The sync refuses text with no approval for its hash and leaves the website as it is. Every step is in `siteQuestionHistory`, listed newest first by its number (`seq`, counted per question in `historySeq`), not its time. A one-off backfill keeps what was live, tags each question's `industry` and applies `site-questions-factcheck.json` (in functions/), the first fact check of the 215 published questions. See REQUIREMENTS.md → Support: Answer Engine → Fact check gate.
-- `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
+- `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. With no account owner (the `owner: true` claim) it cannot be raised: the marker `consoleConfig/siteQuestionsReview` then carries `noOwner` and Needs attention says so (24 Dec 2026). `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
 - `functions/site-questions-sync.js` — the Answer Engine's one-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS), started by three Firestore triggers in `functions/index.js` (no scheduler job): `onSiteQuestionWritten` on `siteQuestions/{questionId}` (a write that changes the question, answer, owner page, order, status or parent of an entry on a synced page, or one already pushed, pushes that entry); `onSiteQuestionPageWritten` on `siteQuestionPages/{pageId}` (turning a page's `synced` on or off runs the sync for that page); and `retrySiteQuestionSyncOnPipelineRun` on `systemStatus/pipeline` (each backlog automation run, the same document `syncDocMirrorsOnPipelineRun` listens on: the retry sweep `retryIfDue`, at most every 2 minutes, `consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check (`driftIfDue`) runs on the hourly `aceToGa4` call. See REQUIREMENTS.md → Support: Answer Engine → One-way sync to WordPress.
 
 ## PH Agent Context (19 Nov 2026)
